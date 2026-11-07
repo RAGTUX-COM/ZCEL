@@ -1,0 +1,335 @@
+//! Sorting and filtering the current sheet, each as one undoable step.
+
+use zcel_core::{
+    AutoFilter, CellRange, CellRef, ColumnFilter, FilterSnapshot, SheetId, SortKey, SortUndo,
+};
+
+use super::{Change, GridState};
+
+/// Reversing a sort or a filter change.
+#[derive(Debug, Clone)]
+pub(super) enum DataStep {
+    /// Put the rows back as they were before the sort.
+    UndoSort(SortUndo),
+    /// Sort again.
+    RedoSort(SheetId, CellRange, Vec<SortKey>),
+    /// Put back the sheet's filter and hidden rows.
+    Filter(SheetId, FilterSnapshot),
+}
+
+impl GridState {
+    /// The current sheet's AutoFilter, if it has one.
+    pub fn auto_filter(&self) -> Option<&AutoFilter> {
+        self.book.auto_filter(self.sheet)
+    }
+
+    #[cfg(test)]
+    pub fn is_row_hidden(&self, row: u32) -> bool {
+        self.book.is_row_hidden(self.sheet, row)
+    }
+
+    /// Sorts by the active cell's column, as one undoable step. Inside a
+    /// filter this sorts the filter's rows. A single selected cell sorts
+    /// the block of data around it, leaving out a first row that looks
+    /// like headings; a larger selection sorts just its rows.
+    pub fn sort_by_active(&mut self, descending: bool) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let col = self.active.col;
+        let selection = self.selection();
+        let in_filter = self
+            .auto_filter()
+            .filter(|f| selection.is_single() && f.range.contains(self.active))
+            .map(|f| f.data());
+        let range = match in_filter {
+            Some(data) => data.ok_or("There are no rows under the headings to sort")?,
+            None if selection.is_single() => {
+                let region = self
+                    .data_region()
+                    .ok_or("Select a cell in the data to sort")?;
+                if self.book.has_header_row(self.sheet, region, col) {
+                    CellRange::new(
+                        CellRef::new(region.start.row + 1, region.start.col),
+                        region.end,
+                    )
+                } else {
+                    region
+                }
+            }
+            None => self
+                .used_part(selection)
+                .ok_or("There is nothing to sort there")?,
+        };
+        self.sort_range(range, vec![sort_key(col, descending)])
+    }
+
+    /// Sorts the filter's rows by `col`, from its heading's menu.
+    pub fn sort_filter_column(&mut self, col: u32, descending: bool) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let data = self
+            .auto_filter()
+            .and_then(AutoFilter::data)
+            .ok_or("There are no rows under the headings to sort")?;
+        self.sort_range(data, vec![sort_key(col, descending)])
+    }
+
+    fn sort_range(&mut self, range: CellRange, keys: Vec<SortKey>) -> Result<(), &'static str> {
+        let view = self.view();
+        let undo = self
+            .book
+            .sort(self.sheet, range, &keys)
+            .map_err(|_| "Those rows cannot be sorted")?;
+        // The marked cells may have moved.
+        self.clip = None;
+        self.record(DataStep::UndoSort(undo), view);
+        Ok(())
+    }
+
+    /// Turns the sheet's AutoFilter on (over the data around the active
+    /// cell, or the selection) or off, as one undoable step.
+    pub fn toggle_filter(&mut self) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let (sheet, view) = (self.sheet, self.view());
+        let before = self.book.filter_snapshot(sheet);
+        if self.auto_filter().is_some() {
+            self.book.remove_auto_filter(sheet);
+        } else {
+            let selection = self.selection();
+            let range = if selection.is_single() {
+                self.data_region()
+            } else {
+                self.used_part(selection)
+            };
+            let range = range.ok_or("Select a cell in the data to filter")?;
+            self.book.add_auto_filter(sheet, range);
+        }
+        self.record(DataStep::Filter(sheet, before), view);
+        Ok(())
+    }
+
+    /// The values a filter column can show, and whether it has blanks.
+    pub fn filter_values(&self, col: u32) -> (Vec<String>, bool) {
+        self.book.filter_values(self.sheet, col)
+    }
+
+    /// Filters a column of the AutoFilter (or with `None` shows all its
+    /// values), as one undoable step.
+    pub fn set_column_filter(&mut self, col: u32, filter: Option<ColumnFilter>) {
+        if !self.commit() {
+            return;
+        }
+        let (sheet, view) = (self.sheet, self.view());
+        let before = self.book.filter_snapshot(sheet);
+        self.book.set_column_filter(sheet, col, filter);
+        self.record(DataStep::Filter(sheet, before), view);
+    }
+
+    /// The data around the active cell, or `None` when it and its
+    /// neighbours are empty.
+    fn data_region(&self) -> Option<CellRange> {
+        let region = self.book.current_region(self.sheet, self.active);
+        (!region.is_single() || self.is_occupied(self.active)).then_some(region)
+    }
+
+    /// `range` cut down to the sheet's used rows and columns, so whole
+    /// columns do not mean a million rows.
+    fn used_part(&self, range: CellRange) -> Option<CellRange> {
+        let used = self.book.used_range(self.sheet)?;
+        let end = CellRef::new(
+            range.end.row.min(used.end.row),
+            range.end.col.min(used.end.col),
+        );
+        (end.row >= range.start.row && end.col >= range.start.col)
+            .then(|| CellRange::new(range.start, end))
+    }
+
+    fn record(&mut self, step: DataStep, view: super::View) {
+        self.revision += 1;
+        // Keep the top of the view on a row that shows.
+        self.origin = self.clamp_origin(self.origin);
+        self.undo.push(Change {
+            edits: Vec::new(),
+            formats: None,
+            lines: None,
+            data: Some(step),
+            view,
+        });
+        self.redo.clear();
+    }
+
+    /// Applies a step and returns the one that reverses it.
+    pub(super) fn revert_data(&mut self, step: DataStep) -> Option<DataStep> {
+        match step {
+            DataStep::UndoSort(undo) => {
+                let (sheet, range, keys) = self.book.undo_sort(undo);
+                Some(DataStep::RedoSort(sheet, range, keys))
+            }
+            // The book is as it was when the sort first worked, so it works again.
+            DataStep::RedoSort(sheet, range, keys) => self
+                .book
+                .sort(sheet, range, &keys)
+                .ok()
+                .map(DataStep::UndoSort),
+            DataStep::Filter(sheet, snapshot) => {
+                let current = self.book.filter_snapshot(sheet);
+                self.book.restore_filter(sheet, snapshot);
+                Some(DataStep::Filter(sheet, current))
+            }
+        }
+    }
+}
+
+fn sort_key(col: u32, descending: bool) -> SortKey {
+    if descending {
+        SortKey::descending(col)
+    } else {
+        SortKey::ascending(col)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::state;
+    use super::*;
+    use zcel_core::Direction;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn column(s: &GridState, col: &str, rows: std::ops::RangeInclusive<u32>) -> Vec<String> {
+        rows.map(|r| s.display(at(&format!("{col}{r}"))).unwrap_or_default())
+            .collect()
+    }
+
+    /// Headings in B2:C2 over three rows, and a note far away.
+    fn list() -> GridState {
+        let mut s = state();
+        for (cell, input) in [
+            ("B2", "Name"),
+            ("C2", "Score"),
+            ("B3", "cat"),
+            ("C3", "7"),
+            ("B4", "Ant"),
+            ("C4", "9"),
+            ("B5", "bee"),
+            ("C5", "8"),
+            ("E9", "elsewhere"),
+        ] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn sorting_a_cell_sorts_its_data_under_the_headings() {
+        let mut s = list();
+        s.select(at("C4"), false);
+        s.sort_by_active(true).unwrap();
+        assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
+        assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
+        assert_eq!(s.input(at("E9")), Some("elsewhere"));
+
+        // By text, the headings are still found from the other column.
+        s.select(at("B3"), false);
+        s.sort_by_active(false).unwrap();
+        assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
+        s.sort_by_active(true).unwrap();
+        assert_eq!(column(&s, "B", 2..=5), ["Name", "cat", "bee", "Ant"]);
+
+        // Each sort is one step to undo and redo.
+        s.undo();
+        assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
+        s.undo();
+        s.undo();
+        assert_eq!(column(&s, "B", 2..=5), ["Name", "cat", "Ant", "bee"]);
+        s.redo();
+        assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
+
+        s.select(at("H20"), false);
+        assert!(s.sort_by_active(false).is_err(), "no data there");
+    }
+
+    #[test]
+    fn a_selection_sorts_just_its_rows() {
+        let mut s = list();
+        s.select(at("C3"), false);
+        s.select(at("B4"), true);
+        s.sort_by_active(false).unwrap();
+        assert_eq!(column(&s, "C", 2..=5), ["Score", "7", "9", "8"]);
+        // Whole columns sort the used rows, headings included.
+        s.select_columns(2, false);
+        s.sort_by_active(true).unwrap();
+        assert_eq!(column(&s, "C", 2..=5), ["9", "8", "7", ""]);
+        assert_eq!(s.input(at("C1048576")), None);
+    }
+
+    #[test]
+    fn filtering_hides_rows_from_navigation_and_view() {
+        let mut s = list();
+        s.select(at("B3"), false);
+        s.toggle_filter().unwrap();
+        let filter = s.auto_filter().unwrap().clone();
+        assert_eq!(filter.range.to_string(), "B2:C5");
+        assert_eq!(
+            s.filter_values(1),
+            (vec!["Ant".into(), "bee".into(), "cat".into()], false)
+        );
+        s.set_column_filter(
+            1,
+            Some(ColumnFilter {
+                values: vec!["cat".into(), "bee".into()],
+                blanks: false,
+            }),
+        );
+        assert!(s.is_row_hidden(3));
+        assert_eq!(s.rows_on_screen(4), [0, 1, 2, 4]);
+        assert_eq!(s.rows_below_origin(4), 3);
+
+        s.select(at("B3"), false);
+        s.arrow(Direction::Down, false);
+        assert_eq!(s.active(), at("B5"), "row 4 is skipped");
+        s.arrow(Direction::Up, false);
+        assert_eq!(s.active(), at("B3"));
+        s.confirm(true);
+        assert_eq!(s.active(), at("B5"));
+
+        // Sorting from a heading moves the visible rows only.
+        s.sort_filter_column(2, true).unwrap();
+        assert_eq!(column(&s, "B", 3..=5), ["bee", "Ant", "cat"]);
+
+        s.undo();
+        s.undo();
+        assert!(!s.is_row_hidden(3));
+        s.toggle_filter().unwrap();
+        assert_eq!(s.auto_filter(), None);
+        s.undo();
+        assert_eq!(s.auto_filter(), Some(&filter));
+        s.redo();
+        assert_eq!(s.auto_filter(), None, "redo turns it off again");
+    }
+
+    #[test]
+    fn scrolling_counts_only_visible_rows() {
+        let mut s = state(); // 10 rows visible
+        for row in 2..=50 {
+            s.book.set_row_hidden(s.sheet(), row, true);
+        }
+        s.select(CellRef::new(55, 0), false);
+        // Rows 1, 2 and 52 to 56 fit with room to spare.
+        assert_eq!(s.origin().row, 0);
+        s.select(CellRef::new(60, 0), false);
+        assert_eq!(s.origin().row, 51, "ten visible rows, ending at row 61");
+        s.scroll_by(-1, 0);
+        assert_eq!(s.origin().row, 1);
+        s.scroll_by(1, 0);
+        assert_eq!(s.origin().row, 51);
+        s.page(false, false);
+        assert_eq!((s.origin().row, s.active().row), (0, 1));
+    }
+}

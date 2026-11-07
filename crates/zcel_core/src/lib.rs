@@ -15,7 +15,10 @@ mod sheet_id;
 mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
-pub use book::{Book, LinesUndo, SheetError};
+pub use book::{
+    AutoFilter, Book, ColumnFilter, FilterSnapshot, LinesUndo, SheetError, SortError, SortKey,
+    SortUndo, compare_values,
+};
 pub use editor::TextBuffer;
 pub use format::NumberFormat;
 pub use formula::FormulaError;

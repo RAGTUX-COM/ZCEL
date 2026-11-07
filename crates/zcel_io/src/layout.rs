@@ -1,5 +1,5 @@
-//! Column widths and cell number formats from an xlsx package, which
-//! calamine does not expose.
+//! Column widths, cell number formats, hidden rows and the AutoFilter from
+//! an xlsx package, which calamine does not expose.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
-use zcel_core::CellRef;
+use zcel_core::{AutoFilter, CellRange, CellRef, ColumnFilter};
 use zip::ZipArchive;
 
 /// Column ranges wider than this are styling for "every other column", not
@@ -22,6 +22,12 @@ pub struct SheetLayout {
     pub widths: Vec<(u32, f32)>,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
+    /// Zero-based rows marked hidden.
+    pub hidden_rows: Vec<u32>,
+    /// The worksheet's AutoFilter, with the columns filtered by a list of
+    /// values. Other kinds of criteria are left out; the rows they hid
+    /// are still in `hidden_rows`.
+    pub auto_filter: Option<AutoFilter>,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -162,15 +168,47 @@ fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Widths from `<cols>` and formats of cells in `<sheetData>`.
+/// Widths from `<cols>`, formats of cells and hidden rows in
+/// `<sheetData>`, and the `<autoFilter>` after it.
 fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
     let mut layout = SheetLayout::default();
+    let mut after_data = false;
+    // The filter column being read, by sheet column, and whether it is a
+    // list of values (`<filters>`).
+    let mut column: Option<(u32, ColumnFilter, bool)> = None;
     loop {
-        match reader.read_event_into(&mut buf) {
+        let event = reader.read_event_into(&mut buf);
+        if after_data {
+            let empty = matches!(event, Ok(Event::Empty(_)));
+            match event {
+                Ok(Event::Start(e) | Event::Empty(e)) => {
+                    let attrs = attributes(&e);
+                    read_filter(e.local_name().as_ref(), &attrs, &mut layout, &mut column);
+                    if empty {
+                        end_filter(e.local_name().as_ref(), &mut layout, &mut column);
+                    }
+                }
+                Ok(Event::End(e)) => end_filter(e.local_name().as_ref(), &mut layout, &mut column),
+                Ok(Event::Eof) | Err(_) => return layout,
+                _ => {}
+            }
+            buf.clear();
+            continue;
+        }
+        match event {
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
                 "col" => layout.widths.extend(col_widths(&attributes(&e))),
+                "row" => {
+                    let attrs = attributes(&e);
+                    let hidden =
+                        matches!(attrs.get("hidden").map(String::as_str), Some("1" | "true"));
+                    let row = attrs.get("r").and_then(|r| r.parse::<u32>().ok());
+                    if let (true, Some(row @ 1..)) = (hidden, row) {
+                        layout.hidden_rows.push(row - 1);
+                    }
+                }
                 "c" => {
                     let attrs = attributes(&e);
                     let style = attrs.get("s").and_then(|s| s.parse::<usize>().ok());
@@ -182,12 +220,72 @@ fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout 
                 }
                 _ => {}
             },
-            Ok(Event::End(e)) if e.local_name().as_ref() == "sheetData" => return layout,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "sheetData" => after_data = true,
             Ok(Event::Eof) | Err(_) => return layout,
             _ => {}
         }
         buf.clear();
     }
+}
+
+/// Takes in an element of `<autoFilter>`.
+fn read_filter(
+    tag: &str,
+    attrs: &HashMap<String, String>,
+    layout: &mut SheetLayout,
+    column: &mut Option<(u32, ColumnFilter, bool)>,
+) {
+    match tag {
+        "autoFilter" => {
+            layout.auto_filter = attrs
+                .get("ref")
+                .and_then(|r| parse_range(r))
+                .map(AutoFilter::new);
+        }
+        "filterColumn" => {
+            let id = attrs.get("colId").and_then(|c| c.parse::<u32>().ok());
+            let first = layout.auto_filter.as_ref().map(|f| f.range.start.col);
+            *column = id
+                .zip(first)
+                .map(|(id, first)| (first + id, ColumnFilter::default(), false));
+        }
+        "filters" => {
+            if let Some((_, filter, is_list)) = column {
+                *is_list = true;
+                filter.blanks =
+                    matches!(attrs.get("blank").map(String::as_str), Some("1" | "true"));
+            }
+        }
+        "filter" => {
+            if let (Some((_, filter, _)), Some(value)) = (column, attrs.get("val")) {
+                filter.values.push(value.clone());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Finishes an element of `<autoFilter>`: a list filter column joins the
+/// filter.
+fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<(u32, ColumnFilter, bool)>) {
+    if tag != "filterColumn" {
+        return;
+    }
+    if let (Some((col, filter, true)), Some(auto)) = (column.take(), &mut layout.auto_filter)
+        && auto.range.contains_col(col)
+    {
+        auto.columns.insert(col, filter);
+    }
+}
+
+/// `A1:D9` or `A1`.
+fn parse_range(text: &str) -> Option<CellRange> {
+    let (a, b) = text.split_once(':').unwrap_or((text, text));
+    let strip = |s: &str| s.replace('$', "");
+    Some(CellRange::new(
+        strip(a).parse().ok()?,
+        strip(b).parse().ok()?,
+    ))
 }
 
 /// The zero-based columns and width (in characters) a `<col>` element sets.
@@ -258,6 +356,48 @@ mod tests {
             [
                 (a1, "\"$\"#,##0.00".to_owned()),
                 (b2, "m/d/yyyy".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_hidden_rows_and_list_filters() {
+        // As Excel writes them: a list filter with blanks, a custom filter
+        // we cannot show, and a hidden row outside the filter.
+        let xml = r#"<worksheet><sheetData>
+            <row r="1"><c r="B1"/></row>
+            <row r="3" spans="2:3" hidden="1"><c r="B3"/></row>
+            <row r="4" hidden="true"/>
+            <row r="20" hidden="1"/>
+            </sheetData>
+            <autoFilter ref="B1:D9">
+              <filterColumn colId="0"><filters blank="1"><filter val="East"/><filter val="North &amp; up"/></filters></filterColumn>
+              <filterColumn colId="2"><customFilters><customFilter operator="greaterThan" val="5"/></customFilters></filterColumn>
+              <filterColumn colId="1"><filters><filter val="7"/></filters></filterColumn>
+            </autoFilter>
+            <mergeCells count="1"><mergeCell ref="F1:G1"/></mergeCells></worksheet>"#;
+        let layout = sheet_layout(xml.as_bytes(), &[]);
+        assert_eq!(layout.hidden_rows, [2, 3, 19]);
+        let filter = layout.auto_filter.unwrap();
+        assert_eq!(filter.range.to_string(), "B1:D9");
+        let columns: Vec<_> = filter.columns.into_iter().collect();
+        assert_eq!(
+            columns,
+            [
+                (
+                    1,
+                    ColumnFilter {
+                        values: vec!["East".into(), "North & up".into()],
+                        blanks: true
+                    }
+                ),
+                (
+                    2,
+                    ColumnFilter {
+                        values: vec!["7".into()],
+                        blanks: false
+                    }
+                ),
             ]
         );
     }

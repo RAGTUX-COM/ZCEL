@@ -95,6 +95,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
 }
 
 mod document;
+mod filter;
 mod tabs;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -173,6 +174,9 @@ actions!(
         FormatTime,
         IncreaseDecimal,
         DecreaseDecimal,
+        SortAscending,
+        SortDescending,
+        ToggleFilter,
         Undo,
         Redo,
         Copy,
@@ -235,6 +239,8 @@ pub struct Workbook {
     /// The new name while a sheet tab is being renamed.
     renaming: Option<zcel_core::TextBuffer>,
     rename_focus: FocusHandle,
+    /// The value menu of a filter column, while open.
+    filter_menu: Option<filter::FilterMenu>,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
 }
@@ -264,6 +270,7 @@ impl Workbook {
             title: String::new(),
             renaming: None,
             rename_focus: cx.focus_handle(),
+            filter_menu: None,
         }
     }
 
@@ -694,7 +701,8 @@ impl Workbook {
         self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
 
         let origin = self.state.origin();
-        let rows = origin.row..(origin.row + full_rows as u32 + 1).min(MAX_ROWS);
+        // Hidden rows take no space; headers keep the real row numbers.
+        let rows = self.state.rows_on_screen(full_rows as u32 + 1);
         let cols = origin.col..(origin.col + self.state.visible_cols() + 1).min(MAX_COLS);
         let selection = self.state.selection();
 
@@ -752,7 +760,8 @@ impl Workbook {
                     .flex()
                     .child(header)
                     .children(cells)
-                    .children(spills),
+                    .children(spills)
+                    .children(self.filter_buttons(row, &cols, cx)),
             );
         }
 
@@ -791,7 +800,7 @@ impl Workbook {
 
     /// Top edge of `row` relative to the first visible row.
     fn row_y(&self, row: u32) -> f32 {
-        (i64::from(row) - i64::from(self.state.origin().row)) as f32 * CELL_H
+        self.state.rows_below_origin(row) as f32 * CELL_H
     }
 
     /// A dashed rectangle around `range`, or `None` when it is off screen.
@@ -896,6 +905,7 @@ impl Render for Workbook {
         }
         let grid = self.render_grid(window, cx);
         let root = div()
+            .relative()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .size_full()
@@ -1001,15 +1011,20 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
             .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
+            .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
+            .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
+            .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }));
 
         let tabs = self.render_tabs(window, cx);
+        let filter_menu = self.render_filter_menu(window, cx);
         root.child(self.render_formula_bar(cx))
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar())
+            .children(filter_menu)
     }
 }
 
@@ -1067,6 +1082,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
             KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
             KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
+            KeyBinding::new(&format!("{m}-shift-l"), ToggleFilter, ctx),
         ]);
     }
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
@@ -1138,6 +1154,15 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Increase Decimal", IncreaseDecimal),
                 MenuItem::action("Decrease Decimal", DecreaseDecimal),
+            ],
+        },
+        Menu {
+            name: "Data".into(),
+            items: vec![
+                MenuItem::action("Sort Ascending", SortAscending),
+                MenuItem::action("Sort Descending", SortDescending),
+                MenuItem::separator(),
+                MenuItem::action("Filter", ToggleFilter),
             ],
         },
     ]

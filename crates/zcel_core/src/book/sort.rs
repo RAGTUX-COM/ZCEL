@@ -1,0 +1,731 @@
+//! Sorting the rows of a range, and finding the data a sort applies to.
+
+use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::fmt;
+
+use super::{Addr, Book, Cell};
+use crate::formula;
+use crate::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId};
+
+/// One column to sort by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SortKey {
+    pub col: u32,
+    pub descending: bool,
+}
+
+impl SortKey {
+    pub const fn ascending(col: u32) -> Self {
+        Self {
+            col,
+            descending: false,
+        }
+    }
+
+    pub const fn descending(col: u32) -> Self {
+        Self {
+            col,
+            descending: true,
+        }
+    }
+}
+
+/// Why a range could not be sorted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortError {
+    NoKeys,
+    /// A key column is not one of the range's columns.
+    KeyOutsideRange,
+    NoSuchSheet,
+}
+
+impl fmt::Display for SortError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoKeys => "Choose a column to sort by",
+            Self::KeyOutsideRange => "The sort column is outside the range being sorted",
+            Self::NoSuchSheet => "That sheet no longer exists",
+        })
+    }
+}
+
+impl std::error::Error for SortError {}
+
+/// What [`Book::undo_sort`] needs to reverse a [`Book::sort`].
+#[derive(Debug, Clone)]
+pub struct SortUndo {
+    sheet: SheetId,
+    range: CellRange,
+    keys: Vec<SortKey>,
+    /// The rows that moved, in order.
+    rows: Vec<u32>,
+    /// The cells of those rows inside the range, as they were.
+    before: Vec<(CellRef, Cell)>,
+    formats: Vec<(CellRange, NumberFormat)>,
+    cell_formats: Vec<(CellRef, NumberFormat)>,
+}
+
+impl SortUndo {
+    pub fn sheet(&self) -> SheetId {
+        self.sheet
+    }
+
+    /// Whether the sort left every row where it was.
+    pub fn is_noop(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// A cell's value reduced to what sorting compares: Excel orders numbers
+/// before text (ignoring case), then FALSE, TRUE, then errors (all equal).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum SortValue {
+    Number(f64),
+    Text(String),
+    Bool(bool),
+    Error,
+}
+
+impl SortValue {
+    pub(super) fn of(value: &CellValue) -> Self {
+        match value {
+            CellValue::Number(n) => Self::Number(*n),
+            CellValue::Text(t) => Self::Text(t.to_lowercase()),
+            CellValue::Bool(b) => Self::Bool(*b),
+            CellValue::Error(_) => Self::Error,
+        }
+    }
+
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Number(_) => 0,
+            Self::Text(_) => 1,
+            Self::Bool(_) => 2,
+            Self::Error => 3,
+        }
+    }
+
+    /// Excel's ascending order.
+    pub(super) fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
+            (Self::Text(a), Self::Text(b)) => a.cmp(b),
+            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
+            _ => self.rank().cmp(&other.rank()),
+        }
+    }
+}
+
+/// How two cells compare when sorting: blanks (`None`) go last in either
+/// direction, and descending reverses the order of everything else.
+fn compare(a: Option<&SortValue>, b: Option<&SortValue>, descending: bool) -> Ordering {
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(a), Some(b)) if descending => b.cmp(a),
+        (Some(a), Some(b)) => a.cmp(b),
+    }
+}
+
+/// Excel's sort order for two values (`None`: blank), as [`Book::sort`]
+/// uses it.
+pub fn compare_values(a: Option<&CellValue>, b: Option<&CellValue>, descending: bool) -> Ordering {
+    compare(
+        a.map(SortValue::of).as_ref(),
+        b.map(SortValue::of).as_ref(),
+        descending,
+    )
+}
+
+impl Book {
+    /// Sorts the rows of `range` by `keys`, the first key deciding first.
+    /// Rows that compare equal keep their order, and hidden rows (filtered
+    /// out) stay where they are while the visible rows sort around them.
+    ///
+    /// Cells move with their rows, along with their stored and applied
+    /// number formats. As in other spreadsheets, a moved formula is
+    /// rewritten as if copied to its new row: relative references shift by
+    /// the distance moved, so references to its own row still read its own
+    /// row, while `$`-absolute ones stay. Formulas outside the range keep
+    /// reading the same cells. The result undoes the sort when passed to
+    /// [`Book::undo_sort`] before anything else changes.
+    pub fn sort(
+        &mut self,
+        sheet: SheetId,
+        range: CellRange,
+        keys: &[SortKey],
+    ) -> Result<SortUndo, SortError> {
+        if keys.is_empty() {
+            return Err(SortError::NoKeys);
+        }
+        if keys.iter().any(|k| !range.contains_col(k.col)) {
+            return Err(SortError::KeyOutsideRange);
+        }
+        let grid = self.grid(sheet).ok_or(SortError::NoSuchSheet)?;
+        let rows: Vec<u32> = (range.start.row..=range.end.row)
+            .filter(|r| !grid.hidden_rows.contains(r))
+            .collect();
+        let keyed: Vec<Vec<Option<SortValue>>> = rows
+            .iter()
+            .map(|&row| {
+                keys.iter()
+                    .map(|k| {
+                        let cell = grid.cells.get(&CellRef::new(row, k.col));
+                        cell.map(|c| SortValue::of(c.value()))
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by(|&a, &b| {
+            keys.iter()
+                .enumerate()
+                .map(|(i, k)| compare(keyed[a][i].as_ref(), keyed[b][i].as_ref(), k.descending))
+                .find(|o| o.is_ne())
+                .unwrap_or(Ordering::Equal)
+        });
+        // Where each row that moves goes.
+        let dest: HashMap<u32, u32> = order
+            .iter()
+            .enumerate()
+            .filter(|(to, from)| to != *from)
+            .map(|(to, &from)| (rows[from], rows[to]))
+            .collect();
+        let mut moved: Vec<u32> = dest.keys().copied().collect();
+        moved.sort_unstable();
+
+        let in_moved = |at: &CellRef| range.contains_col(at.col) && dest.contains_key(&at.row);
+        let mut cells: Vec<CellRef> = grid.cells.keys().copied().filter(in_moved).collect();
+        cells.sort_unstable();
+        let formats = grid.formats.clone();
+        let mut cell_formats: Vec<(CellRef, NumberFormat)> = grid
+            .cell_formats
+            .iter()
+            .filter(|(at, _)| in_moved(at))
+            .map(|(at, f)| (*at, f.clone()))
+            .collect();
+        cell_formats.sort_unstable_by_key(|(at, _)| *at);
+
+        let taken: Vec<(CellRef, Cell)> = cells
+            .iter()
+            .filter_map(|at| Some((*at, self.take(Addr { sheet, at: *at })?)))
+            .collect();
+        let mut touched: Vec<Addr> = Vec::with_capacity(taken.len() * 2);
+        for (from, cell) in &taken {
+            let to = CellRef::new(dest[&from.row], from.col);
+            let addr = Addr { sheet, at: to };
+            let shifted = cell.formula().map(|_| {
+                let src = cell.input.strip_prefix('=').unwrap_or(&cell.input);
+                let rows = i64::from(to.row) - i64::from(from.row);
+                format!("={}", formula::shift_references(src, rows, 0))
+            });
+            match shifted {
+                Some(input) => {
+                    let content = self.lenient_content(&input);
+                    self.write(addr, &input, content);
+                    // It computes what it did before, so keeps its format.
+                    if let Some(c) = self.cell_mut(addr) {
+                        c.implicit = cell.implicit.clone();
+                    }
+                }
+                None => self.put(addr, cell.clone()),
+            }
+            touched.push(Addr { sheet, at: *from });
+            touched.push(addr);
+        }
+        // Cells left empty by rows moving away change too.
+        touched.extend(cells.iter().map(|at| Addr { sheet, at: *at }));
+
+        let cols = (range.start.col, range.end.col);
+        if let Some(grid) = self.grid_mut(sheet) {
+            for (at, _) in &cell_formats {
+                grid.cell_formats.remove(at);
+            }
+            for (at, f) in &cell_formats {
+                grid.cell_formats
+                    .insert(CellRef::new(dest[&at.row], at.col), f.clone());
+            }
+            grid.formats = std::mem::take(&mut grid.formats)
+                .into_iter()
+                .flat_map(|(layer, f)| {
+                    let parts =
+                        permute_layer(layer, cols, &moved, &dest).unwrap_or_else(|| vec![layer]);
+                    parts.into_iter().map(move |r| (r, f.clone()))
+                })
+                .collect();
+        }
+        touched.sort_unstable();
+        touched.dedup();
+        self.recalculate(&touched);
+        Ok(SortUndo {
+            sheet,
+            range,
+            keys: keys.to_vec(),
+            rows: moved,
+            before: taken,
+            formats,
+            cell_formats,
+        })
+    }
+
+    /// Reverses a [`Book::sort`]. Returns the sheet, range and keys that
+    /// redo it.
+    pub fn undo_sort(&mut self, undo: SortUndo) -> (SheetId, CellRange, Vec<SortKey>) {
+        let SortUndo {
+            sheet,
+            range,
+            keys,
+            rows,
+            before,
+            formats,
+            cell_formats,
+        } = undo;
+        let in_rows =
+            |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
+        let current: Vec<CellRef> = self
+            .grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.cells.keys())
+            .copied()
+            .filter(in_rows)
+            .collect();
+        let mut touched: Vec<Addr> = current.iter().map(|at| Addr { sheet, at: *at }).collect();
+        for addr in &touched {
+            self.remove(*addr);
+        }
+        for (at, cell) in before {
+            let addr = Addr { sheet, at };
+            self.put(addr, cell);
+            touched.push(addr);
+        }
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.formats = formats;
+            grid.cell_formats.retain(|at, _| !in_rows(at));
+            grid.cell_formats.extend(cell_formats);
+        }
+        touched.sort_unstable();
+        touched.dedup();
+        self.recalculate(&touched);
+        (sheet, range, keys)
+    }
+
+    /// The block of data around `at`, bounded by empty rows and columns
+    /// (Excel's "current region"): `at` itself when nothing surrounds it.
+    pub fn current_region(&self, sheet: SheetId, at: CellRef) -> CellRange {
+        let occupied = |row: u32, col: u32| self.is_occupied(sheet, CellRef::new(row, col));
+        let (mut top, mut left, mut bottom, mut right) = (at.row, at.col, at.row, at.col);
+        // Each side grows while the line beyond it (corners included) holds
+        // something; repeat until no side moves.
+        loop {
+            let mut grew = false;
+            let (c0, c1) = (left.saturating_sub(1), (right + 1).min(MAX_COLS - 1));
+            while top > 0 && (c0..=c1).any(|c| occupied(top - 1, c)) {
+                top -= 1;
+                grew = true;
+            }
+            while bottom + 1 < MAX_ROWS && (c0..=c1).any(|c| occupied(bottom + 1, c)) {
+                bottom += 1;
+                grew = true;
+            }
+            let (r0, r1) = (top.saturating_sub(1), (bottom + 1).min(MAX_ROWS - 1));
+            while left > 0 && (r0..=r1).any(|r| occupied(r, left - 1)) {
+                left -= 1;
+                grew = true;
+            }
+            while right + 1 < MAX_COLS && (r0..=r1).any(|r| occupied(r, right + 1)) {
+                right += 1;
+                grew = true;
+            }
+            if !grew {
+                break;
+            }
+        }
+        CellRange::new(CellRef::new(top, left), CellRef::new(bottom, right))
+    }
+
+    /// Whether the first row of `range` looks like column headings rather
+    /// than data: it holds only text, and in some column (the sort column
+    /// `col` included) that text sits over a number, boolean or error.
+    pub fn has_header_row(&self, sheet: SheetId, range: CellRange, col: u32) -> bool {
+        if range.rows() < 2 {
+            return false;
+        }
+        let (first, second) = (range.start.row, range.start.row + 1);
+        let value = |row: u32, col: u32| self.get(sheet, CellRef::new(row, col));
+        let is_text = |v: Option<&CellValue>| matches!(v, Some(CellValue::Text(_)));
+        let all_text = (range.start.col..=range.end.col)
+            .all(|c| value(first, c).is_none() || is_text(value(first, c)));
+        let over_data = |c: u32| {
+            let below = value(second, c);
+            is_text(value(first, c)) && below.is_some() && !is_text(below)
+        };
+        is_text(value(first, col))
+            && all_text
+            && (over_data(col) || (range.start.col..=range.end.col).any(over_data))
+    }
+}
+
+/// The parts of a format layer after the rows in `moved` (sorted) move as
+/// `dest` says, within columns `cols`; `None` when the layer is unchanged.
+/// Parts outside the columns keep the layer's rows, and inside them each
+/// moved row takes its format along.
+fn permute_layer(
+    layer: CellRange,
+    cols: (u32, u32),
+    moved: &[u32],
+    dest: &HashMap<u32, u32>,
+) -> Option<Vec<CellRange>> {
+    let (c0, c1) = (layer.start.col.max(cols.0), layer.end.col.min(cols.1));
+    let (r0, r1) = (layer.start.row, layer.end.row);
+    if c0 > c1 {
+        return None;
+    }
+    let lo = moved.partition_point(|r| *r < r0);
+    let hi = moved.partition_point(|r| *r <= r1);
+    let inside = &moved[lo..hi];
+    // Moved rows only trade places with each other, so a layer covering
+    // all of them, or none, covers the same cells afterwards.
+    if inside.is_empty() || inside.len() == moved.len() {
+        return None;
+    }
+    let rect = |(a, b): (u32, u32), (c, d): (u32, u32)| {
+        CellRange::new(CellRef::new(a, c), CellRef::new(b, d))
+    };
+    let mut out = Vec::new();
+    if layer.start.col < c0 {
+        out.push(rect((r0, r1), (layer.start.col, c0 - 1)));
+    }
+    if c1 < layer.end.col {
+        out.push(rect((r0, r1), (c1 + 1, layer.end.col)));
+    }
+    // Rows of the layer that stay, then where the moved ones land.
+    let mut spans: Vec<(u32, u32)> = Vec::with_capacity(inside.len() * 2 + 1);
+    let mut next = r0;
+    for &row in inside {
+        if row > next {
+            spans.push((next, row - 1));
+        }
+        next = row + 1;
+    }
+    if next <= r1 {
+        spans.push((next, r1));
+    }
+    spans.extend(inside.iter().map(|r| (dest[r], dest[r])));
+    spans.sort_unstable();
+    let mut merged: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
+    for (a, b) in spans {
+        match merged.last_mut() {
+            Some(last) if a <= last.1 + 1 => last.1 = last.1.max(b),
+            _ => merged.push((a, b)),
+        }
+    }
+    out.extend(merged.into_iter().map(|rows| rect(rows, (c0, c1))));
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CellError, CellValue};
+
+    const S: SheetId = SheetId(0);
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn range(s: &str) -> CellRange {
+        let (a, b) = s.split_once(':').unwrap_or((s, s));
+        CellRange::new(at(a), at(b))
+    }
+
+    fn book(inputs: &[(&str, &str)]) -> Book {
+        let mut book = Book::new();
+        for (cell, input) in inputs {
+            book.set_input(S, at(cell), input).unwrap();
+        }
+        book
+    }
+
+    /// What column `col` shows in rows `rows`, blank as "".
+    fn column(book: &Book, col: &str, rows: std::ops::RangeInclusive<u32>) -> Vec<String> {
+        rows.map(|r| {
+            book.display(S, at(&format!("{col}{r}")))
+                .unwrap_or_default()
+        })
+        .collect()
+    }
+
+    #[test]
+    fn values_order_like_excel() {
+        use CellValue::*;
+        let ascending = [
+            Number(-2.),
+            Number(10.),
+            Text("apple".into()),
+            Text("Banana".into()),
+            Text("cherry".into()),
+            Bool(false),
+            Bool(true),
+            Error(CellError::NA),
+        ];
+        for pair in ascending.windows(2) {
+            let (a, b) = (Some(&pair[0]), Some(&pair[1]));
+            assert_eq!(compare_values(a, b, false), Ordering::Less, "{pair:?}");
+            assert_eq!(compare_values(a, b, true), Ordering::Greater, "{pair:?}");
+        }
+        // Case is ignored, errors are all alike, and blanks are always last.
+        let (upper, lower) = (Text("APPLE".into()), Text("apple".into()));
+        assert_eq!(
+            compare_values(Some(&upper), Some(&lower), false),
+            Ordering::Equal
+        );
+        let (div0, na) = (Error(CellError::Div0), Error(CellError::NA));
+        assert_eq!(
+            compare_values(Some(&div0), Some(&na), false),
+            Ordering::Equal
+        );
+        for descending in [false, true] {
+            for v in &ascending {
+                assert_eq!(compare_values(None, Some(v), descending), Ordering::Greater);
+            }
+        }
+    }
+
+    #[test]
+    fn sorts_mixed_values_with_blanks_last_both_ways() {
+        let mut book = book(&[
+            ("A1", "pear"),
+            ("A2", "TRUE"),
+            ("A3", "3"),
+            ("A5", "#N/A"),
+            ("A6", "Apple"),
+            ("A7", "-1"),
+            ("B1", "1"),
+            ("B2", "2"),
+            ("B3", "3"),
+            ("B4", "4"),
+            ("B5", "5"),
+            ("B6", "6"),
+            ("B7", "7"),
+        ]);
+        let undo = book
+            .sort(S, range("A1:B7"), &[SortKey::ascending(0)])
+            .unwrap();
+        assert_eq!(
+            column(&book, "A", 1..=7),
+            ["-1", "3", "Apple", "pear", "TRUE", "#N/A", ""]
+        );
+        assert_eq!(
+            column(&book, "B", 1..=7),
+            ["7", "3", "6", "1", "2", "5", "4"],
+            "rows move whole"
+        );
+        book.undo_sort(undo);
+        book.sort(S, range("A1:B7"), &[SortKey::descending(0)])
+            .unwrap();
+        assert_eq!(
+            column(&book, "A", 1..=7),
+            ["#N/A", "TRUE", "pear", "Apple", "3", "-1", ""]
+        );
+    }
+
+    #[test]
+    fn later_keys_break_ties_and_equal_rows_keep_their_order() {
+        let mut book = book(&[
+            ("A1", "b"),
+            ("B1", "1"),
+            ("C1", "first"),
+            ("A2", "a"),
+            ("B2", "2"),
+            ("A3", "b"),
+            ("B3", "2"),
+            ("A4", "a"),
+            ("B4", "1"),
+            ("A5", "b"),
+            ("B5", "1"),
+            ("C5", "second"),
+        ]);
+        book.sort(
+            S,
+            range("A1:C5"),
+            &[SortKey::ascending(0), SortKey::descending(1)],
+        )
+        .unwrap();
+        assert_eq!(column(&book, "A", 1..=5), ["a", "a", "b", "b", "b"]);
+        assert_eq!(column(&book, "B", 1..=5), ["2", "1", "2", "1", "1"]);
+        assert_eq!(column(&book, "C", 1..=5), ["", "", "", "first", "second"]);
+        assert_eq!(
+            book.sort(S, range("A1:B5"), &[SortKey::ascending(2)])
+                .unwrap_err(),
+            SortError::KeyOutsideRange
+        );
+    }
+
+    #[test]
+    fn formulas_move_with_their_rows() {
+        let mut book = book(&[
+            ("A1", "3"),
+            ("B1", "30"),
+            ("C1", "=A1*B1"),
+            ("D1", "=A1/$F$1"),
+            ("A2", "1"),
+            ("B2", "10"),
+            ("C2", "=A2*B2"),
+            ("D2", "=A2/$F$1"),
+            ("A3", "2"),
+            ("B3", "20"),
+            ("C3", "=A3*B3"),
+            ("D3", "=A3/$F$1"),
+            ("F1", "10"),
+            ("F2", "=SUM(C1:C3)"),
+            ("F3", "=C1"),
+        ]);
+        let before: Vec<_> = ["C1", "C2", "C3", "F2", "F3"]
+            .iter()
+            .map(|c| book.input(S, at(c)).unwrap().to_owned())
+            .collect();
+        let undo = book
+            .sort(S, range("A1:D3"), &[SortKey::ascending(0)])
+            .unwrap();
+        assert_eq!(book.input(S, at("C1")), Some("=A1*B1"));
+        assert_eq!(book.input(S, at("D3")), Some("=A3/$F$1"));
+        assert_eq!(column(&book, "C", 1..=3), ["10", "40", "90"]);
+        assert_eq!(column(&book, "D", 1..=3), ["0.1", "0.2", "0.3"]);
+        // Formulas outside the range keep reading the same cells.
+        assert_eq!(book.input(S, at("F3")), Some("=C1"));
+        assert_eq!(book.display(S, at("F3")).as_deref(), Some("10"));
+        assert_eq!(book.display(S, at("F2")).as_deref(), Some("140"));
+        // Moved cells keep recalculating from their new places.
+        book.set_input(S, at("B1"), "100").unwrap();
+        assert_eq!(book.display(S, at("C1")).as_deref(), Some("100"));
+
+        book.set_input(S, at("B1"), "10").unwrap();
+        book.undo_sort(undo);
+        let after: Vec<_> = ["C1", "C2", "C3", "F2", "F3"]
+            .iter()
+            .map(|c| book.input(S, at(c)).unwrap().to_owned())
+            .collect();
+        assert_eq!(after, before);
+        assert_eq!(column(&book, "C", 1..=3), ["90", "10", "40"]);
+    }
+
+    #[test]
+    fn references_to_other_rows_keep_their_offset() {
+        // A running total reads the row above, wherever the row lands.
+        let mut book = book(&[("A1", "2"), ("B1", "=A1"), ("A2", "1"), ("B2", "=B1+A2")]);
+        book.sort(S, range("A1:B2"), &[SortKey::ascending(0)])
+            .unwrap();
+        // B2 moved up to row 1, so "the row above" is off the sheet.
+        assert_eq!(book.input(S, at("B1")), Some("=#REF!+A1"));
+        assert_eq!(book.input(S, at("B2")), Some("=A2"));
+    }
+
+    #[test]
+    fn number_formats_move_with_their_cells() {
+        let mut book = book(&[
+            ("A1", "3"),
+            ("A2", "1"),
+            ("A3", "2"),
+            ("B1", "50%"),
+            ("B2", "0.25"),
+            ("B3", "0.5"),
+            ("C1", "7"),
+        ]);
+        book.set_cell_format(S, at("B3"), Some(NumberFormat::new("0.00")));
+        book.set_format(S, range("A1"), NumberFormat::new("0.0"));
+        // A layer over all the sorted rows of a column stays as it is.
+        book.set_format(S, range("C1:C1048576"), NumberFormat::new("0.000"));
+        let layers = book.format_layers(S).to_vec();
+        let undo = book
+            .sort(S, range("A1:B3"), &[SortKey::ascending(0)])
+            .unwrap();
+        assert_eq!(column(&book, "A", 1..=3), ["1", "2", "3.0"]);
+        assert_eq!(column(&book, "B", 1..=3), ["0.25", "0.50", "50%"]);
+        assert_eq!(column(&book, "C", 1..=1), ["7.000"]);
+        let ranges: Vec<String> = book
+            .format_layers(S)
+            .iter()
+            .map(|(r, _)| r.to_string())
+            .collect();
+        assert_eq!(ranges, ["A3", "C1:C1048576"]);
+        book.undo_sort(undo);
+        assert_eq!(book.format_layers(S), layers);
+        assert_eq!(column(&book, "B", 1..=3), ["50%", "0.25", "0.50"]);
+    }
+
+    #[test]
+    fn layers_split_where_rows_leave_them() {
+        let dest: HashMap<u32, u32> = [(0, 2), (2, 0)].into();
+        // B1:D2 with columns A..C sorting rows 1 and 3 swapped.
+        let parts = permute_layer(range("B1:D2"), (0, 2), &[0, 2], &dest).unwrap();
+        let parts: Vec<String> = parts.iter().map(ToString::to_string).collect();
+        assert_eq!(parts, ["D1:D2", "B2:C3"]);
+        assert_eq!(permute_layer(range("A1:C3"), (0, 2), &[0, 2], &dest), None);
+        assert_eq!(permute_layer(range("E1:E3"), (0, 2), &[0, 2], &dest), None);
+    }
+
+    #[test]
+    fn hidden_rows_stay_put() {
+        let mut book = book(&[("A1", "3"), ("A2", "1"), ("A3", "2"), ("A4", "0")]);
+        book.set_row_hidden(S, 1, true);
+        book.sort(S, range("A1:A4"), &[SortKey::ascending(0)])
+            .unwrap();
+        assert_eq!(column(&book, "A", 1..=4), ["0", "1", "2", "3"]);
+        book.set_input(S, at("A2"), "9").unwrap();
+        book.sort(S, range("A1:A4"), &[SortKey::descending(0)])
+            .unwrap();
+        assert_eq!(column(&book, "A", 1..=4), ["3", "9", "2", "0"]);
+    }
+
+    #[test]
+    fn current_region_is_bounded_by_empty_lines() {
+        let book = book(&[
+            ("B2", "h"),
+            ("C2", "h"),
+            ("B3", "1"),
+            ("D4", "diagonal"),
+            ("B6", "apart"),
+        ]);
+        assert_eq!(book.current_region(S, at("B2")), range("B2:D4"));
+        assert_eq!(book.current_region(S, at("C3")), range("B2:D4"));
+        assert_eq!(book.current_region(S, at("B6")), range("B6"));
+        assert_eq!(book.current_region(S, at("F9")), range("F9"));
+        let corner = self::book(&[("A1", "x"), ("A2", "y")]);
+        assert_eq!(corner.current_region(S, at("A1")), range("A1:A2"));
+    }
+
+    #[test]
+    fn header_rows_are_text_over_data() {
+        let book = book(&[
+            ("A1", "Name"),
+            ("B1", "Age"),
+            ("A2", "Ann"),
+            ("B2", "31"),
+            ("A3", "Bob"),
+            ("B3", "27"),
+            ("D1", "Fruit"),
+            ("D2", "pear"),
+            ("D3", "apple"),
+            ("F1", "10"),
+            ("F2", "20"),
+            ("H1", "Total"),
+            ("I1", "12"),
+            ("H2", "x"),
+            ("I2", "5"),
+        ]);
+        assert!(book.has_header_row(S, range("B1:B3"), 1));
+        // Over text in the sort column, other columns give it away.
+        assert!(book.has_header_row(S, range("A1:B3"), 0));
+        // Text over text alone, or numbers on top, is data.
+        assert!(!book.has_header_row(S, range("D1:D3"), 3));
+        assert!(!book.has_header_row(S, range("F1:F2"), 5));
+        assert!(
+            !book.has_header_row(S, range("H1:I2"), 7),
+            "a number on top"
+        );
+        assert!(!book.has_header_row(S, range("B1"), 1), "one row");
+    }
+}
