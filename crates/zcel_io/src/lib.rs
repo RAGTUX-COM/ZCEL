@@ -10,7 +10,7 @@ use std::fmt;
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use rust_xlsxwriter::{Format as CellStyle, Formula, Workbook};
+use rust_xlsxwriter::{FilterCondition, Format as CellStyle, Formula, Workbook, Worksheet};
 use std::collections::HashMap;
 
 use zcel_core::{
@@ -220,6 +220,10 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
                     .clone();
                 book.set_cell_format(sheet, *at, Some(format));
             }
+            for &row in &layout.hidden_rows {
+                book.set_row_hidden(sheet, row, true);
+            }
+            book.set_auto_filter(sheet, layout.auto_filter.clone());
         }
     }
     Ok(book)
@@ -238,6 +242,7 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
             let pixels = (f64::from(width) * 7.).round() as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
+        write_filter(book, sheet, worksheet)?;
         let Some(used) = book.used_range(sheet) else {
             continue;
         };
@@ -279,6 +284,36 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
         }
     }
     workbook.save(path)?;
+    Ok(())
+}
+
+/// The sheet's AutoFilter and hidden rows. Rows are hidden as the book
+/// has them rather than by the writer re-running the filter.
+fn write_filter(book: &Book, sheet: SheetId, worksheet: &mut Worksheet) -> Result<(), Error> {
+    if let Some(filter) = book.auto_filter(sheet) {
+        let r = filter.range;
+        // MAX_COLS is 16 384, so every column fits in a u16.
+        worksheet.autofilter(r.start.row, r.start.col as u16, r.end.row, r.end.col as u16)?;
+        for (col, f) in &filter.columns {
+            // A column showing nothing has no list to write; its rows are
+            // still saved as hidden.
+            if f.values.is_empty() && !f.blanks {
+                continue;
+            }
+            let mut condition = FilterCondition::new();
+            for value in &f.values {
+                condition = condition.add_list_filter(value.as_str());
+            }
+            if f.blanks {
+                condition = condition.add_list_blanks_filter();
+            }
+            worksheet.filter_column(*col as u16, &condition)?;
+        }
+        worksheet.filter_automatic_off();
+    }
+    for row in book.hidden_rows(sheet) {
+        worksheet.set_row_hidden(row)?;
+    }
     Ok(())
 }
 
@@ -510,6 +545,52 @@ mod tests {
         assert_eq!(widths[0].0, 2);
         assert!((widths[0].1 - 150. / 7.).abs() < 1. / 256., "{widths:?}");
         assert_eq!(loaded.col_widths(summary).count(), 0);
+    }
+
+    #[test]
+    fn xlsx_round_trips_filters_and_hidden_rows() {
+        use zcel_core::{CellRange, ColumnFilter};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("filtered.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (cell, input) in [
+            ("B2", "Region"),
+            ("C2", "Sales"),
+            ("B3", "East"),
+            ("C3", "10"),
+            ("B4", "West"),
+            ("C4", "20"),
+            ("B5", "North"),
+            ("C5", "30"),
+            ("C6", "40"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        book.add_auto_filter(s, CellRange::new(at("B2"), at("C6")));
+        let only = |values: &[&str], blanks| ColumnFilter {
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+            blanks,
+        };
+        book.set_column_filter(s, 1, Some(only(&["East", "North"], true)));
+        book.set_column_filter(s, 2, Some(only(&["10", "40"], false)));
+        book.set_row_hidden(s, 9, true); // outside the filter
+        let hidden: Vec<u32> = book.hidden_rows(s).collect();
+        assert_eq!(hidden, [3, 4, 9]);
+        save(&book, s, &path).unwrap();
+
+        let loaded = load(&path).unwrap();
+        let s = loaded.first_sheet();
+        assert_eq!(loaded.hidden_rows(s).collect::<Vec<_>>(), hidden);
+        assert_eq!(loaded.auto_filter(s), book.auto_filter(s));
+        // A column that shows nothing has no list to save.
+        let mut book = loaded;
+        book.set_column_filter(s, 2, Some(only(&[], false)));
+        save(&book, s, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        let filter = loaded.auto_filter(s).unwrap();
+        assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(loaded.hidden_rows(s).count(), 5);
     }
 
     #[test]

@@ -264,10 +264,10 @@ impl Workbook {
                     .whitespace_nowrap()
                     .child(count),
             )
-            .child(self.button("Previous", true, cx, |this, window, cx| {
+            .child(self.find_button("Previous", true, cx, |this, window, cx| {
                 this.find_step(false, window, cx)
             }))
-            .child(self.button("Next", true, cx, |this, window, cx| {
+            .child(self.find_button("Next", true, cx, |this, window, cx| {
                 this.find_step(true, window, cx)
             }))
             .child(div().w(px(8.)))
@@ -323,7 +323,7 @@ impl Workbook {
                 },
             ))
             .child(div().flex_1())
-            .child(self.button("\u{d7}", true, cx, |this, window, cx| {
+            .child(self.find_button("\u{d7}", true, cx, |this, window, cx| {
                 this.close_find(window, cx)
             }));
 
@@ -332,12 +332,14 @@ impl Workbook {
             Self::row("Replace")
                 .child(self.render_field(Field::Replacement, window, cx))
                 .child(div().w(px(84.)))
-                .child(self.button("Replace", can_replace, cx, |this, _, cx| {
+                .child(self.find_button("Replace", can_replace, cx, |this, _, cx| {
                     this.replace(false, cx)
                 }))
-                .child(self.button("Replace All", can_replace, cx, |this, _, cx| {
-                    this.replace(true, cx)
-                }))
+                .child(
+                    self.find_button("Replace All", can_replace, cx, |this, _, cx| {
+                        this.replace(true, cx)
+                    }),
+                )
         });
 
         Some(
@@ -369,7 +371,7 @@ impl Workbook {
     }
 
     /// A clickable label. Clicks keep the focus where it is.
-    fn button(
+    fn find_button(
         &self,
         label: &'static str,
         enabled: bool,
@@ -410,7 +412,7 @@ impl Workbook {
         cx: &mut Context<Self>,
         flip: impl Fn(&mut FindBar) + 'static,
     ) -> Div {
-        self.button(label, enabled, cx, move |this, _, cx| {
+        self.find_button(label, enabled, cx, move |this, _, cx| {
             flip(&mut this.find);
             cx.notify();
         })

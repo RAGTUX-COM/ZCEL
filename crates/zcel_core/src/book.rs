@@ -1,7 +1,7 @@
 //! A workbook: named sheets of cells whose formulas are kept up to date,
 //! including formulas that read other sheets.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
@@ -9,6 +9,12 @@ use crate::{
     Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
     MAX_ROWS, NumberFormat, SheetId,
 };
+
+mod filter;
+mod sort;
+
+pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
+pub use sort::{SortError, SortKey, SortUndo, compare_values};
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
 /// index; larger ones are kept in a list that is scanned on each change.
@@ -77,6 +83,9 @@ struct Grid {
     cell_formats: HashMap<CellRef, NumberFormat>,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, f32>,
+    /// Rows that take no space on screen: filtered out, or hidden in a file.
+    hidden_rows: BTreeSet<u32>,
+    filter: Option<AutoFilter>,
 }
 
 #[derive(Debug, Clone)]
@@ -138,12 +147,15 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats and column widths, kept to undo moving them.
+/// A sheet's formats, column widths, hidden rows and filter, kept to undo
+/// moving them.
 #[derive(Debug, Clone)]
 struct Layout {
     formats: Vec<(CellRange, NumberFormat)>,
     cell_formats: HashMap<CellRef, NumberFormat>,
     col_widths: BTreeMap<u32, f32>,
+    hidden_rows: BTreeSet<u32>,
+    filter: Option<AutoFilter>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -727,6 +739,8 @@ impl Book {
             formats: grid.formats.clone(),
             cell_formats: grid.cell_formats.clone(),
             col_widths: grid.col_widths.clone(),
+            hidden_rows: grid.hidden_rows.clone(),
+            filter: grid.filter.clone(),
         };
         let (before, touched) = self.shift_lines(sheet, edit);
         self.recalculate(&touched);
@@ -752,6 +766,8 @@ impl Book {
             grid.formats = layout.formats;
             grid.cell_formats = layout.cell_formats;
             grid.col_widths = layout.col_widths;
+            grid.hidden_rows = layout.hidden_rows;
+            grid.filter = layout.filter;
         }
         for (addr, cell) in before {
             self.put(addr, cell);
@@ -795,6 +811,7 @@ impl Book {
                     .filter_map(|(col, w)| Some((edit.map_line(col)?, w)))
                     .collect();
             }
+            filter::shift_lines(grid, &edit);
         }
 
         let mut affected: Vec<Addr> = self

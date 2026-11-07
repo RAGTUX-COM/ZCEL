@@ -15,6 +15,10 @@ mod find;
 
 pub use find::Replaced;
 
+mod data;
+
+use data::DataStep;
+
 /// Width of a column nobody has resized, in characters as files store
 /// them: the common spreadsheet default of 8.43 digits plus cell padding.
 pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
@@ -39,6 +43,8 @@ struct Change {
     formats: Option<Vec<(CellRange, NumberFormat)>>,
     /// Rows or columns inserted or deleted, to reverse.
     lines: Option<LinesStep>,
+    /// A sort or filter change, to reverse.
+    data: Option<DataStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -657,7 +663,17 @@ impl GridState {
             }
         }
         let from = if extend { self.extent } else { self.active };
-        self.select(from.offset(dr, dc), extend);
+        self.select(self.step(from, dr, dc), extend);
+    }
+
+    /// `from` moved by `rows` rows, skipping hidden ones, and `cols` columns.
+    fn step(&self, from: CellRef, rows: i64, cols: i64) -> CellRef {
+        let to = from.offset(0, cols);
+        if rows == 0 {
+            return to;
+        }
+        let row = self.book.step_visible_rows(self.sheet, from.row, rows);
+        CellRef::new(row, to.col)
     }
 
     /// Cmd/Ctrl + arrow: jump to the edge of the current data region.
@@ -666,7 +682,8 @@ impl GridState {
             return;
         }
         let from = if extend { self.extent } else { self.active };
-        let to = self.book.jump(self.sheet, from, dir);
+        let mut to = self.book.jump(self.sheet, from, dir);
+        to.row = self.book.step_visible_rows(self.sheet, to.row, 0);
         self.select(to, extend);
     }
 
@@ -676,9 +693,9 @@ impl GridState {
             return;
         }
         let rows = i64::from(self.visible_rows) * if down { 1 } else { -1 };
-        self.origin = self.clamp_origin(self.origin.offset(rows, 0));
+        self.origin = self.clamp_origin(self.step(self.origin, rows, 0));
         let from = if extend { self.extent } else { self.active };
-        self.select(from.offset(rows, 0), extend);
+        self.select(self.step(from, rows, 0), extend);
     }
 
     /// Home: caret to start while editing, otherwise column A of this row.
@@ -720,9 +737,12 @@ impl GridState {
         if !self.selection().is_single() {
             self.cycle_in_selection(forward, true);
         } else if let (true, Some(col)) = (forward, self.tab_origin) {
-            self.select(CellRef::new(self.active.row, col).offset(1, 0), false);
+            self.select(self.step(CellRef::new(self.active.row, col), 1, 0), false);
         } else {
-            self.select(self.active.offset(if forward { 1 } else { -1 }, 0), false);
+            self.select(
+                self.step(self.active, if forward { 1 } else { -1 }, 0),
+                false,
+            );
         }
     }
 
@@ -868,6 +888,7 @@ impl GridState {
             edits: inverse,
             formats: None,
             lines: None,
+            data: None,
             view,
         });
         self.redo.clear();
@@ -885,6 +906,7 @@ impl GridState {
             edits: Vec::new(),
             formats: Some(previous),
             lines: None,
+            data: None,
             view: self.view(),
         });
         self.redo.clear();
@@ -954,6 +976,7 @@ impl GridState {
             edits: Vec::new(),
             formats: None,
             lines: Some(LinesStep::Undo(undo)),
+            data: None,
             view,
         });
         self.redo.clear();
@@ -1009,6 +1032,7 @@ impl GridState {
                 self.book.edit_lines(sheet, edit).ok().map(LinesStep::Undo)
             }
         });
+        let data = change.data.and_then(|step| self.revert_data(step));
         let edits = self.book.apply(&change.edits);
         let formats = change.formats.map(|layers| {
             let current = self.book.format_layers(sheet).to_vec();
@@ -1027,6 +1051,7 @@ impl GridState {
             edits,
             formats,
             lines,
+            data,
             view: change.view,
         }
     }
@@ -1230,7 +1255,36 @@ impl GridState {
 
     /// Scrolls the view by whole rows and columns.
     pub fn scroll_by(&mut self, rows: i64, cols: i64) {
-        self.origin = self.clamp_origin(self.origin.offset(rows, cols));
+        self.origin = self.clamp_origin(self.step(self.origin, rows, cols));
+    }
+
+    /// The rows drawn from the top of the view down, hidden ones skipped:
+    /// at most `count`, fewer at the end of the sheet.
+    pub fn rows_on_screen(&self, count: u32) -> Vec<u32> {
+        let mut rows = Vec::with_capacity(count as usize);
+        // The top row may have been hidden since the view last moved.
+        let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
+        while rows.len() < count as usize {
+            rows.push(row);
+            let next = self.book.step_visible_rows(self.sheet, row, 1);
+            if next == row {
+                break;
+            }
+            row = next;
+        }
+        rows
+    }
+
+    /// How many visible rows `row` is below the top of the view (negative
+    /// above it). A hidden row counts as where the next row starts.
+    pub fn rows_below_origin(&self, row: u32) -> i64 {
+        let (lo, hi) = (row.min(self.origin.row), row.max(self.origin.row));
+        let shown = i64::from(hi - lo - self.book.hidden_rows_in(self.sheet, lo..hi));
+        if row >= self.origin.row {
+            shown
+        } else {
+            -shown
+        }
     }
 
     fn scroll_into_view(&mut self, cell: CellRef) {
@@ -1243,8 +1297,9 @@ impl GridState {
         if let Some(row) = row {
             if row < origin.row {
                 origin.row = row;
-            } else if row >= origin.row + self.visible_rows {
-                origin.row = row + 1 - self.visible_rows;
+            } else if self.rows_below_origin(row) >= i64::from(self.visible_rows) {
+                let back = 1 - i64::from(self.visible_rows);
+                origin.row = self.book.step_visible_rows(self.sheet, row, back);
             }
         }
         if let Some(col) = col {
@@ -1258,8 +1313,9 @@ impl GridState {
     }
 
     fn clamp_origin(&self, origin: CellRef) -> CellRef {
+        let row = origin.row.min(MAX_ROWS.saturating_sub(self.visible_rows));
         CellRef::new(
-            origin.row.min(MAX_ROWS.saturating_sub(self.visible_rows)),
+            self.book.step_visible_rows(self.sheet, row, 0),
             origin.col.min(self.leftmost_origin_showing(MAX_COLS - 1)),
         )
     }
@@ -1280,7 +1336,7 @@ mod tests {
         (96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS)
     }
 
-    fn state() -> GridState {
+    pub(super) fn state() -> GridState {
         let mut s = GridState::new(Book::new());
         s.set_digit_width(digit_for_96px_columns());
         s.set_viewport(10, 5. * s.default_col_width());
