@@ -1,6 +1,32 @@
 use std::fmt;
 use std::str::FromStr;
 
+/// Number of rows in a sheet (rows `1..=1_048_576`).
+pub const MAX_ROWS: u32 = 1 << 20;
+/// Number of columns in a sheet (columns `A..=XFD`).
+pub const MAX_COLS: u32 = 1 << 14;
+
+/// One of the four grid directions, used for navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl Direction {
+    /// The `(row, col)` delta of a single step in this direction.
+    pub const fn delta(self) -> (i64, i64) {
+        match self {
+            Self::Up => (-1, 0),
+            Self::Down => (1, 0),
+            Self::Left => (0, -1),
+            Self::Right => (0, 1),
+        }
+    }
+}
+
 /// A zero-based cell coordinate, e.g. `A1` is `CellRef { row: 0, col: 0 }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CellRef {
@@ -11,6 +37,23 @@ pub struct CellRef {
 impl CellRef {
     pub const fn new(row: u32, col: u32) -> Self {
         Self { row, col }
+    }
+
+    /// Moves by `(rows, cols)`, clamping to the sheet bounds.
+    pub fn offset(self, rows: i64, cols: i64) -> Self {
+        let clamp =
+            |v: u32, d: i64, max: u32| (i64::from(v) + d).clamp(0, i64::from(max) - 1) as u32;
+        Self::new(
+            clamp(self.row, rows, MAX_ROWS),
+            clamp(self.col, cols, MAX_COLS),
+        )
+    }
+
+    /// The neighbouring cell in `dir`, or `None` at the sheet edge.
+    pub fn step(self, dir: Direction) -> Option<Self> {
+        let (dr, dc) = dir.delta();
+        let next = self.offset(dr, dc);
+        (next != self).then_some(next)
     }
 }
 
@@ -61,7 +104,7 @@ impl FromStr for CellRef {
         }
 
         let row: u32 = digits.parse().map_err(|_| err())?;
-        if row == 0 {
+        if row == 0 || row > MAX_ROWS || col > MAX_COLS {
             return Err(err());
         }
         Ok(CellRef::new(row - 1, col - 1))
@@ -96,8 +139,21 @@ mod tests {
     }
 
     #[test]
+    fn offset_clamps_to_sheet() {
+        let a1 = CellRef::new(0, 0);
+        assert_eq!(a1.offset(-5, -5), a1);
+        assert_eq!(a1.offset(3, 2), CellRef::new(3, 2));
+        assert_eq!(
+            a1.offset(i64::from(MAX_ROWS) * 2, i64::from(MAX_COLS) * 2),
+            CellRef::new(MAX_ROWS - 1, MAX_COLS - 1)
+        );
+        assert_eq!(a1.step(Direction::Up), None);
+        assert_eq!(a1.step(Direction::Right), Some(CellRef::new(0, 1)));
+    }
+
+    #[test]
     fn rejects_invalid() {
-        for s in ["", "A", "1", "A0", "1A", "A-1", "A1B"] {
+        for s in ["", "A", "1", "A0", "1A", "A-1", "A1B", "XFE1", "A1048577"] {
             assert!(s.parse::<CellRef>().is_err(), "{s:?} should be rejected");
         }
     }

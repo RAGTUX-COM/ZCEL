@@ -1,0 +1,520 @@
+//! The workbook window: formula bar, grid and status bar.
+
+use gpui::{
+    App, Context, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions, div, prelude::*,
+    px, rgb,
+};
+use zcel_core::{CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name};
+
+use crate::state::GridState;
+
+pub const CONTEXT: &str = "Workbook";
+
+const CELL_W: f32 = 96.;
+const CELL_H: f32 = 24.;
+const HEADER_W: f32 = 52.;
+const BAR_H: f32 = 32.;
+const STATUS_H: f32 = 24.;
+/// Rows per wheel "line", matching common spreadsheet defaults.
+const ROWS_PER_LINE: f32 = 3.;
+
+actions!(
+    zcel,
+    [
+        MoveUp,
+        MoveDown,
+        MoveLeft,
+        MoveRight,
+        SelectUp,
+        SelectDown,
+        SelectLeft,
+        SelectRight,
+        JumpUp,
+        JumpDown,
+        JumpLeft,
+        JumpRight,
+        JumpSelectUp,
+        JumpSelectDown,
+        JumpSelectLeft,
+        JumpSelectRight,
+        Confirm,
+        ConfirmUp,
+        TabNext,
+        TabPrev,
+        Cancel,
+        EditCell,
+        Backspace,
+        Delete,
+        PageUp,
+        PageDown,
+        Home,
+        SelectHome,
+        End,
+        GoToStart,
+        SelectAll,
+        Quit,
+    ]
+);
+
+mod colors {
+    use gpui::{Rgba, rgb};
+    pub fn grid_line() -> Rgba {
+        rgb(0xe2e2e2)
+    }
+    pub fn header_bg() -> Rgba {
+        rgb(0xf3f3f3)
+    }
+    pub fn header_active_bg() -> Rgba {
+        rgb(0xdde6f5)
+    }
+    pub fn header_border() -> Rgba {
+        rgb(0xd0d0d0)
+    }
+    pub fn accent() -> Rgba {
+        rgb(0x2f6fde)
+    }
+    pub fn selection_bg() -> Rgba {
+        rgb(0xe9f0fc)
+    }
+    pub fn text() -> Rgba {
+        rgb(0x1f1f1f)
+    }
+    pub fn muted() -> Rgba {
+        rgb(0x5f5f5f)
+    }
+}
+
+pub struct Workbook {
+    state: GridState,
+    focus: FocusHandle,
+    dragging: bool,
+    /// Pixel scroll not yet turned into whole rows/columns (trackpads).
+    scroll_remainder: (f32, f32),
+}
+
+impl Focusable for Workbook {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Workbook {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let mut sheet = Sheet::new();
+        for (cell, input) in [
+            ("A1", "Item"),
+            ("B1", "Qty"),
+            ("C1", "Price"),
+            ("A2", "Apples"),
+            ("B2", "3"),
+            ("C2", "0.5"),
+            ("A3", "Pears"),
+            ("B3", "5"),
+            ("C3", "0.75"),
+        ] {
+            sheet.set_input(cell.parse::<CellRef>().expect("valid ref"), input);
+        }
+        Self {
+            state: GridState::new(sheet),
+            focus: cx.focus_handle(),
+            dragging: false,
+            scroll_remainder: (0., 0.),
+        }
+    }
+
+    /// Runs `f` on the grid state and re-renders.
+    fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
+        f(&mut self.state);
+        cx.notify();
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.control || keystroke.modifiers.platform {
+            return;
+        }
+        let Some(text) = keystroke.key_char.as_deref() else {
+            return;
+        };
+        if text.is_empty() || text.chars().any(char::is_control) {
+            return;
+        }
+        self.update(cx, |s| s.type_text(text));
+        cx.stop_propagation();
+    }
+
+    fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (dx, dy) = match event.delta {
+            ScrollDelta::Lines(p) => (p.x * ROWS_PER_LINE * CELL_H, p.y * ROWS_PER_LINE * CELL_H),
+            ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+        };
+        // Positive deltas reveal content above/left, so scroll the origin back.
+        let (rx, ry) = (self.scroll_remainder.0 - dx, self.scroll_remainder.1 - dy);
+        let (cols, rows) = ((rx / CELL_W).trunc(), (ry / CELL_H).trunc());
+        self.scroll_remainder = (rx - cols * CELL_W, ry - rows * CELL_H);
+        if rows != 0. || cols != 0. {
+            self.update(cx, |s| s.scroll_by(rows as i64, cols as i64));
+        }
+    }
+
+    fn cell_mouse_down(
+        &mut self,
+        cell: CellRef,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus);
+        let extend = event.modifiers.shift;
+        self.update(cx, |s| {
+            s.select(cell, extend);
+            if event.click_count >= 2 && !extend {
+                s.begin_edit();
+            }
+        });
+        self.dragging = !extend && event.click_count < 2;
+    }
+
+    fn cell_mouse_move(
+        &mut self,
+        cell: CellRef,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.dragging || event.pressed_button != Some(MouseButton::Left) {
+            self.dragging = false;
+            return;
+        }
+        if self.state.drag_to(cell) {
+            cx.notify();
+        }
+    }
+
+    // ---- Rendering -------------------------------------------------------
+
+    fn render_formula_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let name = SharedString::from(self.state.selection().to_string());
+        let editing = self.state.editor();
+        let content = match editing {
+            Some(e) => with_caret(e.buffer.split_at_cursor()),
+            None => div().child(SharedString::from(self.state.formula_text().to_owned())),
+        };
+
+        div()
+            .h(px(BAR_H))
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(colors::header_border())
+            .child(
+                div()
+                    .w(px(HEADER_W + CELL_W))
+                    .h_full()
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .border_r_1()
+                    .border_color(colors::header_border())
+                    .child(name),
+            )
+            .child(
+                div()
+                    .w(px(32.))
+                    .flex()
+                    .justify_center()
+                    .text_color(colors::muted())
+                    .italic()
+                    .child("fx"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus);
+                            this.update(cx, GridState::begin_edit);
+                        }),
+                    )
+                    .child(content),
+            )
+    }
+
+    fn header(label: impl Into<SharedString>, width: f32, active: bool) -> gpui::Div {
+        div()
+            .w(px(width))
+            .h(px(CELL_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if active {
+                colors::header_active_bg()
+            } else {
+                colors::header_bg()
+            })
+            .border_r_1()
+            .border_b_1()
+            .border_color(colors::header_border())
+            .text_color(if active {
+                colors::accent()
+            } else {
+                colors::muted()
+            })
+            .child(label.into())
+    }
+
+    fn render_cell(&self, cell: CellRef, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let selection = self.state.selection();
+        let is_active = cell == self.state.active();
+        let selected = selection.contains(cell) && !selection.is_single();
+
+        let base = div()
+            .w(px(CELL_W))
+            .h(px(CELL_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .border_r_1()
+            .border_b_1()
+            .border_color(colors::grid_line())
+            .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
+            .when(is_active, |d| d.border_2().border_color(colors::accent()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    this.cell_mouse_down(cell, event, window, cx)
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event, window, cx| {
+                this.cell_mouse_move(cell, event, window, cx)
+            }));
+
+        if let Some(editor) = self.state.editor().filter(|_| is_active) {
+            return base
+                .px_1()
+                .bg(rgb(0xffffff))
+                .child(with_caret(editor.buffer.split_at_cursor()));
+        }
+
+        let Some(value) = self.state.sheet.get(cell) else {
+            return base;
+        };
+        let text = SharedString::from(value.to_string());
+        let aligned = match value {
+            CellValue::Number(_) => base.justify_end(),
+            CellValue::Bool(_) => base.justify_center(),
+            CellValue::Text(_) => base,
+        };
+        aligned.px_1().whitespace_nowrap().child(text)
+    }
+
+    fn render_grid(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let viewport = window.viewport_size();
+        let grid_w = f32::from(viewport.width) - HEADER_W;
+        let grid_h = f32::from(viewport.height) - BAR_H - STATUS_H - CELL_H;
+        // Whole cells drive scrolling; one extra partial row/column fills the edge.
+        let (full_rows, full_cols) = ((grid_h / CELL_H).floor(), (grid_w / CELL_W).floor());
+        self.state
+            .set_capacity(full_rows.max(1.) as u32, full_cols.max(1.) as u32);
+
+        let origin = self.state.origin();
+        let rows = origin.row..(origin.row + full_rows as u32 + 1).min(MAX_ROWS);
+        let cols = origin.col..(origin.col + full_cols as u32 + 1).min(MAX_COLS);
+        let selection = self.state.selection();
+
+        let column_headers = div()
+            .flex()
+            .child(Self::header("", HEADER_W, false))
+            .children(
+                cols.clone()
+                    .map(|col| Self::header(column_name(col), CELL_W, selection.contains_col(col))),
+            );
+
+        let mut body = Vec::with_capacity(rows.len());
+        for row in rows {
+            let header = Self::header((row + 1).to_string(), HEADER_W, selection.contains_row(row));
+            let cells: Vec<_> = cols
+                .clone()
+                .map(|col| self.render_cell(CellRef::new(row, col), cx))
+                .collect();
+            body.push(div().flex().child(header).children(cells));
+        }
+
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .child(column_headers)
+            .children(body)
+    }
+
+    fn render_status_bar(&self) -> impl IntoElement {
+        let selection = self.state.selection();
+        let summary = (!selection.is_single()).then(|| {
+            let (mut count, mut sum, mut numbers) = (0usize, 0f64, 0usize);
+            for (_, value) in self.state.sheet.values_in(selection) {
+                count += 1;
+                if let CellValue::Number(n) = value {
+                    sum += n;
+                    numbers += 1;
+                }
+            }
+            if numbers > 0 {
+                format!("Sum: {sum}    Count: {count}")
+            } else {
+                format!("Count: {count}")
+            }
+        });
+
+        div()
+            .h(px(STATUS_H))
+            .px_3()
+            .flex()
+            .items_center()
+            .justify_between()
+            .bg(colors::header_bg())
+            .border_t_1()
+            .border_color(colors::header_border())
+            .text_xs()
+            .text_color(colors::muted())
+            .child(self.state.mode_label())
+            .child(summary.unwrap_or_default())
+    }
+}
+
+/// Text with a caret drawn between the two halves.
+fn with_caret((before, after): (&str, &str)) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .whitespace_nowrap()
+        .child(SharedString::from(before.to_owned()))
+        .child(div().w(px(1.)).h(px(16.)).bg(colors::text()))
+        .child(SharedString::from(after.to_owned()))
+}
+
+macro_rules! handlers {
+    ($el:expr, $cx:expr, { $($action:ty => $body:expr),* $(,)? }) => {
+        $el$(.on_action($cx.listener(|this, _: &$action, _, cx| this.update(cx, $body))))*
+    };
+}
+
+impl Render for Workbook {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let grid = self.render_grid(window, cx);
+        let root = div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(0xffffff))
+            .text_color(colors::text())
+            .text_sm()
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.dragging = false),
+            );
+
+        let root = handlers!(root, cx, {
+            MoveUp => |s| s.arrow(Direction::Up, false),
+            MoveDown => |s| s.arrow(Direction::Down, false),
+            MoveLeft => |s| s.arrow(Direction::Left, false),
+            MoveRight => |s| s.arrow(Direction::Right, false),
+            SelectUp => |s| s.arrow(Direction::Up, true),
+            SelectDown => |s| s.arrow(Direction::Down, true),
+            SelectLeft => |s| s.arrow(Direction::Left, true),
+            SelectRight => |s| s.arrow(Direction::Right, true),
+            JumpUp => |s| s.jump(Direction::Up, false),
+            JumpDown => |s| s.jump(Direction::Down, false),
+            JumpLeft => |s| s.jump(Direction::Left, false),
+            JumpRight => |s| s.jump(Direction::Right, false),
+            JumpSelectUp => |s| s.jump(Direction::Up, true),
+            JumpSelectDown => |s| s.jump(Direction::Down, true),
+            JumpSelectLeft => |s| s.jump(Direction::Left, true),
+            JumpSelectRight => |s| s.jump(Direction::Right, true),
+            Confirm => |s| s.confirm(true),
+            ConfirmUp => |s| s.confirm(false),
+            TabNext => |s| s.tab(true),
+            TabPrev => |s| s.tab(false),
+            Cancel => GridState::cancel,
+            EditCell => GridState::toggle_edit,
+            Backspace => GridState::backspace,
+            Delete => GridState::delete,
+            PageUp => |s| s.page(false, false),
+            PageDown => |s| s.page(true, false),
+            Home => |s| s.home(false),
+            SelectHome => |s| s.home(true),
+            End => GridState::end,
+            GoToStart => GridState::go_home,
+            SelectAll => GridState::select_all,
+        });
+
+        root.child(self.render_formula_bar(cx))
+            .child(grid)
+            .child(self.render_status_bar())
+    }
+}
+
+/// Default key bindings, scoped to the workbook.
+pub fn key_bindings() -> Vec<gpui::KeyBinding> {
+    use gpui::KeyBinding;
+    let ctx = Some(CONTEXT);
+    let mut bindings = vec![
+        KeyBinding::new("up", MoveUp, ctx),
+        KeyBinding::new("down", MoveDown, ctx),
+        KeyBinding::new("left", MoveLeft, ctx),
+        KeyBinding::new("right", MoveRight, ctx),
+        KeyBinding::new("shift-up", SelectUp, ctx),
+        KeyBinding::new("shift-down", SelectDown, ctx),
+        KeyBinding::new("shift-left", SelectLeft, ctx),
+        KeyBinding::new("shift-right", SelectRight, ctx),
+        KeyBinding::new("enter", Confirm, ctx),
+        KeyBinding::new("shift-enter", ConfirmUp, ctx),
+        KeyBinding::new("tab", TabNext, ctx),
+        KeyBinding::new("shift-tab", TabPrev, ctx),
+        KeyBinding::new("escape", Cancel, ctx),
+        KeyBinding::new("f2", EditCell, ctx),
+        KeyBinding::new("backspace", Backspace, ctx),
+        KeyBinding::new("delete", Delete, ctx),
+        KeyBinding::new("pageup", PageUp, ctx),
+        KeyBinding::new("pagedown", PageDown, ctx),
+        KeyBinding::new("home", Home, ctx),
+        KeyBinding::new("shift-home", SelectHome, ctx),
+        KeyBinding::new("end", End, ctx),
+    ];
+    // Cmd on macOS, Ctrl elsewhere; both work everywhere.
+    for m in ["cmd", "ctrl"] {
+        bindings.extend([
+            KeyBinding::new(&format!("{m}-up"), JumpUp, ctx),
+            KeyBinding::new(&format!("{m}-down"), JumpDown, ctx),
+            KeyBinding::new(&format!("{m}-left"), JumpLeft, ctx),
+            KeyBinding::new(&format!("{m}-right"), JumpRight, ctx),
+            KeyBinding::new(&format!("{m}-shift-up"), JumpSelectUp, ctx),
+            KeyBinding::new(&format!("{m}-shift-down"), JumpSelectDown, ctx),
+            KeyBinding::new(&format!("{m}-shift-left"), JumpSelectLeft, ctx),
+            KeyBinding::new(&format!("{m}-shift-right"), JumpSelectRight, ctx),
+            KeyBinding::new(&format!("{m}-home"), GoToStart, ctx),
+            KeyBinding::new(&format!("{m}-a"), SelectAll, ctx),
+        ]);
+    }
+    bindings.push(KeyBinding::new("cmd-q", Quit, None));
+    bindings
+}

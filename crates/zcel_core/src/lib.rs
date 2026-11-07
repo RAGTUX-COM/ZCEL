@@ -4,7 +4,11 @@
 //! and benchmarked in isolation.
 
 mod address;
+mod editor;
+mod range;
 mod sheet;
 
-pub use address::{CellRef, ParseCellRefError, column_name};
+pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
+pub use editor::TextBuffer;
+pub use range::CellRange;
 pub use sheet::{CellValue, Sheet};
