@@ -85,6 +85,12 @@ mod colors {
     pub fn muted() -> Rgba {
         rgb(0x5f5f5f)
     }
+    pub fn point() -> Rgba {
+        rgb(0x1e8e3e)
+    }
+    pub fn point_bg() -> Rgba {
+        rgb(0xeaf6ec)
+    }
     pub fn error() -> Rgba {
         rgb(0xc62828)
     }
@@ -180,8 +186,9 @@ impl Workbook {
         window.focus(&self.focus);
         let extend = event.modifiers.shift;
         self.update(cx, |s| {
-            s.select(cell, extend);
-            if event.click_count >= 2 && !extend {
+            let was_editing = s.editor().is_some();
+            s.click(cell, extend);
+            if event.click_count >= 2 && !extend && !was_editing {
                 s.begin_edit();
             }
         });
@@ -301,6 +308,23 @@ impl Workbook {
             .border_color(colors::grid_line())
             .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
             .when(is_active, |d| d.border_2().border_color(colors::accent()))
+            .when_some(
+                self.state.point_range().filter(|r| r.contains(cell)),
+                |d, r| {
+                    // Outline the pointed-at range with a dashed edge.
+                    let edge = |on: bool| if on { px(2.) } else { px(0.) };
+                    let mut d = d
+                        .bg(colors::point_bg())
+                        .border_dashed()
+                        .border_color(colors::point());
+                    let style = d.style();
+                    style.border_widths.top = Some(edge(cell.row == r.start.row).into());
+                    style.border_widths.bottom = Some(edge(cell.row == r.end.row).into());
+                    style.border_widths.left = Some(edge(cell.col == r.start.col).into());
+                    style.border_widths.right = Some(edge(cell.col == r.end.col).into());
+                    d
+                },
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {

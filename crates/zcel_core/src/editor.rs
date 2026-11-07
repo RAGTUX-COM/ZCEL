@@ -37,6 +37,15 @@ impl TextBuffer {
         self.cursor += s.len();
     }
 
+    /// Replaces the bytes in `range` with `s` and puts the caret after it.
+    ///
+    /// # Panics
+    /// If `range` does not lie on `char` boundaries within the text.
+    pub fn replace(&mut self, range: std::ops::Range<usize>, s: &str) {
+        self.text.replace_range(range.clone(), s);
+        self.cursor = range.start + s.len();
+    }
+
     pub fn backspace(&mut self) {
         let prev = self.prev_boundary();
         self.text.replace_range(prev..self.cursor, "");
@@ -97,6 +106,15 @@ mod tests {
         b.move_end();
         b.delete(); // no-op at end
         assert_eq!((b.text(), b.cursor()), ("a", 1));
+    }
+
+    #[test]
+    fn replace_moves_caret_after_insertion() {
+        let mut b = TextBuffer::new("=A1+B2");
+        b.replace(4..6, "C3:D4");
+        assert_eq!(b.split_at_cursor(), ("=A1+C3:D4", ""));
+        b.replace(1..3, "Z9");
+        assert_eq!(b.split_at_cursor(), ("=Z9", "+C3:D4"));
     }
 
     #[test]

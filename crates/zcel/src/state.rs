@@ -18,6 +18,62 @@ pub enum EditKind {
 pub struct Editor {
     pub buffer: TextBuffer,
     pub kind: EditKind,
+    /// A reference being chosen with the arrow keys or mouse ("Point" mode).
+    pub point: Option<Point>,
+}
+
+impl Editor {
+    fn new(text: &str, kind: EditKind) -> Self {
+        Self {
+            buffer: TextBuffer::new(text),
+            kind,
+            point: None,
+        }
+    }
+
+    /// Whether a reference may be inserted at the caret: inside a formula,
+    /// right after an operator, `(` or `,`.
+    fn wants_reference(&self) -> bool {
+        let (before, _) = self.buffer.split_at_cursor();
+        before.starts_with('=')
+            && before
+                .trim_end()
+                .ends_with(['=', '(', ',', '+', '-', '*', '/', '^', '&', '<', '>'])
+    }
+
+    /// Points at `range`: replaces the reference being pointed at, or inserts
+    /// a new one at the caret.
+    fn point_at(&mut self, anchor: CellRef, extent: CellRef) {
+        let at = match &self.point {
+            Some(p) => p.start..p.end,
+            None => self.buffer.cursor()..self.buffer.cursor(),
+        };
+        let text = CellRange::new(anchor, extent).to_string();
+        let end = at.start + text.len();
+        self.buffer.replace(at.clone(), &text);
+        self.point = Some(Point {
+            start: at.start,
+            end,
+            anchor,
+            extent,
+        });
+    }
+}
+
+/// The reference inserted by pointing: where its text sits in the buffer and
+/// which cells it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Point {
+    start: usize,
+    end: usize,
+    anchor: CellRef,
+    extent: CellRef,
+}
+
+impl Point {
+    pub fn range(&self) -> CellRange {
+        CellRange::new(self.anchor, self.extent)
+    }
 }
 
 #[derive(Debug)]
@@ -87,11 +143,17 @@ impl GridState {
     }
 
     pub fn mode_label(&self) -> &'static str {
-        match self.editor.as_ref().map(|e| e.kind) {
+        match &self.editor {
             None => "Ready",
-            Some(EditKind::Enter) => "Enter",
-            Some(EditKind::Edit) => "Edit",
+            Some(e) if e.point.is_some() => "Point",
+            Some(e) if e.kind == EditKind::Enter => "Enter",
+            Some(_) => "Edit",
         }
+    }
+
+    /// The range a formula reference is being pointed at, if any.
+    pub fn point_range(&self) -> Option<CellRange> {
+        self.editor.as_ref()?.point.map(|p| p.range())
     }
 
     /// Tells the state how many whole rows and columns are visible.
@@ -116,9 +178,36 @@ impl GridState {
         self.scroll_into_view(cell);
     }
 
-    /// Mouse drag: extend to `cell`. Returns whether anything changed.
+    /// Mouse press on a cell. While typing a formula where a reference fits,
+    /// this inserts (or with Shift, extends) a reference instead of selecting.
+    pub fn click(&mut self, cell: CellRef, extend: bool) {
+        if let Some(editor) = &mut self.editor
+            && (editor.point.is_some() || editor.wants_reference())
+        {
+            let anchor = match editor.point {
+                Some(p) if extend => p.anchor,
+                _ => cell,
+            };
+            editor.point_at(anchor, cell);
+            return;
+        }
+        self.select(cell, extend);
+    }
+
+    /// Mouse drag: extend the selection, or the pointed-at reference, to
+    /// `cell`. Returns whether anything changed.
     pub fn drag_to(&mut self, cell: CellRef) -> bool {
-        if self.extent == cell || self.editor.is_some() {
+        if let Some(editor) = &mut self.editor {
+            return match editor.point {
+                Some(p) if p.extent != cell => {
+                    editor.point_at(p.anchor, cell);
+                    self.scroll_into_view(cell);
+                    true
+                }
+                _ => false,
+            };
+        }
+        if self.extent == cell {
             return false;
         }
         self.extent = cell;
@@ -136,19 +225,36 @@ impl GridState {
 
     // ---- Keyboard navigation --------------------------------------------
 
-    /// Arrow keys. In Edit mode left/right move the caret instead.
+    /// Arrow keys. While typing a formula they point at a reference; in
+    /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
-        if let Some(editor) = &mut self.editor
-            && editor.kind == EditKind::Edit
-        {
-            match dir {
-                Direction::Left if !extend => editor.buffer.move_left(),
-                Direction::Right if !extend => editor.buffer.move_right(),
-                _ => {}
-            }
-            return;
-        }
         let (dr, dc) = dir.delta();
+        if let Some(editor) = &mut self.editor {
+            if editor.kind == EditKind::Enter
+                && (editor.point.is_some() || editor.wants_reference())
+            {
+                let p = editor.point.unwrap_or(Point {
+                    start: 0,
+                    end: 0,
+                    anchor: self.active,
+                    extent: self.active,
+                });
+                let extent = p.extent.offset(dr, dc);
+                let anchor = if extend { p.anchor } else { extent };
+                editor.point_at(anchor, extent);
+                self.scroll_into_view(extent);
+                return;
+            }
+            if editor.kind == EditKind::Edit {
+                match dir {
+                    Direction::Left if !extend => editor.buffer.move_left(),
+                    Direction::Right if !extend => editor.buffer.move_right(),
+                    _ => {}
+                }
+                editor.point = None;
+                return;
+            }
+        }
         let from = if extend { self.extent } else { self.active };
         self.select(from.offset(dr, dc), extend);
     }
@@ -177,7 +283,10 @@ impl GridState {
     /// Home: caret to start while editing, otherwise column A of this row.
     pub fn home(&mut self, extend: bool) {
         match &mut self.editor {
-            Some(e) if e.kind == EditKind::Edit => e.buffer.move_home(),
+            Some(e) if e.kind == EditKind::Edit => {
+                e.buffer.move_home();
+                e.point = None;
+            }
             _ => {
                 let from = if extend { self.extent } else { self.active };
                 self.select(CellRef::new(from.row, 0), extend);
@@ -191,6 +300,7 @@ impl GridState {
             && e.kind == EditKind::Edit
         {
             e.buffer.move_end();
+            e.point = None;
         }
     }
 
@@ -268,12 +378,12 @@ impl GridState {
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
         match &mut self.editor {
-            Some(e) => e.buffer.insert(text),
+            Some(e) => {
+                e.buffer.insert(text);
+                e.point = None;
+            }
             None => {
-                self.editor = Some(Editor {
-                    buffer: TextBuffer::new(text),
-                    kind: EditKind::Enter,
-                });
+                self.editor = Some(Editor::new(text, EditKind::Enter));
                 self.scroll_into_view(self.active);
             }
         }
@@ -286,7 +396,8 @@ impl GridState {
                 e.kind = match e.kind {
                     EditKind::Enter => EditKind::Edit,
                     EditKind::Edit => EditKind::Enter,
-                }
+                };
+                e.point = None;
             }
             None => self.begin_edit(),
         }
@@ -295,13 +406,13 @@ impl GridState {
     /// Double-click or formula bar click: edit the cell's existing content.
     pub fn begin_edit(&mut self) {
         match &mut self.editor {
-            Some(e) => e.kind = EditKind::Edit,
+            Some(e) => {
+                e.kind = EditKind::Edit;
+                e.point = None;
+            }
             None => {
                 let text = self.sheet.input(self.active).unwrap_or_default();
-                self.editor = Some(Editor {
-                    buffer: TextBuffer::new(text),
-                    kind: EditKind::Edit,
-                });
+                self.editor = Some(Editor::new(text, EditKind::Edit));
                 self.scroll_into_view(self.active);
             }
         }
@@ -321,6 +432,7 @@ impl GridState {
             }
             Err(e) => {
                 editor.kind = EditKind::Edit;
+                editor.point = None;
                 self.error = Some(e.to_string());
                 false
             }
@@ -337,7 +449,10 @@ impl GridState {
     /// typing into it.
     pub fn backspace(&mut self) {
         match &mut self.editor {
-            Some(e) => e.buffer.backspace(),
+            Some(e) => {
+                e.buffer.backspace();
+                e.point = None;
+            }
             None => {
                 // Clearing never involves a formula, so it cannot fail.
                 let _ = self.sheet.set_input(self.active, "");
@@ -349,7 +464,10 @@ impl GridState {
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
         match &mut self.editor {
-            Some(e) => e.buffer.delete(),
+            Some(e) => {
+                e.buffer.delete();
+                e.point = None;
+            }
             None => self.sheet.clear_range(self.selection()),
         }
     }
@@ -571,6 +689,63 @@ mod tests {
         s.confirm(true);
         assert_eq!(s.sheet.get(at("A1")), Some(&CellValue::Number(3.0)));
         assert_eq!((s.active(), s.error()), (at("A2"), None));
+    }
+
+    #[test]
+    fn arrows_point_at_references_while_typing_a_formula() {
+        let mut s = state();
+        s.select(at("C3"), false);
+        s.type_text("=");
+        s.arrow(Direction::Up, false);
+        assert_eq!((s.formula_text(), s.mode_label()), ("=C2", "Point"));
+        s.arrow(Direction::Left, false); // moves the reference, not the cell
+        assert_eq!(s.formula_text(), "=B2");
+        s.arrow(Direction::Down, true); // Shift extends it to a range
+        assert_eq!(s.formula_text(), "=B2:B3");
+        assert_eq!(
+            s.point_range().map(|r| r.to_string()).as_deref(),
+            Some("B2:B3")
+        );
+        s.type_text("*2"); // typing leaves Point mode
+        assert_eq!(s.mode_label(), "Enter");
+        // "=B2:B3*2" then "+": a new reference starts from the active cell.
+        s.type_text("+");
+        s.arrow(Direction::Right, false);
+        assert_eq!(s.formula_text(), "=B2:B3*2+D3");
+        s.type_text(" ");
+        // After a finished reference nothing fits, so the arrow commits and moves.
+        s.arrow(Direction::Down, false);
+        assert_eq!(s.active(), at("C4"));
+        assert_eq!(s.sheet.input(at("C3")), Some("=B2:B3*2+D3 "));
+    }
+
+    #[test]
+    fn clicking_cells_inserts_references_into_formulas() {
+        let mut s = state();
+        s.type_text("=SUM(");
+        s.click(at("B2"), false);
+        assert!(s.drag_to(at("B5")));
+        s.type_text(")+");
+        s.click(at("D1"), false);
+        s.click(at("E1"), false); // replaces the reference still being pointed at
+        assert_eq!(s.formula_text(), "=SUM(B2:B5)+E1");
+        assert_eq!(s.active(), at("A1"));
+        // Outside a formula a click just selects.
+        s.confirm(true);
+        s.type_text("text");
+        s.click(at("D4"), false);
+        assert_eq!(s.active(), at("D4"));
+        assert_eq!(s.sheet.input(at("A2")), Some("text"));
+    }
+
+    #[test]
+    fn edit_mode_arrows_move_the_caret_even_in_formulas() {
+        let mut s = state();
+        s.type_text("=1+");
+        s.toggle_edit();
+        s.arrow(Direction::Left, false);
+        assert_eq!(s.mode_label(), "Edit");
+        assert_eq!(s.formula_text(), "=1+");
     }
 
     #[test]
