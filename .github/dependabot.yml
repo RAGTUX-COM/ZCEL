@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+    ignore:
+      # See README "Note on the libc pin".
+      - dependency-name: libc
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
