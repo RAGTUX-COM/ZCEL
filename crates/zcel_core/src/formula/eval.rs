@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use super::{BinaryOp, Expr, UnaryOp};
+use crate::format::{date_serial, serial_to_datetime};
 use crate::value::{format_general, parse_number};
 use crate::{CellError, CellRange, CellRef, CellValue};
 
@@ -328,6 +329,37 @@ impl Eval<'_> {
                 let digits = if args.len() > 1 { num(1)?.trunc() } else { 0. };
                 Value::number(round_half_away(num(0)?, digits))
             }
+            "DATE" => {
+                let part = |i: usize| num(i).map(|n| n.trunc() as i64);
+                let year = match part(0)? {
+                    // Years 0-1899 count from 1900, as in other spreadsheets.
+                    y @ 0..=1899 => y + 1900,
+                    y => y,
+                };
+                match date_serial(year, part(1)?, part(2)?) {
+                    serial if (0. ..=2_958_465.).contains(&serial) => Value::Number(serial),
+                    _ => return Err(CellError::Num),
+                }
+            }
+            "YEAR" | "MONTH" | "DAY" => {
+                let dt = serial_to_datetime(num(0)?).ok_or(CellError::Num)?;
+                Value::Number(match name {
+                    "YEAR" => dt.year as f64,
+                    "MONTH" => f64::from(dt.month),
+                    _ => f64::from(dt.day),
+                })
+            }
+            "TODAY" | "NOW" => {
+                use chrono::{Datelike, Timelike};
+                let now = chrono::Local::now().naive_local();
+                let date = date_serial(
+                    i64::from(now.year()),
+                    i64::from(now.month()),
+                    i64::from(now.day()),
+                );
+                let time = f64::from(now.num_seconds_from_midnight()) / 86_400.;
+                Value::Number(if name == "NOW" { date + time } else { date })
+            }
             "PI" => Value::Number(std::f64::consts::PI),
             "NA" => return Err(CellError::NA),
             "LEN" => Value::Number(text(0)?.chars().count() as f64),
@@ -569,6 +601,15 @@ mod tests {
             ("ISTEXT(A3)", "TRUE"),
             ("ISERROR(B1)", "TRUE"),
             ("NA()", "#N/A"),
+            ("DATE(2026, 11, 7)", "46333"),
+            ("DATE(126, 11, 7)", "46333"),
+            ("DATE(2026, 14, 1)", "46419"),
+            ("YEAR(46333)", "2026"),
+            ("MONTH(46333)", "11"),
+            ("DAY(46333.75)", "7"),
+            ("YEAR(-1)", "#NUM!"),
+            ("TODAY() > 46000", "TRUE"),
+            ("NOW() >= TODAY()", "TRUE"),
             ("ROUND(PI(), 4)", "3.1416"),
         ] {
             assert_eq!(eval(src), want, "{src:?}");

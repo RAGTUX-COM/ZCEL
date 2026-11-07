@@ -4,9 +4,10 @@
 /// unlimited. Unknown names return `None` and evaluate to `#NAME?`.
 pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
     Some(match name {
-        "PI" | "NA" => (0, Some(0)),
+        "PI" | "NA" | "TODAY" | "NOW" => (0, Some(0)),
         "ABS" | "INT" | "SQRT" | "NOT" | "LEN" | "UPPER" | "LOWER" | "TRIM" | "ISBLANK"
-        | "ISNUMBER" | "ISTEXT" | "ISERROR" => (1, Some(1)),
+        | "ISNUMBER" | "ISTEXT" | "ISERROR" | "YEAR" | "MONTH" | "DAY" => (1, Some(1)),
+        "DATE" => (3, Some(3)),
         "MOD" | "POWER" | "IFERROR" => (2, Some(2)),
         "ROUND" => (1, Some(2)),
         "IF" => (2, Some(3)),

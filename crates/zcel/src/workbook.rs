@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
-    CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name,
+    CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, Sheet, column_name,
     format_general,
 };
 
@@ -45,6 +45,42 @@ struct CellLayout {
 enum Line {
     Row(u32),
     Column(u32),
+}
+
+/// A number as shown in a cell `room` pixels wide. General numbers drop
+/// decimal places (then switch to scientific notation) to fit; numbers in
+/// any other format that do not fit show as `###`, as in other spreadsheets.
+fn fit_number(n: f64, format: Option<&NumberFormat>, room: f32, window: &Window) -> String {
+    let fits = |text: &str| text_width(window, text) <= room;
+    let text = match format {
+        Some(format) => format.format(n),
+        None => format_general(n),
+    };
+    if fits(&text) {
+        return text;
+    }
+    if format.is_none() {
+        let decimals = text.split_once('.').map_or(0, |(_, f)| f.len());
+        for d in (0..decimals).rev() {
+            let shorter = format_general(format!("{n:.d$}").parse().unwrap_or(n));
+            if fits(&shorter) {
+                return shorter;
+            }
+        }
+        for d in (0..=5).rev() {
+            let code = if d == 0 {
+                "0E+00".to_owned()
+            } else {
+                format!("0.{}E+00", "0".repeat(d))
+            };
+            let sci = NumberFormat::new(code).format(n);
+            if fits(&sci) {
+                return sci;
+            }
+        }
+    }
+    let hash = text_width(window, "#").max(1.);
+    "#".repeat((room / hash).floor().max(1.) as usize)
 }
 
 /// Width of `text` in the grid's font.
@@ -114,6 +150,15 @@ actions!(
         Save,
         SaveAs,
         CloseWindow,
+        FormatGeneral,
+        FormatNumber,
+        FormatCurrency,
+        FormatPercent,
+        FormatScientific,
+        FormatDate,
+        FormatTime,
+        IncreaseDecimal,
+        DecreaseDecimal,
         Undo,
         Redo,
         Copy,
@@ -350,7 +395,8 @@ impl Workbook {
         self.state
             .sheet
             .values_in(column)
-            .map(|(_, v)| text_width(window, &v.to_string()) + 2. * CELL_PAD + 2.)
+            .filter_map(|(at, _)| self.state.sheet.display(at))
+            .map(|text| text_width(window, &text) + 2. * CELL_PAD + 2.)
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
             })
@@ -494,6 +540,7 @@ impl Workbook {
         &self,
         cell: CellRef,
         layout: CellLayout,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let selection = self.state.selection();
@@ -540,7 +587,14 @@ impl Workbook {
             // Drawn by the row on top of its neighbours; see `render_grid`.
             return base;
         }
-        let text = SharedString::from(value.to_string());
+        let text = match value {
+            CellValue::Number(n) => {
+                let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
+                fit_number(*n, self.state.sheet.format_at(cell), room, window)
+            }
+            other => other.to_string(),
+        };
+        let text = SharedString::from(text);
         let aligned = match value {
             CellValue::Number(_) => base.justify_end(),
             CellValue::Bool(_) | CellValue::Error(_) => base.justify_center(),
@@ -651,7 +705,7 @@ impl Workbook {
             let cells: Vec<_> = cols
                 .clone()
                 .zip(layout)
-                .map(|(col, layout)| self.render_cell(CellRef::new(row, col), layout, cx))
+                .map(|(col, layout)| self.render_cell(CellRef::new(row, col), layout, window, cx))
                 .collect();
             body.push(
                 div()
@@ -850,6 +904,15 @@ impl Render for Workbook {
             End => GridState::end,
             GoToStart => GridState::go_home,
             SelectAll => GridState::select_all,
+            FormatGeneral => |s| s.set_number_format(NumberFormat::general()),
+            FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
+            FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
+            FormatPercent => |s| s.set_number_format(NumberFormat::new("0%")),
+            FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
+            FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
+            FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
+            IncreaseDecimal => |s| s.change_decimals(1),
+            DecreaseDecimal => |s| s.change_decimals(-1),
             Undo => GridState::undo,
             Redo => GridState::redo,
         });
@@ -966,6 +1029,21 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Paste", Paste),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
+            ],
+        },
+        Menu {
+            name: "Format".into(),
+            items: vec![
+                MenuItem::action("General", FormatGeneral),
+                MenuItem::action("Number", FormatNumber),
+                MenuItem::action("Currency", FormatCurrency),
+                MenuItem::action("Percent", FormatPercent),
+                MenuItem::action("Scientific", FormatScientific),
+                MenuItem::action("Date", FormatDate),
+                MenuItem::action("Time", FormatTime),
+                MenuItem::separator(),
+                MenuItem::action("Increase Decimal", IncreaseDecimal),
+                MenuItem::action("Decrease Decimal", DecreaseDecimal),
             ],
         },
     ]

@@ -6,6 +6,7 @@
 mod address;
 pub mod delimited;
 mod editor;
+pub mod format;
 pub mod formula;
 mod range;
 mod sheet;
@@ -13,6 +14,7 @@ mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use editor::TextBuffer;
+pub use format::NumberFormat;
 pub use formula::FormulaError;
 pub use range::CellRange;
 pub use sheet::Sheet;

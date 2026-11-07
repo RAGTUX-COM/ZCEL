@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::formula::{self, CellSource, Expr, FormulaError};
+use crate::NumberFormat;
+use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::{CellError, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS};
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
@@ -27,6 +28,10 @@ struct Cell {
     /// Exactly what the user typed, shown when the cell is edited.
     input: String,
     content: Content,
+    /// The format implied by the input (`12%`, `2026-11-07`), or for a
+    /// formula, by what it refers to when entered. Derived from the input,
+    /// so undoing an edit restores it too.
+    implicit: Option<NumberFormat>,
 }
 
 impl Cell {
@@ -56,6 +61,8 @@ pub struct Sheet {
     dependents: HashMap<CellRef, HashSet<CellRef>>,
     /// Large ranges read by formulas, as `(range, formula cell)`.
     wide: Vec<(CellRange, CellRef)>,
+    /// Number formats applied to ranges, later layers on top.
+    formats: Vec<(CellRange, NumberFormat)>,
 }
 
 impl Sheet {
@@ -107,7 +114,7 @@ impl Sheet {
             let old = self.input(*at).unwrap_or_default().to_owned();
             previous.push((*at, old));
             let content = Self::content_of(input)
-                .unwrap_or_else(|_| Some(Content::Value(CellValue::Text(input.clone()))));
+                .unwrap_or_else(|_| Some((Content::Value(CellValue::Text(input.clone())), None)));
             self.write(*at, input, content);
         }
         let changed: Vec<CellRef> = edits.iter().map(|(at, _)| *at).collect();
@@ -140,29 +147,126 @@ impl Sheet {
         out
     }
 
-    fn content_of(input: &str) -> Result<Option<Content>, FormulaError> {
+    fn content_of(input: &str) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
             Some(src) => {
                 let expr = formula::parse(src)?;
-                Some(Content::Formula(Box::new(Formula {
+                let formula = Formula {
                     deps: expr.references(),
                     expr,
                     value: CellValue::Number(0.),
-                })))
+                };
+                Some((Content::Formula(Box::new(formula)), None))
             }
-            None => CellValue::parse_input(input).map(Content::Value),
+            None => CellValue::parse_input_with_format(input)
+                .map(|(value, format)| (Content::Value(value), format)),
         })
     }
 
     /// Replaces a cell's content and dependency links, without recalculating.
-    fn write(&mut self, at: CellRef, input: &str, content: Option<Content>) {
+    fn write(
+        &mut self,
+        at: CellRef,
+        input: &str,
+        content: Option<(Content, Option<NumberFormat>)>,
+    ) {
         self.remove(at);
-        if let Some(content) = content {
+        if let Some((content, mut implicit)) = content {
             if let Content::Formula(f) = &content {
                 self.link(at, &f.deps);
+                implicit = self.infer_format(&f.expr);
             }
             let input = input.to_owned();
-            self.cells.insert(at, Cell { input, content });
+            self.cells.insert(
+                at,
+                Cell {
+                    input,
+                    content,
+                    implicit,
+                },
+            );
+        }
+    }
+
+    // ---- Number formats --------------------------------------------------
+
+    /// The format a cell displays numbers with; `None` means General.
+    ///
+    /// A format applied to the cell's range wins; otherwise the format its
+    /// input implied.
+    pub fn format_at(&self, at: CellRef) -> Option<&NumberFormat> {
+        match self.applied_format(at) {
+            Some(f) if f.is_general() => None,
+            Some(f) => Some(f),
+            None => self.cells.get(&at)?.implicit.as_ref(),
+        }
+    }
+
+    fn applied_format(&self, at: CellRef) -> Option<&NumberFormat> {
+        self.formats
+            .iter()
+            .rev()
+            .find(|(range, _)| range.contains(at))
+            .map(|(_, f)| f)
+    }
+
+    /// What a cell shows: its value, with numbers in the cell's format.
+    pub fn display(&self, at: CellRef) -> Option<String> {
+        Some(match self.get(at)? {
+            CellValue::Number(n) => match self.format_at(at) {
+                Some(format) => format.format(*n),
+                None => crate::format_general(*n),
+            },
+            other => other.to_string(),
+        })
+    }
+
+    /// Applies `format` to every cell in `range`, including empty cells and
+    /// cells filled later. Applying General shows plain numbers, even in
+    /// cells typed as `12%`.
+    pub fn set_format(&mut self, range: CellRange, format: NumberFormat) {
+        // Layers this one hides completely are no longer needed.
+        self.formats
+            .retain(|(r, _)| !(range.contains(r.start) && range.contains(r.end)));
+        self.formats.push((range, format));
+    }
+
+    /// All applied format layers, for saving or undo.
+    pub fn format_layers(&self) -> &[(CellRange, NumberFormat)] {
+        &self.formats
+    }
+
+    pub fn set_format_layers(&mut self, layers: Vec<(CellRange, NumberFormat)>) {
+        self.formats = layers;
+    }
+
+    /// The format a new formula takes from what it computes: a date from
+    /// `=A1+7` when A1 is a date, a currency from `=SUM(B1:B9)` over currency.
+    fn infer_format(&self, expr: &Expr) -> Option<NumberFormat> {
+        match expr {
+            Expr::Ref(at) => self.format_at(*at).cloned(),
+            Expr::Range(r) => self.format_at(r.start).cloned(),
+            Expr::Unary(UnaryOp::Neg | UnaryOp::Plus, e) => self.infer_format(e),
+            Expr::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), l, r) => {
+                let (l, r) = (self.infer_format(l), self.infer_format(r));
+                // The difference of two dates is a number of days.
+                let both_dates = l
+                    .as_ref()
+                    .zip(r.as_ref())
+                    .is_some_and(|(l, r)| l.is_date() && r.is_date());
+                if *op == BinaryOp::Sub && both_dates {
+                    None
+                } else {
+                    l.or(r)
+                }
+            }
+            Expr::Call(name, args) => match name.as_str() {
+                "SUM" | "MIN" | "MAX" | "AVERAGE" => self.infer_format(args.first()?),
+                "DATE" | "TODAY" => Some(NumberFormat::new("yyyy-mm-dd")),
+                "NOW" => Some(NumberFormat::new("yyyy-mm-dd h:mm")),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -466,6 +570,45 @@ mod tests {
         assert_eq!(Sheet::new().used_range(), None);
         let sheet = sheet(&[("C2", "x"), ("B5", "y")]);
         assert_eq!(sheet.used_range().unwrap().to_string(), "A1:C5");
+    }
+
+    #[test]
+    fn typed_and_applied_formats() {
+        let mut sheet = sheet(&[
+            ("A1", "2026-11-07"),
+            ("A2", "=A1+7"),
+            ("A3", "=A2-A1"),
+            ("B1", "12.5%"),
+            ("B2", "0.5"),
+            ("C1", "$1,200"),
+            ("C2", "=SUM(C1:C1)*2"),
+            ("C3", "=SUM(C1:C1)"),
+        ]);
+        let shown = |s: &Sheet, c: &str| s.display(at(c)).unwrap_or_default();
+        assert_eq!(shown(&sheet, "A1"), "2026-11-07");
+        assert_eq!(shown(&sheet, "A2"), "2026-11-14");
+        assert_eq!(shown(&sheet, "A3"), "7");
+        assert_eq!(shown(&sheet, "B1"), "12.50%");
+        assert_eq!(
+            shown(&sheet, "C2"),
+            "2400",
+            "only + - and aggregates inherit"
+        );
+        assert_eq!(shown(&sheet, "C3"), "$1,200");
+
+        // Applied formats cover empty cells and beat typed ones, and later
+        // layers win; General removes the typed format.
+        let column_b = CellRange::new(at("B1"), at("B1048576"));
+        sheet.set_format(column_b, NumberFormat::new("0.0"));
+        assert_eq!(shown(&sheet, "B2"), "0.5");
+        assert_eq!(shown(&sheet, "B1"), "0.1");
+        sheet.set_format(CellRange::single(at("B1")), NumberFormat::general());
+        assert_eq!(shown(&sheet, "B1"), "0.125");
+        sheet.set_input(at("B9"), "2").unwrap();
+        assert_eq!(shown(&sheet, "B9"), "2.0");
+        // A layer covering an older one replaces it.
+        sheet.set_format(column_b, NumberFormat::new("0%"));
+        assert_eq!(sheet.format_layers().len(), 1);
     }
 
     #[test]

@@ -8,8 +8,12 @@ use std::fmt;
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use rust_xlsxwriter::{Formula, Workbook};
-use zcel_core::{CellError, CellRef, CellValue, MAX_COLS, MAX_ROWS, Sheet, delimited, formula};
+use rust_xlsxwriter::{Format as CellStyle, Formula, Workbook};
+use std::collections::HashMap;
+
+use zcel_core::{
+    CellError, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, Sheet, delimited, formula,
+};
 
 #[derive(Debug)]
 pub enum Error {
@@ -125,12 +129,8 @@ pub fn write_csv(sheet: &Sheet) -> String {
     };
     let mut text = delimited::write(
         (used.start.row..=used.end.row).map(|row| {
-            (used.start.col..=used.end.col).map(move |col| {
-                sheet
-                    .get(CellRef::new(row, col))
-                    .map(ToString::to_string)
-                    .unwrap_or_default()
-            })
+            (used.start.col..=used.end.col)
+                .map(move |col| sheet.display(CellRef::new(row, col)).unwrap_or_default())
         }),
         ',',
         "\r\n",
@@ -177,28 +177,36 @@ fn read_xlsx(path: &Path) -> Result<Sheet, Error> {
 fn write_xlsx(sheet: &Sheet, path: &Path) -> Result<(), Error> {
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
+    let mut styles: HashMap<String, CellStyle> = HashMap::new();
     if let Some(used) = sheet.used_range() {
         for (at, input) in sheet.inputs_in(used) {
             // MAX_COLS is 16 384, so every column fits in a u16.
             let (row, col) = (at.row, at.col as u16);
             let value = sheet.get(at);
+            let format = match sheet.format_at(at) {
+                Some(f) => styles
+                    .entry(f.code().to_owned())
+                    .or_insert_with(|| CellStyle::new().set_num_format(f.code()))
+                    .clone(),
+                None => CellStyle::new(),
+            };
             match input.strip_prefix('=') {
                 Some(src) if sheet.is_formula(at) => {
                     let mut f = Formula::new(format!("={}", formula::canonical(src)));
                     if let Some(v) = value {
                         f = f.set_result(v.to_string());
                     }
-                    worksheet.write_formula(row, col, f)?;
+                    worksheet.write_formula_with_format(row, col, f, &format)?;
                 }
                 _ => match value {
                     Some(CellValue::Number(n)) => {
-                        worksheet.write_number(row, col, *n)?;
+                        worksheet.write_number_with_format(row, col, *n, &format)?;
                     }
                     Some(CellValue::Bool(b)) => {
-                        worksheet.write_boolean(row, col, *b)?;
+                        worksheet.write_boolean_with_format(row, col, *b, &format)?;
                     }
                     Some(CellValue::Text(s)) => {
-                        worksheet.write_string(row, col, s)?;
+                        worksheet.write_string_with_format(row, col, s, &format)?;
                     }
                     // Error constants are rare; keep them readable as text.
                     Some(CellValue::Error(e)) => {
@@ -237,7 +245,16 @@ fn data_to_input(data: &Data) -> Option<String> {
         Data::Int(n) => n.to_string(),
         Data::Float(n) => n.to_string(),
         Data::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
-        // No date formats yet: show dates as their serial numbers.
+        // Dates come back as input that implies a date or time format.
+        Data::DateTime(d) if d.is_datetime() => {
+            let serial = d.as_f64();
+            let code = match (serial >= 1., serial.fract() != 0.) {
+                (true, false) => "yyyy-mm-dd",
+                (true, true) => "yyyy-mm-dd h:mm:ss",
+                (false, _) => "h:mm:ss",
+            };
+            NumberFormat::new(code).format(serial)
+        }
         Data::DateTime(d) => d.as_f64().to_string(),
         Data::Error(e) => error_name(e).to_string(),
         Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => {
@@ -284,6 +301,9 @@ mod tests {
             ("B3", "TRUE"),
             ("C3", "=1/0"),
             ("E5", "0.1"),
+            ("F1", "2026-11-07"),
+            ("F2", "12.5%"),
+            ("F3", "14:30"),
         ] {
             sheet.set_input(at(cell), input).unwrap();
         }
@@ -294,11 +314,11 @@ mod tests {
     fn csv_writes_displayed_values() {
         assert_eq!(
             write_csv(&sample()),
-            "Item,Qty,,,\r\n\
-             \"Apples, red\",3,6,\"Apples, red!\",\r\n\
-             007,TRUE,#DIV/0!,,\r\n\
-             ,,,,\r\n\
-             ,,,,0.1\r\n"
+            "Item,Qty,,,,2026-11-07\r\n\
+             \"Apples, red\",3,6,\"Apples, red!\",,12.50%\r\n\
+             007,TRUE,#DIV/0!,,,14:30\r\n\
+             ,,,,,\r\n\
+             ,,,,0.1,\r\n"
         );
         assert_eq!(write_csv(&Sheet::new()), "");
     }
@@ -341,6 +361,10 @@ mod tests {
             Some(&CellValue::Error(CellError::Div0))
         );
         assert_eq!(sheet.get(at("E5")), Some(&CellValue::Number(0.1)));
+        // Dates and times keep their meaning; other formats are not read back.
+        assert_eq!(sheet.display(at("F1")).as_deref(), Some("2026-11-07"));
+        assert_eq!(sheet.display(at("F3")).as_deref(), Some("14:30:00"));
+        assert_eq!(sheet.get(at("F2")), Some(&CellValue::Number(0.125)));
         assert_eq!(sheet.len(), sample().len());
     }
 

@@ -6,7 +6,10 @@
 use std::collections::BTreeMap;
 
 use zcel_core::formula::{self, shift_references};
-use zcel_core::{CellRange, CellRef, Direction, MAX_COLS, MAX_ROWS, Sheet, TextBuffer, delimited};
+use zcel_core::{
+    CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, Sheet, TextBuffer,
+    delimited,
+};
 
 /// Width of a column nobody has resized, in pixels.
 pub const DEFAULT_COL_WIDTH: f32 = 96.;
@@ -21,6 +24,8 @@ const MAX_TILED_EDITS: u64 = 1_000_000;
 struct Change {
     /// Inputs that reverse the step.
     edits: Vec<(CellRef, String)>,
+    /// Format layers to restore, for steps that changed formats.
+    formats: Option<Vec<(CellRange, NumberFormat)>>,
     /// `(anchor, extent, active)` before the step, restored by undo and redo.
     selection: (CellRef, CellRef, CellRef),
 }
@@ -658,9 +663,51 @@ impl GridState {
         self.revision += 1;
         self.undo.push(Change {
             edits: inverse,
+            formats: None,
             selection,
         });
         self.redo.clear();
+    }
+
+    /// Applies a number format to the selection, as one undoable step.
+    pub fn set_number_format(&mut self, format: NumberFormat) {
+        if !self.commit() {
+            return;
+        }
+        let previous = self.sheet.format_layers().to_vec();
+        self.sheet.set_format(self.selection(), format);
+        self.revision += 1;
+        self.undo.push(Change {
+            edits: Vec::new(),
+            formats: Some(previous),
+            selection: (self.anchor, self.extent, self.active),
+        });
+        self.redo.clear();
+    }
+
+    /// Shows one more (or fewer) decimal place in the selection, starting
+    /// from the active cell's format. A General number starts from the
+    /// decimals it currently shows.
+    pub fn change_decimals(&mut self, delta: i32) {
+        let format = match self.sheet.format_at(self.active) {
+            Some(format) => format.with_decimals(delta),
+            None => {
+                let shown = match self.sheet.get(self.active) {
+                    Some(CellValue::Number(n)) => zcel_core::format_general(*n),
+                    _ => String::new(),
+                };
+                let decimals = shown.split_once('.').map_or(0, |(_, f)| f.len()) as i32;
+                let decimals = (decimals + delta).max(0) as usize;
+                Some(NumberFormat::new(if decimals == 0 {
+                    "0".to_owned()
+                } else {
+                    format!("0.{}", "0".repeat(decimals))
+                }))
+            }
+        };
+        if let Some(format) = format {
+            self.set_number_format(format);
+        }
     }
 
     pub fn revision(&self) -> u64 {
@@ -702,6 +749,11 @@ impl GridState {
     /// Applies a change's edits and returns the change that reverses it.
     fn revert(&mut self, change: Change) -> Change {
         let edits = self.sheet.apply(&change.edits);
+        let formats = change.formats.map(|layers| {
+            let current = self.sheet.format_layers().to_vec();
+            self.sheet.set_format_layers(layers);
+            current
+        });
         self.revision += 1;
         let (anchor, extent, active) = change.selection;
         (self.anchor, self.extent, self.active) = (anchor, extent, active);
@@ -710,6 +762,7 @@ impl GridState {
         self.scroll_into_view(active);
         Change {
             edits,
+            formats,
             selection: change.selection,
         }
     }
@@ -1338,6 +1391,32 @@ mod tests {
         assert_eq!(s.whole_lines(), (false, true));
         s.select_rows(27, true);
         assert_eq!(s.selection().to_string(), "A28:XFD30");
+    }
+
+    #[test]
+    fn number_formats_are_undoable_and_decimals_adjust() {
+        let mut s = state();
+        s.sheet.set_input(at("A1"), "1.5").unwrap();
+        s.sheet.set_input(at("A2"), "2").unwrap();
+        s.select(at("A2"), true);
+        s.set_number_format(NumberFormat::new("$#,##0.00"));
+        assert_eq!(s.sheet.display(at("A2")).as_deref(), Some("$2.00"));
+        s.change_decimals(-1);
+        assert_eq!(s.sheet.display(at("A1")).as_deref(), Some("$1.5"));
+        s.undo();
+        s.undo();
+        assert_eq!(s.sheet.display(at("A1")).as_deref(), Some("1.5"));
+        s.redo();
+        assert_eq!(s.sheet.display(at("A1")).as_deref(), Some("$1.50"));
+
+        // From General, decimals start at what the number shows.
+        s.select(at("C1"), false);
+        s.type_text("3.25");
+        s.confirm(false);
+        s.change_decimals(1);
+        assert_eq!(s.sheet.display(at("C1")).as_deref(), Some("3.250"));
+        s.change_decimals(-3);
+        assert_eq!(s.sheet.display(at("C1")).as_deref(), Some("3"));
     }
 
     #[test]

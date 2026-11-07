@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::NumberFormat;
+
 /// A spreadsheet error value, shown in the cell in place of a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CellError {
@@ -70,23 +72,36 @@ impl CellValue {
     ///
     /// A leading `'` forces text, so `'123` stores the text `123`.
     pub fn parse_input(input: &str) -> Option<Self> {
+        Self::parse_input_with_format(input).map(|(value, _)| value)
+    }
+
+    /// Like [`CellValue::parse_input`], also returning the number format
+    /// implied by how a number was typed: `12%`, `$5`, `1,000`, `2026-11-07`.
+    pub fn parse_input_with_format(input: &str) -> Option<(Self, Option<NumberFormat>)> {
         if let Some(text) = input.strip_prefix('\'') {
-            return Some(Self::Text(text.to_owned()));
+            return Some((Self::Text(text.to_owned()), None));
         }
         let trimmed = input.trim();
         if trimmed.is_empty() {
             return None;
         }
         if let Some(n) = parse_number(trimmed) {
-            return Some(Self::Number(n));
+            return Some((Self::Number(n), None));
         }
+        if let Some((n, format)) = crate::format::parse_formatted(trimmed) {
+            return Some((Self::Number(n), Some(format)));
+        }
+        Some((Self::parse_plain(input, trimmed), None))
+    }
+
+    fn parse_plain(input: &str, trimmed: &str) -> Self {
         if let Some(e) = CellError::parse(trimmed) {
-            return Some(Self::Error(e));
+            return Self::Error(e);
         }
         match trimmed.to_ascii_uppercase().as_str() {
-            "TRUE" => Some(Self::Bool(true)),
-            "FALSE" => Some(Self::Bool(false)),
-            _ => Some(Self::Text(input.to_owned())),
+            "TRUE" => Self::Bool(true),
+            "FALSE" => Self::Bool(false),
+            _ => Self::Text(input.to_owned()),
         }
     }
 
@@ -166,6 +181,14 @@ mod tests {
         assert_eq!(
             CellValue::parse_input("'123"),
             Some(CellValue::Text("123".into()))
+        );
+        assert_eq!(
+            CellValue::parse_input_with_format("5%").map(|(_, f)| f.map(|f| f.code().to_owned())),
+            Some(Some("0%".to_owned()))
+        );
+        assert_eq!(
+            CellValue::parse_input("$1,000"),
+            Some(CellValue::Number(1000.0))
         );
         for text in ["hello", "inf", "NaN", "1_000", "e5"] {
             assert_eq!(
