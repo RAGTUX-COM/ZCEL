@@ -1,0 +1,558 @@
+//! Cell styles (font emphasis and colour, fill, alignment, borders) read
+//! from an xlsx `styles.xml`, and turned back into writer formats.
+
+use quick_xml::Reader;
+use quick_xml::events::Event;
+use rust_xlsxwriter::{
+    Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatUnderline,
+};
+use zcel_core::{Border, BorderStyle, CellStyle, Color, HAlign, Side, VAlign};
+
+use crate::layout::attributes;
+
+/// The default palette behind `indexed` colours.
+const INDEXED: [u32; 64] = [
+    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, //
+    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, //
+    0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080, //
+    0x9999FF, 0x993366, 0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF, //
+    0x000080, 0xFF00FF, 0xFFFF00, 0x00FFFF, 0x800080, 0x800000, 0x008080, 0x0000FF, //
+    0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99, 0x99CCFF, 0xFF99CC, 0xCC99FF, 0xFFCC99, //
+    0x3366FF, 0x33CCCC, 0x99CC00, 0xFFCC00, 0xFF9900, 0xFF6600, 0x666699, 0x969696, //
+    0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366, 0x333399, 0x333333, //
+];
+
+/// Theme colours in the order files number them (light 1, dark 1, light 2,
+/// dark 2, six accents, two hyperlink colours), for files without a theme.
+const OFFICE_THEME: [u32; 12] = [
+    0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5,
+    0x70AD47, 0x0563C1, 0x954F72,
+];
+
+/// The scheme names in a theme, in the order files number them.
+const THEME_SLOTS: [&str; 12] = [
+    "lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
+    "hlink", "folHlink",
+];
+
+/// A colour as a file writes it, before the theme and palette resolve it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum RawColor {
+    Rgb(Color),
+    Theme(usize, f64),
+    Indexed(usize),
+    Auto,
+}
+
+impl RawColor {
+    fn parse(a: &std::collections::HashMap<String, String>) -> Option<Self> {
+        let tint = a.get("tint").and_then(|t| t.parse().ok()).unwrap_or(0.);
+        if let Some(rgb) = a.get("rgb") {
+            return Color::from_hex(rgb).map(Self::Rgb);
+        }
+        if let Some(theme) = a.get("theme").and_then(|t| t.parse().ok()) {
+            return Some(Self::Theme(theme, tint));
+        }
+        if let Some(index) = a.get("indexed").and_then(|t| t.parse().ok()) {
+            return Some(Self::Indexed(index));
+        }
+        a.contains_key("auto").then_some(Self::Auto)
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Font {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strikethrough: bool,
+    color: Option<RawColor>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Xf {
+    font: usize,
+    fill: usize,
+    border: usize,
+    h_align: HAlign,
+    v_align: VAlign,
+}
+
+/// Borders as written: a style and colour per side.
+type RawBorders = [Option<(BorderStyle, Option<RawColor>)>; 4];
+
+/// The parts of `styles.xml` that make up cell styles.
+#[derive(Debug, Default)]
+struct Sheet {
+    fonts: Vec<Font>,
+    fills: Vec<Option<RawColor>>,
+    borders: Vec<RawBorders>,
+    xfs: Vec<Xf>,
+    palette: Vec<u32>,
+}
+
+/// Whether a flag element such as `<b/>` or `<b val="0"/>` is on.
+fn flag(a: &std::collections::HashMap<String, String>) -> bool {
+    !matches!(
+        a.get("val").map(String::as_str),
+        Some("0" | "false" | "none")
+    )
+}
+
+fn side_of(name: &str) -> Option<Side> {
+    Some(match name {
+        "left" | "start" => Side::Left,
+        "right" | "end" => Side::Right,
+        "top" => Side::Top,
+        "bottom" => Side::Bottom,
+        _ => return None,
+    })
+}
+
+fn side_index(side: Side) -> usize {
+    match side {
+        Side::Left => 0,
+        Side::Right => 1,
+        Side::Top => 2,
+        Side::Bottom => 3,
+    }
+}
+
+fn parse(xml: &str) -> Sheet {
+    let mut reader = Reader::from_str(xml);
+    let mut sheet = Sheet::default();
+    // The list being read: `fonts`, `fills`, `borders`, `cellXfs` or
+    // `indexedColors`. Fonts and fills inside `dxfs` are not cell styles.
+    let mut section = String::new();
+    let mut side: Option<Side> = None;
+    let mut in_pattern = false;
+    loop {
+        let (e, empty) = match reader.read_event() {
+            Ok(Event::Start(e)) => (e, false),
+            Ok(Event::Empty(e)) => (e, true),
+            Ok(Event::End(e)) => {
+                let name = e.local_name();
+                let name = name.as_ref();
+                if name == section.as_str() {
+                    section.clear();
+                } else if side_of(name).is_some() {
+                    side = None;
+                } else if name == "patternFill" {
+                    in_pattern = false;
+                }
+                continue;
+            }
+            Ok(Event::Eof) | Err(_) => return sheet,
+            _ => continue,
+        };
+        let name = e.local_name();
+        let name = name.as_ref();
+        if matches!(
+            name,
+            "fonts" | "fills" | "borders" | "cellXfs" | "indexedColors"
+        ) {
+            if !empty {
+                section = name.to_owned();
+            }
+            continue;
+        }
+        let a = attributes(&e);
+        match (section.as_str(), name) {
+            ("fonts", "font") => sheet.fonts.push(Font::default()),
+            ("fonts", "b" | "i" | "strike" | "u" | "color") => {
+                let Some(font) = sheet.fonts.last_mut() else {
+                    continue;
+                };
+                match name {
+                    "b" => font.bold = flag(&a),
+                    "i" => font.italic = flag(&a),
+                    "strike" => font.strikethrough = flag(&a),
+                    "u" => font.underline = flag(&a),
+                    _ => font.color = RawColor::parse(&a),
+                }
+            }
+            ("fills", "fill") => sheet.fills.push(None),
+            ("fills", "patternFill") => {
+                in_pattern = !empty && a.get("patternType").map(String::as_str) == Some("solid");
+            }
+            ("fills", "fgColor") if in_pattern => {
+                if let Some(fill) = sheet.fills.last_mut() {
+                    *fill = RawColor::parse(&a);
+                }
+            }
+            ("borders", "border") => sheet.borders.push([None; 4]),
+            ("borders", _) if side_of(name).is_some() => {
+                let style = a.get("style").and_then(|s| BorderStyle::from_name(s));
+                let Some(border) = sheet.borders.last_mut() else {
+                    continue;
+                };
+                let s = side_of(name).expect("checked");
+                border[side_index(s)] = style.map(|style| (style, None));
+                side = (!empty && style.is_some()).then_some(s);
+            }
+            ("borders", "color") => {
+                if let (Some(s), Some(border)) = (side, sheet.borders.last_mut())
+                    && let Some((_, color)) = &mut border[side_index(s)]
+                {
+                    *color = RawColor::parse(&a);
+                }
+            }
+            ("cellXfs", "xf") => {
+                let id = |key: &str| a.get(key).and_then(|v| v.parse().ok()).unwrap_or(0);
+                sheet.xfs.push(Xf {
+                    font: id("fontId"),
+                    fill: id("fillId"),
+                    border: id("borderId"),
+                    ..Xf::default()
+                });
+            }
+            ("cellXfs", "alignment") => {
+                let Some(xf) = sheet.xfs.last_mut() else {
+                    continue;
+                };
+                xf.h_align = match a.get("horizontal").map(String::as_str) {
+                    Some("left" | "justify" | "distributed") => HAlign::Left,
+                    Some("center" | "centerContinuous") => HAlign::Center,
+                    Some("right") => HAlign::Right,
+                    _ => HAlign::General,
+                };
+                xf.v_align = match a.get("vertical").map(String::as_str) {
+                    Some("top") => VAlign::Top,
+                    Some("center" | "justify" | "distributed") => VAlign::Center,
+                    _ => VAlign::Bottom,
+                };
+            }
+            ("indexedColors", "rgbColor") => {
+                if let Some(c) = a.get("rgb").and_then(|c| Color::from_hex(c)) {
+                    sheet.palette.push(c.to_rgb());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The theme's colours, in the order files number them.
+fn theme_colors(xml: &str) -> Vec<u32> {
+    let mut found = [None; 12];
+    let mut reader = Reader::from_str(xml);
+    let mut slot: Option<usize> = None;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
+                let name = e.local_name();
+                let name = name.as_ref();
+                if let Some(i) = THEME_SLOTS.iter().position(|s| *s == name) {
+                    slot = Some(i);
+                } else if let Some(i) = slot {
+                    let a = attributes(&e);
+                    let hex = match name {
+                        "srgbClr" => a.get("val"),
+                        "sysClr" => a.get("lastClr"),
+                        _ => None,
+                    };
+                    if let Some(c) = hex.and_then(|h| Color::from_hex(h)) {
+                        found[i].get_or_insert(c.to_rgb());
+                    }
+                }
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == "clrScheme" => break,
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    found
+        .iter()
+        .zip(OFFICE_THEME)
+        .map(|(c, default)| c.unwrap_or(default))
+        .collect()
+}
+
+/// `rgb` lightened (positive `tint`) or darkened (negative), the way
+/// spreadsheet themes shade their colours.
+fn apply_tint(rgb: u32, tint: f64) -> u32 {
+    if tint == 0. {
+        return rgb;
+    }
+    let channel = |shift: u32| f64::from((rgb >> shift) & 0xff) / 255.;
+    let (r, g, b) = (channel(16), channel(8), channel(0));
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.;
+    let d = max - min;
+    let (h, s) = if d == 0. {
+        (0., 0.)
+    } else {
+        let s = if l > 0.5 {
+            d / (2. - max - min)
+        } else {
+            d / (max + min)
+        };
+        let h = if max == r {
+            (g - b) / d + if g < b { 6. } else { 0. }
+        } else if max == g {
+            (b - r) / d + 2.
+        } else {
+            (r - g) / d + 4.
+        };
+        (h / 6., s)
+    };
+    let l = if tint < 0. {
+        l * (1. + tint)
+    } else {
+        l * (1. - tint) + tint
+    };
+    let hue = |p: f64, q: f64, mut t: f64| {
+        t = t.rem_euclid(1.);
+        if t < 1. / 6. {
+            p + (q - p) * 6. * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2. / 3. {
+            p + (q - p) * (2. / 3. - t) * 6.
+        } else {
+            p
+        }
+    };
+    let (r, g, b) = if s == 0. {
+        (l, l, l)
+    } else {
+        let q = if l < 0.5 { l * (1. + s) } else { l + s - l * s };
+        let p = 2. * l - q;
+        (hue(p, q, h + 1. / 3.), hue(p, q, h), hue(p, q, h - 1. / 3.))
+    };
+    let byte = |v: f64| (v.clamp(0., 1.) * 255.).round() as u32;
+    (byte(r) << 16) | (byte(g) << 8) | byte(b)
+}
+
+/// The style of each cell format (`s` attribute) in `styles.xml`, with
+/// theme colours taken from `theme` (the package's `theme1.xml`).
+pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
+    let sheet = parse(styles);
+    let theme = theme.map_or_else(|| OFFICE_THEME.to_vec(), theme_colors);
+    let resolve = |c: RawColor| -> Option<Color> {
+        match c {
+            RawColor::Rgb(c) => Some(c),
+            RawColor::Theme(i, tint) => theme.get(i).map(|rgb| Color::rgb(apply_tint(*rgb, tint))),
+            // 64 is the system text colour, i.e. automatic.
+            RawColor::Indexed(i) => sheet
+                .palette
+                .get(i)
+                .or_else(|| INDEXED.get(i).filter(|_| sheet.palette.is_empty()))
+                .map(|rgb| Color::rgb(*rgb)),
+            RawColor::Auto => None,
+        }
+    };
+    // Text in the default font's colour has no colour of its own.
+    let default_text = sheet.fonts.first().and_then(|f| f.color).and_then(resolve);
+    sheet
+        .xfs
+        .iter()
+        .map(|xf| {
+            let font = sheet.fonts.get(xf.font).copied().unwrap_or_default();
+            let mut borders = zcel_core::Borders::default();
+            if let Some(raw) = sheet.borders.get(xf.border) {
+                for side in Side::ALL {
+                    let border = raw[side_index(side)].map(|(style, color)| Border {
+                        style,
+                        color: color.and_then(resolve),
+                    });
+                    borders.set(side, border);
+                }
+            }
+            CellStyle {
+                bold: font.bold,
+                italic: font.italic,
+                underline: font.underline,
+                strikethrough: font.strikethrough,
+                font_color: font
+                    .color
+                    .and_then(resolve)
+                    .filter(|c| Some(*c) != default_text),
+                fill: sheet
+                    .fills
+                    .get(xf.fill)
+                    .copied()
+                    .flatten()
+                    .and_then(resolve),
+                h_align: xf.h_align,
+                v_align: xf.v_align,
+                borders,
+            }
+        })
+        .collect()
+}
+
+fn border_kind(style: BorderStyle) -> FormatBorder {
+    match style {
+        BorderStyle::Thin => FormatBorder::Thin,
+        BorderStyle::Medium => FormatBorder::Medium,
+        BorderStyle::Thick => FormatBorder::Thick,
+        BorderStyle::Double => FormatBorder::Double,
+        BorderStyle::Hair => FormatBorder::Hair,
+        BorderStyle::Dotted => FormatBorder::Dotted,
+        BorderStyle::Dashed => FormatBorder::Dashed,
+        BorderStyle::DashDot => FormatBorder::DashDot,
+        BorderStyle::DashDotDot => FormatBorder::DashDotDot,
+        BorderStyle::MediumDashed => FormatBorder::MediumDashed,
+        BorderStyle::MediumDashDot => FormatBorder::MediumDashDot,
+        BorderStyle::MediumDashDotDot => FormatBorder::MediumDashDotDot,
+        BorderStyle::SlantDashDot => FormatBorder::SlantDashDot,
+    }
+}
+
+/// The writer format for a cell with number format `code` and `style`.
+pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
+    let color = |c: Color| XlsxColor::RGB(c.to_rgb());
+    let mut f = XlsxFormat::new();
+    if let Some(code) = code {
+        f = f.set_num_format(code);
+    }
+    if style.bold {
+        f = f.set_bold();
+    }
+    if style.italic {
+        f = f.set_italic();
+    }
+    if style.underline {
+        f = f.set_underline(FormatUnderline::Single);
+    }
+    if style.strikethrough {
+        f = f.set_font_strikethrough();
+    }
+    if let Some(c) = style.font_color {
+        f = f.set_font_color(color(c));
+    }
+    if let Some(c) = style.fill {
+        f = f.set_background_color(color(c));
+    }
+    f = match style.h_align {
+        HAlign::General => f,
+        HAlign::Left => f.set_align(FormatAlign::Left),
+        HAlign::Center => f.set_align(FormatAlign::Center),
+        HAlign::Right => f.set_align(FormatAlign::Right),
+    };
+    f = match style.v_align {
+        VAlign::Bottom => f,
+        VAlign::Center => f.set_align(FormatAlign::VerticalCenter),
+        VAlign::Top => f.set_align(FormatAlign::Top),
+    };
+    let b = &style.borders;
+    if let Some(border) = b.left {
+        f = f.set_border_left(border_kind(border.style));
+        if let Some(c) = border.color {
+            f = f.set_border_left_color(color(c));
+        }
+    }
+    if let Some(border) = b.right {
+        f = f.set_border_right(border_kind(border.style));
+        if let Some(c) = border.color {
+            f = f.set_border_right_color(color(c));
+        }
+    }
+    if let Some(border) = b.top {
+        f = f.set_border_top(border_kind(border.style));
+        if let Some(c) = border.color {
+            f = f.set_border_top_color(color(c));
+        }
+    }
+    if let Some(border) = b.bottom {
+        f = f.set_border_bottom(border_kind(border.style));
+        if let Some(c) = border.color {
+            f = f.set_border_bottom_color(color(c));
+        }
+    }
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Styles as Excel writes them: a theme-coloured default font, a bold
+    /// red font, a tinted theme fill, an indexed fill and borders.
+    const STYLES: &str = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <fonts count="3">
+          <font><sz val="12"/><color theme="1"/><name val="Aptos Narrow"/></font>
+          <font><b/><i val="0"/><u/><sz val="12"/><color rgb="FFFF0000"/><name val="Aptos Narrow"/></font>
+          <font><i/><strike/><sz val="12"/><color theme="1"/><name val="Aptos Narrow"/></font>
+        </fonts>
+        <fills count="4">
+          <fill><patternFill patternType="none"/></fill>
+          <fill><patternFill patternType="gray125"/></fill>
+          <fill><patternFill patternType="solid"><fgColor theme="4" tint="0.79998168889431442"/><bgColor indexed="64"/></patternFill></fill>
+          <fill><patternFill patternType="solid"><fgColor indexed="13"/><bgColor indexed="64"/></patternFill></fill>
+        </fills>
+        <borders count="2">
+          <border><left/><right/><top/><bottom/><diagonal/></border>
+          <border><left style="thin"><color indexed="64"/></left><right style="medium"><color rgb="FF0070C0"/></right><top/><bottom style="double"><color auto="1"/></bottom><diagonal/></border>
+        </borders>
+        <cellStyleXfs count="1"><xf numFmtId="0" fontId="1" fillId="2" borderId="1"/></cellStyleXfs>
+        <cellXfs count="4">
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+          <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+          <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+        </cellXfs>
+        <dxfs count="1"><dxf><font><b/><color rgb="FF00FF00"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs>
+        </styleSheet>"#;
+
+    #[test]
+    fn reads_fonts_fills_borders_and_alignment() {
+        let styles = cell_styles(STYLES, None);
+        assert_eq!(styles.len(), 4);
+        assert!(styles[0].is_default());
+
+        let red_bold = styles[1];
+        assert!(red_bold.bold && red_bold.underline && !red_bold.italic);
+        assert_eq!(red_bold.font_color, Some(Color::rgb(0xFF0000)));
+        // Accent 1 of the Office theme, lightened 80%.
+        assert_eq!(red_bold.fill, Some(Color::rgb(0xDAE3F3)));
+
+        let boxed = styles[2];
+        assert!(boxed.italic && boxed.strikethrough && !boxed.bold);
+        assert_eq!(boxed.font_color, None, "the default font's colour");
+        assert_eq!(boxed.fill, Some(Color::rgb(0xFFFF00)), "indexed 13");
+        assert_eq!(
+            (boxed.h_align, boxed.v_align),
+            (HAlign::Center, VAlign::Top)
+        );
+        let b = boxed.borders;
+        assert_eq!(b.left, Some(Border::thin()), "indexed 64 is automatic");
+        assert_eq!(
+            b.right,
+            Some(Border {
+                style: BorderStyle::Medium,
+                color: Some(Color::rgb(0x0070C0)),
+            })
+        );
+        assert_eq!(b.top, None);
+        assert_eq!(
+            b.bottom.map(|b| (b.style, b.color)),
+            Some((BorderStyle::Double, None))
+        );
+
+        assert_eq!(
+            (styles[3].h_align, styles[3].v_align),
+            (HAlign::Right, VAlign::Center)
+        );
+    }
+
+    #[test]
+    fn theme_colors_come_from_the_package_theme() {
+        let theme = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="0E2841"/></a:dk2><a:lt2><a:srgbClr val="E8E8E8"/></a:lt2><a:accent1><a:srgbClr val="156082"/></a:accent1></a:clrScheme></a:themeElements></a:theme>"#;
+        let colors = theme_colors(theme);
+        assert_eq!(
+            &colors[..5],
+            [0xFFFFFF, 0x000000, 0xE8E8E8, 0x0E2841, 0x156082]
+        );
+        assert_eq!(colors[5], OFFICE_THEME[5], "missing slots fall back");
+    }
+
+    #[test]
+    fn tints_lighten_and_darken() {
+        assert_eq!(apply_tint(0x4472C4, 0.), 0x4472C4);
+        assert_eq!(apply_tint(0x000000, 0.5), 0x808080);
+        assert_eq!(apply_tint(0xFFFFFF, -0.5), 0x808080);
+        assert_eq!(apply_tint(0x4472C4, -0.25), 0x2F5597);
+    }
+}

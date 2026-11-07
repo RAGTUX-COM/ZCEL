@@ -11,8 +11,11 @@ use std::collections::HashMap;
 
 use zcel_core::fill::{Filled, Seed, Series, number_input};
 use zcel_core::formula::shift_references;
-use zcel_core::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId};
+use zcel_core::{
+    CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch,
+};
 
+use super::styling::FormatLayers;
 use super::{Change, GridState, MAX_TILED_EDITS};
 
 /// A fill from `source` into `dest`, which lies beside it along the fill
@@ -285,6 +288,9 @@ impl GridState {
             .collect();
         // Runs of one format along a lane, as (first, last, lane, format).
         let mut runs: Vec<(u32, u32, u32, NumberFormat)> = Vec::new();
+        // Runs of one source style along a lane that change their targets,
+        // as (first, last, lane, style).
+        let mut style_runs: Vec<(u32, u32, u32, CellStyle)> = Vec::new();
         for (across, cells, seeds) in lanes {
             let series = if fill.series {
                 Series::new(seeds)
@@ -292,10 +298,24 @@ impl GridState {
                 Series::repeat(seeds)
             };
             let mut run: Option<(u32, u32, Option<NumberFormat>)> = None;
+            let mut style_run: Option<(u32, u32, CellStyle, bool)> = None;
             for along in fill.dest_span() {
                 let (i, filled) = series.at(i64::from(along) - i64::from(source_start));
                 let (from, to) = (cells[i], fill.at(along, across));
                 let mut format = book.applied_format(sheet, from).cloned();
+                let style = book.style_at(sheet, from);
+                let restyles = book.style_at(sheet, to) != style;
+                style_run = match style_run {
+                    Some((first, _, s, any)) if s == style => {
+                        Some((first, along, s, any || restyles))
+                    }
+                    previous => {
+                        if let Some((first, last, s, true)) = previous {
+                            style_runs.push((first, last, across, s));
+                        }
+                        Some((along, along, style, restyles))
+                    }
+                };
                 let input = match filled {
                     Filled::Empty => None,
                     Filled::Copy => {
@@ -341,6 +361,9 @@ impl GridState {
             if let Some((first, last, Some(f))) = run {
                 runs.push((first, last, across, f));
             }
+            if let Some((first, last, s, true)) = style_run {
+                style_runs.push((first, last, across, s));
+            }
         }
 
         // Neighbouring lanes with the same runs share one format layer.
@@ -363,13 +386,19 @@ impl GridState {
             ));
         }
 
-        if edits.is_empty() && layers.is_empty() {
+        if edits.is_empty() && layers.is_empty() && style_runs.is_empty() {
             return;
         }
         let view = self.view();
-        let formats = (!layers.is_empty()).then(|| self.book.format_layers(sheet).to_vec());
+        let formats = (!layers.is_empty() || !style_runs.is_empty())
+            .then(|| FormatLayers::capture(&self.book, sheet));
         for (range, format) in layers {
             self.book.set_format(sheet, range, format);
+        }
+        for (first, last, across, style) in style_runs {
+            let range = CellRange::new(fill.at(first, across), fill.at(last, across));
+            self.book
+                .set_style(sheet, range, StylePatch::from_style(style));
         }
         let inverse = self.book.apply(&edits);
         self.revision += 1;
@@ -480,6 +509,24 @@ mod tests {
         s.undo();
         assert_eq!(s.display(at("A2")).as_deref(), Some("3"));
         assert_eq!(s.display(at("B2")).as_deref(), Some("400%"));
+    }
+
+    #[test]
+    fn fills_carry_cell_styles() {
+        use super::super::FontToggle;
+        let mut s = state(&[("A1", "1"), ("B1", "2"), ("B3", "x")]);
+        select(&mut s, "A1");
+        s.toggle_font(FontToggle::Bold);
+        select(&mut s, "B3");
+        s.toggle_font(FontToggle::Italic);
+        select(&mut s, "A1:B3");
+        s.fill_down();
+        assert!(s.style_at(at("A2")).bold && s.style_at(at("A3")).bold);
+        // A plain source makes a styled target plain.
+        assert!(!s.style_at(at("B3")).italic);
+        s.undo();
+        assert!(!s.style_at(at("A2")).bold);
+        assert!(s.style_at(at("B3")).italic);
     }
 
     #[test]

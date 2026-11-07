@@ -25,6 +25,11 @@ mod panes;
 
 pub use panes::FreezeError;
 
+mod styling;
+
+pub use styling::FontToggle;
+use styling::FormatLayers;
+
 /// Width of a column nobody has resized, in characters as files store
 /// them: the common spreadsheet default of 8.43 digits plus cell padding.
 pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
@@ -45,8 +50,9 @@ const MAX_TILED_EDITS: u64 = 1_000_000;
 struct Change {
     /// Inputs that reverse the step.
     edits: Vec<(SheetId, CellRef, String)>,
-    /// Format layers to restore on the step's sheet, for format changes.
-    formats: Option<Vec<(CellRange, NumberFormat)>>,
+    /// Number format and style layers to restore on the step's sheet, for
+    /// format changes.
+    formats: Option<FormatLayers>,
     /// Rows or columns inserted or deleted, to reverse.
     lines: Option<LinesStep>,
     /// A sort or filter change, to reverse.
@@ -59,7 +65,7 @@ struct Change {
 #[derive(Debug, Clone)]
 enum LinesStep {
     /// Put the book back as it was before the edit.
-    Undo(LinesUndo),
+    Undo(Box<LinesUndo>),
     /// Make the edit again.
     Redo(SheetId, LineEdit),
 }
@@ -923,7 +929,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        let previous = self.book.format_layers(self.sheet).to_vec();
+        let previous = FormatLayers::capture(&self.book, self.sheet);
         self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
         self.undo.push(Change {
@@ -1001,7 +1007,7 @@ impl GridState {
         self.undo.push(Change {
             edits: Vec::new(),
             formats: None,
-            lines: Some(LinesStep::Undo(undo)),
+            lines: Some(LinesStep::Undo(Box::new(undo))),
             data: None,
             view,
         });
@@ -1050,21 +1056,21 @@ impl GridState {
         let sheet = change.view.sheet;
         let lines = change.lines.and_then(|step| match step {
             LinesStep::Undo(undo) => {
-                let (sheet, edit) = self.book.undo_lines(undo);
+                let (sheet, edit) = self.book.undo_lines(*undo);
                 Some(LinesStep::Redo(sheet, edit))
             }
             // The book is as it was when the edit first worked, so it works again.
-            LinesStep::Redo(sheet, edit) => {
-                self.book.edit_lines(sheet, edit).ok().map(LinesStep::Undo)
-            }
+            LinesStep::Redo(sheet, edit) => self
+                .book
+                .edit_lines(sheet, edit)
+                .ok()
+                .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
         let edits = self.book.apply(&change.edits);
-        let formats = change.formats.map(|layers| {
-            let current = self.book.format_layers(sheet).to_vec();
-            self.book.set_format_layers(sheet, layers);
-            current
-        });
+        let formats = change
+            .formats
+            .map(|layers| layers.restore(&mut self.book, sheet));
         self.revision += 1;
         // Show the change where it happened.
         if sheet != self.sheet {
