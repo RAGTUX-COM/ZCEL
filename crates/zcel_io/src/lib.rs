@@ -4,6 +4,8 @@
 //! saving writes what cells display, and loading treats every field as
 //! data, never as a formula.
 
+mod columns;
+
 use std::fmt;
 use std::path::Path;
 
@@ -201,6 +203,14 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     }
     values.extend(formulas);
     book.apply(&values);
+
+    if let Some(widths) = columns::read_column_widths(path) {
+        for (name, &sheet) in names.iter().zip(&sheets) {
+            for &(col, width) in widths.get(name).into_iter().flatten() {
+                book.set_col_width(sheet, col, Some(width));
+            }
+        }
+    }
     Ok(book)
 }
 
@@ -440,6 +450,9 @@ mod tests {
             Some("=SUM('Raw data'!A1:A2)")
         );
         assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("12"));
+        let data = loaded.sheet_by_name("Raw data").unwrap();
+        assert_eq!(loaded.col_widths(data).collect::<Vec<_>>(), [(2, 150.)]);
+        assert_eq!(loaded.col_widths(summary).count(), 0);
     }
 
     #[test]

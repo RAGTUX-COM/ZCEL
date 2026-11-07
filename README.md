@@ -10,7 +10,7 @@ A fast, native spreadsheet app written in Rust with [GPUI](https://gpui.rs).
 | --- | --- |
 | [`crates/zcel`](crates/zcel) | The desktop app (GPUI window, grid UI) |
 | [`crates/zcel_core`](crates/zcel_core) | UI-agnostic engine: cell addressing, sheet storage, formulas and recalculation |
-| [`crates/zcel_io`](crates/zcel_io) | File formats: CSV and xlsx (first worksheet) |
+| [`crates/zcel_io`](crates/zcel_io) | File formats: CSV and xlsx |
 
 ## Building
 
@@ -20,8 +20,13 @@ cargo run -- path/to/book.xlsx # open a file (.xlsx, .xlsm or .csv)
 cargo test --workspace
 ```
 
-CSV files hold values only: fields are always loaded as data (never as
-formulas), and saving to CSV writes each cell's displayed value.
+xlsx files keep every sheet, formulas (including references between
+sheets), number formats and column widths. When reading, number formats
+other than dates and times are not picked up yet.
+
+CSV files hold one sheet of values: fields are always loaded as data
+(never as formulas), and saving to CSV writes the current sheet's
+displayed values.
 
 Linux needs a few system libraries (Debian/Ubuntu):
 
