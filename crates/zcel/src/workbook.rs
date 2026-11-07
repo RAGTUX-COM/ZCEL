@@ -1,10 +1,11 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, ClipboardItem, Context, Div, FocusHandle, Focusable, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Rgba, ScrollDelta, ScrollWheelEvent, SharedString, Window,
-    actions, div, prelude::*, px, rgb,
+    App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Rgba, ScrollDelta, ScrollWheelEvent, SharedString,
+    Window, actions, div, prelude::*, px, rgb,
 };
+use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
@@ -12,7 +13,50 @@ use zcel_core::{
     format_general,
 };
 
-use crate::state::GridState;
+use crate::state::{DEFAULT_COL_WIDTH, GridState};
+
+/// What a held-down mouse button is doing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Drag {
+    None,
+    /// Extending the selection (or pointed-at reference) over cells.
+    Cells,
+    /// Extending a whole-row or whole-column selection over headers.
+    Lines,
+    /// Dragging a column's right edge.
+    Resize {
+        col: u32,
+        start_x: f32,
+        start_width: f32,
+    },
+}
+
+/// Per-cell drawing decisions made for a whole row.
+#[derive(Debug, Clone, Copy, Default)]
+struct CellLayout {
+    /// Draw this cell's text this wide, over the empty cells to its right.
+    spill: Option<f32>,
+    /// Spilled-over text continues past this cell's right edge.
+    covered: bool,
+}
+
+/// A row or column, as named by its header.
+#[derive(Debug, Clone, Copy)]
+enum Line {
+    Row(u32),
+    Column(u32),
+}
+
+/// Width of `text` in the grid's font.
+fn text_width(window: &Window, text: &str) -> f32 {
+    let style = window.text_style();
+    let font_size = window.rem_size() * 0.875; // text_sm
+    let run = style.to_run(text.len());
+    let line = window
+        .text_system()
+        .shape_line(text.to_owned().into(), font_size, &[run], None);
+    f32::from(line.width)
+}
 
 mod document;
 
@@ -20,7 +64,10 @@ pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
 pub const CONTEXT: &str = "Workbook";
 
-const CELL_W: f32 = 96.;
+/// Horizontal padding inside a cell (`px_1`).
+const CELL_PAD: f32 = 4.;
+/// Width of the grab area for resizing a column, centred on its right edge.
+const RESIZE_HANDLE_W: f32 = 6.;
 const CELL_H: f32 = 24.;
 const HEADER_W: f32 = 52.;
 const BAR_H: f32 = 32.;
@@ -116,7 +163,7 @@ mod colors {
 pub struct Workbook {
     state: GridState,
     focus: FocusHandle,
-    dragging: bool,
+    drag: Drag,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
     /// The file this workbook was opened from or last saved to.
@@ -146,7 +193,7 @@ impl Workbook {
         Self {
             state: GridState::new(sheet),
             focus: cx.focus_handle(),
-            dragging: false,
+            drag: Drag::None,
             scroll_remainder: (0., 0.),
             path,
             saved_revision: 0,
@@ -183,13 +230,16 @@ impl Workbook {
 
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
         let (dx, dy) = match event.delta {
-            ScrollDelta::Lines(p) => (p.x * ROWS_PER_LINE * CELL_H, p.y * ROWS_PER_LINE * CELL_H),
+            ScrollDelta::Lines(p) => (
+                p.x * ROWS_PER_LINE * DEFAULT_COL_WIDTH,
+                p.y * ROWS_PER_LINE * CELL_H,
+            ),
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
         };
         // Positive deltas reveal content above/left, so scroll the origin back.
         let (rx, ry) = (self.scroll_remainder.0 - dx, self.scroll_remainder.1 - dy);
-        let (cols, rows) = ((rx / CELL_W).trunc(), (ry / CELL_H).trunc());
-        self.scroll_remainder = (rx - cols * CELL_W, ry - rows * CELL_H);
+        let (cols, rows) = ((rx / DEFAULT_COL_WIDTH).trunc(), (ry / CELL_H).trunc());
+        self.scroll_remainder = (rx - cols * DEFAULT_COL_WIDTH, ry - rows * CELL_H);
         if rows != 0. || cols != 0. {
             self.update(cx, |s| s.scroll_by(rows as i64, cols as i64));
         }
@@ -211,7 +261,9 @@ impl Workbook {
                 s.begin_edit();
             }
         });
-        self.dragging = !extend && event.click_count < 2;
+        if !extend && event.click_count < 2 {
+            self.drag = Drag::Cells;
+        }
     }
 
     fn cell_mouse_move(
@@ -221,13 +273,88 @@ impl Workbook {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.dragging || event.pressed_button != Some(MouseButton::Left) {
-            self.dragging = false;
+        if self.drag != Drag::Cells || event.pressed_button != Some(MouseButton::Left) {
             return;
         }
         if self.state.drag_to(cell) {
             cx.notify();
         }
+    }
+
+    fn header_mouse_down(
+        &mut self,
+        line: Line,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus);
+        let extend = event.modifiers.shift;
+        self.update(cx, |s| match line {
+            Line::Column(col) => s.select_columns(col, extend),
+            Line::Row(row) => s.select_rows(row, extend),
+        });
+        self.drag = Drag::Lines;
+    }
+
+    fn header_mouse_move(&mut self, line: Line, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.drag != Drag::Lines || event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        self.update(cx, |s| match line {
+            Line::Column(col) => s.select_columns(col, true),
+            Line::Row(row) => s.select_rows(row, true),
+        });
+    }
+
+    fn resize_mouse_down(
+        &mut self,
+        col: u32,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        if event.click_count >= 2 {
+            let width = self.fitted_width(col, window);
+            self.update(cx, |s| s.set_col_width(col, width));
+            return;
+        }
+        self.drag = Drag::Resize {
+            col,
+            start_x: f32::from(event.position.x),
+            start_width: self.state.col_width(col),
+        };
+    }
+
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.drag = Drag::None;
+            return;
+        }
+        if let Drag::Resize {
+            col,
+            start_x,
+            start_width,
+        } = self.drag
+        {
+            let width = start_width + f32::from(event.position.x) - start_x;
+            self.state.set_col_width(col, width);
+            cx.notify();
+        }
+    }
+
+    /// Width that fits the widest displayed value in `col` (auto-fit).
+    fn fitted_width(&self, col: u32, window: &Window) -> f32 {
+        let column = CellRange::new(CellRef::new(0, col), CellRef::new(MAX_ROWS - 1, col));
+        self.state
+            .sheet
+            .values_in(column)
+            .map(|(_, v)| text_width(window, &v.to_string()) + 2. * CELL_PAD + 2.)
+            .fold(None, |max: Option<f32>, w| {
+                Some(max.map_or(w, |m| m.max(w)))
+            })
+            .unwrap_or(DEFAULT_COL_WIDTH)
     }
 
     fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
@@ -240,7 +367,17 @@ impl Workbook {
     // ---- Rendering -------------------------------------------------------
 
     fn render_formula_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = SharedString::from(self.state.selection().to_string());
+        let selection = self.state.selection();
+        let name = SharedString::from(match self.state.whole_lines() {
+            (true, true) => "All".to_owned(),
+            (true, false) => format!(
+                "{}:{}",
+                column_name(selection.start.col),
+                column_name(selection.end.col)
+            ),
+            (false, true) => format!("{}:{}", selection.start.row + 1, selection.end.row + 1),
+            (false, false) => selection.to_string(),
+        });
         let editing = self.state.editor();
         let content = match editing {
             Some(e) => with_caret(e.buffer.split_at_cursor()),
@@ -255,7 +392,7 @@ impl Workbook {
             .border_color(colors::header_border())
             .child(
                 div()
-                    .w(px(HEADER_W + CELL_W))
+                    .w(px(HEADER_W + DEFAULT_COL_WIDTH))
                     .h_full()
                     .px_2()
                     .flex()
@@ -317,21 +454,61 @@ impl Workbook {
             .child(label.into())
     }
 
-    fn render_cell(&self, cell: CellRef, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// A row or column header that selects its line when clicked.
+    fn line_header(&self, line: Line, active: bool, cx: &mut Context<Self>) -> gpui::Div {
+        let (label, width) = match line {
+            Line::Column(col) => (column_name(col), self.state.col_width(col)),
+            Line::Row(row) => ((row + 1).to_string(), HEADER_W),
+        };
+        let header = Self::header(label, width, active)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    this.header_mouse_down(line, event, window, cx)
+                }),
+            )
+            .on_mouse_move(
+                cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
+            );
+        let Line::Column(col) = line else {
+            return header;
+        };
+        header.relative().child(
+            div()
+                .absolute()
+                .top_0()
+                .right(px(-RESIZE_HANDLE_W / 2.))
+                .w(px(RESIZE_HANDLE_W))
+                .h_full()
+                .cursor(CursorStyle::ResizeColumn)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event, window, cx| {
+                        this.resize_mouse_down(col, event, window, cx)
+                    }),
+                ),
+        )
+    }
+
+    fn render_cell(
+        &self,
+        cell: CellRef,
+        layout: CellLayout,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let selection = self.state.selection();
         let is_active = cell == self.state.active();
         let selected = selection.contains(cell) && !selection.is_single();
 
         let base = div()
-            .w(px(CELL_W))
+            .w(px(self.state.col_width(cell.col)))
             .h(px(CELL_H))
             .flex_none()
             .flex()
             .items_center()
-            .overflow_hidden()
-            .border_r_1()
             .border_b_1()
             .border_color(colors::grid_line())
+            .when(!layout.covered, |d| d.border_r_1())
             .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
             .when(is_active, |d| d.border_2().border_color(colors::accent()))
             .when(
@@ -350,6 +527,7 @@ impl Workbook {
 
         if let Some(editor) = self.state.editor().filter(|_| is_active) {
             return base
+                .overflow_hidden()
                 .px_1()
                 .bg(rgb(0xffffff))
                 .child(with_caret(editor.buffer.split_at_cursor()));
@@ -358,13 +536,55 @@ impl Workbook {
         let Some(value) = self.state.sheet.get(cell) else {
             return base;
         };
+        if layout.spill.is_some() {
+            // Drawn by the row on top of its neighbours; see `render_grid`.
+            return base;
+        }
         let text = SharedString::from(value.to_string());
         let aligned = match value {
             CellValue::Number(_) => base.justify_end(),
             CellValue::Bool(_) | CellValue::Error(_) => base.justify_center(),
             CellValue::Text(_) => base,
         };
-        aligned.px_1().whitespace_nowrap().child(text)
+        aligned
+            .overflow_hidden()
+            .px_1()
+            .whitespace_nowrap()
+            .child(text)
+    }
+
+    /// How each visible cell of `row` draws: long text spills right across
+    /// empty cells, which then hide their gridlines.
+    fn row_layout(&self, row: u32, cols: &Range<u32>, window: &Window) -> Vec<CellLayout> {
+        let mut layout = vec![CellLayout::default(); cols.len()];
+        let editing = self.state.editor().map(|_| self.state.active());
+        for (i, col) in cols.clone().enumerate() {
+            let cell = CellRef::new(row, col);
+            let Some(CellValue::Text(text)) = self.state.sheet.get(cell) else {
+                continue;
+            };
+            if editing == Some(cell) {
+                continue;
+            }
+            let needed = text_width(window, text) + 2. * CELL_PAD;
+            let mut width = self.state.col_width(col);
+            let mut end = i;
+            while width < needed && end + 1 < layout.len() {
+                let next = CellRef::new(row, cols.start + end as u32 + 1);
+                if self.state.sheet.is_occupied(next) || editing == Some(next) {
+                    break;
+                }
+                end += 1;
+                width += self.state.col_width(next.col);
+            }
+            if end > i {
+                layout[i].spill = Some(width);
+                for covered in &mut layout[i..end] {
+                    covered.covered = true;
+                }
+            }
+        }
+        layout
     }
 
     fn render_grid(
@@ -375,32 +595,72 @@ impl Workbook {
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height) - BAR_H - STATUS_H - CELL_H;
-        // Whole cells drive scrolling; one extra partial row/column fills the edge.
-        let (full_rows, full_cols) = ((grid_h / CELL_H).floor(), (grid_w / CELL_W).floor());
-        self.state
-            .set_capacity(full_rows.max(1.) as u32, full_cols.max(1.) as u32);
+        // Whole rows drive scrolling; one extra partial row/column fills the edge.
+        let full_rows = (grid_h / CELL_H).floor();
+        self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
 
         let origin = self.state.origin();
         let rows = origin.row..(origin.row + full_rows as u32 + 1).min(MAX_ROWS);
-        let cols = origin.col..(origin.col + full_cols as u32 + 1).min(MAX_COLS);
+        let cols = origin.col..(origin.col + self.state.visible_cols() + 1).min(MAX_COLS);
         let selection = self.state.selection();
 
-        let column_headers = div()
-            .flex()
-            .child(Self::header("", HEADER_W, false))
-            .children(
-                cols.clone()
-                    .map(|col| Self::header(column_name(col), CELL_W, selection.contains_col(col))),
-            );
+        let corner = Self::header("", HEADER_W, false).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus);
+                this.update(cx, GridState::select_all);
+            }),
+        );
+        let column_headers: Vec<_> = cols
+            .clone()
+            .map(|col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
+            .collect();
+        let column_headers = div().flex().child(corner).children(column_headers);
 
         let mut body = Vec::with_capacity(rows.len());
         for row in rows {
-            let header = Self::header((row + 1).to_string(), HEADER_W, selection.contains_row(row));
+            let header = self.line_header(Line::Row(row), selection.contains_row(row), cx);
+            let layout = self.row_layout(row, &cols, window);
+            // Long text runs on into the empty cells to its right, drawn
+            // after the cells so selection shading does not hide it.
+            let spills: Vec<_> = cols
+                .clone()
+                .zip(&layout)
+                .filter_map(|(col, l)| Some((col, l.spill?)))
+                .map(|(col, width)| {
+                    let text = self
+                        .state
+                        .sheet
+                        .get(CellRef::new(row, col))
+                        .map(ToString::to_string)
+                        .unwrap_or_default();
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(HEADER_W + self.state.col_offset(col)))
+                        .w(px(width))
+                        .h(px(CELL_H))
+                        .px_1()
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(SharedString::from(text))
+                })
+                .collect();
             let cells: Vec<_> = cols
                 .clone()
-                .map(|col| self.render_cell(CellRef::new(row, col), cx))
+                .zip(layout)
+                .map(|(col, layout)| self.render_cell(CellRef::new(row, col), layout, cx))
                 .collect();
-            body.push(div().flex().child(header).children(cells));
+            body.push(
+                div()
+                    .relative()
+                    .flex()
+                    .child(header)
+                    .children(cells)
+                    .children(spills),
+            );
         }
 
         // Dashed outlines float above the cells, clipped to the cell area.
@@ -433,7 +693,7 @@ impl Workbook {
 
     /// Left edge of `col` relative to the first visible column.
     fn col_x(&self, col: u32) -> f32 {
-        (i64::from(col) - i64::from(self.state.origin().col)) as f32 * CELL_W
+        self.state.col_offset(col)
     }
 
     /// Top edge of `row` relative to the first visible row.
@@ -552,9 +812,10 @@ impl Render for Workbook {
             .text_color(colors::text())
             .text_sm()
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.dragging = false),
+                cx.listener(|this, _, _, _| this.drag = Drag::None),
             );
 
         let root = handlers!(root, cx, {

@@ -3,8 +3,15 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
+use std::collections::BTreeMap;
+
 use zcel_core::formula::{self, shift_references};
 use zcel_core::{CellRange, CellRef, Direction, MAX_COLS, MAX_ROWS, Sheet, TextBuffer, delimited};
+
+/// Width of a column nobody has resized, in pixels.
+pub const DEFAULT_COL_WIDTH: f32 = 96.;
+/// Columns cannot be narrower than this.
+pub const MIN_COL_WIDTH: f32 = 8.;
 
 /// Pastes that would write more cells than this paste once instead of tiling.
 const MAX_TILED_EDITS: u64 = 1_000_000;
@@ -154,8 +161,12 @@ pub struct GridState {
     revision: u64,
     /// Top-left visible cell.
     origin: CellRef,
-    /// Rows and columns that fit fully in the viewport.
-    capacity: (u32, u32),
+    /// Rows that fit fully in the viewport.
+    visible_rows: u32,
+    /// Width of the cell area, in pixels.
+    viewport_width: f32,
+    /// Columns whose width differs from [`DEFAULT_COL_WIDTH`].
+    col_widths: BTreeMap<u32, f32>,
 }
 
 impl GridState {
@@ -174,7 +185,9 @@ impl GridState {
             clip: None,
             revision: 0,
             origin: a1,
-            capacity: (1, 1),
+            visible_rows: 1,
+            viewport_width: DEFAULT_COL_WIDTH,
+            col_widths: BTreeMap::new(),
         }
     }
 
@@ -221,10 +234,113 @@ impl GridState {
         self.editor.as_ref()?.point.map(|p| p.range())
     }
 
-    /// Tells the state how many whole rows and columns are visible.
-    pub fn set_capacity(&mut self, rows: u32, cols: u32) {
-        self.capacity = (rows.max(1), cols.max(1));
+    /// Tells the state how many whole rows fit and how wide the cell area is.
+    pub fn set_viewport(&mut self, rows: u32, width: f32) {
+        self.visible_rows = rows.max(1);
+        self.viewport_width = width.max(MIN_COL_WIDTH);
         self.origin = self.clamp_origin(self.origin);
+    }
+
+    // ---- Columns ---------------------------------------------------------
+
+    pub fn col_width(&self, col: u32) -> f32 {
+        self.col_widths
+            .get(&col)
+            .copied()
+            .unwrap_or(DEFAULT_COL_WIDTH)
+    }
+
+    pub fn set_col_width(&mut self, col: u32, width: f32) {
+        let width = width.max(MIN_COL_WIDTH).round();
+        if width == DEFAULT_COL_WIDTH {
+            self.col_widths.remove(&col);
+        } else {
+            self.col_widths.insert(col, width);
+        }
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// Left edge of `col` relative to the first visible column, in pixels
+    /// (negative for columns scrolled off to the left).
+    pub fn col_offset(&self, col: u32) -> f32 {
+        let (lo, hi, sign) = if col >= self.origin.col {
+            (self.origin.col, col, 1.)
+        } else {
+            (col, self.origin.col, -1.)
+        };
+        let custom: f32 = self
+            .col_widths
+            .range(lo..hi)
+            .map(|(_, w)| w - DEFAULT_COL_WIDTH)
+            .sum();
+        sign * ((hi - lo) as f32 * DEFAULT_COL_WIDTH + custom)
+    }
+
+    /// Columns from the first visible one that fit fully (at least one).
+    pub fn visible_cols(&self) -> u32 {
+        let mut width = 0.;
+        let mut count = 0;
+        for col in self.origin.col..MAX_COLS {
+            width += self.col_width(col);
+            if width > self.viewport_width {
+                break;
+            }
+            count += 1;
+        }
+        count.max(1)
+    }
+
+    /// The leftmost first-visible column that still shows `col` fully.
+    fn leftmost_origin_showing(&self, col: u32) -> u32 {
+        let mut start = col;
+        let mut width = self.col_width(col);
+        while start > 0 && width + self.col_width(start - 1) <= self.viewport_width {
+            start -= 1;
+            width += self.col_width(start);
+        }
+        start
+    }
+
+    /// Clicking a column header: select whole columns.
+    pub fn select_columns(&mut self, col: u32, extend: bool) {
+        if !self.commit() {
+            return;
+        }
+        if extend {
+            self.anchor.row = 0;
+        } else {
+            self.anchor = CellRef::new(0, col);
+            self.active = CellRef::new(self.origin.row, col);
+        }
+        self.extent = CellRef::new(MAX_ROWS - 1, col);
+        self.tab_origin = None;
+        self.reveal(None, Some(col));
+    }
+
+    /// Clicking a row header: select whole rows.
+    pub fn select_rows(&mut self, row: u32, extend: bool) {
+        if !self.commit() {
+            return;
+        }
+        if extend {
+            self.anchor.col = 0;
+        } else {
+            self.anchor = CellRef::new(row, 0);
+            self.active = CellRef::new(row, self.origin.col);
+        }
+        self.extent = CellRef::new(row, MAX_COLS - 1);
+        self.tab_origin = None;
+        self.reveal(Some(row), None);
+    }
+
+    /// Whether whole columns (`true`, `false`) or whole rows (`false`, `true`)
+    /// are selected, for naming the selection.
+    pub fn whole_lines(&self) -> (bool, bool) {
+        let r = self.selection();
+        (
+            r.start.row == 0 && r.end.row == MAX_ROWS - 1,
+            r.start.col == 0 && r.end.col == MAX_COLS - 1,
+        )
     }
 
     // ---- Selection -------------------------------------------------------
@@ -234,13 +350,24 @@ impl GridState {
         if !self.commit() {
             return;
         }
+        let previous = self.extent;
         self.extent = cell;
         if !extend {
             self.active = cell;
             self.anchor = cell;
         }
         self.tab_origin = None;
-        self.scroll_into_view(cell);
+        self.reveal_moved(cell, previous);
+    }
+
+    /// Scrolls to `cell` along the axes on which it differs from `previous`,
+    /// so extending a whole-column selection sideways does not jump to its
+    /// last row.
+    fn reveal_moved(&mut self, cell: CellRef, previous: CellRef) {
+        self.reveal(
+            (cell.row != previous.row).then_some(cell.row),
+            (cell.col != previous.col).then_some(cell.col),
+        );
     }
 
     /// Mouse press on a cell. While typing a formula where a reference fits,
@@ -275,8 +402,9 @@ impl GridState {
         if self.extent == cell {
             return false;
         }
+        let previous = self.extent;
         self.extent = cell;
-        self.scroll_into_view(cell);
+        self.reveal_moved(cell, previous);
         true
     }
 
@@ -339,7 +467,7 @@ impl GridState {
         if self.is_editing_in_place() {
             return;
         }
-        let rows = i64::from(self.capacity.0) * if down { 1 } else { -1 };
+        let rows = i64::from(self.visible_rows) * if down { 1 } else { -1 };
         self.origin = self.clamp_origin(self.origin.offset(rows, 0));
         let from = if extend { self.extent } else { self.active };
         self.select(from.offset(rows, 0), extend);
@@ -781,28 +909,33 @@ impl GridState {
     }
 
     fn scroll_into_view(&mut self, cell: CellRef) {
-        let (rows, cols) = self.capacity;
-        let fit = |origin: u32, at: u32, span: u32| {
-            if at < origin {
-                at
-            } else if at >= origin + span {
-                at + 1 - span
-            } else {
-                origin
+        self.reveal(Some(cell.row), Some(cell.col));
+    }
+
+    /// Scrolls the least amount that shows `row` and `col` (either optional).
+    fn reveal(&mut self, row: Option<u32>, col: Option<u32>) {
+        let mut origin = self.origin;
+        if let Some(row) = row {
+            if row < origin.row {
+                origin.row = row;
+            } else if row >= origin.row + self.visible_rows {
+                origin.row = row + 1 - self.visible_rows;
             }
-        };
-        let origin = CellRef::new(
-            fit(self.origin.row, cell.row, rows),
-            fit(self.origin.col, cell.col, cols),
-        );
+        }
+        if let Some(col) = col {
+            if col < origin.col {
+                origin.col = col;
+            } else if self.col_offset(col + 1) > self.viewport_width {
+                origin.col = self.leftmost_origin_showing(col);
+            }
+        }
         self.origin = self.clamp_origin(origin);
     }
 
     fn clamp_origin(&self, origin: CellRef) -> CellRef {
-        let (rows, cols) = self.capacity;
         CellRef::new(
-            origin.row.min(MAX_ROWS.saturating_sub(rows)),
-            origin.col.min(MAX_COLS.saturating_sub(cols)),
+            origin.row.min(MAX_ROWS.saturating_sub(self.visible_rows)),
+            origin.col.min(self.leftmost_origin_showing(MAX_COLS - 1)),
         )
     }
 }
@@ -818,7 +951,7 @@ mod tests {
 
     fn state() -> GridState {
         let mut s = GridState::new(Sheet::new());
-        s.set_capacity(10, 5);
+        s.set_viewport(10, 5. * DEFAULT_COL_WIDTH);
         s
     }
 
@@ -1155,6 +1288,56 @@ mod tests {
         s.type_text("=");
         s.paste(Some("SUM(A1:A3)\nignored"));
         assert_eq!(s.formula_text(), "=SUM(A1:A3)");
+    }
+
+    #[test]
+    fn column_widths_drive_horizontal_scrolling() {
+        let mut s = state(); // 10 rows x 480px: five default columns
+        assert_eq!(s.visible_cols(), 5);
+        s.set_col_width(1, 300.);
+        assert_eq!(s.visible_cols(), 2); // A + wide B; C would overflow
+        assert_eq!(s.col_offset(3), 96. + 300. + 96.);
+        s.select(at("D1"), false);
+        // Showing D fully: B + C + D is 492px, too wide for 480, so start at C.
+        assert_eq!(s.origin(), at("C1"));
+        assert_eq!(s.col_offset(0), -(96. + 300.));
+        s.select(at("E1"), false); // C..E is 288px: already visible
+        assert_eq!(s.origin(), at("C1"));
+        s.select(at("A1"), false);
+        assert_eq!(s.origin(), at("A1"));
+        // Widths snap to whole pixels, have a minimum, and reset to default.
+        s.set_col_width(1, 2.4);
+        assert_eq!(s.col_width(1), MIN_COL_WIDTH);
+        s.set_col_width(1, DEFAULT_COL_WIDTH);
+        assert!(s.col_widths.is_empty());
+        // The last columns stay reachable but the view cannot pass them.
+        s.scroll_by(0, i64::from(MAX_COLS));
+        assert_eq!(s.origin().col, MAX_COLS - 5);
+    }
+
+    #[test]
+    fn header_clicks_select_whole_columns_and_rows() {
+        let mut s = state();
+        s.scroll_by(20, 0);
+        s.select_columns(2, false);
+        assert_eq!(s.selection().to_string(), "C1:C1048576");
+        assert_eq!(s.active(), at("C21"), "active cell stays on screen");
+        assert_eq!(s.whole_lines(), (true, false));
+        s.select_columns(4, true);
+        assert_eq!(s.selection().to_string(), "C1:E1048576");
+        assert_eq!(
+            s.origin().row,
+            20,
+            "extending sideways does not scroll down"
+        );
+        s.arrow(Direction::Right, true);
+        assert_eq!(s.origin().row, 20);
+
+        s.select_rows(29, false);
+        assert_eq!(s.selection().to_string(), "A30:XFD30");
+        assert_eq!(s.whole_lines(), (false, true));
+        s.select_rows(27, true);
+        assert_eq!(s.selection().to_string(), "A28:XFD30");
     }
 
     #[test]
