@@ -5,9 +5,12 @@ mod functions;
 mod parse;
 
 pub use eval::{CellSource, evaluate};
-pub use parse::{FormulaError, canonical, parse, shift_references};
+pub use parse::{
+    FormulaError, SheetLookup, canonical, parse, parse_with, quote_sheet_name,
+    rename_sheet_references, shift_references,
+};
 
-use crate::{CellError, CellRange, CellRef};
+use crate::{CellError, CellRange, CellRef, SheetId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
@@ -61,6 +64,8 @@ pub enum Expr {
     Error(CellError),
     Ref(CellRef),
     Range(CellRange),
+    /// A cell or range on a named sheet, as in `Sheet2!A1:B3`.
+    SheetRef(SheetId, CellRange),
     /// An identifier that is not a function, reference or boolean.
     Name(String),
     /// An omitted function argument, as in `IF(A1,,1)`.
@@ -72,19 +77,21 @@ pub enum Expr {
 }
 
 impl Expr {
-    /// Every cell and range this formula reads, single cells as 1x1 ranges.
-    pub fn references(&self) -> Vec<CellRange> {
+    /// Every cell and range this formula reads, single cells as 1x1 ranges,
+    /// with the sheet for qualified references (`None`: the formula's own).
+    pub fn references(&self) -> Vec<(Option<SheetId>, CellRange)> {
         let mut out = Vec::new();
         self.collect_references(&mut out);
-        out.sort_by_key(|r| (r.start, r.end));
+        out.sort_by_key(|(s, r)| (*s, r.start, r.end));
         out.dedup();
         out
     }
 
-    fn collect_references(&self, out: &mut Vec<CellRange>) {
+    fn collect_references(&self, out: &mut Vec<(Option<SheetId>, CellRange)>) {
         match self {
-            Self::Ref(at) => out.push(CellRange::single(*at)),
-            Self::Range(r) => out.push(*r),
+            Self::Ref(at) => out.push((None, CellRange::single(*at))),
+            Self::Range(r) => out.push((None, *r)),
+            Self::SheetRef(sheet, r) => out.push((Some(*sheet), *r)),
             Self::Unary(_, e) => e.collect_references(out),
             Self::Binary(_, l, r) => {
                 l.collect_references(out);
@@ -108,7 +115,11 @@ mod tests {
     #[test]
     fn collects_references() {
         let expr = parse("SUM(A1:B2, C3) + C3 * IF(D4, 1, A1:B2)").unwrap();
-        let refs: Vec<String> = expr.references().iter().map(ToString::to_string).collect();
+        let refs: Vec<String> = expr
+            .references()
+            .iter()
+            .map(|(_, r)| r.to_string())
+            .collect();
         assert_eq!(refs, ["A1:B2", "C3", "D4"]);
     }
 }

@@ -4,7 +4,7 @@ mod workbook;
 use std::path::PathBuf;
 
 use gpui::{App, Application};
-use zcel_core::Sheet;
+use zcel_core::Book;
 
 use workbook::Quit;
 
@@ -22,7 +22,7 @@ fn main() {
         .detach();
 
         if files.is_empty() {
-            workbook::open_window(cx, Sheet::new(), None, None);
+            workbook::open_window(cx, Book::new(), None, None);
         }
         for path in files {
             workbook::open_path_in_new_window(cx, path);

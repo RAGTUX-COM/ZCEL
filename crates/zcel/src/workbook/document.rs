@@ -7,7 +7,7 @@ use gpui::{
     App, Bounds, Context, Focusable, PathPromptOptions, PromptLevel, Task, TitlebarOptions, Window,
     WindowBounds, WindowOptions, prelude::*, px, size,
 };
-use zcel_core::Sheet;
+use zcel_core::Book;
 use zcel_io::Format;
 
 use super::Workbook;
@@ -44,8 +44,8 @@ pub enum AfterClose {
     ContinueQuit,
 }
 
-/// Opens a window for `sheet`, which came from `path` if it was loaded.
-pub fn open_window(cx: &mut App, sheet: Sheet, path: Option<PathBuf>, notice: Option<Notice>) {
+/// Opens a window for `book`, which came from `path` if it was loaded.
+pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Option<Notice>) {
     let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -56,7 +56,7 @@ pub fn open_window(cx: &mut App, sheet: Sheet, path: Option<PathBuf>, notice: Op
         ..Default::default()
     };
     let opened = cx.open_window(options, |window, cx| {
-        let view = cx.new(|cx| Workbook::new(sheet, path, notice, cx));
+        let view = cx.new(|cx| Workbook::new(book, path, notice, cx));
         window.focus(&view.focus_handle(cx));
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
@@ -75,8 +75,8 @@ pub fn open_window(cx: &mut App, sheet: Sheet, path: Option<PathBuf>, notice: Op
 /// Opens `path` in a new window, or an empty window explaining the failure.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
     match zcel_io::load(&path) {
-        Ok(sheet) => open_window(cx, sheet, Some(path), None),
-        Err(e) => open_window(cx, Sheet::new(), None, Some(open_error(&path, &e))),
+        Ok(book) => open_window(cx, book, Some(path), None),
+        Err(e) => open_window(cx, Book::new(), None, Some(open_error(&path, &e))),
     }
 }
 
@@ -124,7 +124,7 @@ impl Workbook {
 
     /// A fresh untitled window nobody has typed into, which Open may reuse.
     fn is_pristine(&self) -> bool {
-        self.path.is_none() && self.state.revision() == 0 && self.state.sheet.is_empty()
+        self.path.is_none() && self.state.revision() == 0 && self.state.book.is_empty()
     }
 
     pub(super) fn display_name(&self) -> String {
@@ -139,7 +139,7 @@ impl Workbook {
     }
 
     pub(super) fn new_window(&mut self, cx: &mut Context<Self>) {
-        cx.defer(|cx| open_window(cx, Sheet::new(), None, None));
+        cx.defer(|cx| open_window(cx, Book::new(), None, None));
     }
 
     pub(super) fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,8 +169,8 @@ impl Workbook {
             return;
         }
         match zcel_io::load(&path) {
-            Ok(sheet) => {
-                self.state = GridState::new(sheet);
+            Ok(book) => {
+                self.state = GridState::new(book);
                 self.path = Some(path);
                 self.saved_revision = self.state.revision();
                 self.notice = None;
@@ -214,17 +214,21 @@ impl Workbook {
 
     fn save_to(&mut self, path: PathBuf, cx: &mut Context<Self>) -> bool {
         let name = file_name(&path);
-        let saved = match zcel_io::save(&self.state.sheet, &path) {
+        let (book, sheet) = (&self.state.book, self.state.sheet());
+        let saved = match zcel_io::save(book, sheet, &path) {
             Ok(()) => {
-                let lost_formulas = Format::from_path(&path).is_ok_and(|f| f == Format::Csv)
-                    && self.state.sheet.has_formulas();
-                self.notice = Some(Notice::info(if lost_formulas {
-                    format!(
-                        "Saved {name}. CSV keeps values only, so formulas were saved as their results."
-                    )
-                } else {
-                    format!("Saved {name}")
-                }));
+                let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
+                let mut text = format!("Saved {name}.");
+                if csv && book.sheet_count() > 1 {
+                    text += &format!(
+                        " CSV holds one sheet, so only \u{201c}{}\u{201d} was saved.",
+                        book.sheet_name(sheet)
+                    );
+                }
+                if csv && book.has_formulas(sheet) {
+                    text += " CSV keeps values only, so formulas were saved as their results.";
+                }
+                self.notice = Some(Notice::info(text));
                 self.path = Some(path);
                 self.saved_revision = self.state.revision();
                 true

@@ -4,18 +4,20 @@
 //! and benchmarked in isolation.
 
 mod address;
+mod book;
 pub mod delimited;
 mod editor;
 pub mod format;
 pub mod formula;
 mod range;
-mod sheet;
+mod sheet_id;
 mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
+pub use book::{Book, SheetError};
 pub use editor::TextBuffer;
 pub use format::NumberFormat;
 pub use formula::FormulaError;
 pub use range::CellRange;
-pub use sheet::Sheet;
+pub use sheet_id::SheetId;
 pub use value::{CellError, CellValue, format_general};

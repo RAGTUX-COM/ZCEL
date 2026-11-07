@@ -3,12 +3,12 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
-use zcel_core::formula::{self, shift_references};
+use zcel_core::formula::shift_references;
 use zcel_core::{
-    CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, Sheet, TextBuffer,
-    delimited,
+    Book, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, SheetError,
+    SheetId, TextBuffer, delimited,
 };
 
 /// Width of a column nobody has resized, in pixels.
@@ -23,16 +23,28 @@ const MAX_TILED_EDITS: u64 = 1_000_000;
 #[derive(Debug, Clone)]
 struct Change {
     /// Inputs that reverse the step.
-    edits: Vec<(CellRef, String)>,
-    /// Format layers to restore, for steps that changed formats.
+    edits: Vec<(SheetId, CellRef, String)>,
+    /// Format layers to restore on the step's sheet, for format changes.
     formats: Option<Vec<(CellRange, NumberFormat)>>,
-    /// `(anchor, extent, active)` before the step, restored by undo and redo.
-    selection: (CellRef, CellRef, CellRef),
+    /// The sheet and selection before the step, restored by undo and redo.
+    view: View,
+}
+
+/// Where the user is on a sheet: selection and scroll position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct View {
+    sheet: SheetId,
+    active: CellRef,
+    anchor: CellRef,
+    extent: CellRef,
+    origin: CellRef,
 }
 
 /// Copied or cut cells, kept so pastes can carry formulas, not just text.
 #[derive(Debug, Clone)]
 struct Clip {
+    /// The sheet copied from; `None` for text from other apps.
+    sheet: Option<SheetId>,
     source: CellRange,
     /// Occupied cells and their raw inputs, at their source positions.
     cells: Vec<(CellRef, String)>,
@@ -63,6 +75,7 @@ impl Clip {
             .collect();
         let end = CellRef::new(rows.len().max(1) as u32 - 1, width as u32 - 1);
         Self {
+            sheet: None,
             source: CellRange::new(CellRef::new(0, 0), end),
             cells,
             verbatim: true,
@@ -145,7 +158,11 @@ impl Point {
 
 #[derive(Debug)]
 pub struct GridState {
-    pub sheet: Sheet,
+    pub book: Book,
+    /// The sheet on screen.
+    sheet: SheetId,
+    /// Selection and scroll position of the other sheets, for switching back.
+    views: HashMap<SheetId, View>,
     /// The cell that receives input. It stays put while a selection is extended,
     /// and Enter/Tab move it around inside a multi-cell selection.
     active: CellRef,
@@ -170,15 +187,15 @@ pub struct GridState {
     visible_rows: u32,
     /// Width of the cell area, in pixels.
     viewport_width: f32,
-    /// Columns whose width differs from [`DEFAULT_COL_WIDTH`].
-    col_widths: BTreeMap<u32, f32>,
 }
 
 impl GridState {
-    pub fn new(sheet: Sheet) -> Self {
+    pub fn new(book: Book) -> Self {
         let a1 = CellRef::new(0, 0);
         Self {
-            sheet,
+            sheet: book.first_sheet(),
+            book,
+            views: HashMap::new(),
             active: a1,
             anchor: a1,
             extent: a1,
@@ -192,8 +209,137 @@ impl GridState {
             origin: a1,
             visible_rows: 1,
             viewport_width: DEFAULT_COL_WIDTH,
-            col_widths: BTreeMap::new(),
         }
+    }
+
+    // ---- The current sheet ---------------------------------------------
+
+    pub fn sheet(&self) -> SheetId {
+        self.sheet
+    }
+
+    pub fn value(&self, at: CellRef) -> Option<&CellValue> {
+        self.book.get(self.sheet, at)
+    }
+
+    pub fn input(&self, at: CellRef) -> Option<&str> {
+        self.book.input(self.sheet, at)
+    }
+
+    /// What a cell shows, with numbers in its format.
+    pub fn display(&self, at: CellRef) -> Option<String> {
+        self.book.display(self.sheet, at)
+    }
+
+    pub fn format_at(&self, at: CellRef) -> Option<&NumberFormat> {
+        self.book.format_at(self.sheet, at)
+    }
+
+    pub fn is_occupied(&self, at: CellRef) -> bool {
+        self.book.is_occupied(self.sheet, at)
+    }
+
+    pub fn values_in(&self, range: CellRange) -> impl Iterator<Item = (CellRef, &CellValue)> {
+        self.book.values_in(self.sheet, range)
+    }
+
+    /// Sets a cell directly, bypassing undo (for tests and setup).
+    #[cfg(test)]
+    pub fn set_cell(&mut self, at: CellRef, input: &str) -> Result<(), zcel_core::FormulaError> {
+        self.book.set_input(self.sheet, at, input)
+    }
+
+    fn view(&self) -> View {
+        View {
+            sheet: self.sheet,
+            active: self.active,
+            anchor: self.anchor,
+            extent: self.extent,
+            origin: self.origin,
+        }
+    }
+
+    fn restore(&mut self, view: View) {
+        self.sheet = view.sheet;
+        self.active = view.active;
+        self.anchor = view.anchor;
+        self.extent = view.extent;
+        self.origin = self.clamp_origin(view.origin);
+        self.tab_origin = None;
+    }
+
+    // ---- Sheets ------------------------------------------------------------
+
+    /// Shows another sheet, where the user last left it.
+    pub fn switch_sheet(&mut self, sheet: SheetId) {
+        if sheet == self.sheet || !self.book.contains_sheet(sheet) || !self.commit() {
+            return;
+        }
+        self.views.insert(self.sheet, self.view());
+        let a1 = CellRef::new(0, 0);
+        let view = self.views.get(&sheet).copied().unwrap_or(View {
+            sheet,
+            active: a1,
+            anchor: a1,
+            extent: a1,
+            origin: a1,
+        });
+        self.restore(view);
+    }
+
+    /// Moves to the sheet `delta` tabs away, wrapping around.
+    pub fn cycle_sheet(&mut self, delta: isize) {
+        let ids = self.book.sheet_ids();
+        let here = self.book.sheet_index(self.sheet).unwrap_or(0) as isize;
+        let next = (here + delta).rem_euclid(ids.len() as isize) as usize;
+        self.switch_sheet(ids[next]);
+    }
+
+    /// Adds a sheet after the current one and shows it.
+    pub fn add_sheet(&mut self) {
+        if !self.commit() {
+            return;
+        }
+        if let Ok(sheet) = self.book.add_sheet(None, Some(self.sheet)) {
+            self.revision += 1;
+            self.switch_sheet(sheet);
+        }
+    }
+
+    /// Renames the current sheet. Formulas naming it are rewritten, which
+    /// would make older undo steps refer to the old name, so history is
+    /// cleared.
+    pub fn rename_sheet(&mut self, name: &str) -> Result<(), SheetError> {
+        if self.book.sheet_name(self.sheet) == name {
+            return Ok(());
+        }
+        self.book.rename_sheet(self.sheet, name)?;
+        self.forget_history();
+        Ok(())
+    }
+
+    /// Deletes the current sheet and shows its neighbour. History is
+    /// cleared, as edits to the deleted sheet can no longer be undone.
+    pub fn remove_sheet(&mut self) -> Result<(), SheetError> {
+        let gone = self.sheet;
+        let index = self.book.sheet_index(gone).unwrap_or(0);
+        self.editor = None;
+        self.error = None;
+        self.book.remove_sheet(gone)?;
+        self.views.remove(&gone);
+        let ids = self.book.sheet_ids();
+        let next = ids[index.min(ids.len() - 1)];
+        self.sheet = gone; // switch_sheet ignores a switch to the same id
+        self.switch_sheet(next);
+        self.forget_history();
+        Ok(())
+    }
+
+    fn forget_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.clip = None;
+        self.revision += 1;
     }
 
     pub fn active(&self) -> CellRef {
@@ -216,7 +362,7 @@ impl GridState {
     pub fn formula_text(&self) -> &str {
         match &self.editor {
             Some(e) => e.buffer.text(),
-            None => self.sheet.input(self.active).unwrap_or_default(),
+            None => self.input(self.active).unwrap_or_default(),
         }
     }
 
@@ -249,19 +395,20 @@ impl GridState {
     // ---- Columns ---------------------------------------------------------
 
     pub fn col_width(&self, col: u32) -> f32 {
-        self.col_widths
-            .get(&col)
-            .copied()
+        self.book
+            .col_width(self.sheet, col)
             .unwrap_or(DEFAULT_COL_WIDTH)
     }
 
+    /// Resizes a column. This changes the document but is not undoable.
     pub fn set_col_width(&mut self, col: u32, width: f32) {
         let width = width.max(MIN_COL_WIDTH).round();
-        if width == DEFAULT_COL_WIDTH {
-            self.col_widths.remove(&col);
-        } else {
-            self.col_widths.insert(col, width);
+        if width == self.col_width(col) {
+            return;
         }
+        let stored = (width != DEFAULT_COL_WIDTH).then_some(width);
+        self.book.set_col_width(self.sheet, col, stored);
+        self.revision += 1;
         self.origin = self.clamp_origin(self.origin);
     }
 
@@ -274,8 +421,9 @@ impl GridState {
             (col, self.origin.col, -1.)
         };
         let custom: f32 = self
-            .col_widths
-            .range(lo..hi)
+            .book
+            .col_widths(self.sheet)
+            .filter(|(c, _)| (lo..hi).contains(c))
             .map(|(_, w)| w - DEFAULT_COL_WIDTH)
             .sum();
         sign * ((hi - lo) as f32 * DEFAULT_COL_WIDTH + custom)
@@ -463,7 +611,7 @@ impl GridState {
             return;
         }
         let from = if extend { self.extent } else { self.active };
-        let to = self.sheet.jump(from, dir);
+        let to = self.book.jump(self.sheet, from, dir);
         self.select(to, extend);
     }
 
@@ -609,7 +757,7 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                let text = self.sheet.input(self.active).unwrap_or_default();
+                let text = self.input(self.active).unwrap_or_default();
                 self.editor = Some(Editor::new(text, EditKind::Edit));
                 self.scroll_into_view(self.active);
             }
@@ -624,7 +772,7 @@ impl GridState {
         };
         let text = editor.buffer.text().to_owned();
         if let Some(src) = text.strip_prefix('=')
-            && let Err(e) = formula::parse(src)
+            && let Err(e) = self.book.check_formula(src)
         {
             editor.kind = EditKind::Edit;
             editor.point = None;
@@ -633,10 +781,10 @@ impl GridState {
         }
         self.editor = None;
         self.error = None;
-        if self.sheet.input(self.active).unwrap_or_default() != text {
+        if self.input(self.active).unwrap_or_default() != text {
             // Like other spreadsheets, editing a cell ends the copy marquee.
             self.clip = None;
-            self.apply(vec![(self.active, text)]);
+            self.apply(vec![(self.sheet, self.active, text)]);
         }
         true
     }
@@ -654,17 +802,17 @@ impl GridState {
     // ---- History ---------------------------------------------------------
 
     /// Applies `edits` as one undoable step.
-    fn apply(&mut self, edits: Vec<(CellRef, String)>) {
+    fn apply(&mut self, edits: Vec<(SheetId, CellRef, String)>) {
         if edits.is_empty() {
             return;
         }
-        let selection = (self.anchor, self.extent, self.active);
-        let inverse = self.sheet.apply(&edits);
+        let view = self.view();
+        let inverse = self.book.apply(&edits);
         self.revision += 1;
         self.undo.push(Change {
             edits: inverse,
             formats: None,
-            selection,
+            view,
         });
         self.redo.clear();
     }
@@ -674,13 +822,13 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        let previous = self.sheet.format_layers().to_vec();
-        self.sheet.set_format(self.selection(), format);
+        let previous = self.book.format_layers(self.sheet).to_vec();
+        self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
         self.undo.push(Change {
             edits: Vec::new(),
             formats: Some(previous),
-            selection: (self.anchor, self.extent, self.active),
+            view: self.view(),
         });
         self.redo.clear();
     }
@@ -689,10 +837,10 @@ impl GridState {
     /// from the active cell's format. A General number starts from the
     /// decimals it currently shows.
     pub fn change_decimals(&mut self, delta: i32) {
-        let format = match self.sheet.format_at(self.active) {
+        let format = match self.format_at(self.active) {
             Some(format) => format.with_decimals(delta),
             None => {
-                let shown = match self.sheet.get(self.active) {
+                let shown = match self.value(self.active) {
                     Some(CellValue::Number(n)) => zcel_core::format_general(*n),
                     _ => String::new(),
                 };
@@ -748,31 +896,37 @@ impl GridState {
 
     /// Applies a change's edits and returns the change that reverses it.
     fn revert(&mut self, change: Change) -> Change {
-        let edits = self.sheet.apply(&change.edits);
+        let sheet = change.view.sheet;
+        let edits = self.book.apply(&change.edits);
         let formats = change.formats.map(|layers| {
-            let current = self.sheet.format_layers().to_vec();
-            self.sheet.set_format_layers(layers);
+            let current = self.book.format_layers(sheet).to_vec();
+            self.book.set_format_layers(sheet, layers);
             current
         });
         self.revision += 1;
-        let (anchor, extent, active) = change.selection;
-        (self.anchor, self.extent, self.active) = (anchor, extent, active);
-        self.tab_origin = None;
+        // Show the change where it happened.
+        if sheet != self.sheet {
+            self.views.insert(self.sheet, self.view());
+        }
+        self.restore(change.view);
         self.clip = None;
-        self.scroll_into_view(active);
+        self.scroll_into_view(change.view.active);
         Change {
             edits,
             formats,
-            selection: change.selection,
+            view: change.view,
         }
     }
 
     // ---- Clipboard -------------------------------------------------------
 
-    /// The range marked by the last copy or cut, until it is pasted (cut),
-    /// edited or cleared with Escape.
+    /// The range marked by the last copy or cut on the current sheet, until
+    /// it is pasted (cut), edited or cleared with Escape.
     pub fn clip_range(&self) -> Option<CellRange> {
-        self.clip.as_ref().map(|c| c.source)
+        self.clip
+            .as_ref()
+            .filter(|c| c.sheet == Some(self.sheet))
+            .map(|c| c.source)
     }
 
     /// Copies (or cuts) the selection. Returns the tab-separated displayed
@@ -783,8 +937,8 @@ impl GridState {
         }
         let source = self.selection();
         let cells: Vec<(CellRef, String)> = self
-            .sheet
-            .inputs_in(source)
+            .book
+            .inputs_in(self.sheet, source)
             .into_iter()
             .map(|(at, input)| (at, input.to_owned()))
             .collect();
@@ -800,13 +954,11 @@ impl GridState {
             .map(|(at, _)| at.col)
             .max()
             .unwrap_or(source.start.col);
-        let sheet = &self.sheet;
+        let (book, sheet) = (&self.book, self.sheet);
         let text = delimited::write(
             (source.start.row..=last_row).map(|row| {
                 (source.start.col..=last_col).map(move |col| {
-                    sheet
-                        .get(CellRef::new(row, col))
-                        .map(ToString::to_string)
+                    book.display(sheet, CellRef::new(row, col))
                         .unwrap_or_default()
                 })
             }),
@@ -814,6 +966,7 @@ impl GridState {
             "\n",
         );
         self.clip = Some(Clip {
+            sheet: Some(self.sheet),
             source,
             cells,
             verbatim: cut,
@@ -865,15 +1018,20 @@ impl GridState {
             ),
         );
         // Order matters: later edits to the same cell win.
-        let mut edits: Vec<(CellRef, String)> = Vec::new();
-        if clip.cut {
-            edits.extend(clip.cells.iter().map(|(at, _)| (*at, String::new())));
+        let sheet = self.sheet;
+        let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+        if let (true, Some(source_sheet)) = (clip.cut, clip.sheet) {
+            edits.extend(
+                clip.cells
+                    .iter()
+                    .map(|(at, _)| (source_sheet, *at, String::new())),
+            );
         }
         edits.extend(
-            self.sheet
-                .inputs_in(dest)
+            self.book
+                .inputs_in(sheet, dest)
                 .into_iter()
-                .map(|(at, _)| (at, String::new())),
+                .map(|(at, _)| (sheet, at, String::new())),
         );
         for tile_row in 0..tile_rows {
             for tile_col in 0..tile_cols {
@@ -901,7 +1059,7 @@ impl GridState {
                         }
                         _ => input.clone(),
                     };
-                    edits.push((to, input));
+                    edits.push((sheet, to, input));
                 }
             }
         }
@@ -937,11 +1095,12 @@ impl GridState {
                 e.point = None;
             }
             None => {
+                let sheet = self.sheet;
                 let edits = self
-                    .sheet
-                    .inputs_in(self.selection())
+                    .book
+                    .inputs_in(sheet, self.selection())
                     .into_iter()
-                    .map(|(at, _)| (at, String::new()))
+                    .map(|(at, _)| (sheet, at, String::new()))
                     .collect();
                 self.apply(edits);
             }
@@ -1003,7 +1162,7 @@ mod tests {
     }
 
     fn state() -> GridState {
-        let mut s = GridState::new(Sheet::new());
+        let mut s = GridState::new(Book::new());
         s.set_viewport(10, 5. * DEFAULT_COL_WIDTH);
         s
     }
@@ -1015,7 +1174,7 @@ mod tests {
         s.type_text("2");
         assert_eq!(s.mode_label(), "Enter");
         s.confirm(true);
-        assert_eq!(s.sheet.get(at("A1")), Some(&CellValue::Number(42.0)));
+        assert_eq!(s.value(at("A1")), Some(&CellValue::Number(42.0)));
         assert_eq!(s.active(), at("A2"));
         assert_eq!(s.mode_label(), "Ready");
     }
@@ -1023,19 +1182,19 @@ mod tests {
     #[test]
     fn typing_replaces_existing_content() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "old").unwrap();
+        s.set_cell(at("A1"), "old").unwrap();
         s.type_text("n");
         s.confirm(true);
-        assert_eq!(s.sheet.input(at("A1")), Some("n"));
+        assert_eq!(s.input(at("A1")), Some("n"));
     }
 
     #[test]
     fn escape_cancels_edit() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "keep").unwrap();
+        s.set_cell(at("A1"), "keep").unwrap();
         s.type_text("x");
         s.cancel();
-        assert_eq!(s.sheet.input(at("A1")), Some("keep"));
+        assert_eq!(s.input(at("A1")), Some("keep"));
         assert_eq!(s.active(), at("A1"));
     }
 
@@ -1044,7 +1203,7 @@ mod tests {
         let mut s = state();
         s.type_text("a");
         s.arrow(Direction::Right, false);
-        assert_eq!(s.sheet.input(at("A1")), Some("a"));
+        assert_eq!(s.input(at("A1")), Some("a"));
         assert_eq!(s.active(), at("B1"));
 
         s.select(at("A1"), false);
@@ -1055,7 +1214,7 @@ mod tests {
         s.arrow(Direction::Down, false); // ignored in Edit mode
         assert_eq!(s.active(), at("A1"));
         s.confirm(true);
-        assert_eq!(s.sheet.input(at("A1")), Some("ba"));
+        assert_eq!(s.input(at("A1")), Some("ba"));
     }
 
     #[test]
@@ -1110,20 +1269,20 @@ mod tests {
     fn delete_clears_selection_and_backspace_starts_edit() {
         let mut s = state();
         for r in ["A1", "A2", "B1"] {
-            s.sheet.set_input(at(r), "x").unwrap();
+            s.set_cell(at(r), "x").unwrap();
         }
         s.select(at("A2"), true); // A1:A2
         s.delete();
-        assert_eq!(s.sheet.len(), 1);
+        assert_eq!(s.book.len(s.sheet()), 1);
 
         s.select(at("B1"), false);
         s.backspace();
         assert_eq!(s.mode_label(), "Enter");
         s.cancel(); // Escape keeps the content
-        assert_eq!(s.sheet.input(at("B1")), Some("x"));
+        assert_eq!(s.input(at("B1")), Some("x"));
         s.backspace();
         s.confirm(true);
-        assert!(s.sheet.is_empty());
+        assert!(s.book.is_empty());
     }
 
     #[test]
@@ -1150,11 +1309,11 @@ mod tests {
             s.type_text(input);
             s.confirm(true);
         }
-        assert_eq!(s.sheet.get(at("A3")), Some(&CellValue::Number(6.0)));
+        assert_eq!(s.value(at("A3")), Some(&CellValue::Number(6.0)));
         s.select(at("A1"), false);
         s.type_text("10");
         s.confirm(true);
-        assert_eq!(s.sheet.get(at("A3")), Some(&CellValue::Number(30.0)));
+        assert_eq!(s.value(at("A3")), Some(&CellValue::Number(30.0)));
         // The formula bar shows the formula, not its result.
         s.select(at("A3"), false);
         assert_eq!(s.formula_text(), "=A1*A2");
@@ -1172,7 +1331,7 @@ mod tests {
         assert_eq!(s.active(), at("A1"));
         s.type_text("2)");
         s.confirm(true);
-        assert_eq!(s.sheet.get(at("A1")), Some(&CellValue::Number(3.0)));
+        assert_eq!(s.value(at("A1")), Some(&CellValue::Number(3.0)));
         assert_eq!((s.active(), s.error()), (at("A2"), None));
     }
 
@@ -1201,7 +1360,7 @@ mod tests {
         // After a finished reference nothing fits, so the arrow commits and moves.
         s.arrow(Direction::Down, false);
         assert_eq!(s.active(), at("C4"));
-        assert_eq!(s.sheet.input(at("C3")), Some("=B2:B3*2+D3 "));
+        assert_eq!(s.input(at("C3")), Some("=B2:B3*2+D3 "));
     }
 
     #[test]
@@ -1220,7 +1379,7 @@ mod tests {
         s.type_text("text");
         s.click(at("D4"), false);
         assert_eq!(s.active(), at("D4"));
-        assert_eq!(s.sheet.input(at("A2")), Some("text"));
+        assert_eq!(s.input(at("A2")), Some("text"));
     }
 
     #[test]
@@ -1243,16 +1402,16 @@ mod tests {
         s.select(at("A1"), false);
         s.select(at("A2"), true);
         s.delete();
-        assert!(s.sheet.is_empty());
+        assert!(s.book.is_empty());
 
         s.undo();
-        assert_eq!(s.sheet.input(at("A2")), Some("=A1*2"));
+        assert_eq!(s.input(at("A2")), Some("=A1*2"));
         assert_eq!(s.selection().to_string(), "A1:A2");
         s.undo();
-        assert_eq!(s.sheet.input(at("A2")), None);
+        assert_eq!(s.input(at("A2")), None);
         assert_eq!(s.active(), at("A2"));
         s.redo();
-        assert_eq!(s.sheet.get(at("A2")), Some(&CellValue::Number(2.0)));
+        assert_eq!(s.value(at("A2")), Some(&CellValue::Number(2.0)));
         // A new change discards the redo history.
         s.select(at("C1"), false);
         s.type_text("x");
@@ -1261,14 +1420,14 @@ mod tests {
         // Undo while typing just abandons the edit.
         s.type_text("y");
         s.undo();
-        assert_eq!(s.sheet.input(at("C2")), None);
+        assert_eq!(s.input(at("C2")), None);
         assert!(s.can_undo());
     }
 
     #[test]
     fn unchanged_commit_is_not_recorded() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "5").unwrap();
+        s.set_cell(at("A1"), "5").unwrap();
         s.toggle_edit();
         s.confirm(true);
         assert!(!s.can_undo());
@@ -1278,7 +1437,7 @@ mod tests {
     fn copy_paste_shifts_relative_references() {
         let mut s = state();
         for (cell, input) in [("A1", "1"), ("A2", "2"), ("B1", "=A1*$A$1"), ("B2", "")] {
-            s.sheet.set_input(at(cell), input).unwrap();
+            s.set_cell(at(cell), input).unwrap();
         }
         s.select(at("A1"), false);
         s.select(at("B2"), true);
@@ -1290,8 +1449,8 @@ mod tests {
 
         s.select(at("D5"), false);
         s.paste(Some("1\t1\n2\t"));
-        assert_eq!(s.sheet.input(at("E5")), Some("=D5*$A$1"));
-        assert_eq!(s.sheet.input(at("D6")), Some("2"));
+        assert_eq!(s.input(at("E5")), Some("=D5*$A$1"));
+        assert_eq!(s.input(at("D6")), Some("2"));
         assert_eq!(s.selection().to_string(), "D5:E6");
         // Copy marquee survives a paste, so it can be pasted again.
         assert!(s.clip_range().is_some());
@@ -1300,38 +1459,38 @@ mod tests {
         s.select(at("G1"), false);
         s.select(at("H4"), true);
         s.paste(None);
-        assert_eq!(s.sheet.input(at("H3")), Some("=G3*$A$1"));
+        assert_eq!(s.input(at("H3")), Some("=G3*$A$1"));
         s.undo();
-        assert_eq!(s.sheet.input(at("H3")), None);
+        assert_eq!(s.input(at("H3")), None);
     }
 
     #[test]
     fn cut_paste_moves_cells_verbatim_once() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "3").unwrap();
-        s.sheet.set_input(at("B1"), "=A1+1").unwrap();
+        s.set_cell(at("A1"), "3").unwrap();
+        s.set_cell(at("B1"), "=A1+1").unwrap();
         s.select(at("B1"), false);
         s.copy(true);
         s.select(at("B3"), false);
         s.paste(None);
-        assert_eq!(s.sheet.input(at("B1")), None);
-        assert_eq!(s.sheet.input(at("B3")), Some("=A1+1"));
+        assert_eq!(s.input(at("B1")), None);
+        assert_eq!(s.input(at("B3")), Some("=A1+1"));
         assert_eq!(s.clip_range(), None);
         s.undo();
-        assert_eq!(s.sheet.input(at("B1")), Some("=A1+1"));
-        assert_eq!(s.sheet.input(at("B3")), None);
+        assert_eq!(s.input(at("B1")), Some("=A1+1"));
+        assert_eq!(s.input(at("B3")), None);
     }
 
     #[test]
     fn pastes_external_text_and_overwrites_blanks() {
         let mut s = state();
-        s.sheet.set_input(at("B2"), "old").unwrap();
+        s.set_cell(at("B2"), "old").unwrap();
         s.select(at("A2"), false);
         s.paste(Some("name\tqty\n\"a, b\"\t\n=1+1\t3\n"));
-        assert_eq!(s.sheet.input(at("B2")), Some("qty"));
-        assert_eq!(s.sheet.input(at("A3")), Some("a, b"));
-        assert_eq!(s.sheet.input(at("B3")), None, "blank in the paste clears");
-        assert_eq!(s.sheet.get(at("A4")), Some(&CellValue::Number(2.0)));
+        assert_eq!(s.input(at("B2")), Some("qty"));
+        assert_eq!(s.input(at("A3")), Some("a, b"));
+        assert_eq!(s.input(at("B3")), None, "blank in the paste clears");
+        assert_eq!(s.value(at("A4")), Some(&CellValue::Number(2.0)));
         assert_eq!(s.selection().to_string(), "A2:B4");
     }
 
@@ -1362,7 +1521,7 @@ mod tests {
         s.set_col_width(1, 2.4);
         assert_eq!(s.col_width(1), MIN_COL_WIDTH);
         s.set_col_width(1, DEFAULT_COL_WIDTH);
-        assert!(s.col_widths.is_empty());
+        assert_eq!(s.book.col_widths(s.sheet()).count(), 0);
         // The last columns stay reachable but the view cannot pass them.
         s.scroll_by(0, i64::from(MAX_COLS));
         assert_eq!(s.origin().col, MAX_COLS - 5);
@@ -1396,34 +1555,111 @@ mod tests {
     #[test]
     fn number_formats_are_undoable_and_decimals_adjust() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "1.5").unwrap();
-        s.sheet.set_input(at("A2"), "2").unwrap();
+        s.set_cell(at("A1"), "1.5").unwrap();
+        s.set_cell(at("A2"), "2").unwrap();
         s.select(at("A2"), true);
         s.set_number_format(NumberFormat::new("$#,##0.00"));
-        assert_eq!(s.sheet.display(at("A2")).as_deref(), Some("$2.00"));
+        assert_eq!(s.display(at("A2")).as_deref(), Some("$2.00"));
         s.change_decimals(-1);
-        assert_eq!(s.sheet.display(at("A1")).as_deref(), Some("$1.5"));
+        assert_eq!(s.display(at("A1")).as_deref(), Some("$1.5"));
         s.undo();
         s.undo();
-        assert_eq!(s.sheet.display(at("A1")).as_deref(), Some("1.5"));
+        assert_eq!(s.display(at("A1")).as_deref(), Some("1.5"));
         s.redo();
-        assert_eq!(s.sheet.display(at("A1")).as_deref(), Some("$1.50"));
+        assert_eq!(s.display(at("A1")).as_deref(), Some("$1.50"));
 
         // From General, decimals start at what the number shows.
         s.select(at("C1"), false);
         s.type_text("3.25");
         s.confirm(false);
         s.change_decimals(1);
-        assert_eq!(s.sheet.display(at("C1")).as_deref(), Some("3.250"));
+        assert_eq!(s.display(at("C1")).as_deref(), Some("3.250"));
         s.change_decimals(-3);
-        assert_eq!(s.sheet.display(at("C1")).as_deref(), Some("3"));
+        assert_eq!(s.display(at("C1")).as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn sheets_remember_their_own_selection_and_scroll() {
+        let mut s = state();
+        let first = s.sheet();
+        s.select(at("C30"), false);
+        s.add_sheet();
+        let second = s.sheet();
+        assert_ne!(first, second);
+        assert_eq!((s.active(), s.origin()), (at("A1"), at("A1")));
+        s.type_text("on two");
+        s.confirm(true);
+
+        s.cycle_sheet(1); // wraps around to the first sheet
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.active(), at("C30"));
+        assert_eq!(s.origin().row, 20);
+        assert_eq!(s.input(at("A1")), None);
+        s.cycle_sheet(-1);
+        assert_eq!((s.sheet(), s.active()), (second, at("A2")));
+    }
+
+    #[test]
+    fn undo_returns_to_the_sheet_it_changed() {
+        let mut s = state();
+        let first = s.sheet();
+        s.type_text("1");
+        s.confirm(true);
+        s.add_sheet();
+        s.undo();
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.input(at("A1")), None);
+        s.redo();
+        assert_eq!(s.input(at("A1")), Some("1"));
+    }
+
+    #[test]
+    fn cut_and_paste_moves_cells_between_sheets() {
+        let mut s = state();
+        let first = s.sheet();
+        s.set_cell(at("A1"), "moved").unwrap();
+        s.copy(true);
+        s.add_sheet();
+        let second = s.sheet();
+        assert_eq!(s.clip_range(), None, "marquee only shows on its own sheet");
+        s.paste(None);
+        assert_eq!(s.input(at("A1")), Some("moved"));
+        assert_eq!(s.book.input(first, at("A1")), None);
+        s.undo();
+        assert_eq!(s.sheet(), second);
+        assert_eq!(s.book.input(first, at("A1")), Some("moved"));
+    }
+
+    #[test]
+    fn renaming_and_deleting_sheets() {
+        let mut s = state();
+        let first = s.sheet();
+        s.add_sheet();
+        s.type_text("5");
+        s.confirm(true);
+        assert_eq!(
+            s.rename_sheet("a/b"),
+            Err(SheetError::InvalidCharacter('/'))
+        );
+        s.rename_sheet("Data").unwrap();
+        assert!(!s.can_undo(), "renaming clears history");
+
+        s.switch_sheet(first);
+        s.type_text("=Data!A1*2");
+        s.confirm(true);
+        assert_eq!(s.display(at("A1")).as_deref(), Some("10"));
+        s.cycle_sheet(1);
+        s.remove_sheet().unwrap();
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.input(at("A1")), Some("=#REF!*2"));
+        assert_eq!(s.remove_sheet(), Err(SheetError::LastSheet));
     }
 
     #[test]
     fn jump_uses_data_edges() {
         let mut s = state();
         for r in ["A1", "A2", "A3"] {
-            s.sheet.set_input(at(r), "x").unwrap();
+            s.set_cell(at(r), "x").unwrap();
         }
         s.jump(Direction::Down, true);
         assert_eq!(s.selection().to_string(), "A1:A3");

@@ -1,8 +1,8 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
-//! zcel has a single sheet, so xlsx files are read from their first
-//! worksheet. CSV holds values only: saving writes what cells display, and
-//! loading treats every field as data, never as a formula.
+//! xlsx files keep every worksheet. CSV holds one sheet of values only:
+//! saving writes what cells display, and loading treats every field as
+//! data, never as a formula.
 
 use std::fmt;
 use std::path::Path;
@@ -12,7 +12,8 @@ use rust_xlsxwriter::{Format as CellStyle, Formula, Workbook};
 use std::collections::HashMap;
 
 use zcel_core::{
-    CellError, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, Sheet, delimited, formula,
+    Book, CellError, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, delimited,
+    formula,
 };
 
 #[derive(Debug)]
@@ -85,28 +86,37 @@ impl Format {
     }
 }
 
-/// Reads a CSV or xlsx file, chosen by extension.
-pub fn load(path: &Path) -> Result<Sheet, Error> {
+/// Reads a CSV or xlsx file, chosen by extension. A CSV file becomes a
+/// one-sheet book whose sheet is named after the file.
+pub fn load(path: &Path) -> Result<Book, Error> {
     match Format::from_path(path)? {
         Format::Csv => {
             let bytes = std::fs::read(path)?;
-            read_csv(&String::from_utf8_lossy(&bytes))
+            let mut book = read_csv(&String::from_utf8_lossy(&bytes))?;
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                // Names other spreadsheets reject just keep the default.
+                let _ = book.rename_sheet(book.first_sheet(), stem);
+            }
+            Ok(book)
         }
         Format::Xlsx => read_xlsx(path),
     }
 }
 
-/// Writes a CSV or xlsx file, chosen by extension.
-pub fn save(sheet: &Sheet, path: &Path) -> Result<(), Error> {
+/// Writes a CSV or xlsx file, chosen by extension. CSV holds one sheet, so
+/// only `sheet` is written; xlsx holds them all.
+pub fn save(book: &Book, sheet: SheetId, path: &Path) -> Result<(), Error> {
     match Format::from_path(path)? {
-        Format::Csv => Ok(std::fs::write(path, write_csv(sheet))?),
-        Format::Xlsx => write_xlsx(sheet, path),
+        Format::Csv => Ok(std::fs::write(path, write_csv(book, sheet))?),
+        Format::Xlsx => write_xlsx(book, path),
     }
 }
 
-/// Parses CSV text into a sheet, treating every field as data.
-pub fn read_csv(text: &str) -> Result<Sheet, Error> {
+/// Parses CSV text into a one-sheet book, treating every field as data.
+pub fn read_csv(text: &str) -> Result<Book, Error> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
     let mut edits = Vec::new();
     for (row, fields) in delimited::parse(text, ',').into_iter().enumerate() {
         for (col, field) in fields.into_iter().enumerate() {
@@ -114,23 +124,25 @@ pub fn read_csv(text: &str) -> Result<Sheet, Error> {
                 continue;
             }
             let at = cell_at(row, col).ok_or(Error::TooLarge)?;
-            edits.push((at, data_input(&field)));
+            edits.push((sheet, at, data_input(&field)));
         }
     }
-    let mut sheet = Sheet::new();
-    sheet.apply(&edits);
-    Ok(sheet)
+    book.apply(&edits);
+    Ok(book)
 }
 
-/// The displayed values of the used range, as CSV with CRLF line endings.
-pub fn write_csv(sheet: &Sheet) -> String {
-    let Some(used) = sheet.used_range() else {
+/// The displayed values of a sheet's used range, as CSV with CRLF line
+/// endings.
+pub fn write_csv(book: &Book, sheet: SheetId) -> String {
+    let Some(used) = book.used_range(sheet) else {
         return String::new();
     };
     let mut text = delimited::write(
         (used.start.row..=used.end.row).map(|row| {
-            (used.start.col..=used.end.col)
-                .map(move |col| sheet.display(CellRef::new(row, col)).unwrap_or_default())
+            (used.start.col..=used.end.col).map(move |col| {
+                book.display(sheet, CellRef::new(row, col))
+                    .unwrap_or_default()
+            })
         }),
         ',',
         "\r\n",
@@ -139,51 +151,76 @@ pub fn write_csv(sheet: &Sheet) -> String {
     text
 }
 
-fn read_xlsx(path: &Path) -> Result<Sheet, Error> {
+fn read_xlsx(path: &Path) -> Result<Book, Error> {
     let mut workbook = calamine::open_workbook_auto(path)?;
-    let name = workbook
-        .sheet_names()
-        .first()
-        .cloned()
-        .ok_or(Error::NoWorksheet)?;
-    let values = workbook.worksheet_range(&name)?;
-    let formulas = workbook.worksheet_formula(&name)?;
+    let names = workbook.sheet_names();
+    if names.is_empty() {
+        return Err(Error::NoWorksheet);
+    }
+
+    // Create every sheet first so formulas can refer to any of them.
+    let mut book = Book::new();
+    let mut sheets = Vec::with_capacity(names.len());
+    for (i, name) in names.iter().enumerate() {
+        let sheet = if i == 0 {
+            let first = book.first_sheet();
+            let _ = book.rename_sheet(first, name);
+            first
+        } else {
+            book.add_sheet(Some(name), None)
+                .or_else(|_| book.add_sheet(None, None))
+                .map_err(|e| Error::Xlsx(e.to_string()))?
+        };
+        sheets.push(sheet);
+    }
 
     // Cached values first; formulas we can parse then replace them.
-    let mut edits = Vec::new();
-    if let Some((row0, col0)) = values.start() {
-        for (r, c, data) in values.used_cells() {
-            let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-            if let Some(input) = data_to_input(data) {
-                edits.push((at, input));
+    let mut values = Vec::new();
+    let mut formulas = Vec::new();
+    for (name, &sheet) in names.iter().zip(&sheets) {
+        let range = workbook.worksheet_range(name)?;
+        if let Some((row0, col0)) = range.start() {
+            for (r, c, data) in range.used_cells() {
+                let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
+                if let Some(input) = data_to_input(data) {
+                    values.push((sheet, at, input));
+                }
+            }
+        }
+        let range = workbook.worksheet_formula(name)?;
+        if let Some((row0, col0)) = range.start() {
+            for (r, c, text) in range.used_cells() {
+                let src = text.replace("_xlfn.", "");
+                if src.is_empty() || book.check_formula(&src).is_err() {
+                    continue;
+                }
+                let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
+                formulas.push((sheet, at, format!("={src}")));
             }
         }
     }
-    if let Some((row0, col0)) = formulas.start() {
-        for (r, c, text) in formulas.used_cells() {
-            let src = text.replace("_xlfn.", "");
-            if src.is_empty() || formula::parse(&src).is_err() {
-                continue;
-            }
-            let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-            edits.push((at, format!("={src}")));
-        }
-    }
-    let mut sheet = Sheet::new();
-    sheet.apply(&edits);
-    Ok(sheet)
+    values.extend(formulas);
+    book.apply(&values);
+    Ok(book)
 }
 
-fn write_xlsx(sheet: &Sheet, path: &Path) -> Result<(), Error> {
+fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
     let mut workbook = Workbook::new();
-    let worksheet = workbook.add_worksheet();
     let mut styles: HashMap<String, CellStyle> = HashMap::new();
-    if let Some(used) = sheet.used_range() {
-        for (at, input) in sheet.inputs_in(used) {
+    for sheet in book.sheet_ids() {
+        let worksheet = workbook.add_worksheet();
+        worksheet.set_name(book.sheet_name(sheet))?;
+        for (col, width) in book.col_widths(sheet) {
             // MAX_COLS is 16 384, so every column fits in a u16.
+            worksheet.set_column_width_pixels(col as u16, width.round() as u32)?;
+        }
+        let Some(used) = book.used_range(sheet) else {
+            continue;
+        };
+        for (at, input) in book.inputs_in(sheet, used) {
             let (row, col) = (at.row, at.col as u16);
-            let value = sheet.get(at);
-            let format = match sheet.format_at(at) {
+            let value = book.get(sheet, at);
+            let format = match book.format_at(sheet, at) {
                 Some(f) => styles
                     .entry(f.code().to_owned())
                     .or_insert_with(|| CellStyle::new().set_num_format(f.code()))
@@ -191,7 +228,7 @@ fn write_xlsx(sheet: &Sheet, path: &Path) -> Result<(), Error> {
                 None => CellStyle::new(),
             };
             match input.strip_prefix('=') {
-                Some(src) if sheet.is_formula(at) => {
+                Some(src) if book.is_formula(sheet, at) => {
                     let mut f = Formula::new(format!("={}", formula::canonical(src)));
                     if let Some(v) = value {
                         f = f.set_result(v.to_string());
@@ -288,8 +325,10 @@ mod tests {
         s.parse().unwrap()
     }
 
-    fn sample() -> Sheet {
-        let mut sheet = Sheet::new();
+    /// A book with sample data on its first sheet, and that sheet's id.
+    fn sample() -> (Book, SheetId) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
         for (cell, input) in [
             ("A1", "Item"),
             ("B1", "Qty"),
@@ -305,34 +344,37 @@ mod tests {
             ("F2", "12.5%"),
             ("F3", "14:30"),
         ] {
-            sheet.set_input(at(cell), input).unwrap();
+            book.set_input(sheet, at(cell), input).unwrap();
         }
-        sheet
+        (book, sheet)
     }
 
     #[test]
     fn csv_writes_displayed_values() {
+        let (book, sheet) = sample();
         assert_eq!(
-            write_csv(&sample()),
+            write_csv(&book, sheet),
             "Item,Qty,,,,2026-11-07\r\n\
              \"Apples, red\",3,6,\"Apples, red!\",,12.50%\r\n\
              007,TRUE,#DIV/0!,,,14:30\r\n\
              ,,,,,\r\n\
              ,,,,0.1,\r\n"
         );
-        assert_eq!(write_csv(&Sheet::new()), "");
+        let empty = Book::new();
+        assert_eq!(write_csv(&empty, empty.first_sheet()), "");
     }
 
     #[test]
     fn csv_reads_fields_as_data() {
-        let sheet = read_csv("\u{feff}a,1,=1+1\r\n'x,TRUE,\"q,\"\"\"\n").unwrap();
-        assert_eq!(sheet.get(at("B1")), Some(&CellValue::Number(1.0)));
-        assert_eq!(sheet.get(at("C1")), Some(&CellValue::Text("=1+1".into())));
-        assert!(!sheet.is_formula(at("C1")));
-        assert_eq!(sheet.get(at("A2")), Some(&CellValue::Text("'x".into())));
-        assert_eq!(sheet.get(at("B2")), Some(&CellValue::Bool(true)));
-        assert_eq!(sheet.get(at("C2")), Some(&CellValue::Text("q,\"".into())));
-        assert_eq!(sheet.len(), 6);
+        let book = read_csv("\u{feff}a,1,=1+1\r\n'x,TRUE,\"q,\"\"\"\n").unwrap();
+        let s = book.first_sheet();
+        assert_eq!(book.get(s, at("B1")), Some(&CellValue::Number(1.0)));
+        assert_eq!(book.get(s, at("C1")), Some(&CellValue::Text("=1+1".into())));
+        assert!(!book.is_formula(s, at("C1")));
+        assert_eq!(book.get(s, at("A2")), Some(&CellValue::Text("'x".into())));
+        assert_eq!(book.get(s, at("B2")), Some(&CellValue::Bool(true)));
+        assert_eq!(book.get(s, at("C2")), Some(&CellValue::Text("q,\"".into())));
+        assert_eq!(book.len(s), 6);
     }
 
     #[test]
@@ -345,38 +387,73 @@ mod tests {
     fn xlsx_round_trips_values_and_formulas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("book.xlsx");
-        save(&sample(), &path).unwrap();
-        let sheet = load(&path).unwrap();
+        let (original, sheet) = sample();
+        save(&original, sheet, &path).unwrap();
+        let book = load(&path).unwrap();
+        let s = book.first_sheet();
 
-        assert_eq!(sheet.input(at("A2")), Some("Apples, red"));
-        assert_eq!(sheet.get(at("B2")), Some(&CellValue::Number(3.0)));
+        assert_eq!(book.input(s, at("A2")), Some("Apples, red"));
+        assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(3.0)));
         // Formulas come back upper-cased, and are recalculated on load.
-        assert_eq!(sheet.input(at("C2")), Some("=B2*2"));
-        assert_eq!(sheet.get(at("C2")), Some(&CellValue::Number(6.0)));
-        assert_eq!(sheet.input(at("D2")), Some("=CONCAT(A2, \"!\")"));
-        assert_eq!(sheet.input(at("A3")), Some("'007"));
-        assert_eq!(sheet.get(at("B3")), Some(&CellValue::Bool(true)));
+        assert_eq!(book.input(s, at("C2")), Some("=B2*2"));
+        assert_eq!(book.get(s, at("C2")), Some(&CellValue::Number(6.0)));
+        assert_eq!(book.input(s, at("D2")), Some("=CONCAT(A2, \"!\")"));
+        assert_eq!(book.input(s, at("A3")), Some("'007"));
+        assert_eq!(book.get(s, at("B3")), Some(&CellValue::Bool(true)));
         assert_eq!(
-            sheet.get(at("C3")),
+            book.get(s, at("C3")),
             Some(&CellValue::Error(CellError::Div0))
         );
-        assert_eq!(sheet.get(at("E5")), Some(&CellValue::Number(0.1)));
+        assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(0.1)));
         // Dates and times keep their meaning; other formats are not read back.
-        assert_eq!(sheet.display(at("F1")).as_deref(), Some("2026-11-07"));
-        assert_eq!(sheet.display(at("F3")).as_deref(), Some("14:30:00"));
-        assert_eq!(sheet.get(at("F2")), Some(&CellValue::Number(0.125)));
-        assert_eq!(sheet.len(), sample().len());
+        assert_eq!(book.display(s, at("F1")).as_deref(), Some("2026-11-07"));
+        assert_eq!(book.display(s, at("F3")).as_deref(), Some("14:30:00"));
+        assert_eq!(book.get(s, at("F2")), Some(&CellValue::Number(0.125)));
+        assert_eq!(book.len(s), original.len(sheet));
     }
 
     #[test]
-    fn csv_round_trips_through_files() {
+    fn xlsx_keeps_every_sheet_and_cross_sheet_formulas() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("multi.xlsx");
+        let mut book = Book::new();
+        let summary = book.first_sheet();
+        book.rename_sheet(summary, "Summary").unwrap();
+        let data = book.add_sheet(Some("Raw data"), None).unwrap();
+        book.set_input(data, at("A1"), "5").unwrap();
+        book.set_input(data, at("A2"), "7").unwrap();
+        book.set_input(summary, at("A1"), "=SUM('Raw data'!A1:A2)")
+            .unwrap();
+        book.set_col_width(data, 2, Some(150.));
+        save(&book, summary, &path).unwrap();
+
+        let loaded = load(&path).unwrap();
+        let names: Vec<&str> = loaded
+            .sheet_ids()
+            .iter()
+            .map(|s| loaded.sheet_name(*s))
+            .collect();
+        assert_eq!(names, ["Summary", "Raw data"]);
+        let summary = loaded.first_sheet();
+        assert_eq!(
+            loaded.input(summary, at("A1")),
+            Some("=SUM('Raw data'!A1:A2)")
+        );
+        assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("12"));
+    }
+
+    #[test]
+    fn csv_saves_one_sheet_and_loads_named_after_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("data.CSV");
-        save(&sample(), &path).unwrap();
-        let sheet = load(&path).unwrap();
-        assert_eq!(sheet.get(at("C2")), Some(&CellValue::Number(6.0)));
+        let (book, sheet) = sample();
+        save(&book, sheet, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        let s = loaded.first_sheet();
+        assert_eq!(loaded.sheet_name(s), "data");
+        assert_eq!(loaded.get(s, at("C2")), Some(&CellValue::Number(6.0)));
         assert!(
-            !sheet.is_formula(at("C2")),
+            !loaded.is_formula(s, at("C2")),
             "CSV keeps values, not formulas"
         );
     }

@@ -5,14 +5,14 @@ use std::cmp::Ordering;
 use super::{BinaryOp, Expr, UnaryOp};
 use crate::format::{date_serial, serial_to_datetime};
 use crate::value::{format_general, parse_number};
-use crate::{CellError, CellRange, CellRef, CellValue};
+use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
 /// Read access to cell values during evaluation.
 pub trait CellSource {
-    fn value(&self, at: CellRef) -> Option<&CellValue>;
+    fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue>;
 
     /// Calls `f` for each non-empty cell in `range`, in row-major order.
-    fn for_each_in(&self, range: CellRange, f: &mut dyn FnMut(&CellValue));
+    fn for_each_in(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue));
 }
 
 /// A scalar during evaluation. Unlike [`CellValue`] it can be blank.
@@ -96,8 +96,9 @@ impl Value {
 
 /// Evaluates a formula to the value its cell displays. A blank result shows
 /// as `0`, like a reference to an empty cell.
-pub fn evaluate(expr: &Expr, cells: &dyn CellSource) -> CellValue {
-    let value = Eval { cells }.scalar(expr);
+/// Unqualified references read from `sheet`, the formula's own sheet.
+pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValue {
+    let value = Eval { cells, sheet }.scalar(expr);
     match value {
         Value::Blank => CellValue::Number(0.),
         Value::Number(n) => CellValue::number(n),
@@ -111,11 +112,13 @@ pub fn evaluate(expr: &Expr, cells: &dyn CellSource) -> CellValue {
 /// SUM can skip text in cells while still rejecting text literals.
 enum Arg {
     Value(Value),
-    Range(CellRange),
+    Range(SheetId, CellRange),
 }
 
 struct Eval<'a> {
     cells: &'a dyn CellSource,
+    /// The formula's own sheet, for unqualified references.
+    sheet: SheetId,
 }
 
 impl Eval<'_> {
@@ -126,10 +129,11 @@ impl Eval<'_> {
             Expr::Bool(b) => Value::Bool(*b),
             Expr::Error(e) => Value::Error(*e),
             Expr::Empty => Value::Blank,
-            Expr::Ref(at) => self.cells.value(*at).into(),
+            Expr::Ref(at) => self.cells.value(self.sheet, *at).into(),
             // A multi-cell range where one value is expected.
-            Expr::Range(r) if r.is_single() => self.cells.value(r.start).into(),
-            Expr::Range(_) => Value::Error(CellError::Value),
+            Expr::Range(r) if r.is_single() => self.cells.value(self.sheet, r.start).into(),
+            Expr::SheetRef(sheet, r) if r.is_single() => self.cells.value(*sheet, r.start).into(),
+            Expr::Range(_) | Expr::SheetRef(..) => Value::Error(CellError::Value),
             Expr::Name(_) => Value::Error(CellError::Name),
             Expr::Unary(op, e) => self.unary(*op, e).into(),
             Expr::Binary(op, l, r) => self.binary(*op, l, r).into(),
@@ -176,8 +180,9 @@ impl Eval<'_> {
 
     fn arg(&self, expr: &Expr) -> Arg {
         match expr {
-            Expr::Ref(at) => Arg::Range(CellRange::single(*at)),
-            Expr::Range(r) => Arg::Range(*r),
+            Expr::Ref(at) => Arg::Range(self.sheet, CellRange::single(*at)),
+            Expr::Range(r) => Arg::Range(self.sheet, *r),
+            Expr::SheetRef(sheet, r) => Arg::Range(*sheet, *r),
             e => Arg::Value(self.scalar(e)),
         }
     }
@@ -186,8 +191,8 @@ impl Eval<'_> {
     fn arg_scalar(&self, arg: &Arg) -> Value {
         match arg {
             Arg::Value(v) => v.clone(),
-            Arg::Range(r) if r.is_single() => self.cells.value(r.start).into(),
-            Arg::Range(_) => Value::Error(CellError::Value),
+            Arg::Range(sheet, r) if r.is_single() => self.cells.value(*sheet, r.start).into(),
+            Arg::Range(..) => Value::Error(CellError::Value),
         }
     }
 
@@ -198,9 +203,9 @@ impl Eval<'_> {
         for arg in args {
             match arg {
                 Arg::Value(v) => f(v.to_number()?),
-                Arg::Range(r) => {
+                Arg::Range(sheet, r) => {
                     let mut error = None;
-                    self.cells.for_each_in(*r, &mut |v| match v {
+                    self.cells.for_each_in(*sheet, *r, &mut |v| match v {
                         CellValue::Number(n) => f(*n),
                         CellValue::Error(e) => {
                             error.get_or_insert(*e);
@@ -271,7 +276,7 @@ impl Eval<'_> {
                     match arg {
                         Arg::Value(Value::Blank) => {}
                         Arg::Value(v) => count += u32::from(all || v.to_number().is_ok()),
-                        Arg::Range(r) => self.cells.for_each_in(*r, &mut |v| {
+                        Arg::Range(sheet, r) => self.cells.for_each_in(*sheet, *r, &mut |v| {
                             count += u32::from(all || matches!(v, CellValue::Number(_)));
                         }),
                     }
@@ -288,9 +293,9 @@ impl Eval<'_> {
                     };
                     match arg {
                         Arg::Value(v) => visit(v.to_bool()?),
-                        Arg::Range(r) => {
+                        Arg::Range(sheet, r) => {
                             let mut error = None;
-                            self.cells.for_each_in(*r, &mut |v| match v {
+                            self.cells.for_each_in(*sheet, *r, &mut |v| match v {
                                 CellValue::Bool(b) => visit(*b),
                                 CellValue::Number(n) => visit(*n != 0.),
                                 CellValue::Error(e) => {
@@ -371,9 +376,9 @@ impl Eval<'_> {
                 for arg in &args {
                     match arg {
                         Arg::Value(v) => out += &v.to_text()?,
-                        Arg::Range(r) => {
+                        Arg::Range(sheet, r) => {
                             let mut error = None;
-                            self.cells.for_each_in(*r, &mut |v| match v {
+                            self.cells.for_each_in(*sheet, *r, &mut |v| match v {
                                 CellValue::Error(e) => {
                                     error.get_or_insert(*e);
                                 }
@@ -461,10 +466,10 @@ mod tests {
     struct Cells(BTreeMap<(u32, u32), CellValue>);
 
     impl CellSource for Cells {
-        fn value(&self, at: CellRef) -> Option<&CellValue> {
+        fn value(&self, _: SheetId, at: CellRef) -> Option<&CellValue> {
             self.0.get(&(at.row, at.col))
         }
-        fn for_each_in(&self, range: CellRange, f: &mut dyn FnMut(&CellValue)) {
+        fn for_each_in(&self, _: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue)) {
             self.0
                 .iter()
                 .filter(|((r, c), _)| range.contains(CellRef::new(*r, *c)))
@@ -491,7 +496,7 @@ mod tests {
 
     fn eval(src: &str) -> String {
         let expr = parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
-        evaluate(&expr, &cells()).to_string()
+        evaluate(&expr, &cells(), SheetId(0)).to_string()
     }
 
     #[test]

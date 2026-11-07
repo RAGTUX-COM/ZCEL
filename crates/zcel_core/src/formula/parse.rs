@@ -9,7 +9,7 @@ use std::fmt;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
 use crate::value::parse_number;
-use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, column_name};
+use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, column_name};
 
 /// Why a formula could not be parsed. `at` is a byte offset into the formula
 /// text after the leading `=`.
@@ -32,6 +32,8 @@ enum Token {
     Number(f64),
     Text(String),
     Ident(String),
+    /// A sheet prefix, `Sheet2!` or `'My Sheet'!`, without the `!`.
+    Sheet(String),
     Error(CellError),
     Op(&'static str),
     LParen,
@@ -46,6 +48,7 @@ impl Token {
             Self::Number(n) => format!("number {n}"),
             Self::Text(_) => "text".to_owned(),
             Self::Ident(s) => format!("\"{s}\""),
+            Self::Sheet(s) => format!("sheet \"{s}\""),
             Self::Error(e) => e.to_string(),
             Self::Op(op) => format!("\"{op}\""),
             Self::LParen => "\"(\"".to_owned(),
@@ -142,12 +145,43 @@ fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
                 tokens.push((Token::Number(n), start, i));
                 continue;
             }
-            c if c.is_alphabetic() || c == '_' || c == '$' => {
+            '\'' => {
+                // A quoted sheet name; a doubled quote is an escaped quote.
+                let mut name = String::new();
+                i += 1;
+                loop {
+                    let Some(ch) = src[i..].chars().next() else {
+                        return err("Missing closing quote in sheet name", start);
+                    };
+                    i += ch.len_utf8();
+                    if ch == '\'' {
+                        if src[i..].starts_with('\'') {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    name.push(ch);
+                }
+                if !src[i..].starts_with('!') {
+                    return err("Expected \"!\" after a quoted sheet name", i);
+                }
+                i += 1;
+                tokens.push((Token::Sheet(name), start, i));
+                continue;
+            }
+            c if c.is_alphanumeric() || c == '_' || c == '$' => {
                 let end = src[i..]
                     .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '$' | '.')))
                     .map_or(src.len(), |n| i + n);
-                tokens.push((Token::Ident(src[i..end].to_owned()), start, end));
-                i = end;
+                let name = src[i..end].to_owned();
+                if src[end..].starts_with('!') {
+                    i = end + 1;
+                    tokens.push((Token::Sheet(name), start, i));
+                } else {
+                    tokens.push((Token::Ident(name), start, end));
+                    i = end;
+                }
                 continue;
             }
             _ => match OPS.iter().find(|op| src[i..].starts_with(**op)) {
@@ -224,6 +258,71 @@ fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
 }
 
+/// A sheet name as written in a formula: bare when it reads as a plain
+/// name, otherwise quoted with `'` (doubling any quotes inside).
+pub fn quote_sheet_name(name: &str) -> String {
+    let plain = name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+        && RefText::parse(name).is_none()
+        && !name.eq_ignore_ascii_case("TRUE")
+        && !name.eq_ignore_ascii_case("FALSE");
+    if plain {
+        name.to_owned()
+    } else {
+        format!("'{}'", name.replace('\'', "''"))
+    }
+}
+
+/// Rewrites references to sheet `old` (matched case-insensitively): with
+/// `Some(new)` they name the renamed sheet; with `None` the sheet was
+/// deleted and each reference to it becomes `#REF!`.
+pub fn rename_sheet_references(src: &str, old: &str, new: Option<&str>) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let (Token::Sheet(name), start, end) = &tokens[i] else {
+            i += 1;
+            continue;
+        };
+        if !name.eq_ignore_ascii_case(old) {
+            i += 1;
+            continue;
+        }
+        out.push_str(&src[copied..*start]);
+        match new {
+            Some(new) => {
+                out.push_str(&quote_sheet_name(new));
+                out.push('!');
+                copied = *end;
+                i += 1;
+            }
+            None => {
+                // Swallow the reference (and range end) after the prefix.
+                let mut last = i;
+                if matches!(tokens.get(i + 1), Some((Token::Ident(_), _, _))) {
+                    last = i + 1;
+                    if matches!(tokens.get(i + 2), Some((Token::Colon, _, _)))
+                        && matches!(tokens.get(i + 3), Some((Token::Ident(_), _, _)))
+                    {
+                        last = i + 3;
+                    }
+                }
+                out.push_str(CellError::Ref.as_str());
+                copied = tokens[last].2;
+                i = last + 1;
+            }
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Formula text with function names, references and booleans upper-cased,
 /// as file formats store them. String literals and spacing are untouched;
 /// text that does not tokenize is returned unchanged.
@@ -295,13 +394,17 @@ pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
     out
 }
 
-struct Parser {
+/// Looks up a sheet by name (case-insensitively) while parsing.
+pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
+
+struct Parser<'a> {
     tokens: Vec<Spanned>,
     pos: usize,
     end: usize,
+    sheets: SheetLookup<'a>,
 }
 
-impl Parser {
+impl Parser<'_> {
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos).map(|(t, _, _)| t)
     }
@@ -401,10 +504,48 @@ impl Parser {
                 }
             }
             Token::Ident(name) => self.identifier(name, at),
+            Token::Sheet(name) => self.sheet_reference(&name, at),
             _ => {
                 self.pos -= 1;
                 self.unexpected()
             }
+        }
+    }
+
+    /// `Sheet2!A1` or `'My Sheet'!A1:B2`, after the sheet prefix.
+    fn sheet_reference(&mut self, name: &str, at: usize) -> Result<Expr, FormulaError> {
+        let Some(sheet) = (self.sheets)(name) else {
+            return err(format!("There is no sheet named \"{name}\""), at);
+        };
+        let ref_at = self.offset();
+        let range = match self.next() {
+            Some(Token::Ident(text)) => match parse_cell_ref(&text) {
+                Some(start) => self.range_from(start)?,
+                None => return err(format!("Invalid reference \"{text}\""), ref_at),
+            },
+            _ => {
+                return err(
+                    format!("Expected a cell reference after \"{name}!\""),
+                    ref_at,
+                );
+            }
+        };
+        Ok(Expr::SheetRef(sheet, range))
+    }
+
+    /// A single cell, or a range if `:` follows.
+    fn range_from(&mut self, start: CellRef) -> Result<CellRange, FormulaError> {
+        if self.peek() != Some(&Token::Colon) {
+            return Ok(CellRange::single(start));
+        }
+        self.pos += 1;
+        let end_at = self.offset();
+        match self.next() {
+            Some(Token::Ident(end)) => match parse_cell_ref(&end) {
+                Some(end) => Ok(CellRange::new(start, end)),
+                None => err(format!("Invalid range end \"{end}\""), end_at),
+            },
+            _ => err("Expected a cell reference after \":\"", end_at),
         }
     }
 
@@ -414,18 +555,13 @@ impl Parser {
             return self.call(name.to_ascii_uppercase(), at);
         }
         if let Some(start) = parse_cell_ref(&name) {
-            if self.peek() != Some(&Token::Colon) {
-                return Ok(Expr::Ref(start));
-            }
-            self.pos += 1;
-            let end_at = self.offset();
-            return match self.next() {
-                Some(Token::Ident(end)) => match parse_cell_ref(&end) {
-                    Some(end) => Ok(Expr::Range(CellRange::new(start, end))),
-                    None => err(format!("Invalid range end \"{end}\""), end_at),
-                },
-                _ => err("Expected a cell reference after \":\"", end_at),
-            };
+            let single = self.peek() != Some(&Token::Colon);
+            let range = self.range_from(start)?;
+            return Ok(if single {
+                Expr::Ref(start)
+            } else {
+                Expr::Range(range)
+            });
         }
         match name.to_ascii_uppercase().as_str() {
             "TRUE" => Ok(Expr::Bool(true)),
@@ -472,12 +608,20 @@ impl Parser {
     }
 }
 
-/// Parses formula text, without its leading `=`.
+/// Parses formula text, without its leading `=`, for a book with no sheets
+/// to refer to: sheet-qualified references are errors.
 pub fn parse(src: &str) -> Result<Expr, FormulaError> {
+    parse_with(src, &|_| None)
+}
+
+/// Parses formula text, without its leading `=`, resolving sheet names in
+/// references such as `Sheet2!A1` with `sheets`.
+pub fn parse_with(src: &str, sheets: SheetLookup<'_>) -> Result<Expr, FormulaError> {
     let mut parser = Parser {
         tokens: tokenize(src)?,
         pos: 0,
         end: src.len(),
+        sheets,
     };
     if parser.peek().is_none() {
         return err("Formula is empty", 0);
@@ -604,6 +748,63 @@ mod tests {
             canonical("concat(a1, \"a1\", true) + $b$2"),
             "CONCAT(A1, \"a1\", TRUE) + $B$2"
         );
+    }
+
+    #[test]
+    fn sheet_references() {
+        let lookup = |name: &str| match name.to_ascii_lowercase().as_str() {
+            "sheet2" => Some(SheetId(2)),
+            "my sheet" => Some(SheetId(3)),
+            "it's" => Some(SheetId(4)),
+            _ => None,
+        };
+        let p = |src: &str| parse_with(src, &lookup);
+        assert_eq!(
+            p("Sheet2!B2").unwrap(),
+            Expr::SheetRef(SheetId(2), CellRange::single(a("B2")))
+        );
+        assert_eq!(
+            p("SUM('My Sheet'!A1:A3)").unwrap(),
+            Expr::Call(
+                "SUM".into(),
+                vec![Expr::SheetRef(SheetId(3), CellRange::new(a("A1"), a("A3")))]
+            )
+        );
+        assert_eq!(
+            p("'it''s'!A1").unwrap(),
+            Expr::SheetRef(SheetId(4), CellRange::single(a("A1")))
+        );
+        assert_eq!(
+            p("Nope!A1").unwrap_err().message,
+            "There is no sheet named \"Nope\""
+        );
+        assert_eq!(
+            p("Sheet2!").unwrap_err().message,
+            "Expected a cell reference after \"Sheet2!\""
+        );
+        assert!(parse("Sheet2!A1").is_err(), "plain parse knows no sheets");
+        // Shifting and canonical forms leave sheet names alone.
+        assert_eq!(
+            shift_references("'My Sheet'!A1+a1", 1, 0),
+            "'My Sheet'!A2+A2"
+        );
+        assert_eq!(canonical("sheet2!b2"), "sheet2!B2");
+    }
+
+    #[test]
+    fn renaming_and_deleting_sheets_in_formulas() {
+        assert_eq!(
+            rename_sheet_references("Sheet2!A1+sheet2!B1:B2+A1", "Sheet2", Some("Q1 Sales")),
+            "'Q1 Sales'!A1+'Q1 Sales'!B1:B2+A1"
+        );
+        assert_eq!(
+            rename_sheet_references("SUM('Old'!A1:B2)*Other!A1", "old", None),
+            "SUM(#REF!)*Other!A1"
+        );
+        assert_eq!(quote_sheet_name("Sheet1"), "Sheet1");
+        assert_eq!(quote_sheet_name("A1"), "'A1'");
+        assert_eq!(quote_sheet_name("2024"), "'2024'");
+        assert_eq!(quote_sheet_name("it's"), "'it''s'");
     }
 
     #[test]

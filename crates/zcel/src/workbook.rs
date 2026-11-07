@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
-    CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, Sheet, column_name,
+    Book, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, column_name,
     format_general,
 };
 
@@ -95,6 +95,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
 }
 
 mod document;
+mod tabs;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
@@ -150,6 +151,11 @@ actions!(
         Save,
         SaveAs,
         CloseWindow,
+        InsertSheet,
+        RenameSheet,
+        DeleteSheet,
+        NextSheet,
+        PreviousSheet,
         FormatGeneral,
         FormatNumber,
         FormatCurrency,
@@ -218,6 +224,9 @@ pub struct Workbook {
     notice: Option<Notice>,
     /// A save-changes prompt is open.
     closing: bool,
+    /// The new name while a sheet tab is being renamed.
+    renaming: Option<zcel_core::TextBuffer>,
+    rename_focus: FocusHandle,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
 }
@@ -230,13 +239,13 @@ impl Focusable for Workbook {
 
 impl Workbook {
     pub fn new(
-        sheet: Sheet,
+        book: Book,
         path: Option<PathBuf>,
         notice: Option<Notice>,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            state: GridState::new(sheet),
+            state: GridState::new(book),
             focus: cx.focus_handle(),
             drag: Drag::None,
             scroll_remainder: (0., 0.),
@@ -245,6 +254,8 @@ impl Workbook {
             notice,
             closing: false,
             title: String::new(),
+            renaming: None,
+            rename_focus: cx.focus_handle(),
         }
     }
 
@@ -393,9 +404,8 @@ impl Workbook {
     fn fitted_width(&self, col: u32, window: &Window) -> f32 {
         let column = CellRange::new(CellRef::new(0, col), CellRef::new(MAX_ROWS - 1, col));
         self.state
-            .sheet
             .values_in(column)
-            .filter_map(|(at, _)| self.state.sheet.display(at))
+            .filter_map(|(at, _)| self.state.display(at))
             .map(|text| text_width(window, &text) + 2. * CELL_PAD + 2.)
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
@@ -580,7 +590,7 @@ impl Workbook {
                 .child(with_caret(editor.buffer.split_at_cursor()));
         }
 
-        let Some(value) = self.state.sheet.get(cell) else {
+        let Some(value) = self.state.value(cell) else {
             return base;
         };
         if layout.spill.is_some() {
@@ -590,7 +600,7 @@ impl Workbook {
         let text = match value {
             CellValue::Number(n) => {
                 let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
-                fit_number(*n, self.state.sheet.format_at(cell), room, window)
+                fit_number(*n, self.state.format_at(cell), room, window)
             }
             other => other.to_string(),
         };
@@ -614,7 +624,7 @@ impl Workbook {
         let editing = self.state.editor().map(|_| self.state.active());
         for (i, col) in cols.clone().enumerate() {
             let cell = CellRef::new(row, col);
-            let Some(CellValue::Text(text)) = self.state.sheet.get(cell) else {
+            let Some(CellValue::Text(text)) = self.state.value(cell) else {
                 continue;
             };
             if editing == Some(cell) {
@@ -625,7 +635,7 @@ impl Workbook {
             let mut end = i;
             while width < needed && end + 1 < layout.len() {
                 let next = CellRef::new(row, cols.start + end as u32 + 1);
-                if self.state.sheet.is_occupied(next) || editing == Some(next) {
+                if self.state.is_occupied(next) || editing == Some(next) {
                     break;
                 }
                 end += 1;
@@ -648,7 +658,7 @@ impl Workbook {
     ) -> impl IntoElement + use<> {
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
-        let grid_h = f32::from(viewport.height) - BAR_H - STATUS_H - CELL_H;
+        let grid_h = f32::from(viewport.height) - BAR_H - STATUS_H - CELL_H - tabs::TAB_BAR_H;
         // Whole rows drive scrolling; one extra partial row/column fills the edge.
         let full_rows = (grid_h / CELL_H).floor();
         self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
@@ -684,8 +694,7 @@ impl Workbook {
                 .map(|(col, width)| {
                     let text = self
                         .state
-                        .sheet
-                        .get(CellRef::new(row, col))
+                        .value(CellRef::new(row, col))
                         .map(ToString::to_string)
                         .unwrap_or_default();
                     div()
@@ -782,7 +791,7 @@ impl Workbook {
         let selection = self.state.selection();
         let summary = (!selection.is_single()).then(|| {
             let (mut count, mut sum, mut numbers) = (0usize, 0f64, 0usize);
-            for (_, value) in self.state.sheet.values_in(selection) {
+            for (_, value) in self.state.values_in(selection) {
                 count += 1;
                 if let CellValue::Number(n) = value {
                     sum += n;
@@ -932,12 +941,30 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 this.save(true, window, cx).detach();
             }))
+            .on_action(cx.listener(|this, _: &InsertSheet, window, cx| {
+                window.focus(&this.focus);
+                this.update(cx, GridState::add_sheet);
+            }))
+            .on_action(
+                cx.listener(|this, _: &RenameSheet, window, cx| this.start_rename(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &DeleteSheet, window, cx| this.delete_sheet(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &NextSheet, _, cx| this.update(cx, |s| s.cycle_sheet(1))),
+            )
+            .on_action(cx.listener(|this, _: &PreviousSheet, _, cx| {
+                this.update(cx, |s| s.cycle_sheet(-1));
+            }))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }));
 
+        let tabs = self.render_tabs(window, cx);
         root.child(self.render_formula_bar(cx))
             .child(grid)
+            .child(tabs)
             .child(self.render_status_bar())
     }
 }
@@ -995,6 +1022,9 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         ]);
     }
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
+    bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
+    bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
+    bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     bindings.push(KeyBinding::new("cmd-q", Quit, None));
     bindings
 }
@@ -1029,6 +1059,17 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Paste", Paste),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
+            ],
+        },
+        Menu {
+            name: "Sheet".into(),
+            items: vec![
+                MenuItem::action("Insert Sheet", InsertSheet),
+                MenuItem::action("Rename Sheet", RenameSheet),
+                MenuItem::action("Delete Sheet", DeleteSheet),
+                MenuItem::separator(),
+                MenuItem::action("Next Sheet", NextSheet),
+                MenuItem::action("Previous Sheet", PreviousSheet),
             ],
         },
         Menu {
