@@ -11,6 +11,11 @@ use zcel_core::{
     MAX_COLS, MAX_ROWS, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
 };
 
+mod styling;
+
+pub use styling::FontToggle;
+use styling::FormatLayers;
+
 /// Width of a column nobody has resized, in characters as files store
 /// them: the common spreadsheet default of 8.43 digits plus cell padding.
 pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
@@ -31,8 +36,9 @@ const MAX_TILED_EDITS: u64 = 1_000_000;
 struct Change {
     /// Inputs that reverse the step.
     edits: Vec<(SheetId, CellRef, String)>,
-    /// Format layers to restore on the step's sheet, for format changes.
-    formats: Option<Vec<(CellRange, NumberFormat)>>,
+    /// Number format and style layers to restore on the step's sheet, for
+    /// format changes.
+    formats: Option<FormatLayers>,
     /// Rows or columns inserted or deleted, to reverse.
     lines: Option<LinesStep>,
     /// The sheet and selection before the step, restored by undo and redo.
@@ -874,7 +880,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        let previous = self.book.format_layers(self.sheet).to_vec();
+        let previous = FormatLayers::capture(&self.book, self.sheet);
         self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
         self.undo.push(Change {
@@ -1006,11 +1012,9 @@ impl GridState {
             }
         });
         let edits = self.book.apply(&change.edits);
-        let formats = change.formats.map(|layers| {
-            let current = self.book.format_layers(sheet).to_vec();
-            self.book.set_format_layers(sheet, layers);
-            current
-        });
+        let formats = change
+            .formats
+            .map(|layers| layers.restore(&mut self.book, sheet));
         self.revision += 1;
         // Show the change where it happened.
         if sheet != self.sheet {

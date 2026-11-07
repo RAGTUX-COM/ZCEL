@@ -56,6 +56,10 @@ fn reads_an_excel_workbook() {
     assert_eq!(shown("D2"), "Rent!");
     assert_eq!(shown("C2"), "2026-12-01");
 
+    // Nothing in the fixture is styled, and the default font's theme colour
+    // does not count as a colour of its own.
+    assert!(book.styled_cells(budget).is_empty());
+
     // Column A was set to 25 characters in Excel on macOS, which stores it
     // with that platform's 6-pixel digit and padding.
     assert_eq!(
@@ -81,6 +85,11 @@ fn excel_workbook_survives_a_round_trip_through_zcel() {
             assert_eq!(
                 again.display(other, cell),
                 book.display(sheet, cell),
+                "{name}!{cell}"
+            );
+            assert_eq!(
+                again.style_at(other, cell),
+                book.style_at(sheet, cell),
                 "{name}!{cell}"
             );
         }

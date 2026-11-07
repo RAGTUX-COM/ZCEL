@@ -1,21 +1,23 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
-//! xlsx files keep every worksheet. CSV holds one sheet of values only:
+//! xlsx files keep every worksheet, with number formats, cell styles and
+//! column widths. CSV holds one sheet of values only:
 //! saving writes what cells display, and loading treats every field as
 //! data, never as a formula.
 
 mod layout;
+mod styles;
 
 use std::fmt;
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use rust_xlsxwriter::{Format as CellStyle, Formula, Workbook};
+use rust_xlsxwriter::{Format as XlsxFormat, Formula, Workbook};
 use std::collections::HashMap;
 
 use zcel_core::{
-    Book, CellError, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, delimited,
-    formula,
+    Book, CellError, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
+    delimited, formula,
 };
 
 #[derive(Debug)]
@@ -220,6 +222,9 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
                     .clone();
                 book.set_cell_format(sheet, *at, Some(format));
             }
+            for (at, style) in &layout.styles {
+                book.set_cell_style(sheet, *at, Some(*style));
+            }
         }
     }
     Ok(book)
@@ -227,7 +232,16 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
 
 fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
     let mut workbook = Workbook::new();
-    let mut styles: HashMap<String, CellStyle> = HashMap::new();
+    let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
+    // The writer format for a cell's number format and style.
+    let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
+        let code = book.format_at(sheet, at).map(|f| f.code().to_owned());
+        let style = book.style_at(sheet, at);
+        formats
+            .entry((code, style))
+            .or_insert_with_key(|(code, style)| styles::xlsx_format(code.as_deref(), style))
+            .clone()
+    };
     for sheet in book.sheet_ids() {
         let worksheet = workbook.add_worksheet();
         worksheet.set_name(book.sheet_name(sheet))?;
@@ -238,19 +252,20 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
             let pixels = (f64::from(width) * 7.).round() as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
+        // Empty cells that are styled are written blank, keeping the style.
+        for at in book.styled_cells(sheet) {
+            if !book.is_occupied(sheet, at) {
+                let format = format_of(book, sheet, at);
+                worksheet.write_blank(at.row, at.col as u16, &format)?;
+            }
+        }
         let Some(used) = book.used_range(sheet) else {
             continue;
         };
         for (at, input) in book.inputs_in(sheet, used) {
             let (row, col) = (at.row, at.col as u16);
             let value = book.get(sheet, at);
-            let format = match book.format_at(sheet, at) {
-                Some(f) => styles
-                    .entry(f.code().to_owned())
-                    .or_insert_with(|| CellStyle::new().set_num_format(f.code()))
-                    .clone(),
-                None => CellStyle::new(),
-            };
+            let format = format_of(book, sheet, at);
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
                     let mut f = Formula::new(format!("={}", formula::canonical(src)));
@@ -271,7 +286,7 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
                     }
                     // Error constants are rare; keep them readable as text.
                     Some(CellValue::Error(e)) => {
-                        worksheet.write_string(row, col, e.to_string())?;
+                        worksheet.write_string_with_format(row, col, e.to_string(), &format)?;
                     }
                     None => {}
                 },
@@ -435,6 +450,73 @@ mod tests {
         assert_eq!(book.display(s, at("F3")).as_deref(), Some("14:30"));
         assert_eq!(book.get(s, at("F2")), Some(&CellValue::Number(0.125)));
         assert_eq!(book.len(s), original.len(sheet));
+    }
+
+    #[test]
+    fn xlsx_round_trips_cell_styles() {
+        use zcel_core::{Border, BorderStyle, CellRange, Color, HAlign, StylePatch, VAlign};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("styled.xlsx");
+        let (mut book, sheet) = sample();
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        let header = StylePatch {
+            bold: Some(true),
+            fill: Some(Some(Color::rgb(0xDDEBF7))),
+            h_align: Some(HAlign::Center),
+            ..StylePatch::default()
+        };
+        book.set_style(sheet, range("A1", "F1"), header);
+        book.set_style(
+            sheet,
+            range("A2", "A3"),
+            StylePatch {
+                italic: Some(true),
+                underline: Some(true),
+                strikethrough: Some(true),
+                font_color: Some(Some(Color::rgb(0xC00000))),
+                v_align: Some(VAlign::Top),
+                ..StylePatch::default()
+            },
+        );
+        let blue = Border {
+            style: BorderStyle::Medium,
+            color: Some(Color::rgb(0x0070C0)),
+        };
+        book.set_style(
+            sheet,
+            range("B2", "C3"),
+            StylePatch::borders(Some(Border::thin()))
+                .with_border(&[zcel_core::Side::Bottom], Some(blue)),
+        );
+        // Empty cells keep their styles, including in a styled column, as far
+        // as the rest of the sheet reaches.
+        book.set_style(
+            sheet,
+            range("H4", "H4"),
+            StylePatch::borders(Some(Border::thin())),
+        );
+        let column_g = CellRange::new(at("G1"), CellRef::new(MAX_ROWS - 1, 6));
+        book.set_style(sheet, column_g, header);
+        book.set_style(sheet, range("F2", "F2"), StylePatch::clear());
+        save(&book, sheet, &path).unwrap();
+
+        let loaded = load(&path).unwrap();
+        let s = loaded.first_sheet();
+        let styled = book.styled_cells(sheet);
+        assert_eq!(loaded.styled_cells(s), styled);
+        assert!(styled.contains(&at("G5")) && !styled.contains(&at("G6")));
+        for cell in styled {
+            assert_eq!(
+                loaded.style_at(s, cell),
+                book.style_at(sheet, cell),
+                "{cell}"
+            );
+        }
+        assert!(loaded.style_at(s, at("F2")).is_default());
+        // Number formats still come back alongside styles.
+        assert_eq!(loaded.display(s, at("F1")).as_deref(), Some("2026-11-07"));
+        assert!(loaded.style_at(s, at("F1")).bold);
+        assert_eq!(loaded.len(s), book.len(sheet), "blank cells stay empty");
     }
 
     #[test]

@@ -12,6 +12,7 @@ pub mod formula;
 mod lines;
 mod range;
 mod sheet_id;
+pub mod style;
 mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
@@ -22,4 +23,5 @@ pub use formula::FormulaError;
 pub use lines::{Axis, LineEdit, LinesError};
 pub use range::CellRange;
 pub use sheet_id::SheetId;
+pub use style::{Border, BorderStyle, Borders, CellStyle, Color, HAlign, Side, StylePatch, VAlign};
 pub use value::{CellError, CellValue, format_general};

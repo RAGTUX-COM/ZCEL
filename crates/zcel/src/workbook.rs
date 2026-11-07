@@ -9,8 +9,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat,
-    column_name, format_general,
+    Axis, Book, CellRange, CellRef, CellStyle, CellValue, Direction, MAX_COLS, MAX_ROWS,
+    NumberFormat, column_name, format_general,
 };
 
 use crate::state::GridState;
@@ -50,8 +50,14 @@ enum Line {
 /// A number as shown in a cell `room` pixels wide. General numbers drop
 /// decimal places (then switch to scientific notation) to fit; numbers in
 /// any other format that do not fit show as `###`, as in other spreadsheets.
-fn fit_number(n: f64, format: Option<&NumberFormat>, room: f32, window: &Window) -> String {
-    let fits = |text: &str| text_width(window, text) <= room;
+fn fit_number(
+    n: f64,
+    format: Option<&NumberFormat>,
+    style: &CellStyle,
+    room: f32,
+    window: &Window,
+) -> String {
+    let fits = |text: &str| styling::styled_text_width(window, text, style) <= room;
     let text = match format {
         Some(format) => format.format(n),
         None => format_general(n),
@@ -79,22 +85,17 @@ fn fit_number(n: f64, format: Option<&NumberFormat>, room: f32, window: &Window)
             }
         }
     }
-    let hash = text_width(window, "#").max(1.);
+    let hash = styling::styled_text_width(window, "#", style).max(1.);
     "#".repeat((room / hash).floor().max(1.) as usize)
 }
 
 /// Width of `text` in the grid's font.
 fn text_width(window: &Window, text: &str) -> f32 {
-    let style = window.text_style();
-    let font_size = window.rem_size() * 0.875; // text_sm
-    let run = style.to_run(text.len());
-    let line = window
-        .text_system()
-        .shape_line(text.to_owned().into(), font_size, &[run], None);
-    f32::from(line.width)
+    styling::styled_text_width(window, text, &CellStyle::default())
 }
 
 mod document;
+mod styling;
 mod tabs;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -585,6 +586,7 @@ impl Workbook {
         let selection = self.state.selection();
         let is_active = cell == self.state.active();
         let selected = selection.contains(cell) && !selection.is_single();
+        let style = self.state.style_at(cell);
 
         let base = div()
             .w(px(self.state.col_width(cell.col)))
@@ -594,6 +596,10 @@ impl Workbook {
             .items_center()
             .border_b_1()
             .border_color(colors::grid_line())
+            // A fill covers the cell's gridlines.
+            .when_some(style.fill.map(styling::color), |d, fill| {
+                d.bg(fill).border_color(fill)
+            })
             .when(!layout.covered, |d| d.border_r_1())
             .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
             .when(is_active, |d| d.border_2().border_color(colors::accent()))
@@ -629,17 +635,12 @@ impl Workbook {
         let text = match value {
             CellValue::Number(n) => {
                 let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
-                fit_number(*n, self.state.format_at(cell), room, window)
+                fit_number(*n, self.state.format_at(cell), &style, room, window)
             }
             other => other.to_string(),
         };
         let text = SharedString::from(text);
-        let aligned = match value {
-            CellValue::Number(_) => base.justify_end(),
-            CellValue::Bool(_) | CellValue::Error(_) => base.justify_center(),
-            CellValue::Text(_) => base,
-        };
-        aligned
+        styling::styled_text(styling::aligned(base, &style, value), &style)
             .overflow_hidden()
             .px_1()
             .whitespace_nowrap()
@@ -656,10 +657,11 @@ impl Workbook {
             let Some(CellValue::Text(text)) = self.state.value(cell) else {
                 continue;
             };
-            if editing == Some(cell) {
+            let style = self.state.style_at(cell);
+            if editing == Some(cell) || !styling::spills(&style) {
                 continue;
             }
-            let needed = text_width(window, text) + 2. * CELL_PAD;
+            let needed = styling::styled_text_width(window, text, &style) + 2. * CELL_PAD;
             let mut width = self.state.col_width(col);
             let mut end = i;
             while width < needed && end + 1 < layout.len() {
@@ -727,7 +729,8 @@ impl Workbook {
                         .value(CellRef::new(row, col))
                         .map(ToString::to_string)
                         .unwrap_or_default();
-                    div()
+                    let style = self.state.style_at(CellRef::new(row, col));
+                    styling::styled_text(div(), &style)
                         .absolute()
                         .top_0()
                         .left(px(HEADER_W + self.state.col_offset(col)))
@@ -752,7 +755,8 @@ impl Workbook {
                     .flex()
                     .child(header)
                     .children(cells)
-                    .children(spills),
+                    .children(spills)
+                    .children(self.border_lines(row, &cols)),
             );
         }
 
@@ -956,7 +960,7 @@ impl Render for Workbook {
             Redo => GridState::redo,
         });
 
-        let root = root
+        let root = styling::on_actions(root, cx)
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
@@ -1069,6 +1073,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
         ]);
     }
+    bindings.extend(styling::key_bindings());
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
@@ -1138,7 +1143,10 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Increase Decimal", IncreaseDecimal),
                 MenuItem::action("Decrease Decimal", DecreaseDecimal),
-            ],
+            ]
+            .into_iter()
+            .chain(styling::menu_items())
+            .collect(),
         },
     ]
 }

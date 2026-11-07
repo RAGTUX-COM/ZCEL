@@ -1,0 +1,270 @@
+//! Styling the selection: font emphasis, colours, alignment and borders,
+//! each one undoable step.
+
+use zcel_core::{
+    Book, Border, CellRange, CellRef, CellStyle, Color, HAlign, NumberFormat, SheetId, Side,
+    StylePatch,
+};
+
+use super::{Change, GridState};
+
+/// A sheet's number format and style layers, restored together by undo.
+#[derive(Debug, Clone)]
+pub(super) struct FormatLayers {
+    numbers: Vec<(CellRange, NumberFormat)>,
+    styles: Vec<(CellRange, StylePatch)>,
+}
+
+impl FormatLayers {
+    pub(super) fn capture(book: &Book, sheet: SheetId) -> Self {
+        Self {
+            numbers: book.format_layers(sheet).to_vec(),
+            styles: book.style_layers(sheet).to_vec(),
+        }
+    }
+
+    /// Puts these layers back and returns the ones they replaced.
+    pub(super) fn restore(self, book: &mut Book, sheet: SheetId) -> Self {
+        let current = Self::capture(book, sheet);
+        book.set_format_layers(sheet, self.numbers);
+        book.set_style_layers(sheet, self.styles);
+        current
+    }
+}
+
+/// Font attributes that are switched on and off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontToggle {
+    Bold,
+    Italic,
+    Underline,
+    Strikethrough,
+}
+
+impl GridState {
+    /// How a cell on the current sheet looks.
+    pub fn style_at(&self, at: CellRef) -> CellStyle {
+        self.book.style_at(self.sheet, at)
+    }
+
+    /// Changes the selection's layers with `f`, as one undoable step.
+    fn restyle(&mut self, f: impl FnOnce(&mut Book, SheetId, CellRange)) {
+        if !self.commit() {
+            return;
+        }
+        let previous = FormatLayers::capture(&self.book, self.sheet);
+        let range = self.selection();
+        f(&mut self.book, self.sheet, range);
+        self.revision += 1;
+        self.undo.push(Change {
+            edits: Vec::new(),
+            formats: Some(previous),
+            lines: None,
+            view: self.view(),
+        });
+        self.redo.clear();
+    }
+
+    /// Applies `patch` to the selection, as one undoable step.
+    pub fn set_style(&mut self, patch: StylePatch) {
+        self.restyle(|book, sheet, range| book.set_style(sheet, range, patch));
+    }
+
+    /// Switches a font attribute for the whole selection: off when the
+    /// active cell has it, otherwise on.
+    pub fn toggle_font(&mut self, attr: FontToggle) {
+        let style = self.style_at(self.active);
+        let mut patch = StylePatch::default();
+        match attr {
+            FontToggle::Bold => patch.bold = Some(!style.bold),
+            FontToggle::Italic => patch.italic = Some(!style.italic),
+            FontToggle::Underline => patch.underline = Some(!style.underline),
+            FontToggle::Strikethrough => patch.strikethrough = Some(!style.strikethrough),
+        }
+        self.set_style(patch);
+    }
+
+    /// Aligns the selection, or returns it to General alignment when the
+    /// active cell is already aligned that way.
+    pub fn align(&mut self, align: HAlign) {
+        let current = self.style_at(self.active).h_align;
+        let align = if current == align {
+            HAlign::General
+        } else {
+            align
+        };
+        self.set_style(StylePatch {
+            h_align: Some(align),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Sets (or with `None`, resets) the selection's text colour.
+    pub fn set_font_color(&mut self, color: Option<Color>) {
+        self.set_style(StylePatch {
+            font_color: Some(color),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Sets (or with `None`, removes) the selection's fill.
+    pub fn set_fill(&mut self, color: Option<Color>) {
+        self.set_style(StylePatch {
+            fill: Some(color),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Puts `border` on every side of every selected cell; `None` removes
+    /// the selection's borders.
+    pub fn set_all_borders(&mut self, border: Option<Border>) {
+        self.set_style(StylePatch::borders(border));
+    }
+
+    /// Puts `border` around the outside of the selection.
+    pub fn set_outside_borders(&mut self, border: Border) {
+        self.restyle(|book, sheet, r| {
+            let edges = [
+                (
+                    Side::Top,
+                    CellRange::new(r.start, CellRef::new(r.start.row, r.end.col)),
+                ),
+                (
+                    Side::Bottom,
+                    CellRange::new(CellRef::new(r.end.row, r.start.col), r.end),
+                ),
+                (
+                    Side::Left,
+                    CellRange::new(r.start, CellRef::new(r.end.row, r.start.col)),
+                ),
+                (
+                    Side::Right,
+                    CellRange::new(CellRef::new(r.start.row, r.end.col), r.end),
+                ),
+            ];
+            for (side, edge) in edges {
+                let patch = StylePatch::default().with_border(&[side], Some(border));
+                book.set_style(sheet, edge, patch);
+            }
+        });
+    }
+
+    /// Removes all formatting from the selection, number formats included.
+    pub fn clear_formatting(&mut self) {
+        self.restyle(|book, sheet, range| {
+            book.set_style(sheet, range, StylePatch::clear());
+            book.set_format(sheet, range, NumberFormat::general());
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state() -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(10, 500.);
+        s
+    }
+
+    #[test]
+    fn toggles_follow_the_active_cell_and_undo() {
+        let mut s = state();
+        s.select(at("B2"), false);
+        s.toggle_font(FontToggle::Bold);
+        assert!(s.style_at(at("B2")).bold);
+
+        // B2 is bold, so toggling A1:B2 from B2 unbolds all of it...
+        s.select(at("B2"), false);
+        s.select(at("A1"), true);
+        s.toggle_font(FontToggle::Bold);
+        assert!(!s.style_at(at("B2")).bold);
+        assert!(!s.style_at(at("A1")).bold);
+        // ...while from A1 (not bold) it bolds all of it.
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        s.toggle_font(FontToggle::Bold);
+        assert!(s.style_at(at("A1")).bold && s.style_at(at("B2")).bold);
+
+        s.toggle_font(FontToggle::Italic);
+        s.toggle_font(FontToggle::Underline);
+        s.toggle_font(FontToggle::Strikethrough);
+        let a1 = s.style_at(at("A1"));
+        assert!(a1.italic && a1.underline && a1.strikethrough);
+
+        for _ in 0..3 {
+            s.undo();
+        }
+        let a1 = s.style_at(at("A1"));
+        assert!(a1.bold && !a1.italic && !a1.underline);
+        s.undo();
+        s.undo();
+        assert!(s.style_at(at("B2")).bold);
+        s.undo();
+        assert!(s.style_at(at("B2")).is_default());
+        assert!(!s.can_undo());
+        s.redo();
+        assert!(s.style_at(at("B2")).bold);
+        assert_eq!(s.active(), at("B2"), "redo restores the selection");
+    }
+
+    #[test]
+    fn styling_commits_the_edit_in_progress() {
+        let mut s = state();
+        s.type_text("hello");
+        s.toggle_font(FontToggle::Bold);
+        assert_eq!(s.input(at("A1")), Some("hello"));
+        assert!(s.style_at(at("A1")).bold);
+        s.undo();
+        assert!(!s.style_at(at("A1")).bold);
+        assert_eq!(s.input(at("A1")), Some("hello"));
+    }
+
+    #[test]
+    fn alignment_colours_borders_and_clearing() {
+        let mut s = state();
+        s.set_cell(at("A1"), "12.5%").unwrap();
+        s.select(at("C3"), true);
+        s.align(HAlign::Center);
+        assert_eq!(s.style_at(at("B2")).h_align, HAlign::Center);
+        s.align(HAlign::Center);
+        assert_eq!(s.style_at(at("B2")).h_align, HAlign::General, "toggles");
+        s.align(HAlign::Right);
+
+        let red = Color::rgb(0xff0000);
+        s.set_font_color(Some(red));
+        s.set_fill(Some(Color::rgb(0xffff00)));
+        let b2 = s.style_at(at("B2"));
+        assert_eq!((b2.font_color, b2.h_align), (Some(red), HAlign::Right));
+
+        s.set_outside_borders(Border::thin());
+        let (a1, b2, c3) = (
+            s.style_at(at("A1")).borders,
+            s.style_at(at("B2")).borders,
+            s.style_at(at("C3")).borders,
+        );
+        assert!(a1.top.is_some() && a1.left.is_some() && a1.bottom.is_none());
+        assert!(b2.is_empty());
+        assert!(c3.bottom.is_some() && c3.right.is_some() && c3.top.is_none());
+        s.set_all_borders(Some(Border::thin()));
+        assert!(s.style_at(at("B2")).borders.top.is_some());
+        s.set_all_borders(None);
+        assert!(s.style_at(at("A1")).borders.is_empty());
+
+        s.clear_formatting();
+        assert!(s.style_at(at("B2")).is_default());
+        assert_eq!(
+            s.display(at("A1")).as_deref(),
+            Some("0.125"),
+            "number formats go too"
+        );
+        s.undo();
+        assert_eq!(s.display(at("A1")).as_deref(), Some("12.50%"));
+        assert_eq!(s.style_at(at("B2")).font_color, Some(red));
+    }
+}

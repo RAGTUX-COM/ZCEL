@@ -1,5 +1,5 @@
-//! Column widths and cell number formats from an xlsx package, which
-//! calamine does not expose.
+//! Column widths, cell number formats and cell styles from an xlsx
+//! package, which calamine does not expose.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
-use zcel_core::CellRef;
+use zcel_core::{CellRef, CellStyle};
 use zip::ZipArchive;
 
 /// Column ranges wider than this are styling for "every other column", not
@@ -22,6 +22,8 @@ pub struct SheetLayout {
     pub widths: Vec<(u32, f32)>,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
+    /// Styles of cells that have one other than the default.
+    pub styles: Vec<(CellRef, CellStyle)>,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -30,9 +32,10 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
     let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
     let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
     let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
-    let styles = read_entry(&mut zip, "xl/styles.xml")
-        .map(|xml| style_formats(&xml))
-        .unwrap_or_default();
+    let styles_xml = read_entry(&mut zip, "xl/styles.xml").unwrap_or_default();
+    let styles = style_formats(&styles_xml);
+    let theme = read_entry(&mut zip, "xl/theme/theme1.xml");
+    let looks = crate::styles::cell_styles(&styles_xml, theme.as_deref());
     let targets: HashMap<String, String> = elements(&rels, "Relationship")
         .into_iter()
         .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
@@ -58,7 +61,7 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
         let Ok(file) = zip.by_name(&entry) else {
             continue;
         };
-        layouts.insert(name, sheet_layout(BufReader::new(file), &styles));
+        layouts.insert(name, sheet_layout(BufReader::new(file), &styles, &looks));
     }
     Some(layouts)
 }
@@ -69,7 +72,7 @@ fn read_entry(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {
     Some(text)
 }
 
-fn attributes(e: &BytesStart<'_>) -> HashMap<String, String> {
+pub(crate) fn attributes(e: &BytesStart<'_>) -> HashMap<String, String> {
     e.attributes()
         .flatten()
         .filter_map(|a| {
@@ -162,8 +165,12 @@ fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Widths from `<cols>` and formats of cells in `<sheetData>`.
-fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout {
+/// Widths from `<cols>`, and formats and styles of cells in `<sheetData>`.
+fn sheet_layout(
+    source: impl BufRead,
+    styles: &[Option<String>],
+    looks: &[CellStyle],
+) -> SheetLayout {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
     let mut layout = SheetLayout::default();
@@ -178,6 +185,10 @@ fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout 
                     let at = attrs.get("r").and_then(|r| r.parse::<CellRef>().ok());
                     if let (Some(code), Some(at)) = (code, at) {
                         layout.formats.push((at, code.clone()));
+                    }
+                    let look = style.and_then(|s| looks.get(s)).filter(|l| !l.is_default());
+                    if let (Some(look), Some(at)) = (look, at) {
+                        layout.styles.push((at, *look));
                     }
                 }
                 _ => {}
@@ -246,7 +257,7 @@ mod tests {
             </sheetData>
             <cols><col min="9" max="9" width="50" customWidth="1"/></cols></worksheet>"#;
         let styles = style_formats(STYLES);
-        let layout = sheet_layout(xml.as_bytes(), &styles);
+        let layout = sheet_layout(xml.as_bytes(), &styles, &[]);
         assert_eq!(
             layout.widths,
             [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625)]

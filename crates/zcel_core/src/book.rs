@@ -9,6 +9,9 @@ use crate::{
     Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
     MAX_ROWS, NumberFormat, SheetId,
 };
+use crate::{CellStyle, StylePatch};
+
+mod styles;
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
 /// index; larger ones are kept in a list that is scanned on each change.
@@ -75,6 +78,10 @@ struct Grid {
     formats: Vec<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
     cell_formats: HashMap<CellRef, NumberFormat>,
+    /// Style changes applied to ranges, later layers on top.
+    styles: Vec<(CellRange, StylePatch)>,
+    /// Styles of single cells, as read from files. Applied layers win.
+    cell_styles: HashMap<CellRef, CellStyle>,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, f32>,
 }
@@ -124,7 +131,7 @@ pub struct LinesUndo {
     edit: LineEdit,
     /// Cells the edit deleted or rewrote, as and where they were before.
     before: Vec<(Addr, Cell)>,
-    /// The sheet's formats and column widths before the edit.
+    /// The sheet's formats, styles and column widths before the edit.
     layout: Layout,
 }
 
@@ -138,11 +145,13 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats and column widths, kept to undo moving them.
+/// A sheet's formats, styles and column widths, kept to undo moving them.
 #[derive(Debug, Clone)]
 struct Layout {
     formats: Vec<(CellRange, NumberFormat)>,
     cell_formats: HashMap<CellRef, NumberFormat>,
+    styles: Vec<(CellRange, StylePatch)>,
+    cell_styles: HashMap<CellRef, CellStyle>,
     col_widths: BTreeMap<u32, f32>,
 }
 
@@ -706,8 +715,8 @@ impl Book {
     /// Inserts or deletes whole rows or columns of `sheet`. Cells after them
     /// move, and formulas on every sheet are rewritten to keep reading the
     /// same cells: references shift, ranges grow or shrink, and references
-    /// to deleted cells become `#REF!`. Format layers, stored cell formats
-    /// and column widths move with the cells.
+    /// to deleted cells become `#REF!`. Format and style layers, stored cell
+    /// formats and styles, and column widths move with the cells.
     ///
     /// Inserting is refused when it would push cells that hold something
     /// off the end of the sheet. The result undoes the edit exactly when
@@ -726,6 +735,8 @@ impl Book {
         let layout = Layout {
             formats: grid.formats.clone(),
             cell_formats: grid.cell_formats.clone(),
+            styles: grid.styles.clone(),
+            cell_styles: grid.cell_styles.clone(),
             col_widths: grid.col_widths.clone(),
         };
         let (before, touched) = self.shift_lines(sheet, edit);
@@ -751,6 +762,8 @@ impl Book {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = layout.formats;
             grid.cell_formats = layout.cell_formats;
+            grid.styles = layout.styles;
+            grid.cell_styles = layout.cell_styles;
             grid.col_widths = layout.col_widths;
         }
         for (addr, cell) in before {
@@ -788,6 +801,14 @@ impl Book {
             grid.cell_formats = std::mem::take(&mut grid.cell_formats)
                 .into_iter()
                 .filter_map(|(at, f)| Some((edit.map_cell(at)?, f)))
+                .collect();
+            grid.styles = std::mem::take(&mut grid.styles)
+                .into_iter()
+                .filter_map(|(range, p)| Some((edit.map_range(range)?, p)))
+                .collect();
+            grid.cell_styles = std::mem::take(&mut grid.cell_styles)
+                .into_iter()
+                .filter_map(|(at, s)| Some((edit.map_cell(at)?, s)))
                 .collect();
             if edit.axis == Axis::Cols {
                 grid.col_widths = std::mem::take(&mut grid.col_widths)

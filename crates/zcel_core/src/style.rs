@@ -1,0 +1,368 @@
+//! How a cell looks besides its number format: font emphasis and colour,
+//! fill, alignment and borders.
+
+/// An opaque colour, `0xRRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Color(u32);
+
+impl Color {
+    pub const BLACK: Self = Self(0x000000);
+
+    /// A colour from `0xRRGGBB`; higher bits are ignored.
+    pub const fn rgb(rgb: u32) -> Self {
+        Self(rgb & 0xff_ffff)
+    }
+
+    /// The colour as `0xRRGGBB`.
+    pub const fn to_rgb(self) -> u32 {
+        self.0
+    }
+
+    /// Parses `RRGGBB`, or `AARRGGBB` as spreadsheet files write colours
+    /// (the alpha is ignored).
+    pub fn from_hex(hex: &str) -> Option<Self> {
+        let digits = match hex.len() {
+            6 => hex,
+            8 => &hex[2..],
+            _ => return None,
+        };
+        u32::from_str_radix(digits, 16).ok().map(Self)
+    }
+}
+
+/// Where text sits across a cell. General puts text on the left, numbers
+/// on the right and booleans and errors in the middle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum HAlign {
+    #[default]
+    General,
+    Left,
+    Center,
+    Right,
+}
+
+/// Where text sits from top to bottom of a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum VAlign {
+    Top,
+    Center,
+    #[default]
+    Bottom,
+}
+
+/// The line kinds spreadsheet files know for borders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BorderStyle {
+    #[default]
+    Thin,
+    Medium,
+    Thick,
+    Double,
+    Hair,
+    Dotted,
+    Dashed,
+    DashDot,
+    DashDotDot,
+    MediumDashed,
+    MediumDashDot,
+    MediumDashDotDot,
+    SlantDashDot,
+}
+
+impl BorderStyle {
+    const ALL: [(Self, &'static str); 13] = [
+        (Self::Thin, "thin"),
+        (Self::Medium, "medium"),
+        (Self::Thick, "thick"),
+        (Self::Double, "double"),
+        (Self::Hair, "hair"),
+        (Self::Dotted, "dotted"),
+        (Self::Dashed, "dashed"),
+        (Self::DashDot, "dashDot"),
+        (Self::DashDotDot, "dashDotDot"),
+        (Self::MediumDashed, "mediumDashed"),
+        (Self::MediumDashDot, "mediumDashDot"),
+        (Self::MediumDashDotDot, "mediumDashDotDot"),
+        (Self::SlantDashDot, "slantDashDot"),
+    ];
+
+    /// The style as xlsx files name it (`thin`, `mediumDashed`, …).
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(s, _)| *s == self)
+            .map_or("thin", |(_, n)| n)
+    }
+
+    /// The style an xlsx name stands for; `None` for `none` and unknown names.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, n)| *n == name).map(|(s, _)| *s)
+    }
+
+    /// How many pixels wide the line draws.
+    pub fn width(self) -> f32 {
+        match self {
+            Self::Thick | Self::Double => 3.,
+            Self::Medium | Self::MediumDashed | Self::MediumDashDot | Self::MediumDashDotDot => 2.,
+            _ => 1.,
+        }
+    }
+}
+
+/// One side's border line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Border {
+    pub style: BorderStyle,
+    /// `None` is automatic: black.
+    pub color: Option<Color>,
+}
+
+impl Border {
+    /// A thin automatic-coloured line.
+    pub const fn thin() -> Self {
+        Self {
+            style: BorderStyle::Thin,
+            color: None,
+        }
+    }
+}
+
+/// Which side of a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Top, Self::Bottom];
+}
+
+/// The border on each side of a cell, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Borders {
+    pub left: Option<Border>,
+    pub right: Option<Border>,
+    pub top: Option<Border>,
+    pub bottom: Option<Border>,
+}
+
+impl Borders {
+    pub fn get(&self, side: Side) -> Option<Border> {
+        match side {
+            Side::Left => self.left,
+            Side::Right => self.right,
+            Side::Top => self.top,
+            Side::Bottom => self.bottom,
+        }
+    }
+
+    pub fn set(&mut self, side: Side, border: Option<Border>) {
+        match side {
+            Side::Left => self.left = border,
+            Side::Right => self.right = border,
+            Side::Top => self.top = border,
+            Side::Bottom => self.bottom = border,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Everything about how a cell looks except its number format. The default
+/// is plain text in the default colour, no fill, general alignment and no
+/// borders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct CellStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    /// `None` is the default text colour.
+    pub font_color: Option<Color>,
+    /// Solid background colour; `None` is no fill.
+    pub fill: Option<Color>,
+    pub h_align: HAlign,
+    pub v_align: VAlign,
+    pub borders: Borders,
+}
+
+impl CellStyle {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A change to some attributes of cell styles, applied over a range: every
+/// `Some` field replaces that attribute, `None` fields leave it alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct StylePatch {
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strikethrough: Option<bool>,
+    pub font_color: Option<Option<Color>>,
+    pub fill: Option<Option<Color>>,
+    pub h_align: Option<HAlign>,
+    pub v_align: Option<VAlign>,
+    pub left: Option<Option<Border>>,
+    pub right: Option<Option<Border>>,
+    pub top: Option<Option<Border>>,
+    pub bottom: Option<Option<Border>>,
+}
+
+impl StylePatch {
+    /// A patch that sets every attribute to `style`'s.
+    pub fn from_style(style: CellStyle) -> Self {
+        Self {
+            bold: Some(style.bold),
+            italic: Some(style.italic),
+            underline: Some(style.underline),
+            strikethrough: Some(style.strikethrough),
+            font_color: Some(style.font_color),
+            fill: Some(style.fill),
+            h_align: Some(style.h_align),
+            v_align: Some(style.v_align),
+            left: Some(style.borders.left),
+            right: Some(style.borders.right),
+            top: Some(style.borders.top),
+            bottom: Some(style.borders.bottom),
+        }
+    }
+
+    /// A patch that resets every attribute to the default.
+    pub fn clear() -> Self {
+        Self::from_style(CellStyle::default())
+    }
+
+    /// A patch that sets the borders on every side (`None` removes them).
+    pub fn borders(border: Option<Border>) -> Self {
+        Self::default().with_border(&Side::ALL, border)
+    }
+
+    /// This patch, also setting the borders on `sides`.
+    pub fn with_border(mut self, sides: &[Side], border: Option<Border>) -> Self {
+        for side in sides {
+            *self.side_mut(*side) = Some(border);
+        }
+        self
+    }
+
+    fn side_mut(&mut self, side: Side) -> &mut Option<Option<Border>> {
+        match side {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+            Side::Top => &mut self.top,
+            Side::Bottom => &mut self.bottom,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Applies the attributes this patch sets to `style`.
+    pub fn apply(&self, style: &mut CellStyle) {
+        fn set<T: Copy>(to: &mut T, from: Option<T>) {
+            if let Some(v) = from {
+                *to = v;
+            }
+        }
+        set(&mut style.bold, self.bold);
+        set(&mut style.italic, self.italic);
+        set(&mut style.underline, self.underline);
+        set(&mut style.strikethrough, self.strikethrough);
+        set(&mut style.font_color, self.font_color);
+        set(&mut style.fill, self.fill);
+        set(&mut style.h_align, self.h_align);
+        set(&mut style.v_align, self.v_align);
+        set(&mut style.borders.left, self.left);
+        set(&mut style.borders.right, self.right);
+        set(&mut style.borders.top, self.top);
+        set(&mut style.borders.bottom, self.bottom);
+    }
+
+    /// Forgets the attributes `newer` sets, which hide this patch's.
+    pub(crate) fn hide(&mut self, newer: &Self) {
+        fn unset<T>(own: &mut Option<T>, newer: &Option<T>) {
+            if newer.is_some() {
+                *own = None;
+            }
+        }
+        unset(&mut self.bold, &newer.bold);
+        unset(&mut self.italic, &newer.italic);
+        unset(&mut self.underline, &newer.underline);
+        unset(&mut self.strikethrough, &newer.strikethrough);
+        unset(&mut self.font_color, &newer.font_color);
+        unset(&mut self.fill, &newer.fill);
+        unset(&mut self.h_align, &newer.h_align);
+        unset(&mut self.v_align, &newer.v_align);
+        unset(&mut self.left, &newer.left);
+        unset(&mut self.right, &newer.right);
+        unset(&mut self.top, &newer.top);
+        unset(&mut self.bottom, &newer.bottom);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_parse_from_files() {
+        assert_eq!(Color::from_hex("FFFF0000"), Some(Color::rgb(0xff0000)));
+        assert_eq!(Color::from_hex("00b050"), Some(Color::rgb(0x00b050)));
+        assert_eq!(Color::from_hex("red"), None);
+        assert_eq!(Color::rgb(0x12_345678).to_rgb(), 0x345678);
+    }
+
+    #[test]
+    fn border_names_round_trip() {
+        for (style, name) in BorderStyle::ALL {
+            assert_eq!(style.name(), name);
+            assert_eq!(BorderStyle::from_name(name), Some(style));
+        }
+        assert_eq!(BorderStyle::from_name("none"), None);
+    }
+
+    #[test]
+    fn patches_set_only_what_they_name() {
+        let mut style = CellStyle {
+            italic: true,
+            fill: Some(Color::rgb(0xffff00)),
+            ..CellStyle::default()
+        };
+        let bold = StylePatch {
+            bold: Some(true),
+            fill: Some(None),
+            ..StylePatch::default()
+        };
+        bold.apply(&mut style);
+        assert!(style.bold && style.italic);
+        assert_eq!(style.fill, None);
+
+        StylePatch::borders(Some(Border::thin())).apply(&mut style);
+        assert_eq!(style.borders.get(Side::Top), Some(Border::thin()));
+        StylePatch::clear().apply(&mut style);
+        assert!(style.is_default());
+
+        let mut older = StylePatch {
+            italic: Some(true),
+            ..bold
+        };
+        older.hide(&bold);
+        assert_eq!(
+            older,
+            StylePatch {
+                italic: Some(true),
+                ..StylePatch::default()
+            }
+        );
+        older.hide(&StylePatch::clear());
+        assert!(older.is_empty());
+    }
+}
