@@ -3,7 +3,62 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
-use zcel_core::{CellRange, CellRef, Direction, MAX_COLS, MAX_ROWS, Sheet, TextBuffer};
+use zcel_core::formula::{self, shift_references};
+use zcel_core::{CellRange, CellRef, Direction, MAX_COLS, MAX_ROWS, Sheet, TextBuffer, delimited};
+
+/// Pastes that would write more cells than this paste once instead of tiling.
+const MAX_TILED_EDITS: u64 = 1_000_000;
+
+/// One undoable step.
+#[derive(Debug, Clone)]
+struct Change {
+    /// Inputs that reverse the step.
+    edits: Vec<(CellRef, String)>,
+    /// `(anchor, extent, active)` before the step, restored by undo and redo.
+    selection: (CellRef, CellRef, CellRef),
+}
+
+/// Copied or cut cells, kept so pastes can carry formulas, not just text.
+#[derive(Debug, Clone)]
+struct Clip {
+    source: CellRange,
+    /// Occupied cells and their raw inputs, at their source positions.
+    cells: Vec<(CellRef, String)>,
+    /// Paste inputs as-is: true for cuts (which move) and external text.
+    verbatim: bool,
+    cut: bool,
+    /// The text put on the system clipboard, to recognise our own copy.
+    text: String,
+}
+
+impl Clip {
+    /// Cells from tab-separated clipboard text written by another app.
+    fn from_text(text: &str) -> Self {
+        let rows = delimited::parse(text, '\t');
+        let width = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+        let cells = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| {
+                row.iter()
+                    .enumerate()
+                    .filter(|(_, v)| !v.is_empty())
+                    .map(move |(c, v)| {
+                        // Row/column counts come from clipboard text, far below u32::MAX.
+                        (CellRef::new(r as u32, c as u32), v.clone())
+                    })
+            })
+            .collect();
+        let end = CellRef::new(rows.len().max(1) as u32 - 1, width as u32 - 1);
+        Self {
+            source: CellRange::new(CellRef::new(0, 0), end),
+            cells,
+            verbatim: true,
+            cut: false,
+            text: text.to_owned(),
+        }
+    }
+}
 
 /// How an in-progress edit was started, which decides what arrow keys do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +146,9 @@ pub struct GridState {
     tab_origin: Option<u32>,
     /// Why the last commit was refused, e.g. a formula syntax error.
     error: Option<String>,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
+    clip: Option<Clip>,
     /// Top-left visible cell.
     origin: CellRef,
     /// Rows and columns that fit fully in the viewport.
@@ -108,6 +166,9 @@ impl GridState {
             editor: None,
             tab_origin: None,
             error: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            clip: None,
             origin: a1,
             capacity: (1, 1),
         }
@@ -424,25 +485,244 @@ impl GridState {
         let Some(editor) = &mut self.editor else {
             return true;
         };
-        match self.sheet.set_input(self.active, editor.buffer.text()) {
-            Ok(()) => {
-                self.editor = None;
-                self.error = None;
-                true
-            }
-            Err(e) => {
-                editor.kind = EditKind::Edit;
-                editor.point = None;
-                self.error = Some(e.to_string());
-                false
-            }
+        let text = editor.buffer.text().to_owned();
+        if let Some(src) = text.strip_prefix('=')
+            && let Err(e) = formula::parse(src)
+        {
+            editor.kind = EditKind::Edit;
+            editor.point = None;
+            self.error = Some(e.to_string());
+            return false;
+        }
+        self.editor = None;
+        self.error = None;
+        if self.sheet.input(self.active).unwrap_or_default() != text {
+            // Like other spreadsheets, editing a cell ends the copy marquee.
+            self.clip = None;
+            self.apply(vec![(self.active, text)]);
+        }
+        true
+    }
+
+    /// Escape: drop the edit, leaving the cell unchanged, or else clear the
+    /// copy marquee.
+    pub fn cancel(&mut self) {
+        if self.editor.is_none() {
+            self.clip = None;
+        }
+        self.editor = None;
+        self.error = None;
+    }
+
+    // ---- History ---------------------------------------------------------
+
+    /// Applies `edits` as one undoable step.
+    fn apply(&mut self, edits: Vec<(CellRef, String)>) {
+        if edits.is_empty() {
+            return;
+        }
+        let selection = (self.anchor, self.extent, self.active);
+        let inverse = self.sheet.apply(&edits);
+        self.undo.push(Change {
+            edits: inverse,
+            selection,
+        });
+        self.redo.clear();
+    }
+
+    #[cfg(test)]
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Reverts the last change, or abandons the edit in progress.
+    pub fn undo(&mut self) {
+        if self.editor.is_some() {
+            self.cancel();
+            return;
+        }
+        if let Some(change) = self.undo.pop() {
+            let change = self.revert(change);
+            self.redo.push(change);
         }
     }
 
-    /// Escape: drop the edit, leaving the cell unchanged.
-    pub fn cancel(&mut self) {
-        self.editor = None;
-        self.error = None;
+    pub fn redo(&mut self) {
+        if self.editor.is_some() {
+            return;
+        }
+        if let Some(change) = self.redo.pop() {
+            let change = self.revert(change);
+            self.undo.push(change);
+        }
+    }
+
+    /// Applies a change's edits and returns the change that reverses it.
+    fn revert(&mut self, change: Change) -> Change {
+        let edits = self.sheet.apply(&change.edits);
+        let (anchor, extent, active) = change.selection;
+        (self.anchor, self.extent, self.active) = (anchor, extent, active);
+        self.tab_origin = None;
+        self.clip = None;
+        self.scroll_into_view(active);
+        Change {
+            edits,
+            selection: change.selection,
+        }
+    }
+
+    // ---- Clipboard -------------------------------------------------------
+
+    /// The range marked by the last copy or cut, until it is pasted (cut),
+    /// edited or cleared with Escape.
+    pub fn clip_range(&self) -> Option<CellRange> {
+        self.clip.as_ref().map(|c| c.source)
+    }
+
+    /// Copies (or cuts) the selection. Returns the tab-separated displayed
+    /// values for the system clipboard, or `None` while editing.
+    pub fn copy(&mut self, cut: bool) -> Option<String> {
+        if self.editor.is_some() {
+            return None;
+        }
+        let source = self.selection();
+        let cells: Vec<(CellRef, String)> = self
+            .sheet
+            .inputs_in(source)
+            .into_iter()
+            .map(|(at, input)| (at, input.to_owned()))
+            .collect();
+        // Text covers the selection up to its last occupied row and column,
+        // so copying whole columns does not produce a million empty lines.
+        let last_row = cells
+            .iter()
+            .map(|(at, _)| at.row)
+            .max()
+            .unwrap_or(source.start.row);
+        let last_col = cells
+            .iter()
+            .map(|(at, _)| at.col)
+            .max()
+            .unwrap_or(source.start.col);
+        let sheet = &self.sheet;
+        let text = delimited::write(
+            (source.start.row..=last_row).map(|row| {
+                (source.start.col..=last_col).map(move |col| {
+                    sheet
+                        .get(CellRef::new(row, col))
+                        .map(ToString::to_string)
+                        .unwrap_or_default()
+                })
+            }),
+            '\t',
+            "\n",
+        );
+        self.clip = Some(Clip {
+            source,
+            cells,
+            verbatim: cut,
+            cut,
+            text: text.clone(),
+        });
+        Some(text)
+    }
+
+    /// Pastes at the selection. Our own copies keep formulas, shifting their
+    /// relative references; other text is pasted as typed input. A selection
+    /// that is a whole multiple of the copied block is filled by tiling it.
+    /// While editing, the first line of `clipboard` is inserted at the caret.
+    pub fn paste(&mut self, clipboard: Option<&str>) {
+        if let Some(editor) = &mut self.editor {
+            if let Some(line) = clipboard.and_then(|t| t.lines().next()) {
+                editor.buffer.insert(line);
+                editor.point = None;
+            }
+            return;
+        }
+        let clip = match (&self.clip, clipboard) {
+            (Some(clip), Some(text)) if clip.text == text => clip.clone(),
+            (Some(clip), None) => clip.clone(),
+            (_, Some(text)) => Clip::from_text(text),
+            (None, None) => return,
+        };
+
+        let (rows, cols) = (clip.source.rows(), clip.source.cols());
+        let target = self.selection();
+        let tiles = (
+            u64::from(target.rows() / rows),
+            u64::from(target.cols() / cols),
+        );
+        let fits = target.rows().is_multiple_of(rows) && target.cols().is_multiple_of(cols);
+        let small = tiles.0 * tiles.1 * (clip.cells.len() as u64).max(1) <= MAX_TILED_EDITS;
+        let (tile_rows, tile_cols) = if fits && small && !clip.cut {
+            (tiles.0 as u32, tiles.1 as u32)
+        } else {
+            (1, 1)
+        };
+
+        let start = target.start;
+        let dest = CellRange::new(
+            start,
+            start.offset(
+                i64::from(rows * tile_rows) - 1,
+                i64::from(cols * tile_cols) - 1,
+            ),
+        );
+        // Order matters: later edits to the same cell win.
+        let mut edits: Vec<(CellRef, String)> = Vec::new();
+        if clip.cut {
+            edits.extend(clip.cells.iter().map(|(at, _)| (*at, String::new())));
+        }
+        edits.extend(
+            self.sheet
+                .inputs_in(dest)
+                .into_iter()
+                .map(|(at, _)| (at, String::new())),
+        );
+        for tile_row in 0..tile_rows {
+            for tile_col in 0..tile_cols {
+                let origin = (
+                    i64::from(start.row) + i64::from(tile_row * rows),
+                    i64::from(start.col) + i64::from(tile_col * cols),
+                );
+                for (from, input) in &clip.cells {
+                    let row = origin.0 + i64::from(from.row - clip.source.start.row);
+                    let col = origin.1 + i64::from(from.col - clip.source.start.col);
+                    let (Ok(row), Ok(col)) = (u32::try_from(row), u32::try_from(col)) else {
+                        continue;
+                    };
+                    if row >= MAX_ROWS || col >= MAX_COLS {
+                        continue;
+                    }
+                    let to = CellRef::new(row, col);
+                    let input = match input.strip_prefix('=') {
+                        Some(src) if !clip.verbatim => {
+                            let (dr, dc) = (
+                                i64::from(to.row) - i64::from(from.row),
+                                i64::from(to.col) - i64::from(from.col),
+                            );
+                            format!("={}", shift_references(src, dr, dc))
+                        }
+                        _ => input.clone(),
+                    };
+                    edits.push((to, input));
+                }
+            }
+        }
+        self.apply(edits);
+        self.anchor = dest.start;
+        self.active = dest.start;
+        self.extent = dest.end;
+        self.tab_origin = None;
+        if clip.cut {
+            self.clip = None;
+        }
+        self.scroll_into_view(dest.start);
     }
 
     /// Backspace: delete before the caret, or clear the active cell and start
@@ -453,11 +733,8 @@ impl GridState {
                 e.buffer.backspace();
                 e.point = None;
             }
-            None => {
-                // Clearing never involves a formula, so it cannot fail.
-                let _ = self.sheet.set_input(self.active, "");
-                self.type_text("");
-            }
+            // Clears on commit, so Escape still restores the cell.
+            None => self.type_text(""),
         }
     }
 
@@ -468,7 +745,15 @@ impl GridState {
                 e.buffer.delete();
                 e.point = None;
             }
-            None => self.sheet.clear_range(self.selection()),
+            None => {
+                let edits = self
+                    .sheet
+                    .inputs_in(self.selection())
+                    .into_iter()
+                    .map(|(at, _)| (at, String::new()))
+                    .collect();
+                self.apply(edits);
+            }
         }
     }
 
@@ -637,8 +922,12 @@ mod tests {
 
         s.select(at("B1"), false);
         s.backspace();
-        assert!(s.sheet.is_empty());
         assert_eq!(s.mode_label(), "Enter");
+        s.cancel(); // Escape keeps the content
+        assert_eq!(s.sheet.input(at("B1")), Some("x"));
+        s.backspace();
+        s.confirm(true);
+        assert!(s.sheet.is_empty());
     }
 
     #[test]
@@ -746,6 +1035,116 @@ mod tests {
         s.arrow(Direction::Left, false);
         assert_eq!(s.mode_label(), "Edit");
         assert_eq!(s.formula_text(), "=1+");
+    }
+
+    #[test]
+    fn undo_and_redo_restore_cells_and_selection() {
+        let mut s = state();
+        s.type_text("1");
+        s.confirm(true); // A1 = 1, now at A2
+        s.type_text("=A1*2");
+        s.confirm(true); // A2 = 2
+        s.select(at("A1"), false);
+        s.select(at("A2"), true);
+        s.delete();
+        assert!(s.sheet.is_empty());
+
+        s.undo();
+        assert_eq!(s.sheet.input(at("A2")), Some("=A1*2"));
+        assert_eq!(s.selection().to_string(), "A1:A2");
+        s.undo();
+        assert_eq!(s.sheet.input(at("A2")), None);
+        assert_eq!(s.active(), at("A2"));
+        s.redo();
+        assert_eq!(s.sheet.get(at("A2")), Some(&CellValue::Number(2.0)));
+        // A new change discards the redo history.
+        s.select(at("C1"), false);
+        s.type_text("x");
+        s.confirm(true);
+        assert!(!s.can_redo());
+        // Undo while typing just abandons the edit.
+        s.type_text("y");
+        s.undo();
+        assert_eq!(s.sheet.input(at("C2")), None);
+        assert!(s.can_undo());
+    }
+
+    #[test]
+    fn unchanged_commit_is_not_recorded() {
+        let mut s = state();
+        s.sheet.set_input(at("A1"), "5").unwrap();
+        s.toggle_edit();
+        s.confirm(true);
+        assert!(!s.can_undo());
+    }
+
+    #[test]
+    fn copy_paste_shifts_relative_references() {
+        let mut s = state();
+        for (cell, input) in [("A1", "1"), ("A2", "2"), ("B1", "=A1*$A$1"), ("B2", "")] {
+            s.sheet.set_input(at(cell), input).unwrap();
+        }
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        assert_eq!(s.copy(false).as_deref(), Some("1\t1\n2\t"));
+        assert_eq!(
+            s.clip_range().map(|r| r.to_string()).as_deref(),
+            Some("A1:B2")
+        );
+
+        s.select(at("D5"), false);
+        s.paste(Some("1\t1\n2\t"));
+        assert_eq!(s.sheet.input(at("E5")), Some("=D5*$A$1"));
+        assert_eq!(s.sheet.input(at("D6")), Some("2"));
+        assert_eq!(s.selection().to_string(), "D5:E6");
+        // Copy marquee survives a paste, so it can be pasted again.
+        assert!(s.clip_range().is_some());
+
+        // Pasting into a 4x2 selection tiles the 2x2 block twice.
+        s.select(at("G1"), false);
+        s.select(at("H4"), true);
+        s.paste(None);
+        assert_eq!(s.sheet.input(at("H3")), Some("=G3*$A$1"));
+        s.undo();
+        assert_eq!(s.sheet.input(at("H3")), None);
+    }
+
+    #[test]
+    fn cut_paste_moves_cells_verbatim_once() {
+        let mut s = state();
+        s.sheet.set_input(at("A1"), "3").unwrap();
+        s.sheet.set_input(at("B1"), "=A1+1").unwrap();
+        s.select(at("B1"), false);
+        s.copy(true);
+        s.select(at("B3"), false);
+        s.paste(None);
+        assert_eq!(s.sheet.input(at("B1")), None);
+        assert_eq!(s.sheet.input(at("B3")), Some("=A1+1"));
+        assert_eq!(s.clip_range(), None);
+        s.undo();
+        assert_eq!(s.sheet.input(at("B1")), Some("=A1+1"));
+        assert_eq!(s.sheet.input(at("B3")), None);
+    }
+
+    #[test]
+    fn pastes_external_text_and_overwrites_blanks() {
+        let mut s = state();
+        s.sheet.set_input(at("B2"), "old").unwrap();
+        s.select(at("A2"), false);
+        s.paste(Some("name\tqty\n\"a, b\"\t\n=1+1\t3\n"));
+        assert_eq!(s.sheet.input(at("B2")), Some("qty"));
+        assert_eq!(s.sheet.input(at("A3")), Some("a, b"));
+        assert_eq!(s.sheet.input(at("B3")), None, "blank in the paste clears");
+        assert_eq!(s.sheet.get(at("A4")), Some(&CellValue::Number(2.0)));
+        assert_eq!(s.selection().to_string(), "A2:B4");
+    }
+
+    #[test]
+    fn paste_while_editing_inserts_text() {
+        let mut s = state();
+        s.type_text("=");
+        s.paste(Some("SUM(A1:A3)\nignored"));
+        assert_eq!(s.formula_text(), "=SUM(A1:A3)");
     }
 
     #[test]

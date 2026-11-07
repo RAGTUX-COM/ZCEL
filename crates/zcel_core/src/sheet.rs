@@ -86,7 +86,47 @@ impl Sheet {
     /// Input starting with `=` is a formula; a syntax error leaves the sheet
     /// unchanged. Empty input clears the cell.
     pub fn set_input(&mut self, at: CellRef, input: &str) -> Result<(), FormulaError> {
-        let content = match input.strip_prefix('=') {
+        let content = Self::content_of(input)?;
+        self.write(at, input, content);
+        self.recalculate(&[at]);
+        Ok(())
+    }
+
+    /// Writes many cells at once, recalculating once at the end, and returns
+    /// what each cell held before (`""` for empty) so the batch can be undone.
+    ///
+    /// Unlike [`Sheet::set_input`] this never fails: a formula with a syntax
+    /// error is stored as text, which is what pasted data needs.
+    pub fn apply(&mut self, edits: &[(CellRef, String)]) -> Vec<(CellRef, String)> {
+        let mut previous = Vec::with_capacity(edits.len());
+        for (at, input) in edits {
+            let old = self.input(*at).unwrap_or_default().to_owned();
+            previous.push((*at, old));
+            let content = Self::content_of(input)
+                .unwrap_or_else(|_| Some(Content::Value(CellValue::Text(input.clone()))));
+            self.write(*at, input, content);
+        }
+        let changed: Vec<CellRef> = edits.iter().map(|(at, _)| *at).collect();
+        self.recalculate(&changed);
+        // Undo must restore in reverse so repeated cells end at their oldest value.
+        previous.reverse();
+        previous
+    }
+
+    /// The raw inputs of occupied cells in `range`, in row-major order.
+    pub fn inputs_in(&self, range: CellRange) -> Vec<(CellRef, &str)> {
+        let mut out: Vec<(CellRef, &str)> = self
+            .cells
+            .iter()
+            .filter(|(at, _)| range.contains(**at))
+            .map(|(at, c)| (*at, c.input.as_str()))
+            .collect();
+        out.sort_unstable_by_key(|(at, _)| *at);
+        out
+    }
+
+    fn content_of(input: &str) -> Result<Option<Content>, FormulaError> {
+        Ok(match input.strip_prefix('=') {
             Some(src) => {
                 let expr = formula::parse(src)?;
                 Some(Content::Formula(Box::new(Formula {
@@ -96,8 +136,11 @@ impl Sheet {
                 })))
             }
             None => CellValue::parse_input(input).map(Content::Value),
-        };
+        })
+    }
 
+    /// Replaces a cell's content and dependency links, without recalculating.
+    fn write(&mut self, at: CellRef, input: &str, content: Option<Content>) {
         self.remove(at);
         if let Some(content) = content {
             if let Content::Formula(f) = &content {
@@ -106,8 +149,6 @@ impl Sheet {
             let input = input.to_owned();
             self.cells.insert(at, Cell { input, content });
         }
-        self.recalculate(&[at]);
-        Ok(())
     }
 
     /// Clears every cell in `range`.
@@ -381,6 +422,28 @@ mod tests {
         let err = sheet.set_input(at("A1"), "=1+").unwrap_err();
         assert_eq!(err.message, "Formula is incomplete");
         assert_eq!(show(&sheet, "A1"), "5");
+    }
+
+    #[test]
+    fn apply_batches_and_returns_previous_inputs() {
+        let mut sheet = sheet(&[("A1", "1"), ("B1", "=A1+A2")]);
+        let edits = vec![
+            (at("A1"), "5".to_owned()),
+            (at("A2"), "=1+".to_owned()), // invalid formula: kept as text
+            (at("A1"), "7".to_owned()),
+        ];
+        let previous = sheet.apply(&edits);
+        assert_eq!(show(&sheet, "A2"), "=1+");
+        assert_eq!(show(&sheet, "B1"), "#VALUE!");
+        // Undoing restores the original values, even for repeated cells.
+        sheet.apply(&previous);
+        assert_eq!(sheet.input(at("A1")), Some("1"));
+        assert_eq!(sheet.input(at("A2")), None);
+        assert_eq!(show(&sheet, "B1"), "1");
+        assert_eq!(
+            sheet.inputs_in(CellRange::new(at("A1"), at("B9"))),
+            [(at("A1"), "1"), (at("B1"), "=A1+A2")]
+        );
     }
 
     #[test]

@@ -1,12 +1,13 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, Context, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions, div, prelude::*,
-    px, rgb,
+    App, ClipboardItem, Context, Div, FocusHandle, Focusable, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Rgba, ScrollDelta, ScrollWheelEvent, SharedString, Window,
+    actions, div, prelude::*, px, rgb,
 };
 use zcel_core::{
-    CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name, format_general,
+    CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name,
+    format_general,
 };
 
 use crate::state::GridState;
@@ -55,6 +56,11 @@ actions!(
         End,
         GoToStart,
         SelectAll,
+        Undo,
+        Redo,
+        Copy,
+        Cut,
+        Paste,
         Quit,
     ]
 );
@@ -211,6 +217,13 @@ impl Workbook {
         }
     }
 
+    fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
+        if let Some(text) = self.state.copy(cut) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.notify();
+        }
+    }
+
     // ---- Rendering -------------------------------------------------------
 
     fn render_formula_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -308,22 +321,9 @@ impl Workbook {
             .border_color(colors::grid_line())
             .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
             .when(is_active, |d| d.border_2().border_color(colors::accent()))
-            .when_some(
-                self.state.point_range().filter(|r| r.contains(cell)),
-                |d, r| {
-                    // Outline the pointed-at range with a dashed edge.
-                    let edge = |on: bool| if on { px(2.) } else { px(0.) };
-                    let mut d = d
-                        .bg(colors::point_bg())
-                        .border_dashed()
-                        .border_color(colors::point());
-                    let style = d.style();
-                    style.border_widths.top = Some(edge(cell.row == r.start.row).into());
-                    style.border_widths.bottom = Some(edge(cell.row == r.end.row).into());
-                    style.border_widths.left = Some(edge(cell.col == r.start.col).into());
-                    style.border_widths.right = Some(edge(cell.col == r.end.col).into());
-                    d
-                },
+            .when(
+                self.state.point_range().is_some_and(|r| r.contains(cell)),
+                |d| d.bg(colors::point_bg()),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -390,14 +390,65 @@ impl Workbook {
             body.push(div().flex().child(header).children(cells));
         }
 
+        // Dashed outlines float above the cells, clipped to the cell area.
+        let outlines = [
+            (self.state.clip_range(), colors::accent()),
+            (self.state.point_range(), colors::point()),
+        ]
+        .into_iter()
+        .filter_map(|(range, color)| self.outline(range?, color, (grid_w, grid_h)));
+
         div()
             .flex_1()
+            .relative()
             .flex()
             .flex_col()
             .overflow_hidden()
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(column_headers)
             .children(body)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(CELL_H))
+                    .left(px(HEADER_W))
+                    .size_full()
+                    .overflow_hidden()
+                    .children(outlines),
+            )
+    }
+
+    /// Left edge of `col` relative to the first visible column.
+    fn col_x(&self, col: u32) -> f32 {
+        (i64::from(col) - i64::from(self.state.origin().col)) as f32 * CELL_W
+    }
+
+    /// Top edge of `row` relative to the first visible row.
+    fn row_y(&self, row: u32) -> f32 {
+        (i64::from(row) - i64::from(self.state.origin().row)) as f32 * CELL_H
+    }
+
+    /// A dashed rectangle around `range`, or `None` when it is off screen.
+    /// Edges beyond the visible area are pulled just outside it.
+    fn outline(&self, range: CellRange, color: Rgba, (w, h): (f32, f32)) -> Option<Div> {
+        let (x0, x1) = (self.col_x(range.start.col), self.col_x(range.end.col + 1));
+        let (y0, y1) = (self.row_y(range.start.row), self.row_y(range.end.row + 1));
+        if x1 < 0. || y1 < 0. || x0 > w || y0 > h {
+            return None;
+        }
+        let (x0, x1) = (x0.max(-4.), x1.min(w + 4.));
+        let (y0, y1) = (y0.max(-4.), y1.min(h + 4.));
+        Some(
+            div()
+                .absolute()
+                .left(px(x0 - 1.))
+                .top(px(y0 - 1.))
+                .w(px(x1 - x0 + 1.))
+                .h(px(y1 - y0 + 1.))
+                .border_2()
+                .border_dashed()
+                .border_color(color),
+        )
     }
 
     fn render_status_bar(&self) -> impl IntoElement {
@@ -511,7 +562,17 @@ impl Render for Workbook {
             End => GridState::end,
             GoToStart => GridState::go_home,
             SelectAll => GridState::select_all,
+            Undo => GridState::undo,
+            Redo => GridState::redo,
         });
+
+        let root = root
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
+            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
+            .on_action(cx.listener(|this, _: &Paste, _, cx| {
+                let text = cx.read_from_clipboard().and_then(|item| item.text());
+                this.update(cx, |s| s.paste(text.as_deref()));
+            }));
 
         root.child(self.render_formula_bar(cx))
             .child(grid)
@@ -559,8 +620,14 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-shift-right"), JumpSelectRight, ctx),
             KeyBinding::new(&format!("{m}-home"), GoToStart, ctx),
             KeyBinding::new(&format!("{m}-a"), SelectAll, ctx),
+            KeyBinding::new(&format!("{m}-z"), Undo, ctx),
+            KeyBinding::new(&format!("{m}-shift-z"), Redo, ctx),
+            KeyBinding::new(&format!("{m}-c"), Copy, ctx),
+            KeyBinding::new(&format!("{m}-x"), Cut, ctx),
+            KeyBinding::new(&format!("{m}-v"), Paste, ctx),
         ]);
     }
+    bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("cmd-q", Quit, None));
     bindings
 }

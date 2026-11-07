@@ -9,7 +9,7 @@ use std::fmt;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
 use crate::value::parse_number;
-use crate::{CellError, CellRange, CellRef};
+use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, column_name};
 
 /// Why a formula could not be parsed. `at` is a byte offset into the formula
 /// text after the leading `=`.
@@ -63,7 +63,10 @@ fn err<T>(message: impl Into<String>, at: usize) -> Result<T, FormulaError> {
     })
 }
 
-fn tokenize(src: &str) -> Result<Vec<(Token, usize)>, FormulaError> {
+/// A token with its byte span in the source.
+type Spanned = (Token, usize, usize);
+
+fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
     const OPS: [&str; 13] = [
         "<=", ">=", "<>", "+", "-", "*", "/", "^", "&", "=", "<", ">", "%",
     ];
@@ -100,7 +103,7 @@ fn tokenize(src: &str) -> Result<Vec<(Token, usize)>, FormulaError> {
                     }
                     text.push(ch);
                 }
-                tokens.push((Token::Text(text), start));
+                tokens.push((Token::Text(text), start, i));
                 continue;
             }
             '#' => {
@@ -112,7 +115,7 @@ fn tokenize(src: &str) -> Result<Vec<(Token, usize)>, FormulaError> {
                     return err("Unknown error value", start);
                 };
                 i += e.as_str().len();
-                tokens.push((Token::Error(e), start));
+                tokens.push((Token::Error(e), start, i));
                 continue;
             }
             c if c.is_ascii_digit() || c == '.' => {
@@ -136,62 +139,159 @@ fn tokenize(src: &str) -> Result<Vec<(Token, usize)>, FormulaError> {
                     return err(format!("Invalid number \"{}\"", &src[i..end]), start);
                 };
                 i = end;
-                tokens.push((Token::Number(n), start));
+                tokens.push((Token::Number(n), start, i));
                 continue;
             }
             c if c.is_alphabetic() || c == '_' || c == '$' => {
                 let end = src[i..]
                     .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '$' | '.')))
                     .map_or(src.len(), |n| i + n);
-                tokens.push((Token::Ident(src[i..end].to_owned()), start));
+                tokens.push((Token::Ident(src[i..end].to_owned()), start, end));
                 i = end;
                 continue;
             }
             _ => match OPS.iter().find(|op| src[i..].starts_with(**op)) {
                 Some(op) => {
                     i += op.len();
-                    tokens.push((Token::Op(op), start));
+                    tokens.push((Token::Op(op), start, i));
                     continue;
                 }
                 None => return err(format!("Unexpected character \"{c}\""), start),
             },
         };
         i += c.len_utf8();
-        tokens.push((token, start));
+        tokens.push((token, start, i));
     }
     Ok(tokens)
 }
 
-/// Parses `A1`, `$A1`, `A$1` or `$A$1`. Absolute markers are accepted but not
-/// yet recorded, since nothing copies formulas between cells so far.
-fn parse_cell_ref(s: &str) -> Option<CellRef> {
-    let s = s.strip_prefix('$').unwrap_or(s);
-    let letters = s.find(|c: char| !c.is_ascii_alphabetic())?;
-    let (col, rest) = s.split_at(letters);
-    let row = rest.strip_prefix('$').unwrap_or(rest);
-    if col.is_empty() || row.is_empty() || !row.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+/// A cell reference as written, with its `$` absolute markers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RefText {
+    at: CellRef,
+    col_abs: bool,
+    row_abs: bool,
+}
+
+impl RefText {
+    /// Parses `A1`, `$A1`, `A$1` or `$A$1`.
+    fn parse(s: &str) -> Option<Self> {
+        let (col_abs, s) = s.strip_prefix('$').map_or((false, s), |s| (true, s));
+        let letters = s.find(|c: char| !c.is_ascii_alphabetic())?;
+        let (col, rest) = s.split_at(letters);
+        let (row_abs, row) = rest.strip_prefix('$').map_or((false, rest), |r| (true, r));
+        if col.is_empty() || row.is_empty() || !row.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let at = format!("{col}{row}").parse().ok()?;
+        Some(Self {
+            at,
+            col_abs,
+            row_abs,
+        })
     }
-    format!("{col}{row}").parse().ok()
+
+    /// Moves the relative parts by `(rows, cols)`; `None` if that leaves the sheet.
+    fn shifted(self, rows: i64, cols: i64) -> Option<Self> {
+        let shift = |v: u32, d: i64, abs: bool, max: u32| {
+            let v = i64::from(v) + if abs { 0 } else { d };
+            u32::try_from(v).ok().filter(|v| *v < max)
+        };
+        let row = shift(self.at.row, rows, self.row_abs, MAX_ROWS)?;
+        let col = shift(self.at.col, cols, self.col_abs, MAX_COLS)?;
+        Some(Self {
+            at: CellRef::new(row, col),
+            ..self
+        })
+    }
+}
+
+impl fmt::Display for RefText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let dollar = |abs: bool| if abs { "$" } else { "" };
+        write!(
+            f,
+            "{}{}{}{}",
+            dollar(self.col_abs),
+            column_name(self.at.col),
+            dollar(self.row_abs),
+            self.at.row + 1
+        )
+    }
+}
+
+fn parse_cell_ref(s: &str) -> Option<CellRef> {
+    RefText::parse(s).map(|r| r.at)
+}
+
+/// Rewrites formula text (without its `=`) for a copy moved by
+/// `(rows, cols)`: relative parts of references shift, `$`-absolute parts
+/// stay, and references pushed off the sheet become `#REF!`. Everything
+/// else, including spacing, is kept verbatim. Text that does not tokenize is
+/// returned unchanged.
+pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let reference = |i: usize| match tokens.get(i) {
+        Some((Token::Ident(name), _, _))
+            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
+        {
+            RefText::parse(name)
+        }
+        _ => None,
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some(first) = reference(i) else {
+            i += 1;
+            continue;
+        };
+        let start = tokens[i].1;
+        // A range shifts as a whole: if either end leaves the sheet, so does it.
+        let (text, last) = match (tokens.get(i + 1).map(|t| &t.0), reference(i + 2)) {
+            (Some(Token::Colon), Some(second)) => {
+                let text = match (first.shifted(rows, cols), second.shifted(rows, cols)) {
+                    (Some(a), Some(b)) => format!("{a}:{b}"),
+                    _ => CellError::Ref.to_string(),
+                };
+                (text, i + 2)
+            }
+            _ => {
+                let text = first
+                    .shifted(rows, cols)
+                    .map_or_else(|| CellError::Ref.to_string(), |r| r.to_string());
+                (text, i)
+            }
+        };
+        out.push_str(&src[copied..start]);
+        out.push_str(&text);
+        copied = tokens[last].2;
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
 }
 
 struct Parser {
-    tokens: Vec<(Token, usize)>,
+    tokens: Vec<Spanned>,
     pos: usize,
     end: usize,
 }
 
 impl Parser {
     fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.pos).map(|(t, _)| t)
+        self.tokens.get(self.pos).map(|(t, _, _)| t)
     }
 
     fn offset(&self) -> usize {
-        self.tokens.get(self.pos).map_or(self.end, |(_, at)| *at)
+        self.tokens.get(self.pos).map_or(self.end, |(_, at, _)| *at)
     }
 
     fn next(&mut self) -> Option<Token> {
-        let token = self.tokens.get(self.pos).map(|(t, _)| t.clone());
+        let token = self.tokens.get(self.pos).map(|(t, _, _)| t.clone());
         self.pos += 1;
         token
     }
@@ -458,6 +558,24 @@ mod tests {
             p("50%"),
             Expr::Unary(UnaryOp::Percent, Box::new(Expr::Number(50.)))
         );
+    }
+
+    #[test]
+    fn shifting_references() {
+        for (src, rows, cols, want) in [
+            ("A1+B2", 1, 2, "C2+D3"),
+            ("$A1+A$1+$A$1", 2, 2, "$A3+C$1+$A$1"),
+            ("SUM(A1:B2) * 2", 3, 0, "SUM(A4:B5) * 2"),
+            ("sum( a1 , \"A1\" )", 1, 0, "sum( A2 , \"A1\" )"),
+            ("A2-1", -1, 0, "A1-1"),
+            ("A1+1", -1, 0, "#REF!+1"),
+            ("SUM(A1:B2)", 0, -1, "SUM(#REF!)"),
+            ("LOG10(A1)", 0, 1, "LOG10(B1)"),
+            ("XFD1", 0, 1, "#REF!"),
+            ("\"unterminated", 1, 1, "\"unterminated"),
+        ] {
+            assert_eq!(shift_references(src, rows, cols), want, "{src:?}");
+        }
     }
 
     #[test]

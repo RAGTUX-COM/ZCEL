@@ -4,6 +4,7 @@
 //! and benchmarked in isolation.
 
 mod address;
+pub mod delimited;
 mod editor;
 pub mod formula;
 mod range;
