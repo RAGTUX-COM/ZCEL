@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use zcel_core::formula::shift_references;
 use zcel_core::{
-    Book, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, SheetError,
-    SheetId, TextBuffer, delimited,
+    Axis, Book, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, LinesUndo,
+    MAX_COLS, MAX_ROWS, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
 };
 
 /// Width of a column nobody has resized, in characters as files store
@@ -33,8 +33,19 @@ struct Change {
     edits: Vec<(SheetId, CellRef, String)>,
     /// Format layers to restore on the step's sheet, for format changes.
     formats: Option<Vec<(CellRange, NumberFormat)>>,
+    /// Rows or columns inserted or deleted, to reverse.
+    lines: Option<LinesStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
+}
+
+/// Reversing an insertion or deletion of rows or columns.
+#[derive(Debug, Clone)]
+enum LinesStep {
+    /// Put the book back as it was before the edit.
+    Undo(LinesUndo),
+    /// Make the edit again.
+    Redo(SheetId, LineEdit),
 }
 
 /// Where the user is on a sheet: selection and scroll position.
@@ -852,6 +863,7 @@ impl GridState {
         self.undo.push(Change {
             edits: inverse,
             formats: None,
+            lines: None,
             view,
         });
         self.redo.clear();
@@ -868,6 +880,7 @@ impl GridState {
         self.undo.push(Change {
             edits: Vec::new(),
             formats: Some(previous),
+            lines: None,
             view: self.view(),
         });
         self.redo.clear();
@@ -896,6 +909,51 @@ impl GridState {
         if let Some(format) = format {
             self.set_number_format(format);
         }
+    }
+
+    // ---- Rows and columns --------------------------------------------------
+
+    /// Inserts as many blank rows (or columns) as the selection spans,
+    /// before it, as one undoable step. The selection stays put, so it
+    /// covers the new lines.
+    pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        let (start, count) = self.selected_lines(axis);
+        self.edit_lines(LineEdit::insert(axis, start, count))
+    }
+
+    /// Deletes the rows (or columns) the selection spans, as one undoable
+    /// step. Formulas that read deleted cells show `#REF!`.
+    pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        let (start, count) = self.selected_lines(axis);
+        self.edit_lines(LineEdit::delete(axis, start, count))
+    }
+
+    /// The first row (or column) of the selection and how many it spans.
+    fn selected_lines(&self, axis: Axis) -> (u32, u32) {
+        let r = self.selection();
+        match axis {
+            Axis::Rows => (r.start.row, r.rows()),
+            Axis::Cols => (r.start.col, r.cols()),
+        }
+    }
+
+    fn edit_lines(&mut self, edit: LineEdit) -> Result<(), LinesError> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let view = self.view();
+        let undo = self.book.edit_lines(self.sheet, edit)?;
+        self.revision += 1;
+        // The marked cells may have moved or gone.
+        self.clip = None;
+        self.undo.push(Change {
+            edits: Vec::new(),
+            formats: None,
+            lines: Some(LinesStep::Undo(undo)),
+            view,
+        });
+        self.redo.clear();
+        Ok(())
     }
 
     pub fn revision(&self) -> u64 {
@@ -937,6 +995,16 @@ impl GridState {
     /// Applies a change's edits and returns the change that reverses it.
     fn revert(&mut self, change: Change) -> Change {
         let sheet = change.view.sheet;
+        let lines = change.lines.and_then(|step| match step {
+            LinesStep::Undo(undo) => {
+                let (sheet, edit) = self.book.undo_lines(undo);
+                Some(LinesStep::Redo(sheet, edit))
+            }
+            // The book is as it was when the edit first worked, so it works again.
+            LinesStep::Redo(sheet, edit) => {
+                self.book.edit_lines(sheet, edit).ok().map(LinesStep::Undo)
+            }
+        });
         let edits = self.book.apply(&change.edits);
         let formats = change.formats.map(|layers| {
             let current = self.book.format_layers(sheet).to_vec();
@@ -954,6 +1022,7 @@ impl GridState {
         Change {
             edits,
             formats,
+            lines,
             view: change.view,
         }
     }
@@ -1715,6 +1784,56 @@ mod tests {
         assert_eq!(s.sheet(), first);
         assert_eq!(s.input(at("A1")), Some("=#REF!*2"));
         assert_eq!(s.remove_sheet(), Err(SheetError::LastSheet));
+    }
+
+    #[test]
+    fn inserting_and_deleting_lines_is_undoable() {
+        let mut s = state();
+        for (cell, input) in [
+            ("A1", "1"),
+            ("A2", "2"),
+            ("B1", "=SUM(A1:A2)"),
+            ("C1", "=A2"),
+        ] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.select_rows(1, false);
+        s.insert_lines(Axis::Rows).unwrap();
+        assert_eq!(s.input(at("A3")), Some("2"));
+        assert_eq!(s.input(at("B1")), Some("=SUM(A1:A3)"));
+        assert_eq!(
+            s.selection().to_string(),
+            "A2:XFD2",
+            "selection covers the new row"
+        );
+
+        s.select(at("B1"), false);
+        s.select(at("C1"), true);
+        s.delete_lines(Axis::Cols).unwrap();
+        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.book.len(s.sheet()), 2);
+
+        s.undo();
+        assert_eq!(s.input(at("C1")), Some("=A3"));
+        assert_eq!(s.selection().to_string(), "B1:C1");
+        s.undo();
+        assert_eq!(s.input(at("A2")), Some("2"));
+        assert_eq!(s.input(at("B1")), Some("=SUM(A1:A2)"));
+        assert_eq!(s.selection().to_string(), "A2:XFD2");
+        s.redo();
+        assert_eq!(s.input(at("C1")), Some("=A3"));
+        s.redo();
+        assert_eq!(s.input(at("A1")), Some("1"));
+        assert!(!s.is_occupied(at("C1")));
+
+        // A refused insert changes nothing and records nothing.
+        s.set_cell(CellRef::new(MAX_ROWS - 1, 0), "last").unwrap();
+        let undo_depth = s.undo.len();
+        assert_eq!(
+            s.insert_lines(Axis::Rows),
+            Err(LinesError::WouldPushOff(Axis::Rows))
+        );
+        assert_eq!(s.undo.len(), undo_depth);
     }
 
     #[test]

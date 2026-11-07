@@ -9,8 +9,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
-    Book, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, column_name,
-    format_general,
+    Axis, Book, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat,
+    column_name, format_general,
 };
 
 use crate::state::GridState;
@@ -158,6 +158,12 @@ actions!(
         DeleteSheet,
         NextSheet,
         PreviousSheet,
+        InsertRows,
+        InsertColumns,
+        DeleteRows,
+        DeleteColumns,
+        InsertLines,
+        DeleteLines,
         FormatGeneral,
         FormatNumber,
         FormatCurrency,
@@ -414,6 +420,26 @@ impl Workbook {
                 Some(max.map_or(w, |m| m.max(w)))
             })
             .unwrap_or_else(|| self.state.default_col_width())
+    }
+
+    /// Inserts or deletes the rows or columns the selection spans. With no
+    /// axis given, columns when whole columns are selected, otherwise rows.
+    fn edit_lines(&mut self, insert: bool, axis: Option<Axis>, cx: &mut Context<Self>) {
+        let axis = axis.unwrap_or(match self.state.whole_lines() {
+            (true, false) => Axis::Cols,
+            _ => Axis::Rows,
+        });
+        let mut result = Ok(());
+        self.update(cx, |s| {
+            result = if insert {
+                s.insert_lines(axis)
+            } else {
+                s.delete_lines(axis)
+            };
+        });
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e.to_string()));
+        }
     }
 
     fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
@@ -961,6 +987,20 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &PreviousSheet, _, cx| {
                 this.update(cx, |s| s.cycle_sheet(-1));
             }))
+            .on_action(cx.listener(|this, _: &InsertRows, _, cx| {
+                this.edit_lines(true, Some(Axis::Rows), cx);
+            }))
+            .on_action(cx.listener(|this, _: &InsertColumns, _, cx| {
+                this.edit_lines(true, Some(Axis::Cols), cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteRows, _, cx| {
+                this.edit_lines(false, Some(Axis::Rows), cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteColumns, _, cx| {
+                this.edit_lines(false, Some(Axis::Cols), cx);
+            }))
+            .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
+            .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }));
@@ -1023,6 +1063,10 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-s"), Save, ctx),
             KeyBinding::new(&format!("{m}-shift-s"), SaveAs, ctx),
             KeyBinding::new(&format!("{m}-w"), CloseWindow, ctx),
+            // Shift+= is reported as either key depending on the platform.
+            KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
+            KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
+            KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
         ]);
     }
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
@@ -1074,6 +1118,11 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Next Sheet", NextSheet),
                 MenuItem::action("Previous Sheet", PreviousSheet),
+                MenuItem::separator(),
+                MenuItem::action("Insert Rows Above", InsertRows),
+                MenuItem::action("Insert Columns Left", InsertColumns),
+                MenuItem::action("Delete Rows", DeleteRows),
+                MenuItem::action("Delete Columns", DeleteColumns),
             ],
         },
         Menu {
@@ -1092,4 +1141,13 @@ pub fn menus() -> Vec<gpui::Menu> {
             ],
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn key_bindings_parse() {
+        // KeyBinding::new panics on a keystroke it cannot parse.
+        assert!(!super::key_bindings().is_empty());
+    }
 }

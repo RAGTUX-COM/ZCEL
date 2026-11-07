@@ -6,7 +6,7 @@ mod parse;
 
 pub use eval::{CellSource, evaluate};
 pub use parse::{
-    FormulaError, SheetLookup, canonical, parse, parse_with, quote_sheet_name,
+    FormulaError, SheetLookup, adjust_references, canonical, parse, parse_with, quote_sheet_name,
     rename_sheet_references, shift_references,
 };
 

@@ -9,7 +9,7 @@ use std::fmt;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
 use crate::value::parse_number;
-use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, column_name};
+use crate::{CellError, CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId, column_name};
 
 /// Why a formula could not be parsed. `at` is a byte offset into the formula
 /// text after the leading `=`.
@@ -394,6 +394,85 @@ pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
     out
 }
 
+/// Rewrites formula text (without its `=`) for rows or columns inserted or
+/// deleted on one sheet. `on_edited_sheet` says whether references with a
+/// given sheet prefix (`None`: unqualified) are on that sheet; others are
+/// left alone. References move with their cells whether or not they are
+/// `$`-absolute, ranges grow and shrink (see [`LineEdit::map_span`]), and
+/// references to deleted cells become `#REF!`. Text that does not tokenize
+/// is returned unchanged.
+pub fn adjust_references(
+    src: &str,
+    edit: &LineEdit,
+    on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
+) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let reference = |i: usize| match tokens.get(i) {
+        Some((Token::Ident(name), _, _))
+            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
+        {
+            RefText::parse(name)
+        }
+        _ => None,
+    };
+    let axis = edit.axis;
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let (sheet, first_at) = match &tokens[i].0 {
+            Token::Sheet(name) => (Some(name.as_str()), i + 1),
+            _ => (None, i),
+        };
+        let Some(first) = reference(first_at) else {
+            i += 1;
+            continue;
+        };
+        let second = match tokens.get(first_at + 1) {
+            Some((Token::Colon, _, _)) => reference(first_at + 2),
+            _ => None,
+        };
+        let last = if second.is_some() {
+            first_at + 2
+        } else {
+            first_at
+        };
+        if !on_edited_sheet(sheet) {
+            i = last + 1;
+            continue;
+        }
+        let moved = |r: RefText, line: u32| RefText {
+            at: axis.with(r.at, line),
+            ..r
+        };
+        let text = match second {
+            None => edit
+                .map_line(axis.of(first.at))
+                .map(|line| moved(first, line).to_string()),
+            Some(second) => {
+                let (a, b) = (axis.of(first.at), axis.of(second.at));
+                edit.map_span(a.min(b), a.max(b)).map(|(lo, hi)| {
+                    let (a, b) = if a <= b { (lo, hi) } else { (hi, lo) };
+                    format!("{}:{}", moved(first, a), moved(second, b))
+                })
+            }
+        };
+        // A reference that is gone takes its sheet prefix with it.
+        let start = match text {
+            Some(_) => tokens[first_at].1,
+            None => tokens[i].1,
+        };
+        out.push_str(&src[copied..start]);
+        out.push_str(&text.unwrap_or_else(|| CellError::Ref.to_string()));
+        copied = tokens[last].2;
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Looks up a sheet by name (case-insensitively) while parsing.
 pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
 
@@ -740,6 +819,47 @@ mod tests {
         ] {
             assert_eq!(shift_references(src, rows, cols), want, "{src:?}");
         }
+    }
+
+    #[test]
+    fn adjusting_references_for_inserted_and_deleted_lines() {
+        use crate::Axis;
+        let here = |sheet: Option<&str>| sheet.is_none_or(|s| s.eq_ignore_ascii_case("data"));
+        let ins_rows = LineEdit::insert(Axis::Rows, 2, 2); // before row 3
+        let del_rows = LineEdit::delete(Axis::Rows, 2, 2); // rows 3 and 4
+        let ins_cols = LineEdit::insert(Axis::Cols, 1, 1); // before column B
+        for (src, edit, want) in [
+            ("A2+A3+$A$3", ins_rows, "A2+A5+$A$5"),
+            ("SUM(A1:A10)", ins_rows, "SUM(A1:A12)"),
+            ("SUM(A3:B10)", ins_rows, "SUM(A5:B12)"),
+            ("SUM(A1:A2)", ins_rows, "SUM(A1:A2)"),
+            ("SUM(A1:A1048576)", ins_rows, "SUM(A1:A1048576)"),
+            ("A1048575", ins_rows, "#REF!"),
+            ("A3*2+A5", del_rows, "#REF!*2+A3"),
+            ("SUM(A1:A10)", del_rows, "SUM(A1:A8)"),
+            ("SUM(A3:A4)", del_rows, "SUM(#REF!)"),
+            ("SUM(A4:A9)", del_rows, "SUM(A3:A7)"),
+            ("SUM(A10:A1)", del_rows, "SUM(A8:A1)"),
+            ("A1+B1+$C$1", ins_cols, "A1+C1+$D$1"),
+            ("SUM(A1:C1)", ins_cols, "SUM(A1:D1)"),
+            // Only references to the edited sheet change.
+            (
+                "Data!A5+Other!A5+'data'!A5:A9",
+                del_rows,
+                "Data!A3+Other!A5+'data'!A3:A7",
+            ),
+            ("Other!A3:A9+A3", del_rows, "Other!A3:A9+#REF!"),
+            ("Data!A3+1", del_rows, "#REF!+1"),
+            // Function names that look like references are not references.
+            ("LOG10(A5)", del_rows, "LOG10(A3)"),
+        ] {
+            assert_eq!(adjust_references(src, &edit, &here), want, "{src:?}");
+        }
+        let elsewhere = |sheet: Option<&str>| sheet == Some("Data");
+        assert_eq!(
+            adjust_references("A5+Data!A5", &del_rows, &elsewhere),
+            "A5+Data!A3"
+        );
     }
 
     #[test]

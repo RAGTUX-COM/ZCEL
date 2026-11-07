@@ -6,7 +6,8 @@ use std::fmt;
 
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::{
-    CellError, CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
+    Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
+    MAX_ROWS, NumberFormat, SheetId,
 };
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
@@ -115,6 +116,35 @@ impl fmt::Display for SheetError {
 }
 
 impl std::error::Error for SheetError {}
+
+/// What [`Book::undo_lines`] needs to reverse a [`Book::edit_lines`].
+#[derive(Debug, Clone)]
+pub struct LinesUndo {
+    sheet: SheetId,
+    edit: LineEdit,
+    /// Cells the edit deleted or rewrote, as and where they were before.
+    before: Vec<(Addr, Cell)>,
+    /// The sheet's formats and column widths before the edit.
+    layout: Layout,
+}
+
+impl LinesUndo {
+    pub fn sheet(&self) -> SheetId {
+        self.sheet
+    }
+
+    pub fn edit(&self) -> LineEdit {
+        self.edit
+    }
+}
+
+/// A sheet's formats and column widths, kept to undo moving them.
+#[derive(Debug, Clone)]
+struct Layout {
+    formats: Vec<(CellRange, NumberFormat)>,
+    cell_formats: HashMap<CellRef, NumberFormat>,
+    col_widths: BTreeMap<u32, f32>,
+}
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
 /// (transitively) read the changed cells, on any sheet.
@@ -671,6 +701,159 @@ impl Book {
             .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
     }
 
+    // ---- Inserting and deleting rows and columns ------------------------
+
+    /// Inserts or deletes whole rows or columns of `sheet`. Cells after them
+    /// move, and formulas on every sheet are rewritten to keep reading the
+    /// same cells: references shift, ranges grow or shrink, and references
+    /// to deleted cells become `#REF!`. Format layers, stored cell formats
+    /// and column widths move with the cells.
+    ///
+    /// Inserting is refused when it would push cells that hold something
+    /// off the end of the sheet. The result undoes the edit exactly when
+    /// passed to [`Book::undo_lines`] before anything else changes.
+    pub fn edit_lines(&mut self, sheet: SheetId, edit: LineEdit) -> Result<LinesUndo, LinesError> {
+        if !edit.is_valid() {
+            return Err(LinesError::OutOfRange);
+        }
+        let grid = self.grid(sheet).ok_or(LinesError::NoSuchSheet)?;
+        if edit.insert {
+            let room = edit.axis.size() - edit.count;
+            if grid.cells.keys().any(|at| edit.axis.of(*at) >= room) {
+                return Err(LinesError::WouldPushOff(edit.axis));
+            }
+        }
+        let layout = Layout {
+            formats: grid.formats.clone(),
+            cell_formats: grid.cell_formats.clone(),
+            col_widths: grid.col_widths.clone(),
+        };
+        let (before, touched) = self.shift_lines(sheet, edit);
+        self.recalculate(&touched);
+        Ok(LinesUndo {
+            sheet,
+            edit,
+            before,
+            layout,
+        })
+    }
+
+    /// Reverses an [`Book::edit_lines`]. Returns the sheet and edit that
+    /// redo it.
+    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, LineEdit) {
+        let LinesUndo {
+            sheet,
+            edit,
+            before,
+            layout,
+        } = undo;
+        let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.formats = layout.formats;
+            grid.cell_formats = layout.cell_formats;
+            grid.col_widths = layout.col_widths;
+        }
+        for (addr, cell) in before {
+            self.put(addr, cell);
+            touched.push(addr);
+        }
+        self.recalculate(&touched);
+        (sheet, edit)
+    }
+
+    /// Moves the cells, references and layout of `sheet` for `edit`, without
+    /// recalculating. Returns the cells it deleted or rewrote, as they were
+    /// and where they were, and every cell that needs recalculating.
+    fn shift_lines(&mut self, sheet: SheetId, edit: LineEdit) -> (Vec<(Addr, Cell)>, Vec<Addr>) {
+        let readers = self.formulas_reading(sheet);
+        let mut rewrites: HashMap<Addr, String> = HashMap::new();
+        for &addr in &readers {
+            let input = &self.cell(addr).expect("formula cells exist").input;
+            let src = input.strip_prefix('=').unwrap_or(input);
+            let on_edited_sheet = |name: Option<&str>| match name {
+                None => addr.sheet == sheet,
+                Some(name) => self.sheet_by_name(name) == Some(sheet),
+            };
+            let text = formula::adjust_references(src, &edit, &on_edited_sheet);
+            if text != src {
+                rewrites.insert(addr, format!("={text}"));
+            }
+        }
+
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.formats = std::mem::take(&mut grid.formats)
+                .into_iter()
+                .filter_map(|(range, f)| Some((edit.map_range(range)?, f)))
+                .collect();
+            grid.cell_formats = std::mem::take(&mut grid.cell_formats)
+                .into_iter()
+                .filter_map(|(at, f)| Some((edit.map_cell(at)?, f)))
+                .collect();
+            if edit.axis == Axis::Cols {
+                grid.col_widths = std::mem::take(&mut grid.col_widths)
+                    .into_iter()
+                    .filter_map(|(col, w)| Some((edit.map_line(col)?, w)))
+                    .collect();
+            }
+        }
+
+        let mut affected: Vec<Addr> = self
+            .grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.cells.keys())
+            .filter(|at| edit.axis.of(**at) >= edit.start)
+            .map(|at| Addr { sheet, at: *at })
+            .chain(rewrites.keys().copied())
+            .collect();
+        affected.sort_unstable();
+        affected.dedup();
+        // Readers left in place still read cells that moved or went away.
+        let mut touched: Vec<Addr> = readers
+            .iter()
+            .filter(|a| affected.binary_search(a).is_err())
+            .copied()
+            .collect();
+
+        // Take everything out before putting anything back, so cells cannot
+        // land on cells that have yet to move.
+        let taken: Vec<(Addr, Cell)> = affected
+            .iter()
+            .filter_map(|addr| Some((*addr, self.take(*addr)?)))
+            .collect();
+        let mut before = Vec::new();
+        for (addr, cell) in taken {
+            let to = if addr.sheet == sheet {
+                edit.map_cell(addr.at)
+            } else {
+                Some(addr.at)
+            };
+            let Some(at) = to else {
+                before.push((addr, cell));
+                continue;
+            };
+            let to = Addr {
+                sheet: addr.sheet,
+                at,
+            };
+            match rewrites.remove(&addr) {
+                Some(input) => {
+                    // Its references moved, not what it computes, so it keeps
+                    // the format it had.
+                    let implicit = cell.implicit.clone();
+                    before.push((addr, cell));
+                    let content = self.lenient_content(&input);
+                    self.write(to, &input, content);
+                    if let Some(c) = self.cell_mut(to) {
+                        c.implicit = implicit;
+                    }
+                }
+                None => self.put(to, cell),
+            }
+            touched.push(to);
+        }
+        (before, touched)
+    }
+
     /// The format a new formula takes from what it computes: a date from
     /// `=A1+7` when A1 is a date, a currency from `=SUM(B1:B9)` over currency.
     fn infer_format(&self, sheet: SheetId, expr: &Expr) -> Option<NumberFormat> {
@@ -706,15 +889,27 @@ impl Book {
 
     /// Removes a cell and its formula's dependency links, without recalculating.
     fn remove(&mut self, addr: Addr) {
-        let removed = self
-            .grid_mut(addr.sheet)
-            .and_then(|g| g.cells.remove(&addr.at));
-        if let Some(Cell {
-            content: Content::Formula(f),
-            ..
-        }) = removed
-        {
+        self.take(addr);
+    }
+
+    /// Removes a cell, unlinking its formula, and returns it.
+    fn take(&mut self, addr: Addr) -> Option<Cell> {
+        let cell = self.grid_mut(addr.sheet)?.cells.remove(&addr.at)?;
+        if let Some(f) = cell.formula() {
             self.unlink(addr, &f.deps);
+        }
+        Some(cell)
+    }
+
+    /// Stores a cell as it is, linking its formula, without recalculating.
+    fn put(&mut self, addr: Addr, cell: Cell) {
+        self.remove(addr);
+        if let Some(f) = cell.formula() {
+            let deps = f.deps.clone();
+            self.link(addr, &deps);
+        }
+        if let Some(grid) = self.grid_mut(addr.sheet) {
+            grid.cells.insert(addr.at, cell);
         }
     }
 
@@ -1127,6 +1322,163 @@ mod tests {
             book.set_input(S, at("A3"), "=Nope!A1").unwrap_err().message,
             "There is no sheet named \"Nope\""
         );
+    }
+
+    /// Everything visible about a book, to check that undo restores it.
+    fn snapshot(book: &Book) -> Vec<String> {
+        let mut out = Vec::new();
+        for sheet in book.sheet_ids() {
+            let grid = book.grid(sheet).unwrap();
+            let mut cells: Vec<_> = grid.cells.keys().copied().collect();
+            cells.sort_unstable();
+            for at in cells {
+                let (input, shown) = (book.input(sheet, at), book.display(sheet, at));
+                out.push(format!("{sheet:?} {at} {input:?} {shown:?}"));
+            }
+            out.push(format!("{:?}", grid.formats));
+            let mut cell_formats: Vec<_> = grid.cell_formats.iter().collect();
+            cell_formats.sort_unstable_by_key(|(at, _)| **at);
+            out.push(format!("{cell_formats:?} {:?}", grid.col_widths));
+        }
+        out
+    }
+
+    #[test]
+    fn inserting_rows_moves_cells_and_references() {
+        let mut book = book(&[
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("B1", "=SUM(A1:A3)"),
+            ("B2", "=A3*10"),
+            ("B3", "=$A$1+A2"),
+        ]);
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.set_input(other, at("A1"), "=Sheet1!A3+SUM(Sheet1!A1:A3)")
+            .unwrap();
+        book.set_cell_format(S, at("A3"), Some(NumberFormat::new("0.00")));
+        let before = snapshot(&book);
+
+        let undo = book
+            .edit_lines(S, LineEdit::insert(Axis::Rows, 1, 2))
+            .unwrap();
+        assert_eq!(book.input(S, at("A5")), Some("3"));
+        assert_eq!(book.input(S, at("B1")), Some("=SUM(A1:A5)"));
+        assert_eq!(book.input(S, at("B4")), Some("=A5*10"));
+        assert_eq!(book.input(S, at("B5")), Some("=$A$1+A4"));
+        assert_eq!(
+            book.input(other, at("A1")),
+            Some("=Sheet1!A5+SUM(Sheet1!A1:A5)")
+        );
+        assert_eq!(show(&book, "A5"), "3.00", "stored formats move too");
+        assert!(!book.is_occupied(S, at("A2")));
+
+        // The moved cells keep recalculating, through their new positions.
+        book.set_input(S, at("A5"), "30").unwrap();
+        assert_eq!(show(&book, "B4"), "300");
+        assert_eq!(book.display(other, at("A1")).as_deref(), Some("63"));
+        book.set_input(S, at("A2"), "100").unwrap();
+        assert_eq!(show(&book, "B1"), "133", "the range grew over the new rows");
+
+        book.set_input(S, at("A2"), "").unwrap();
+        book.set_input(S, at("A5"), "3").unwrap();
+        book.undo_lines(undo);
+        assert_eq!(snapshot(&book), before);
+    }
+
+    #[test]
+    fn deleting_rows_and_columns_leaves_ref_errors_and_undoes_exactly() {
+        let mut book = book(&[
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("A4", "4"),
+            ("B1", "=SUM(A1:A4)"),
+            ("B2", "=A2*2"),
+            ("B4", "=A4+A1"),
+            ("C1", "=SUM(A2:A3)"),
+            ("D1", "=SUM(A3:A4)"),
+        ]);
+        book.set_format(
+            S,
+            CellRange::new(at("A3"), at("A4")),
+            NumberFormat::new("0.0"),
+        );
+        book.set_col_width(S, 2, Some(20.));
+        let before = snapshot(&book);
+
+        let undo = book
+            .edit_lines(S, LineEdit::delete(Axis::Rows, 1, 2)) // rows 2 and 3
+            .unwrap();
+        assert_eq!(book.input(S, at("A2")), Some("4"));
+        assert_eq!(book.input(S, at("B1")), Some("=SUM(A1:A2)"));
+        assert_eq!(show(&book, "B1"), "5");
+        assert_eq!(book.input(S, at("B2")), Some("=A2+A1"), "B4 moved up");
+        assert_eq!(book.input(S, at("C1")), Some("=SUM(#REF!)"));
+        assert_eq!(show(&book, "C1"), "#REF!");
+        assert_eq!(book.input(S, at("D1")), Some("=SUM(A2:A2)"));
+        assert_eq!(
+            show(&book, "A2"),
+            "4.0",
+            "the format layer shrank with the rows"
+        );
+        assert_eq!(book.format_layers(S)[0].0.to_string(), "A2");
+        assert_eq!(book.len(S), 6);
+
+        let (sheet, edit) = book.undo_lines(undo);
+        assert_eq!(snapshot(&book), before);
+        assert_eq!(show(&book, "C1"), "5");
+
+        // Redoing gives the same result as the first time.
+        let undo = book.edit_lines(sheet, edit).unwrap();
+        assert_eq!(book.input(S, at("D1")), Some("=SUM(A2:A2)"));
+        book.undo_lines(undo);
+
+        // Deleting column A breaks everything that read it; widths move left.
+        let undo = book
+            .edit_lines(S, LineEdit::delete(Axis::Cols, 0, 1))
+            .unwrap();
+        assert_eq!(book.input(S, at("A1")), Some("=SUM(#REF!)"));
+        assert_eq!(book.input(S, at("A4")), Some("=#REF!+#REF!"));
+        assert_eq!(book.col_width(S, 1), Some(20.));
+        assert_eq!(book.col_width(S, 2), None);
+        book.undo_lines(undo);
+        assert_eq!(snapshot(&book), before);
+    }
+
+    #[test]
+    fn line_edits_that_cannot_happen_are_refused() {
+        let mut book = book(&[("A1048576", "x")]);
+        let before = snapshot(&book);
+        assert_eq!(
+            book.edit_lines(S, LineEdit::insert(Axis::Rows, 0, 1))
+                .unwrap_err(),
+            LinesError::WouldPushOff(Axis::Rows)
+        );
+        assert_eq!(
+            book.edit_lines(S, LineEdit::delete(Axis::Cols, MAX_COLS - 1, 2))
+                .unwrap_err(),
+            LinesError::OutOfRange
+        );
+        assert_eq!(snapshot(&book), before);
+        // Inserting columns is fine: nothing sits in the last column.
+        book.edit_lines(S, LineEdit::insert(Axis::Cols, 0, 3))
+            .unwrap();
+        assert_eq!(book.input(S, at("D1048576")), Some("x"));
+    }
+
+    #[test]
+    fn whole_column_ranges_stay_whole() {
+        let mut book = book(&[("A5", "5"), ("B1", "=SUM(A1:A1048576)")]);
+        book.edit_lines(S, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(book.input(S, at("B3")), Some("=SUM(A1:A1048576)"));
+        assert_eq!(show(&book, "B3"), "5");
+        book.edit_lines(S, LineEdit::delete(Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(book.input(S, at("B2")), Some("=SUM(A1:A1048576)"));
+        book.set_input(S, at("A1"), "1").unwrap();
+        assert_eq!(show(&book, "B2"), "6");
     }
 
     #[test]
