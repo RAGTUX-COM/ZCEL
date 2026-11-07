@@ -72,7 +72,9 @@ struct Grid {
     cells: HashMap<CellRef, Cell>,
     /// Number formats applied to ranges, later layers on top.
     formats: Vec<(CellRange, NumberFormat)>,
-    /// Columns with a width set, in pixels.
+    /// Formats of single cells, as read from files. Applied layers win.
+    cell_formats: HashMap<CellRef, NumberFormat>,
+    /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, f32>,
 }
 
@@ -583,8 +585,8 @@ impl Book {
 
     /// The format a cell displays numbers with; `None` means General.
     ///
-    /// A format applied to the cell's range wins; otherwise the format its
-    /// input implied.
+    /// A format applied to the cell's range wins; then a format stored for
+    /// the cell (from a file); then the format its input implied.
     pub fn format_at(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
         let applied = grid
@@ -593,10 +595,21 @@ impl Book {
             .rev()
             .find(|(range, _)| range.contains(at))
             .map(|(_, f)| f);
-        match applied {
+        match applied.or_else(|| grid.cell_formats.get(&at)) {
             Some(f) if f.is_general() => None,
             Some(f) => Some(f),
             None => grid.cells.get(&at)?.implicit.as_ref(),
+        }
+    }
+
+    /// Stores a format for one cell, as files record them. Unlike
+    /// [`Book::set_format`] this is meant for loading, not for undoable edits.
+    pub fn set_cell_format(&mut self, sheet: SheetId, at: CellRef, format: Option<NumberFormat>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            match format {
+                Some(f) => grid.cell_formats.insert(at, f),
+                None => grid.cell_formats.remove(&at),
+            };
         }
     }
 
@@ -634,12 +647,14 @@ impl Book {
         }
     }
 
-    /// A column's width in pixels, if one was set.
+    /// A column's width, if one was set, in the unit spreadsheet files use:
+    /// the number of digit widths of the default font, padding included.
+    /// Views turn it into pixels with their own font's digit width.
     pub fn col_width(&self, sheet: SheetId, col: u32) -> Option<f32> {
         self.grid(sheet)?.col_widths.get(&col).copied()
     }
 
-    /// Sets (or with `None`, resets) a column's width in pixels.
+    /// Sets (or with `None`, resets) a column's width, in characters.
     pub fn set_col_width(&mut self, sheet: SheetId, col: u32, width: Option<f32>) {
         if let Some(grid) = self.grid_mut(sheet) {
             match width {
@@ -649,7 +664,7 @@ impl Book {
         }
     }
 
-    /// Every column with a width set, in pixels.
+    /// Every column with a width set, in characters.
     pub fn col_widths(&self, sheet: SheetId) -> impl Iterator<Item = (u32, f32)> + '_ {
         self.grid(sheet)
             .into_iter()
@@ -967,6 +982,17 @@ mod tests {
         // A layer covering an older one replaces it.
         book.set_format(S, column_b, NumberFormat::new("0%"));
         assert_eq!(book.format_layers(S).len(), 1);
+    }
+
+    #[test]
+    fn stored_cell_formats_sit_between_applied_and_typed_ones() {
+        let mut book = book(&[("A1", "1234.5"), ("A2", "50%")]);
+        book.set_cell_format(S, at("A1"), Some(NumberFormat::new("\"$\"#,##0.00")));
+        book.set_cell_format(S, at("A2"), Some(NumberFormat::new("0.0%")));
+        assert_eq!(show(&book, "A1"), "$1,234.50");
+        assert_eq!(show(&book, "A2"), "50.0%", "stored beats typed");
+        book.set_format(S, CellRange::single(at("A1")), NumberFormat::general());
+        assert_eq!(show(&book, "A1"), "1234.5", "applied beats stored");
     }
 
     #[test]

@@ -11,8 +11,15 @@ use zcel_core::{
     SheetId, TextBuffer, delimited,
 };
 
-/// Width of a column nobody has resized, in pixels.
-pub const DEFAULT_COL_WIDTH: f32 = 96.;
+/// Width of a column nobody has resized, in characters as files store
+/// them: the common spreadsheet default of 8.43 digits plus cell padding.
+pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
+/// The padding included in a stored width, in digits: 5 pixels of a
+/// 7-pixel digit.
+const STORED_PADDING_CHARS: f32 = 5. / 7.;
+/// What a cell spends besides its text, in pixels: padding on both sides
+/// plus the gridline.
+pub const CELL_CHROME: f32 = 9.;
 /// Columns cannot be narrower than this.
 pub const MIN_COL_WIDTH: f32 = 8.;
 
@@ -187,6 +194,9 @@ pub struct GridState {
     visible_rows: u32,
     /// Width of the cell area, in pixels.
     viewport_width: f32,
+    /// Width of a digit in the grid's font, in pixels: converts column
+    /// widths, which files store in characters, to pixels.
+    digit_width: f32,
 }
 
 impl GridState {
@@ -208,7 +218,8 @@ impl GridState {
             revision: 0,
             origin: a1,
             visible_rows: 1,
-            viewport_width: DEFAULT_COL_WIDTH,
+            viewport_width: 100.,
+            digit_width: 7.,
         }
     }
 
@@ -394,20 +405,48 @@ impl GridState {
 
     // ---- Columns ---------------------------------------------------------
 
+    /// Tells the state how wide a digit is in the grid's font.
+    pub fn set_digit_width(&mut self, width: f32) {
+        if width > 0. && width != self.digit_width {
+            self.digit_width = width;
+            self.origin = self.clamp_origin(self.origin);
+        }
+    }
+
+    /// Pixels for a stored width: as many of our digits as the file's width
+    /// holds, plus our own cell padding in place of the file's.
+    fn chars_to_pixels(&self, chars: f32) -> f32 {
+        ((chars - STORED_PADDING_CHARS) * self.digit_width + CELL_CHROME)
+            .round()
+            .max(MIN_COL_WIDTH)
+    }
+
+    fn pixels_to_chars(&self, pixels: f32) -> f32 {
+        (pixels - CELL_CHROME) / self.digit_width + STORED_PADDING_CHARS
+    }
+
+    /// Width of a column nobody has resized, in pixels.
+    pub fn default_col_width(&self) -> f32 {
+        self.chars_to_pixels(DEFAULT_COL_CHARS)
+    }
+
+    /// A column's width in pixels.
     pub fn col_width(&self, col: u32) -> f32 {
         self.book
             .col_width(self.sheet, col)
-            .unwrap_or(DEFAULT_COL_WIDTH)
+            .map_or_else(|| self.default_col_width(), |c| self.chars_to_pixels(c))
     }
 
-    /// Resizes a column. This changes the document but is not undoable.
+    /// Resizes a column to `width` pixels. The book keeps the width in
+    /// characters, so it means the same in other spreadsheets. This changes
+    /// the document but is not undoable.
     pub fn set_col_width(&mut self, col: u32, width: f32) {
         let width = width.max(MIN_COL_WIDTH).round();
         if width == self.col_width(col) {
             return;
         }
-        let stored = (width != DEFAULT_COL_WIDTH).then_some(width);
-        self.book.set_col_width(self.sheet, col, stored);
+        let chars = (width != self.default_col_width()).then(|| self.pixels_to_chars(width));
+        self.book.set_col_width(self.sheet, col, chars);
         self.revision += 1;
         self.origin = self.clamp_origin(self.origin);
     }
@@ -420,13 +459,14 @@ impl GridState {
         } else {
             (col, self.origin.col, -1.)
         };
+        let default = self.default_col_width();
         let custom: f32 = self
             .book
             .col_widths(self.sheet)
             .filter(|(c, _)| (lo..hi).contains(c))
-            .map(|(_, w)| w - DEFAULT_COL_WIDTH)
+            .map(|(c, _)| self.col_width(c) - default)
             .sum();
-        sign * ((hi - lo) as f32 * DEFAULT_COL_WIDTH + custom)
+        sign * ((hi - lo) as f32 * default + custom)
     }
 
     /// Columns from the first visible one that fit fully (at least one).
@@ -1161,9 +1201,16 @@ mod tests {
         s.parse().unwrap()
     }
 
+    /// A digit width that makes default columns 96px, which keeps the
+    /// numbers in these tests round.
+    fn digit_for_96px_columns() -> f32 {
+        (96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS)
+    }
+
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_viewport(10, 5. * DEFAULT_COL_WIDTH);
+        s.set_digit_width(digit_for_96px_columns());
+        s.set_viewport(10, 5. * s.default_col_width());
         s
     }
 
@@ -1520,11 +1567,26 @@ mod tests {
         // Widths snap to whole pixels, have a minimum, and reset to default.
         s.set_col_width(1, 2.4);
         assert_eq!(s.col_width(1), MIN_COL_WIDTH);
-        s.set_col_width(1, DEFAULT_COL_WIDTH);
+        s.set_col_width(1, s.default_col_width());
         assert_eq!(s.book.col_widths(s.sheet()).count(), 0);
         // The last columns stay reachable but the view cannot pass them.
         s.scroll_by(0, i64::from(MAX_COLS));
         assert_eq!(s.origin().col, MAX_COLS - 5);
+    }
+
+    #[test]
+    fn column_widths_are_stored_in_characters() {
+        let mut s = state();
+        let digit = digit_for_96px_columns();
+        s.set_col_width(0, 210.);
+        let chars = s.book.col_width(s.sheet(), 0).unwrap();
+        // 201px of text room is 201 / digit digits, plus the stored padding.
+        assert!((chars - (201. / digit + STORED_PADDING_CHARS)).abs() < 1e-4);
+        // With a font twice as wide, the same columns hold the same number
+        // of digits, so their text room doubles while padding stays.
+        s.set_digit_width(2. * digit);
+        assert_eq!(s.col_width(0), 2. * 201. + CELL_CHROME);
+        assert_eq!(s.default_col_width(), 2. * 87. + CELL_CHROME);
     }
 
     #[test]

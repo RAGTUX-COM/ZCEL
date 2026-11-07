@@ -1,0 +1,264 @@
+//! Column widths and cell number formats from an xlsx package, which
+//! calamine does not expose.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
+
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
+use zcel_core::CellRef;
+use zip::ZipArchive;
+
+/// Column ranges wider than this are styling for "every other column", not
+/// widths someone set, and are skipped.
+const MAX_SPAN: u32 = 256;
+
+/// What a worksheet says about presentation rather than content.
+#[derive(Debug, Default, PartialEq)]
+pub struct SheetLayout {
+    /// Column widths in characters, as stored in the file.
+    pub widths: Vec<(u32, f32)>,
+    /// Number format codes of cells that have one other than General.
+    pub formats: Vec<(CellRef, String)>,
+}
+
+/// Layout of every worksheet, by sheet name. Returns `None` if the package
+/// cannot be read; layout is optional, so callers carry on without it.
+pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+    let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
+    let styles = read_entry(&mut zip, "xl/styles.xml")
+        .map(|xml| style_formats(&xml))
+        .unwrap_or_default();
+    let targets: HashMap<String, String> = elements(&rels, "Relationship")
+        .into_iter()
+        .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
+        .collect();
+
+    let mut layouts = HashMap::new();
+    for mut sheet in elements(&workbook, "sheet") {
+        let Some(name) = sheet.remove("name") else {
+            continue;
+        };
+        // The relationship id attribute is namespaced, usually `r:id`.
+        let Some(target) = sheet
+            .iter()
+            .find(|(k, _)| k.ends_with(":id"))
+            .and_then(|(_, id)| targets.get(id))
+        else {
+            continue;
+        };
+        let entry = match target.strip_prefix('/') {
+            Some(absolute) => absolute.to_owned(),
+            None => format!("xl/{target}"),
+        };
+        let Ok(file) = zip.by_name(&entry) else {
+            continue;
+        };
+        layouts.insert(name, sheet_layout(BufReader::new(file), &styles));
+    }
+    Some(layouts)
+}
+
+fn read_entry(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {
+    let mut text = String::new();
+    zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+fn attributes(e: &BytesStart<'_>) -> HashMap<String, String> {
+    e.attributes()
+        .flatten()
+        .filter_map(|a| {
+            let value = a.normalized_value(XmlVersion::default()).ok()?;
+            Some((a.key.as_ref().to_owned(), value.into_owned()))
+        })
+        .collect()
+}
+
+/// Attributes of every element named `tag` in `xml`.
+fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
+    let mut reader = Reader::from_str(xml);
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == tag => {
+                out.push(attributes(&e));
+            }
+            Ok(Event::Eof) | Err(_) => return out,
+            _ => {}
+        }
+    }
+}
+
+/// The number format code of each cell style (`s` attribute), or `None`
+/// for General and formats we cannot show.
+fn style_formats(xml: &str) -> Vec<Option<String>> {
+    let custom: HashMap<u32, String> = elements(xml, "numFmt")
+        .into_iter()
+        .filter_map(|mut a| Some((a.get("numFmtId")?.parse().ok()?, a.remove("formatCode")?)))
+        .collect();
+
+    // Only `<xf>` inside `<cellXfs>` are cell styles; `<cellStyleXfs>` also
+    // holds `<xf>` elements.
+    let mut reader = Reader::from_str(xml);
+    let mut in_cell_xfs = false;
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "cellXfs" => in_cell_xfs = true,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "cellXfs" => return out,
+            Ok(Event::Start(e) | Event::Empty(e))
+                if in_cell_xfs && e.local_name().as_ref() == "xf" =>
+            {
+                let id: u32 = attributes(&e)
+                    .get("numFmtId")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let code = custom
+                    .get(&id)
+                    .cloned()
+                    .or_else(|| builtin_format(id).map(str::to_owned));
+                out.push(code.filter(|c| !c.eq_ignore_ascii_case("General") && c != "@"));
+            }
+            Ok(Event::Eof) | Err(_) => return out,
+            _ => {}
+        }
+    }
+}
+
+/// Format codes for the built-in format ids files refer to without
+/// spelling them out (dates as shown in US English).
+fn builtin_format(id: u32) -> Option<&'static str> {
+    Some(match id {
+        1 => "0",
+        2 => "0.00",
+        3 => "#,##0",
+        4 => "#,##0.00",
+        9 => "0%",
+        10 => "0.00%",
+        11 => "0.00E+00",
+        14 => "m/d/yyyy",
+        15 => "d-mmm-yy",
+        16 => "d-mmm",
+        17 => "mmm-yy",
+        18 => "h:mm AM/PM",
+        19 => "h:mm:ss AM/PM",
+        20 => "h:mm",
+        21 => "h:mm:ss",
+        22 => "m/d/yyyy h:mm",
+        37 => "#,##0 ;(#,##0)",
+        38 => "#,##0 ;[Red](#,##0)",
+        39 => "#,##0.00;(#,##0.00)",
+        40 => "#,##0.00;[Red](#,##0.00)",
+        45 => "mm:ss",
+        46 => "[h]:mm:ss",
+        48 => "##0.0E+0",
+        // 0 is General, 49 is text; fractions (12, 13) are not supported.
+        _ => return None,
+    })
+}
+
+/// Widths from `<cols>` and formats of cells in `<sheetData>`.
+fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout {
+    let mut reader = Reader::from_reader(source);
+    let mut buf = Vec::new();
+    let mut layout = SheetLayout::default();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
+                "col" => layout.widths.extend(col_widths(&attributes(&e))),
+                "c" => {
+                    let attrs = attributes(&e);
+                    let style = attrs.get("s").and_then(|s| s.parse::<usize>().ok());
+                    let code = style.and_then(|s| styles.get(s)).and_then(Option::as_ref);
+                    let at = attrs.get("r").and_then(|r| r.parse::<CellRef>().ok());
+                    if let (Some(code), Some(at)) = (code, at) {
+                        layout.formats.push((at, code.clone()));
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::End(e)) if e.local_name().as_ref() == "sheetData" => return layout,
+            Ok(Event::Eof) | Err(_) => return layout,
+            _ => {}
+        }
+        buf.clear();
+    }
+}
+
+/// The zero-based columns and width (in characters) a `<col>` element sets.
+fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, f32)> {
+    let custom = matches!(
+        col.get("customWidth").map(String::as_str),
+        Some("1" | "true")
+    );
+    let number = |key: &str| col.get(key).and_then(|v| v.parse::<f64>().ok());
+    let (Some(min), Some(max), Some(width), true) =
+        (number("min"), number("max"), number("width"), custom)
+    else {
+        return Vec::new();
+    };
+    let (min, max) = (min as u32, max as u32);
+    if min == 0 || max < min || max - min >= MAX_SPAN {
+        return Vec::new();
+    }
+    (min - 1..max).map(|col| (col, width as f32)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STYLES: &str = r#"<styleSheet>
+        <numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>
+        <cellStyleXfs><xf numFmtId="10"/></cellStyleXfs>
+        <cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="14"/><xf numFmtId="12"/><xf numFmtId="49"/></cellXfs>
+        </styleSheet>"#;
+
+    #[test]
+    fn maps_cell_styles_to_format_codes() {
+        assert_eq!(
+            style_formats(STYLES),
+            [
+                None,
+                Some("\"$\"#,##0.00".into()),
+                Some("m/d/yyyy".into()),
+                None,
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_custom_widths_and_cell_formats() {
+        let xml = r#"<worksheet><cols>
+            <col min="1" max="1" width="20.7109375" customWidth="1"/>
+            <col min="3" max="4" width="9.140625" customWidth="1"/>
+            <col min="5" max="5" width="30" style="2"/>
+            <col min="6" max="16384" width="12" customWidth="1"/>
+            </cols><sheetData>
+            <row r="1"><c r="A1" s="1"><v>5</v></c><c r="B1"><v>1</v></c><c r="C1" s="3"/></row>
+            <row r="2"><c r="B2" s="2"/></row>
+            </sheetData>
+            <cols><col min="9" max="9" width="50" customWidth="1"/></cols></worksheet>"#;
+        let styles = style_formats(STYLES);
+        let layout = sheet_layout(xml.as_bytes(), &styles);
+        assert_eq!(
+            layout.widths,
+            [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625)]
+        );
+        let a1: CellRef = "A1".parse().unwrap();
+        let b2: CellRef = "B2".parse().unwrap();
+        assert_eq!(
+            layout.formats,
+            [
+                (a1, "\"$\"#,##0.00".to_owned()),
+                (b2, "m/d/yyyy".to_owned())
+            ]
+        );
+    }
+}

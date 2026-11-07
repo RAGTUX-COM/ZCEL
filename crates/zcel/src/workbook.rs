@@ -13,7 +13,7 @@ use zcel_core::{
     format_general,
 };
 
-use crate::state::{DEFAULT_COL_WIDTH, GridState};
+use crate::state::GridState;
 
 /// What a held-down mouse button is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -101,6 +101,8 @@ pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
 pub const CONTEXT: &str = "Workbook";
 
+/// Width of the name box beside the formula bar, past the row headers.
+const NAME_BOX_W: f32 = 96.;
 /// Horizontal padding inside a cell (`px_1`).
 const CELL_PAD: f32 = 4.;
 /// Width of the grab area for resizing a column, centred on its right edge.
@@ -287,15 +289,16 @@ impl Workbook {
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
         let (dx, dy) = match event.delta {
             ScrollDelta::Lines(p) => (
-                p.x * ROWS_PER_LINE * DEFAULT_COL_WIDTH,
+                p.x * ROWS_PER_LINE * self.state.default_col_width(),
                 p.y * ROWS_PER_LINE * CELL_H,
             ),
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
         };
         // Positive deltas reveal content above/left, so scroll the origin back.
         let (rx, ry) = (self.scroll_remainder.0 - dx, self.scroll_remainder.1 - dy);
-        let (cols, rows) = ((rx / DEFAULT_COL_WIDTH).trunc(), (ry / CELL_H).trunc());
-        self.scroll_remainder = (rx - cols * DEFAULT_COL_WIDTH, ry - rows * CELL_H);
+        let col_w = self.state.default_col_width();
+        let (cols, rows) = ((rx / col_w).trunc(), (ry / CELL_H).trunc());
+        self.scroll_remainder = (rx - cols * col_w, ry - rows * CELL_H);
         if rows != 0. || cols != 0. {
             self.update(cx, |s| s.scroll_by(rows as i64, cols as i64));
         }
@@ -410,7 +413,7 @@ impl Workbook {
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
             })
-            .unwrap_or(DEFAULT_COL_WIDTH)
+            .unwrap_or_else(|| self.state.default_col_width())
     }
 
     fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
@@ -448,7 +451,7 @@ impl Workbook {
             .border_color(colors::header_border())
             .child(
                 div()
-                    .w(px(HEADER_W + DEFAULT_COL_WIDTH))
+                    .w(px(HEADER_W + NAME_BOX_W))
                     .h_full()
                     .px_2()
                     .flex()
@@ -656,6 +659,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        self.state.set_digit_width(text_width(window, "0"));
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height) - BAR_H - STATUS_H - CELL_H - tabs::TAB_BAR_H;

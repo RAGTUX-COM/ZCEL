@@ -4,7 +4,7 @@
 //! saving writes what cells display, and loading treats every field as
 //! data, never as a formula.
 
-mod columns;
+mod layout;
 
 use std::fmt;
 use std::path::Path;
@@ -204,10 +204,21 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     values.extend(formulas);
     book.apply(&values);
 
-    if let Some(widths) = columns::read_column_widths(path) {
+    if let Some(layouts) = layout::read_layout(path) {
+        let mut parsed: HashMap<String, NumberFormat> = HashMap::new();
         for (name, &sheet) in names.iter().zip(&sheets) {
-            for &(col, width) in widths.get(name).into_iter().flatten() {
+            let Some(layout) = layouts.get(name) else {
+                continue;
+            };
+            for &(col, width) in &layout.widths {
                 book.set_col_width(sheet, col, Some(width));
+            }
+            for (at, code) in &layout.formats {
+                let format = parsed
+                    .entry(code.clone())
+                    .or_insert_with(|| NumberFormat::new(code.as_str()))
+                    .clone();
+                book.set_cell_format(sheet, *at, Some(format));
             }
         }
     }
@@ -221,8 +232,11 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
         let worksheet = workbook.add_worksheet();
         worksheet.set_name(book.sheet_name(sheet))?;
         for (col, width) in book.col_widths(sheet) {
+            // The writer stores widths as pixels of a 7-pixel digit, so a
+            // width that is a whole number of sevenths is written exactly.
             // MAX_COLS is 16 384, so every column fits in a u16.
-            worksheet.set_column_width_pixels(col as u16, width.round() as u32)?;
+            let pixels = (f64::from(width) * 7.).round() as u32;
+            worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
         let Some(used) = book.used_range(sheet) else {
             continue;
@@ -415,9 +429,10 @@ mod tests {
             Some(&CellValue::Error(CellError::Div0))
         );
         assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(0.1)));
-        // Dates and times keep their meaning; other formats are not read back.
+        // Number formats are saved with each cell and read back.
         assert_eq!(book.display(s, at("F1")).as_deref(), Some("2026-11-07"));
-        assert_eq!(book.display(s, at("F3")).as_deref(), Some("14:30:00"));
+        assert_eq!(book.display(s, at("F2")).as_deref(), Some("12.50%"));
+        assert_eq!(book.display(s, at("F3")).as_deref(), Some("14:30"));
         assert_eq!(book.get(s, at("F2")), Some(&CellValue::Number(0.125)));
         assert_eq!(book.len(s), original.len(sheet));
     }
@@ -434,7 +449,7 @@ mod tests {
         book.set_input(data, at("A2"), "7").unwrap();
         book.set_input(summary, at("A1"), "=SUM('Raw data'!A1:A2)")
             .unwrap();
-        book.set_col_width(data, 2, Some(150.));
+        book.set_col_width(data, 2, Some(150. / 7.));
         save(&book, summary, &path).unwrap();
 
         let loaded = load(&path).unwrap();
@@ -451,7 +466,11 @@ mod tests {
         );
         assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("12"));
         let data = loaded.sheet_by_name("Raw data").unwrap();
-        assert_eq!(loaded.col_widths(data).collect::<Vec<_>>(), [(2, 150.)]);
+        // Files store widths in 256ths of a character, rounded down.
+        let widths: Vec<(u32, f32)> = loaded.col_widths(data).collect();
+        assert_eq!(widths.len(), 1);
+        assert_eq!(widths[0].0, 2);
+        assert!((widths[0].1 - 150. / 7.).abs() < 1. / 256., "{widths:?}");
         assert_eq!(loaded.col_widths(summary).count(), 0);
     }
 

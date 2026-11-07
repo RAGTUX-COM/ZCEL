@@ -34,6 +34,9 @@ fn reads_an_excel_workbook() {
     let shown = |cell: &str| book.display(budget, at(cell)).unwrap_or_default();
     assert_eq!(shown("A1"), "Item");
     assert_eq!(book.get(budget, at("B2")), Some(&CellValue::Number(1200.5)));
+    // Number formats come from the file's styles.
+    assert_eq!(shown("B2"), "$1,200.50");
+    assert_eq!(shown("B4"), "$1,545.75");
     // Excel turns the typed "007" into the number 7.
     assert_eq!(book.get(budget, at("A5")), Some(&CellValue::Number(7.0)));
 
@@ -53,11 +56,12 @@ fn reads_an_excel_workbook() {
     assert_eq!(shown("D2"), "Rent!");
     assert_eq!(shown("C2"), "2026-12-01");
 
-    // Column A was set to 25 characters in Excel.
-    let widths: Vec<(u32, f32)> = book.col_widths(budget).collect();
-    assert_eq!(widths.len(), 1);
-    assert_eq!(widths[0].0, 0);
-    assert!((170.0..=190.0).contains(&widths[0].1), "{widths:?}");
+    // Column A was set to 25 characters in Excel on macOS, which stores it
+    // with that platform's 6-pixel digit and padding.
+    assert_eq!(
+        book.col_widths(budget).collect::<Vec<_>>(),
+        [(0, 25.832_031)]
+    );
 }
 
 #[test]
@@ -80,9 +84,14 @@ fn excel_workbook_survives_a_round_trip_through_zcel() {
                 "{name}!{cell}"
             );
         }
-        assert_eq!(
-            again.col_widths(other).collect::<Vec<_>>(),
-            book.col_widths(sheet).collect::<Vec<_>>()
-        );
+        // Widths are written in whole sevenths of a character, so Excel's
+        // own widths may move by up to a fourteenth.
+        let widths = |b: &zcel_core::Book, s| b.col_widths(s).collect::<Vec<_>>();
+        let (before, after) = (widths(&book, sheet), widths(&again, other));
+        assert_eq!(before.len(), after.len());
+        for ((c1, w1), (c2, w2)) in before.iter().zip(&after) {
+            assert_eq!(c1, c2);
+            assert!((w1 - w2).abs() <= 1. / 14. + 1e-4, "{w1} vs {w2}");
+        }
     }
 }
