@@ -9,7 +9,7 @@ A fast, native spreadsheet app written in Rust with [GPUI](https://gpui.rs).
 | Crate | Purpose |
 | --- | --- |
 | [`crates/zcel`](crates/zcel) | The desktop app (GPUI window, grid UI) |
-| [`crates/zcel_core`](crates/zcel_core) | UI-agnostic engine: cell addressing, sheet storage, (soon) formulas |
+| [`crates/zcel_core`](crates/zcel_core) | UI-agnostic engine: cell addressing, sheet storage, formulas and recalculation |
 
 ## Building
 

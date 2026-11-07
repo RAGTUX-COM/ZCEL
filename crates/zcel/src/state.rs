@@ -33,6 +33,8 @@ pub struct GridState {
     editor: Option<Editor>,
     /// Column where a run of Tab presses started, so Enter returns to it.
     tab_origin: Option<u32>,
+    /// Why the last commit was refused, e.g. a formula syntax error.
+    error: Option<String>,
     /// Top-left visible cell.
     origin: CellRef,
     /// Rows and columns that fit fully in the viewport.
@@ -49,6 +51,7 @@ impl GridState {
             extent: a1,
             editor: None,
             tab_origin: None,
+            error: None,
             origin: a1,
             capacity: (1, 1),
         }
@@ -78,6 +81,11 @@ impl GridState {
         }
     }
 
+    /// Why the edit could not be committed, if it could not.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     pub fn mode_label(&self) -> &'static str {
         match self.editor.as_ref().map(|e| e.kind) {
             None => "Ready",
@@ -96,7 +104,9 @@ impl GridState {
 
     /// Selects `cell`, or extends the selection to it.
     pub fn select(&mut self, cell: CellRef, extend: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         self.extent = cell;
         if !extend {
             self.active = cell;
@@ -108,7 +118,7 @@ impl GridState {
 
     /// Mouse drag: extend to `cell`. Returns whether anything changed.
     pub fn drag_to(&mut self, cell: CellRef) -> bool {
-        if self.extent == cell {
+        if self.extent == cell || self.editor.is_some() {
             return false;
         }
         self.extent = cell;
@@ -145,10 +155,9 @@ impl GridState {
 
     /// Cmd/Ctrl + arrow: jump to the edge of the current data region.
     pub fn jump(&mut self, dir: Direction, extend: bool) {
-        if self.is_editing_in_place() {
+        if self.is_editing_in_place() || !self.commit() {
             return;
         }
-        self.commit();
         let from = if extend { self.extent } else { self.active };
         let to = self.sheet.jump(from, dir);
         self.select(to, extend);
@@ -194,7 +203,9 @@ impl GridState {
 
     /// Enter / Shift+Enter: commit, then move down / up.
     pub fn confirm(&mut self, forward: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         if !self.selection().is_single() {
             self.cycle_in_selection(forward, true);
         } else if let (true, Some(col)) = (forward, self.tab_origin) {
@@ -206,7 +217,9 @@ impl GridState {
 
     /// Tab / Shift+Tab: commit, then move right / left.
     pub fn tab(&mut self, forward: bool) {
-        self.commit();
+        if !self.commit() {
+            return;
+        }
         if !self.selection().is_single() {
             self.cycle_in_selection(forward, false);
             return;
@@ -294,20 +307,30 @@ impl GridState {
         }
     }
 
-    /// Writes the edit buffer to the active cell. Returns whether one was open.
+    /// Writes the edit buffer to the active cell. Returns `false`, keeping the
+    /// editor open in Edit mode, when the formula has a syntax error.
     pub fn commit(&mut self) -> bool {
-        match self.editor.take() {
-            Some(e) => {
-                self.sheet.set_input(self.active, e.buffer.text());
+        let Some(editor) = &mut self.editor else {
+            return true;
+        };
+        match self.sheet.set_input(self.active, editor.buffer.text()) {
+            Ok(()) => {
+                self.editor = None;
+                self.error = None;
                 true
             }
-            None => false,
+            Err(e) => {
+                editor.kind = EditKind::Edit;
+                self.error = Some(e.to_string());
+                false
+            }
         }
     }
 
     /// Escape: drop the edit, leaving the cell unchanged.
     pub fn cancel(&mut self) {
         self.editor = None;
+        self.error = None;
     }
 
     /// Backspace: delete before the caret, or clear the active cell and start
@@ -316,7 +339,8 @@ impl GridState {
         match &mut self.editor {
             Some(e) => e.buffer.backspace(),
             None => {
-                self.sheet.set_input(self.active, "");
+                // Clearing never involves a formula, so it cannot fail.
+                let _ = self.sheet.set_input(self.active, "");
                 self.type_text("");
             }
         }
@@ -400,7 +424,7 @@ mod tests {
     #[test]
     fn typing_replaces_existing_content() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "old");
+        s.sheet.set_input(at("A1"), "old").unwrap();
         s.type_text("n");
         s.confirm(true);
         assert_eq!(s.sheet.input(at("A1")), Some("n"));
@@ -409,7 +433,7 @@ mod tests {
     #[test]
     fn escape_cancels_edit() {
         let mut s = state();
-        s.sheet.set_input(at("A1"), "keep");
+        s.sheet.set_input(at("A1"), "keep").unwrap();
         s.type_text("x");
         s.cancel();
         assert_eq!(s.sheet.input(at("A1")), Some("keep"));
@@ -487,7 +511,7 @@ mod tests {
     fn delete_clears_selection_and_backspace_starts_edit() {
         let mut s = state();
         for r in ["A1", "A2", "B1"] {
-            s.sheet.set_input(at(r), "x");
+            s.sheet.set_input(at(r), "x").unwrap();
         }
         s.select(at("A2"), true); // A1:A2
         s.delete();
@@ -517,10 +541,43 @@ mod tests {
     }
 
     #[test]
+    fn formulas_recalculate_as_cells_change() {
+        let mut s = state();
+        for input in ["2", "3", "=A1*A2"] {
+            s.type_text(input);
+            s.confirm(true);
+        }
+        assert_eq!(s.sheet.get(at("A3")), Some(&CellValue::Number(6.0)));
+        s.select(at("A1"), false);
+        s.type_text("10");
+        s.confirm(true);
+        assert_eq!(s.sheet.get(at("A3")), Some(&CellValue::Number(30.0)));
+        // The formula bar shows the formula, not its result.
+        s.select(at("A3"), false);
+        assert_eq!(s.formula_text(), "=A1*A2");
+    }
+
+    #[test]
+    fn syntax_error_keeps_editor_open() {
+        let mut s = state();
+        s.type_text("=SUM(1,");
+        s.confirm(true);
+        assert_eq!(s.active(), at("A1"));
+        assert_eq!(s.mode_label(), "Edit");
+        assert!(s.error().is_some());
+        s.select(at("C3"), false); // clicking away is refused too
+        assert_eq!(s.active(), at("A1"));
+        s.type_text("2)");
+        s.confirm(true);
+        assert_eq!(s.sheet.get(at("A1")), Some(&CellValue::Number(3.0)));
+        assert_eq!((s.active(), s.error()), (at("A2"), None));
+    }
+
+    #[test]
     fn jump_uses_data_edges() {
         let mut s = state();
         for r in ["A1", "A2", "A3"] {
-            s.sheet.set_input(at(r), "x");
+            s.sheet.set_input(at(r), "x").unwrap();
         }
         s.jump(Direction::Down, true);
         assert_eq!(s.selection().to_string(), "A1:A3");

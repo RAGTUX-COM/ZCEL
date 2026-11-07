@@ -5,7 +5,9 @@ use gpui::{
     MouseMoveEvent, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions, div, prelude::*,
     px, rgb,
 };
-use zcel_core::{CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name};
+use zcel_core::{
+    CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name, format_general,
+};
 
 use crate::state::GridState;
 
@@ -83,6 +85,9 @@ mod colors {
     pub fn muted() -> Rgba {
         rgb(0x5f5f5f)
     }
+    pub fn error() -> Rgba {
+        rgb(0xc62828)
+    }
 }
 
 pub struct Workbook {
@@ -106,14 +111,21 @@ impl Workbook {
             ("A1", "Item"),
             ("B1", "Qty"),
             ("C1", "Price"),
+            ("D1", "Total"),
             ("A2", "Apples"),
             ("B2", "3"),
             ("C2", "0.5"),
+            ("D2", "=B2*C2"),
             ("A3", "Pears"),
             ("B3", "5"),
             ("C3", "0.75"),
+            ("D3", "=B3*C3"),
+            ("A5", "Total"),
+            ("B5", "=SUM(B2:B4)"),
+            ("D5", "=SUM(D2:D4)"),
         ] {
-            sheet.set_input(cell.parse::<CellRef>().expect("valid ref"), input);
+            let at = cell.parse::<CellRef>().expect("valid ref");
+            sheet.set_input(at, input).expect("valid sample input");
         }
         Self {
             state: GridState::new(sheet),
@@ -312,7 +324,7 @@ impl Workbook {
         let text = SharedString::from(value.to_string());
         let aligned = match value {
             CellValue::Number(_) => base.justify_end(),
-            CellValue::Bool(_) => base.justify_center(),
+            CellValue::Bool(_) | CellValue::Error(_) => base.justify_center(),
             CellValue::Text(_) => base,
         };
         aligned.px_1().whitespace_nowrap().child(text)
@@ -376,7 +388,7 @@ impl Workbook {
                 }
             }
             if numbers > 0 {
-                format!("Sum: {sum}    Count: {count}")
+                format!("Sum: {}    Count: {count}", format_general(sum))
             } else {
                 format!("Count: {count}")
             }
@@ -393,7 +405,17 @@ impl Workbook {
             .border_color(colors::header_border())
             .text_xs()
             .text_color(colors::muted())
-            .child(self.state.mode_label())
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(self.state.mode_label())
+                    .children(self.state.error().map(|e| {
+                        div()
+                            .text_color(colors::error())
+                            .child(SharedString::from(e.to_owned()))
+                    })),
+            )
             .child(summary.unwrap_or_default())
     }
 }

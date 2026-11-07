@@ -1,0 +1,479 @@
+//! Tokenizer and recursive-descent parser for formula text (after the `=`).
+//!
+//! Precedence, loosest first, follows common spreadsheet rules:
+//! comparison, `&`, `+ -`, `* /`, `^` (left-associative), postfix `%`,
+//! prefix `- +`, then `:` ranges and primaries. Prefix minus binding tighter
+//! than `^` means `-2^2` is `4`.
+
+use std::fmt;
+
+use super::{BinaryOp, Expr, UnaryOp, functions};
+use crate::value::parse_number;
+use crate::{CellError, CellRange, CellRef};
+
+/// Why a formula could not be parsed. `at` is a byte offset into the formula
+/// text after the leading `=`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormulaError {
+    pub message: String,
+    pub at: usize,
+}
+
+impl fmt::Display for FormulaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for FormulaError {}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Token {
+    Number(f64),
+    Text(String),
+    Ident(String),
+    Error(CellError),
+    Op(&'static str),
+    LParen,
+    RParen,
+    Comma,
+    Colon,
+}
+
+impl Token {
+    fn describe(&self) -> String {
+        match self {
+            Self::Number(n) => format!("number {n}"),
+            Self::Text(_) => "text".to_owned(),
+            Self::Ident(s) => format!("\"{s}\""),
+            Self::Error(e) => e.to_string(),
+            Self::Op(op) => format!("\"{op}\""),
+            Self::LParen => "\"(\"".to_owned(),
+            Self::RParen => "\")\"".to_owned(),
+            Self::Comma => "\",\"".to_owned(),
+            Self::Colon => "\":\"".to_owned(),
+        }
+    }
+}
+
+fn err<T>(message: impl Into<String>, at: usize) -> Result<T, FormulaError> {
+    Err(FormulaError {
+        message: message.into(),
+        at,
+    })
+}
+
+fn tokenize(src: &str) -> Result<Vec<(Token, usize)>, FormulaError> {
+    const OPS: [&str; 13] = [
+        "<=", ">=", "<>", "+", "-", "*", "/", "^", "&", "=", "<", ">", "%",
+    ];
+    let bytes = src.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = src[i..].chars().next().expect("in bounds");
+        let start = i;
+        if c.is_whitespace() {
+            i += c.len_utf8();
+            continue;
+        }
+        let token = match c {
+            '(' => Token::LParen,
+            ')' => Token::RParen,
+            ',' => Token::Comma,
+            ':' => Token::Colon,
+            '"' => {
+                let mut text = String::new();
+                i += 1;
+                loop {
+                    let Some(ch) = src[i..].chars().next() else {
+                        return err("Missing closing quote", start);
+                    };
+                    i += ch.len_utf8();
+                    if ch == '"' {
+                        // A doubled quote is an escaped quote.
+                        if src[i..].starts_with('"') {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    text.push(ch);
+                }
+                tokens.push((Token::Text(text), start));
+                continue;
+            }
+            '#' => {
+                let rest = &src[i..];
+                let Some(e) = CellError::ALL
+                    .into_iter()
+                    .find(|e| rest.to_ascii_uppercase().starts_with(e.as_str()))
+                else {
+                    return err("Unknown error value", start);
+                };
+                i += e.as_str().len();
+                tokens.push((Token::Error(e), start));
+                continue;
+            }
+            c if c.is_ascii_digit() || c == '.' => {
+                let mut end = i;
+                let mut seen_exp = false;
+                while end < bytes.len() {
+                    let b = bytes[end];
+                    let sign_after_exp = matches!(b, b'+' | b'-')
+                        && seen_exp
+                        && matches!(bytes[end - 1], b'e' | b'E');
+                    if b.is_ascii_digit() || b == b'.' || sign_after_exp {
+                        end += 1;
+                    } else if matches!(b, b'e' | b'E') && !seen_exp {
+                        seen_exp = true;
+                        end += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let Some(n) = parse_number(&src[i..end]) else {
+                    return err(format!("Invalid number \"{}\"", &src[i..end]), start);
+                };
+                i = end;
+                tokens.push((Token::Number(n), start));
+                continue;
+            }
+            c if c.is_alphabetic() || c == '_' || c == '$' => {
+                let end = src[i..]
+                    .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '$' | '.')))
+                    .map_or(src.len(), |n| i + n);
+                tokens.push((Token::Ident(src[i..end].to_owned()), start));
+                i = end;
+                continue;
+            }
+            _ => match OPS.iter().find(|op| src[i..].starts_with(**op)) {
+                Some(op) => {
+                    i += op.len();
+                    tokens.push((Token::Op(op), start));
+                    continue;
+                }
+                None => return err(format!("Unexpected character \"{c}\""), start),
+            },
+        };
+        i += c.len_utf8();
+        tokens.push((token, start));
+    }
+    Ok(tokens)
+}
+
+/// Parses `A1`, `$A1`, `A$1` or `$A$1`. Absolute markers are accepted but not
+/// yet recorded, since nothing copies formulas between cells so far.
+fn parse_cell_ref(s: &str) -> Option<CellRef> {
+    let s = s.strip_prefix('$').unwrap_or(s);
+    let letters = s.find(|c: char| !c.is_ascii_alphabetic())?;
+    let (col, rest) = s.split_at(letters);
+    let row = rest.strip_prefix('$').unwrap_or(rest);
+    if col.is_empty() || row.is_empty() || !row.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    format!("{col}{row}").parse().ok()
+}
+
+struct Parser {
+    tokens: Vec<(Token, usize)>,
+    pos: usize,
+    end: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.pos).map(|(t, _)| t)
+    }
+
+    fn offset(&self) -> usize {
+        self.tokens.get(self.pos).map_or(self.end, |(_, at)| *at)
+    }
+
+    fn next(&mut self) -> Option<Token> {
+        let token = self.tokens.get(self.pos).map(|(t, _)| t.clone());
+        self.pos += 1;
+        token
+    }
+
+    fn eat_op(&mut self, ops: &[&'static str]) -> Option<&'static str> {
+        match self.peek() {
+            Some(Token::Op(op)) if ops.contains(op) => {
+                let op = *op;
+                self.pos += 1;
+                Some(op)
+            }
+            _ => None,
+        }
+    }
+
+    fn unexpected<T>(&self) -> Result<T, FormulaError> {
+        match self.peek() {
+            Some(t) => err(format!("Unexpected {}", t.describe()), self.offset()),
+            None => err("Formula is incomplete", self.end),
+        }
+    }
+
+    fn binary_level(
+        &mut self,
+        ops: &[&'static str],
+        next: fn(&mut Self) -> Result<Expr, FormulaError>,
+    ) -> Result<Expr, FormulaError> {
+        let mut lhs = next(self)?;
+        while let Some(op) = self.eat_op(ops) {
+            let rhs = next(self)?;
+            lhs = Expr::Binary(BinaryOp::from_symbol(op), Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+
+    fn expr(&mut self) -> Result<Expr, FormulaError> {
+        self.binary_level(&["=", "<>", "<", ">", "<=", ">="], Self::concat)
+    }
+
+    fn concat(&mut self) -> Result<Expr, FormulaError> {
+        self.binary_level(&["&"], Self::additive)
+    }
+
+    fn additive(&mut self) -> Result<Expr, FormulaError> {
+        self.binary_level(&["+", "-"], Self::term)
+    }
+
+    fn term(&mut self) -> Result<Expr, FormulaError> {
+        self.binary_level(&["*", "/"], Self::power)
+    }
+
+    fn power(&mut self) -> Result<Expr, FormulaError> {
+        self.binary_level(&["^"], Self::unary)
+    }
+
+    fn unary(&mut self) -> Result<Expr, FormulaError> {
+        match self.eat_op(&["-", "+"]) {
+            Some("-") => Ok(Expr::Unary(UnaryOp::Neg, Box::new(self.unary()?))),
+            Some(_) => Ok(Expr::Unary(UnaryOp::Plus, Box::new(self.unary()?))),
+            None => self.postfix(),
+        }
+    }
+
+    fn postfix(&mut self) -> Result<Expr, FormulaError> {
+        let mut expr = self.primary()?;
+        while self.eat_op(&["%"]).is_some() {
+            expr = Expr::Unary(UnaryOp::Percent, Box::new(expr));
+        }
+        Ok(expr)
+    }
+
+    fn primary(&mut self) -> Result<Expr, FormulaError> {
+        let at = self.offset();
+        let Some(token) = self.peek().cloned() else {
+            return self.unexpected();
+        };
+        self.pos += 1;
+        match token {
+            Token::Number(n) => Ok(Expr::Number(n)),
+            Token::Text(s) => Ok(Expr::Text(s)),
+            Token::Error(e) => Ok(Expr::Error(e)),
+            Token::LParen => {
+                let inner = self.expr()?;
+                match self.next() {
+                    Some(Token::RParen) => Ok(inner),
+                    _ => err("Missing closing parenthesis", at),
+                }
+            }
+            Token::Ident(name) => self.identifier(name, at),
+            _ => {
+                self.pos -= 1;
+                self.unexpected()
+            }
+        }
+    }
+
+    fn identifier(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
+        if self.peek() == Some(&Token::LParen) {
+            self.pos += 1;
+            return self.call(name.to_ascii_uppercase(), at);
+        }
+        if let Some(start) = parse_cell_ref(&name) {
+            if self.peek() != Some(&Token::Colon) {
+                return Ok(Expr::Ref(start));
+            }
+            self.pos += 1;
+            let end_at = self.offset();
+            return match self.next() {
+                Some(Token::Ident(end)) => match parse_cell_ref(&end) {
+                    Some(end) => Ok(Expr::Range(CellRange::new(start, end))),
+                    None => err(format!("Invalid range end \"{end}\""), end_at),
+                },
+                _ => err("Expected a cell reference after \":\"", end_at),
+            };
+        }
+        match name.to_ascii_uppercase().as_str() {
+            "TRUE" => Ok(Expr::Bool(true)),
+            "FALSE" => Ok(Expr::Bool(false)),
+            _ => Ok(Expr::Name(name)),
+        }
+    }
+
+    fn call(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
+        let mut args = Vec::new();
+        if self.peek() == Some(&Token::RParen) {
+            self.pos += 1;
+        } else {
+            loop {
+                // An omitted argument, as in IF(A1,,1).
+                let arg = match self.peek() {
+                    Some(Token::Comma | Token::RParen) => Expr::Empty,
+                    _ => self.expr()?,
+                };
+                args.push(arg);
+                match self.next() {
+                    Some(Token::Comma) => {}
+                    Some(Token::RParen) => break,
+                    _ => return err(format!("Missing \")\" after {name} arguments"), at),
+                }
+            }
+        }
+        if let Some((min, max)) = functions::arity(&name) {
+            let n = args.len();
+            if n < min || max.is_some_and(|max| n > max) {
+                let expected = match max {
+                    Some(max) if max == min => format!("{min}"),
+                    Some(max) => format!("{min} to {max}"),
+                    None => format!("at least {min}"),
+                };
+                let plural = if expected == "1" { "" } else { "s" };
+                return err(
+                    format!("{name} takes {expected} argument{plural}, got {n}"),
+                    at,
+                );
+            }
+        }
+        Ok(Expr::Call(name, args))
+    }
+}
+
+/// Parses formula text, without its leading `=`.
+pub fn parse(src: &str) -> Result<Expr, FormulaError> {
+    let mut parser = Parser {
+        tokens: tokenize(src)?,
+        pos: 0,
+        end: src.len(),
+    };
+    if parser.peek().is_none() {
+        return err("Formula is empty", 0);
+    }
+    let expr = parser.expr()?;
+    if parser.peek().is_some() {
+        return parser.unexpected();
+    }
+    Ok(expr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(src: &str) -> Expr {
+        parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"))
+    }
+
+    fn a(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn bin(op: BinaryOp, l: Expr, r: Expr) -> Expr {
+        Expr::Binary(op, Box::new(l), Box::new(r))
+    }
+
+    #[test]
+    fn precedence() {
+        use BinaryOp::*;
+        assert_eq!(
+            p("1+2*3"),
+            bin(
+                Add,
+                Expr::Number(1.),
+                bin(Mul, Expr::Number(2.), Expr::Number(3.))
+            )
+        );
+        // Prefix minus binds tighter than ^, and ^ is left-associative.
+        assert_eq!(
+            p("-2^2"),
+            bin(
+                Pow,
+                Expr::Unary(UnaryOp::Neg, Box::new(Expr::Number(2.))),
+                Expr::Number(2.)
+            )
+        );
+        assert_eq!(
+            p("2^3^2"),
+            bin(
+                Pow,
+                bin(Pow, Expr::Number(2.), Expr::Number(3.)),
+                Expr::Number(2.)
+            )
+        );
+        assert_eq!(
+            p("1&2=\"12\""),
+            bin(
+                Eq,
+                bin(Concat, Expr::Number(1.), Expr::Number(2.)),
+                Expr::Text("12".into())
+            )
+        );
+    }
+
+    #[test]
+    fn references_and_calls() {
+        assert_eq!(p("$B$2"), Expr::Ref(a("B2")));
+        assert_eq!(p("b2:A1"), Expr::Range(CellRange::new(a("A1"), a("B2"))));
+        assert_eq!(
+            p("sum(A1:A3, 4)"),
+            Expr::Call(
+                "SUM".into(),
+                vec![
+                    Expr::Range(CellRange::new(a("A1"), a("A3"))),
+                    Expr::Number(4.)
+                ]
+            )
+        );
+        assert_eq!(
+            p("IF(A1,,1)"),
+            Expr::Call(
+                "IF".into(),
+                vec![Expr::Ref(a("A1")), Expr::Empty, Expr::Number(1.)]
+            )
+        );
+        assert_eq!(p("foo"), Expr::Name("foo".into()));
+        assert_eq!(p("XFE1"), Expr::Name("XFE1".into()));
+        assert_eq!(p("true"), Expr::Bool(true));
+    }
+
+    #[test]
+    fn literals() {
+        assert_eq!(p("\"say \"\"hi\"\"\""), Expr::Text("say \"hi\"".into()));
+        assert_eq!(p("1.5e3"), Expr::Number(1500.));
+        assert_eq!(p("#div/0!"), Expr::Error(CellError::Div0));
+        assert_eq!(
+            p("50%"),
+            Expr::Unary(UnaryOp::Percent, Box::new(Expr::Number(50.)))
+        );
+    }
+
+    #[test]
+    fn syntax_errors() {
+        for (src, message) in [
+            ("", "Formula is empty"),
+            ("1+", "Formula is incomplete"),
+            ("(1", "Missing closing parenthesis"),
+            ("\"abc", "Missing closing quote"),
+            ("1 2", "Unexpected number 2"),
+            ("A1:", "Expected a cell reference after \":\""),
+            ("SUM(1", "Missing \")\" after SUM arguments"),
+            ("IF(1)", "IF takes 2 to 3 arguments, got 1"),
+            ("1 ? 2", "Unexpected character \"?\""),
+        ] {
+            assert_eq!(parse(src).unwrap_err().message, message, "{src:?}");
+        }
+    }
+}

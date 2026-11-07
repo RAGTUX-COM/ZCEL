@@ -5,10 +5,14 @@
 
 mod address;
 mod editor;
+pub mod formula;
 mod range;
 mod sheet;
+mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use editor::TextBuffer;
+pub use formula::FormulaError;
 pub use range::CellRange;
-pub use sheet::{CellValue, Sheet};
+pub use sheet::Sheet;
+pub use value::{CellError, CellValue, format_general};

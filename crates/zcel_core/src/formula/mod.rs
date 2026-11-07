@@ -1,0 +1,114 @@
+//! Formulas: parsing, evaluation and reference extraction.
+
+mod eval;
+mod functions;
+mod parse;
+
+pub use eval::{CellSource, evaluate};
+pub use parse::{FormulaError, parse};
+
+use crate::{CellError, CellRange, CellRef};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Neg,
+    Plus,
+    Percent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Pow,
+    Concat,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+}
+
+impl BinaryOp {
+    fn from_symbol(op: &str) -> Self {
+        match op {
+            "+" => Self::Add,
+            "-" => Self::Sub,
+            "*" => Self::Mul,
+            "/" => Self::Div,
+            "^" => Self::Pow,
+            "&" => Self::Concat,
+            "=" => Self::Eq,
+            "<>" => Self::Ne,
+            "<" => Self::Lt,
+            ">" => Self::Gt,
+            "<=" => Self::Le,
+            ">=" => Self::Ge,
+            _ => unreachable!("tokenizer only produces known operators: {op}"),
+        }
+    }
+}
+
+/// A parsed formula.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    Number(f64),
+    Text(String),
+    Bool(bool),
+    Error(CellError),
+    Ref(CellRef),
+    Range(CellRange),
+    /// An identifier that is not a function, reference or boolean.
+    Name(String),
+    /// An omitted function argument, as in `IF(A1,,1)`.
+    Empty,
+    Unary(UnaryOp, Box<Expr>),
+    Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    /// A function call; the name is upper-cased.
+    Call(String, Vec<Expr>),
+}
+
+impl Expr {
+    /// Every cell and range this formula reads, single cells as 1x1 ranges.
+    pub fn references(&self) -> Vec<CellRange> {
+        let mut out = Vec::new();
+        self.collect_references(&mut out);
+        out.sort_by_key(|r| (r.start, r.end));
+        out.dedup();
+        out
+    }
+
+    fn collect_references(&self, out: &mut Vec<CellRange>) {
+        match self {
+            Self::Ref(at) => out.push(CellRange::single(*at)),
+            Self::Range(r) => out.push(*r),
+            Self::Unary(_, e) => e.collect_references(out),
+            Self::Binary(_, l, r) => {
+                l.collect_references(out);
+                r.collect_references(out);
+            }
+            Self::Call(_, args) => args.iter().for_each(|a| a.collect_references(out)),
+            Self::Number(_)
+            | Self::Text(_)
+            | Self::Bool(_)
+            | Self::Error(_)
+            | Self::Name(_)
+            | Self::Empty => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collects_references() {
+        let expr = parse("SUM(A1:B2, C3) + C3 * IF(D4, 1, A1:B2)").unwrap();
+        let refs: Vec<String> = expr.references().iter().map(ToString::to_string).collect();
+        assert_eq!(refs, ["A1:B2", "C3", "D4"]);
+    }
+}
