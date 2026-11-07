@@ -4,6 +4,7 @@ mod eval;
 mod functions;
 mod parse;
 
+pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, evaluate};
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, canonical, parse, parse_with, quote_sheet_name,

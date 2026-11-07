@@ -198,6 +198,28 @@ pub(super) fn wildcard_find(pattern: &str, text: &str, from: usize) -> Option<us
     (from..=text.len()).find(|&i| glob_match(&pattern, &text[i..]))
 }
 
+/// The first non-empty run of `text` at or after character `from` that
+/// `pattern` (with wildcards) matches, as a range of character positions.
+/// A `*` takes as much as it can, so the longest match at the earliest
+/// start wins, the way Find and Replace in other spreadsheets pick it.
+pub(crate) fn wildcard_span(
+    pattern: &str,
+    text: &[char],
+    from: usize,
+) -> Option<std::ops::Range<usize>> {
+    let exact = glob(pattern);
+    let mut prefix = exact.clone();
+    prefix.push(Glob::Any);
+    (from..text.len())
+        .filter(|&i| glob_match(&prefix, &text[i..]))
+        .find_map(|i| {
+            (i + 1..=text.len())
+                .rev()
+                .find(|&end| glob_match(&exact, &text[i..end]))
+                .map(|end| i..end)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +246,21 @@ mod tests {
         assert_eq!(wildcard_find("lo", "hello", 0), Some(3));
         assert_eq!(wildcard_find("x", "hello", 0), None);
         assert_eq!(wildcard_find("", "hi", 1), Some(1));
+    }
+
+    #[test]
+    fn wildcard_spans() {
+        let span = |pattern: &str, text: &str, from: usize| {
+            wildcard_span(pattern, &text.chars().collect::<Vec<_>>(), from)
+        };
+        assert_eq!(span("l?o", "hello", 0), Some(2..5));
+        assert_eq!(span("l", "hello", 3), Some(3..4));
+        assert_eq!(span("l*", "hello", 0), Some(2..5), "a star is greedy");
+        assert_eq!(span("a*c", "abcabc", 0), Some(0..6));
+        assert_eq!(span("~*", "2*3", 0), Some(1..2));
+        assert_eq!(span("x", "hello", 0), None);
+        assert_eq!(span("*", "", 0), None, "empty matches do not count");
+        assert_eq!(span("", "hi", 0), None);
     }
 
     #[test]

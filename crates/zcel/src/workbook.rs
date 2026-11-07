@@ -95,6 +95,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
 }
 
 mod document;
+mod find;
 mod tabs;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -178,6 +179,10 @@ actions!(
         Copy,
         Cut,
         Paste,
+        Find,
+        Replace,
+        FindNext,
+        FindPrevious,
         Quit,
     ]
 );
@@ -235,6 +240,7 @@ pub struct Workbook {
     /// The new name while a sheet tab is being renamed.
     renaming: Option<zcel_core::TextBuffer>,
     rename_focus: FocusHandle,
+    find: find::FindBar,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
 }
@@ -264,6 +270,7 @@ impl Workbook {
             title: String::new(),
             renaming: None,
             rename_focus: cx.focus_handle(),
+            find: find::FindBar::new(cx),
         }
     }
 
@@ -688,7 +695,12 @@ impl Workbook {
         self.state.set_digit_width(text_width(window, "0"));
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
-        let grid_h = f32::from(viewport.height) - BAR_H - STATUS_H - CELL_H - tabs::TAB_BAR_H;
+        let grid_h = f32::from(viewport.height)
+            - BAR_H
+            - STATUS_H
+            - CELL_H
+            - tabs::TAB_BAR_H
+            - self.find.height();
         // Whole rows drive scrolling; one extra partial row/column fills the edge.
         let full_rows = (grid_h / CELL_H).floor();
         self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
@@ -1005,8 +1017,11 @@ impl Render for Workbook {
                 this.close_window(window, cx);
             }));
 
+        let root = self.find_actions(root, cx);
+        let find_bar = self.render_find_bar(window, cx);
         let tabs = self.render_tabs(window, cx);
         root.child(self.render_formula_bar(cx))
+            .children(find_bar)
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar())
@@ -1067,12 +1082,18 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
             KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
             KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
+            KeyBinding::new(&format!("{m}-f"), Find, ctx),
+            KeyBinding::new(&format!("{m}-g"), FindNext, ctx),
+            KeyBinding::new(&format!("{m}-shift-g"), FindPrevious, ctx),
         ]);
     }
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
+    // Not Cmd+H on macOS, which hides the app.
+    bindings.push(KeyBinding::new("cmd-alt-f", Replace, ctx));
+    bindings.push(KeyBinding::new("ctrl-h", Replace, ctx));
     bindings.push(KeyBinding::new("cmd-q", Quit, None));
     bindings
 }
@@ -1107,6 +1128,11 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Paste", Paste),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
+                MenuItem::separator(),
+                MenuItem::action("Find…", Find),
+                MenuItem::action("Replace…", Replace),
+                MenuItem::action("Find Next", FindNext),
+                MenuItem::action("Find Previous", FindPrevious),
             ],
         },
         Menu {

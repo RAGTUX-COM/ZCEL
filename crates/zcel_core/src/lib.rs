@@ -11,6 +11,7 @@ pub mod format;
 pub mod formula;
 mod lines;
 mod range;
+mod search;
 mod sheet_id;
 mod value;
 
@@ -21,5 +22,6 @@ pub use format::NumberFormat;
 pub use formula::FormulaError;
 pub use lines::{Axis, LineEdit, LinesError};
 pub use range::CellRange;
+pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
 pub use value::{CellError, CellValue, format_general};

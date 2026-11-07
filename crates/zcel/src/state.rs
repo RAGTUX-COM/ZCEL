@@ -11,6 +11,10 @@ use zcel_core::{
     MAX_COLS, MAX_ROWS, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
 };
 
+mod find;
+
+pub use find::Replaced;
+
 /// Width of a column nobody has resized, in characters as files store
 /// them: the common spreadsheet default of 8.43 digits plus cell padding.
 pub const DEFAULT_COL_CHARS: f32 = 9.140_625;

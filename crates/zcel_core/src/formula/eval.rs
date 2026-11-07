@@ -10,6 +10,8 @@ use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
 mod criteria;
 mod ranges;
 
+pub(crate) use criteria::wildcard_span;
+
 /// Read access to cell values during evaluation.
 pub trait CellSource {
     fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue>;
