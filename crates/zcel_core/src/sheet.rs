@@ -77,6 +77,10 @@ impl Sheet {
         self.cells.contains_key(&at)
     }
 
+    pub fn has_formulas(&self) -> bool {
+        self.cells.values().any(|c| c.formula().is_some())
+    }
+
     pub fn is_formula(&self, at: CellRef) -> bool {
         self.cells.get(&at).is_some_and(|c| c.formula().is_some())
     }
@@ -111,6 +115,17 @@ impl Sheet {
         // Undo must restore in reverse so repeated cells end at their oldest value.
         previous.reverse();
         previous
+    }
+
+    /// The block from `A1` to the last occupied row and column, or `None`
+    /// for an empty sheet.
+    pub fn used_range(&self) -> Option<CellRange> {
+        let last_row = self.cells.keys().map(|at| at.row).max()?;
+        let last_col = self.cells.keys().map(|at| at.col).max()?;
+        Some(CellRange::new(
+            CellRef::new(0, 0),
+            CellRef::new(last_row, last_col),
+        ))
     }
 
     /// The raw inputs of occupied cells in `range`, in row-major order.
@@ -444,6 +459,13 @@ mod tests {
             sheet.inputs_in(CellRange::new(at("A1"), at("B9"))),
             [(at("A1"), "1"), (at("B1"), "=A1+A2")]
         );
+    }
+
+    #[test]
+    fn used_range_spans_from_a1() {
+        assert_eq!(Sheet::new().used_range(), None);
+        let sheet = sheet(&[("C2", "x"), ("B5", "y")]);
+        assert_eq!(sheet.used_range().unwrap().to_string(), "A1:C5");
     }
 
     #[test]

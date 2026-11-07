@@ -224,6 +224,26 @@ fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
 }
 
+/// Formula text with function names, references and booleans upper-cased,
+/// as file formats store them. String literals and spacing are untouched;
+/// text that does not tokenize is returned unchanged.
+pub fn canonical(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (token, start, end) in &tokens {
+        if let Token::Ident(name) = token {
+            out.push_str(&src[copied..*start]);
+            out.push_str(&name.to_ascii_uppercase());
+            copied = *end;
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Rewrites formula text (without its `=`) for a copy moved by
 /// `(rows, cols)`: relative parts of references shift, `$`-absolute parts
 /// stay, and references pushed off the sheet become `#REF!`. Everything
@@ -576,6 +596,14 @@ mod tests {
         ] {
             assert_eq!(shift_references(src, rows, cols), want, "{src:?}");
         }
+    }
+
+    #[test]
+    fn canonical_upper_cases_names_but_not_strings() {
+        assert_eq!(
+            canonical("concat(a1, \"a1\", true) + $b$2"),
+            "CONCAT(A1, \"a1\", TRUE) + $B$2"
+        );
     }
 
     #[test]

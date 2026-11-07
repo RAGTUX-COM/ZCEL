@@ -10,13 +10,18 @@ A fast, native spreadsheet app written in Rust with [GPUI](https://gpui.rs).
 | --- | --- |
 | [`crates/zcel`](crates/zcel) | The desktop app (GPUI window, grid UI) |
 | [`crates/zcel_core`](crates/zcel_core) | UI-agnostic engine: cell addressing, sheet storage, formulas and recalculation |
+| [`crates/zcel_io`](crates/zcel_io) | File formats: CSV and xlsx (first worksheet) |
 
 ## Building
 
 ```sh
-cargo run          # launch the app
+cargo run                      # launch the app
+cargo run -- path/to/book.xlsx # open a file (.xlsx, .xlsm or .csv)
 cargo test --workspace
 ```
+
+CSV files hold values only: fields are always loaded as data (never as
+formulas), and saving to CSV writes each cell's displayed value.
 
 Linux needs a few system libraries (Debian/Ubuntu):
 

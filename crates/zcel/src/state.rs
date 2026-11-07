@@ -149,6 +149,9 @@ pub struct GridState {
     undo: Vec<Change>,
     redo: Vec<Change>,
     clip: Option<Clip>,
+    /// Bumped by every change to the sheet, so views can tell when the
+    /// document differs from what was last saved.
+    revision: u64,
     /// Top-left visible cell.
     origin: CellRef,
     /// Rows and columns that fit fully in the viewport.
@@ -169,6 +172,7 @@ impl GridState {
             undo: Vec::new(),
             redo: Vec::new(),
             clip: None,
+            revision: 0,
             origin: a1,
             capacity: (1, 1),
         }
@@ -523,11 +527,16 @@ impl GridState {
         }
         let selection = (self.anchor, self.extent, self.active);
         let inverse = self.sheet.apply(&edits);
+        self.revision += 1;
         self.undo.push(Change {
             edits: inverse,
             selection,
         });
         self.redo.clear();
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     #[cfg(test)]
@@ -565,6 +574,7 @@ impl GridState {
     /// Applies a change's edits and returns the change that reverses it.
     fn revert(&mut self, change: Change) -> Change {
         let edits = self.sheet.apply(&change.edits);
+        self.revision += 1;
         let (anchor, extent, active) = change.selection;
         (self.anchor, self.extent, self.active) = (anchor, extent, active);
         self.tab_origin = None;

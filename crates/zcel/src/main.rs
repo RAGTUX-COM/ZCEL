@@ -1,17 +1,19 @@
 mod state;
 mod workbook;
 
-use gpui::{
-    App, Application, Bounds, Focusable, TitlebarOptions, WindowBounds, WindowOptions, prelude::*,
-    px, size,
-};
+use std::path::PathBuf;
 
-use workbook::{Quit, Workbook};
+use gpui::{App, Application};
+use zcel_core::Sheet;
+
+use workbook::Quit;
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
+    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    Application::new().run(move |cx: &mut App| {
         cx.bind_keys(workbook::key_bindings());
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.set_menus(workbook::menus());
+        cx.on_action(|_: &Quit, cx| workbook::quit(cx));
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -19,23 +21,12 @@ fn main() {
         })
         .detach();
 
-        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("zcel".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            |window, cx| {
-                let view = cx.new(Workbook::new);
-                window.focus(&view.focus_handle(cx));
-                view
-            },
-        )
-        .expect("failed to open window");
+        if files.is_empty() {
+            workbook::open_window(cx, Sheet::new(), None, None);
+        }
+        for path in files {
+            workbook::open_path_in_new_window(cx, path);
+        }
         cx.activate(true);
     });
 }

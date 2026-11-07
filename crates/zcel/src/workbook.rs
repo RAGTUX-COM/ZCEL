@@ -5,12 +5,18 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, Rgba, ScrollDelta, ScrollWheelEvent, SharedString, Window,
     actions, div, prelude::*, px, rgb,
 };
+use std::path::PathBuf;
+
 use zcel_core::{
     CellRange, CellRef, CellValue, Direction, MAX_COLS, MAX_ROWS, Sheet, column_name,
     format_general,
 };
 
 use crate::state::GridState;
+
+mod document;
+
+pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
 pub const CONTEXT: &str = "Workbook";
 
@@ -56,6 +62,11 @@ actions!(
         End,
         GoToStart,
         SelectAll,
+        NewWindow,
+        Open,
+        Save,
+        SaveAs,
+        CloseWindow,
         Undo,
         Redo,
         Copy,
@@ -108,6 +119,15 @@ pub struct Workbook {
     dragging: bool,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
+    /// The file this workbook was opened from or last saved to.
+    path: Option<PathBuf>,
+    /// `state.revision()` when last saved or loaded.
+    saved_revision: u64,
+    notice: Option<Notice>,
+    /// A save-changes prompt is open.
+    closing: bool,
+    /// The window title last set, to avoid resetting it every frame.
+    title: String,
 }
 
 impl Focusable for Workbook {
@@ -117,39 +137,32 @@ impl Focusable for Workbook {
 }
 
 impl Workbook {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let mut sheet = Sheet::new();
-        for (cell, input) in [
-            ("A1", "Item"),
-            ("B1", "Qty"),
-            ("C1", "Price"),
-            ("D1", "Total"),
-            ("A2", "Apples"),
-            ("B2", "3"),
-            ("C2", "0.5"),
-            ("D2", "=B2*C2"),
-            ("A3", "Pears"),
-            ("B3", "5"),
-            ("C3", "0.75"),
-            ("D3", "=B3*C3"),
-            ("A5", "Total"),
-            ("B5", "=SUM(B2:B4)"),
-            ("D5", "=SUM(D2:D4)"),
-        ] {
-            let at = cell.parse::<CellRef>().expect("valid ref");
-            sheet.set_input(at, input).expect("valid sample input");
-        }
+    pub fn new(
+        sheet: Sheet,
+        path: Option<PathBuf>,
+        notice: Option<Notice>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             state: GridState::new(sheet),
             focus: cx.focus_handle(),
             dragging: false,
             scroll_remainder: (0., 0.),
+            path,
+            saved_revision: 0,
+            notice,
+            closing: false,
+            title: String::new(),
         }
     }
 
     /// Runs `f` on the grid state and re-renders.
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
+        let revision = self.state.revision();
         f(&mut self.state);
+        if self.state.revision() != revision {
+            self.notice = None;
+        }
         cx.notify();
     }
 
@@ -489,6 +502,15 @@ impl Workbook {
                         div()
                             .text_color(colors::error())
                             .child(SharedString::from(e.to_owned()))
+                    }))
+                    .children(self.notice.as_ref().map(|n| {
+                        div()
+                            .text_color(if n.is_error {
+                                colors::error()
+                            } else {
+                                colors::muted()
+                            })
+                            .child(SharedString::from(n.text.clone()))
                     })),
             )
             .child(summary.unwrap_or_default())
@@ -514,6 +536,11 @@ macro_rules! handlers {
 
 impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.window_title();
+        if title != self.title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
         let grid = self.render_grid(window, cx);
         let root = div()
             .key_context(CONTEXT)
@@ -572,6 +599,17 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
                 this.update(cx, |s| s.paste(text.as_deref()));
+            }))
+            .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
+            .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
+            .on_action(cx.listener(|this, _: &Save, window, cx| {
+                this.save(false, window, cx).detach();
+            }))
+            .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
+                this.save(true, window, cx).detach();
+            }))
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                this.close_window(window, cx);
             }));
 
         root.child(self.render_formula_bar(cx))
@@ -625,9 +663,49 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-c"), Copy, ctx),
             KeyBinding::new(&format!("{m}-x"), Cut, ctx),
             KeyBinding::new(&format!("{m}-v"), Paste, ctx),
+            KeyBinding::new(&format!("{m}-n"), NewWindow, ctx),
+            KeyBinding::new(&format!("{m}-o"), Open, ctx),
+            KeyBinding::new(&format!("{m}-s"), Save, ctx),
+            KeyBinding::new(&format!("{m}-shift-s"), SaveAs, ctx),
+            KeyBinding::new(&format!("{m}-w"), CloseWindow, ctx),
         ]);
     }
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("cmd-q", Quit, None));
     bindings
+}
+
+/// The application menu bar.
+pub fn menus() -> Vec<gpui::Menu> {
+    use gpui::{Menu, MenuItem};
+    vec![
+        Menu {
+            name: "zcel".into(),
+            items: vec![MenuItem::action("Quit zcel", Quit)],
+        },
+        Menu {
+            name: "File".into(),
+            items: vec![
+                MenuItem::action("New", NewWindow),
+                MenuItem::action("Open…", Open),
+                MenuItem::separator(),
+                MenuItem::action("Close", CloseWindow),
+                MenuItem::action("Save", Save),
+                MenuItem::action("Save As…", SaveAs),
+            ],
+        },
+        Menu {
+            name: "Edit".into(),
+            items: vec![
+                MenuItem::action("Undo", Undo),
+                MenuItem::action("Redo", Redo),
+                MenuItem::separator(),
+                MenuItem::action("Cut", Cut),
+                MenuItem::action("Copy", Copy),
+                MenuItem::action("Paste", Paste),
+                MenuItem::separator(),
+                MenuItem::action("Select All", SelectAll),
+            ],
+        },
+    ]
 }

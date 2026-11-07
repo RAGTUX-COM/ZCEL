@@ -5,7 +5,7 @@ mod functions;
 mod parse;
 
 pub use eval::{CellSource, evaluate};
-pub use parse::{FormulaError, parse, shift_references};
+pub use parse::{FormulaError, canonical, parse, shift_references};
 
 use crate::{CellError, CellRange, CellRef};
 

@@ -12,6 +12,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 zcel_core = { path = "crates/zcel_core" }
+zcel_io = { path = "crates/zcel_io" }
 gpui = "0.2.2"
 
 [workspace.lints.rust]
