@@ -11,6 +11,10 @@ use zcel_core::{
     MAX_COLS, MAX_ROWS, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
 };
 
+mod panes;
+
+pub use panes::FreezeError;
+
 /// Width of a column nobody has resized, in characters as files store
 /// them: the common spreadsheet default of 8.43 digits plus cell padding.
 pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
@@ -199,9 +203,10 @@ pub struct GridState {
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
-    /// Top-left visible cell.
+    /// Top-left cell of the scrolling part of the view: below and right
+    /// of any frozen rows and columns, which are always shown.
     origin: CellRef,
-    /// Rows that fit fully in the viewport.
+    /// Rows that fit fully in the viewport, frozen ones included.
     visible_rows: u32,
     /// Width of the cell area, in pixels.
     viewport_width: f32,
@@ -407,7 +412,8 @@ impl GridState {
         self.editor.as_ref()?.point.map(|p| p.range())
     }
 
-    /// Tells the state how many whole rows fit and how wide the cell area is.
+    /// Tells the state how many whole rows fit and how wide the cell area
+    /// is, frozen rows and columns included.
     pub fn set_viewport(&mut self, rows: u32, width: f32) {
         self.visible_rows = rows.max(1);
         self.viewport_width = width.max(MIN_COL_WIDTH);
@@ -462,13 +468,25 @@ impl GridState {
         self.origin = self.clamp_origin(self.origin);
     }
 
-    /// Left edge of `col` relative to the first visible column, in pixels
-    /// (negative for columns scrolled off to the left).
+    /// Left edge of `col` on screen, relative to the cell area, in pixels.
+    /// Frozen columns come first, then the scrolling ones from the origin;
+    /// scrolling columns left of the origin are hidden behind the frozen
+    /// ones, at offsets less than [`GridState::frozen_width`].
     pub fn col_offset(&self, col: u32) -> f32 {
-        let (lo, hi, sign) = if col >= self.origin.col {
-            (self.origin.col, col, 1.)
+        if col < self.frozen().cols {
+            self.col_span(0, col)
         } else {
-            (col, self.origin.col, -1.)
+            self.frozen_width() + self.col_span(self.origin.col, col)
+        }
+    }
+
+    /// Width of the columns from `from` up to `to`, in pixels (negative
+    /// when `to` is left of `from`).
+    pub fn col_span(&self, from: u32, to: u32) -> f32 {
+        let (lo, hi, sign) = if to >= from {
+            (from, to, 1.)
+        } else {
+            (to, from, -1.)
         };
         let default = self.default_col_width();
         let custom: f32 = self
@@ -480,13 +498,15 @@ impl GridState {
         sign * ((hi - lo) as f32 * default + custom)
     }
 
-    /// Columns from the first visible one that fit fully (at least one).
+    /// Scrolling columns from the origin that fit fully beside the frozen
+    /// ones (at least one).
     pub fn visible_cols(&self) -> u32 {
+        let room = self.scroll_width();
         let mut width = 0.;
         let mut count = 0;
         for col in self.origin.col..MAX_COLS {
             width += self.col_width(col);
-            if width > self.viewport_width {
+            if width > room {
                 break;
             }
             count += 1;
@@ -494,11 +514,12 @@ impl GridState {
         count.max(1)
     }
 
-    /// The leftmost first-visible column that still shows `col` fully.
+    /// The leftmost scrolling origin column that still shows `col` fully.
     fn leftmost_origin_showing(&self, col: u32) -> u32 {
+        let (first, room) = (self.frozen().cols, self.scroll_width());
         let mut start = col;
         let mut width = self.col_width(col);
-        while start > 0 && width + self.col_width(start - 1) <= self.viewport_width {
+        while start > first && width + self.col_width(start - 1) <= room {
             start -= 1;
             width += self.col_width(start);
         }
@@ -514,7 +535,7 @@ impl GridState {
             self.anchor.row = 0;
         } else {
             self.anchor = CellRef::new(0, col);
-            self.active = CellRef::new(self.origin.row, col);
+            self.active = CellRef::new(self.top_left_visible().row, col);
         }
         self.extent = CellRef::new(MAX_ROWS - 1, col);
         self.tab_origin = None;
@@ -530,7 +551,7 @@ impl GridState {
             self.anchor.col = 0;
         } else {
             self.anchor = CellRef::new(row, 0);
-            self.active = CellRef::new(row, self.origin.col);
+            self.active = CellRef::new(row, self.top_left_visible().col);
         }
         self.extent = CellRef::new(row, MAX_COLS - 1);
         self.tab_origin = None;
@@ -671,7 +692,7 @@ impl GridState {
         if self.is_editing_in_place() {
             return;
         }
-        let rows = i64::from(self.visible_rows) * if down { 1 } else { -1 };
+        let rows = i64::from(self.scroll_rows()) * if down { 1 } else { -1 };
         self.origin = self.clamp_origin(self.origin.offset(rows, 0));
         let from = if extend { self.extent } else { self.active };
         self.select(from.offset(rows, 0), extend);
@@ -701,10 +722,11 @@ impl GridState {
         }
     }
 
-    /// Cmd/Ctrl + Home: go to A1.
+    /// Cmd/Ctrl + Home: go to A1, or with frozen panes to the first cell
+    /// that scrolls, scrolling back to the start.
     pub fn go_home(&mut self) {
         if !self.is_editing_in_place() {
-            self.select(CellRef::new(0, 0), false);
+            self.select(self.frozen().split(), false);
         }
     }
 
@@ -942,8 +964,10 @@ impl GridState {
             return Ok(());
         }
         let view = self.view();
+        let frozen = self.frozen();
         let undo = self.book.edit_lines(self.sheet, edit)?;
         self.revision += 1;
+        self.follow_split(frozen);
         // The marked cells may have moved or gone.
         self.clip = None;
         self.undo.push(Change {
@@ -1233,17 +1257,20 @@ impl GridState {
         self.reveal(Some(cell.row), Some(cell.col));
     }
 
-    /// Scrolls the least amount that shows `row` and `col` (either optional).
+    /// Scrolls the least amount that shows `row` and `col` (either
+    /// optional). Frozen rows and columns are always shown.
     fn reveal(&mut self, row: Option<u32>, col: Option<u32>) {
         let mut origin = self.origin;
-        if let Some(row) = row {
+        let frozen = self.frozen();
+        if let Some(row) = row.filter(|r| *r >= frozen.rows) {
+            let rows = self.scroll_rows();
             if row < origin.row {
                 origin.row = row;
-            } else if row >= origin.row + self.visible_rows {
-                origin.row = row + 1 - self.visible_rows;
+            } else if row >= origin.row + rows {
+                origin.row = row + 1 - rows;
             }
         }
-        if let Some(col) = col {
+        if let Some(col) = col.filter(|c| *c >= frozen.cols) {
             if col < origin.col {
                 origin.col = col;
             } else if self.col_offset(col + 1) > self.viewport_width {
@@ -1254,9 +1281,16 @@ impl GridState {
     }
 
     fn clamp_origin(&self, origin: CellRef) -> CellRef {
+        let frozen = self.frozen();
         CellRef::new(
-            origin.row.min(MAX_ROWS.saturating_sub(self.visible_rows)),
-            origin.col.min(self.leftmost_origin_showing(MAX_COLS - 1)),
+            origin
+                .row
+                .min(MAX_ROWS.saturating_sub(self.scroll_rows()))
+                .max(frozen.rows),
+            origin
+                .col
+                .min(self.leftmost_origin_showing(MAX_COLS - 1))
+                .max(frozen.cols),
         )
     }
 }

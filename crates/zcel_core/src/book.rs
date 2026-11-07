@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
+use crate::panes::Frozen;
 use crate::{
     Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
     MAX_ROWS, NumberFormat, SheetId,
@@ -77,6 +78,7 @@ struct Grid {
     cell_formats: HashMap<CellRef, NumberFormat>,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, f32>,
+    frozen: Frozen,
 }
 
 #[derive(Debug, Clone)]
@@ -124,7 +126,7 @@ pub struct LinesUndo {
     edit: LineEdit,
     /// Cells the edit deleted or rewrote, as and where they were before.
     before: Vec<(Addr, Cell)>,
-    /// The sheet's formats and column widths before the edit.
+    /// The sheet's formats, column widths and frozen panes before the edit.
     layout: Layout,
 }
 
@@ -138,12 +140,14 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats and column widths, kept to undo moving them.
+/// A sheet's formats, column widths and frozen panes, kept to undo moving
+/// them.
 #[derive(Debug, Clone)]
 struct Layout {
     formats: Vec<(CellRange, NumberFormat)>,
     cell_formats: HashMap<CellRef, NumberFormat>,
     col_widths: BTreeMap<u32, f32>,
+    frozen: Frozen,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -701,6 +705,20 @@ impl Book {
             .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
     }
 
+    /// The rows and columns of `sheet` that stay in view while the rest
+    /// scrolls.
+    pub fn frozen(&self, sheet: SheetId) -> Frozen {
+        self.grid(sheet).map(|g| g.frozen).unwrap_or_default()
+    }
+
+    /// Freezes rows and columns of `sheet` (or with [`Frozen::NONE`],
+    /// unfreezes them).
+    pub fn set_frozen(&mut self, sheet: SheetId, frozen: Frozen) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.frozen = frozen;
+        }
+    }
+
     // ---- Inserting and deleting rows and columns ------------------------
 
     /// Inserts or deletes whole rows or columns of `sheet`. Cells after them
@@ -727,6 +745,7 @@ impl Book {
             formats: grid.formats.clone(),
             cell_formats: grid.cell_formats.clone(),
             col_widths: grid.col_widths.clone(),
+            frozen: grid.frozen,
         };
         let (before, touched) = self.shift_lines(sheet, edit);
         self.recalculate(&touched);
@@ -752,6 +771,7 @@ impl Book {
             grid.formats = layout.formats;
             grid.cell_formats = layout.cell_formats;
             grid.col_widths = layout.col_widths;
+            grid.frozen = layout.frozen;
         }
         for (addr, cell) in before {
             self.put(addr, cell);
@@ -795,6 +815,7 @@ impl Book {
                     .filter_map(|(col, w)| Some((edit.map_line(col)?, w)))
                     .collect();
             }
+            grid.frozen = grid.frozen.after(&edit);
         }
 
         let mut affected: Vec<Addr> = self
@@ -1465,6 +1486,36 @@ mod tests {
         assert_eq!(book.col_width(S, 2), None);
         book.undo_lines(undo);
         assert_eq!(snapshot(&book), before);
+    }
+
+    #[test]
+    fn frozen_panes_move_with_line_edits_and_undo() {
+        let mut book = book(&[("A1", "1")]);
+        let other = book.add_sheet(None, None).unwrap();
+        assert_eq!(book.frozen(S), Frozen::NONE);
+        book.set_frozen(S, Frozen::new(2, 1));
+        assert_eq!(book.frozen(other), Frozen::NONE, "per sheet");
+
+        let undo = book
+            .edit_lines(S, LineEdit::insert(Axis::Rows, 0, 3))
+            .unwrap();
+        assert_eq!(book.frozen(S), Frozen::new(5, 1), "rows inserted above");
+        book.undo_lines(undo);
+        assert_eq!(book.frozen(S), Frozen::new(2, 1));
+
+        let undo = book
+            .edit_lines(S, LineEdit::delete(Axis::Cols, 0, 4))
+            .unwrap();
+        assert_eq!(book.frozen(S), Frozen::new(2, 0), "frozen column deleted");
+        book.undo_lines(undo);
+        assert_eq!(book.frozen(S), Frozen::new(2, 1));
+
+        book.edit_lines(S, LineEdit::insert(Axis::Rows, 2, 1))
+            .unwrap();
+        assert_eq!(book.frozen(S), Frozen::new(2, 1), "inserted below");
+        book.edit_lines(other, LineEdit::insert(Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(book.frozen(S), Frozen::new(2, 1), "other sheets' edits");
     }
 
     #[test]
