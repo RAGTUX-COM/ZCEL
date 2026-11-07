@@ -710,7 +710,8 @@ pub fn serial_to_datetime(serial: f64) -> Option<DateTime> {
     })
 }
 
-fn weekday(serial: f64) -> usize {
+/// The day of the week of a serial, `0` for Sunday.
+pub(crate) fn weekday(serial: f64) -> usize {
     // Serial 1 (1900-01-01) is shown as a Sunday, matching existing files.
     (serial.floor() as i64 - 1).rem_euclid(7) as usize
 }

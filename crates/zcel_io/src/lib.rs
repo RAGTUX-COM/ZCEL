@@ -438,6 +438,44 @@ mod tests {
     }
 
     #[test]
+    fn newer_functions_get_the_prefix_excel_expects() {
+        use calamine::Reader;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("newer.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (cell, input) in [
+            ("A1", "x"),
+            ("B1", "7"),
+            ("C1", "=xlookup(\"x\", A1:A2, B1:B2)"),
+            ("C2", "=IFS(B1>5, \"big\", TRUE, \"small\")"),
+            ("C3", "=SUMIF(A1:A2, \"x\", B1:B2)"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        save(&book, s, &path).unwrap();
+
+        // Excel shows #NAME? for newer functions saved without `_xlfn.`.
+        let mut raw: calamine::Xlsx<_> = calamine::open_workbook(&path).unwrap();
+        let formulas = raw.worksheet_formula("Sheet1").unwrap();
+        let formula = |row: u32| formulas.get_value((row, 2)).cloned().unwrap_or_default();
+        assert!(formula(0).contains("_xlfn.XLOOKUP("), "{}", formula(0));
+        assert!(formula(1).starts_with("_xlfn.IFS("), "{}", formula(1));
+        assert!(!formula(2).contains("_xlfn"), "{}", formula(2));
+
+        // Loading takes the prefixes off again.
+        let loaded = load(&path).unwrap();
+        let s = loaded.first_sheet();
+        assert_eq!(
+            loaded.input(s, at("C1")),
+            Some("=XLOOKUP(\"x\", A1:A2, B1:B2)")
+        );
+        assert_eq!(loaded.display(s, at("C1")).as_deref(), Some("7"));
+        assert_eq!(loaded.display(s, at("C2")).as_deref(), Some("big"));
+        assert_eq!(loaded.display(s, at("C3")).as_deref(), Some("7"));
+    }
+
+    #[test]
     fn xlsx_keeps_every_sheet_and_cross_sheet_formulas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("multi.xlsx");

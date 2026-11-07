@@ -877,7 +877,8 @@ impl Book {
             }
             Expr::Call(name, args) => match name.as_str() {
                 "SUM" | "MIN" | "MAX" | "AVERAGE" => self.infer_format(sheet, args.first()?),
-                "DATE" | "TODAY" => Some(NumberFormat::new("yyyy-mm-dd")),
+                "DATE" | "TODAY" | "EDATE" | "EOMONTH" => Some(NumberFormat::new("yyyy-mm-dd")),
+                "TIME" => Some(NumberFormat::new("h:mm")),
                 "NOW" => Some(NumberFormat::new("yyyy-mm-dd h:mm")),
                 _ => None,
             },
@@ -1032,7 +1033,12 @@ impl CellSource for Book {
         self.get(sheet, at)
     }
 
-    fn for_each_in(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue)) {
+    fn for_each_cell(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        f: &mut dyn FnMut(CellRef, &CellValue),
+    ) {
         let Some(grid) = self.grid(sheet) else {
             return;
         };
@@ -1040,7 +1046,7 @@ impl CellSource for Book {
         if area(&range) <= grid.cells.len() as u64 {
             for at in cells_of(&range) {
                 if let Some(cell) = grid.cells.get(&at) {
-                    f(cell.value());
+                    f(at, cell.value());
                 }
             }
         } else {
@@ -1050,7 +1056,7 @@ impl CellSource for Book {
                 .filter(|(at, _)| range.contains(**at))
                 .collect();
             hits.sort_unstable_by_key(|(at, _)| **at);
-            hits.into_iter().for_each(|(_, cell)| f(cell.value()));
+            hits.into_iter().for_each(|(at, cell)| f(*at, cell.value()));
         }
     }
 }
@@ -1177,6 +1183,21 @@ mod tests {
         // A layer covering an older one replaces it.
         book.set_format(S, column_b, NumberFormat::new("0%"));
         assert_eq!(book.format_layers(S).len(), 1);
+    }
+
+    #[test]
+    fn date_functions_show_dates_and_times() {
+        let book = book(&[
+            ("A1", "2026-01-31"),
+            ("A2", "=EDATE(A1, 1)"),
+            ("A3", "=EOMONTH(46333, 0)"),
+            ("A4", "=TIME(14, 30, 0)"),
+            ("A5", "=WEEKDAY(A1)"),
+        ]);
+        assert_eq!(show(&book, "A2"), "2026-02-28");
+        assert_eq!(show(&book, "A3"), "2026-11-30");
+        assert_eq!(show(&book, "A4"), "14:30");
+        assert_eq!(show(&book, "A5"), "7", "a weekday is a plain number");
     }
 
     #[test]

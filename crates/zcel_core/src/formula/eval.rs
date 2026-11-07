@@ -3,17 +3,37 @@
 use std::cmp::Ordering;
 
 use super::{BinaryOp, Expr, UnaryOp};
-use crate::format::{date_serial, serial_to_datetime};
+use crate::format::{date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, parse_number};
-use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
+use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
+
+mod criteria;
+mod ranges;
 
 /// Read access to cell values during evaluation.
 pub trait CellSource {
     fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue>;
 
+    /// Calls `f` for each non-empty cell in `range` and its position, in
+    /// row-major order.
+    fn for_each_cell(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        f: &mut dyn FnMut(CellRef, &CellValue),
+    );
+
     /// Calls `f` for each non-empty cell in `range`, in row-major order.
-    fn for_each_in(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue));
+    fn for_each_in(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue)) {
+        self.for_each_cell(sheet, range, &mut |_, v| f(v));
+    }
 }
+
+/// Longest text a cell can hold, as in other spreadsheets.
+const MAX_TEXT: usize = 32_767;
+
+/// Largest date serial: 9999-12-31.
+const MAX_DATE: f64 = 2_958_465.;
 
 /// A scalar during evaluation. Unlike [`CellValue`] it can be blank.
 #[derive(Debug, Clone, PartialEq)]
@@ -238,13 +258,58 @@ impl Eval<'_> {
                     v => v,
                 });
             }
+            "IFNA" => {
+                return Ok(match self.scalar(&args[0]) {
+                    Value::Error(CellError::NA) => self.scalar(&args[1]),
+                    v => v,
+                });
+            }
+            "IFS" => {
+                let (pairs, []) = args.as_chunks::<2>() else {
+                    return Err(CellError::Value);
+                };
+                for [condition, value] in pairs {
+                    if self.scalar(condition).to_bool()? {
+                        return Ok(self.scalar(value));
+                    }
+                }
+                return Err(CellError::NA);
+            }
+            "SWITCH" => {
+                let subject = self.scalar(&args[0]).check()?;
+                let (cases, default) = args[1..].as_chunks::<2>();
+                for [value, result] in cases {
+                    let value = self.scalar(value).check()?;
+                    if compare(&subject, &value).is_eq() {
+                        return Ok(self.scalar(result));
+                    }
+                }
+                return default.first().map(|e| self.scalar(e)).ok_or(CellError::NA);
+            }
             _ => {}
         }
 
         let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
+        match name {
+            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "INDEX" | "MATCH" => {
+                return self.lookup(name, &args);
+            }
+            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" => {
+                return self.conditional(name, &args);
+            }
+            "SUMPRODUCT" => return self.sum_product(&args),
+            "COUNTBLANK" => return self.count_blank(&args[0]),
+            _ => {}
+        }
         let one = || self.arg_scalar(&args[0]);
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
         let text = |i: usize| self.arg_scalar(&args[i]).to_text();
+        // An optional argument, `default` when left out.
+        let opt_num = |i: usize, default: f64| match args.get(i) {
+            Some(Arg::Value(Value::Blank)) | None => Ok(default),
+            Some(a) => self.arg_scalar(a).to_number(),
+        };
+        let date = |i: usize| serial_to_datetime(num(i)?).ok_or(CellError::Num);
 
         Ok(match name {
             "SUM" => {
@@ -334,6 +399,37 @@ impl Eval<'_> {
                 let digits = if args.len() > 1 { num(1)?.trunc() } else { 0. };
                 Value::number(round_half_away(num(0)?, digits))
             }
+            "ROUNDUP" | "ROUNDDOWN" | "TRUNC" => {
+                let digits = opt_num(1, 0.)?.trunc();
+                Value::number(round_toward(num(0)?, digits, name == "ROUNDUP"))
+            }
+            "SIGN" => Value::Number(match num(0)? {
+                n if n > 0. => 1.,
+                n if n < 0. => -1.,
+                _ => 0.,
+            }),
+            "PRODUCT" => {
+                let (mut product, mut seen) = (1., false);
+                self.numbers(&args, |n| {
+                    product *= n;
+                    seen = true;
+                })?;
+                Value::number(if seen { product } else { 0. })
+            }
+            "MEDIAN" => {
+                let mut all = Vec::new();
+                self.numbers(&args, |n| all.push(n))?;
+                if all.is_empty() {
+                    return Err(CellError::Num);
+                }
+                all.sort_unstable_by(f64::total_cmp);
+                let mid = all.len() / 2;
+                Value::number(if all.len() % 2 == 0 {
+                    (all[mid - 1] + all[mid]) / 2.
+                } else {
+                    all[mid]
+                })
+            }
             "DATE" => {
                 let part = |i: usize| num(i).map(|n| n.trunc() as i64);
                 let year = match part(0)? {
@@ -346,6 +442,83 @@ impl Eval<'_> {
                     _ => return Err(CellError::Num),
                 }
             }
+            "EDATE" | "EOMONTH" => {
+                let start = date(0)?;
+                let months = num(1)?.trunc();
+                if months.abs() > 12. * 10_000. {
+                    return Err(CellError::Num);
+                }
+                let (year, month) = (start.year, i64::from(start.month) + months as i64);
+                // Day 0 of the next month is the last day of this one.
+                let month_end = date_serial(year, month + 1, 0);
+                let serial = if name == "EOMONTH" {
+                    month_end
+                } else {
+                    date_serial(year, month, i64::from(start.day)).min(month_end)
+                };
+                if !(0. ..=MAX_DATE).contains(&serial) {
+                    return Err(CellError::Num);
+                }
+                Value::Number(serial)
+            }
+            "WEEKDAY" => {
+                let serial = num(0)?;
+                if !(0. ..=MAX_DATE + 1.).contains(&serial) {
+                    return Err(CellError::Num);
+                }
+                let day = weekday(serial) as i64; // 0 is Sunday
+                let numbering = opt_num(1, 1.)?.trunc() as i64;
+                Value::Number(match numbering {
+                    1 => day + 1,
+                    2 => (day + 6) % 7 + 1,
+                    3 => (day + 6) % 7,
+                    // 11 starts the week on Monday, 12 on Tuesday, ... 17 on Sunday.
+                    11..=17 => (day - (numbering - 10) % 7).rem_euclid(7) + 1,
+                    _ => return Err(CellError::Num),
+                } as f64)
+            }
+            "DAYS" => Value::number(num(0)?.floor() - num(1)?.floor()),
+            "DATEDIF" => {
+                let (from, to) = (num(0)?.floor(), num(1)?.floor());
+                if from > to {
+                    return Err(CellError::Num);
+                }
+                let (a, b) = (date(0)?, date(1)?);
+                let months = (b.year - a.year) * 12 + i64::from(b.month)
+                    - i64::from(a.month)
+                    - i64::from(b.day < a.day);
+                Value::Number(match text(2)?.to_ascii_uppercase().as_str() {
+                    "Y" => (months / 12) as f64,
+                    "M" => months as f64,
+                    "D" => to - from,
+                    "YM" => (months % 12) as f64,
+                    // Days since the start's day of the month last came round.
+                    "MD" if b.day >= a.day => f64::from(b.day - a.day),
+                    "MD" => to - date_serial(b.year, i64::from(b.month) - 1, i64::from(a.day)),
+                    // Days since the start's anniversary last came round.
+                    "YD" => {
+                        let anniversary = |y| date_serial(y, i64::from(a.month), i64::from(a.day));
+                        let this_year = anniversary(b.year);
+                        to - if this_year > to {
+                            anniversary(b.year - 1)
+                        } else {
+                            this_year
+                        }
+                    }
+                    _ => return Err(CellError::Num),
+                })
+            }
+            "TIME" => {
+                let (h, m, s) = (num(0)?.trunc(), num(1)?.trunc(), num(2)?.trunc());
+                let seconds = h * 3600. + m * 60. + s;
+                if seconds < 0. || h > 32_767. {
+                    return Err(CellError::Num);
+                }
+                Value::number(seconds.rem_euclid(86_400.) / 86_400.)
+            }
+            "HOUR" => Value::Number(f64::from(date(0)?.hour)),
+            "MINUTE" => Value::Number(f64::from(date(0)?.minute)),
+            "SECOND" => Value::Number(f64::from(date(0)?.second)),
             "YEAR" | "MONTH" | "DAY" => {
                 let dt = serial_to_datetime(num(0)?).ok_or(CellError::Num)?;
                 Value::Number(match name {
@@ -367,6 +540,170 @@ impl Eval<'_> {
             }
             "PI" => Value::Number(std::f64::consts::PI),
             "NA" => return Err(CellError::NA),
+            "TRUE" => Value::Bool(true),
+            "FALSE" => Value::Bool(false),
+            "LEFT" | "RIGHT" => {
+                let s = text(0)?;
+                let n = opt_num(1, 1.)?.trunc();
+                if n < 0. {
+                    return Err(CellError::Value);
+                }
+                let len = s.chars().count();
+                let n = (n as usize).min(len);
+                Value::Text(if name == "LEFT" {
+                    s.chars().take(n).collect()
+                } else {
+                    s.chars().skip(len - n).collect()
+                })
+            }
+            "MID" => {
+                let s = text(0)?;
+                let (start, n) = (num(1)?.trunc(), num(2)?.trunc());
+                if start < 1. || n < 0. {
+                    return Err(CellError::Value);
+                }
+                Value::Text(
+                    s.chars()
+                        .skip(start as usize - 1)
+                        .take(n as usize)
+                        .collect(),
+                )
+            }
+            "FIND" | "SEARCH" => {
+                let (needle, haystack) = (text(0)?, text(1)?);
+                let start = opt_num(2, 1.)?.trunc();
+                if start < 1. || start > haystack.chars().count() as f64 + 1. {
+                    return Err(CellError::Value);
+                }
+                let from = start as usize - 1;
+                let found = if name == "FIND" {
+                    find_chars(&needle, &haystack, from)
+                } else {
+                    criteria::wildcard_find(&needle.to_lowercase(), &haystack.to_lowercase(), from)
+                };
+                Value::Number(found.ok_or(CellError::Value)? as f64 + 1.)
+            }
+            "SUBSTITUTE" => {
+                let (s, old, new) = (text(0)?, text(1)?, text(2)?);
+                if old.is_empty() {
+                    return Ok(Value::Text(s));
+                }
+                match args.get(3) {
+                    None => Value::Text(s.replace(&old, &new)),
+                    Some(_) => {
+                        let nth = num(3)?.trunc();
+                        if nth < 1. {
+                            return Err(CellError::Value);
+                        }
+                        let mut s = s;
+                        if let Some((at, _)) = s.match_indices(&old).nth(nth as usize - 1) {
+                            s.replace_range(at..at + old.len(), &new);
+                        }
+                        Value::Text(s)
+                    }
+                }
+            }
+            "REPLACE" => {
+                let s = text(0)?;
+                let (start, n) = (num(1)?.trunc(), num(2)?.trunc());
+                if start < 1. || n < 0. {
+                    return Err(CellError::Value);
+                }
+                let keep = start as usize - 1;
+                let head: String = s.chars().take(keep).collect();
+                let tail: String = s.chars().skip(keep.saturating_add(n as usize)).collect();
+                Value::Text(head + &text(3)? + &tail)
+            }
+            "TEXT" => {
+                let format = NumberFormat::new(text(1)?);
+                match one().check()? {
+                    Value::Bool(b) => Value::Text(Value::Bool(b).to_text()?),
+                    v => match v.to_number() {
+                        Ok(n) => Value::Text(format.format(n)),
+                        Err(_) => Value::Text(v.to_text()?),
+                    },
+                }
+            }
+            "VALUE" => match one().check()? {
+                Value::Number(n) => Value::Number(n),
+                Value::Blank => Value::Number(0.),
+                Value::Text(t) => match CellValue::parse_input(&t) {
+                    Some(CellValue::Number(n)) => Value::Number(n),
+                    _ => return Err(CellError::Value),
+                },
+                Value::Bool(_) | Value::Error(_) => return Err(CellError::Value),
+            },
+            "EXACT" => Value::Bool(text(0)? == text(1)?),
+            "REPT" => {
+                let (s, n) = (text(0)?, num(1)?.trunc());
+                if n < 0. || s.chars().count() as f64 * n > MAX_TEXT as f64 {
+                    return Err(CellError::Value);
+                }
+                Value::Text(s.repeat(n as usize))
+            }
+            "PROPER" => {
+                let mut out = String::new();
+                let mut in_word = false;
+                for c in text(0)?.chars() {
+                    if c.is_alphabetic() {
+                        if in_word {
+                            out.extend(c.to_lowercase());
+                        } else {
+                            out.extend(c.to_uppercase());
+                        }
+                        in_word = true;
+                    } else {
+                        out.push(c);
+                        in_word = false;
+                    }
+                }
+                Value::Text(out)
+            }
+            "TEXTJOIN" => {
+                let delimiter = text(0)?;
+                let skip_empty = self.arg_scalar(&args[1]).to_bool()?;
+                let mut parts = Vec::new();
+                for arg in &args[2..] {
+                    match arg {
+                        Arg::Value(v) => parts.push(v.to_text()?),
+                        Arg::Range(sheet, r) => {
+                            let mut error = None;
+                            let mut push = |v: Option<&CellValue>| match v {
+                                Some(CellValue::Error(e)) => {
+                                    error.get_or_insert(*e);
+                                }
+                                Some(v) => parts.push(v.to_string()),
+                                None => parts.push(String::new()),
+                            };
+                            if skip_empty {
+                                self.cells.for_each_in(*sheet, *r, &mut |v| push(Some(v)));
+                            } else {
+                                // Every cell joins in, empty or not, so the
+                                // text would be too long long before this.
+                                if u64::from(r.rows()) * u64::from(r.cols()) > MAX_TEXT as u64 {
+                                    return Err(CellError::Value);
+                                }
+                                for at in (r.start.row..=r.end.row).flat_map(|row| {
+                                    (r.start.col..=r.end.col).map(move |col| CellRef::new(row, col))
+                                }) {
+                                    push(self.cells.value(*sheet, at));
+                                }
+                            }
+                            if let Some(e) = error {
+                                return Err(e);
+                            }
+                        }
+                    }
+                }
+                if skip_empty {
+                    parts.retain(|p| !p.is_empty());
+                }
+                let joined = parts.join(&delimiter);
+                if joined.chars().count() > MAX_TEXT {
+                    return Err(CellError::Value);
+                }
+                Value::Text(joined)
+            }
             "LEN" => Value::Number(text(0)?.chars().count() as f64),
             "UPPER" => Value::Text(text(0)?.to_uppercase()),
             "LOWER" => Value::Text(text(0)?.to_lowercase()),
@@ -396,6 +733,9 @@ impl Eval<'_> {
             "ISNUMBER" => Value::Bool(matches!(one(), Value::Number(_))),
             "ISTEXT" => Value::Bool(matches!(one(), Value::Text(_))),
             "ISERROR" => Value::Bool(matches!(one(), Value::Error(_))),
+            "ISNA" => Value::Bool(matches!(one(), Value::Error(CellError::NA))),
+            "ISERR" => Value::Bool(matches!(one(), Value::Error(e) if e != CellError::NA)),
+            "ISLOGICAL" => Value::Bool(matches!(one(), Value::Bool(_))),
             _ => return Err(CellError::Name),
         })
     }
@@ -411,12 +751,39 @@ fn power(base: f64, exp: f64) -> Result<f64> {
     Ok(base.powf(exp))
 }
 
-/// Rounds half away from zero, after trimming to 15 significant digits so
-/// that `ROUND(2.675, 2)` gives `2.68` as people expect, not `2.67`.
-fn round_half_away(n: f64, digits: f64) -> f64 {
+/// `n` shifted by `10^digits`, trimmed to 15 significant digits so that
+/// `ROUND(2.675, 2)` gives `2.68` as people expect, not `2.67`.
+fn scaled(n: f64, digits: f64) -> (f64, f64) {
     let scale = 10f64.powf(digits);
-    let scaled: f64 = format!("{:.14e}", n * scale).parse().unwrap_or(n * scale);
-    scaled.round() / scale
+    let scaled = format!("{:.14e}", n * scale).parse().unwrap_or(n * scale);
+    (scaled, scale)
+}
+
+/// Rounds half away from zero.
+fn round_half_away(n: f64, digits: f64) -> f64 {
+    let (n, scale) = scaled(n, digits);
+    n.round() / scale
+}
+
+/// Rounds away from zero (`away`) or toward it.
+fn round_toward(n: f64, digits: f64, away: bool) -> f64 {
+    let (n, scale) = scaled(n, digits);
+    let magnitude = if away {
+        n.abs().ceil()
+    } else {
+        n.abs().floor()
+    };
+    // Adding 0 turns -0 into 0.
+    magnitude * n.signum() / scale + 0.
+}
+
+/// The character position at or after `from` where `needle` starts in
+/// `haystack`, comparing exactly.
+fn find_chars(needle: &str, haystack: &str, from: usize) -> Option<usize> {
+    let (needle, haystack): (Vec<char>, Vec<char>) =
+        (needle.chars().collect(), haystack.chars().collect());
+    (from..=haystack.len().checked_sub(needle.len())?)
+        .find(|&i| haystack[i..i + needle.len()] == needle[..])
 }
 
 /// Orders two values the way spreadsheet comparisons do: numbers before
@@ -469,17 +836,39 @@ mod tests {
         fn value(&self, _: SheetId, at: CellRef) -> Option<&CellValue> {
             self.0.get(&(at.row, at.col))
         }
-        fn for_each_in(&self, _: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue)) {
+        fn for_each_cell(
+            &self,
+            _: SheetId,
+            range: CellRange,
+            f: &mut dyn FnMut(CellRef, &CellValue),
+        ) {
             self.0
                 .iter()
-                .filter(|((r, c), _)| range.contains(CellRef::new(*r, *c)))
-                .for_each(|(_, v)| f(v));
+                .map(|((r, c), v)| (CellRef::new(*r, *c), v))
+                .filter(|(at, _)| range.contains(*at))
+                .for_each(|(at, v)| f(at, v));
         }
     }
 
     fn cells() -> Cells {
         let mut c = Cells::default();
         // A1:A4 = 1, 2, "x", TRUE; B1 = #DIV/0!; C1 = " 3 "
+        // E1:G5 is a table of names, sorted numbers and colours; G4 is empty.
+        let text = |s: &str| CellValue::Text(s.into());
+        let table = [
+            ("apple", 3., Some("red")),
+            ("banana", 5., Some("yellow")),
+            ("cherry", 7., Some("red")),
+            ("date", 9., None),
+            ("Apple pie", 11., Some("brown")),
+        ];
+        for (row, (name, n, colour)) in (0u32..).zip(table) {
+            c.0.insert((row, 4), text(name));
+            c.0.insert((row, 5), CellValue::Number(n));
+            if let Some(colour) = colour {
+                c.0.insert((row, 6), text(colour));
+            }
+        }
         for (at, v) in [
             ("A1", CellValue::Number(1.)),
             ("A2", CellValue::Number(2.)),
@@ -616,6 +1005,227 @@ mod tests {
             ("TODAY() > 46000", "TRUE"),
             ("NOW() >= TODAY()", "TRUE"),
             ("ROUND(PI(), 4)", "3.1416"),
+        ] {
+            assert_eq!(eval(src), want, "{src:?}");
+        }
+    }
+    #[test]
+    fn lookups() {
+        for (src, want) in [
+            ("VLOOKUP(\"banana\", E1:G5, 2, FALSE)", "5"),
+            ("VLOOKUP(\"CHERRY\", E1:G5, 3, FALSE)", "red"),
+            ("VLOOKUP(\"b*\", E1:G5, 2, FALSE)", "5"),
+            ("VLOOKUP(\"kiwi\", E1:G5, 2, FALSE)", "#N/A"),
+            ("VLOOKUP(\"date\", E1:G5, 3, FALSE)", "0"),
+            ("VLOOKUP(\"apple\", E1:G5, 4, FALSE)", "#REF!"),
+            ("VLOOKUP(\"apple\", E1:G5, 0, FALSE)", "#VALUE!"),
+            ("VLOOKUP(8, F1:G5, 2)", "red"),
+            ("VLOOKUP(100, F1:G5, 2, TRUE)", "brown"),
+            ("VLOOKUP(2, F1:G5, 2)", "#N/A"),
+            ("VLOOKUP(1/0, F1:G5, 2)", "#DIV/0!"),
+            ("HLOOKUP(\"apple\", E1:G2, 2, FALSE)", "banana"),
+            ("HLOOKUP(3, F1:G3, 3, FALSE)", "7"),
+            ("INDEX(F1:F5, 3)", "7"),
+            ("INDEX(E1:G5, 2, 3)", "yellow"),
+            ("INDEX(E1:G1, 2)", "3"),
+            ("INDEX(E1:G5, 6, 1)", "#REF!"),
+            ("INDEX(E1:G5, 2)", "#VALUE!"),
+            ("INDEX(E1:G5, 0, 1)", "#VALUE!"),
+            ("INDEX(F1:F5, 2, 0)", "5"),
+            ("MATCH(\"cherry\", E1:E5, 0)", "3"),
+            ("MATCH(\"app*\", E1:E5, 0)", "1"),
+            ("MATCH(8, F1:F5)", "3"),
+            ("MATCH(9, F1:F5, 1)", "4"),
+            ("MATCH(8, F1:F5, -1)", "4"),
+            ("MATCH(1, F1:F5)", "#N/A"),
+            ("MATCH(1, E1:G5, 0)", "#N/A"),
+            ("MATCH(Z9, F1:F5, 0)", "#N/A"),
+            ("XLOOKUP(\"date\", E1:E5, F1:F5)", "9"),
+            ("XLOOKUP(\"kiwi\", E1:E5, F1:F5)", "#N/A"),
+            ("XLOOKUP(\"kiwi\", E1:E5, F1:F5, \"none\")", "none"),
+            ("XLOOKUP(8, F1:F5, E1:E5, , -1)", "cherry"),
+            ("XLOOKUP(8, F1:F5, E1:E5, , 1)", "date"),
+            ("XLOOKUP(\"red\", G1:G5, E1:E5, , 0, -1)", "cherry"),
+            ("XLOOKUP(\"red\", G1:G5, E1:E5)", "apple"),
+            ("XLOOKUP(\"a*\", E1:E5, F1:F5)", "#N/A"),
+            ("XLOOKUP(\"a*\", E1:E5, F1:F5, , 2)", "3"),
+            ("XLOOKUP(\"apple\", E1:G1, E2:G2)", "banana"),
+            ("XLOOKUP(1, E1:E5, F1:F4)", "#VALUE!"),
+            ("XLOOKUP(1, E1:E5, F1:F5, , 3)", "#VALUE!"),
+        ] {
+            assert_eq!(eval(src), want, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn conditional_aggregates() {
+        for (src, want) in [
+            ("SUMIF(G1:G5, \"red\", F1:F5)", "10"),
+            ("SUMIF(G1:G5, \"red\", F1)", "10"),
+            ("SUMIF(F1:F5, \">5\")", "27"),
+            ("SUMIF(F1:F5, \"<=5\")", "8"),
+            ("SUMIF(E1:E5, \"*e*\", F1:F5)", "30"),
+            ("SUMIF(G1:G5, \"\", F1:F5)", "9"),
+            ("SUMIF(G1:G5, \"<>red\", F1:F5)", "25"),
+            ("SUMIF(F1:F5, 7)", "7"),
+            ("SUMIF(F1:F5, 1/0)", "#DIV/0!"),
+            ("COUNTIF(G1:G5, \"red\")", "2"),
+            ("COUNTIF(G1:G5, \"\")", "1"),
+            ("COUNTIF(G1:G9, \"=\")", "5"),
+            ("COUNTIF(G1:G5, \"<>\")", "4"),
+            ("COUNTIF(F1:F5, \">=7\")", "3"),
+            ("COUNTIF(E1:E5, \"apple*\")", "2"),
+            ("COUNTIF(A1:A4, TRUE)", "1"),
+            ("COUNTIF(A1:A4, Z9)", "0"),
+            ("COUNTIFS(G1:G5, \"red\", F1:F5, \">4\")", "1"),
+            ("COUNTIFS(G1:G5, \"red\", F1:F5)", "#VALUE!"),
+            ("COUNTIFS(G1:G5, \"red\", F1:F4, \">4\")", "#VALUE!"),
+            ("SUMIFS(F1:F5, G1:G5, \"red\", E1:E5, \"c*\")", "7"),
+            ("SUMIFS(F1:F5, G1:G4, \"red\")", "#VALUE!"),
+            ("AVERAGEIF(G1:G5, \"red\", F1:F5)", "5"),
+            ("AVERAGEIF(G1:G5, \"blue\", F1:F5)", "#DIV/0!"),
+            ("AVERAGEIFS(F1:F5, F1:F5, \">4\")", "8"),
+            ("SUMPRODUCT(F1:F3, F1:F3)", "83"),
+            ("SUMPRODUCT(F1:G3)", "15"),
+            ("SUMPRODUCT(F1:F2, F1:F3)", "#VALUE!"),
+            ("COUNTBLANK(G1:G5)", "1"),
+            ("COUNTBLANK(E1:G6)", "4"),
+        ] {
+            assert_eq!(eval(src), want, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn more_text_functions() {
+        for (src, want) in [
+            ("LEFT(\"hello\", 2)", "he"),
+            ("LEFT(\"héllo\")", "h"),
+            ("RIGHT(\"hello\", 3)", "llo"),
+            ("RIGHT(\"hi\", 5)", "hi"),
+            ("LEFT(\"x\", -1)", "#VALUE!"),
+            ("MID(\"hello\", 2, 3)", "ell"),
+            ("MID(\"hello\", 9, 2)", ""),
+            ("MID(\"hello\", 0, 2)", "#VALUE!"),
+            ("FIND(\"l\", \"hello\")", "3"),
+            ("FIND(\"l\", \"hello\", 4)", "4"),
+            ("FIND(\"L\", \"hello\")", "#VALUE!"),
+            ("FIND(\"\", \"hello\", 2)", "2"),
+            ("SEARCH(\"L\", \"hello\")", "3"),
+            ("SEARCH(\"h?l\", \"ahello\")", "2"),
+            ("SEARCH(\"o*\", \"box\")", "2"),
+            ("SEARCH(\"x\", \"box\", 9)", "#VALUE!"),
+            ("SUBSTITUTE(\"a-b-c\", \"-\", \"+\")", "a+b+c"),
+            ("SUBSTITUTE(\"a-b-c\", \"-\", \"+\", 2)", "a-b+c"),
+            ("SUBSTITUTE(\"a-b-c\", \"-\", \"+\", 3)", "a-b-c"),
+            ("REPLACE(\"abcdef\", 2, 3, \"X\")", "aXef"),
+            ("TEXT(1234.5, \"#,##0.00\")", "1,234.50"),
+            ("TEXT(46333, \"yyyy-mm-dd\")", "2026-11-07"),
+            ("TEXT(\"abc\", \"0\")", "abc"),
+            ("TEXT(TRUE, \"0\")", "TRUE"),
+            ("VALUE(\"12%\")", "0.12"),
+            ("VALUE(\"$1,200\")", "1200"),
+            ("VALUE(\"x\")", "#VALUE!"),
+            ("EXACT(\"a\", \"A\")", "FALSE"),
+            ("EXACT(1, \"1\")", "TRUE"),
+            ("REPT(\"ab\", 3)", "ababab"),
+            ("REPT(\"ab\", 20000)", "#VALUE!"),
+            ("PROPER(\"hello wORLD\")", "Hello World"),
+            ("TEXTJOIN(\", \", TRUE, E1:E3)", "apple, banana, cherry"),
+            ("TEXTJOIN(\"-\", FALSE, G3:G5)", "red--brown"),
+            ("TEXTJOIN(\"-\", TRUE, G3:G5, \"\", 1)", "red-brown-1"),
+            ("TEXTJOIN(\"-\", TRUE, A1:B1)", "#DIV/0!"),
+        ] {
+            assert_eq!(eval(src), want, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn more_math_and_logic() {
+        for (src, want) in [
+            ("ROUNDUP(3.2, 0)", "4"),
+            ("ROUNDUP(-3.2, 0)", "-4"),
+            ("ROUNDUP(1.21, 1)", "1.3"),
+            ("ROUNDDOWN(3.99, 1)", "3.9"),
+            ("ROUNDDOWN(-0.4, 0)", "0"),
+            ("ROUNDUP(1234, -2)", "1300"),
+            ("TRUNC(-3.7)", "-3"),
+            ("TRUNC(3.14159, 2)", "3.14"),
+            ("SIGN(-2)", "-1"),
+            ("SIGN(0)", "0"),
+            ("PRODUCT(F1:F3)", "105"),
+            ("PRODUCT(A3)", "0"),
+            ("MEDIAN(F1:F4)", "6"),
+            ("MEDIAN(F1:F5, A1)", "6"),
+            ("MEDIAN(A3)", "#NUM!"),
+            ("IFS(A1>5, \"big\", A1>0, \"small\")", "small"),
+            ("IFS(FALSE, 1)", "#N/A"),
+            ("IFS(TRUE, 1, 1/0, 2)", "1"),
+            ("IFS(TRUE, 1, FALSE)", "#VALUE!"),
+            ("SWITCH(2, 1, \"one\", 2, \"two\")", "two"),
+            ("SWITCH(3, 1, \"one\", \"other\")", "other"),
+            ("SWITCH(3, 1, \"one\")", "#N/A"),
+            ("SWITCH(\"1\", 1, \"number\", \"text\")", "text"),
+            ("SWITCH(1, 1, \"one\", 1/0)", "one"),
+            ("IFNA(NA(), \"x\")", "x"),
+            ("IFNA(1/0, \"x\")", "#DIV/0!"),
+            ("TRUE()", "TRUE"),
+            ("NOT(FALSE())", "TRUE"),
+            ("ISNA(NA())", "TRUE"),
+            ("ISERR(NA())", "FALSE"),
+            ("ISERR(B1)", "TRUE"),
+            ("ISLOGICAL(A4)", "TRUE"),
+            ("ISLOGICAL(A1)", "FALSE"),
+        ] {
+            assert_eq!(eval(src), want, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn more_date_functions() {
+        for (src, want) in [
+            ("EDATE(DATE(2026, 1, 31), 1) = DATE(2026, 2, 28)", "TRUE"),
+            ("EDATE(DATE(2024, 3, 31), -1) = DATE(2024, 2, 29)", "TRUE"),
+            ("EDATE(DATE(2026, 11, 7.5), 14) = DATE(2028, 1, 7)", "TRUE"),
+            ("EOMONTH(DATE(2026, 11, 7), 0) = DATE(2026, 11, 30)", "TRUE"),
+            (
+                "EOMONTH(DATE(2026, 11, 7), -11) = DATE(2025, 12, 31)",
+                "TRUE",
+            ),
+            ("EOMONTH(-1, 0)", "#NUM!"),
+            ("EDATE(1, 1e9)", "#NUM!"),
+            ("WEEKDAY(DATE(2026, 11, 7))", "7"),
+            ("WEEKDAY(DATE(2026, 11, 7), 2)", "6"),
+            ("WEEKDAY(DATE(2026, 11, 9), 3)", "0"),
+            ("WEEKDAY(DATE(2026, 11, 9), 11)", "1"),
+            ("WEEKDAY(DATE(2026, 11, 8), 17)", "1"),
+            ("WEEKDAY(1, 4)", "#NUM!"),
+            ("DAYS(DATE(2026, 12, 25), DATE(2026, 11, 7))", "48"),
+            ("TIME(12, 30, 0) * 24", "12.5"),
+            ("TIME(25, 0, 0) * 24", "1"),
+            ("TIME(0, -1, 0)", "#NUM!"),
+            ("HOUR(0.75)", "18"),
+            ("MINUTE(TIME(1, 2, 3))", "2"),
+            ("SECOND(TIME(1, 2, 3))", "3"),
+            ("DATEDIF(DATE(2020, 5, 15), DATE(2026, 11, 7), \"Y\")", "6"),
+            ("DATEDIF(DATE(2020, 5, 15), DATE(2026, 11, 7), \"m\")", "77"),
+            ("DATEDIF(DATE(2020, 5, 15), DATE(2026, 11, 7), \"YM\")", "5"),
+            (
+                "DATEDIF(DATE(2020, 5, 15), DATE(2026, 11, 7), \"MD\")",
+                "23",
+            ),
+            (
+                "DATEDIF(DATE(2020, 5, 15), DATE(2026, 11, 7), \"YD\")",
+                "176",
+            ),
+            (
+                "DATEDIF(DATE(2020, 5, 15), DATE(2026, 11, 7), \"D\") = DATE(2026, 11, 7) - DATE(2020, 5, 15)",
+                "TRUE",
+            ),
+            (
+                "DATEDIF(DATE(2026, 1, 1), DATE(2025, 1, 1), \"Y\")",
+                "#NUM!",
+            ),
+            ("DATEDIF(1, 2, \"W\")", "#NUM!"),
         ] {
             assert_eq!(eval(src), want, "{src:?}");
         }
