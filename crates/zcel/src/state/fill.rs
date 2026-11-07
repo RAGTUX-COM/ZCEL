@@ -1,0 +1,576 @@
+//! Fill Down, Fill Right and the fill handle.
+//!
+//! Fill Down and Fill Right copy the selection's first row or column into
+//! the rest of it. Dragging the fill handle extends the selection along one
+//! axis and continues the series the selected cells start (see
+//! [`zcel_core::fill`]), or, dragged back inside the selection, clears the
+//! cells it leaves out. Formulas shift their relative references as they do
+//! when pasted, and each filled cell takes its source cell's number format.
+
+use std::collections::HashMap;
+
+use zcel_core::fill::{Filled, Seed, Series, number_input};
+use zcel_core::formula::shift_references;
+use zcel_core::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId};
+
+use super::{Change, GridState, MAX_TILED_EDITS};
+
+/// A fill from `source` into `dest`, which lies beside it along the fill
+/// direction and spans the same rows (or columns) across it.
+#[derive(Debug, Clone, Copy)]
+struct Fill {
+    source: CellRange,
+    dest: CellRange,
+    /// Filling down or up, rather than right or left.
+    vertical: bool,
+    /// Continue series (the fill handle) rather than only copy.
+    series: bool,
+}
+
+impl Fill {
+    /// The cell `along` the fill direction in lane `across`.
+    fn at(&self, along: u32, across: u32) -> CellRef {
+        if self.vertical {
+            CellRef::new(along, across)
+        } else {
+            CellRef::new(across, along)
+        }
+    }
+
+    /// The source's first position along the fill direction, and its length.
+    fn source_span(&self) -> (u32, u32) {
+        if self.vertical {
+            (self.source.start.row, self.source.rows())
+        } else {
+            (self.source.start.col, self.source.cols())
+        }
+    }
+
+    fn lanes(&self) -> std::ops::RangeInclusive<u32> {
+        if self.vertical {
+            self.source.start.col..=self.source.end.col
+        } else {
+            self.source.start.row..=self.source.end.row
+        }
+    }
+
+    fn dest_span(&self) -> std::ops::RangeInclusive<u32> {
+        if self.vertical {
+            self.dest.start.row..=self.dest.end.row
+        } else {
+            self.dest.start.col..=self.dest.end.col
+        }
+    }
+}
+
+/// `n` typed the way `format` shows it, when that reads back as the same
+/// number with the same implied format, so a filled `2026-11-08` looks like
+/// the typed `2026-11-07` above it.
+fn typed_as(format: &NumberFormat, n: f64) -> Option<String> {
+    let text = format.format(n);
+    match CellValue::parse_input_with_format(&text)? {
+        (CellValue::Number(m), Some(implied))
+            if implied == *format && (m - n).abs() <= 1e-9 * n.abs().max(1.) =>
+        {
+            Some(text)
+        }
+        _ => None,
+    }
+}
+
+impl GridState {
+    /// Fill Down: copies the selection's top row into the rest of it, or
+    /// with a single row selected, the row above into it.
+    pub fn fill_down(&mut self) {
+        self.fill_selection(true);
+    }
+
+    /// Fill Right: copies the selection's left column into the rest of it,
+    /// or with a single column selected, the column to its left into it.
+    pub fn fill_right(&mut self) {
+        self.fill_selection(false);
+    }
+
+    fn fill_selection(&mut self, vertical: bool) {
+        if !self.commit() {
+            return;
+        }
+        let sel = self.selection();
+        let (start, end, max) = if vertical {
+            (sel.start.row, sel.end.row, MAX_ROWS)
+        } else {
+            (sel.start.col, sel.end.col, MAX_COLS)
+        };
+        let span = |a: u32, b: u32| {
+            if vertical {
+                CellRange::new(CellRef::new(a, sel.start.col), CellRef::new(b, sel.end.col))
+            } else {
+                CellRange::new(CellRef::new(sel.start.row, a), CellRef::new(sel.end.row, b))
+            }
+        };
+        let (source, dest) = if start == end {
+            if start == 0 {
+                return;
+            }
+            (span(start - 1, start - 1), sel)
+        } else {
+            // Whole rows or columns fill only as far as the sheet has data.
+            let end = if end == max - 1 {
+                let used = self
+                    .book
+                    .used_range(self.sheet)
+                    .map_or(0, |u| if vertical { u.end.row } else { u.end.col });
+                used.min(end)
+            } else {
+                end
+            };
+            if end <= start {
+                return;
+            }
+            (span(start, start), span(start + 1, end))
+        };
+        self.fill(Fill {
+            source,
+            dest,
+            vertical,
+            series: false,
+        });
+    }
+
+    /// Where a fill-handle drag to `cell` leaves the selection: extended
+    /// to it along whichever axis it lies further out on, or, when it is
+    /// back inside the selection, cut short at it.
+    pub fn fill_target(&self, cell: CellRef) -> CellRange {
+        let s = self.selection();
+        let beyond = |at: u32, lo: u32, hi: u32| {
+            i64::from(at.saturating_sub(hi)).max(i64::from(lo.saturating_sub(at)))
+        };
+        let down = beyond(cell.row, s.start.row, s.end.row);
+        let across = beyond(cell.col, s.start.col, s.end.col);
+        let (start, end) = (s.start, s.end);
+        if down == 0 && across == 0 {
+            let (up, back) = (end.row - cell.row, end.col - cell.col);
+            return if up == 0 && back == 0 {
+                s
+            } else if up >= back {
+                CellRange::new(start, CellRef::new(cell.row, end.col))
+            } else {
+                CellRange::new(start, CellRef::new(end.row, cell.col))
+            };
+        }
+        if down >= across {
+            let row = cell.row;
+            if row > end.row {
+                CellRange::new(start, CellRef::new(row, end.col))
+            } else {
+                CellRange::new(CellRef::new(row, start.col), end)
+            }
+        } else if cell.col > end.col {
+            CellRange::new(start, CellRef::new(end.row, cell.col))
+        } else {
+            CellRange::new(CellRef::new(start.row, cell.col), end)
+        }
+    }
+
+    /// The target of a fill-handle drag to `cell`, scrolling to keep the
+    /// pointer's cell in view so dragging at the edge moves on.
+    pub fn fill_preview(&mut self, cell: CellRef) -> CellRange {
+        self.scroll_into_view(cell);
+        self.fill_target(cell)
+    }
+
+    /// Ends a fill-handle drag at `target` (from [`GridState::fill_target`]):
+    /// continues the selection's series into the new cells, or clears the
+    /// selected cells left outside a smaller target. Either is one undoable
+    /// step, and `target` becomes the selection.
+    pub fn fill_to(&mut self, target: CellRange) {
+        if !self.commit() {
+            return;
+        }
+        let s = self.selection();
+        if target == s || target.start != s.start && target.end != s.end {
+            return;
+        }
+        let vertical = target.start.col == s.start.col && target.end.col == s.end.col;
+        if !vertical && (target.start.row != s.start.row || target.end.row != s.end.row) {
+            return;
+        }
+        if s.contains(target.start) && s.contains(target.end) {
+            let cleared = if vertical {
+                CellRange::new(CellRef::new(target.end.row + 1, s.start.col), s.end)
+            } else {
+                CellRange::new(CellRef::new(s.start.row, target.end.col + 1), s.end)
+            };
+            let sheet = self.sheet;
+            let edits = self
+                .book
+                .inputs_in(sheet, cleared)
+                .into_iter()
+                .map(|(at, _)| (sheet, at, String::new()))
+                .collect();
+            self.clip = None;
+            self.apply(edits);
+        } else {
+            let dest = match (vertical, target.end == s.end) {
+                (true, false) => {
+                    CellRange::new(CellRef::new(s.end.row + 1, s.start.col), target.end)
+                }
+                (true, true) => {
+                    CellRange::new(target.start, CellRef::new(s.start.row - 1, s.end.col))
+                }
+                (false, false) => {
+                    CellRange::new(CellRef::new(s.start.row, s.end.col + 1), target.end)
+                }
+                (false, true) => {
+                    CellRange::new(target.start, CellRef::new(s.end.row, s.start.col - 1))
+                }
+            };
+            self.fill(Fill {
+                source: s,
+                dest,
+                vertical,
+                series: true,
+            });
+        }
+        self.anchor = target.start;
+        self.extent = target.end;
+        if !target.contains(self.active) {
+            self.active = target.start;
+        }
+        self.tab_origin = None;
+    }
+
+    /// Writes a fill as one undoable step.
+    fn fill(&mut self, fill: Fill) {
+        let sheet = self.sheet;
+        let book = &self.book;
+        let (source_start, source_len) = fill.source_span();
+        let dest_len = u64::from(fill.dest_span().end() - fill.dest_span().start() + 1);
+
+        // Each lane (column when filling down) is filled from its own cells.
+        let lanes: Vec<(u32, Vec<CellRef>, Vec<Seed>)> = fill
+            .lanes()
+            .filter_map(|across| {
+                let cells: Vec<CellRef> = (0..source_len)
+                    .map(|i| fill.at(source_start + i, across))
+                    .collect();
+                let seeds: Vec<Seed> = cells
+                    .iter()
+                    .map(|&at| {
+                        let date = book.format_at(sheet, at).is_some_and(NumberFormat::is_date);
+                        Seed::of(
+                            book.input(sheet, at).unwrap_or_default(),
+                            book.get(sheet, at),
+                            date,
+                        )
+                    })
+                    .collect();
+                let formatted = cells
+                    .iter()
+                    .any(|&at| book.applied_format(sheet, at).is_some());
+                let empty = seeds.iter().all(|s| *s == Seed::Empty);
+                (!empty || formatted).then_some((across, cells, seeds))
+            })
+            .collect();
+        if lanes.len() as u64 * dest_len > MAX_TILED_EDITS {
+            return;
+        }
+
+        // Clear what is there first, as pasting does, so empty source
+        // cells empty their targets.
+        let mut edits: Vec<(SheetId, CellRef, String)> = book
+            .inputs_in(sheet, fill.dest)
+            .into_iter()
+            .map(|(at, _)| (sheet, at, String::new()))
+            .collect();
+        // Runs of one format along a lane, as (first, last, lane, format).
+        let mut runs: Vec<(u32, u32, u32, NumberFormat)> = Vec::new();
+        for (across, cells, seeds) in lanes {
+            let series = if fill.series {
+                Series::new(seeds)
+            } else {
+                Series::repeat(seeds)
+            };
+            let mut run: Option<(u32, u32, Option<NumberFormat>)> = None;
+            for along in fill.dest_span() {
+                let (i, filled) = series.at(i64::from(along) - i64::from(source_start));
+                let (from, to) = (cells[i], fill.at(along, across));
+                let mut format = book.applied_format(sheet, from).cloned();
+                let input = match filled {
+                    Filled::Empty => None,
+                    Filled::Copy => {
+                        let input = book.input(sheet, from).unwrap_or_default();
+                        Some(match input.strip_prefix('=') {
+                            Some(src) => {
+                                let rows = i64::from(to.row) - i64::from(from.row);
+                                let cols = i64::from(to.col) - i64::from(from.col);
+                                format!("={}", shift_references(src, rows, cols))
+                            }
+                            None => input.to_owned(),
+                        })
+                    }
+                    Filled::Text(text) => Some(text),
+                    Filled::Number(n) => Some(match (&format, book.format_at(sheet, from)) {
+                        // A format implied by typing: type the new number the same way.
+                        (None, Some(implied)) => typed_as(implied, n).unwrap_or_else(|| {
+                            format = Some(implied.clone());
+                            number_input(n)
+                        }),
+                        _ => number_input(n),
+                    }),
+                };
+                if let Some(input) = input {
+                    edits.push((sheet, to, input));
+                }
+                // An unformatted source resets a formatted target to General.
+                let format = format.or_else(|| {
+                    book.applied_format(sheet, to)
+                        .filter(|f| !f.is_general())
+                        .map(|_| NumberFormat::general())
+                });
+                run = match run {
+                    Some((first, _, f)) if f == format => Some((first, along, f)),
+                    previous => {
+                        if let Some((first, last, Some(f))) = previous {
+                            runs.push((first, last, across, f));
+                        }
+                        Some((along, along, format))
+                    }
+                };
+            }
+            if let Some((first, last, Some(f))) = run {
+                runs.push((first, last, across, f));
+            }
+        }
+
+        // Neighbouring lanes with the same runs share one format layer.
+        let mut layers: Vec<(CellRange, NumberFormat)> = Vec::new();
+        let mut open: HashMap<(u32, u32, String), usize> = HashMap::new();
+        for (first, last, across, format) in runs {
+            let key = (first, last, format.code().to_owned());
+            if let Some(&i) = open.get(&key) {
+                let end = layers[i].0.end;
+                let lane = if fill.vertical { end.col } else { end.row };
+                if lane + 1 == across {
+                    layers[i].0 = CellRange::new(layers[i].0.start, fill.at(last, across));
+                    continue;
+                }
+            }
+            open.insert(key, layers.len());
+            layers.push((
+                CellRange::new(fill.at(first, across), fill.at(last, across)),
+                format,
+            ));
+        }
+
+        if edits.is_empty() && layers.is_empty() {
+            return;
+        }
+        let view = self.view();
+        let formats = (!layers.is_empty()).then(|| self.book.format_layers(sheet).to_vec());
+        for (range, format) in layers {
+            self.book.set_format(sheet, range, format);
+        }
+        let inverse = self.book.apply(&edits);
+        self.revision += 1;
+        self.clip = None;
+        self.undo.push(Change {
+            edits: inverse,
+            formats,
+            lines: None,
+            data: None,
+            view,
+        });
+        self.redo.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::Book;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state(cells: &[(&str, &str)]) -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(20, 1000.);
+        for (cell, input) in cells {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s
+    }
+
+    fn select(s: &mut GridState, range: &str) {
+        let (a, b) = range.split_once(':').unwrap_or((range, range));
+        s.select(at(a), false);
+        s.select(at(b), true);
+    }
+
+    fn inputs(s: &GridState, cells: &[&str]) -> Vec<String> {
+        cells
+            .iter()
+            .map(|c| s.input(at(c)).unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn fill_down_copies_the_top_row_and_shifts_references() {
+        let mut s = state(&[("A1", "1"), ("B1", "=A1*$C$1"), ("A3", "old"), ("C1", "2")]);
+        select(&mut s, "A1:B3");
+        s.fill_down();
+        assert_eq!(
+            inputs(&s, &["A2", "A3", "B2", "B3"]),
+            ["1", "1", "=A2*$C$1", "=A3*$C$1"]
+        );
+        assert_eq!(s.value(at("B3")), Some(&CellValue::Number(2.)));
+        assert_eq!(s.selection().to_string(), "A1:B3");
+        // One step undoes it all.
+        s.undo();
+        assert_eq!(inputs(&s, &["A2", "A3", "B3"]), ["", "old", ""]);
+        s.redo();
+        assert_eq!(inputs(&s, &["A3"]), ["1"]);
+    }
+
+    #[test]
+    fn fill_down_on_one_row_copies_the_row_above() {
+        let mut s = state(&[("B4", "=B3+1"), ("C4", "x")]);
+        select(&mut s, "B5:C5");
+        s.fill_down();
+        assert_eq!(inputs(&s, &["B5", "C5"]), ["=B4+1", "x"]);
+        // Nothing above row 1.
+        select(&mut s, "A1");
+        s.fill_down();
+        assert!(!s.is_occupied(at("A1")));
+    }
+
+    #[test]
+    fn fill_right_copies_the_left_column() {
+        let mut s = state(&[("A1", "=A2"), ("A2", "5"), ("C2", "gone")]);
+        select(&mut s, "A1:C2");
+        s.fill_right();
+        assert_eq!(
+            inputs(&s, &["B1", "C1", "B2", "C2"]),
+            ["=B2", "=C2", "5", "5"]
+        );
+    }
+
+    #[test]
+    fn whole_columns_fill_down_as_far_as_the_data() {
+        let mut s = state(&[("A1", "7"), ("B5", "x")]);
+        s.select_columns(0, false);
+        s.fill_down();
+        assert_eq!(inputs(&s, &["A5", "A6"]), ["7", ""]);
+    }
+
+    #[test]
+    fn fills_carry_number_formats() {
+        let mut s = state(&[("A1", "1.5"), ("B1", "2"), ("A2", "3"), ("B2", "4")]);
+        select(&mut s, "A1");
+        s.set_number_format(NumberFormat::new("$#,##0.00"));
+        select(&mut s, "B2");
+        s.set_number_format(NumberFormat::new("0%"));
+        select(&mut s, "A1:B2");
+        s.fill_down();
+        assert_eq!(s.display(at("A2")).as_deref(), Some("$1.50"));
+        // An unformatted source shows plainly in a formatted target.
+        assert_eq!(s.display(at("B2")).as_deref(), Some("2"));
+        s.undo();
+        assert_eq!(s.display(at("A2")).as_deref(), Some("3"));
+        assert_eq!(s.display(at("B2")).as_deref(), Some("400%"));
+    }
+
+    #[test]
+    fn handle_targets_follow_the_further_axis() {
+        let mut s = state(&[]);
+        select(&mut s, "B2:C3");
+        let t = |s: &GridState, c: &str| s.fill_target(at(c)).to_string();
+        assert_eq!(t(&s, "D9"), "B2:C9");
+        assert_eq!(t(&s, "H4"), "B2:H3");
+        assert_eq!(t(&s, "A3"), "A2:C3");
+        assert_eq!(t(&s, "B1"), "B1:C3");
+        // A tie goes down or up.
+        assert_eq!(t(&s, "A1"), "B1:C3");
+        assert_eq!(t(&s, "C3"), "B2:C3");
+        assert_eq!(t(&s, "C2"), "B2:C2");
+        assert_eq!(t(&s, "B3"), "B2:B3");
+    }
+
+    #[test]
+    fn dragging_the_handle_continues_series() {
+        let mut s = state(&[
+            ("A1", "1"),
+            ("A2", "3"),
+            ("B1", "Item 1"),
+            ("B2", "Item 2"),
+            ("C1", "=A1*2"),
+            ("C2", "=A2*2"),
+            ("D1", "5"),
+            ("E1", "x"),
+            ("E2", "y"),
+        ]);
+        select(&mut s, "A1:E2");
+        let target = s.fill_target(at("A5"));
+        s.fill_to(target);
+        assert_eq!(s.selection().to_string(), "A1:E5");
+        assert_eq!(inputs(&s, &["A3", "A4", "A5"]), ["5", "7", "9"]);
+        assert_eq!(inputs(&s, &["B5"]), ["Item 5"]);
+        assert_eq!(inputs(&s, &["C3", "C4"]), ["=A3*2", "=A4*2"]);
+        assert_eq!(s.value(at("C4")), Some(&CellValue::Number(14.)));
+        // D2 was empty in the source, so the pattern is 5, blank.
+        assert_eq!(inputs(&s, &["D3", "D4", "D5"]), ["5", "", "5"]);
+        assert_eq!(inputs(&s, &["E3", "E4", "E5"]), ["x", "y", "x"]);
+        s.undo();
+        assert!(!s.is_occupied(at("A3")));
+        assert_eq!(s.selection().to_string(), "A1:E2");
+    }
+
+    #[test]
+    fn dragging_up_and_left_extends_backwards() {
+        let mut s = state(&[("C3", "10"), ("C4", "20")]);
+        select(&mut s, "C3:C4");
+        s.fill_to(s.fill_target(at("C1")));
+        assert_eq!(inputs(&s, &["C1", "C2"]), ["-10", "0"]);
+        assert_eq!(s.selection().to_string(), "C1:C4");
+
+        let mut s = state(&[("C1", "Mon 3")]);
+        select(&mut s, "C1");
+        s.fill_to(s.fill_target(at("A1")));
+        assert_eq!(inputs(&s, &["A1", "B1"]), ["Mon 1", "Mon 2"]);
+    }
+
+    #[test]
+    fn typed_dates_fill_as_typed_dates() {
+        let mut s = state(&[("A1", "2026-11-07")]);
+        select(&mut s, "A1");
+        s.fill_to(s.fill_target(at("A3")));
+        assert_eq!(inputs(&s, &["A2", "A3"]), ["2026-11-08", "2026-11-09"]);
+
+        // Dates stored as numbers keep their applied format.
+        let mut s = state(&[("A1", "46333"), ("A2", "46340")]);
+        select(&mut s, "A1:A2");
+        s.set_number_format(NumberFormat::new("yyyy-mm-dd"));
+        s.fill_to(s.fill_target(at("A3")));
+        assert_eq!(inputs(&s, &["A3"]), ["46347"]);
+        assert_eq!(s.display(at("A3")).as_deref(), Some("2026-11-21"));
+    }
+
+    #[test]
+    fn dragging_back_inside_clears_what_is_left_out() {
+        let mut s = state(&[("A1", "1"), ("A2", "2"), ("A3", "3")]);
+        select(&mut s, "A1:A3");
+        s.select(at("A3"), true); // active cell A1
+        s.fill_to(s.fill_target(at("A1")));
+        assert_eq!(inputs(&s, &["A1", "A2", "A3"]), ["1", "", ""]);
+        assert_eq!(s.selection().to_string(), "A1");
+        s.undo();
+        assert_eq!(inputs(&s, &["A2", "A3"]), ["2", "3"]);
+        // Releasing where it started changes nothing.
+        select(&mut s, "A1:A3");
+        let revision = s.revision();
+        s.fill_to(s.fill_target(at("A3")));
+        assert_eq!(s.revision(), revision);
+    }
+}

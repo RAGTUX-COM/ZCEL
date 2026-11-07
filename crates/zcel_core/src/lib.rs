@@ -7,6 +7,7 @@ mod address;
 mod book;
 pub mod delimited;
 mod editor;
+pub mod fill;
 pub mod format;
 pub mod formula;
 mod lines;

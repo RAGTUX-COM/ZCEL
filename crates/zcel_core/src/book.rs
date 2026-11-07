@@ -647,6 +647,18 @@ impl Book {
         }
     }
 
+    /// The format applied to a cell or stored for it from a file, General
+    /// included, leaving out the format its input implies.
+    pub fn applied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
+        let grid = self.grid(sheet)?;
+        grid.formats
+            .iter()
+            .rev()
+            .find(|(range, _)| range.contains(at))
+            .map(|(_, f)| f)
+            .or_else(|| grid.cell_formats.get(&at))
+    }
+
     /// Stores a format for one cell, as files record them. Unlike
     /// [`Book::set_format`] this is meant for loading, not for undoable edits.
     pub fn set_cell_format(&mut self, sheet: SheetId, at: CellRef, format: Option<NumberFormat>) {
