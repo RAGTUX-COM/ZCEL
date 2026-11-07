@@ -21,9 +21,9 @@ cargo test --workspace
 ```
 
 xlsx files keep every sheet, formulas (including references between
-sheets), number formats and column widths. Column widths are kept in the
-file's unit (characters), so a column holds the same number of digits in
-zcel as in other spreadsheets.
+sheets), number formats, column widths and frozen panes. Column widths
+are kept in the file's unit (characters), so a column holds the same
+number of digits in zcel as in other spreadsheets.
 
 CSV files hold one sheet of values: fields are always loaded as data
 (never as formulas), and saving to CSV writes the current sheet's

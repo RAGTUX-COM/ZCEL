@@ -82,14 +82,15 @@ impl Workbook {
     pub(super) fn filter_buttons(
         &self,
         row: u32,
-        cols: &Range<u32>,
+        cols: &[u32],
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         let Some(filter) = self.state.auto_filter().filter(|f| f.header_row() == row) else {
             return Vec::new();
         };
         let (first, last) = (filter.range.start.col, filter.range.end.col);
-        cols.clone()
+        cols.iter()
+            .copied()
             .filter(|col| (first..=last).contains(col))
             .map(|col| {
                 let filtered = filter.columns.contains_key(&col);

@@ -1,5 +1,5 @@
-//! Column widths, cell number formats, hidden rows and the AutoFilter from
-//! an xlsx package, which calamine does not expose.
+//! Column widths, cell number formats, hidden rows, the AutoFilter and
+//! frozen panes from an xlsx package, which calamine does not expose.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
-use zcel_core::{AutoFilter, CellRange, CellRef, ColumnFilter};
+use zcel_core::{AutoFilter, CellRange, CellRef, ColumnFilter, Frozen};
 use zip::ZipArchive;
 
 /// Column ranges wider than this are styling for "every other column", not
@@ -28,6 +28,8 @@ pub struct SheetLayout {
     /// values. Other kinds of criteria are left out; the rows they hid
     /// are still in `hidden_rows`.
     pub auto_filter: Option<AutoFilter>,
+    /// Rows and columns frozen in the sheet's first view.
+    pub frozen: Frozen,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -168,8 +170,8 @@ fn builtin_format(id: u32) -> Option<&'static str> {
     })
 }
 
-/// Widths from `<cols>`, formats of cells and hidden rows in
-/// `<sheetData>`, and the `<autoFilter>` after it.
+/// Frozen panes from `<sheetViews>`, widths from `<cols>`, formats of cells
+/// and hidden rows in `<sheetData>`, and the `<autoFilter>` after it.
 fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
@@ -178,6 +180,9 @@ fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout 
     // The filter column being read, by sheet column, and whether it is a
     // list of values (`<filters>`).
     let mut column: Option<(u32, ColumnFilter, bool)> = None;
+    // The top-left cell of the first `<sheetView>`, until its `<pane>`.
+    let mut view: Option<CellRef> = None;
+    let mut views = 0;
     loop {
         let event = reader.read_event_into(&mut buf);
         if after_data {
@@ -199,6 +204,18 @@ fn sheet_layout(source: impl BufRead, styles: &[Option<String>]) -> SheetLayout 
         }
         match event {
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
+                "sheetView" => {
+                    views += 1;
+                    let top_left = attributes(&e)
+                        .get("topLeftCell")
+                        .and_then(|r| r.parse().ok());
+                    view = (views == 1).then(|| top_left.unwrap_or(CellRef::new(0, 0)));
+                }
+                "pane" => {
+                    if let Some(top_left) = view.take() {
+                        layout.frozen = frozen_pane(&attributes(&e), top_left);
+                    }
+                }
                 "col" => layout.widths.extend(col_widths(&attributes(&e))),
                 "row" => {
                     let attrs = attributes(&e);
@@ -288,6 +305,30 @@ fn parse_range(text: &str) -> Option<CellRange> {
     ))
 }
 
+/// What a `<pane>` freezes, in a sheet view scrolled to `top_left`. Splits
+/// that are not frozen can be dragged in other spreadsheets and are not
+/// kept. Rows scrolled out of a view above a frozen split stay frozen (and
+/// visible) here, so the split stays between the same rows.
+fn frozen_pane(pane: &HashMap<String, String>, top_left: CellRef) -> Frozen {
+    if !matches!(
+        pane.get("state").map(String::as_str),
+        Some("frozen" | "frozenSplit")
+    ) {
+        return Frozen::NONE;
+    }
+    let split = |key: &str| {
+        pane.get(key)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|n| *n >= 1.)
+            .map_or(0, |n| n.round() as u32)
+    };
+    let (rows, cols) = (split("ySplit"), split("xSplit"));
+    Frozen::new(
+        if rows > 0 { top_left.row + rows } else { 0 },
+        if cols > 0 { top_left.col + cols } else { 0 },
+    )
+}
+
 /// The zero-based columns and width (in characters) a `<col>` element sets.
 fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, f32)> {
     let custom = matches!(
@@ -357,6 +398,41 @@ mod tests {
                 (a1, "\"$\"#,##0.00".to_owned()),
                 (b2, "m/d/yyyy".to_owned())
             ]
+        );
+        assert_eq!(layout.frozen, Frozen::NONE);
+    }
+
+    #[test]
+    fn reads_frozen_panes_from_the_first_view() {
+        let frozen = |views: &str| {
+            let xml =
+                format!("<worksheet><sheetViews>{views}</sheetViews><sheetData/></worksheet>");
+            sheet_layout(xml.as_bytes(), &[]).frozen
+        };
+        assert_eq!(
+            frozen(
+                r#"<sheetView workbookViewId="0"><pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/></sheetView>"#
+            ),
+            Frozen::new(1, 2)
+        );
+        assert_eq!(
+            frozen(
+                r#"<sheetView topLeftCell="A5"><pane ySplit="3" topLeftCell="A40" activePane="bottomLeft" state="frozen"/></sheetView>"#
+            ),
+            Frozen::new(7, 0),
+            "the split stays below the same row"
+        );
+        assert_eq!(
+            frozen(r#"<sheetView><pane xSplit="2400" ySplit="1800" state="split"/></sheetView>"#),
+            Frozen::NONE,
+            "draggable splits are not frozen"
+        );
+        assert_eq!(
+            frozen(
+                r#"<sheetView><selection activeCell="B2"/></sheetView><sheetView><pane ySplit="1" state="frozen"/></sheetView>"#
+            ),
+            Frozen::NONE,
+            "only the first view counts"
         );
     }
 

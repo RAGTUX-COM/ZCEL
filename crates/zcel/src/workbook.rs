@@ -1,9 +1,9 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Rgba, ScrollDelta, ScrollWheelEvent, SharedString,
-    Window, actions, div, prelude::*, px, rgb,
+    App, ClipboardItem, Context, CursorStyle, FocusHandle, Focusable, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions,
+    div, prelude::*, px, rgb,
 };
 use std::ops::Range;
 use std::path::PathBuf;
@@ -97,6 +97,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
 mod document;
 mod filter;
 mod find;
+mod panes;
 mod tabs;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -166,6 +167,10 @@ actions!(
         DeleteColumns,
         InsertLines,
         DeleteLines,
+        FreezePanes,
+        FreezeTopRow,
+        FreezeFirstColumn,
+        UnfreezePanes,
         FormatGeneral,
         FormatNumber,
         FormatCurrency,
@@ -713,9 +718,26 @@ impl Workbook {
         self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
 
         let origin = self.state.origin();
-        // Hidden rows take no space; headers keep the real row numbers.
-        let rows = self.state.rows_on_screen(full_rows as u32 + 1);
-        let cols = origin.col..(origin.col + self.state.visible_cols() + 1).min(MAX_COLS);
+        let frozen = self.state.frozen();
+        // Frozen rows first, as many as fit, then the scrolling ones from
+        // the origin. Hidden rows take no space; headers keep the real row
+        // numbers.
+        let shown_rows = full_rows as u32 + 1;
+        let mut rows: Vec<u32> = (0..frozen.rows)
+            .filter(|row| !self.state.is_row_hidden(*row))
+            .take(shown_rows as usize)
+            .collect();
+        let scrolling = shown_rows.saturating_sub(rows.len() as u32);
+        rows.extend(self.state.rows_on_screen(scrolling));
+        let frozen_cols = (0..frozen.cols)
+            .find(|col| self.state.col_offset(*col) >= grid_w)
+            .unwrap_or(frozen.cols);
+        // Text spills over empty cells within its own run of columns.
+        let col_runs = [
+            0..frozen_cols,
+            origin.col..(origin.col + self.state.visible_cols() + 1).min(MAX_COLS),
+        ];
+        let cols: Vec<u32> = col_runs.iter().flat_map(Clone::clone).collect();
         let selection = self.state.selection();
 
         let corner = Self::header("", HEADER_W, false).on_mouse_down(
@@ -726,19 +748,23 @@ impl Workbook {
             }),
         );
         let column_headers: Vec<_> = cols
-            .clone()
-            .map(|col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
+            .iter()
+            .map(|&col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
             .collect();
         let column_headers = div().flex().child(corner).children(column_headers);
 
         let mut body = Vec::with_capacity(rows.len());
         for row in rows {
             let header = self.line_header(Line::Row(row), selection.contains_row(row), cx);
-            let layout = self.row_layout(row, &cols, window);
+            let layout: Vec<_> = col_runs
+                .iter()
+                .flat_map(|run| self.row_layout(row, run, window))
+                .collect();
             // Long text runs on into the empty cells to its right, drawn
             // after the cells so selection shading does not hide it.
             let spills: Vec<_> = cols
-                .clone()
+                .iter()
+                .copied()
                 .zip(&layout)
                 .filter_map(|(col, l)| Some((col, l.spill?)))
                 .map(|(col, width)| {
@@ -762,7 +788,8 @@ impl Workbook {
                 })
                 .collect();
             let cells: Vec<_> = cols
-                .clone()
+                .iter()
+                .copied()
                 .zip(layout)
                 .map(|(col, layout)| self.render_cell(CellRef::new(row, col), layout, window, cx))
                 .collect();
@@ -783,7 +810,8 @@ impl Workbook {
             (self.state.point_range(), colors::point()),
         ]
         .into_iter()
-        .filter_map(|(range, color)| self.outline(range?, color, (grid_w, grid_h)));
+        .filter_map(|(range, color)| Some(self.outlines(range?, color, (grid_w, grid_h))))
+        .flatten();
 
         div()
             .flex_1()
@@ -794,6 +822,7 @@ impl Workbook {
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(column_headers)
             .children(body)
+            .children(self.split_lines((grid_w, grid_h)))
             .child(
                 div()
                     .absolute()
@@ -805,37 +834,16 @@ impl Workbook {
             )
     }
 
-    /// Left edge of `col` relative to the first visible column.
+    /// Left edge of `col` on screen, relative to the cell area (see
+    /// [`GridState::col_offset`]).
     fn col_x(&self, col: u32) -> f32 {
         self.state.col_offset(col)
     }
 
-    /// Top edge of `row` relative to the first visible row.
+    /// Top edge of `row` on screen, relative to the cell area: frozen rows
+    /// first, then the scrolling ones from the origin.
     fn row_y(&self, row: u32) -> f32 {
-        self.state.rows_below_origin(row) as f32 * CELL_H
-    }
-
-    /// A dashed rectangle around `range`, or `None` when it is off screen.
-    /// Edges beyond the visible area are pulled just outside it.
-    fn outline(&self, range: CellRange, color: Rgba, (w, h): (f32, f32)) -> Option<Div> {
-        let (x0, x1) = (self.col_x(range.start.col), self.col_x(range.end.col + 1));
-        let (y0, y1) = (self.row_y(range.start.row), self.row_y(range.end.row + 1));
-        if x1 < 0. || y1 < 0. || x0 > w || y0 > h {
-            return None;
-        }
-        let (x0, x1) = (x0.max(-4.), x1.min(w + 4.));
-        let (y0, y1) = (y0.max(-4.), y1.min(h + 4.));
-        Some(
-            div()
-                .absolute()
-                .left(px(x0 - 1.))
-                .top(px(y0 - 1.))
-                .w(px(x1 - x0 + 1.))
-                .h(px(y1 - y0 + 1.))
-                .border_2()
-                .border_dashed()
-                .border_color(color),
-        )
+        self.state.rows_above_on_screen(row) as f32 * CELL_H
     }
 
     fn render_status_bar(&self) -> impl IntoElement {
@@ -1029,6 +1037,7 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }));
+        let root = Self::on_freeze_actions(root, cx);
 
         let root = self.find_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
@@ -1151,6 +1160,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Find Previous", FindPrevious),
             ],
         },
+        panes::view_menu(),
         Menu {
             name: "Sheet".into(),
             items: vec![

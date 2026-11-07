@@ -23,7 +23,6 @@ impl GridState {
         self.book.auto_filter(self.sheet)
     }
 
-    #[cfg(test)]
     pub fn is_row_hidden(&self, row: u32) -> bool {
         self.book.is_row_hidden(self.sheet, row)
     }

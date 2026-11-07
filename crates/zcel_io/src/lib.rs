@@ -213,6 +213,7 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
             for &(col, width) in &layout.widths {
                 book.set_col_width(sheet, col, Some(width));
             }
+            book.set_frozen(sheet, layout.frozen);
             for (at, code) in &layout.formats {
                 let format = parsed
                     .entry(code.clone())
@@ -243,6 +244,11 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
         write_filter(book, sheet, worksheet)?;
+        let frozen = book.frozen(sheet);
+        if !frozen.is_none() {
+            // Frozen columns are below MAX_COLS, so they fit in a u16.
+            worksheet.set_freeze_panes(frozen.rows, frozen.cols as u16)?;
+        }
         let Some(used) = book.used_range(sheet) else {
             continue;
         };
@@ -591,6 +597,46 @@ mod tests {
         let filter = loaded.auto_filter(s).unwrap();
         assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [1]);
         assert_eq!(loaded.hidden_rows(s).count(), 5);
+    }
+
+    #[test]
+    fn xlsx_round_trips_frozen_panes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frozen.xlsx");
+        let mut book = Book::new();
+        let both = book.first_sheet();
+        let top = book.add_sheet(None, None).unwrap();
+        let left = book.add_sheet(None, None).unwrap();
+        book.add_sheet(None, None).unwrap(); // nothing frozen
+        book.set_input(both, at("A1"), "x").unwrap();
+        book.set_frozen(both, zcel_core::Frozen::new(2, 3));
+        book.set_frozen(top, zcel_core::Frozen::new(1, 0));
+        book.set_frozen(left, zcel_core::Frozen::new(0, 1));
+        save(&book, both, &path).unwrap();
+
+        // Written the way Excel writes a frozen split.
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        assert!(
+            xml.contains(r#"<pane xSplit="3" ySplit="2" topLeftCell="D3" activePane="bottomRight" state="frozen"/>"#),
+            "{xml}"
+        );
+
+        let loaded = load(&path).unwrap();
+        let frozen: Vec<_> = loaded
+            .sheet_ids()
+            .iter()
+            .map(|s| loaded.frozen(*s))
+            .collect();
+        assert_eq!(
+            frozen,
+            [(2, 3), (1, 0), (0, 1), (0, 0)].map(|(r, c)| zcel_core::Frozen::new(r, c))
+        );
     }
 
     #[test]
