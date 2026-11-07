@@ -49,9 +49,18 @@ impl GridState {
     }
 
     /// Goes to the next match after the active cell (or the one before
-    /// it), wrapping around. Returns it, or `None` when nothing matches.
+    /// it), wrapping around and skipping rows a filter (or the file) hides.
+    /// Returns it, or `None` when nothing visible matches.
     pub fn find_step(&mut self, search: &Search, within: Within, forward: bool) -> Option<Found> {
-        let found = search.find_next(&self.book, within, self.here(), forward)?;
+        let hidden = |book: &zcel_core::Book, f: Found| book.is_row_hidden(f.sheet, f.at.row);
+        let first = search.find_next(&self.book, within, self.here(), forward)?;
+        let mut found = first;
+        while hidden(&self.book, found) {
+            found = search.find_next(&self.book, within, found, forward)?;
+            if found == first {
+                return None;
+            }
+        }
         self.go_to(found).then_some(found)
     }
 
@@ -112,6 +121,23 @@ mod tests {
 
     fn search(query: &str) -> Search {
         Search::new(query, SearchOptions::default()).unwrap()
+    }
+
+    #[test]
+    fn steps_over_matches_in_hidden_rows() {
+        let mut s = state();
+        let sheet = s.sheet();
+        for cell in ["A1", "A2", "A3"] {
+            s.set_cell(at(cell), "x").unwrap();
+        }
+        s.book.set_row_hidden(sheet, 1, true);
+        let x = search("x");
+        let within = s.search_scope(false);
+        assert_eq!(s.find_step(&x, within, true).map(|f| f.at), Some(at("A3")));
+        assert_eq!(s.find_step(&x, within, false).map(|f| f.at), Some(at("A1")));
+        s.book.set_row_hidden(sheet, 0, true);
+        s.book.set_row_hidden(sheet, 2, true);
+        assert_eq!(s.find_step(&x, within, true), None, "all hidden");
     }
 
     #[test]

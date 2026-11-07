@@ -6,7 +6,9 @@ use std::fmt;
 
 use super::{Addr, Book, Cell};
 use crate::formula;
-use crate::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId};
+use crate::{
+    CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch,
+};
 
 /// One column to sort by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +66,8 @@ pub struct SortUndo {
     before: Vec<(CellRef, Cell)>,
     formats: Vec<(CellRange, NumberFormat)>,
     cell_formats: Vec<(CellRef, NumberFormat)>,
+    styles: Vec<(CellRange, StylePatch)>,
+    cell_styles: Vec<(CellRef, CellStyle)>,
 }
 
 impl SortUndo {
@@ -207,6 +211,14 @@ impl Book {
             .map(|(at, f)| (*at, f.clone()))
             .collect();
         cell_formats.sort_unstable_by_key(|(at, _)| *at);
+        let styles = grid.styles.clone();
+        let mut cell_styles: Vec<(CellRef, CellStyle)> = grid
+            .cell_styles
+            .iter()
+            .filter(|(at, _)| in_moved(at))
+            .map(|(at, s)| (*at, *s))
+            .collect();
+        cell_styles.sort_unstable_by_key(|(at, _)| *at);
 
         let taken: Vec<(CellRef, Cell)> = cells
             .iter()
@@ -255,6 +267,21 @@ impl Book {
                     parts.into_iter().map(move |r| (r, f.clone()))
                 })
                 .collect();
+            for (at, _) in &cell_styles {
+                grid.cell_styles.remove(at);
+            }
+            for (at, style) in &cell_styles {
+                grid.cell_styles
+                    .insert(CellRef::new(dest[&at.row], at.col), *style);
+            }
+            grid.styles = std::mem::take(&mut grid.styles)
+                .into_iter()
+                .flat_map(|(layer, patch)| {
+                    let parts =
+                        permute_layer(layer, cols, &moved, &dest).unwrap_or_else(|| vec![layer]);
+                    parts.into_iter().map(move |r| (r, patch))
+                })
+                .collect();
         }
         touched.sort_unstable();
         touched.dedup();
@@ -267,6 +294,8 @@ impl Book {
             before: taken,
             formats,
             cell_formats,
+            styles,
+            cell_styles,
         })
     }
 
@@ -281,6 +310,8 @@ impl Book {
             before,
             formats,
             cell_formats,
+            styles,
+            cell_styles,
         } = undo;
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
@@ -304,6 +335,9 @@ impl Book {
             grid.formats = formats;
             grid.cell_formats.retain(|at, _| !in_rows(at));
             grid.cell_formats.extend(cell_formats);
+            grid.styles = styles;
+            grid.cell_styles.retain(|at, _| !in_rows(at));
+            grid.cell_styles.extend(cell_styles);
         }
         touched.sort_unstable();
         touched.dedup();
@@ -367,7 +401,7 @@ impl Book {
     }
 }
 
-/// The parts of a format layer after the rows in `moved` (sorted) move as
+/// The parts of a format or style layer after the rows in `moved` (sorted) move as
 /// `dest` says, within columns `cols`; `None` when the layer is unchanged.
 /// Parts outside the columns keep the layer's rows, and inside them each
 /// moved row takes its format along.
@@ -654,6 +688,33 @@ mod tests {
         book.undo_sort(undo);
         assert_eq!(book.format_layers(S), layers);
         assert_eq!(column(&book, "B", 1..=3), ["50%", "0.25", "0.50"]);
+    }
+
+    #[test]
+    fn styles_move_with_their_cells() {
+        let mut book = book(&[("A1", "3"), ("A2", "1"), ("A3", "2")]);
+        let bold = StylePatch {
+            bold: Some(true),
+            ..StylePatch::default()
+        };
+        book.set_style(S, range("A1"), bold);
+        let italic = CellStyle {
+            italic: true,
+            ..CellStyle::default()
+        };
+        book.set_cell_style(S, at("A3"), Some(italic));
+        let undo = book
+            .sort(S, range("A1:A3"), &[SortKey::ascending(0)])
+            .unwrap();
+        // 1, 2, 3: the bold 3 is now last and the italic 2 in the middle.
+        assert!(book.style_at(S, at("A3")).bold);
+        assert!(!book.style_at(S, at("A1")).bold);
+        assert!(book.style_at(S, at("A2")).italic);
+        assert!(!book.style_at(S, at("A3")).italic);
+        book.undo_sort(undo);
+        assert!(book.style_at(S, at("A1")).bold);
+        assert!(book.style_at(S, at("A3")).italic);
+        assert!(!book.style_at(S, at("A2")).italic);
     }
 
     #[test]
