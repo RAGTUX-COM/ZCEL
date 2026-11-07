@@ -23,6 +23,10 @@ enum Drag {
     Cells,
     /// Extending a whole-row or whole-column selection over headers.
     Lines,
+    /// Dragging the fill handle; `target` is where releasing would fill.
+    Fill {
+        target: CellRange,
+    },
     /// Dragging a column's right edge.
     Resize {
         col: u32,
@@ -107,6 +111,8 @@ const NAME_BOX_W: f32 = 96.;
 const CELL_PAD: f32 = 4.;
 /// Width of the grab area for resizing a column, centred on its right edge.
 const RESIZE_HANDLE_W: f32 = 6.;
+/// Side of the fill handle at the selection's bottom-right corner.
+const FILL_HANDLE: f32 = 7.;
 const CELL_H: f32 = 24.;
 const HEADER_W: f32 = 52.;
 const BAR_H: f32 = 32.;
@@ -178,6 +184,8 @@ actions!(
         Copy,
         Cut,
         Paste,
+        FillDown,
+        FillRight,
         Quit,
     ]
 );
@@ -338,11 +346,45 @@ impl Workbook {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.drag != Drag::Cells || event.pressed_button != Some(MouseButton::Left) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        if let Drag::Fill { .. } = self.drag {
+            // Re-render even for the same target: the view may have scrolled.
+            self.drag = Drag::Fill {
+                target: self.state.fill_preview(cell),
+            };
+            cx.notify();
+            return;
+        }
+        if self.drag != Drag::Cells {
             return;
         }
         if self.state.drag_to(cell) {
             cx.notify();
+        }
+    }
+
+    fn fill_handle_mouse_down(
+        &mut self,
+        _: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        window.focus(&self.focus);
+        if self.state.editor().is_none() {
+            self.drag = Drag::Fill {
+                target: self.state.selection(),
+            };
+            cx.notify();
+        }
+    }
+
+    /// Mouse release: a fill-handle drag fills; other drags just end.
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if let Drag::Fill { target } = std::mem::replace(&mut self.drag, Drag::None) {
+            self.update(cx, |s| s.fill_to(target));
         }
     }
 
@@ -394,6 +436,9 @@ impl Workbook {
 
     fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
+            if matches!(self.drag, Drag::Fill { .. }) {
+                cx.notify();
+            }
             self.drag = Drag::None;
             return;
         }
@@ -757,12 +802,18 @@ impl Workbook {
         }
 
         // Dashed outlines float above the cells, clipped to the cell area.
+        let fill_target = match self.drag {
+            Drag::Fill { target } if target != selection => Some(target),
+            _ => None,
+        };
         let outlines = [
             (self.state.clip_range(), colors::accent()),
             (self.state.point_range(), colors::point()),
+            (fill_target, colors::muted()),
         ]
         .into_iter()
         .filter_map(|(range, color)| self.outline(range?, color, (grid_w, grid_h)));
+        let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
 
         div()
             .flex_1()
@@ -780,8 +831,43 @@ impl Workbook {
                     .left(px(HEADER_W))
                     .size_full()
                     .overflow_hidden()
-                    .children(outlines),
+                    .children(outlines)
+                    .children(fill_handle),
             )
+    }
+
+    /// The small square at the selection's bottom-right corner, dragged to
+    /// fill, or `None` while editing or when the corner is off screen.
+    fn fill_handle(
+        &self,
+        selection: CellRange,
+        (w, h): (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let (x, y) = (
+            self.col_x(selection.end.col + 1),
+            self.row_y(selection.end.row + 1),
+        );
+        if self.state.editor().is_some() || !(0. ..=w).contains(&x) || !(0. ..=h).contains(&y) {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .left(px(x - FILL_HANDLE / 2. - 1.))
+                .top(px(y - FILL_HANDLE / 2. - 1.))
+                .size(px(FILL_HANDLE))
+                .bg(colors::accent())
+                .border_1()
+                .border_color(rgb(0xffffff))
+                .cursor(CursorStyle::Crosshair)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event, window, cx| {
+                        this.fill_handle_mouse_down(event, window, cx)
+                    }),
+                ),
+        )
     }
 
     /// Left edge of `col` relative to the first visible column.
@@ -908,8 +994,11 @@ impl Render for Workbook {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.drag = Drag::None),
-            );
+                cx.listener(|this, _, _, cx| this.end_drag(cx)),
+            )
+            .when(matches!(self.drag, Drag::Fill { .. }), |d| {
+                d.cursor(CursorStyle::Crosshair)
+            });
 
         let root = handlers!(root, cx, {
             MoveUp => |s| s.arrow(Direction::Up, false),
@@ -954,6 +1043,8 @@ impl Render for Workbook {
             DecreaseDecimal => |s| s.change_decimals(-1),
             Undo => GridState::undo,
             Redo => GridState::redo,
+            FillDown => GridState::fill_down,
+            FillRight => GridState::fill_right,
         });
 
         let root = root
@@ -1058,6 +1149,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-c"), Copy, ctx),
             KeyBinding::new(&format!("{m}-x"), Cut, ctx),
             KeyBinding::new(&format!("{m}-v"), Paste, ctx),
+            KeyBinding::new(&format!("{m}-d"), FillDown, ctx),
+            KeyBinding::new(&format!("{m}-r"), FillRight, ctx),
             KeyBinding::new(&format!("{m}-n"), NewWindow, ctx),
             KeyBinding::new(&format!("{m}-o"), Open, ctx),
             KeyBinding::new(&format!("{m}-s"), Save, ctx),
@@ -1105,6 +1198,8 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Cut", Cut),
                 MenuItem::action("Copy", Copy),
                 MenuItem::action("Paste", Paste),
+                MenuItem::action("Fill Down", FillDown),
+                MenuItem::action("Fill Right", FillRight),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
             ],
