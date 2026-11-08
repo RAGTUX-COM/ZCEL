@@ -104,6 +104,7 @@ impl GridState {
                 scope: None,
                 formula: previous,
             }),
+            validation: None,
             view: self.view(),
         });
         self.redo.clear();

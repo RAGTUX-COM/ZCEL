@@ -243,8 +243,15 @@ impl GridState {
         self.tab_origin = None;
     }
 
-    /// Writes a fill as one undoable step.
+    /// Writes a fill, with the source's validation rules, as one undoable
+    /// step.
     fn fill(&mut self, fill: Fill) {
+        let validation = self.fill_validations(fill.source, fill.dest, fill.vertical);
+        self.fill_cells(fill);
+        self.end_fill_validations(validation);
+    }
+
+    fn fill_cells(&mut self, fill: Fill) {
         let sheet = self.sheet;
         let book = &self.book;
         let (source_start, source_len) = fill.source_span();
@@ -409,6 +416,7 @@ impl GridState {
             lines: None,
             data: None,
             names: None,
+            validation: None,
             view,
         });
         self.redo.clear();

@@ -68,6 +68,7 @@ pub struct SortUndo {
     cell_formats: Vec<(CellRef, NumberFormat)>,
     styles: Vec<(CellRange, StylePatch)>,
     cell_styles: Vec<(CellRef, CellStyle)>,
+    validations: Vec<super::ValidationRule>,
 }
 
 impl SortUndo {
@@ -219,6 +220,7 @@ impl Book {
             .map(|(at, s)| (*at, *s))
             .collect();
         cell_styles.sort_unstable_by_key(|(at, _)| *at);
+        let validations = grid.validations.clone();
 
         let taken: Vec<(CellRef, Cell)> = cells
             .iter()
@@ -282,6 +284,7 @@ impl Book {
                     parts.into_iter().map(move |r| (r, patch))
                 })
                 .collect();
+            super::validation::sort_rows(grid, cols, &moved, &dest);
         }
         touched.sort_unstable();
         touched.dedup();
@@ -296,6 +299,7 @@ impl Book {
             cell_formats,
             styles,
             cell_styles,
+            validations,
         })
     }
 
@@ -312,6 +316,7 @@ impl Book {
             cell_formats,
             styles,
             cell_styles,
+            validations,
         } = undo;
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
@@ -338,6 +343,7 @@ impl Book {
             grid.styles = styles;
             grid.cell_styles.retain(|at, _| !in_rows(at));
             grid.cell_styles.extend(cell_styles);
+            grid.validations = validations;
         }
         touched.sort_unstable();
         touched.dedup();
@@ -405,7 +411,7 @@ impl Book {
 /// `dest` says, within columns `cols`; `None` when the layer is unchanged.
 /// Parts outside the columns keep the layer's rows, and inside them each
 /// moved row takes its format along.
-fn permute_layer(
+pub(super) fn permute_layer(
     layer: CellRange,
     cols: (u32, u32),
     moved: &[u32],

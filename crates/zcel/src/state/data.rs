@@ -157,6 +157,7 @@ impl GridState {
             lines: None,
             data: Some(step),
             names: None,
+            validation: None,
             view,
         });
         self.redo.clear();
