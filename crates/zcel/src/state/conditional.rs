@@ -1,0 +1,261 @@
+//! Conditional formats on the current sheet: what they do to the cells on
+//! screen, and adding, reordering and clearing rules, each one undoable
+//! step.
+
+use std::collections::HashMap;
+
+use zcel_core::{
+    CellRef, ConditionalEval, ConditionalLook, ConditionalRule, Rule, SheetId, StylePatch,
+};
+
+use super::GridState;
+
+/// Looks kept at most; past this the cache starts over.
+const MAX_LOOKS: usize = 200_000;
+
+/// What the current sheet's conditional formats do to cells, worked out
+/// as cells are drawn and kept until the sheet changes.
+#[derive(Debug, Default)]
+pub(super) struct LookCache {
+    /// The revision and sheet the looks are for.
+    key: Option<(u64, SheetId)>,
+    eval: Option<ConditionalEval>,
+    looks: HashMap<CellRef, Option<ConditionalLook>>,
+}
+
+impl GridState {
+    /// What conditional formats do to a cell of the current sheet, for the
+    /// values it holds now.
+    pub fn conditional_look(&self, at: CellRef) -> Option<ConditionalLook> {
+        if self.book.conditional_rules(self.sheet).is_empty() {
+            return None;
+        }
+        let mut cache = self.conditional.borrow_mut();
+        let key = (self.revision, self.sheet);
+        if cache.key != Some(key) || cache.looks.len() >= MAX_LOOKS {
+            *cache = LookCache {
+                key: Some(key),
+                eval: Some(self.book.conditional_eval(self.sheet)),
+                looks: HashMap::new(),
+            };
+        }
+        let LookCache { eval, looks, .. } = &mut *cache;
+        let eval = eval.as_ref()?;
+        looks
+            .entry(at)
+            .or_insert_with(|| self.book.conditional_look(eval, at))
+            .clone()
+    }
+
+    /// The current sheet's conditional formats, highest priority first.
+    pub fn conditional_rules(&self) -> &[ConditionalRule] {
+        self.book.conditional_rules(self.sheet)
+    }
+
+    /// Adds a rule for the selection, ahead of the sheet's other rules, as
+    /// one undoable step. Formulas are written for the selection's
+    /// top-left cell.
+    pub fn add_conditional_rule(
+        &mut self,
+        rule: Rule,
+        format: StylePatch,
+        stop_if_true: bool,
+    ) -> Result<(), String> {
+        let mut result = Ok(());
+        self.restyle_if(|book, sheet, range| {
+            let mut rule = ConditionalRule::new(vec![range], rule, format);
+            rule.stop_if_true = stop_if_true && rule.rule.has_format();
+            match book.add_conditional_rule(sheet, rule) {
+                Ok(()) => true,
+                Err(e) => {
+                    result = Err(e.to_string());
+                    false
+                }
+            }
+        });
+        result
+    }
+
+    /// Removes the rule at `index`, as one undoable step.
+    pub fn remove_conditional_rule(&mut self, index: usize) {
+        self.restyle_if(|book, sheet, _| book.remove_conditional_rule(sheet, index).is_some());
+    }
+
+    /// Raises (or lowers) the rule at `index` past its neighbour, as one
+    /// undoable step.
+    pub fn move_conditional_rule(&mut self, index: usize, up: bool) {
+        self.restyle_if(|book, sheet, _| book.move_conditional_rule(sheet, index, up));
+    }
+
+    /// Switches "stop if true" for the rule at `index`, as one undoable step.
+    pub fn toggle_stop_if_true(&mut self, index: usize) {
+        self.restyle_if(|book, sheet, _| {
+            let Some(mut rule) = book.conditional_rules(sheet).get(index).cloned() else {
+                return false;
+            };
+            if !rule.rule.has_format() {
+                return false;
+            }
+            rule.stop_if_true ^= true;
+            book.replace_conditional_rule(sheet, index, rule).is_ok()
+        });
+    }
+
+    /// Takes the selection out of every rule's ranges (or with
+    /// `whole_sheet`, removes every rule of the sheet), as one undoable
+    /// step. Returns whether there was anything to clear.
+    pub fn clear_conditional_rules(&mut self, whole_sheet: bool) -> bool {
+        self.restyle_if(|book, sheet, range| {
+            book.clear_conditional_rules(sheet, (!whole_sheet).then_some(range))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::{Book, Color, Comparison};
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state() -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(10, 500.);
+        s
+    }
+
+    const RED: Color = Color::rgb(0xFFC7CE);
+
+    fn red() -> StylePatch {
+        StylePatch {
+            fill: Some(Some(RED)),
+            ..StylePatch::default()
+        }
+    }
+
+    fn over(n: &str) -> Rule {
+        Rule::CellIs {
+            op: Comparison::Greater,
+            value: n.into(),
+            second: None,
+        }
+    }
+
+    #[test]
+    fn rules_colour_cells_and_follow_their_values() {
+        let mut s = state();
+        s.set_cell(at("A1"), "5").unwrap();
+        s.set_cell(at("A2"), "50").unwrap();
+        s.select(at("A1"), false);
+        s.select(at("A3"), true);
+        s.add_conditional_rule(over("10"), red(), false).unwrap();
+        assert_eq!(s.style_at(at("A2")).fill, Some(RED));
+        assert_eq!(s.style_at(at("A1")).fill, None);
+
+        // Typing a new value recolours the cell.
+        s.select(at("A1"), false);
+        s.type_text("99");
+        s.confirm(true);
+        assert_eq!(s.style_at(at("A1")).fill, Some(RED));
+        // Toggles go by the cell's own style, not what rules lay over it.
+        s.select(at("A1"), false);
+        s.add_conditional_rule(
+            Rule::Expression("TRUE".into()),
+            StylePatch {
+                bold: Some(true),
+                ..StylePatch::default()
+            },
+            false,
+        )
+        .unwrap();
+        assert!(s.style_at(at("A1")).bold);
+        s.toggle_font(crate::state::FontToggle::Bold);
+        assert!(s.book.style_at(s.sheet(), at("A1")).bold, "turned on");
+    }
+
+    #[test]
+    fn rule_changes_are_undoable() {
+        let mut s = state();
+        s.set_cell(at("B2"), "20").unwrap();
+        s.select(at("B2"), false);
+        assert!(
+            s.add_conditional_rule(Rule::Expression("1+".into()), red(), false)
+                .is_err()
+        );
+        assert!(!s.can_undo(), "a bad formula changes nothing");
+
+        s.add_conditional_rule(over("10"), red(), false).unwrap();
+        s.add_conditional_rule(over("15"), StylePatch::default(), true)
+            .unwrap();
+        assert_eq!(s.conditional_rules().len(), 2);
+        assert!(s.conditional_rules()[0].stop_if_true);
+        assert_eq!(s.style_at(at("B2")).fill, None, "stopped by the first");
+
+        s.toggle_stop_if_true(0);
+        assert_eq!(s.style_at(at("B2")).fill, Some(RED));
+        s.move_conditional_rule(1, true);
+        assert_eq!(s.conditional_rules()[0].rule, over("10"));
+        s.remove_conditional_rule(1);
+        assert_eq!(s.conditional_rules().len(), 1);
+
+        for _ in 0..3 {
+            s.undo();
+        }
+        assert_eq!(s.conditional_rules()[0].rule, over("15"));
+        assert!(s.conditional_rules()[0].stop_if_true);
+        assert_eq!(s.style_at(at("B2")).fill, None);
+        s.undo();
+        s.undo();
+        assert!(s.conditional_rules().is_empty());
+        assert_eq!(s.style_at(at("B2")).fill, None);
+        s.redo();
+        assert_eq!(s.style_at(at("B2")).fill, Some(RED));
+    }
+
+    #[test]
+    fn clearing_from_the_selection_or_the_sheet() {
+        let mut s = state();
+        s.select(at("A1"), false);
+        s.select(at("C3"), true);
+        s.add_conditional_rule(Rule::Blanks { not: false }, red(), false)
+            .unwrap();
+        s.select(at("E5"), false);
+        let depth = s.undo.len();
+        assert!(!s.clear_conditional_rules(false), "nothing there");
+        assert_eq!(s.undo.len(), depth, "and no step to undo");
+
+        s.select(at("A1"), false);
+        s.select(at("C1"), true);
+        assert!(s.clear_conditional_rules(false));
+        assert_eq!(s.style_at(at("B1")).fill, None);
+        assert_eq!(s.style_at(at("B2")).fill, Some(RED));
+        assert!(s.clear_conditional_rules(true));
+        assert!(s.conditional_rules().is_empty());
+        s.undo();
+        // Clear Formatting takes rules off the selection too.
+        s.select(at("B2"), false);
+        s.clear_formatting();
+        assert_eq!(s.style_at(at("B2")).fill, None);
+        assert_eq!(s.style_at(at("B3")).fill, Some(RED));
+        s.undo();
+        assert_eq!(s.style_at(at("B2")).fill, Some(RED));
+        s.undo();
+        assert_eq!(s.style_at(at("B1")).fill, Some(RED));
+    }
+
+    #[test]
+    fn rules_move_with_inserted_rows_and_undo() {
+        let mut s = state();
+        s.select(at("A2"), false);
+        s.add_conditional_rule(Rule::Blanks { not: false }, red(), false)
+            .unwrap();
+        s.select(at("A1"), false);
+        s.insert_lines(zcel_core::Axis::Rows).unwrap();
+        assert_eq!(s.style_at(at("A3")).fill, Some(RED));
+        assert_eq!(s.style_at(at("A2")).fill, None);
+        s.undo();
+        assert_eq!(s.style_at(at("A2")).fill, Some(RED));
+    }
+}

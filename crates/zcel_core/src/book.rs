@@ -10,16 +10,18 @@ use crate::{
     Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
     MAX_ROWS, NumberFormat, SheetId,
 };
-use crate::{CellStyle, StylePatch};
+use crate::{CellStyle, ConditionalRule, StylePatch};
 
 mod styles;
 
+mod conditional;
 mod filter;
 mod merges;
 mod names;
 mod sort;
 mod validation;
 
+pub use conditional::{ConditionalEval, RuleError};
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
@@ -105,6 +107,8 @@ struct Grid {
     merges: Vec<CellRange>,
     /// Data validation rules, whose cells never overlap.
     validations: Vec<ValidationRule>,
+    /// Conditional formats, highest priority first.
+    conditional: Vec<ConditionalRule>,
 }
 
 #[derive(Debug, Clone)]
@@ -184,6 +188,7 @@ struct Layout {
     filter: Option<AutoFilter>,
     frozen: Frozen,
     merges: Vec<CellRange>,
+    conditional: Vec<ConditionalRule>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -310,6 +315,7 @@ impl Book {
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
+        self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
         }
@@ -339,6 +345,7 @@ impl Book {
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
         self.rename_sheet_in_validations(&old, None);
+        self.rename_sheet_in_conditional(&old, None);
 
         for addr in &readers {
             let input = self.cell(*addr).expect("formula cells exist").input.clone();
@@ -807,6 +814,7 @@ impl Book {
             filter: grid.filter.clone(),
             frozen: grid.frozen,
             merges: grid.merges.clone(),
+            conditional: grid.conditional.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -851,6 +859,7 @@ impl Book {
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
             grid.merges = layout.merges;
+            grid.conditional = layout.conditional;
         }
         for (addr, cell) in before {
             self.put(addr, cell);
@@ -881,6 +890,7 @@ impl Book {
                 rewrites.insert(addr, format!("={text}"));
             }
         }
+        self.shift_conditional(sheet, &edit);
 
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = std::mem::take(&mut grid.formats)

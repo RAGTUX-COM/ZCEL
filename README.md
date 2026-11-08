@@ -22,7 +22,10 @@ cargo test --workspace
 
 xlsx files keep every sheet, formulas (including references between
 sheets), defined names (book-wide and per-sheet), number formats, cell styles (bold, italic, underline,
-strikethrough, font and fill colours, alignment, borders), data validation
+strikethrough, font and fill colours, alignment, borders), conditional
+formatting (rules comparing values or text, formulas, top/bottom and
+above/below average, duplicates, blanks, errors and dates, with their
+formats, and colour scales, data bars and icon sets), data validation
 rules (whole numbers, decimals, lists, dates, times, text lengths and custom
 formulas, with their input messages and error alerts, including the
 extension form Excel uses for lists read from other sheets), column widths,

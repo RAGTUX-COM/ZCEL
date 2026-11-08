@@ -1,10 +1,12 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
 //! xlsx files keep every worksheet, with defined names, number formats,
-//! cell styles, data validation, column widths and merged cells. CSV holds
-//! one sheet of values only: saving writes what cells display, and loading
-//! treats every field as data, never as a formula.
+//! cell styles, conditional formats, data validation, column widths and
+//! merged cells. CSV holds one sheet of values only: saving writes what
+//! cells display, and loading treats every field as data, never as a
+//! formula.
 
+mod conditional;
 mod layout;
 mod merges;
 mod names;
@@ -257,6 +259,11 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
             }
         }
     }
+    for (name, rules) in conditional::read_conditional_formats(path).unwrap_or_default() {
+        if let Some(sheet) = book.sheet_by_name(&name) {
+            book.set_conditional_rules(sheet, rules);
+        }
+    }
     Ok(book)
 }
 
@@ -284,6 +291,7 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
         }
         write_filter(book, sheet, worksheet)?;
         validation::write(book, sheet, worksheet)?;
+        conditional::write_conditional_formats(book, sheet, worksheet)?;
         let frozen = book.frozen(sheet);
         if !frozen.is_none() {
             // Frozen columns are below MAX_COLS, so they fit in a u16.

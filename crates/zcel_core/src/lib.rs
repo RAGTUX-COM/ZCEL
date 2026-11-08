@@ -5,6 +5,7 @@
 
 mod address;
 mod book;
+pub mod conditional;
 pub mod delimited;
 mod editor;
 pub mod fill;
@@ -24,6 +25,11 @@ pub use book::{
     AutoFilter, Book, ColumnFilter, DefinedName, FilterSnapshot, LinesUndo, MAX_MERGE_CELLS,
     MergeError, NameError, SheetError, SortError, SortKey, SortUndo, ValidationRule,
     ValidationSnapshot, compare_values,
+};
+pub use book::{ConditionalEval, RuleError};
+pub use conditional::{
+    BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet, IconStyle,
+    IconThreshold, Rule, ScalePoint, TextMatch, Threshold, ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
 pub use format::NumberFormat;

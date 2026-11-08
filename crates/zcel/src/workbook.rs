@@ -98,6 +98,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
+mod conditional;
 mod document;
 mod filter;
 mod find;
@@ -270,6 +271,8 @@ pub struct Workbook {
     filter_menu: Option<filter::FilterMenu>,
     /// The Data Validation dialog and list dropdown.
     validation: validation::ValidationUi,
+    /// The conditional formatting rule bar and rules panel.
+    conditional: conditional::ConditionalUi,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
 }
@@ -304,6 +307,7 @@ impl Workbook {
             find: find::FindBar::new(cx),
             filter_menu: None,
             validation: validation::ValidationUi::new(cx),
+            conditional: conditional::ConditionalUi::new(cx),
         }
     }
 
@@ -647,9 +651,14 @@ impl Workbook {
         let selected = selection.contains(cell) && !selection.is_single();
         let style = self.state.style_at(cell);
         // A merged cell is drawn over its cells (see `merge_layer`); they
-        // pass clicks on to it.
+        // pass clicks on to it. Data bars and icons are not drawn under it.
         let merge = self.state.merge_at(cell);
         let target = merge.map_or(cell, |m| m.start);
+        let editing = is_active && self.state.editor().is_some();
+        let (extras, hide_value) = match editing || merge.is_some() {
+            false => self.conditional_extras(cell),
+            true => (Vec::new(), false),
+        };
 
         let base = div()
             .w(px(self.state.col_width(cell.col)))
@@ -670,6 +679,8 @@ impl Workbook {
                 self.state.point_range().is_some_and(|r| r.contains(cell)),
                 |d| d.bg(colors::point_bg()),
             )
+            .relative()
+            .children(extras)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
@@ -691,7 +702,7 @@ impl Workbook {
                 .child(with_caret(editor.buffer.split_at_cursor()));
         }
 
-        let Some(value) = self.state.value(cell) else {
+        let Some(value) = self.state.value(cell).filter(|_| !hide_value) else {
             return base;
         };
         if layout.spill.is_some() {
@@ -762,7 +773,8 @@ impl Workbook {
             - STATUS_H
             - CELL_H
             - tabs::TAB_BAR_H
-            - self.find.height();
+            - self.find.height()
+            - self.conditional.height();
         // Whole rows drive scrolling; one extra partial row/column fills the edge.
         let full_rows = (grid_h / CELL_H).floor();
         self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
@@ -1146,17 +1158,22 @@ impl Render for Workbook {
         let root = Self::on_merge_actions(root, cx);
 
         let root = self.find_actions(root, cx);
+        let root = self.conditional_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
+        let rule_bar = self.render_rule_bar(window, cx);
+        let rules_panel = self.render_rules_panel(cx);
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let validation_popups = self.render_validation_popups(window, cx);
         root.child(self.render_formula_bar(cx))
             .children(find_bar)
+            .children(rule_bar)
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar())
             .children(filter_menu)
             .children(validation_popups)
+            .children(rules_panel)
     }
 }
 
@@ -1310,6 +1327,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .into_iter()
             .chain(styling::menu_items())
             .chain(merges::menu_items())
+            .chain(conditional::menu_items())
             .collect(),
         },
         Menu {

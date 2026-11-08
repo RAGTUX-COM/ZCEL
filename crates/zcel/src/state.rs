@@ -27,6 +27,8 @@ pub use panes::FreezeError;
 
 mod styling;
 
+mod conditional;
+
 mod names;
 
 use names::NameStep;
@@ -254,6 +256,9 @@ pub struct GridState {
     digit_width: f32,
     /// A validation alert waiting for an answer, and circled cells.
     validating: validation::Validating,
+    /// What conditional formats do to the cells drawn, until the sheet
+    /// changes.
+    conditional: std::cell::RefCell<conditional::LookCache>,
 }
 
 impl GridState {
@@ -278,6 +283,7 @@ impl GridState {
             viewport_width: 100.,
             digit_width: 7.,
             validating: validation::Validating::default(),
+            conditional: Default::default(),
         }
     }
 
