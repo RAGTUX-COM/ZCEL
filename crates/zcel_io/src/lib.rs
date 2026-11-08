@@ -1,14 +1,15 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
 //! xlsx files keep every worksheet, with defined names, number formats,
-//! cell styles, column widths and merged cells. CSV holds one sheet of
-//! values only: saving writes what cells display, and loading treats every
-//! field as data, never as a formula.
+//! cell styles, data validation, column widths and merged cells. CSV holds
+//! one sheet of values only: saving writes what cells display, and loading
+//! treats every field as data, never as a formula.
 
 mod layout;
 mod merges;
 mod names;
 mod styles;
+mod validation;
 
 use std::fmt;
 use std::path::Path;
@@ -227,6 +228,8 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     values.extend(formulas);
     book.apply(&values);
     merges::read_merges(&mut workbook, &names, &sheets, &mut book);
+    let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
+    validation::load(path, &mut book, &named);
 
     if let Some(layouts) = layout::read_layout(path) {
         let mut parsed: HashMap<String, NumberFormat> = HashMap::new();
@@ -280,6 +283,7 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
         write_filter(book, sheet, worksheet)?;
+        validation::write(book, sheet, worksheet)?;
         let frozen = book.frozen(sheet);
         if !frozen.is_none() {
             // Frozen columns are below MAX_COLS, so they fit in a u16.

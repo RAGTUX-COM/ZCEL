@@ -32,8 +32,11 @@ mod names;
 use names::NameStep;
 
 mod merges;
+mod validation;
 
 pub use merges::MergeKind;
+pub use validation::AlertChoice;
+use validation::{Resume, ValidationStep};
 
 pub use styling::FontToggle;
 use styling::FormatLayers;
@@ -67,6 +70,8 @@ struct Change {
     data: Option<DataStep>,
     /// A defined name, to put back.
     names: Option<NameStep>,
+    /// Validation rules, to put back.
+    validation: Option<ValidationStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -105,6 +110,8 @@ struct Clip {
     cut: bool,
     /// The text put on the system clipboard, to recognise our own copy.
     text: String,
+    /// The validation rules of the copied cells, which pasting brings.
+    validations: Vec<zcel_core::ValidationRule>,
 }
 
 impl Clip {
@@ -134,6 +141,7 @@ impl Clip {
             verbatim: true,
             cut: false,
             text: text.to_owned(),
+            validations: Vec::new(),
         }
     }
 }
@@ -244,6 +252,8 @@ pub struct GridState {
     /// Width of a digit in the grid's font, in pixels: converts column
     /// widths, which files store in characters, to pixels.
     digit_width: f32,
+    /// A validation alert waiting for an answer, and circled cells.
+    validating: validation::Validating,
 }
 
 impl GridState {
@@ -267,6 +277,7 @@ impl GridState {
             visible_rows: 1,
             viewport_width: 100.,
             digit_width: 7.,
+            validating: validation::Validating::default(),
         }
     }
 
@@ -605,6 +616,7 @@ impl GridState {
     /// Selects `cell` (all of it, if merged), or extends the selection to it.
     pub fn select(&mut self, cell: CellRef, extend: bool) {
         if !self.commit() {
+            self.refused(Resume::Select(cell, extend));
             return;
         }
         let previous = self.extent;
@@ -782,6 +794,7 @@ impl GridState {
     /// Enter / Shift+Enter: commit, then move down / up.
     pub fn confirm(&mut self, forward: bool) {
         if !self.commit() {
+            self.refused(Resume::Confirm(forward));
             return;
         }
         if !self.selection_is_cell() {
@@ -800,6 +813,7 @@ impl GridState {
     /// Tab / Shift+Tab: commit, then move right / left.
     pub fn tab(&mut self, forward: bool) {
         if !self.commit() {
+            self.refused(Resume::Tab(forward));
             return;
         }
         if !self.selection_is_cell() {
@@ -918,6 +932,9 @@ impl GridState {
             self.error = Some(e.to_string());
             return false;
         }
+        if !self.passes_validation(&text) {
+            return false;
+        }
         self.editor = None;
         self.error = None;
         if self.input(self.active).unwrap_or_default() != text {
@@ -964,6 +981,7 @@ impl GridState {
             lines: None,
             data: None,
             names: None,
+            validation: None,
             view,
         });
         self.redo.clear();
@@ -983,6 +1001,7 @@ impl GridState {
             lines: None,
             data: None,
             names: None,
+            validation: None,
             view: self.view(),
         });
         self.redo.clear();
@@ -1057,6 +1076,7 @@ impl GridState {
             lines: Some(LinesStep::Undo(Box::new(undo))),
             data: None,
             names: None,
+            validation: None,
             view,
         });
         self.redo.clear();
@@ -1120,6 +1140,7 @@ impl GridState {
         let formats = change
             .formats
             .map(|layers| layers.restore(&mut self.book, sheet));
+        let validation = change.validation.map(|step| step.restore(&mut self.book));
         self.revision += 1;
         // Show the change where it happened.
         if sheet != self.sheet {
@@ -1134,6 +1155,7 @@ impl GridState {
             lines,
             data,
             names,
+            validation,
             view: change.view,
         }
     }
@@ -1194,6 +1216,7 @@ impl GridState {
             verbatim: cut,
             cut,
             text: text.clone(),
+            validations: self.book.validations_in(self.sheet, source),
         });
         Some(text)
     }
@@ -1256,6 +1279,7 @@ impl GridState {
         let merges = self.pasted_merges(&clip, dest, (tile_rows, tile_cols))?;
         // Order matters: later edits to the same cell win.
         let sheet = self.sheet;
+        let mut origins = Vec::new();
         let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
         if let (true, Some(source_sheet)) = (clip.cut, clip.sheet) {
             edits.extend(
@@ -1276,6 +1300,7 @@ impl GridState {
                     i64::from(start.row) + i64::from(tile_row * rows),
                     i64::from(start.col) + i64::from(tile_col * cols),
                 );
+                origins.push(start.offset(i64::from(tile_row * rows), i64::from(tile_col * cols)));
                 for (from, input) in &clip.cells {
                     let row = origin.0 + i64::from(from.row - clip.source.start.row);
                     let col = origin.1 + i64::from(from.col - clip.source.start.col);
@@ -1300,12 +1325,14 @@ impl GridState {
                 }
             }
         }
+        let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
         let layers = merges.map(|merges| {
             let previous = FormatLayers::capture(&self.book, sheet);
             self.book.set_merges(sheet, merges);
             previous
         });
         self.apply_with(edits, layers);
+        self.paste_validations(&clip, dest, &origins, before, undo_len);
         self.anchor = dest.start;
         self.active = dest.start;
         self.extent = dest.end;

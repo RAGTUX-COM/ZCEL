@@ -16,12 +16,14 @@ mod range;
 mod search;
 mod sheet_id;
 pub mod style;
+pub mod validation;
 mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, ColumnFilter, DefinedName, FilterSnapshot, LinesUndo, MAX_MERGE_CELLS,
-    MergeError, NameError, SheetError, SortError, SortKey, SortUndo, compare_values,
+    MergeError, NameError, SheetError, SortError, SortKey, SortUndo, ValidationRule,
+    ValidationSnapshot, compare_values,
 };
 pub use editor::TextBuffer;
 pub use format::NumberFormat;
@@ -32,4 +34,5 @@ pub use range::CellRange;
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
 pub use style::{Border, BorderStyle, Borders, CellStyle, Color, HAlign, Side, StylePatch, VAlign};
+pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

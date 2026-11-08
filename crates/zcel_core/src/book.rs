@@ -18,11 +18,13 @@ mod filter;
 mod merges;
 mod names;
 mod sort;
+mod validation;
 
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use validation::{ValidationRule, ValidationSnapshot};
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
 /// index; larger ones are kept in a list that is scanned on each change.
@@ -101,6 +103,8 @@ struct Grid {
     frozen: Frozen,
     /// Merged ranges, which never overlap.
     merges: Vec<CellRange>,
+    /// Data validation rules, whose cells never overlap.
+    validations: Vec<ValidationRule>,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +157,8 @@ pub struct LinesUndo {
     layout: Layout,
     /// Defined names before the edit moved their references.
     names: Vec<DefinedName>,
+    /// Every sheet's validation rules before the edit moved them.
+    validations: ValidationSnapshot,
 }
 
 impl LinesUndo {
@@ -303,6 +309,7 @@ impl Book {
             );
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
+        self.rename_sheet_in_validations(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
         }
@@ -331,6 +338,7 @@ impl Book {
         self.sheets.remove(index);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
+        self.rename_sheet_in_validations(&old, None);
 
         for addr in &readers {
             let input = self.cell(*addr).expect("formula cells exist").input.clone();
@@ -802,6 +810,7 @@ impl Book {
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
+        let validations = self.edit_lines_in_validations(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
@@ -814,6 +823,7 @@ impl Book {
             before,
             layout,
             names,
+            validations,
         })
     }
 
@@ -826,8 +836,10 @@ impl Book {
             before,
             layout,
             names,
+            validations,
         } = undo;
         self.names = names;
+        self.restore_validations(validations);
         let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = layout.formats;

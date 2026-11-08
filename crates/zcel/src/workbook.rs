@@ -106,6 +106,7 @@ mod name_box;
 mod panes;
 mod styling;
 mod tabs;
+mod validation;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
@@ -267,6 +268,8 @@ pub struct Workbook {
     find: find::FindBar,
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
+    /// The Data Validation dialog and list dropdown.
+    validation: validation::ValidationUi,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
 }
@@ -300,11 +303,16 @@ impl Workbook {
             name_box_focus: cx.focus_handle(),
             find: find::FindBar::new(cx),
             filter_menu: None,
+            validation: validation::ValidationUi::new(cx),
         }
     }
 
     /// Runs `f` on the grid state and re-renders.
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
+        // The grid waits while a dialog is open over it.
+        if self.validation.is_modal() {
+            return;
+        }
         let revision = self.state.revision();
         f(&mut self.state);
         if self.state.revision() != revision {
@@ -882,6 +890,7 @@ impl Workbook {
                     .size_full()
                     .overflow_hidden()
                     .children(outlines)
+                    .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(fill_handle),
             )
     }
@@ -1081,7 +1090,7 @@ impl Render for Workbook {
             Redo => GridState::redo,
         });
 
-        let root = styling::on_actions(root, cx)
+        let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
@@ -1140,12 +1149,14 @@ impl Render for Workbook {
         let find_bar = self.render_find_bar(window, cx);
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
+        let validation_popups = self.render_validation_popups(window, cx);
         root.child(self.render_formula_bar(cx))
             .children(find_bar)
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar())
             .children(filter_menu)
+            .children(validation_popups)
     }
 }
 
@@ -1212,6 +1223,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         ]);
     }
     bindings.extend(styling::key_bindings());
+    bindings.extend(validation::key_bindings());
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
@@ -1307,7 +1319,10 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Sort Descending", SortDescending),
                 MenuItem::separator(),
                 MenuItem::action("Filter", ToggleFilter),
-            ],
+            ]
+            .into_iter()
+            .chain(validation::menu_items())
+            .collect(),
         },
     ]
 }
