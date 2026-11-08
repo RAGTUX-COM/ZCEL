@@ -6,6 +6,7 @@ mod parse;
 
 pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, evaluate};
+pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, canonical, parse, parse_with, quote_sheet_name,
     rename_sheet_references, shift_references,
@@ -86,6 +87,35 @@ impl Expr {
         out.sort_by_key(|(s, r)| (*s, r.start, r.end));
         out.dedup();
         out
+    }
+
+    /// Calls `f` with every defined name the formula uses, in order and
+    /// with repeats.
+    pub fn for_each_name<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+        match self {
+            Self::Name(name) => f(name),
+            Self::Unary(_, e) => e.for_each_name(f),
+            Self::Binary(_, l, r) => {
+                l.for_each_name(f);
+                r.for_each_name(f);
+            }
+            Self::Call(_, args) => args.iter().for_each(|a| a.for_each_name(f)),
+            Self::Number(_)
+            | Self::Text(_)
+            | Self::Bool(_)
+            | Self::Error(_)
+            | Self::Ref(_)
+            | Self::Range(_)
+            | Self::SheetRef(..)
+            | Self::Empty => {}
+        }
+    }
+
+    /// Whether the formula uses any defined name.
+    pub fn uses_names(&self) -> bool {
+        let mut any = false;
+        self.for_each_name(&mut |_| any = true);
+        any
     }
 
     fn collect_references(&self, out: &mut Vec<(Option<SheetId>, CellRange)>) {

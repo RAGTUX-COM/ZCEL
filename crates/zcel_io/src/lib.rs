@@ -1,11 +1,12 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
-//! xlsx files keep every worksheet, with number formats, cell styles and
-//! column widths. CSV holds one sheet of values only:
+//! xlsx files keep every worksheet, with defined names, number formats,
+//! cell styles and column widths. CSV holds one sheet of values only:
 //! saving writes what cells display, and loading treats every field as
 //! data, never as a formula.
 
 mod layout;
+mod names;
 mod styles;
 
 use std::fmt;
@@ -178,6 +179,25 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
         sheets.push(sheet);
     }
 
+    // Names before formulas, so formulas link to what they name.
+    for def in names::read_defined_names(path).unwrap_or_default() {
+        // Built-in names (print areas, the filter range) are not ours to
+        // keep; the writer adds the filter range itself.
+        if def.name.starts_with("_xlnm.") {
+            continue;
+        }
+        let scope = match &def.sheet {
+            Some(name) => match book.sheet_by_name(name) {
+                Some(sheet) => Some(sheet),
+                None => continue,
+            },
+            None => None,
+        };
+        // Definitions we cannot read, such as references to other files,
+        // are left out.
+        let _ = book.define_name(&def.name, scope, &def.formula.replace("_xlfn.", ""));
+    }
+
     // Cached values first; formulas we can parse then replace them.
     let mut values = Vec::new();
     let mut formulas = Vec::new();
@@ -303,6 +323,17 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
                 },
             }
         }
+    }
+    for name in book.names() {
+        let full = match name.scope() {
+            Some(sheet) => format!(
+                "{}!{}",
+                formula::quote_sheet_name(book.sheet_name(sheet)),
+                name.name()
+            ),
+            None => name.name().to_owned(),
+        };
+        workbook.define_name(full, &format!("={}", formula::canonical(name.formula())))?;
     }
     workbook.save(path)?;
     Ok(())
@@ -633,6 +664,60 @@ mod tests {
         assert_eq!(widths[0].0, 2);
         assert!((widths[0].1 - 150. / 7.).abs() < 1. / 256., "{widths:?}");
         assert_eq!(loaded.col_widths(summary).count(), 0);
+    }
+
+    #[test]
+    fn xlsx_round_trips_defined_names() {
+        use calamine::Reader;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("names.xlsx");
+        let mut book = Book::new();
+        let summary = book.first_sheet();
+        let data = book.add_sheet(Some("Q1 Data"), None).unwrap();
+        for (cell, input) in [("A1", "5"), ("A2", "7"), ("B1", "0.5")] {
+            book.set_input(data, at(cell), input).unwrap();
+        }
+        book.define_name("Sales", None, "'Q1 Data'!$A$1:$A$2")
+            .unwrap();
+        book.define_name("Rate", Some(data), "'Q1 Data'!$B$1")
+            .unwrap();
+        book.define_name("Rate", None, "2").unwrap();
+        book.add_auto_filter(data, zcel_core::CellRange::new(at("A1"), at("A2")));
+        book.set_input(summary, at("A1"), "=sum(Sales)*Rate")
+            .unwrap();
+        book.set_input(data, at("C1"), "=SUM(Sales)*Rate").unwrap();
+        assert_eq!(book.display(summary, at("A1")).as_deref(), Some("24"));
+        assert_eq!(book.display(data, at("C1")).as_deref(), Some("6"));
+        save(&book, summary, &path).unwrap();
+
+        // Other spreadsheets see the names, with the sheet each belongs to.
+        let raw: calamine::Xlsx<_> = calamine::open_workbook(&path).unwrap();
+        let mut defined: Vec<(String, String)> = raw.defined_names().to_vec();
+        defined.sort();
+        assert!(
+            defined.contains(&("Sales".into(), "'Q1 Data'!$A$1:$A$2".into())),
+            "{defined:?}"
+        );
+
+        let loaded = load(&path).unwrap();
+        let summary = loaded.first_sheet();
+        let data = loaded.sheet_by_name("Q1 Data").unwrap();
+        // Names keep their case in formulas; functions are upper-cased.
+        assert_eq!(loaded.input(summary, at("A1")), Some("=SUM(Sales)*Rate"));
+        assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("24"));
+        assert_eq!(loaded.display(data, at("C1")).as_deref(), Some("6"));
+        assert_eq!(
+            loaded.name_formula("Sales", None),
+            Some("'Q1 Data'!$A$1:$A$2")
+        );
+        assert_eq!(
+            loaded.name_formula("Rate", Some(data)),
+            Some("'Q1 Data'!$B$1")
+        );
+        assert_eq!(loaded.name_formula("Rate", None), Some("2"));
+        // The filter's built-in name is the writer's, not one of ours.
+        assert_eq!(loaded.names().len(), 3);
+        assert!(loaded.auto_filter(data).is_some());
     }
 
     #[test]

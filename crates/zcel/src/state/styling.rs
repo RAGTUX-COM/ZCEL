@@ -61,6 +61,7 @@ impl GridState {
             formats: Some(previous),
             lines: None,
             data: None,
+            names: None,
             view: self.view(),
         });
         self.redo.clear();

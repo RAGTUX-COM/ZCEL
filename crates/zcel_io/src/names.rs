@@ -1,0 +1,118 @@
+//! Defined names from an xlsx package. calamine lists them without the
+//! sheet each one belongs to, so they are read from the workbook part.
+
+use std::fs::File;
+use std::path::Path;
+
+use quick_xml::Reader;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::Event;
+use zip::ZipArchive;
+
+use crate::layout::{attributes, read_entry};
+
+/// A defined name as the file has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileName {
+    pub name: String,
+    /// The worksheet the name belongs to, by name; `None` for the book.
+    pub sheet: Option<String>,
+    /// The definition, without a leading `=`.
+    pub formula: String,
+}
+
+/// Defined names in the package at `path`, or `None` if it cannot be read.
+pub fn read_defined_names(path: &Path) -> Option<Vec<FileName>> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+    Some(defined_names(&workbook))
+}
+
+/// Defined names in a workbook part. `localSheetId` counts `<sheet>`
+/// elements in order, so it is resolved to that sheet's name.
+fn defined_names(xml: &str) -> Vec<FileName> {
+    let mut reader = Reader::from_str(xml);
+    let mut sheets: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    // The name being read and the sheet index it belongs to.
+    let mut open: Option<(String, Option<usize>, String)> = None;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "sheet" => {
+                sheets.push(attributes(&e).remove("name").unwrap_or_default());
+            }
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "definedName" => {
+                let mut a = attributes(&e);
+                let local = a.get("localSheetId").and_then(|v| v.parse().ok());
+                open = a.remove("name").map(|name| (name, local, String::new()));
+            }
+            Ok(Event::Text(t)) => {
+                if let Some((_, _, text)) = &mut open {
+                    text.push_str(&t.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if let Some((_, _, text)) = &mut open {
+                    if let Ok(Some(c)) = r.resolve_char_ref() {
+                        text.push(c);
+                    } else if let Some(s) = resolve_predefined_entity(&r.xml10_content()) {
+                        text.push_str(s);
+                    }
+                }
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == "definedName" => {
+                let Some((name, local, text)) = open.take() else {
+                    continue;
+                };
+                let sheet = match local {
+                    Some(i) => match sheets.get(i) {
+                        Some(sheet) => Some(sheet.clone()),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                let formula = text.strip_prefix('=').unwrap_or(&text).to_owned();
+                out.push(FileName {
+                    name,
+                    sheet,
+                    formula,
+                });
+            }
+            Ok(Event::Eof) | Err(_) => return out,
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_book_and_sheet_names() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+            <sheets><sheet name="Budget" sheetId="1" r:id="rId1"/>
+                <sheet name="Q1 Data" sheetId="2" r:id="rId2"/></sheets>
+            <definedNames>
+                <definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Budget!$A$1:$B$4</definedName>
+                <definedName name="Label">"Q1 &amp; Q2"&amp;Budget!$A$1</definedName>
+                <definedName name="Rate" localSheetId="1">'Q1 Data'!$B$1</definedName>
+                <definedName name="Stray" localSheetId="7">1</definedName>
+            </definedNames></workbook>"#;
+        let name = |name: &str, sheet: Option<&str>, formula: &str| FileName {
+            name: name.into(),
+            sheet: sheet.map(Into::into),
+            formula: formula.into(),
+        };
+        assert_eq!(
+            defined_names(xml),
+            [
+                name("_xlnm._FilterDatabase", Some("Budget"), "Budget!$A$1:$B$4"),
+                name("Label", None, "\"Q1 & Q2\"&Budget!$A$1"),
+                name("Rate", Some("Q1 Data"), "'Q1 Data'!$B$1"),
+            ]
+        );
+    }
+}

@@ -27,6 +27,10 @@ pub use panes::FreezeError;
 
 mod styling;
 
+mod names;
+
+use names::NameStep;
+
 pub use styling::FontToggle;
 use styling::FormatLayers;
 
@@ -57,6 +61,8 @@ struct Change {
     lines: Option<LinesStep>,
     /// A sort or filter change, to reverse.
     data: Option<DataStep>,
+    /// A defined name, to put back.
+    names: Option<NameStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -919,6 +925,7 @@ impl GridState {
             formats: None,
             lines: None,
             data: None,
+            names: None,
             view,
         });
         self.redo.clear();
@@ -937,6 +944,7 @@ impl GridState {
             formats: Some(previous),
             lines: None,
             data: None,
+            names: None,
             view: self.view(),
         });
         self.redo.clear();
@@ -1009,6 +1017,7 @@ impl GridState {
             formats: None,
             lines: Some(LinesStep::Undo(Box::new(undo))),
             data: None,
+            names: None,
             view,
         });
         self.redo.clear();
@@ -1067,6 +1076,7 @@ impl GridState {
                 .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
+        let names = change.names.map(|step| self.revert_name(step));
         let edits = self.book.apply(&change.edits);
         let formats = change
             .formats
@@ -1084,6 +1094,7 @@ impl GridState {
             formats,
             lines,
             data,
+            names,
             view: change.view,
         }
     }

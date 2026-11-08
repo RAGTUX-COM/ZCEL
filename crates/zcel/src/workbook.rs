@@ -101,6 +101,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
 mod document;
 mod filter;
 mod find;
+mod name_box;
 mod panes;
 mod styling;
 mod tabs;
@@ -201,6 +202,7 @@ actions!(
         FindPrevious,
         FillDown,
         FillRight,
+        GoTo,
         Quit,
     ]
 );
@@ -258,6 +260,9 @@ pub struct Workbook {
     /// The new name while a sheet tab is being renamed.
     renaming: Option<zcel_core::TextBuffer>,
     rename_focus: FocusHandle,
+    /// The name box while it is being typed in.
+    name_box: Option<name_box::NameBox>,
+    name_box_focus: FocusHandle,
     find: find::FindBar,
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
@@ -290,6 +295,8 @@ impl Workbook {
             title: String::new(),
             renaming: None,
             rename_focus: cx.focus_handle(),
+            name_box: None,
+            name_box_focus: cx.focus_handle(),
             find: find::FindBar::new(cx),
             filter_menu: None,
         }
@@ -517,17 +524,6 @@ impl Workbook {
     // ---- Rendering -------------------------------------------------------
 
     fn render_formula_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let selection = self.state.selection();
-        let name = SharedString::from(match self.state.whole_lines() {
-            (true, true) => "All".to_owned(),
-            (true, false) => format!(
-                "{}:{}",
-                column_name(selection.start.col),
-                column_name(selection.end.col)
-            ),
-            (false, true) => format!("{}:{}", selection.start.row + 1, selection.end.row + 1),
-            (false, false) => selection.to_string(),
-        });
         let editing = self.state.editor();
         let content = match editing {
             Some(e) => with_caret(e.buffer.split_at_cursor()),
@@ -540,17 +536,7 @@ impl Workbook {
             .items_center()
             .border_b_1()
             .border_color(colors::header_border())
-            .child(
-                div()
-                    .w(px(HEADER_W + NAME_BOX_W))
-                    .h_full()
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .border_r_1()
-                    .border_color(colors::header_border())
-                    .child(name),
-            )
+            .child(self.render_name_box(cx))
             .child(
                 div()
                     .w(px(32.))
@@ -1018,6 +1004,7 @@ impl Render for Workbook {
             window.set_window_title(&title);
             self.title = title;
         }
+        self.close_blurred_name_box(window);
         let grid = self.render_grid(window, cx);
         let root = div()
             .relative()
@@ -1134,6 +1121,7 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
             .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
             .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
+            .on_action(cx.listener(|this, _: &GoTo, window, cx| this.open_name_box(window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }));
@@ -1217,6 +1205,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(styling::key_bindings());
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
+    bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     // Not Cmd+H on macOS, which hides the app.
@@ -1263,6 +1252,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Replace…", Replace),
                 MenuItem::action("Find Next", FindNext),
                 MenuItem::action("Find Previous", FindPrevious),
+                MenuItem::action("Go To…", GoTo),
             ],
         },
         panes::view_menu(),
