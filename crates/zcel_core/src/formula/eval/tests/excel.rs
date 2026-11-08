@@ -78,7 +78,7 @@ fn references_built_at_run_time() {
     check(&[
         ("ROW(F3)", "3"),
         ("COLUMN(F3)", "6"),
-        ("ROW(E2:G5)", "2"),
+        ("ROW(E2:G5)", "{2;3;4;5}"),
         ("ROWS(E1:G5)", "5"),
         ("COLUMNS(E1:G5)", "3"),
         ("ROWS(5)", "1"),
@@ -91,7 +91,7 @@ fn references_built_at_run_time() {
         ("OFFSET(A1, -1, 0)", "#REF!"),
         ("OFFSET(E1, 0, 0, 0)", "#REF!"),
         ("OFFSET(1, 0, 0)", "#VALUE!"),
-        ("OFFSET(F1, 0, 0, 2)", "#VALUE!"),
+        ("OFFSET(F1, 0, 0, 2)", "{3;5}"),
         ("INDIRECT(\"F2\")", "5"),
         ("INDIRECT(\"f\" & 4)", "9"),
         ("SUM(INDIRECT(\"F1:F3\"))", "15"),

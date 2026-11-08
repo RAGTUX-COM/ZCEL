@@ -176,6 +176,9 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
         (Expr::SheetRef(s, a), Expr::SheetRef(t, b)) if s == t => {
             range(a, b).map_or(gone, |r| Expr::SheetRef(*s, r))
         }
+        (Expr::Spill(s, a), Expr::Spill(t, b)) if s == t => {
+            moved(*a, *b).map_or(gone, |at| Expr::Spill(*s, at))
+        }
         (Expr::Unary(op, e), Expr::Unary(op2, f)) if op == op2 => {
             Expr::Unary(*op, Box::new(relocate(e, f, dr, dc)?))
         }
@@ -200,6 +203,7 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
             | Expr::Bool(_)
             | Expr::Error(_)
             | Expr::Name(_)
+            | Expr::Array(_)
             | Expr::Empty,
             _,
         ) if base == probe => base.clone(),

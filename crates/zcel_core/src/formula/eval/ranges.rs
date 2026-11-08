@@ -2,6 +2,7 @@
 //! HLOOKUP, XLOOKUP, INDEX, MATCH), conditional aggregates (SUMIF,
 //! COUNTIFS, ...), SUMPRODUCT and COUNTBLANK.
 
+use super::array::{Area, Array};
 use super::criteria::{Criterion, has_wildcards, wildcard_match};
 use super::{Arg, Eval, Result, Value, compare};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
@@ -24,27 +25,7 @@ fn kind(v: &Value) -> Option<u8> {
         Value::Number(_) => Some(0),
         Value::Text(_) => Some(1),
         Value::Bool(_) => Some(2),
-        Value::Blank | Value::Error(_) => None,
-    }
-}
-
-/// How many cells a one-row or one-column range has; `None` for a block.
-fn line_len(r: CellRange) -> Option<u32> {
-    if r.cols() == 1 {
-        Some(r.rows())
-    } else if r.rows() == 1 {
-        Some(r.cols())
-    } else {
-        None
-    }
-}
-
-/// The cell `i` steps into a one-row or one-column range.
-fn line_cell(r: CellRange, i: u32) -> CellRef {
-    if r.cols() == 1 {
-        CellRef::new(r.start.row + i, r.start.col)
-    } else {
-        CellRef::new(r.start.row, r.start.col + i)
+        Value::Blank | Value::Error(_) | Value::Array(_) => None,
     }
 }
 
@@ -59,20 +40,17 @@ impl Eval<'_> {
         }
     }
 
-    fn value_at(&self, sheet: SheetId, at: CellRef) -> Value {
-        self.cells.value(sheet, at).into()
+    /// The value of a part of an area: one value for a single cell.
+    fn part_value(&self, area: &Area, r: u32, c: u32, rows: u32, cols: u32) -> Value {
+        match area.part(r, c, rows, cols) {
+            Area::Range(sheet, range) => self.range_value(sheet, range),
+            Area::Array(a) => Array::clone(&a).into_value(),
+        }
     }
 
-    /// Where in a one-row or one-column range `seek` finds `target`, as a
+    /// Where in a one-row or one-column area `seek` finds `target`, as a
     /// 0-based position.
-    fn seek(
-        &self,
-        sheet: SheetId,
-        line: CellRange,
-        target: &Value,
-        seek: Seek,
-        reverse: bool,
-    ) -> Option<u32> {
+    fn seek(&self, line: &Area, target: &Value, seek: Seek, reverse: bool) -> Option<u32> {
         let want = kind(target)?;
         let pattern = match (seek, target) {
             (Seek::Exact { wildcards: true }, Value::Text(t)) if has_wildcards(t) => {
@@ -81,12 +59,11 @@ impl Eval<'_> {
             _ => None,
         };
         let mut best: Option<(u32, Value)> = None;
-        self.cells.for_each_cell(sheet, line, &mut |at, v| {
-            let v = Value::from(Some(v));
+        self.area_for_each(line, &mut |r, c, v| {
             if kind(&v) != Some(want) {
                 return;
             }
-            let i = (at.row - line.start.row) + (at.col - line.start.col);
+            let i = r + c;
             match seek {
                 Seek::Exact { .. } => {
                     let hit = match (&pattern, &v) {
@@ -126,45 +103,50 @@ impl Eval<'_> {
         let target = self.arg_scalar(&args[0]).check()?;
         match name {
             "LOOKUP" => {
-                let (sheet, area) = self.range_arg(&args[1])?;
+                let area = self.area(&args[1])?;
                 let nearest = Seek::Nearest {
                     below: true,
                     last_of_ties: true,
                 };
+                let (rows, cols) = (area.rows(), area.cols());
                 let Some(result) = args.get(2) else {
                     // The array form searches the first row of a wide block,
                     // else the first column, and returns from the last.
-                    let wide = area.cols() > area.rows();
+                    let wide = cols > rows;
                     let line = if wide {
-                        CellRange::new(area.start, CellRef::new(area.start.row, area.end.col))
+                        area.part(0, 0, 1, cols)
                     } else {
-                        CellRange::new(area.start, CellRef::new(area.end.row, area.start.col))
+                        area.part(0, 0, rows, 1)
                     };
                     let i = self
-                        .seek(sheet, line, &target, nearest, false)
+                        .seek(&line, &target, nearest, false)
                         .ok_or(CellError::NA)?;
-                    let at = if wide {
-                        CellRef::new(area.end.row, area.start.col + i)
-                    } else {
-                        CellRef::new(area.start.row + i, area.end.col)
-                    };
-                    return Ok(self.value_at(sheet, at));
+                    let (r, c) = if wide { (rows - 1, i) } else { (i, cols - 1) };
+                    return Ok(self.area_get(&area, r, c));
                 };
-                line_len(area).ok_or(CellError::NA)?;
-                let (ret_sheet, ret) = self.range_arg(result)?;
-                line_len(ret).ok_or(CellError::NA)?;
+                area.line_len().ok_or(CellError::NA)?;
+                let ret = self.area(result)?;
+                ret.line_len().ok_or(CellError::NA)?;
                 let i = self
-                    .seek(sheet, area, &target, nearest, false)
+                    .seek(&area, &target, nearest, false)
                     .ok_or(CellError::NA)?;
-                // A result line shorter than the lookup line reads on past its end.
-                let at = line_cell(ret, i);
-                if at.row >= crate::MAX_ROWS || at.col >= crate::MAX_COLS {
-                    return Err(CellError::Ref);
+                let (r, c) = ret.line_pos(i);
+                match ret {
+                    // A result range shorter than the lookup line reads on
+                    // past its end.
+                    Area::Range(sheet, range) => {
+                        let at = CellRef::new(range.start.row + r, range.start.col + c);
+                        if at.row >= crate::MAX_ROWS || at.col >= crate::MAX_COLS {
+                            return Err(CellError::Ref);
+                        }
+                        Ok(self.cells.value(sheet, at).into())
+                    }
+                    Area::Array(a) if r < a.rows() && c < a.cols() => Ok(a.get(r, c).clone()),
+                    Area::Array(_) => Err(CellError::NA),
                 }
-                Ok(self.value_at(ret_sheet, at))
             }
             "VLOOKUP" | "HLOOKUP" => {
-                let (sheet, table) = self.range_arg(&args[1])?;
+                let table = self.area(&args[1])?;
                 let index = num(2)?.trunc();
                 let approximate = match args.get(3) {
                     Some(a) => self.arg_scalar(a).to_bool()?,
@@ -179,9 +161,9 @@ impl Eval<'_> {
                     return Err(CellError::Ref);
                 }
                 let line = if vertical {
-                    CellRange::new(table.start, CellRef::new(table.end.row, table.start.col))
+                    table.part(0, 0, table.rows(), 1)
                 } else {
-                    CellRange::new(table.start, CellRef::new(table.start.row, table.end.col))
+                    table.part(0, 0, 1, table.cols())
                 };
                 let seek = if approximate {
                     Seek::Nearest {
@@ -192,19 +174,15 @@ impl Eval<'_> {
                     Seek::Exact { wildcards: true }
                 };
                 let i = self
-                    .seek(sheet, line, &target, seek, false)
+                    .seek(&line, &target, seek, false)
                     .ok_or(CellError::NA)?;
                 let k = index as u32 - 1;
-                let at = if vertical {
-                    CellRef::new(table.start.row + i, table.start.col + k)
-                } else {
-                    CellRef::new(table.start.row + k, table.start.col + i)
-                };
-                Ok(self.value_at(sheet, at))
+                let (r, c) = if vertical { (i, k) } else { (k, i) };
+                Ok(self.area_get(&table, r, c))
             }
             "MATCH" => {
-                let (sheet, line) = self.range_arg(&args[1])?;
-                if line_len(line).is_none() {
+                let line = self.area(&args[1])?;
+                if line.line_len().is_none() {
                     return Err(CellError::NA);
                 }
                 let kind = match args.get(2) {
@@ -220,16 +198,18 @@ impl Eval<'_> {
                     }
                 };
                 let i = self
-                    .seek(sheet, line, &target, seek, false)
+                    .seek(&line, &target, seek, false)
                     .ok_or(CellError::NA)?;
                 Ok(Value::Number(f64::from(i) + 1.))
             }
             "XLOOKUP" => {
-                let (sheet, lookup) = self.range_arg(&args[1])?;
-                let (ret_sheet, ret) = self.range_arg(&args[2])?;
-                // Only a single row or column can be returned for now.
-                let n = line_len(lookup).ok_or(CellError::Value)?;
-                if line_len(ret) != Some(n) {
+                let lookup = self.area(&args[1])?;
+                let ret = self.area(&args[2])?;
+                let n = lookup.line_len().ok_or(CellError::Value)?;
+                // A column lookup returns a row of the result, a row
+                // lookup a column, which spill when wider than one cell.
+                let down = lookup.cols() == 1 && ret.rows() == n;
+                if !down && !(lookup.rows() == 1 && ret.cols() == n) {
                     return Err(CellError::Value);
                 }
                 let mode = |i: usize, default: f64| match args.get(i) {
@@ -251,8 +231,9 @@ impl Eval<'_> {
                     },
                     _ => return Err(CellError::Value),
                 };
-                match self.seek(sheet, lookup, &target, seek, reverse) {
-                    Some(i) => Ok(self.value_at(ret_sheet, line_cell(ret, i))),
+                match self.seek(&lookup, &target, seek, reverse) {
+                    Some(i) if down => Ok(self.part_value(&ret, i, 0, 1, ret.cols())),
+                    Some(i) => Ok(self.part_value(&ret, 0, i, ret.rows(), 1)),
                     None => match args.get(3) {
                         Some(Arg::Value(Value::Blank)) | None => Err(CellError::NA),
                         Some(a) => Ok(self.arg_scalar(a)),
@@ -267,7 +248,7 @@ impl Eval<'_> {
         Ok(match self.arg_scalar(arg) {
             Value::Number(n) => Criterion::equal_number(n),
             // An empty criteria cell means 0, as in other spreadsheets.
-            Value::Blank => Criterion::equal_number(0.),
+            Value::Blank | Value::Array(_) => Criterion::equal_number(0.),
             Value::Bool(b) => Criterion::equal_bool(b),
             Value::Text(t) => Criterion::parse(&t),
             Value::Error(e) => return Err(e),
@@ -371,29 +352,26 @@ impl Eval<'_> {
     /// SUMPRODUCT: multiplies same-shaped ranges cell by cell and adds the
     /// products, counting anything but numbers as 0.
     pub(super) fn sum_product(&self, args: &[Arg]) -> Result<Value> {
-        let ranges = args
+        let areas = args
             .iter()
-            .map(|a| self.range_arg(a))
+            .map(|a| self.area(a))
             .collect::<Result<Vec<_>>>()?;
-        let (sheet, first) = ranges[0];
-        if ranges
+        let first = &areas[0];
+        if areas
             .iter()
-            .any(|(_, r)| (r.rows(), r.cols()) != (first.rows(), first.cols()))
+            .any(|a| (a.rows(), a.cols()) != (first.rows(), first.cols()))
         {
             return Err(CellError::Value);
         }
+        // Only positions filled in the first area can add anything.
         let (mut sum, mut error) = (0., None);
-        self.cells.for_each_cell(sheet, first, &mut |at, _| {
-            let (dr, dc) = (at.row - first.start.row, at.col - first.start.col);
+        self.area_for_each(first, &mut |r, c, _| {
             let mut product = 1.;
-            for (sheet, r) in &ranges {
-                match self
-                    .cells
-                    .value(*sheet, CellRef::new(r.start.row + dr, r.start.col + dc))
-                {
-                    Some(CellValue::Number(n)) => product *= n,
-                    Some(CellValue::Error(e)) => {
-                        error.get_or_insert(*e);
+            for area in &areas {
+                match self.area_get(area, r, c) {
+                    Value::Number(n) => product *= n,
+                    Value::Error(e) => {
+                        error.get_or_insert(e);
                         return;
                     }
                     _ => product = 0.,

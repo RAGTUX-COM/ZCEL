@@ -36,6 +36,17 @@ impl Eval<'_> {
     fn numbers_a(&self, args: &[Arg], mut f: impl FnMut(f64)) -> Result<()> {
         for arg in args {
             match arg {
+                Arg::Value(Value::Array(a)) => {
+                    for v in a.values() {
+                        match v {
+                            Value::Blank => {}
+                            Value::Number(n) => f(*n),
+                            Value::Bool(b) => f(f64::from(u8::from(*b))),
+                            Value::Error(e) => return Err(*e),
+                            Value::Text(_) | Value::Array(_) => f(0.),
+                        }
+                    }
+                }
                 Arg::Value(v) => f(v.to_number()?),
                 Arg::Range(sheet, r) => {
                     let mut error = None;

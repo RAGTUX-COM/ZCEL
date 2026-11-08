@@ -365,8 +365,8 @@ mod tests {
         assert_eq!(show(&book, s, "B3"), "5");
         assert_eq!(
             show(&book, s, "B4"),
-            "#VALUE!",
-            "a range where one value is expected"
+            "#SPILL!",
+            "the range spills, but B5 is in the way"
         );
         assert_eq!(show(&book, s, "B5"), "#NAME?");
         // The definition keeps how it was written, without the `=`.

@@ -40,6 +40,12 @@ enum Token {
     RParen,
     Comma,
     Colon,
+    /// `{` and `}` around an array constant, and `;` between its rows.
+    LBrace,
+    RBrace,
+    Semicolon,
+    /// The spill operator, `#` straight after a cell reference as in `A1#`.
+    Hash,
 }
 
 impl Token {
@@ -55,6 +61,10 @@ impl Token {
             Self::RParen => "\")\"".to_owned(),
             Self::Comma => "\",\"".to_owned(),
             Self::Colon => "\":\"".to_owned(),
+            Self::LBrace => "\"{\"".to_owned(),
+            Self::RBrace => "\"}\"".to_owned(),
+            Self::Semicolon => "\";\"".to_owned(),
+            Self::Hash => "\"#\"".to_owned(),
         }
     }
 }
@@ -88,6 +98,17 @@ fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
             ')' => Token::RParen,
             ',' => Token::Comma,
             ':' => Token::Colon,
+            '{' => Token::LBrace,
+            '}' => Token::RBrace,
+            ';' => Token::Semicolon,
+            // `#` right after a reference, and not starting an error value.
+            '#' if matches!(tokens.last(), Some((Token::Ident(_), _, end)) if *end == i)
+                && !CellError::ALL
+                    .into_iter()
+                    .any(|e| src[i..].to_ascii_uppercase().starts_with(e.as_str())) =>
+            {
+                Token::Hash
+            }
             '"' => {
                 let mut text = String::new();
                 i += 1;
@@ -336,12 +357,83 @@ pub fn rename_sheet_references(src: &str, old: &str, new: Option<&str>) -> Strin
                         && matches!(tokens.get(i + 3), Some((Token::Ident(_), _, _)))
                     {
                         last = i + 3;
+                    } else if matches!(tokens.get(i + 2), Some((Token::Hash, _, _))) {
+                        last = i + 2;
                     }
                 }
                 out.push_str(CellError::Ref.as_str());
                 copied = tokens[last].2;
                 i = last + 1;
             }
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with spill references written as files store them: `A1#`
+/// as `ANCHORARRAY(A1)`. Text that does not tokenize is returned unchanged.
+pub fn spill_refs_to_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (i, (token, _, end)) in tokens.iter().enumerate() {
+        if *token != Token::Hash {
+            continue;
+        }
+        // The reference before the `#`, with its sheet prefix if it has one.
+        let first = match i.checked_sub(2).map(|j| &tokens[j]) {
+            Some((Token::Sheet(_), start, _)) => *start,
+            _ => tokens[i - 1].1,
+        };
+        out.push_str(&src[copied..first]);
+        out.push_str("ANCHORARRAY(");
+        out.push_str(&src[first..tokens[i - 1].2]);
+        out.push(')');
+        copied = *end;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with `ANCHORARRAY(A1)`, as files store spill references,
+/// written as `A1#`. Text that does not tokenize is returned unchanged.
+pub fn spill_refs_from_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let anchor = matches!(&tokens[i].0, Token::Ident(n) if n.eq_ignore_ascii_case("ANCHORARRAY"))
+            && tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
+        let reference = match tokens.get(i + 2..i + 5) {
+            Some(
+                [
+                    (Token::Sheet(_), a, _),
+                    (Token::Ident(_), _, b),
+                    (Token::RParen, _, end),
+                ],
+            ) => Some((*a, *b, *end, i + 4)),
+            _ => match tokens.get(i + 2..i + 4) {
+                Some([(Token::Ident(_), a, b), (Token::RParen, _, end)]) => {
+                    Some((*a, *b, *end, i + 3))
+                }
+                _ => None,
+            },
+        };
+        match reference {
+            Some((from, to, end, last)) if anchor => {
+                out.push_str(&src[copied..tokens[i].1]);
+                out.push_str(&src[from..to]);
+                out.push('#');
+                copied = end;
+                i = last + 1;
+            }
+            _ => i += 1,
         }
     }
     out.push_str(&src[copied..]);
@@ -615,11 +707,53 @@ impl Parser<'_> {
             }
             Token::Ident(name) => self.identifier(name, at),
             Token::Sheet(name) => self.sheet_reference(&name, at),
+            Token::LBrace => self.array(at),
             _ => {
                 self.pos -= 1;
                 self.unexpected()
             }
         }
+    }
+
+    /// An array constant after its `{`: values separated by `,` within a
+    /// row and `;` between rows, every row as long as the first.
+    fn array(&mut self, at: usize) -> Result<Expr, FormulaError> {
+        let mut rows = vec![Vec::new()];
+        loop {
+            let item_at = self.offset();
+            let negative = match self.eat_op(&["-", "+"]) {
+                Some(op) => op == "-",
+                None => false,
+            };
+            let item = match (self.next(), negative) {
+                (Some(Token::Number(n)), _) => Expr::Number(if negative { -n } else { n }),
+                (Some(Token::Text(s)), false) => Expr::Text(s),
+                (Some(Token::Error(e)), false) => Expr::Error(e),
+                (Some(Token::Ident(s)), false) if s.eq_ignore_ascii_case("TRUE") => {
+                    Expr::Bool(true)
+                }
+                (Some(Token::Ident(s)), false) if s.eq_ignore_ascii_case("FALSE") => {
+                    Expr::Bool(false)
+                }
+                _ => {
+                    return err(
+                        "Arrays can only hold numbers, text, TRUE, FALSE and errors",
+                        item_at,
+                    );
+                }
+            };
+            rows.last_mut().expect("never empty").push(item);
+            match self.next() {
+                Some(Token::Comma) => {}
+                Some(Token::Semicolon) => rows.push(Vec::new()),
+                Some(Token::RBrace) => break,
+                _ => return err("Missing \"}\" at the end of the array", at),
+            }
+        }
+        if rows.iter().any(|r| r.len() != rows[0].len()) {
+            return err("Every row of an array needs as many values", at);
+        }
+        Ok(Expr::Array(rows))
     }
 
     /// `Sheet2!A1` or `'My Sheet'!A1:B2`, after the sheet prefix.
@@ -630,6 +764,10 @@ impl Parser<'_> {
         let ref_at = self.offset();
         let range = match self.next() {
             Some(Token::Ident(text)) => match parse_cell_ref(&text) {
+                Some(start) if self.peek() == Some(&Token::Hash) => {
+                    self.pos += 1;
+                    return Ok(Expr::Spill(Some(sheet), start));
+                }
                 Some(start) => self.range_from(start)?,
                 None => return err(format!("Invalid reference \"{text}\""), ref_at),
             },
@@ -665,6 +803,10 @@ impl Parser<'_> {
             return self.call(name.to_ascii_uppercase(), at);
         }
         if let Some(start) = parse_cell_ref(&name) {
+            if self.peek() == Some(&Token::Hash) {
+                self.pos += 1;
+                return Ok(Expr::Spill(None, start));
+            }
             let single = self.peek() != Some(&Token::Colon);
             let range = self.range_from(start)?;
             return Ok(if single {
@@ -995,8 +1137,64 @@ mod tests {
             ("SUM(1", "Missing \")\" after SUM arguments"),
             ("IF(1)", "IF takes 2 to 3 arguments, got 1"),
             ("1 ? 2", "Unexpected character \"?\""),
+            ("{1,2;3}", "Every row of an array needs as many values"),
+            (
+                "{A1}",
+                "Arrays can only hold numbers, text, TRUE, FALSE and errors",
+            ),
+            ("{1,2", "Missing \"}\" at the end of the array"),
+            ("A1:B2#", "Unexpected \"#\""),
+            ("1#", "Unknown error value"),
         ] {
             assert_eq!(parse(src).unwrap_err().message, message, "{src:?}");
         }
+    }
+
+    #[test]
+    fn array_constants_and_spill_references() {
+        let n = Expr::Number;
+        assert_eq!(
+            p("{1,-2;\"a\",TRUE}"),
+            Expr::Array(vec![
+                vec![n(1.), n(-2.)],
+                vec![Expr::Text("a".into()), Expr::Bool(true)]
+            ])
+        );
+        assert_eq!(
+            p("{#N/A}"),
+            Expr::Array(vec![vec![Expr::Error(CellError::NA)]])
+        );
+        assert_eq!(p("b2#"), Expr::Spill(None, a("B2")));
+        assert_eq!(
+            p("SUM(A1#)"),
+            Expr::Call("SUM".into(), vec![Expr::Spill(None, a("A1"))])
+        );
+        // An error value after a reference is still an error value.
+        assert_eq!(
+            p("IFERROR(A1,#N/A)"),
+            Expr::Call(
+                "IFERROR".into(),
+                vec![Expr::Ref(a("A1")), Expr::Error(CellError::NA)]
+            )
+        );
+        let lookup = |name: &str| (name == "Data").then_some(SheetId(2));
+        assert_eq!(
+            parse_with("Data!C3#", &lookup).unwrap(),
+            Expr::Spill(Some(SheetId(2)), a("C3"))
+        );
+        assert_eq!(shift_references("A1#*2", 1, 1), "B2#*2");
+        assert_eq!(canonical("sum(a1#)"), "SUM(A1#)");
+        assert_eq!(
+            rename_sheet_references("SUM(Data!A1#)", "Data", None),
+            "SUM(#REF!)"
+        );
+        assert_eq!(
+            spill_refs_to_file("A1#+Data!B2#"),
+            "ANCHORARRAY(A1)+ANCHORARRAY(Data!B2)"
+        );
+        assert_eq!(
+            spill_refs_from_file("ANCHORARRAY(A1)+anchorarray(Data!B2)"),
+            "A1#+Data!B2#"
+        );
     }
 }

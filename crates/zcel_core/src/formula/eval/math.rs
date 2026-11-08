@@ -181,6 +181,7 @@ impl Eval<'_> {
                     Value::Text(_) => 2.,
                     Value::Bool(_) => 4.,
                     Value::Error(_) => 16.,
+                    Value::Array(_) => 64.,
                 },
             },
             "ERROR.TYPE" => match one() {
@@ -191,6 +192,8 @@ impl Eval<'_> {
                     CellError::Name => 5.,
                     CellError::Num => 6.,
                     CellError::NA => 7.,
+                    CellError::Spill => 9.,
+                    CellError::Calc => 14.,
                     CellError::Circular => return Err(e),
                 },
                 _ => return Err(CellError::NA),
@@ -198,7 +201,7 @@ impl Eval<'_> {
             "N" => match one() {
                 Value::Number(n) => n,
                 Value::Bool(b) => f64::from(u8::from(b)),
-                Value::Text(_) | Value::Blank => 0.,
+                Value::Text(_) | Value::Blank | Value::Array(_) => 0.,
                 Value::Error(e) => return Err(e),
             },
             _ => return Err(CellError::Name),

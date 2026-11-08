@@ -1,6 +1,7 @@
 //! Functions that build or describe references: OFFSET, INDIRECT, INDEX,
 //! CHOOSE, ROW, COLUMN, ROWS, COLUMNS, ADDRESS and ISFORMULA.
 
+use super::array::{Area, Array};
 use super::{Arg, Eval, Result, Value};
 use crate::formula::{Expr, quote_sheet_name};
 use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, column_name};
@@ -164,8 +165,8 @@ fn split_sheet(s: &str) -> Option<(Option<String>, &str)> {
 
 impl Eval<'_> {
     /// The argument CHOOSE picks.
-    pub(super) fn choice<'e>(&self, args: &'e [Expr]) -> Result<&'e Expr> {
-        let i = self.scalar(&args[0]).to_number()?.trunc();
+    pub(super) fn choice<'e>(&self, index: &Value, args: &'e [Expr]) -> Result<&'e Expr> {
+        let i = index.to_number()?.trunc();
         if i < 1. || i >= args.len() as f64 {
             return Err(CellError::Value);
         }
@@ -209,10 +210,10 @@ impl Eval<'_> {
             }
             "INDIRECT" => {
                 self.volatile.set(true);
-                let text = self.scalar(&args[0]).to_text()?;
+                let text = self.value(&args[0]).to_text()?;
                 let a1 = match args.get(1) {
                     None | Some(Expr::Empty) => true,
-                    Some(e) => self.scalar(e).to_bool()?,
+                    Some(e) => self.value(e).to_bool()?,
                 };
                 let text = text.trim();
                 let (sheet, rest) = split_sheet(text).ok_or(CellError::Ref)?;
@@ -234,33 +235,43 @@ impl Eval<'_> {
             }
             "INDEX" => {
                 let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
-                let (sheet, r) = self.range_arg(&args[0])?;
+                let area = self.area(&args[0])?;
+                let (rows, cols) = (area.rows(), area.cols());
                 let num = |i: usize| self.opt_number(&args, i, 0.).map(f64::trunc);
                 // With one index, a single row is indexed by column.
                 let (row, col) = match args.get(2) {
                     Some(_) => (num(1)?, num(2)?),
-                    None if r.rows() == 1 => (1., num(1)?),
+                    None if rows == 1 => (1., num(1)?),
                     None => (num(1)?, 0.),
                 };
                 if row < 0. || col < 0. {
                     return Err(CellError::Value);
                 }
-                if row > f64::from(r.rows()) || col > f64::from(r.cols()) {
+                if row > f64::from(rows) || col > f64::from(cols) {
                     return Err(CellError::Ref);
                 }
                 // 0 stands for the whole row or column.
-                let (top, bottom) = match row as u32 {
-                    0 => (r.start.row, r.end.row),
-                    n => (r.start.row + n - 1, r.start.row + n - 1),
+                let (top, height) = match row as u32 {
+                    0 => (0, rows),
+                    n => (n - 1, 1),
                 };
-                let (left, right) = match col as u32 {
-                    0 => (r.start.col, r.end.col),
-                    n => (r.start.col + n - 1, r.start.col + n - 1),
+                let (left, width) = match col as u32 {
+                    0 => (0, cols),
+                    n => (n - 1, 1),
                 };
-                Ok(Arg::Range(
-                    sheet,
-                    CellRange::new(CellRef::new(top, left), CellRef::new(bottom, right)),
-                ))
+                Ok(match area.part(top, left, height, width) {
+                    Area::Range(sheet, r) => Arg::Range(sheet, r),
+                    Area::Array(a) => Arg::Value(Array::clone(&a).into_value()),
+                })
+            }
+            "ANCHORARRAY" => {
+                let (sheet, at) = match &args[0] {
+                    Expr::Ref(at) => (None, *at),
+                    Expr::SheetRef(sheet, r) if r.is_single() => (Some(*sheet), r.start),
+                    _ => return Err(CellError::Value),
+                };
+                let (sheet, range) = self.spill_ref(sheet, at)?;
+                Ok(Arg::Range(sheet, range))
             }
             _ => Err(CellError::Name),
         }
@@ -270,24 +281,26 @@ impl Eval<'_> {
     pub(super) fn reference_info(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
         Ok(match name {
-            "ROW" | "COLUMN" => {
+            // The rows of a range down a column, its columns along a row.
+            "ROW" => {
                 let (_, r) = self.range_arg(&args[0])?;
-                let n = if name == "ROW" {
-                    r.start.row
-                } else {
-                    r.start.col
-                };
-                Value::Number(f64::from(n) + 1.)
+                let first = f64::from(r.start.row) + 1.;
+                Array::build(r.rows(), 1, |i, _| Value::Number(first + f64::from(i)))?.into_value()
             }
-            "ROWS" | "COLUMNS" => match &args[0] {
-                Arg::Range(_, r) => {
-                    Value::Number(f64::from(if name == "ROWS" { r.rows() } else { r.cols() }))
-                }
-                Arg::Value(v) => {
-                    v.clone().check()?;
-                    Value::Number(1.)
-                }
-            },
+            "COLUMN" => {
+                let (_, r) = self.range_arg(&args[0])?;
+                let first = f64::from(r.start.col) + 1.;
+                Array::build(1, r.cols(), |_, i| Value::Number(first + f64::from(i)))?.into_value()
+            }
+            "ROWS" | "COLUMNS" => {
+                let area = self.area(&args[0])?;
+                let n = if name == "ROWS" {
+                    area.rows()
+                } else {
+                    area.cols()
+                };
+                Value::Number(f64::from(n))
+            }
             "ADDRESS" => {
                 let (row, col) = (num(0)?.trunc(), num(1)?.trunc());
                 if !(1. ..=f64::from(MAX_ROWS)).contains(&row)

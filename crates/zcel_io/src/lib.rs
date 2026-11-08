@@ -1,11 +1,12 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
 //! xlsx files keep every worksheet, with defined names, number formats,
-//! cell styles, conditional formats, data validation, column widths and
-//! merged cells. CSV holds one sheet of values only: saving writes what
-//! cells display, and loading treats every field as data, never as a
-//! formula.
+//! cell styles, conditional formats, data validation, column widths,
+//! merged cells and dynamic arrays. CSV holds one sheet of values only:
+//! saving writes what cells display, and loading treats every field as
+//! data, never as a formula.
 
+mod arrays;
 mod conditional;
 mod layout;
 mod merges;
@@ -17,7 +18,7 @@ use std::fmt;
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Formula, Workbook, Worksheet};
+use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::HashMap;
 
 use zcel_core::{
@@ -199,17 +200,23 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
         };
         // Definitions we cannot read, such as references to other files,
         // are left out.
-        let _ = book.define_name(&def.name, scope, &def.formula.replace("_xlfn.", ""));
+        let _ = book.define_name(&def.name, scope, &arrays::from_file(&def.formula));
     }
 
-    // Cached values first; formulas we can parse then replace them.
+    // Cached values first; formulas we can parse then replace them. Cells
+    // an array formula spills into are left for it to spill into again.
+    let array_ranges = arrays::read_array_ranges(path);
     let mut values = Vec::new();
     let mut formulas = Vec::new();
     for (name, &sheet) in names.iter().zip(&sheets) {
+        let spilled = array_ranges.get(name).map_or(&[][..], Vec::as_slice);
         let range = workbook.worksheet_range(name)?;
         if let Some((row0, col0)) = range.start() {
             for (r, c, data) in range.used_cells() {
                 let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
+                if spilled.iter().any(|a| a.contains(at) && a.start != at) {
+                    continue;
+                }
                 if let Some(input) = data_to_input(data) {
                     values.push((sheet, at, input));
                 }
@@ -218,7 +225,7 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
         let range = workbook.worksheet_formula(name)?;
         if let Some((row0, col0)) = range.start() {
             for (r, c, text) in range.used_cells() {
-                let src = text.replace("_xlfn.", "");
+                let src = arrays::from_file(text);
                 if src.is_empty() || book.check_formula(&src).is_err() {
                     continue;
                 }
@@ -314,11 +321,8 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
             let format = format_of(book, sheet, at);
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
-                    let mut f = Formula::new(format!("={}", formula::canonical(src)));
-                    if let Some(v) = value {
-                        f = f.set_result(v.to_string());
-                    }
-                    worksheet.write_formula_with_format(row, col, f, &format)?;
+                    let mut format_of = |cell| format_of(book, sheet, cell);
+                    arrays::write_formula(book, sheet, at, src, worksheet, &mut format_of)?;
                 }
                 _ => match value {
                     Some(CellValue::Number(n)) => {
@@ -642,6 +646,81 @@ mod tests {
         assert_eq!(loaded.display(s, at("C1")).as_deref(), Some("7"));
         assert_eq!(loaded.display(s, at("C2")).as_deref(), Some("big"));
         assert_eq!(loaded.display(s, at("C3")).as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn dynamic_arrays_spill_again_after_xlsx() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arrays.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (cell, input) in [
+            ("A1", "2"),
+            ("A2", "3"),
+            ("A3", "1"),
+            ("B1", "=SORT(A1:A3, 1, -1)"),
+            ("C1", "=SUM(B1#)"),
+            ("D1", "={1,2;3,4}"),
+            ("F1", "=SUM(A1:A3*2)"),
+            ("G1", "=UNIQUE(A1:A3)"),
+            ("H1", "=SEQUENCE(2)"),
+            ("H2", "in the way"),
+            ("I1", "=A1:A2+10"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        save(&book, s, &path).unwrap();
+
+        // Excel's markup for dynamic arrays: array formulas over the cells
+        // they spill into, marked through the cell metadata.
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        zip.by_name("xl/worksheets/sheet1.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        assert!(zip.by_name("xl/metadata.xml").is_ok());
+        for markup in [
+            r#"<c r="B1" cm="1"><f t="array" ref="B1:B3">_xlfn._xlws.SORT(A1:A3, 1, -1)</f>"#,
+            r#"<c r="B2"><v>2</v></c>"#,
+            ">SUM(_xlfn.ANCHORARRAY(B1))</f>",
+            r#"<f t="array" ref="D1:E2">({1,2;3,4})</f>"#,
+            r#"<c r="F1" cm="1"><f t="array" ref="F1">SUM(A1:A3*2)</f>"#,
+            r#"<f t="array" ref="I1:I2">A1:A2+10</f>"#,
+        ] {
+            assert!(xml.contains(markup), "{markup} in {xml}");
+        }
+        assert!(
+            !xml.contains(r#"ref="H1:H2""#),
+            "a blocked spill takes one cell"
+        );
+
+        let loaded = load(&path).unwrap();
+        let ls = loaded.first_sheet();
+        let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
+        assert_eq!(loaded.input(ls, at("B1")), Some("=SORT(A1:A3, 1, -1)"));
+        assert_eq!(loaded.input(ls, at("C1")), Some("=SUM(B1#)"));
+        assert_eq!(loaded.input(ls, at("D1")), Some("={1,2;3,4}"));
+        assert_eq!(loaded.input(ls, at("B2")), None, "spilled, not stored");
+        assert_eq!(
+            loaded.spill_range(ls, at("B2")),
+            Some(zcel_core::CellRange::new(at("B1"), at("B3")))
+        );
+        for (cell, want) in [
+            ("B1", "3"),
+            ("B2", "2"),
+            ("B3", "1"),
+            ("C1", "6"),
+            ("E2", "4"),
+            ("F1", "12"),
+            ("G3", "1"),
+            ("H1", "#SPILL!"),
+            ("H2", "in the way"),
+            ("I2", "13"),
+        ] {
+            assert_eq!(show(cell), want, "{cell}");
+        }
     }
 
     #[test]

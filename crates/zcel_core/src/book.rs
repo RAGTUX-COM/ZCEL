@@ -20,6 +20,7 @@ mod filter;
 mod merges;
 mod names;
 mod sort;
+mod spill;
 mod validation;
 
 pub use conditional::{ConditionalEval, RuleError};
@@ -445,7 +446,9 @@ impl Book {
 
     /// The displayed value: a constant, or a formula's current result.
     pub fn get(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue> {
-        self.cell(Addr { sheet, at }).map(Cell::value)
+        self.cell(Addr { sheet, at })
+            .map(Cell::value)
+            .or_else(|| self.spilled_value(sheet, at))
     }
 
     /// The raw text the user entered in a cell, including any leading `=`.
@@ -531,12 +534,16 @@ impl Book {
         previous
     }
 
-    /// The block from `A1` to the last occupied row and column, or `None`
-    /// for an empty sheet.
+    /// The block from `A1` to the last row and column that is occupied or
+    /// shows a spilled value, or `None` for an empty sheet.
     pub fn used_range(&self, sheet: SheetId) -> Option<CellRange> {
         let cells = &self.grid(sheet)?.cells;
+        // Arrays spill from occupied cells, so they only ever add to it.
+        let spills = self.spill_areas(sheet);
         let last_row = cells.keys().map(|at| at.row).max()?;
         let last_col = cells.keys().map(|at| at.col).max()?;
+        let last_row = spills.clone().map(|r| r.end.row).fold(last_row, u32::max);
+        let last_col = spills.map(|r| r.end.col).fold(last_col, u32::max);
         Some(CellRange::new(
             CellRef::new(0, 0),
             CellRef::new(last_row, last_col),
@@ -1030,6 +1037,8 @@ impl Book {
             self.unlink(addr, &f.deps);
             self.calc.forget(addr);
         }
+        // A spill this cell was in the way of may have room now.
+        self.calc.spills.vacated(addr);
         Some(cell)
     }
 
@@ -1113,25 +1122,7 @@ impl CellSource for Book {
         range: CellRange,
         f: &mut dyn FnMut(CellRef, &CellValue),
     ) {
-        let Some(grid) = self.grid(sheet) else {
-            return;
-        };
-        // Probe each coordinate for small ranges; filter stored cells for big ones.
-        if area(&range) <= grid.cells.len() as u64 {
-            for at in cells_of(&range) {
-                if let Some(cell) = grid.cells.get(&at) {
-                    f(at, cell.value());
-                }
-            }
-        } else {
-            let mut hits: Vec<(&CellRef, &Cell)> = grid
-                .cells
-                .iter()
-                .filter(|(at, _)| range.contains(**at))
-                .collect();
-            hits.sort_unstable_by_key(|(at, _)| **at);
-            hits.into_iter().for_each(|(at, cell)| f(*at, cell.value()));
-        }
+        self.for_each_shown(sheet, range, f);
     }
 
     fn name(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
@@ -1144,6 +1135,10 @@ impl CellSource for Book {
 
     fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
         Book::is_formula(self, sheet, at)
+    }
+
+    fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
+        self.calc.spills.active_area(Addr { sheet, at })
     }
 }
 

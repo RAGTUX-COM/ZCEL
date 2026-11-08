@@ -1,10 +1,12 @@
 //! What recalculation learns by evaluating formulas, beyond their text:
 //! which formulas are volatile (NOW, RAND, OFFSET, INDIRECT) and so
-//! recalculate on every change, and which cells OFFSET and INDIRECT
-//! actually read, so formulas run after the cells they read.
+//! recalculate on every change, which cells OFFSET, INDIRECT and `A1#`
+//! actually read, so formulas run after the cells they read, and where
+//! array results spill.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+use super::spill::{Spills, intersection};
 use super::{Addr, Book, Cell, Content, INDEXED_RANGE_CELLS, area, cells_of};
 use crate::formula;
 use crate::{CellError, CellRange, CellValue, SheetId};
@@ -13,22 +15,63 @@ use crate::{CellError, CellRange, CellValue, SheetId};
 /// read cells not yet recalculated, before it settles for what it has.
 const MAX_DEFERRALS: u8 = 4;
 
+/// How many times one recalculation goes round again for cells that
+/// started or stopped showing spilled values.
+const MAX_SPILL_ROUNDS: usize = 8;
+
 impl Book {
     /// Re-evaluates every formula downstream of `changed`, and every volatile
-    /// formula and what depends on it, in dependency order.
+    /// formula and what depends on it, in dependency order. Spills that
+    /// grow, shrink or get out of the way go round again for the cells they
+    /// reach or leave.
     ///
     /// Formulas that cannot be ordered because they sit on, or downstream of,
     /// a reference cycle get `#CIRC!`.
     pub(super) fn recalculate(&mut self, changed: &[Addr]) {
+        let mut seeds: Vec<Addr> = changed.to_vec();
+        seeds.extend(self.calc.volatile());
+        for _ in 0..MAX_SPILL_ROUNDS {
+            seeds.extend(self.calc.spills.take_moved());
+            if seeds.is_empty() {
+                return;
+            }
+            // Writing in a spill's way blocks it, and clearing one frees it.
+            let anchors: Vec<Addr> = seeds
+                .iter()
+                .flat_map(|c| self.calc.spills.anchors_covering(*c))
+                .collect();
+            seeds.extend(anchors);
+            self.recalculate_once(&seeds);
+            seeds.clear();
+        }
+    }
+
+    /// Formulas that read `cell`, and for the anchor of a spill, the
+    /// formulas reading the cells it spills into.
+    fn readers_of(&self, cell: Addr) -> Vec<Addr> {
+        let mut out = self.dependents_of(cell);
+        if let Some(area) = self.calc.spills.active_area(cell) {
+            for at in cells_of(&area).filter(|at| *at != cell.at) {
+                out.extend(self.dependents_of(Addr {
+                    sheet: cell.sheet,
+                    at,
+                }));
+            }
+            out.sort_unstable();
+            out.dedup();
+        }
+        out
+    }
+
+    fn recalculate_once(&mut self, changed: &[Addr]) {
         // Walk the dependents, recording edges and how many affected cells each
         // formula waits on.
         let mut edges: HashMap<Addr, Vec<Addr>> = HashMap::new();
         let mut waiting: HashMap<Addr, usize> = HashMap::new();
         let mut seen: HashSet<Addr> = changed.iter().copied().collect();
-        seen.extend(self.calc.volatile());
         let mut queue: VecDeque<Addr> = seen.iter().copied().collect();
         while let Some(cell) = queue.pop_front() {
-            let deps = self.dependents_of(cell);
+            let deps = self.readers_of(cell);
             for &f in &deps {
                 *waiting.entry(f).or_default() += 1;
                 if seen.insert(f) {
@@ -49,23 +92,35 @@ impl Book {
         while let Some(cell) = ready.pop() {
             if let Some(f) = self.cell(cell).and_then(Cell::formula) {
                 let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
-                self.set_result(cell, result.value);
-                if self.calc.record(cell, result.volatile, result.reads) {
-                    let reads_itself = self
-                        .calc
-                        .reads_of(cell)
-                        .iter()
-                        .any(|(s, r)| *s == cell.sheet && r.contains(cell.at));
-                    if reads_itself {
-                        self.set_result(cell, CellValue::Error(CellError::Circular));
-                    }
+                let changed_reads = self.calc.record(cell, &result);
+                let shown = self.place(cell, result.value, result.spill);
+                self.set_result(cell, shown);
+                let reads_itself = self
+                    .calc
+                    .reads_of(cell)
+                    .iter()
+                    .any(|(s, r)| *s == cell.sheet && r.contains(cell.at));
+                if reads_itself {
+                    self.calc.spills.clear(cell);
+                    self.set_result(cell, CellValue::Error(CellError::Circular));
+                }
+                if changed_reads {
                     let reads = self.calc.reads_of(cell);
-                    // It now reads cells this recalculation has yet to reach:
-                    // run it again once they are done.
+                    // It now reads cells this recalculation has yet to reach,
+                    // or cells spilled by formulas it has yet to reach: run
+                    // it again once they are done.
+                    let spills = &self.calc.spills;
                     let pending: Vec<Addr> = seen
                         .iter()
                         .filter(|c| **c != cell && !done.contains(*c))
-                        .filter(|c| reads.iter().any(|(s, r)| *s == c.sheet && r.contains(c.at)))
+                        .filter(|c| {
+                            let spilled = spills.active_area(**c);
+                            reads.iter().any(|(s, r)| {
+                                *s == c.sheet
+                                    && (r.contains(c.at)
+                                        || spilled.is_some_and(|a| intersection(a, *r).is_some()))
+                            })
+                        })
                         .copied()
                         .collect();
                     let tries = deferrals.entry(cell).or_default();
@@ -91,6 +146,7 @@ impl Book {
         }
 
         for cell in waiting.into_keys() {
+            self.calc.spills.clear(cell);
             self.set_result(cell, CellValue::Error(CellError::Circular));
         }
     }
@@ -117,6 +173,10 @@ pub(super) struct Calc {
     readers: HashMap<Addr, HashMap<Addr, u32>>,
     /// Large resolved references, as `(sheet, range, formula)`.
     wide: Vec<(SheetId, CellRange, Addr)>,
+    /// Formulas whose last evaluation made arrays.
+    arrays: HashSet<Addr>,
+    /// Where array results spill.
+    pub spills: Spills,
 }
 
 impl Calc {
@@ -124,25 +184,30 @@ impl Calc {
         self.volatile.iter().copied()
     }
 
+    pub fn is_array(&self, formula: Addr) -> bool {
+        self.arrays.contains(&formula)
+    }
+
     /// Records what evaluating `formula` found; returns whether the
     /// references it resolved changed.
-    pub fn record(
-        &mut self,
-        formula: Addr,
-        volatile: bool,
-        reads: Vec<(SheetId, CellRange)>,
-    ) -> bool {
-        if volatile {
+    pub fn record(&mut self, formula: Addr, result: &formula::Evaluation) -> bool {
+        if result.volatile {
             self.volatile.insert(formula);
         } else {
             self.volatile.remove(&formula);
         }
+        if result.arrays {
+            self.arrays.insert(formula);
+        } else {
+            self.arrays.remove(&formula);
+        }
+        let reads = &result.reads;
         let old = self.reads.get(&formula).map_or(&[][..], Vec::as_slice);
         if old == reads.as_slice() {
             return false;
         }
         self.unlink(formula);
-        for &(sheet, range) in &reads {
+        for &(sheet, range) in reads {
             if area(&range) <= INDEXED_RANGE_CELLS {
                 for at in cells_of(&range) {
                     let cell = Addr { sheet, at };
@@ -158,7 +223,7 @@ impl Calc {
             }
         }
         if !reads.is_empty() {
-            self.reads.insert(formula, reads);
+            self.reads.insert(formula, reads.clone());
         }
         true
     }
@@ -209,6 +274,8 @@ impl Calc {
     /// Forgets a formula that was removed or moved.
     pub fn forget(&mut self, formula: Addr) {
         self.volatile.remove(&formula);
+        self.arrays.remove(&formula);
+        self.spills.clear(formula);
         self.unlink(formula);
     }
 
@@ -225,6 +292,8 @@ impl Calc {
             self.unlink(f);
         }
         self.volatile.retain(|f| f.sheet != sheet);
+        self.arrays.retain(|f| f.sheet != sheet);
+        self.spills.forget_sheet(sheet);
     }
 }
 
@@ -348,6 +417,20 @@ mod tests {
         assert_eq!(show(&book, s, "B1"), "TRUE");
         assert_eq!(show(&book, s, "B2"), "FALSE");
         assert_eq!(show(&book, s, "B3"), "FALSE");
+    }
+
+    #[test]
+    fn reading_itself_stays_circular_when_put_off() {
+        let (mut book, s) = book(&[
+            ("E1", "0"),
+            ("B1", "=E1*10"),
+            (
+                "C1",
+                "=IFERROR(OFFSET(C2, -E1, 0), 0) + INDIRECT(IF(E1=1, \"B1\", \"Z9\"))",
+            ),
+        ]);
+        book.set_input(s, at("E1"), "1").unwrap();
+        assert_eq!(show(&book, s, "C1"), "#CIRC!");
     }
 
     #[test]

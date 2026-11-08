@@ -461,6 +461,12 @@ impl GridState {
         self.editor.as_ref()?.point.map(|p| p.range())
     }
 
+    /// The cells of the array spilling over the active cell, which are
+    /// outlined while the active cell is among them.
+    pub fn spill_range(&self) -> Option<CellRange> {
+        self.book.spill_range(self.sheet, self.active)
+    }
+
     /// Tells the state how many whole rows fit and how wide the cell area
     /// is, frozen rows and columns included.
     pub fn set_viewport(&mut self, rows: u32, width: f32) {
@@ -1643,6 +1649,24 @@ mod tests {
         // The formula bar shows the formula, not its result.
         s.select(at("A3"), false);
         assert_eq!(s.formula_text(), "=A1*A2");
+    }
+
+    #[test]
+    fn spilled_cells_show_values_and_typing_there_blocks_the_spill() {
+        let mut s = state();
+        s.type_text("=SEQUENCE(3)");
+        s.confirm(true);
+        assert_eq!(s.active(), at("A2"));
+        assert_eq!(s.display(at("A2")).as_deref(), Some("2"));
+        assert_eq!(s.formula_text(), "", "a spilled cell holds no formula");
+        assert_eq!(s.spill_range(), Some(CellRange::new(at("A1"), at("A3"))));
+        s.select(at("B1"), false);
+        assert_eq!(s.spill_range(), None);
+        s.select(at("A3"), false);
+        s.type_text("x");
+        s.confirm(true);
+        assert_eq!(s.display(at("A1")).as_deref(), Some("#SPILL!"));
+        assert_eq!(s.spill_range(), None);
     }
 
     #[test]

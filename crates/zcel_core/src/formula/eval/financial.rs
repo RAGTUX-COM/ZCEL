@@ -78,6 +78,9 @@ impl Eval<'_> {
     fn flows(&self, arg: &Arg) -> Result<Vec<f64>> {
         let mut out = Vec::new();
         match arg {
+            Arg::Value(Value::Array(_)) => {
+                self.numbers(std::slice::from_ref(arg), |n| out.push(n))?
+            }
             Arg::Value(v) => out.push(v.to_number()?),
             Arg::Range(sheet, r) => {
                 let mut error = None;
@@ -100,6 +103,15 @@ impl Eval<'_> {
     /// cash flows of XNPV and XIRR, which reject anything else.
     fn dense_numbers(&self, arg: &Arg) -> Result<Vec<f64>> {
         match arg {
+            Arg::Value(Value::Array(a)) => a
+                .values()
+                .iter()
+                .map(|v| match v {
+                    Value::Number(n) => Ok(*n),
+                    Value::Error(e) => Err(*e),
+                    _ => Err(CellError::Value),
+                })
+                .collect(),
             Arg::Value(v) => Ok(vec![v.to_number()?]),
             Arg::Range(sheet, r) => {
                 let mut out = Vec::new();

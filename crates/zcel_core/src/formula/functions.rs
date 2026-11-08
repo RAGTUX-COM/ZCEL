@@ -24,6 +24,12 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "IF" | "INDEX" | "MATCH" | "FIND" | "SEARCH" | "SUMIF" | "AVERAGEIF" | "LOOKUP"
         | "RANK" | "RANK.EQ" | "RANK.AVG" | "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" => (2, Some(3)),
         "IRR" => (1, Some(2)),
+        "TRANSPOSE" | "ANCHORARRAY" | "SINGLE" => (1, Some(1)),
+        "UNIQUE" => (1, Some(3)),
+        "FILTER" => (2, Some(3)),
+        "SORT" | "SEQUENCE" => (1, Some(4)),
+        "SORTBY" => (2, None),
+        "RANDARRAY" => (0, Some(5)),
         "XIRR" => (2, Some(3)),
         "DATE" | "TIME" | "MID" | "DATEDIF" | "SLN" | "XNPV" => (3, Some(3)),
         "VLOOKUP" | "HLOOKUP" | "SUBSTITUTE" => (3, Some(4)),

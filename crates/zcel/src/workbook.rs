@@ -239,6 +239,9 @@ mod colors {
     pub fn point() -> Rgba {
         rgb(0x1e8e3e)
     }
+    pub fn spill() -> Rgba {
+        rgb(0x7da7ea)
+    }
     pub fn point_bg() -> Rgba {
         rgb(0xeaf6ec)
     }
@@ -873,13 +876,15 @@ impl Workbook {
             Drag::Fill { target } if target != selection => Some(target),
             _ => None,
         };
+        // The array spilling over the active cell gets a thin outline.
         let outlines = [
-            (self.state.clip_range(), colors::accent()),
-            (self.state.point_range(), colors::point()),
-            (fill_target, colors::muted()),
+            (self.state.spill_range(), (colors::spill(), false)),
+            (self.state.clip_range(), (colors::accent(), true)),
+            (self.state.point_range(), (colors::point(), true)),
+            (fill_target, (colors::muted(), true)),
         ]
         .into_iter()
-        .filter_map(|(range, color)| Some(self.outlines(range?, color, (grid_w, grid_h))))
+        .filter_map(|(range, look)| Some(self.outlines(range?, look, (grid_w, grid_h))))
         .flatten();
         let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
 
