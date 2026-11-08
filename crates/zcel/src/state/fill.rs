@@ -194,6 +194,9 @@ impl GridState {
         if target == s || target.start != s.start && target.end != s.end {
             return;
         }
+        if self.fill_meets_merges(s, target) {
+            return;
+        }
         let vertical = target.start.col == s.start.col && target.end.col == s.end.col;
         if !vertical && (target.start.row != s.start.row || target.end.row != s.end.row) {
             return;
@@ -245,6 +248,9 @@ impl GridState {
 
     /// Writes a fill as one undoable step.
     fn fill(&mut self, fill: Fill) {
+        if self.fill_meets_merges(fill.source, fill.dest) {
+            return;
+        }
         let sheet = self.sheet;
         let book = &self.book;
         let (source_start, source_len) = fill.source_span();

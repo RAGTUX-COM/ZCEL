@@ -8,11 +8,13 @@ use zcel_core::{
 
 use super::{Change, GridState};
 
-/// A sheet's number format and style layers, restored together by undo.
+/// A sheet's number format and style layers, and its merged cells,
+/// restored together by undo.
 #[derive(Debug, Clone)]
 pub(super) struct FormatLayers {
     numbers: Vec<(CellRange, NumberFormat)>,
     styles: Vec<(CellRange, StylePatch)>,
+    merges: Vec<CellRange>,
 }
 
 impl FormatLayers {
@@ -20,6 +22,7 @@ impl FormatLayers {
         Self {
             numbers: book.format_layers(sheet).to_vec(),
             styles: book.style_layers(sheet).to_vec(),
+            merges: book.merges(sheet).to_vec(),
         }
     }
 
@@ -28,6 +31,7 @@ impl FormatLayers {
         let current = Self::capture(book, sheet);
         book.set_format_layers(sheet, self.numbers);
         book.set_style_layers(sheet, self.styles);
+        book.set_merges(sheet, self.merges);
         current
     }
 }
@@ -151,11 +155,13 @@ impl GridState {
         });
     }
 
-    /// Removes all formatting from the selection, number formats included.
+    /// Removes all formatting from the selection, number formats and merged
+    /// cells included.
     pub fn clear_formatting(&mut self) {
         self.restyle(|book, sheet, range| {
             book.set_style(sheet, range, StylePatch::clear());
             book.set_format(sheet, range, NumberFormat::general());
+            book.unmerge(sheet, range);
         });
     }
 }

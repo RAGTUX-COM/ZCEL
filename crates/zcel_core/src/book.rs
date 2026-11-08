@@ -15,10 +15,12 @@ use crate::{CellStyle, StylePatch};
 mod styles;
 
 mod filter;
+mod merges;
 mod names;
 mod sort;
 
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
+pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 
@@ -97,6 +99,8 @@ struct Grid {
     hidden_rows: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
+    /// Merged ranges, which never overlap.
+    merges: Vec<CellRange>,
 }
 
 #[derive(Debug, Clone)]
@@ -161,8 +165,8 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats, styles, column widths, hidden rows, filter and frozen
-/// panes, kept to undo moving them.
+/// A sheet's formats, styles, column widths, hidden rows, filter, frozen
+/// panes and merged cells, kept to undo moving them.
 #[derive(Debug, Clone)]
 struct Layout {
     formats: Vec<(CellRange, NumberFormat)>,
@@ -173,6 +177,7 @@ struct Layout {
     hidden_rows: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
+    merges: Vec<CellRange>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -767,7 +772,8 @@ impl Book {
     /// move, and formulas on every sheet are rewritten to keep reading the
     /// same cells: references shift, ranges grow or shrink, and references
     /// to deleted cells become `#REF!`. Format and style layers, stored cell
-    /// formats and styles, and column widths move with the cells.
+    /// formats and styles, column widths and merged cells move with the
+    /// cells.
     ///
     /// Inserting is refused when it would push cells that hold something
     /// off the end of the sheet. The result undoes the edit exactly when
@@ -792,6 +798,7 @@ impl Book {
             hidden_rows: grid.hidden_rows.clone(),
             filter: grid.filter.clone(),
             frozen: grid.frozen,
+            merges: grid.merges.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -831,6 +838,7 @@ impl Book {
             grid.hidden_rows = layout.hidden_rows;
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
+            grid.merges = layout.merges;
         }
         for (addr, cell) in before {
             self.put(addr, cell);
@@ -887,6 +895,7 @@ impl Book {
             }
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);
+            merges::shift_lines(grid, &edit);
         }
 
         let mut affected: Vec<Addr> = self

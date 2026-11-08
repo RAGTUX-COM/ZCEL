@@ -101,6 +101,7 @@ fn text_width(window: &Window, text: &str) -> f32 {
 mod document;
 mod filter;
 mod find;
+mod merges;
 mod name_box;
 mod panes;
 mod styling;
@@ -411,7 +412,7 @@ impl Workbook {
     /// Mouse release: a fill-handle drag fills; other drags just end.
     fn end_drag(&mut self, cx: &mut Context<Self>) {
         if let Drag::Fill { target } = std::mem::replace(&mut self.drag, Drag::None) {
-            self.update(cx, |s| s.fill_to(target));
+            self.refusable(cx, |s| s.try_fill_to(target));
         }
     }
 
@@ -637,6 +638,10 @@ impl Workbook {
         let is_active = cell == self.state.active();
         let selected = selection.contains(cell) && !selection.is_single();
         let style = self.state.style_at(cell);
+        // A merged cell is drawn over its cells (see `merge_layer`); they
+        // pass clicks on to it.
+        let merge = self.state.merge_at(cell);
+        let target = merge.map_or(cell, |m| m.start);
 
         let base = div()
             .w(px(self.state.col_width(cell.col)))
@@ -660,12 +665,15 @@ impl Workbook {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
-                    this.cell_mouse_down(cell, event, window, cx)
+                    this.cell_mouse_down(target, event, window, cx)
                 }),
             )
             .on_mouse_move(cx.listener(move |this, event, window, cx| {
-                this.cell_mouse_move(cell, event, window, cx)
+                this.cell_mouse_move(target, event, window, cx)
             }));
+        if merge.is_some() {
+            return base;
+        }
 
         if let Some(editor) = self.state.editor().filter(|_| is_active) {
             return base
@@ -708,7 +716,8 @@ impl Workbook {
                 continue;
             };
             let style = self.state.style_at(cell);
-            if editing == Some(cell) || !styling::spills(&style) {
+            let merged = |at: CellRef| self.state.merge_at(at).is_some();
+            if editing == Some(cell) || !styling::spills(&style) || merged(cell) {
                 continue;
             }
             let needed = styling::styled_text_width(window, text, &style) + 2. * CELL_PAD;
@@ -716,7 +725,7 @@ impl Workbook {
             let mut end = i;
             while width < needed && end + 1 < layout.len() {
                 let next = CellRef::new(row, cols.start + end as u32 + 1);
-                if self.state.is_occupied(next) || editing == Some(next) {
+                if self.state.is_occupied(next) || editing == Some(next) || merged(next) {
                     break;
                 }
                 end += 1;
@@ -863,6 +872,7 @@ impl Workbook {
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(column_headers)
             .children(body)
+            .children(self.merge_layer((grid_w, grid_h + CELL_H), window))
             .children(self.split_lines((grid_w, grid_h)))
             .child(
                 div()
@@ -929,7 +939,7 @@ impl Workbook {
 
     fn render_status_bar(&self) -> impl IntoElement {
         let selection = self.state.selection();
-        let summary = (!selection.is_single()).then(|| {
+        let summary = (!self.state.selection_is_cell()).then(|| {
             let (mut count, mut sum, mut numbers) = (0usize, 0f64, 0usize);
             for (_, value) in self.state.values_in(selection) {
                 count += 1;
@@ -1069,8 +1079,6 @@ impl Render for Workbook {
             DecreaseDecimal => |s| s.change_decimals(-1),
             Undo => GridState::undo,
             Redo => GridState::redo,
-            FillDown => GridState::fill_down,
-            FillRight => GridState::fill_right,
         });
 
         let root = styling::on_actions(root, cx)
@@ -1078,7 +1086,7 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
-                this.update(cx, |s| s.paste(text.as_deref()));
+                this.refusable(cx, |s| s.try_paste(text.as_deref()));
             }))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
@@ -1126,6 +1134,7 @@ impl Render for Workbook {
                 this.close_window(window, cx);
             }));
         let root = Self::on_freeze_actions(root, cx);
+        let root = Self::on_merge_actions(root, cx);
 
         let root = self.find_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
@@ -1288,6 +1297,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             ]
             .into_iter()
             .chain(styling::menu_items())
+            .chain(merges::menu_items())
             .collect(),
         },
         Menu {

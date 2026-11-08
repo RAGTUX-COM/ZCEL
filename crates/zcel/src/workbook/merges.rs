@@ -1,0 +1,363 @@
+//! Merged cells in the grid: the Format menu's merge commands, and each
+//! merged cell drawn as one cell over the cells it covers.
+//!
+//! The covered cells are still drawn (and still take clicks, which select
+//! the whole merged cell); the merged cell is laid over them in each pane
+//! it shows in, clipped to that pane, so it scrolls, freezes, hides rows
+//! and follows column widths the way the cells under it do.
+
+use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px, rgb};
+use zcel_core::{Border, CellRange, CellRef, CellValue, MergeError, Side, VAlign};
+
+use super::document::Notice;
+use super::{
+    CELL_H, CELL_PAD, FillDown, FillRight, HEADER_W, Workbook, colors, fit_number, with_caret,
+};
+use crate::state::MergeKind;
+
+actions!(
+    zcel,
+    [MergeCells, MergeAndCenter, MergeAcross, UnmergeCells]
+);
+
+/// The merging part of the Format menu.
+pub(super) fn menu_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::separator(),
+        MenuItem::action("Merge & Center", MergeAndCenter),
+        MenuItem::action("Merge Across", MergeAcross),
+        MenuItem::action("Merge Cells", MergeCells),
+        MenuItem::action("Unmerge Cells", UnmergeCells),
+    ]
+}
+
+/// The cell beside `at` on `side`, if the sheet goes on that way.
+fn beside(at: CellRef, side: Side) -> Option<CellRef> {
+    let (dr, dc) = match side {
+        Side::Left => (0, -1),
+        Side::Right => (0, 1),
+        Side::Top => (-1, 0),
+        Side::Bottom => (1, 0),
+    };
+    let to = at.offset(dr, dc);
+    (to != at).then_some(to)
+}
+
+fn opposite(side: Side) -> Side {
+    match side {
+        Side::Left => Side::Right,
+        Side::Right => Side::Left,
+        Side::Top => Side::Bottom,
+        Side::Bottom => Side::Top,
+    }
+}
+
+/// Where a pane draws: whether its lines scroll, and the part of the cell
+/// area it covers, in pixels.
+#[derive(Debug, Clone, Copy)]
+struct Pane {
+    scrolls: bool,
+    start: f32,
+    end: f32,
+}
+
+impl Workbook {
+    /// Runs a merge command, saying why it could not merge, or that values
+    /// were discarded.
+    fn merge(&mut self, kind: MergeKind, cx: &mut Context<Self>) {
+        let mut result = Ok(0);
+        self.update(cx, |s| result = s.merge_cells(kind));
+        self.notice = match result {
+            Ok(0) => None,
+            Ok(n) => Some(Notice::info(format!(
+                "Merged cells keep only the upper-left value: {n} other {} discarded \
+                 (Undo brings {} back)",
+                if n == 1 { "value was" } else { "values were" },
+                if n == 1 { "it" } else { "them" },
+            ))),
+            Err(e) => Some(Notice::error(e.to_string())),
+        };
+    }
+
+    /// Runs a command that merged cells can refuse, saying why they did.
+    pub(super) fn refusable(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut crate::state::GridState) -> Result<(), MergeError>,
+    ) {
+        let mut result = Ok(());
+        self.update(cx, |s| result = f(s));
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e.to_string()));
+        }
+    }
+
+    /// Handles the merge commands, and the fills merged cells can refuse.
+    pub(super) fn on_merge_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &MergeCells, _, cx| {
+            this.merge(MergeKind::Merge, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MergeAndCenter, _, cx| {
+            this.merge(MergeKind::Center, cx);
+        }))
+        .on_action(cx.listener(|this, _: &MergeAcross, _, cx| {
+            this.merge(MergeKind::Across, cx);
+        }))
+        .on_action(cx.listener(|this, _: &UnmergeCells, _, cx| {
+            this.update(cx, |s| s.unmerge_cells());
+        }))
+        .on_action(cx.listener(|this, _: &FillDown, _, cx| {
+            this.refusable(cx, |s| s.try_fill_down());
+        }))
+        .on_action(cx.listener(|this, _: &FillRight, _, cx| {
+            this.refusable(cx, |s| s.try_fill_right());
+        }))
+    }
+
+    /// Left edge of `col` in a pane, relative to the cell area: the frozen
+    /// pane from column A, the scrolling one from the scroll origin.
+    fn pane_x(&self, col: u32, scrolls: bool) -> f32 {
+        if scrolls {
+            self.state.frozen_width() + self.state.col_span(self.state.origin().col, col)
+        } else {
+            self.state.col_span(0, col)
+        }
+    }
+
+    /// Top edge of `row` in a pane, relative to the cell area. Hidden rows
+    /// take no space.
+    fn pane_y(&self, row: u32, scrolls: bool) -> f32 {
+        let rows = if scrolls {
+            i64::from(self.state.frozen_rows_shown()) + self.state.rows_below_origin(row)
+        } else {
+            let hidden = self.state.book.hidden_rows_in(self.state.sheet(), 0..row);
+            i64::from(row - hidden)
+        };
+        rows as f32 * CELL_H
+    }
+
+    /// The merged cells on screen, each drawn once per pane it shows in,
+    /// over a cell area `w` by `h`.
+    pub(super) fn merge_layer(&self, (w, h): (f32, f32), window: &Window) -> Option<Div> {
+        let merges = self.state.merges();
+        if merges.is_empty() {
+            return None;
+        }
+        let frozen = self.state.frozen();
+        let fw = self.state.frozen_width().min(w);
+        let fh = (self.state.frozen_rows_shown() as f32 * CELL_H).min(h);
+        let row_panes = [
+            Pane {
+                scrolls: false,
+                start: 0.,
+                end: fh,
+            },
+            Pane {
+                scrolls: true,
+                start: fh,
+                end: h,
+            },
+        ];
+        let col_panes = [
+            Pane {
+                scrolls: false,
+                start: 0.,
+                end: fw,
+            },
+            Pane {
+                scrolls: true,
+                start: fw,
+                end: w,
+            },
+        ];
+        let mut panes = Vec::new();
+        for rows in row_panes.into_iter().filter(|p| p.end > p.start) {
+            for cols in col_panes.into_iter().filter(|p| p.end > p.start) {
+                let cells: Vec<Div> = merges
+                    .iter()
+                    .filter(|m| {
+                        // Only merged cells with lines in this pane.
+                        let in_rows = if rows.scrolls {
+                            m.end.row >= frozen.rows
+                        } else {
+                            m.start.row < frozen.rows
+                        };
+                        let in_cols = if cols.scrolls {
+                            m.end.col >= frozen.cols
+                        } else {
+                            m.start.col < frozen.cols
+                        };
+                        in_rows && in_cols
+                    })
+                    .filter_map(|m| {
+                        let (x0, x1) = (
+                            self.pane_x(m.start.col, cols.scrolls),
+                            self.pane_x(m.end.col + 1, cols.scrolls),
+                        );
+                        let (y0, y1) = (
+                            self.pane_y(m.start.row, rows.scrolls),
+                            self.pane_y(m.end.row + 1, rows.scrolls),
+                        );
+                        let shown = y1 > y0
+                            && x1 > cols.start
+                            && x0 < cols.end
+                            && y1 > rows.start
+                            && y0 < rows.end;
+                        shown.then(|| {
+                            let at = (x0 - cols.start, y0 - rows.start);
+                            self.merged_cell(*m, at, (x1 - x0, y1 - y0), window)
+                        })
+                    })
+                    .collect();
+                if !cells.is_empty() {
+                    panes.push(
+                        div()
+                            .absolute()
+                            .left(px(cols.start))
+                            .top(px(rows.start))
+                            .w(px(cols.end - cols.start))
+                            .h(px(rows.end - rows.start))
+                            .overflow_hidden()
+                            .children(cells),
+                    );
+                }
+            }
+        }
+        Some(
+            div()
+                .absolute()
+                .top(px(CELL_H))
+                .left(px(HEADER_W))
+                .size_full()
+                .overflow_hidden()
+                .children(panes),
+        )
+    }
+
+    /// The border on `side` of merged cell `m`: the one on the cells along
+    /// that edge, or else on the cell across it.
+    fn merged_border(&self, m: CellRange, side: Side) -> Option<Border> {
+        let edge = match side {
+            Side::Left | Side::Top => m.start,
+            Side::Right => CellRef::new(m.start.row, m.end.col),
+            Side::Bottom => CellRef::new(m.end.row, m.start.col),
+        };
+        self.state.style_at(edge).borders.get(side).or_else(|| {
+            let other = beside(edge, side)?;
+            self.state.style_at(other).borders.get(opposite(side))
+        })
+    }
+
+    /// One merged cell, `w` by `h` pixels at `(x, y)` in its pane: its
+    /// anchor's value and look over the whole block.
+    fn merged_cell(
+        &self,
+        m: CellRange,
+        (x, y): (f32, f32),
+        (w, h): (f32, f32),
+        window: &Window,
+    ) -> Div {
+        let anchor = m.start;
+        let style = self.state.style_at(anchor);
+        let is_active = m.contains(self.state.active());
+        let selection = self.state.selection();
+        let selected = !self.state.selection_is_cell()
+            && selection.contains(m.start)
+            && selection.contains(m.end);
+        let pointed = self
+            .state
+            .point_range()
+            .is_some_and(|r| r.contains(anchor) || m.contains(r.start));
+
+        let cell = div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(w))
+            .h(px(h))
+            .flex()
+            .bg(rgb(0xffffff))
+            .border_r_1()
+            .border_b_1()
+            .border_color(colors::grid_line())
+            .when_some(style.fill.map(super::styling::color), |d, fill| {
+                d.bg(fill).border_color(fill)
+            })
+            .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
+            .when(pointed, |d| d.bg(colors::point_bg()));
+
+        let lines: Vec<Div> = Side::ALL
+            .into_iter()
+            .filter_map(|side| {
+                let border = self.merged_border(m, side)?;
+                let t = border.style.width();
+                // As for single cells: the left and top lines sit on the
+                // neighbours' gridlines, and thick lines grow inward.
+                let (left, top, width, height) = match side {
+                    Side::Left => (-1., -1., t, h + 1.),
+                    Side::Right => (w - t, -1., t, h + 1.),
+                    Side::Top => (-1., -1., w + 1., t),
+                    Side::Bottom => (-1., h - t, w + 1., t),
+                };
+                Some(
+                    div()
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .w(px(width))
+                        .h(px(height))
+                        .bg(border.color.map_or(rgb(0x000000), super::styling::color)),
+                )
+            })
+            .collect();
+        let outline = is_active.then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .border_2()
+                .border_color(colors::accent())
+        });
+
+        let content = match (self.state.editor(), self.state.value(anchor)) {
+            (Some(editor), _) if is_active => Some(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .px_1()
+                    .overflow_hidden()
+                    .bg(rgb(0xffffff))
+                    .child(with_caret(editor.buffer.split_at_cursor())),
+            ),
+            (_, Some(value)) => {
+                let text = match value {
+                    CellValue::Number(n) => {
+                        let room = w - 2. * CELL_PAD;
+                        fit_number(*n, self.state.format_at(anchor), &style, room, window)
+                    }
+                    other => other.to_string(),
+                };
+                // Rows are one line high, so a merged cell one row tall
+                // centres its text as single cells do.
+                let placed = match style.v_align {
+                    _ if m.rows() == 1 => div().items_center(),
+                    VAlign::Center => div().items_center(),
+                    VAlign::Bottom => div().items_end().pb(px(2.)),
+                    VAlign::Top => div(),
+                };
+                let placed = super::styling::aligned(placed.size_full().flex(), &style, value);
+                Some(
+                    super::styling::styled_text(placed, &style)
+                        .px_1()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(gpui::SharedString::from(text)),
+                )
+            }
+            _ => None,
+        };
+        cell.children(content).children(lines).children(outline)
+    }
+}
