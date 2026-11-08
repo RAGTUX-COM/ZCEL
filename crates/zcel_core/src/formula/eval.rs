@@ -1,6 +1,6 @@
 //! Formula evaluation with spreadsheet coercion rules.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 
 use super::{BinaryOp, Expr, UnaryOp};
@@ -9,7 +9,13 @@ use crate::value::{format_general, parse_number};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
 
 mod criteria;
+mod dates;
+mod financial;
+mod math;
 mod ranges;
+mod reference;
+mod stats;
+mod text;
 
 pub(crate) use criteria::wildcard_span;
 
@@ -37,6 +43,30 @@ pub trait CellSource {
         let _ = (sheet, name);
         None
     }
+
+    /// The sheet called `name` (ignoring case), for INDIRECT.
+    fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let _ = name;
+        None
+    }
+
+    /// Whether the cell holds a formula, for ISFORMULA.
+    fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
+        let _ = (sheet, at);
+        false
+    }
+}
+
+/// A formula's result together with what evaluating it found out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Evaluation {
+    pub value: CellValue,
+    /// Whether the result can change with nothing it refers to changing
+    /// (NOW, RAND, OFFSET, INDIRECT), so it is recalculated on every change.
+    pub volatile: bool,
+    /// References worked out while evaluating, by OFFSET and INDIRECT, which
+    /// the formula's text does not show.
+    pub reads: Vec<(SheetId, CellRange)>,
 }
 
 /// How many names deep a name may refer to other names. Deeper than this
@@ -132,12 +162,21 @@ impl Value {
 /// as `0`, like a reference to an empty cell.
 /// Unqualified references read from `sheet`, the formula's own sheet.
 pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValue {
-    let value = Eval {
-        cells,
-        sheet,
-        depth: Cell::new(0),
-    }
-    .scalar(expr);
+    Eval::new(cells, sheet, None).run(expr).value
+}
+
+/// Evaluates the formula in cell `at` of `sheet`: ROW() and COLUMN()
+/// without arguments, and relative R1C1 text in INDIRECT, refer to it.
+pub fn evaluate_cell(
+    expr: &Expr,
+    cells: &dyn CellSource,
+    sheet: SheetId,
+    at: CellRef,
+) -> Evaluation {
+    Eval::new(cells, sheet, Some(at)).run(expr)
+}
+
+fn to_cell_value(value: Value) -> CellValue {
     match value {
         Value::Blank => CellValue::Number(0.),
         Value::Number(n) => CellValue::number(n),
@@ -158,8 +197,38 @@ struct Eval<'a> {
     cells: &'a dyn CellSource,
     /// The formula's own sheet, for unqualified references.
     sheet: SheetId,
+    /// The formula's own cell, when it is in one.
+    origin: Option<CellRef>,
     /// How many defined names are being evaluated inside one another.
     depth: Cell<u8>,
+    volatile: Cell<bool>,
+    /// References resolved at run time, by OFFSET and INDIRECT.
+    reads: RefCell<Vec<(SheetId, CellRange)>>,
+}
+
+impl<'a> Eval<'a> {
+    fn new(cells: &'a dyn CellSource, sheet: SheetId, origin: Option<CellRef>) -> Self {
+        Self {
+            cells,
+            sheet,
+            origin,
+            depth: Cell::new(0),
+            volatile: Cell::new(false),
+            reads: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn run(self, expr: &Expr) -> Evaluation {
+        let value = to_cell_value(self.scalar(expr));
+        let mut reads = self.reads.into_inner();
+        reads.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
+        reads.dedup();
+        Evaluation {
+            value,
+            volatile: self.volatile.get(),
+            reads,
+        }
+    }
 }
 
 impl Eval<'_> {
@@ -236,13 +305,50 @@ impl Eval<'_> {
         }
     }
 
+    /// Evaluates a function argument, keeping references as references:
+    /// written ones, names standing for them, and the references OFFSET,
+    /// INDIRECT, INDEX, CHOOSE and IF return.
     fn arg(&self, expr: &Expr) -> Arg {
         match expr {
             Expr::Ref(at) => Arg::Range(self.sheet, CellRange::single(*at)),
             Expr::Range(r) => Arg::Range(self.sheet, *r),
             Expr::SheetRef(sheet, r) => Arg::Range(*sheet, *r),
             Expr::Name(name) => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
+            Expr::Call(name, args) => match name.as_str() {
+                "OFFSET" | "INDIRECT" | "INDEX" => self
+                    .reference_call(name, args)
+                    .unwrap_or_else(|e| Arg::Value(Value::Error(e))),
+                "IF" => match self.scalar(&args[0]).to_bool() {
+                    Ok(true) => self.arg(&args[1]),
+                    Ok(false) => args
+                        .get(2)
+                        .map_or(Arg::Value(Value::Bool(false)), |e| self.arg(e)),
+                    Err(e) => Arg::Value(Value::Error(e)),
+                },
+                "CHOOSE" => match self.choice(args) {
+                    Ok(e) => self.arg(e),
+                    Err(e) => Arg::Value(Value::Error(e)),
+                },
+                _ => Arg::Value(self.scalar(expr)),
+            },
             e => Arg::Value(self.scalar(e)),
+        }
+    }
+
+    /// The value of an argument that may be a reference; multi-cell ranges
+    /// are `#VALUE!`.
+    fn deref(&self, arg: Arg) -> Value {
+        match arg {
+            Arg::Value(v) => v,
+            arg => self.arg_scalar(&arg),
+        }
+    }
+
+    /// An optional numeric argument, `default` when left out or empty.
+    fn opt_number(&self, args: &[Arg], i: usize, default: f64) -> Result<f64> {
+        match args.get(i) {
+            Some(Arg::Value(Value::Blank)) | None => Ok(default),
+            Some(a) => self.arg_scalar(a).to_number(),
         }
     }
 
@@ -325,19 +431,51 @@ impl Eval<'_> {
                 }
                 return default.first().map(|e| self.scalar(e)).ok_or(CellError::NA);
             }
+            "CHOOSE" => return Ok(self.scalar(self.choice(args)?)),
+            "OFFSET" | "INDIRECT" | "INDEX" => {
+                return Ok(self.deref(self.reference_call(name, args)?));
+            }
+            "ISREF" => return Ok(Value::Bool(matches!(self.arg(&args[0]), Arg::Range(..)))),
+            "ROW" | "COLUMN" if args.is_empty() => {
+                let at = self.origin.ok_or(CellError::Value)?;
+                let n = if name == "ROW" { at.row } else { at.col };
+                return Ok(Value::Number(f64::from(n) + 1.));
+            }
             _ => {}
         }
 
         let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
         match name {
-            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "INDEX" | "MATCH" => {
+            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "MATCH" | "LOOKUP" => {
                 return self.lookup(name, &args);
             }
-            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" => {
+            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS"
+            | "MINIFS" => {
                 return self.conditional(name, &args);
             }
             "SUMPRODUCT" => return self.sum_product(&args),
             "COUNTBLANK" => return self.count_blank(&args[0]),
+            "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "ADDRESS" | "ISFORMULA" => {
+                return self.reference_info(name, &args);
+            }
+            "PMT" | "PPMT" | "IPMT" | "PV" | "FV" | "NPER" | "RATE" | "NPV" | "XNPV" | "IRR"
+            | "XIRR" | "SLN" | "DB" | "DDB" => return self.financial(name, &args),
+            "STDEV" | "STDEV.S" | "STDEV.P" | "STDEVP" | "VAR" | "VAR.S" | "VAR.P" | "VARP"
+            | "LARGE" | "SMALL" | "RANK" | "RANK.EQ" | "RANK.AVG" | "MODE" | "MODE.SNGL"
+            | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC"
+            | "QUARTILE.EXC" | "SUMSQ" | "AVERAGEA" | "MAXA" | "MINA" => {
+                return self.statistics(name, &args);
+            }
+            "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH"
+            | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG" | "LOG10" | "LN" | "EXP"
+            | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND" | "RANDBETWEEN" | "ISEVEN" | "ISODD"
+            | "TYPE" | "ERROR.TYPE" | "N" => {
+                return self.math(name, &args);
+            }
+            "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
+            | "NUMBERVALUE" | "T" => return self.text(name, &args),
+            "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" | "WEEKNUM" | "ISOWEEKNUM" | "DATEVALUE"
+            | "TIMEVALUE" => return self.dates(name, &args),
             _ => {}
         }
         let one = || self.arg_scalar(&args[0]);
@@ -387,13 +525,14 @@ impl Eval<'_> {
                 }
                 Value::Number(f64::from(count))
             }
-            "AND" | "OR" => {
-                let (mut seen, mut any, mut all) = (false, false, true);
+            "AND" | "OR" | "XOR" => {
+                let (mut seen, mut any, mut all, mut odd) = (false, false, true, false);
                 for arg in &args {
                     let mut visit = |b: bool| {
                         seen = true;
                         any |= b;
                         all &= b;
+                        odd ^= b;
                     };
                     match arg {
                         Arg::Value(v) => visit(v.to_bool()?),
@@ -416,7 +555,11 @@ impl Eval<'_> {
                 if !seen {
                     return Err(CellError::Value);
                 }
-                Value::Bool(if name == "AND" { all } else { any })
+                Value::Bool(match name {
+                    "AND" => all,
+                    "OR" => any,
+                    _ => odd,
+                })
             }
             "NOT" => Value::Bool(!one().to_bool()?),
             "ABS" => Value::number(num(0)?.abs()),
@@ -568,6 +711,7 @@ impl Eval<'_> {
             }
             "TODAY" | "NOW" => {
                 use chrono::{Datelike, Timelike};
+                self.volatile.set(true);
                 let now = chrono::Local::now().naive_local();
                 let date = date_serial(
                     i64::from(now.year()),
@@ -919,6 +1063,53 @@ mod tests {
             let at: CellRef = at.parse().unwrap();
             c.0.insert((at.row, at.col), v);
         }
+        // Columns H to N hold cash flows, their dates, a list with ties and
+        // holidays, from the examples in Excel's documentation.
+        let date = |y, m, d| CellValue::Number(date_serial(y, m, d));
+        let columns: [(u32, Vec<CellValue>); 7] = [
+            (
+                7,
+                [-40000., 8000., 9200., 10000., 12000., 14500.]
+                    .map(CellValue::Number)
+                    .to_vec(),
+            ),
+            (
+                8,
+                [-70000., 12000., 15000., 18000., 21000., 26000.]
+                    .map(CellValue::Number)
+                    .to_vec(),
+            ),
+            (
+                9,
+                [-10000., 2750., 4250., 3250., 2750.]
+                    .map(CellValue::Number)
+                    .to_vec(),
+            ),
+            (
+                10,
+                vec![
+                    date(2008, 1, 1),
+                    date(2008, 3, 1),
+                    date(2008, 10, 30),
+                    date(2009, 2, 15),
+                    date(2009, 4, 1),
+                ],
+            ),
+            (11, [1., 2., 2., 3., 2.].map(CellValue::Number).to_vec()),
+            (
+                12,
+                vec![date(2012, 11, 22), date(2012, 12, 4), date(2013, 1, 21)],
+            ),
+            (
+                13,
+                vec![date(2008, 11, 26), date(2008, 12, 4), date(2009, 1, 21)],
+            ),
+        ];
+        for (col, values) in columns {
+            for (row, v) in (0u32..).zip(values) {
+                c.0.insert((row, col), v);
+            }
+        }
         c
     }
 
@@ -926,6 +1117,24 @@ mod tests {
         let expr = parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
         evaluate(&expr, &cells(), SheetId(0)).to_string()
     }
+
+    /// Evaluates `src` as the formula of cell `at`.
+    fn eval_at(src: &str, at: &str) -> String {
+        let expr = parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+        let at: CellRef = at.parse().unwrap();
+        evaluate_cell(&expr, &cells(), SheetId(0), at)
+            .value
+            .to_string()
+    }
+
+    /// Checks each `(formula, result)` pair, results as cells show them.
+    fn check(cases: &[(&str, &str)]) {
+        for (src, want) in cases {
+            assert_eq!(eval(src), *want, "{src:?}");
+        }
+    }
+
+    mod excel;
 
     #[test]
     fn arithmetic() {

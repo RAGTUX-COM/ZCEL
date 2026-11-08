@@ -120,33 +120,49 @@ impl Eval<'_> {
         best.map(|(i, _)| i)
     }
 
-    /// VLOOKUP, HLOOKUP, XLOOKUP, INDEX and MATCH.
+    /// VLOOKUP, HLOOKUP, XLOOKUP, MATCH and LOOKUP.
     pub(super) fn lookup(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
-        if name == "INDEX" {
-            let (sheet, r) = self.range_arg(&args[0])?;
-            // With one index, a single row is indexed by column.
-            let (row, col) = match args.get(2) {
-                Some(_) => (num(1)?.trunc(), num(2)?.trunc()),
-                None if r.rows() == 1 => (1., num(1)?.trunc()),
-                None => (num(1)?.trunc(), 0.),
-            };
-            // 0 means the whole row or column, which is one cell only when
-            // the range is one cell across.
-            let row = if row == 0. && r.rows() == 1 { 1. } else { row };
-            let col = if col == 0. && r.cols() == 1 { 1. } else { col };
-            if row < 1. || col < 1. {
-                return Err(CellError::Value);
-            }
-            if row > f64::from(r.rows()) || col > f64::from(r.cols()) {
-                return Err(CellError::Ref);
-            }
-            let at = CellRef::new(r.start.row + row as u32 - 1, r.start.col + col as u32 - 1);
-            return Ok(self.value_at(sheet, at));
-        }
-
         let target = self.arg_scalar(&args[0]).check()?;
         match name {
+            "LOOKUP" => {
+                let (sheet, area) = self.range_arg(&args[1])?;
+                let nearest = Seek::Nearest {
+                    below: true,
+                    last_of_ties: true,
+                };
+                let Some(result) = args.get(2) else {
+                    // The array form searches the first row of a wide block,
+                    // else the first column, and returns from the last.
+                    let wide = area.cols() > area.rows();
+                    let line = if wide {
+                        CellRange::new(area.start, CellRef::new(area.start.row, area.end.col))
+                    } else {
+                        CellRange::new(area.start, CellRef::new(area.end.row, area.start.col))
+                    };
+                    let i = self
+                        .seek(sheet, line, &target, nearest, false)
+                        .ok_or(CellError::NA)?;
+                    let at = if wide {
+                        CellRef::new(area.end.row, area.start.col + i)
+                    } else {
+                        CellRef::new(area.start.row + i, area.end.col)
+                    };
+                    return Ok(self.value_at(sheet, at));
+                };
+                line_len(area).ok_or(CellError::NA)?;
+                let (ret_sheet, ret) = self.range_arg(result)?;
+                line_len(ret).ok_or(CellError::NA)?;
+                let i = self
+                    .seek(sheet, area, &target, nearest, false)
+                    .ok_or(CellError::NA)?;
+                // A result line shorter than the lookup line reads on past its end.
+                let at = line_cell(ret, i);
+                if at.row >= crate::MAX_ROWS || at.col >= crate::MAX_COLS {
+                    return Err(CellError::Ref);
+                }
+                Ok(self.value_at(ret_sheet, at))
+            }
             "VLOOKUP" | "HLOOKUP" => {
                 let (sheet, table) = self.range_arg(&args[1])?;
                 let index = num(2)?.trunc();
@@ -316,6 +332,7 @@ impl Eval<'_> {
             r.start.offset(i64::from(rows) - 1, i64::from(cols) - 1),
         );
         let (mut sum, mut count, mut error) = (0., 0u32, None);
+        let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
         self.cells.for_each_cell(sheet, r, &mut |at, v| {
             if !holds(at.row - r.start.row, at.col - r.start.col) {
                 return;
@@ -324,6 +341,8 @@ impl Eval<'_> {
                 CellValue::Number(n) => {
                     sum += n;
                     count += 1;
+                    min = min.min(*n);
+                    max = max.max(*n);
                 }
                 CellValue::Error(e) => {
                     error.get_or_insert(*e);
@@ -333,6 +352,12 @@ impl Eval<'_> {
         });
         if let Some(e) = error {
             return Err(e);
+        }
+        // With nothing matching, MAXIFS and MINIFS give 0.
+        match name {
+            "MAXIFS" => return Ok(Value::Number(if count == 0 { 0. } else { max })),
+            "MINIFS" => return Ok(Value::Number(if count == 0 { 0. } else { min })),
+            _ => {}
         }
         if name.starts_with("AVERAGE") {
             if count == 0 {

@@ -645,6 +645,77 @@ mod tests {
     }
 
     #[test]
+    fn financial_statistical_and_reference_functions_survive_xlsx() {
+        use calamine::Reader;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("functions.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (row, n) in (1..).zip(["-100", "30", "40", "50", "45"]) {
+            book.set_input(s, at(&format!("A{row}")), n).unwrap();
+        }
+        let formulas = [
+            "=PMT(0.05/12, 36, 10000)",
+            "=IRR(A1:A5)",
+            "=DDB(2400, 300, 10, 2)",
+            "=STDEV.S(A2:A5)",
+            "=VAR.P(A2:A5)",
+            "=RANK.EQ(40, A2:A5)",
+            "=PERCENTILE.INC(A2:A5, 0.4)",
+            "=QUARTILE.INC(A2:A5, 1)",
+            "=MODE.SNGL(A2:A5, 30)",
+            "=MAXIFS(A2:A5, A2:A5, \"<50\")",
+            "=CEILING.MATH(-2.5, 2, 1)",
+            "=FLOOR.MATH(7.5)",
+            "=XOR(A1 > 0, A2 > 0)",
+            "=UNICHAR(9731) & UNICODE(\"A\")",
+            "=NUMBERVALUE(\"1.234,5\", \",\", \".\")",
+            "=ISOWEEKNUM(DATE(2026, 11, 7))",
+            "=ISFORMULA(B1)",
+            "=SUM(OFFSET(A1, 1, 0, 4))",
+            "=INDIRECT(\"A\" & 3)",
+            "=ADDRESS(ROW(), COLUMN())",
+            "=CHOOSE(2, \"a\", \"b\")",
+            "=LOOKUP(45, A2:A5)",
+            "=NETWORKDAYS(DATE(2026, 11, 1), DATE(2026, 11, 30))",
+            "=YEARFRAC(DATE(2026, 1, 1), DATE(2026, 7, 1), 1)",
+            "=DOLLAR(1234.5) & FIXED(2.345, 1) & CHAR(65)",
+            "=ERROR.TYPE(1/0) + TYPE(\"x\")",
+        ];
+        for (row, src) in (1..).zip(formulas) {
+            book.set_input(s, at(&format!("B{row}")), src).unwrap();
+        }
+        save(&book, s, &path).unwrap();
+
+        let mut raw: calamine::Xlsx<_> = calamine::open_workbook(&path).unwrap();
+        let written = raw.worksheet_formula("Sheet1").unwrap();
+        let formula = |row: u32| written.get_value((row, 1)).cloned().unwrap_or_default();
+        for (row, prefixed) in [
+            (3, "_xlfn.STDEV.S("),
+            (5, "_xlfn.RANK.EQ("),
+            (9, "_xlfn.MAXIFS("),
+            (10, "_xlfn.CEILING.MATH("),
+            (12, "_xlfn.XOR("),
+            (13, "_xlfn.UNICHAR("),
+            (15, "_xlfn.ISOWEEKNUM("),
+            (16, "_xlfn.ISFORMULA("),
+        ] {
+            assert!(formula(row).contains(prefixed), "{}", formula(row));
+        }
+        for row in [0, 1, 2, 17, 18, 21, 22] {
+            assert!(!formula(row).contains("_xlfn"), "{}", formula(row));
+        }
+
+        let loaded = load(&path).unwrap();
+        let ls = loaded.first_sheet();
+        for (row, src) in (1..).zip(formulas) {
+            let cell = at(&format!("B{row}"));
+            assert_eq!(loaded.input(ls, cell), Some(src));
+            assert_eq!(loaded.display(ls, cell), book.display(s, cell), "{src}");
+        }
+    }
+
+    #[test]
     fn xlsx_keeps_every_sheet_and_cross_sheet_formulas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("multi.xlsx");
