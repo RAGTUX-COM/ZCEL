@@ -6,7 +6,7 @@ use quick_xml::events::Event;
 use rust_xlsxwriter::{
     Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatUnderline,
 };
-use zcel_core::{Border, BorderStyle, CellStyle, Color, HAlign, Side, VAlign};
+use zcel_core::{Border, BorderStyle, CellStyle, Color, HAlign, Side, StylePatch, VAlign};
 
 use crate::layout::attributes;
 
@@ -324,24 +324,56 @@ fn apply_tint(rgb: u32, tint: f64) -> u32 {
     (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
 
+/// Turns colours as files write them into colours: theme colours from the
+/// package's theme, indexed ones from the file's palette (or the default).
+pub(crate) struct Palette {
+    theme: Vec<u32>,
+    indexed: Vec<u32>,
+}
+
+impl Palette {
+    /// The palette of `styles.xml` and the package's `theme1.xml`.
+    pub(crate) fn new(styles: &str, theme: Option<&str>) -> Self {
+        Self::of(&parse(styles), theme)
+    }
+
+    fn of(sheet: &Sheet, theme: Option<&str>) -> Self {
+        Self {
+            theme: theme.map_or_else(|| OFFICE_THEME.to_vec(), theme_colors),
+            indexed: sheet.palette.clone(),
+        }
+    }
+
+    /// The colour a `<color>`-like element's attributes name; `None` for
+    /// automatic.
+    pub(crate) fn color(&self, a: &std::collections::HashMap<String, String>) -> Option<Color> {
+        RawColor::parse(a).and_then(|c| self.resolve(c))
+    }
+
+    fn resolve(&self, c: RawColor) -> Option<Color> {
+        match c {
+            RawColor::Rgb(c) => Some(c),
+            RawColor::Theme(i, tint) => self
+                .theme
+                .get(i)
+                .map(|rgb| Color::rgb(apply_tint(*rgb, tint))),
+            // 64 is the system text colour, i.e. automatic.
+            RawColor::Indexed(i) => self
+                .indexed
+                .get(i)
+                .or_else(|| INDEXED.get(i).filter(|_| self.indexed.is_empty()))
+                .map(|rgb| Color::rgb(*rgb)),
+            RawColor::Auto => None,
+        }
+    }
+}
+
 /// The style of each cell format (`s` attribute) in `styles.xml`, with
 /// theme colours taken from `theme` (the package's `theme1.xml`).
 pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
     let sheet = parse(styles);
-    let theme = theme.map_or_else(|| OFFICE_THEME.to_vec(), theme_colors);
-    let resolve = |c: RawColor| -> Option<Color> {
-        match c {
-            RawColor::Rgb(c) => Some(c),
-            RawColor::Theme(i, tint) => theme.get(i).map(|rgb| Color::rgb(apply_tint(*rgb, tint))),
-            // 64 is the system text colour, i.e. automatic.
-            RawColor::Indexed(i) => sheet
-                .palette
-                .get(i)
-                .or_else(|| INDEXED.get(i).filter(|_| sheet.palette.is_empty()))
-                .map(|rgb| Color::rgb(*rgb)),
-            RawColor::Auto => None,
-        }
-    };
+    let palette = Palette::of(&sheet, theme);
+    let resolve = |c: RawColor| palette.resolve(c);
     // Text in the default font's colour has no colour of its own.
     let default_text = sheet.fonts.first().and_then(|f| f.color).and_then(resolve);
     sheet
@@ -380,6 +412,160 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
             }
         })
         .collect()
+}
+
+/// The formats of `<dxfs>` in `styles.xml`, which conditional formats
+/// refer to by index: only what each sets. A solid fill's colour is its
+/// `bgColor` in these formats, as Excel writes them.
+pub(crate) fn dxf_styles(styles: &str, palette: &Palette) -> Vec<StylePatch> {
+    let mut reader = Reader::from_str(styles);
+    let mut out: Vec<StylePatch> = Vec::new();
+    let mut in_dxfs = false;
+    // The part of the format being read: `font`, `fill` or `border`.
+    let mut part = String::new();
+    let mut side: Option<Side> = None;
+    // A fill's foreground and background colours, and whether it is none.
+    let mut fill: (Option<Color>, Option<Color>, bool) = (None, None, false);
+    loop {
+        let (e, empty) = match reader.read_event() {
+            Ok(Event::Start(e)) => (e, false),
+            Ok(Event::Empty(e)) => (e, true),
+            Ok(Event::End(e)) => {
+                let name = e.local_name();
+                match name.as_ref() {
+                    "dxfs" => return out,
+                    "fill" if part == "fill" => {
+                        let (fg, bg, none) = std::mem::take(&mut fill);
+                        if let (Some(patch), false) = (out.last_mut(), none)
+                            && let Some(c) = bg.or(fg)
+                        {
+                            patch.fill = Some(Some(c));
+                        }
+                        part.clear();
+                    }
+                    "font" | "border" => part.clear(),
+                    n if side_of(n).is_some() => side = None,
+                    _ => {}
+                }
+                continue;
+            }
+            Ok(Event::Eof) | Err(_) => return out,
+            _ => continue,
+        };
+        let name = e.local_name();
+        let name = name.as_ref();
+        if name == "dxfs" {
+            if empty {
+                return out;
+            }
+            in_dxfs = true;
+            continue;
+        }
+        if !in_dxfs {
+            continue;
+        }
+        if name == "dxf" {
+            out.push(StylePatch::default());
+            continue;
+        }
+        let a = attributes(&e);
+        let Some(patch) = out.last_mut() else {
+            continue;
+        };
+        match (part.as_str(), name) {
+            (_, "font" | "fill" | "border") => {
+                if !empty {
+                    part = name.to_owned();
+                    fill = (None, None, false);
+                }
+            }
+            ("font", "b") => patch.bold = Some(flag(&a)),
+            ("font", "i") => patch.italic = Some(flag(&a)),
+            ("font", "strike") => patch.strikethrough = Some(flag(&a)),
+            ("font", "u") => patch.underline = Some(flag(&a)),
+            ("font", "color") => patch.font_color = Some(palette.color(&a)),
+            ("fill", "patternFill") => {
+                fill.2 = a.get("patternType").map(String::as_str) == Some("none");
+            }
+            ("fill", "fgColor") => fill.0 = palette.color(&a),
+            ("fill", "bgColor") => fill.1 = palette.color(&a),
+            ("border", _) if side_of(name).is_some() => {
+                let s = side_of(name).expect("checked");
+                let style = a.get("style").and_then(|s| BorderStyle::from_name(s));
+                if let Some(style) = style {
+                    *patch_side(patch, s) = Some(Some(Border { style, color: None }));
+                }
+                side = (!empty && style.is_some()).then_some(s);
+            }
+            ("border", "color") => {
+                if let Some(s) = side
+                    && let Some(Some(border)) = patch_side(patch, s)
+                {
+                    border.color = palette.color(&a);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn patch_side(patch: &mut StylePatch, side: Side) -> &mut Option<Option<Border>> {
+    match side {
+        Side::Left => &mut patch.left,
+        Side::Right => &mut patch.right,
+        Side::Top => &mut patch.top,
+        Side::Bottom => &mut patch.bottom,
+    }
+}
+
+/// The writer format for a conditional format's `patch`: what the patch
+/// turns on, colours and draws. Formats in files cannot turn things off.
+pub fn dxf_format(patch: &StylePatch) -> XlsxFormat {
+    let color = |c: Color| XlsxColor::RGB(c.to_rgb());
+    let mut f = XlsxFormat::new();
+    if patch.bold == Some(true) {
+        f = f.set_bold();
+    }
+    if patch.italic == Some(true) {
+        f = f.set_italic();
+    }
+    if patch.underline == Some(true) {
+        f = f.set_underline(FormatUnderline::Single);
+    }
+    if patch.strikethrough == Some(true) {
+        f = f.set_font_strikethrough();
+    }
+    if let Some(Some(c)) = patch.font_color {
+        f = f.set_font_color(color(c));
+    }
+    if let Some(Some(c)) = patch.fill {
+        f = f.set_background_color(color(c));
+    }
+    if let Some(Some(b)) = patch.left {
+        f = f.set_border_left(border_kind(b.style));
+        if let Some(c) = b.color {
+            f = f.set_border_left_color(color(c));
+        }
+    }
+    if let Some(Some(b)) = patch.right {
+        f = f.set_border_right(border_kind(b.style));
+        if let Some(c) = b.color {
+            f = f.set_border_right_color(color(c));
+        }
+    }
+    if let Some(Some(b)) = patch.top {
+        f = f.set_border_top(border_kind(b.style));
+        if let Some(c) = b.color {
+            f = f.set_border_top_color(color(c));
+        }
+    }
+    if let Some(Some(b)) = patch.bottom {
+        f = f.set_border_bottom(border_kind(b.style));
+        if let Some(c) = b.color {
+            f = f.set_border_bottom_color(color(c));
+        }
+    }
+    f
 }
 
 fn border_kind(style: BorderStyle) -> FormatBorder {
@@ -535,6 +721,51 @@ mod tests {
             (styles[3].h_align, styles[3].v_align),
             (HAlign::Right, VAlign::Center)
         );
+    }
+
+    #[test]
+    fn reads_differential_formats() {
+        let xml = r#"<styleSheet><fonts count="1"><font><b/><color theme="1"/></font></fonts>
+            <dxfs count="4">
+              <dxf><font><b/><i val="0"/><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf>
+              <dxf><fill><patternFill patternType="solid"><fgColor theme="4"/></patternFill></fill><border><left style="thin"><color rgb="FF0070C0"/></left><right/><top style="double"/></border></dxf>
+              <dxf><font><strike/><u/><color theme="1"/></font><numFmt numFmtId="164" formatCode="0.0"/></dxf>
+              <dxf/>
+            </dxfs></styleSheet>"#;
+        let palette = Palette::new(xml, None);
+        let dxfs = dxf_styles(xml, &palette);
+        assert_eq!(dxfs.len(), 4);
+        assert_eq!(
+            dxfs[0],
+            StylePatch {
+                bold: Some(true),
+                italic: Some(false),
+                font_color: Some(Some(Color::rgb(0x9C0006))),
+                fill: Some(Some(Color::rgb(0xFFC7CE))),
+                ..StylePatch::default()
+            }
+        );
+        assert_eq!(
+            dxfs[1].fill,
+            Some(Some(Color::rgb(0x4472C4))),
+            "fgColor alone"
+        );
+        assert_eq!(
+            dxfs[1].left,
+            Some(Some(Border {
+                style: BorderStyle::Thin,
+                color: Some(Color::rgb(0x0070C0))
+            }))
+        );
+        assert_eq!(dxfs[1].right, None, "no line, not removed");
+        assert_eq!(
+            dxfs[1].top.flatten().map(|b| b.style),
+            Some(BorderStyle::Double)
+        );
+        assert_eq!(dxfs[1].bold, None, "fonts outside dxfs do not count");
+        assert!(dxfs[2].strikethrough == Some(true) && dxfs[2].underline == Some(true));
+        assert_eq!(dxfs[2].font_color, Some(Some(Color::rgb(0x000000))));
+        assert!(dxfs[3].is_empty());
     }
 
     #[test]

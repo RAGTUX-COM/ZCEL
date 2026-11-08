@@ -1,0 +1,1140 @@
+//! Conditional formatting in the grid: the Format menu's Conditional
+//! Formatting commands, the bar under the formula bar that asks for a
+//! rule's value and format, the panel listing a sheet's rules, and the data
+//! bars and icons cells draw.
+
+use gpui::{
+    App, Context, Div, FocusHandle, KeyDownEvent, Menu, MenuItem, MouseButton, MouseDownEvent,
+    SharedString, Window, actions, div, prelude::*, px, rgb,
+};
+use zcel_core::{
+    Border, BorderStyle, CellRef, CellStyle, CellValue, Color, Comparison, ConditionalRule,
+    DataBar, IconSet, IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold,
+    TimePeriod,
+};
+
+use super::document::Notice;
+use super::styling::{color, styled_text};
+use super::{
+    BAR_H, Backspace, CELL_H, Cancel, Confirm, Copy, Cut, Delete, End, Home, JumpLeft, JumpRight,
+    MoveLeft, MoveRight, Paste, SelectAll, TabNext, TabPrev, Workbook, colors, with_caret,
+};
+
+actions!(
+    zcel,
+    [
+        HighlightGreaterThan,
+        HighlightLessThan,
+        HighlightBetween,
+        HighlightEqualTo,
+        HighlightTextContains,
+        HighlightDateOccurring,
+        HighlightDuplicates,
+        HighlightUnique,
+        HighlightTopItems,
+        HighlightTopPercent,
+        HighlightBottomItems,
+        HighlightBottomPercent,
+        HighlightAboveAverage,
+        HighlightBelowAverage,
+        NewFormulaRule,
+        ScaleGreenYellowRed,
+        ScaleRedYellowGreen,
+        ScaleGreenWhiteRed,
+        ScaleRedWhiteGreen,
+        ScaleBlueWhiteRed,
+        ScaleWhiteRed,
+        ScaleWhiteGreen,
+        BarsBlue,
+        BarsGreen,
+        BarsRed,
+        BarsOrange,
+        IconsArrows,
+        IconsTrafficLights,
+        IconsSymbols,
+        IconsFlags,
+        IconsRatings,
+        IconsQuarters,
+        ClearRulesInSelection,
+        ClearRulesOnSheet,
+        ManageRules,
+    ]
+);
+
+/// Height of the rule bar.
+const ROW_H: f32 = 32.;
+const FIELD_W: f32 = 160.;
+const PANEL_W: f32 = 620.;
+const FIELD_CONTEXT: &str = "RuleField";
+
+/// The formats Excel offers for highlighting rules: name, fill, text
+/// colour, and whether the fill is a border instead.
+const PRESETS: [(&str, Option<u32>, Option<u32>); 7] = [
+    (
+        "Light red fill with dark red text",
+        Some(0xFFC7CE),
+        Some(0x9C0006),
+    ),
+    (
+        "Yellow fill with dark yellow text",
+        Some(0xFFEB9C),
+        Some(0x9C5700),
+    ),
+    (
+        "Green fill with dark green text",
+        Some(0xC6EFCE),
+        Some(0x006100),
+    ),
+    ("Light red fill", Some(0xFFC7CE), None),
+    ("Red text", None, Some(0x9C0006)),
+    ("Red border", None, None),
+    ("Bold", None, None),
+];
+
+fn preset(index: usize) -> StylePatch {
+    let (name, fill, text) = PRESETS[index % PRESETS.len()];
+    let mut patch = StylePatch {
+        fill: fill.map(|c| Some(Color::rgb(c))),
+        font_color: text.map(|c| Some(Color::rgb(c))),
+        ..StylePatch::default()
+    };
+    match name {
+        "Red border" => {
+            let red = Border {
+                style: BorderStyle::Thin,
+                color: Some(Color::rgb(0xFF0000)),
+            };
+            patch = StylePatch::borders(Some(red));
+        }
+        "Bold" => patch.bold = Some(true),
+        _ => {}
+    }
+    patch
+}
+
+/// A rule waiting in the bar for its value and format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Compare(Comparison),
+    Text(TextMatch),
+    Formula,
+    Top { bottom: bool, percent: bool },
+    Average { below: bool },
+    Duplicates { unique: bool },
+    Dates,
+}
+
+impl Pending {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Compare(Comparison::Greater) => "Format cells greater than",
+            Self::Compare(Comparison::Less) => "Format cells less than",
+            Self::Compare(Comparison::Between) => "Format cells between",
+            Self::Compare(_) => "Format cells equal to",
+            Self::Text(_) => "Format cells containing",
+            Self::Formula => "Format cells where this is true",
+            Self::Top {
+                bottom: false,
+                percent: false,
+            } => "Format the top items",
+            Self::Top {
+                bottom: false,
+                percent: true,
+            } => "Format the top percent",
+            Self::Top {
+                bottom: true,
+                percent: false,
+            } => "Format the bottom items",
+            Self::Top { bottom: true, .. } => "Format the bottom percent",
+            Self::Average { below: false } => "Format cells above average",
+            Self::Average { below: true } => "Format cells below average",
+            Self::Duplicates { unique: false } => "Format duplicate values",
+            Self::Duplicates { unique: true } => "Format unique values",
+            Self::Dates => "Format dates occurring",
+        }
+    }
+
+    /// How many values the bar asks for.
+    fn fields(self) -> usize {
+        match self {
+            Self::Compare(op) if op.is_range() => 2,
+            Self::Compare(_) | Self::Text(_) | Self::Formula | Self::Top { .. } => 1,
+            Self::Average { .. } | Self::Duplicates { .. } | Self::Dates => 0,
+        }
+    }
+
+    /// What the value field starts with.
+    fn initial(self) -> &'static str {
+        match self {
+            Self::Formula => "=",
+            Self::Top { .. } => "10",
+            _ => "",
+        }
+    }
+
+    /// The rule for the values typed.
+    fn rule(self, first: &str, second: &str, period: TimePeriod) -> Result<Rule, String> {
+        let first = first.trim();
+        Ok(match self {
+            Self::Compare(op) => Rule::CellIs {
+                op,
+                value: comparand(first)?,
+                second: op
+                    .is_range()
+                    .then(|| comparand(second.trim()))
+                    .transpose()?,
+            },
+            Self::Text(op) => Rule::Text {
+                op,
+                text: first.to_owned(),
+            },
+            Self::Formula => {
+                let f = first.strip_prefix('=').unwrap_or(first).trim();
+                if f.is_empty() {
+                    return Err("Type a formula that is true for the cells to format".into());
+                }
+                Rule::Expression(f.to_owned())
+            }
+            Self::Top { bottom, percent } => Rule::Top {
+                bottom,
+                percent,
+                rank: first
+                    .parse()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or("Type how many (a whole number from 1)")?,
+            },
+            Self::Average { below } => Rule::Average {
+                below,
+                or_equal: false,
+                std_dev: 0,
+            },
+            Self::Duplicates { unique } => Rule::Duplicates { unique },
+            Self::Dates => Rule::TimePeriod(period),
+        })
+    }
+}
+
+/// A value typed for a comparison, as a formula: `=…` is a formula,
+/// numbers and booleans stand for themselves and anything else is text.
+fn comparand(typed: &str) -> Result<String, String> {
+    if typed.is_empty() {
+        return Err("Type a value to compare with".into());
+    }
+    if let Some(f) = typed.strip_prefix('=') {
+        return Ok(f.trim().to_owned());
+    }
+    Ok(match CellValue::parse_input(typed) {
+        Some(CellValue::Number(n)) => zcel_core::format_general(n),
+        Some(CellValue::Bool(b)) => if b { "TRUE" } else { "FALSE" }.to_owned(),
+        _ => format!("\"{}\"", typed.replace('"', "\"\"")),
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    First,
+    Second,
+}
+
+/// The rule bar and the rules panel.
+pub(super) struct ConditionalUi {
+    pending: Option<Pending>,
+    first: TextBuffer,
+    second: TextBuffer,
+    first_focus: FocusHandle,
+    second_focus: FocusHandle,
+    preset: usize,
+    period: usize,
+    stop_if_true: bool,
+    /// The rules panel is open.
+    panel: bool,
+}
+
+impl ConditionalUi {
+    pub(super) fn new(cx: &App) -> Self {
+        Self {
+            pending: None,
+            first: TextBuffer::default(),
+            second: TextBuffer::default(),
+            first_focus: cx.focus_handle(),
+            second_focus: cx.focus_handle(),
+            preset: 0,
+            period: 1,
+            stop_if_true: false,
+            panel: false,
+        }
+    }
+
+    /// Height the rule bar takes from the grid.
+    pub(super) fn height(&self) -> f32 {
+        if self.pending.is_some() { ROW_H } else { 0. }
+    }
+
+    fn buffer(&mut self, field: Field) -> &mut TextBuffer {
+        match field {
+            Field::First => &mut self.first,
+            Field::Second => &mut self.second,
+        }
+    }
+
+    fn focus_handle(&self, field: Field) -> &FocusHandle {
+        match field {
+            Field::First => &self.first_focus,
+            Field::Second => &self.second_focus,
+        }
+    }
+}
+
+/// A colour scale through `colors`, lowest first; three colours put the
+/// middle one at the 50th percentile, as Excel's do.
+fn scale(colors: &[u32]) -> Rule {
+    let thresholds = match colors.len() {
+        3 => vec![
+            Threshold::min(),
+            Threshold::percentile(50.),
+            Threshold::max(),
+        ],
+        _ => vec![Threshold::min(), Threshold::max()],
+    };
+    Rule::ColorScale(
+        thresholds
+            .into_iter()
+            .zip(colors)
+            .map(|(threshold, c)| ScalePoint {
+                threshold,
+                color: Color::rgb(*c),
+            })
+            .collect(),
+    )
+}
+
+/// The Conditional Formatting submenu of the Format menu.
+pub(super) fn menu_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::separator(),
+        MenuItem::submenu(Menu {
+            name: "Conditional Formatting".into(),
+            items: vec![
+                MenuItem::submenu(Menu {
+                    name: "Highlight Cells Rules".into(),
+                    items: vec![
+                        MenuItem::action("Greater Than…", HighlightGreaterThan),
+                        MenuItem::action("Less Than…", HighlightLessThan),
+                        MenuItem::action("Between…", HighlightBetween),
+                        MenuItem::action("Equal To…", HighlightEqualTo),
+                        MenuItem::action("Text That Contains…", HighlightTextContains),
+                        MenuItem::action("A Date Occurring…", HighlightDateOccurring),
+                        MenuItem::action("Duplicate Values…", HighlightDuplicates),
+                        MenuItem::action("Unique Values…", HighlightUnique),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Top/Bottom Rules".into(),
+                    items: vec![
+                        MenuItem::action("Top Items…", HighlightTopItems),
+                        MenuItem::action("Top Percent…", HighlightTopPercent),
+                        MenuItem::action("Bottom Items…", HighlightBottomItems),
+                        MenuItem::action("Bottom Percent…", HighlightBottomPercent),
+                        MenuItem::action("Above Average…", HighlightAboveAverage),
+                        MenuItem::action("Below Average…", HighlightBelowAverage),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Color Scales".into(),
+                    items: vec![
+                        MenuItem::action("Green - Yellow - Red", ScaleGreenYellowRed),
+                        MenuItem::action("Red - Yellow - Green", ScaleRedYellowGreen),
+                        MenuItem::action("Green - White - Red", ScaleGreenWhiteRed),
+                        MenuItem::action("Red - White - Green", ScaleRedWhiteGreen),
+                        MenuItem::action("Blue - White - Red", ScaleBlueWhiteRed),
+                        MenuItem::action("White - Red", ScaleWhiteRed),
+                        MenuItem::action("White - Green", ScaleWhiteGreen),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Data Bars".into(),
+                    items: vec![
+                        MenuItem::action("Blue", BarsBlue),
+                        MenuItem::action("Green", BarsGreen),
+                        MenuItem::action("Red", BarsRed),
+                        MenuItem::action("Orange", BarsOrange),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Icon Sets".into(),
+                    items: vec![
+                        MenuItem::action("3 Arrows", IconsArrows),
+                        MenuItem::action("3 Traffic Lights", IconsTrafficLights),
+                        MenuItem::action("3 Symbols", IconsSymbols),
+                        MenuItem::action("3 Flags", IconsFlags),
+                        MenuItem::action("4 Ratings", IconsRatings),
+                        MenuItem::action("5 Quarters", IconsQuarters),
+                    ],
+                }),
+                MenuItem::separator(),
+                MenuItem::action("New Rule with Formula…", NewFormulaRule),
+                MenuItem::action("Manage Rules…", ManageRules),
+                MenuItem::separator(),
+                MenuItem::action("Clear Rules from Selected Cells", ClearRulesInSelection),
+                MenuItem::action("Clear Rules from Entire Sheet", ClearRulesOnSheet),
+            ],
+        }),
+    ]
+}
+
+/// The icon a cell draws for icon `index` (lowest first) of `style`: a
+/// glyph and its colour.
+fn icon_glyph(style: IconStyle, index: usize) -> (&'static str, u32) {
+    const RED: u32 = 0xE0393E;
+    const YELLOW: u32 = 0xF2B705;
+    const GREEN: u32 = 0x2E9E44;
+    const GRAY: u32 = 0x7F7F7F;
+    const BLACK: u32 = 0x404040;
+    const BLUE: u32 = 0x4472C4;
+    let pick = |glyphs: &[&'static str], colors: &[u32]| {
+        let i = index.min(glyphs.len() - 1);
+        (glyphs[i], colors[i.min(colors.len() - 1)])
+    };
+    match style {
+        IconStyle::Arrows3 => pick(&["\u{2193}", "\u{2192}", "\u{2191}"], &[RED, YELLOW, GREEN]),
+        IconStyle::ArrowsGray3 => pick(&["\u{2193}", "\u{2192}", "\u{2191}"], &[GRAY]),
+        IconStyle::Flags3 => pick(&["\u{2691}"; 3], &[RED, YELLOW, GREEN]),
+        IconStyle::TrafficLights3 | IconStyle::TrafficLightsRimmed3 => {
+            pick(&["\u{25cf}"; 3], &[RED, YELLOW, GREEN])
+        }
+        IconStyle::Signs3 => pick(&["\u{25c6}", "\u{25b2}", "\u{25cf}"], &[RED, YELLOW, GREEN]),
+        IconStyle::Symbols3 | IconStyle::SymbolsUncircled3 => {
+            pick(&["\u{2716}", "!", "\u{2714}"], &[RED, YELLOW, GREEN])
+        }
+        IconStyle::Arrows4 => pick(
+            &["\u{2193}", "\u{2198}", "\u{2197}", "\u{2191}"],
+            &[RED, YELLOW, YELLOW, GREEN],
+        ),
+        IconStyle::ArrowsGray4 => pick(&["\u{2193}", "\u{2198}", "\u{2197}", "\u{2191}"], &[GRAY]),
+        IconStyle::RedToBlack4 => pick(&["\u{25cf}"; 4], &[BLACK, GRAY, 0xF4A6A6, RED]),
+        IconStyle::Rating4 => pick(&["\u{2581}", "\u{2583}", "\u{2585}", "\u{2587}"], &[BLUE]),
+        IconStyle::TrafficLights4 => pick(&["\u{25cf}"; 4], &[BLACK, RED, YELLOW, GREEN]),
+        IconStyle::Arrows5 => pick(
+            &["\u{2193}", "\u{2198}", "\u{2192}", "\u{2197}", "\u{2191}"],
+            &[RED, YELLOW, YELLOW, YELLOW, GREEN],
+        ),
+        IconStyle::ArrowsGray5 => pick(
+            &["\u{2193}", "\u{2198}", "\u{2192}", "\u{2197}", "\u{2191}"],
+            &[GRAY],
+        ),
+        IconStyle::Rating5 => pick(
+            &["\u{2581}", "\u{2582}", "\u{2584}", "\u{2586}", "\u{2588}"],
+            &[BLUE],
+        ),
+        IconStyle::Quarters5 => pick(
+            &["\u{25cb}", "\u{25d4}", "\u{25d1}", "\u{25d5}", "\u{25cf}"],
+            &[BLACK],
+        ),
+    }
+}
+
+impl Workbook {
+    /// The data bar and icon a cell draws for its conditional formats, and
+    /// whether its value is hidden.
+    pub(super) fn conditional_extras(&self, cell: CellRef) -> (Vec<Div>, bool) {
+        let Some(look) = self.state.conditional_look(cell) else {
+            return (Vec::new(), false);
+        };
+        let width = self.state.col_width(cell.col);
+        let mut extras = Vec::new();
+        if let Some(bar) = look.bar {
+            extras.push(
+                div()
+                    .absolute()
+                    .left(px(1.))
+                    .top(px(3.))
+                    .h(px(CELL_H - 7.))
+                    .w(px((width - 3.) * bar.fraction))
+                    .bg(color(bar.color))
+                    .opacity(0.8),
+            );
+        }
+        if let Some(icon) = look.icon {
+            let (glyph, c) = icon_glyph(icon.style, icon.index);
+            extras.push(
+                div()
+                    .absolute()
+                    .left(px(3.))
+                    .top_0()
+                    .h(px(CELL_H - 1.))
+                    .flex()
+                    .items_center()
+                    .text_color(rgb(c))
+                    .child(glyph),
+            );
+        }
+        (extras, look.hide_value)
+    }
+
+    /// The Conditional Formatting commands, which work wherever the focus is.
+    pub(super) fn conditional_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        macro_rules! ask {
+            ($root:expr, { $($action:ty => $pending:expr),* $(,)? }) => {
+                $root$(.on_action(cx.listener(|this, _: &$action, window, cx| {
+                    this.open_rule_bar($pending, window, cx)
+                })))*
+            };
+        }
+        macro_rules! apply {
+            ($root:expr, { $($action:ty => $rule:expr),* $(,)? }) => {
+                $root$(.on_action(cx.listener(|this, _: &$action, _, cx| {
+                    this.add_rule($rule, StylePatch::default(), false, cx)
+                })))*
+            };
+        }
+        let root = ask!(root, {
+            HighlightGreaterThan => Pending::Compare(Comparison::Greater),
+            HighlightLessThan => Pending::Compare(Comparison::Less),
+            HighlightBetween => Pending::Compare(Comparison::Between),
+            HighlightEqualTo => Pending::Compare(Comparison::Equal),
+            HighlightTextContains => Pending::Text(TextMatch::Contains),
+            HighlightDateOccurring => Pending::Dates,
+            HighlightDuplicates => Pending::Duplicates { unique: false },
+            HighlightUnique => Pending::Duplicates { unique: true },
+            HighlightTopItems => Pending::Top { bottom: false, percent: false },
+            HighlightTopPercent => Pending::Top { bottom: false, percent: true },
+            HighlightBottomItems => Pending::Top { bottom: true, percent: false },
+            HighlightBottomPercent => Pending::Top { bottom: true, percent: true },
+            HighlightAboveAverage => Pending::Average { below: false },
+            HighlightBelowAverage => Pending::Average { below: true },
+            NewFormulaRule => Pending::Formula,
+        });
+        let root = apply!(root, {
+            ScaleGreenYellowRed => scale(&[0xF8696B, 0xFFEB84, 0x63BE7B]),
+            ScaleRedYellowGreen => scale(&[0x63BE7B, 0xFFEB84, 0xF8696B]),
+            ScaleGreenWhiteRed => scale(&[0xF8696B, 0xFCFCFF, 0x63BE7B]),
+            ScaleRedWhiteGreen => scale(&[0x63BE7B, 0xFCFCFF, 0xF8696B]),
+            ScaleBlueWhiteRed => scale(&[0xF8696B, 0xFCFCFF, 0x5A8AC6]),
+            ScaleWhiteRed => scale(&[0xFCFCFF, 0xF8696B]),
+            ScaleWhiteGreen => scale(&[0xFCFCFF, 0x63BE7B]),
+            BarsBlue => Rule::DataBar(DataBar::new(Color::rgb(0x638EC6))),
+            BarsGreen => Rule::DataBar(DataBar::new(Color::rgb(0x63C384))),
+            BarsRed => Rule::DataBar(DataBar::new(Color::rgb(0xFF555A))),
+            BarsOrange => Rule::DataBar(DataBar::new(Color::rgb(0xFFB628))),
+            IconsArrows => Rule::IconSet(IconSet::new(IconStyle::Arrows3)),
+            IconsTrafficLights => Rule::IconSet(IconSet::new(IconStyle::TrafficLights3)),
+            IconsSymbols => Rule::IconSet(IconSet::new(IconStyle::Symbols3)),
+            IconsFlags => Rule::IconSet(IconSet::new(IconStyle::Flags3)),
+            IconsRatings => Rule::IconSet(IconSet::new(IconStyle::Rating4)),
+            IconsQuarters => Rule::IconSet(IconSet::new(IconStyle::Quarters5)),
+        });
+        root.on_action(cx.listener(|this, _: &ClearRulesInSelection, _, cx| {
+            this.clear_rules(false, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ClearRulesOnSheet, _, cx| this.clear_rules(true, cx)))
+        .on_action(cx.listener(|this, _: &ManageRules, _, cx| {
+            if this.state.commit() {
+                this.conditional.panel = true;
+            }
+            cx.notify();
+        }))
+    }
+
+    fn add_rule(&mut self, rule: Rule, format: StylePatch, stop: bool, cx: &mut Context<Self>) {
+        let mut result = Ok(());
+        self.update(cx, |s| result = s.add_conditional_rule(rule, format, stop));
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e));
+        }
+    }
+
+    fn clear_rules(&mut self, whole_sheet: bool, cx: &mut Context<Self>) {
+        let mut cleared = false;
+        self.update(cx, |s| cleared = s.clear_conditional_rules(whole_sheet));
+        if !cleared {
+            self.notice = Some(Notice::info(if whole_sheet {
+                "This sheet has no conditional formatting"
+            } else {
+                "The selection has no conditional formatting"
+            }));
+        }
+    }
+
+    fn open_rule_bar(&mut self, pending: Pending, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let ui = &mut self.conditional;
+        ui.pending = Some(pending);
+        ui.first = TextBuffer::new(pending.initial());
+        ui.second = TextBuffer::default();
+        ui.stop_if_true = false;
+        if pending.fields() > 0 {
+            window.focus(&ui.first_focus);
+        } else {
+            window.focus(&self.focus);
+        }
+        cx.notify();
+    }
+
+    fn close_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.conditional.pending = None;
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    /// Adds the rule the bar describes to the selection.
+    fn apply_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ui = &self.conditional;
+        let Some(pending) = ui.pending else {
+            return;
+        };
+        let period = TimePeriod::ALL[ui.period % TimePeriod::ALL.len()].0;
+        let rule = match pending.rule(ui.first.text(), ui.second.text(), period) {
+            Ok(rule) => rule,
+            Err(e) => {
+                self.notice = Some(Notice::error(e));
+                cx.notify();
+                return;
+            }
+        };
+        let (format, stop) = (preset(ui.preset), ui.stop_if_true);
+        let mut result = Ok(());
+        self.update(cx, |s| result = s.add_conditional_rule(rule, format, stop));
+        match result {
+            Ok(()) => self.close_rule_bar(window, cx),
+            Err(e) => {
+                self.notice = Some(Notice::error(e));
+                cx.notify();
+            }
+        }
+    }
+
+    // ---- Rendering -------------------------------------------------------
+
+    pub(super) fn render_rule_bar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let pending = self.conditional.pending?;
+        let mut row = div()
+            .h(px(ROW_H))
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .bg(colors::header_bg())
+            .border_b_1()
+            .border_color(colors::header_border())
+            .child(
+                div()
+                    .pr_1()
+                    .text_color(colors::muted())
+                    .whitespace_nowrap()
+                    .child(pending.label()),
+            );
+        if pending.fields() > 0 {
+            row = row.child(self.render_rule_field(Field::First, window, cx));
+        }
+        if pending.fields() > 1 {
+            row = row
+                .child(div().px_1().text_color(colors::muted()).child("and"))
+                .child(self.render_rule_field(Field::Second, window, cx));
+        }
+        if pending == Pending::Dates {
+            let (_, name) = TimePeriod::ALL[self.conditional.period % TimePeriod::ALL.len()];
+            row = row.child(self.bar_button(name, cx, |this, _, cx| {
+                this.conditional.period = (this.conditional.period + 1) % TimePeriod::ALL.len();
+                cx.notify();
+            }));
+        }
+        let format = preset(self.conditional.preset);
+        let mut sample = CellStyle::default();
+        format.apply(&mut sample);
+        let swatch = styled_text(div(), &sample)
+            .px_2()
+            .py(px(2.))
+            .rounded_sm()
+            .border_1()
+            .border_color(
+                sample
+                    .borders
+                    .top
+                    .and_then(|b| b.color)
+                    .map_or(colors::header_border(), color),
+            )
+            .bg(sample.fill.map_or(gpui::white(), |c| color(c).into()))
+            .text_xs()
+            .whitespace_nowrap()
+            .child(PRESETS[self.conditional.preset % PRESETS.len()].0)
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.conditional.preset = (this.conditional.preset + 1) % PRESETS.len();
+                    cx.notify();
+                }),
+            );
+        let stop = self.conditional.stop_if_true;
+        Some(
+            row.child(div().px_1().text_color(colors::muted()).child("with"))
+                .child(swatch)
+                .child(
+                    self.bar_button("Stop if true", cx, |this, _, cx| {
+                        this.conditional.stop_if_true ^= true;
+                        cx.notify();
+                    })
+                    .when(stop, |d| {
+                        d.bg(colors::header_active_bg())
+                            .border_color(colors::accent())
+                            .text_color(colors::accent())
+                    }),
+                )
+                .child(div().flex_1())
+                .child(self.bar_button("Add Rule", cx, Self::apply_rule_bar))
+                .child(self.bar_button("\u{d7}", cx, Self::close_rule_bar)),
+        )
+    }
+
+    /// A clickable label. Clicks keep the focus where it is.
+    fn bar_button(
+        &self,
+        label: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Div {
+        div()
+            .px_2()
+            .py(px(2.))
+            .rounded_sm()
+            .border_1()
+            .border_color(colors::header_border())
+            .bg(gpui::white())
+            .whitespace_nowrap()
+            .text_xs()
+            .child(label.into())
+            .cursor_pointer()
+            .hover(|d| d.bg(colors::header_active_bg()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    on_click(this, window, cx);
+                }),
+            )
+    }
+
+    fn render_rule_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Div {
+        let focus = self.conditional.focus_handle(field).clone();
+        let focused = focus.is_focused(window);
+        let buffer = match field {
+            Field::First => &self.conditional.first,
+            Field::Second => &self.conditional.second,
+        };
+        let content = if focused {
+            with_caret(buffer.split_at_cursor())
+        } else {
+            div()
+                .whitespace_nowrap()
+                .child(SharedString::from(buffer.text().to_owned()))
+        };
+        macro_rules! edits {
+            ($el:expr, { $($action:ty => $f:expr),* $(,)? }) => {
+                $el$(.on_action(cx.listener(move |this, _: &$action, _, cx| {
+                    let f: fn(&mut TextBuffer) = $f;
+                    f(this.conditional.buffer(field));
+                    cx.notify();
+                })))*
+            };
+        }
+        let el = div()
+            .key_context(FIELD_CONTEXT)
+            .track_focus(&focus)
+            .w(px(FIELD_W))
+            .h(px(ROW_H - 8.))
+            .px_1()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .bg(gpui::white())
+            .border_1()
+            .border_color(if focused {
+                colors::accent()
+            } else {
+                colors::header_border()
+            })
+            .cursor_text()
+            .child(content);
+        let el = edits!(el, {
+            Backspace => TextBuffer::backspace,
+            Delete => TextBuffer::delete,
+            MoveLeft => TextBuffer::move_left,
+            MoveRight => TextBuffer::move_right,
+            Home => TextBuffer::move_home,
+            JumpLeft => TextBuffer::move_home,
+            End => TextBuffer::move_end,
+            JumpRight => TextBuffer::move_end,
+        });
+        el.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.focus(this.conditional.focus_handle(field));
+                cx.notify();
+            }),
+        )
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+            let keystroke = &event.keystroke;
+            if keystroke.modifiers.control || keystroke.modifiers.platform {
+                return;
+            }
+            let Some(text) = keystroke.key_char.as_deref() else {
+                return;
+            };
+            if text.is_empty() || text.chars().any(char::is_control) {
+                return;
+            }
+            this.conditional.buffer(field).insert(text);
+            cx.stop_propagation();
+            cx.notify();
+        }))
+        .on_action(cx.listener(|this, _: &Confirm, window, cx| this.apply_rule_bar(window, cx)))
+        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_rule_bar(window, cx)))
+        .on_action(cx.listener(|this, _: &TabNext, window, cx| this.switch_rule_field(window, cx)))
+        .on_action(cx.listener(|this, _: &TabPrev, window, cx| this.switch_rule_field(window, cx)))
+        .on_action(cx.listener(move |this, _: &Paste, _, cx| {
+            let text = cx.read_from_clipboard().and_then(|item| item.text());
+            if let Some(line) = text.as_deref().and_then(|t| t.lines().next()) {
+                this.conditional.buffer(field).insert(line);
+                cx.notify();
+            }
+        }))
+        // Keep these from reaching the grid while typing here.
+        .on_action(cx.listener(|_, _: &Copy, _, _| {}))
+        .on_action(cx.listener(|_, _: &Cut, _, _| {}))
+        .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
+    }
+
+    fn switch_rule_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.conditional.pending.is_some_and(|p| p.fields() > 1) {
+            let to = if self.conditional.first_focus.is_focused(window) {
+                Field::Second
+            } else {
+                Field::First
+            };
+            window.focus(self.conditional.focus_handle(to));
+            cx.notify();
+        }
+    }
+
+    /// A small picture of what a rule does.
+    fn rule_swatch(rule: &ConditionalRule) -> Div {
+        let swatch = div()
+            .w(px(96.))
+            .h(px(18.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_1()
+            .border_color(colors::header_border())
+            .text_xs();
+        match &rule.rule {
+            Rule::ColorScale(points) => swatch.children(
+                points
+                    .iter()
+                    .map(|p| div().flex_1().h_full().bg(color(p.color))),
+            ),
+            Rule::DataBar(bar) => swatch.justify_start().child(
+                div()
+                    .w(px(60.))
+                    .h(px(12.))
+                    .ml(px(2.))
+                    .bg(color(bar.color))
+                    .opacity(0.8),
+            ),
+            Rule::IconSet(set) => swatch.gap_1().children((0..set.style.count()).map(|i| {
+                let (glyph, c) = icon_glyph(set.style, i);
+                div().text_color(rgb(c)).child(glyph)
+            })),
+            _ => {
+                let mut style = CellStyle::default();
+                rule.format.apply(&mut style);
+                styled_text(swatch, &style)
+                    .when_some(style.fill, |d, fill| d.bg(color(fill)))
+                    .when_some(style.borders.top, |d, b| {
+                        d.border_color(b.color.map_or(rgb(0x000000), color))
+                    })
+                    .child("AaBbCcYyZz")
+            }
+        }
+    }
+
+    /// The rules of the sheet, highest priority first, with buttons to
+    /// reorder, stop, and delete them, over a backdrop that closes it.
+    pub(super) fn render_rules_panel(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.conditional.panel {
+            return None;
+        }
+        let sheet = self.state.book.sheet_name(self.state.sheet()).to_owned();
+        let rules = self.state.conditional_rules();
+        let count = rules.len();
+        let small = |label: &'static str, enabled: bool| {
+            div()
+                .px_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(colors::header_border())
+                .text_xs()
+                .child(label)
+                .when(!enabled, |d| d.opacity(0.4))
+                .when(enabled, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.bg(colors::header_active_bg()))
+                })
+        };
+        let mut list = Vec::with_capacity(count);
+        for (i, rule) in rules.iter().enumerate() {
+            let stop = rule.stop_if_true;
+            let row = div()
+                .h(px(28.))
+                .px_2()
+                .flex()
+                .items_center()
+                .gap_2()
+                .border_b_1()
+                .border_color(colors::grid_line())
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(SharedString::from(rule.rule.to_string())),
+                )
+                .child(
+                    div()
+                        .w(px(110.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_color(colors::muted())
+                        .child(SharedString::from(rule.ranges_text())),
+                )
+                .child(Self::rule_swatch(rule))
+                .child(small("\u{25b2}", i > 0).when(i > 0, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.update(cx, |s| s.move_conditional_rule(i, true));
+                        }),
+                    )
+                }))
+                .child(small("\u{25bc}", i + 1 < count).when(i + 1 < count, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.update(cx, |s| s.move_conditional_rule(i, false));
+                        }),
+                    )
+                }))
+                .child(
+                    small(
+                        if stop { "Stop \u{2713}" } else { "Stop" },
+                        rule.rule.has_format(),
+                    )
+                    .when(stop, |d| d.text_color(colors::accent()))
+                    .when(rule.rule.has_format(), |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.update(cx, |s| s.toggle_stop_if_true(i));
+                            }),
+                        )
+                    }),
+                )
+                .child(small("Delete", true).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.update(cx, |s| s.remove_conditional_rule(i));
+                    }),
+                ));
+            list.push(row);
+        }
+        let empty = (count == 0).then(|| {
+            div()
+                .p_3()
+                .text_color(colors::muted())
+                .child("This sheet has no conditional formatting rules.")
+        });
+        let close = |this: &mut Self, cx: &mut Context<Self>| {
+            this.conditional.panel = false;
+            cx.notify();
+        };
+        let footer_button = |label: &'static str| {
+            div()
+                .px_3()
+                .py(px(2.))
+                .rounded_sm()
+                .border_1()
+                .border_color(colors::header_border())
+                .cursor_pointer()
+                .hover(|d| d.bg(colors::header_active_bg()))
+                .child(label)
+        };
+        let panel = div()
+            .absolute()
+            .top(px(BAR_H + 8.))
+            .right(px(16.))
+            .w(px(PANEL_W))
+            .flex()
+            .flex_col()
+            .bg(gpui::white())
+            .border_1()
+            .border_color(colors::header_border())
+            .rounded_md()
+            .shadow_lg()
+            .occlude()
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .flex()
+                    .justify_between()
+                    .bg(colors::header_bg())
+                    .border_b_1()
+                    .border_color(colors::header_border())
+                    .child(SharedString::from(format!(
+                        "Conditional formatting rules for {sheet} (first rule first)"
+                    ))),
+            )
+            .children(list)
+            .children(empty)
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(footer_button("Clear All").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.update(cx, |s| {
+                                s.clear_conditional_rules(true);
+                            });
+                        }),
+                    ))
+                    .child(footer_button("Close").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            close(this, cx);
+                        }),
+                    )),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
+            );
+        let backdrop = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    close(this, cx);
+                }),
+            );
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(backdrop)
+                .child(panel),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_values_become_formulas() {
+        assert_eq!(comparand("100").unwrap(), "100");
+        assert_eq!(comparand("1,000").unwrap(), "1000");
+        assert_eq!(comparand("=$B$1*2").unwrap(), "$B$1*2");
+        assert_eq!(comparand("true").unwrap(), "TRUE");
+        assert_eq!(comparand("say \"hi\"").unwrap(), "\"say \"\"hi\"\"\"");
+        assert!(comparand("").is_err());
+    }
+
+    #[test]
+    fn pending_rules_build_from_the_bar() {
+        let today = TimePeriod::Today;
+        let between = Pending::Compare(Comparison::Between);
+        assert_eq!(
+            between.rule("1", "abc", today).unwrap(),
+            Rule::CellIs {
+                op: Comparison::Between,
+                value: "1".into(),
+                second: Some("\"abc\"".into()),
+            }
+        );
+        assert!(between.rule("1", "", today).is_err());
+        assert_eq!(
+            Pending::Formula.rule("=$B2>100", "", today).unwrap(),
+            Rule::Expression("$B2>100".into())
+        );
+        assert!(Pending::Formula.rule("=", "", today).is_err());
+        let top = Pending::Top {
+            bottom: true,
+            percent: true,
+        };
+        assert_eq!(
+            top.rule("15", "", today).unwrap(),
+            Rule::Top {
+                bottom: true,
+                percent: true,
+                rank: 15
+            }
+        );
+        assert!(top.rule("0", "", today).is_err());
+        assert_eq!(
+            Pending::Dates.rule("", "", TimePeriod::LastWeek).unwrap(),
+            Rule::TimePeriod(TimePeriod::LastWeek)
+        );
+        for p in [between, Pending::Formula, top, Pending::Dates] {
+            assert!(!p.label().is_empty());
+        }
+    }
+
+    #[test]
+    fn presets_and_icons() {
+        assert_eq!(
+            preset(0).fill,
+            Some(Some(Color::rgb(0xFFC7CE))),
+            "Excel's light red"
+        );
+        assert!(preset(5).top.is_some() && preset(5).fill.is_none());
+        assert_eq!(preset(6).bold, Some(true));
+        for (style, _) in IconStyle::ALL {
+            for i in 0..style.count() {
+                assert!(!icon_glyph(style, i).0.is_empty());
+            }
+        }
+        let Rule::ColorScale(points) = scale(&[1, 2, 3]) else {
+            panic!();
+        };
+        assert_eq!(points[1].threshold, Threshold::percentile(50.));
+    }
+}

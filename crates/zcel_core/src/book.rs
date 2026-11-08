@@ -10,14 +10,16 @@ use crate::{
     Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
     MAX_ROWS, NumberFormat, SheetId,
 };
-use crate::{CellStyle, StylePatch};
+use crate::{CellStyle, ConditionalRule, StylePatch};
 
 mod styles;
 
+mod conditional;
 mod filter;
 mod names;
 mod sort;
 
+pub use conditional::{ConditionalEval, RuleError};
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
 pub use names::{DefinedName, NameError};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
@@ -97,6 +99,8 @@ struct Grid {
     hidden_rows: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
+    /// Conditional formats, highest priority first.
+    conditional: Vec<ConditionalRule>,
 }
 
 #[derive(Debug, Clone)]
@@ -173,6 +177,7 @@ struct Layout {
     hidden_rows: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
+    conditional: Vec<ConditionalRule>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -298,6 +303,7 @@ impl Book {
             );
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
+        self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
         }
@@ -326,6 +332,7 @@ impl Book {
         self.sheets.remove(index);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
+        self.rename_sheet_in_conditional(&old, None);
 
         for addr in &readers {
             let input = self.cell(*addr).expect("formula cells exist").input.clone();
@@ -792,6 +799,7 @@ impl Book {
             hidden_rows: grid.hidden_rows.clone(),
             filter: grid.filter.clone(),
             frozen: grid.frozen,
+            conditional: grid.conditional.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -831,6 +839,7 @@ impl Book {
             grid.hidden_rows = layout.hidden_rows;
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
+            grid.conditional = layout.conditional;
         }
         for (addr, cell) in before {
             self.put(addr, cell);
@@ -861,6 +870,7 @@ impl Book {
                 rewrites.insert(addr, format!("={text}"));
             }
         }
+        self.shift_conditional(sheet, &edit);
 
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = std::mem::take(&mut grid.formats)

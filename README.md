@@ -22,7 +22,10 @@ cargo test --workspace
 
 xlsx files keep every sheet, formulas (including references between
 sheets), defined names (book-wide and per-sheet), number formats, cell styles (bold, italic, underline,
-strikethrough, font and fill colours, alignment, borders), column widths
+strikethrough, font and fill colours, alignment, borders), conditional
+formatting (rules comparing values or text, formulas, top/bottom and
+above/below average, duplicates, blanks, errors and dates, with their
+formats, and colour scales, data bars and icon sets), column widths
 and frozen panes. Column widths are kept in the file's unit (characters),
 so a column holds the same number of digits in zcel as in other
 spreadsheets.

@@ -2,17 +2,19 @@
 //! each one undoable step.
 
 use zcel_core::{
-    Book, Border, CellRange, CellRef, CellStyle, Color, HAlign, NumberFormat, SheetId, Side,
-    StylePatch,
+    Book, Border, CellRange, CellRef, CellStyle, Color, ConditionalRule, HAlign, NumberFormat,
+    SheetId, Side, StylePatch,
 };
 
 use super::{Change, GridState};
 
-/// A sheet's number format and style layers, restored together by undo.
+/// A sheet's number format and style layers and conditional formats,
+/// restored together by undo.
 #[derive(Debug, Clone)]
 pub(super) struct FormatLayers {
     numbers: Vec<(CellRange, NumberFormat)>,
     styles: Vec<(CellRange, StylePatch)>,
+    conditional: Vec<ConditionalRule>,
 }
 
 impl FormatLayers {
@@ -20,6 +22,7 @@ impl FormatLayers {
         Self {
             numbers: book.format_layers(sheet).to_vec(),
             styles: book.style_layers(sheet).to_vec(),
+            conditional: book.conditional_rules(sheet).to_vec(),
         }
     }
 
@@ -28,6 +31,7 @@ impl FormatLayers {
         let current = Self::capture(book, sheet);
         book.set_format_layers(sheet, self.numbers);
         book.set_style_layers(sheet, self.styles);
+        book.set_conditional_rules(sheet, self.conditional);
         current
     }
 }
@@ -42,19 +46,44 @@ pub enum FontToggle {
 }
 
 impl GridState {
-    /// How a cell on the current sheet looks.
+    /// How a cell on the current sheet looks: its own style with what
+    /// conditional formats lay over it.
     pub fn style_at(&self, at: CellRef) -> CellStyle {
+        let mut style = self.book.style_at(self.sheet, at);
+        if let Some(look) = self.conditional_look(at) {
+            look.style.apply(&mut style);
+        }
+        style
+    }
+
+    /// A cell's own style, without conditional formats.
+    fn own_style(&self, at: CellRef) -> CellStyle {
         self.book.style_at(self.sheet, at)
     }
 
     /// Changes the selection's layers with `f`, as one undoable step.
     fn restyle(&mut self, f: impl FnOnce(&mut Book, SheetId, CellRange)) {
+        self.restyle_if(|book, sheet, range| {
+            f(book, sheet, range);
+            true
+        });
+    }
+
+    /// Changes the sheet's layers or conditional formats with `f`, given
+    /// the selection, as one undoable step if `f` says it changed them.
+    /// Returns what `f` said.
+    pub(super) fn restyle_if(
+        &mut self,
+        f: impl FnOnce(&mut Book, SheetId, CellRange) -> bool,
+    ) -> bool {
         if !self.commit() {
-            return;
+            return false;
         }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         let range = self.selection();
-        f(&mut self.book, self.sheet, range);
+        if !f(&mut self.book, self.sheet, range) {
+            return false;
+        }
         self.revision += 1;
         self.undo.push(Change {
             edits: Vec::new(),
@@ -65,6 +94,7 @@ impl GridState {
             view: self.view(),
         });
         self.redo.clear();
+        true
     }
 
     /// Applies `patch` to the selection, as one undoable step.
@@ -75,7 +105,7 @@ impl GridState {
     /// Switches a font attribute for the whole selection: off when the
     /// active cell has it, otherwise on.
     pub fn toggle_font(&mut self, attr: FontToggle) {
-        let style = self.style_at(self.active);
+        let style = self.own_style(self.active);
         let mut patch = StylePatch::default();
         match attr {
             FontToggle::Bold => patch.bold = Some(!style.bold),
@@ -89,7 +119,7 @@ impl GridState {
     /// Aligns the selection, or returns it to General alignment when the
     /// active cell is already aligned that way.
     pub fn align(&mut self, align: HAlign) {
-        let current = self.style_at(self.active).h_align;
+        let current = self.own_style(self.active).h_align;
         let align = if current == align {
             HAlign::General
         } else {
@@ -151,11 +181,13 @@ impl GridState {
         });
     }
 
-    /// Removes all formatting from the selection, number formats included.
+    /// Removes all formatting from the selection, number formats and
+    /// conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
         self.restyle(|book, sheet, range| {
             book.set_style(sheet, range, StylePatch::clear());
             book.set_format(sheet, range, NumberFormat::general());
+            book.clear_conditional_rules(sheet, Some(range));
         });
     }
 }

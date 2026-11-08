@@ -27,6 +27,8 @@ pub use panes::FreezeError;
 
 mod styling;
 
+mod conditional;
+
 mod names;
 
 use names::NameStep;
@@ -237,6 +239,9 @@ pub struct GridState {
     /// Width of a digit in the grid's font, in pixels: converts column
     /// widths, which files store in characters, to pixels.
     digit_width: f32,
+    /// What conditional formats do to the cells drawn, until the sheet
+    /// changes.
+    conditional: std::cell::RefCell<conditional::LookCache>,
 }
 
 impl GridState {
@@ -260,6 +265,7 @@ impl GridState {
             visible_rows: 1,
             viewport_width: 100.,
             digit_width: 7.,
+            conditional: Default::default(),
         }
     }
 
