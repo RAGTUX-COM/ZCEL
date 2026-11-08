@@ -1,11 +1,12 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
 //! xlsx files keep every worksheet, with defined names, number formats,
-//! cell styles and column widths. CSV holds one sheet of values only:
-//! saving writes what cells display, and loading treats every field as
-//! data, never as a formula.
+//! cell styles, column widths and merged cells. CSV holds one sheet of
+//! values only: saving writes what cells display, and loading treats every
+//! field as data, never as a formula.
 
 mod layout;
+mod merges;
 mod names;
 mod styles;
 
@@ -225,6 +226,7 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     }
     values.extend(formulas);
     book.apply(&values);
+    merges::read_merges(&mut workbook, &names, &sheets, &mut book);
 
     if let Some(layouts) = layout::read_layout(path) {
         let mut parsed: HashMap<String, NumberFormat> = HashMap::new();
@@ -283,6 +285,7 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
             // Frozen columns are below MAX_COLS, so they fit in a u16.
             worksheet.set_freeze_panes(frozen.rows, frozen.cols as u16)?;
         }
+        merges::write_merges(book, sheet, worksheet)?;
         // Empty cells that are styled are written blank, keeping the style.
         for at in book.styled_cells(sheet) {
             if !book.is_occupied(sheet, at) {

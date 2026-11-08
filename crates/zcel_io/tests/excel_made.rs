@@ -104,3 +104,69 @@ fn excel_workbook_survives_a_round_trip_through_zcel() {
         }
     }
 }
+
+/// The fixture with `<mergeCells>` added to its "Budget" sheet, after the
+/// sheet data, as Excel writes them.
+fn fixture_with_merges(dir: &Path) -> std::path::PathBuf {
+    use std::io::{Read, Write};
+    let mut source = zip::ZipArchive::new(std::fs::File::open(fixture()).unwrap()).unwrap();
+    let path = dir.join("merged.xlsx");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for i in 0..source.len() {
+        let mut entry = source.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if name == "xl/worksheets/sheet1.xml" {
+            let xml = String::from_utf8(bytes).unwrap().replace(
+                "</sheetData>",
+                "</sheetData><mergeCells count=\"2\"><mergeCell ref=\"B4:C5\"/>\
+                 <mergeCell ref=\"A7:D7\"/></mergeCells>",
+            );
+            bytes = xml.into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+    path
+}
+
+fn merges(book: &zcel_core::Book) -> Vec<String> {
+    let mut out: Vec<String> = book
+        .merges(book.first_sheet())
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn reads_and_keeps_merged_cells() {
+    // Nothing is merged in the fixture itself.
+    let plain = zcel_io::load(fixture()).unwrap();
+    assert!(
+        plain
+            .sheet_ids()
+            .iter()
+            .all(|s| plain.merges(*s).is_empty())
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let book = zcel_io::load(&fixture_with_merges(dir.path())).unwrap();
+    let budget = book.first_sheet();
+    assert_eq!(merges(&book), ["A7:D7", "B4:C5"]);
+    assert_eq!(book.merge_anchor(budget, at("C5")), at("B4"));
+    // A merged cell shows its anchor's value.
+    assert_eq!(book.display(budget, at("B4")).as_deref(), Some("$1,545.75"));
+
+    let path = dir.path().join("resaved.xlsx");
+    zcel_io::save(&book, budget, &path).unwrap();
+    let again = zcel_io::load(&path).unwrap();
+    assert_eq!(merges(&again), ["A7:D7", "B4:C5"]);
+    let first = again.first_sheet();
+    assert_eq!(again.input(first, at("B4")), Some("=SUM(B2:B3)"));
+    assert_eq!(again.display(first, at("B4")).as_deref(), Some("$1,545.75"));
+}

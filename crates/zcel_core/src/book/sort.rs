@@ -39,16 +39,25 @@ pub enum SortError {
     NoKeys,
     /// A key column is not one of the range's columns.
     KeyOutsideRange,
+    /// Merged cells in the range are not all the same size.
+    MergedCells,
     NoSuchSheet,
+}
+
+impl SortError {
+    pub const fn message(&self) -> &'static str {
+        match self {
+            Self::NoKeys => "Choose a column to sort by",
+            Self::KeyOutsideRange => "The sort column is outside the range being sorted",
+            Self::MergedCells => "To sort, all the merged cells need to be the same size",
+            Self::NoSuchSheet => "That sheet no longer exists",
+        }
+    }
 }
 
 impl fmt::Display for SortError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NoKeys => "Choose a column to sort by",
-            Self::KeyOutsideRange => "The sort column is outside the range being sorted",
-            Self::NoSuchSheet => "That sheet no longer exists",
-        })
+        f.write_str(self.message())
     }
 }
 
@@ -168,6 +177,7 @@ impl Book {
             return Err(SortError::KeyOutsideRange);
         }
         let grid = self.grid(sheet).ok_or(SortError::NoSuchSheet)?;
+        self.check_sort_merges(sheet, range)?;
         let rows: Vec<u32> = (range.start.row..=range.end.row)
             .filter(|r| !grid.hidden_rows.contains(r))
             .collect();

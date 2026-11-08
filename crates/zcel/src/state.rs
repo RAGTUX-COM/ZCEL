@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use zcel_core::formula::shift_references;
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, LinesUndo,
-    MAX_COLS, MAX_ROWS, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
+    MAX_COLS, MAX_ROWS, MergeError, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
 };
 
 mod find;
@@ -30,6 +30,10 @@ mod styling;
 mod names;
 
 use names::NameStep;
+
+mod merges;
+
+pub use merges::MergeKind;
 
 pub use styling::FontToggle;
 use styling::FormatLayers;
@@ -94,6 +98,8 @@ struct Clip {
     source: CellRange,
     /// Occupied cells and their raw inputs, at their source positions.
     cells: Vec<(CellRef, String)>,
+    /// Merged ranges inside the source.
+    merges: Vec<CellRange>,
     /// Paste inputs as-is: true for cuts (which move) and external text.
     verbatim: bool,
     cut: bool,
@@ -124,6 +130,7 @@ impl Clip {
             sheet: None,
             source: CellRange::new(CellRef::new(0, 0), end),
             cells,
+            merges: Vec::new(),
             verbatim: true,
             cut: false,
             text: text.to_owned(),
@@ -397,8 +404,9 @@ impl GridState {
         self.active
     }
 
+    /// The selected cells, grown to take in the merged cells they touch.
     pub fn selection(&self) -> CellRange {
-        CellRange::new(self.anchor, self.extent)
+        self.selected(self.anchor, self.extent)
     }
 
     pub fn editor(&self) -> Option<&Editor> {
@@ -559,7 +567,7 @@ impl GridState {
             self.anchor.row = 0;
         } else {
             self.anchor = CellRef::new(0, col);
-            self.active = CellRef::new(self.top_left_visible().row, col);
+            self.active = self.unmerged_from(CellRef::new(self.top_left_visible().row, col), true);
         }
         self.extent = CellRef::new(MAX_ROWS - 1, col);
         self.tab_origin = None;
@@ -575,7 +583,7 @@ impl GridState {
             self.anchor.col = 0;
         } else {
             self.anchor = CellRef::new(row, 0);
-            self.active = CellRef::new(row, self.top_left_visible().col);
+            self.active = self.unmerged_from(CellRef::new(row, self.top_left_visible().col), false);
         }
         self.extent = CellRef::new(row, MAX_COLS - 1);
         self.tab_origin = None;
@@ -594,7 +602,7 @@ impl GridState {
 
     // ---- Selection -------------------------------------------------------
 
-    /// Selects `cell`, or extends the selection to it.
+    /// Selects `cell` (all of it, if merged), or extends the selection to it.
     pub fn select(&mut self, cell: CellRef, extend: bool) {
         if !self.commit() {
             return;
@@ -602,8 +610,10 @@ impl GridState {
         let previous = self.extent;
         self.extent = cell;
         if !extend {
-            self.active = cell;
-            self.anchor = cell;
+            let anchor = self.merge_anchor(cell);
+            self.active = anchor;
+            self.anchor = anchor;
+            self.extent = anchor;
         }
         self.tab_origin = None;
         self.reveal_moved(cell, previous);
@@ -697,8 +707,12 @@ impl GridState {
                 return;
             }
         }
-        let from = if extend { self.extent } else { self.active };
-        self.select(self.step(from, dr, dc), extend);
+        let to = if extend {
+            self.extend_step(dr, dc)
+        } else {
+            self.step_out(self.active, dr, dc)
+        };
+        self.select(to, extend);
     }
 
     /// `from` moved by `rows` rows, skipping hidden ones, and `cols` columns.
@@ -770,13 +784,14 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        if !self.selection().is_single() {
+        if !self.selection_is_cell() {
             self.cycle_in_selection(forward, true);
         } else if let (true, Some(col)) = (forward, self.tab_origin) {
-            self.select(self.step(CellRef::new(self.active.row, col), 1, 0), false);
+            let row = self.selection().end.row;
+            self.select(self.step(CellRef::new(row, col), 1, 0), false);
         } else {
             self.select(
-                self.step(self.active, if forward { 1 } else { -1 }, 0),
+                self.step_out(self.active, if forward { 1 } else { -1 }, 0),
                 false,
             );
         }
@@ -787,7 +802,7 @@ impl GridState {
         if !self.commit() {
             return;
         }
-        if !self.selection().is_single() {
+        if !self.selection_is_cell() {
             self.cycle_in_selection(forward, false);
             return;
         }
@@ -795,13 +810,27 @@ impl GridState {
             (true, None) => Some(self.active.col),
             (_, origin) => origin,
         };
-        self.select(self.active.offset(0, if forward { 1 } else { -1 }), false);
+        self.select(
+            self.step_out(self.active, 0, if forward { 1 } else { -1 }),
+            false,
+        );
         self.tab_origin = origin;
     }
 
     /// Moves the active cell within a multi-cell selection without changing it,
-    /// wrapping at the edges like data entry in a selected block.
+    /// wrapping at the edges like data entry in a selected block, and
+    /// passing over the cells of merged cells other than their anchors.
     fn cycle_in_selection(&mut self, forward: bool, down: bool) {
+        loop {
+            self.cycle_once(forward, down);
+            if self.merge_anchor(self.active) == self.active {
+                break;
+            }
+        }
+        self.scroll_into_view(self.active);
+    }
+
+    fn cycle_once(&mut self, forward: bool, down: bool) {
         let r = self.selection();
         let (rows, cols) = (u64::from(r.rows()), u64::from(r.cols()));
         let total = rows * cols;
@@ -827,7 +856,6 @@ impl GridState {
         };
         // Both fit in u32: they are offsets inside a sheet-sized range.
         self.active = CellRef::new(r.start.row + row as u32, r.start.col + col as u32);
-        self.scroll_into_view(self.active);
     }
 
     // ---- Editing ---------------------------------------------------------
@@ -914,7 +942,17 @@ impl GridState {
 
     /// Applies `edits` as one undoable step.
     fn apply(&mut self, edits: Vec<(SheetId, CellRef, String)>) {
-        if edits.is_empty() {
+        self.apply_with(edits, None);
+    }
+
+    /// Applies `edits` as one undoable step that also puts back `formats`,
+    /// layers the caller has already changed on the current sheet.
+    fn apply_with(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, String)>,
+        formats: Option<FormatLayers>,
+    ) {
+        if edits.is_empty() && formats.is_none() {
             return;
         }
         let view = self.view();
@@ -922,7 +960,7 @@ impl GridState {
         self.revision += 1;
         self.undo.push(Change {
             edits: inverse,
-            formats: None,
+            formats,
             lines: None,
             data: None,
             names: None,
@@ -1010,6 +1048,7 @@ impl GridState {
         let undo = self.book.edit_lines(self.sheet, edit)?;
         self.revision += 1;
         self.follow_split(frozen);
+        self.active = self.merge_anchor(self.active);
         // The marked cells may have moved or gone.
         self.clip = None;
         self.undo.push(Change {
@@ -1146,10 +1185,12 @@ impl GridState {
             '\t',
             "\n",
         );
+        let merges = self.merges_inside(source);
         self.clip = Some(Clip {
             sheet: Some(self.sheet),
             source,
             cells,
+            merges,
             verbatim: cut,
             cut,
             text: text.clone(),
@@ -1157,27 +1198,41 @@ impl GridState {
         Some(text)
     }
 
+    /// [`GridState::try_paste`], ignoring a refusal.
+    #[cfg(test)]
+    pub fn paste(&mut self, clipboard: Option<&str>) {
+        let _ = self.try_paste(clipboard);
+    }
+
     /// Pastes at the selection. Our own copies keep formulas, shifting their
     /// relative references; other text is pasted as typed input. A selection
     /// that is a whole multiple of the copied block is filled by tiling it.
     /// While editing, the first line of `clipboard` is inserted at the caret.
-    pub fn paste(&mut self, clipboard: Option<&str>) {
+    ///
+    /// Merged cells in what was copied are merged where it is pasted, in
+    /// place of those there; a paste that would break a merged cell is
+    /// refused.
+    pub fn try_paste(&mut self, clipboard: Option<&str>) -> Result<(), MergeError> {
         if let Some(editor) = &mut self.editor {
             if let Some(line) = clipboard.and_then(|t| t.lines().next()) {
                 editor.buffer.insert(line);
                 editor.point = None;
             }
-            return;
+            return Ok(());
         }
         let clip = match (&self.clip, clipboard) {
             (Some(clip), Some(text)) if clip.text == text => clip.clone(),
             (Some(clip), None) => clip.clone(),
             (_, Some(text)) => Clip::from_text(text),
-            (None, None) => return,
+            (None, None) => return Ok(()),
         };
 
         let (rows, cols) = (clip.source.rows(), clip.source.cols());
-        let target = self.selection();
+        // A merged cell is one cell to paste into, not a block to tile.
+        let target = match self.selection() {
+            s if self.selection_is_cell() => CellRange::single(s.start),
+            s => s,
+        };
         let tiles = (
             u64::from(target.rows() / rows),
             u64::from(target.cols() / cols),
@@ -1198,6 +1253,7 @@ impl GridState {
                 i64::from(cols * tile_cols) - 1,
             ),
         );
+        let merges = self.pasted_merges(&clip, dest, (tile_rows, tile_cols))?;
         // Order matters: later edits to the same cell win.
         let sheet = self.sheet;
         let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
@@ -1244,7 +1300,12 @@ impl GridState {
                 }
             }
         }
-        self.apply(edits);
+        let layers = merges.map(|merges| {
+            let previous = FormatLayers::capture(&self.book, sheet);
+            self.book.set_merges(sheet, merges);
+            previous
+        });
+        self.apply_with(edits, layers);
         self.anchor = dest.start;
         self.active = dest.start;
         self.extent = dest.end;
@@ -1253,6 +1314,7 @@ impl GridState {
             self.clip = None;
         }
         self.scroll_into_view(dest.start);
+        Ok(())
     }
 
     /// Backspace: delete before the caret, or clear the active cell and start

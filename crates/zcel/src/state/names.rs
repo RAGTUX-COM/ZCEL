@@ -33,6 +33,10 @@ impl GridState {
         if let Some(name) = self.book.name_for_range(self.sheet, selection) {
             return name.to_owned();
         }
+        // A merged cell is named by its anchor.
+        if self.selection_is_cell() {
+            return self.active.to_string();
+        }
         match self.whole_lines() {
             (true, true) => "All".to_owned(),
             (true, false) => format!(
@@ -114,7 +118,7 @@ impl GridState {
     /// Selects `range` on the current sheet, with the active cell at its
     /// top-left, and scrolls to it.
     fn select_range(&mut self, range: CellRange) {
-        self.active = range.start;
+        self.active = self.merge_anchor(range.start);
         self.anchor = range.start;
         self.extent = range.end;
         self.tab_origin = None;

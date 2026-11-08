@@ -1,7 +1,8 @@
 //! Sorting and filtering the current sheet, each as one undoable step.
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, ColumnFilter, FilterSnapshot, SheetId, SortKey, SortUndo,
+    AutoFilter, CellRange, CellRef, ColumnFilter, FilterSnapshot, SheetId, SortError, SortKey,
+    SortUndo,
 };
 
 use super::{Change, GridState};
@@ -36,14 +37,14 @@ impl GridState {
             return Ok(());
         }
         let col = self.active.col;
-        let selection = self.selection();
+        let (selection, single) = (self.selection(), self.selection_is_cell());
         let in_filter = self
             .auto_filter()
-            .filter(|f| selection.is_single() && f.range.contains(self.active))
+            .filter(|f| single && f.range.contains(self.active))
             .map(|f| f.data());
         let range = match in_filter {
             Some(data) => data.ok_or("There are no rows under the headings to sort")?,
-            None if selection.is_single() => {
+            None if single => {
                 let region = self
                     .data_region()
                     .ok_or("Select a cell in the data to sort")?;
@@ -80,7 +81,10 @@ impl GridState {
         let undo = self
             .book
             .sort(self.sheet, range, &keys)
-            .map_err(|_| "Those rows cannot be sorted")?;
+            .map_err(|e| match e {
+                SortError::MergedCells => e.message(),
+                _ => "Those rows cannot be sorted",
+            })?;
         // The marked cells may have moved.
         self.clip = None;
         self.record(DataStep::UndoSort(undo), view);
@@ -99,7 +103,7 @@ impl GridState {
             self.book.remove_auto_filter(sheet);
         } else {
             let selection = self.selection();
-            let range = if selection.is_single() {
+            let range = if self.selection_is_cell() {
                 self.data_region()
             } else {
                 self.used_part(selection)
