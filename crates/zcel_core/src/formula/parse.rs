@@ -258,6 +258,31 @@ fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
 }
 
+/// Whether `s` reads as a cell reference in either notation: `B2` or
+/// `$B$2` on the sheet, or an R1C1 form such as `R`, `C3` or `R2C3`.
+/// Defined names cannot look like either.
+pub(crate) fn looks_like_reference(s: &str) -> bool {
+    if RefText::parse(s).is_some() {
+        return true;
+    }
+    let digits = |s: &str| s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let upper = s.to_ascii_uppercase();
+    let rest = match upper.strip_prefix('R') {
+        Some(after_r) => {
+            let rest = &after_r[after_r.len() - digits(after_r)..];
+            match rest.strip_prefix('C') {
+                Some(after_c) => &after_c[after_c.len() - digits(after_c)..],
+                None => rest,
+            }
+        }
+        None => match upper.strip_prefix('C') {
+            Some(after_c) => &after_c[after_c.len() - digits(after_c)..],
+            None => return false,
+        },
+    };
+    rest.is_empty()
+}
+
 /// A sheet name as written in a formula: bare when it reads as a plain
 /// name, otherwise quoted with `'` (doubling any quotes inside).
 pub fn quote_sheet_name(name: &str) -> String {
@@ -324,16 +349,22 @@ pub fn rename_sheet_references(src: &str, old: &str, new: Option<&str>) -> Strin
 }
 
 /// Formula text with function names, references and booleans upper-cased,
-/// as file formats store them. String literals and spacing are untouched;
-/// text that does not tokenize is returned unchanged.
+/// as file formats store them. Defined names keep the case they were typed
+/// in, and string literals and spacing are untouched; text that does not
+/// tokenize is returned unchanged.
 pub fn canonical(src: &str) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
-    for (token, start, end) in &tokens {
-        if let Token::Ident(name) = token {
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        let call = matches!(tokens.get(i + 1), Some((Token::LParen, _, _)));
+        let keyword = name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
+        if call || keyword || RefText::parse(name).is_some() {
             out.push_str(&src[copied..*start]);
             out.push_str(&name.to_ascii_uppercase());
             copied = *end;
@@ -868,6 +899,31 @@ mod tests {
             canonical("concat(a1, \"a1\", true) + $b$2"),
             "CONCAT(A1, \"a1\", TRUE) + $B$2"
         );
+        // Defined names are not function names or references.
+        assert_eq!(canonical("sum(Sales) * taxRate"), "SUM(Sales) * taxRate");
+    }
+
+    #[test]
+    fn references_in_either_notation() {
+        for s in [
+            "A1",
+            "$b$2",
+            "XFD1048576",
+            "R",
+            "c",
+            "R1",
+            "C22",
+            "RC",
+            "r1c1",
+            "R2C",
+        ] {
+            assert!(looks_like_reference(s), "{s}");
+        }
+        for s in [
+            "Sales", "XFE1", "A0", "RX", "R1C1D", "CR", "Rate", "_A1", "A1.5",
+        ] {
+            assert!(!looks_like_reference(s), "{s}");
+        }
     }
 
     #[test]

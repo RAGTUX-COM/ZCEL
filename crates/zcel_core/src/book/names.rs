@@ -1,0 +1,580 @@
+//! Defined names: words that stand for a reference, a range or another
+//! formula, as in `=SUM(Sales) * TaxRate`.
+//!
+//! A name belongs to the whole book or to one sheet. A formula looks for a
+//! name on its own sheet first, then in the book. Unqualified references in
+//! a definition read from the sheet of the formula using the name, so
+//! definitions usually name their sheet: `Data!$B$2:$B$20`.
+
+use std::collections::HashSet;
+use std::fmt;
+
+use super::{Addr, Book, Content};
+use crate::formula::{self, Expr, FormulaError};
+use crate::{CellError, CellRange, LineEdit, SheetId};
+
+/// Longest name other spreadsheets accept.
+const MAX_NAME: usize = 255;
+
+/// A name and what it stands for.
+#[derive(Debug, Clone)]
+pub struct DefinedName {
+    name: String,
+    scope: Option<SheetId>,
+    /// The definition as written, without its `=`.
+    formula: String,
+    expr: Expr,
+}
+
+impl DefinedName {
+    /// The name as it was defined; names match ignoring case.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The sheet the name belongs to, or `None` for the whole book.
+    pub fn scope(&self) -> Option<SheetId> {
+        self.scope
+    }
+
+    /// The definition, without its `=`.
+    pub fn formula(&self) -> &str {
+        &self.formula
+    }
+
+    fn is(&self, name: &str, scope: Option<SheetId>) -> bool {
+        self.scope == scope && self.name.to_lowercase() == name.to_lowercase()
+    }
+}
+
+/// Why a name could not be defined.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameError {
+    EmptyName,
+    NameTooLong,
+    /// Names start with a letter or `_`.
+    InvalidStart(char),
+    /// Names hold letters, digits, `_` and `.`.
+    InvalidCharacter(char),
+    /// Names cannot read as a cell reference (`A1`, `R1C1`) or a boolean.
+    Reserved(String),
+    NoSuchSheet,
+    Formula(FormulaError),
+}
+
+impl fmt::Display for NameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyName => f.write_str("A name cannot be empty"),
+            Self::NameTooLong => write!(f, "A name can have at most {MAX_NAME} characters"),
+            Self::InvalidStart(c) => write!(f, "A name cannot start with \"{c}\""),
+            Self::InvalidCharacter(c) => write!(f, "A name cannot contain \"{c}\""),
+            Self::Reserved(name) => write!(f, "\"{name}\" cannot be a name"),
+            Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
+            Self::Formula(e) => write!(f, "The definition is not a valid formula: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for NameError {}
+
+/// Checks a name against the rules other spreadsheets apply.
+fn check_name(name: &str) -> Result<(), NameError> {
+    let first = name.chars().next().ok_or(NameError::EmptyName)?;
+    if name.chars().count() > MAX_NAME {
+        return Err(NameError::NameTooLong);
+    }
+    if !(first.is_alphabetic() || first == '_') {
+        return Err(NameError::InvalidStart(first));
+    }
+    if let Some(c) = name
+        .chars()
+        .find(|c| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+    {
+        return Err(NameError::InvalidCharacter(c));
+    }
+    let boolean = name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
+    if boolean || formula::looks_like_reference(name) {
+        return Err(NameError::Reserved(name.to_owned()));
+    }
+    Ok(())
+}
+
+impl Book {
+    /// Every defined name, in the order they were defined.
+    pub fn names(&self) -> &[DefinedName] {
+        &self.names
+    }
+
+    /// The definition of `name` in exactly `scope` (`None`: the book),
+    /// without its `=`.
+    pub fn name_formula(&self, name: &str, scope: Option<SheetId>) -> Option<&str> {
+        self.names
+            .iter()
+            .find(|n| n.is(name, scope))
+            .map(|n| n.formula.as_str())
+    }
+
+    /// Defines `name` in `scope` (`None`: the whole book) as `formula`, with
+    /// or without a leading `=`, replacing any definition it had there.
+    /// Formulas using the name recalculate. Returns the previous definition.
+    pub fn define_name(
+        &mut self,
+        name: &str,
+        scope: Option<SheetId>,
+        formula: &str,
+    ) -> Result<Option<String>, NameError> {
+        check_name(name)?;
+        if scope.is_some_and(|s| !self.contains_sheet(s)) {
+            return Err(NameError::NoSuchSheet);
+        }
+        let src = formula.strip_prefix('=').unwrap_or(formula);
+        let expr =
+            formula::parse_with(src, &|n| self.sheet_by_name(n)).map_err(NameError::Formula)?;
+        let defined = DefinedName {
+            name: name.to_owned(),
+            scope,
+            formula: src.to_owned(),
+            expr,
+        };
+        let previous = match self.names.iter_mut().find(|n| n.is(name, scope)) {
+            Some(slot) => Some(std::mem::replace(slot, defined).formula),
+            None => {
+                self.names.push(defined);
+                None
+            }
+        };
+        self.names_changed(Vec::new());
+        Ok(previous)
+    }
+
+    /// Removes `name` from exactly `scope`, returning its definition.
+    /// Formulas using it show `#NAME?`, or fall back to a book-wide name of
+    /// the same spelling.
+    pub fn remove_name(&mut self, name: &str, scope: Option<SheetId>) -> Option<String> {
+        let i = self.names.iter().position(|n| n.is(name, scope))?;
+        let removed = self.names.remove(i);
+        self.names_changed(Vec::new());
+        Some(removed.formula)
+    }
+
+    /// The cells `name` stands for, as a formula on `sheet` sees it, when it
+    /// stands for a cell or a range (possibly through other names).
+    pub fn name_target(&self, sheet: SheetId, name: &str) -> Option<(SheetId, CellRange)> {
+        let mut expr = self.name_expr(sheet, name)?;
+        // A name standing for a name, at most as deep as evaluation goes.
+        for _ in 0..32 {
+            match expr {
+                Expr::Ref(at) => return Some((sheet, CellRange::single(*at))),
+                Expr::Range(r) => return Some((sheet, *r)),
+                Expr::SheetRef(s, r) => return Some((*s, *r)),
+                Expr::Name(n) => expr = self.name_expr(sheet, n)?,
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// A name that stands for exactly `range` on `sheet`, as seen from that
+    /// sheet: the first such name defined, the sheet's own first.
+    pub fn name_for_range(&self, sheet: SheetId, range: CellRange) -> Option<&str> {
+        let visible = |n: &&DefinedName| match n.scope {
+            Some(s) => s == sheet,
+            // A book-wide name hidden by the sheet's own of that spelling.
+            None => self
+                .resolve_name(sheet, &n.name)
+                .is_some_and(|i| self.names[i].scope.is_none()),
+        };
+        let mut candidates: Vec<&DefinedName> = self.names.iter().filter(visible).collect();
+        candidates.sort_by_key(|n| n.scope.is_none());
+        candidates
+            .into_iter()
+            .find(|n| self.name_target(sheet, &n.name) == Some((sheet, range)))
+            .map(|n| n.name.as_str())
+    }
+
+    /// The name a formula on `sheet` means by `name`: the sheet's own, else
+    /// the book's. Returns its index in `names`.
+    fn resolve_name(&self, sheet: SheetId, name: &str) -> Option<usize> {
+        let find = |scope| self.names.iter().position(|n| n.is(name, scope));
+        find(Some(sheet)).or_else(|| find(None))
+    }
+
+    pub(super) fn name_expr(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
+        self.resolve_name(sheet, name).map(|i| &self.names[i].expr)
+    }
+
+    /// Everything a formula on `sheet` reads, through references and through
+    /// the names it uses, with unqualified references on `sheet`.
+    pub(super) fn dependencies(&self, sheet: SheetId, expr: &Expr) -> Vec<(SheetId, CellRange)> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        self.collect_dependencies(sheet, expr, &mut out, &mut seen);
+        out.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
+        out.dedup();
+        out
+    }
+
+    fn collect_dependencies(
+        &self,
+        sheet: SheetId,
+        expr: &Expr,
+        out: &mut Vec<(SheetId, CellRange)>,
+        seen: &mut HashSet<usize>,
+    ) {
+        out.extend(
+            expr.references()
+                .into_iter()
+                .map(|(s, range)| (s.unwrap_or(sheet), range)),
+        );
+        let mut used = Vec::new();
+        expr.for_each_name(&mut |name| used.push(name));
+        for name in used {
+            // A name that refers to itself is read once.
+            if let Some(i) = self.resolve_name(sheet, name).filter(|i| seen.insert(*i)) {
+                self.collect_dependencies(sheet, &self.names[i].expr, out, seen);
+            }
+        }
+    }
+
+    /// Relinks and recalculates every formula that uses a name, after names
+    /// were defined, removed or moved, together with the cells in `also`.
+    pub(super) fn names_changed(&mut self, mut also: Vec<Addr>) {
+        also.extend(self.relink_name_users());
+        self.recalculate(&also);
+    }
+
+    /// Recomputes the dependencies of every formula that uses a name, and
+    /// returns those formulas. Rare edits, so it scans every formula rather
+    /// than keeping an index of who uses which name.
+    pub(super) fn relink_name_users(&mut self) -> Vec<Addr> {
+        let users: Vec<Addr> = self
+            .sheets
+            .iter()
+            .flat_map(|data| {
+                data.grid.cells.iter().filter_map(move |(at, cell)| {
+                    let uses = cell.formula()?.expr.uses_names();
+                    uses.then_some(Addr {
+                        sheet: data.id,
+                        at: *at,
+                    })
+                })
+            })
+            .collect();
+        for &addr in &users {
+            let Some(f) = self.cell(addr).and_then(|c| c.formula()) else {
+                continue;
+            };
+            let old = f.deps.clone();
+            let new = self.dependencies(addr.sheet, &f.expr);
+            if old == new {
+                continue;
+            }
+            self.unlink(addr, &old);
+            self.link(addr, &new);
+            if let Some(Content::Formula(f)) = self.cell_mut(addr).map(|c| &mut c.content) {
+                f.deps = new;
+            }
+        }
+        users
+    }
+
+    /// Reparses a definition after its text was rewritten. Text that no
+    /// longer parses stands for `#REF!`.
+    fn reparse_name(&mut self, i: usize) {
+        let src = &self.names[i].formula;
+        let expr = formula::parse_with(src, &|n| self.sheet_by_name(n))
+            .unwrap_or(Expr::Error(CellError::Ref));
+        self.names[i].expr = expr;
+    }
+
+    /// Rewrites definitions for a renamed sheet (`Some(new)`) or a deleted
+    /// one (`None`). Names that belong to a deleted sheet go with it.
+    pub(super) fn rename_sheet_in_names(&mut self, sheet: SheetId, old: &str, new: Option<&str>) {
+        if new.is_none() {
+            self.names.retain(|n| n.scope != Some(sheet));
+        }
+        for i in 0..self.names.len() {
+            let text = formula::rename_sheet_references(&self.names[i].formula, old, new);
+            if text != self.names[i].formula {
+                self.names[i].formula = text;
+                // Renaming keeps sheet ids, so only a deletion changes meaning.
+                if new.is_none() {
+                    self.reparse_name(i);
+                }
+            }
+        }
+    }
+
+    /// Moves references in definitions for rows or columns inserted or
+    /// deleted on `sheet`. Unqualified references move only in names that
+    /// belong to that sheet.
+    pub(super) fn edit_lines_in_names(&mut self, sheet: SheetId, edit: &LineEdit) {
+        for i in 0..self.names.len() {
+            let scope = self.names[i].scope;
+            let on_edited_sheet = |name: Option<&str>| match name {
+                None => scope == Some(sheet),
+                Some(name) => self.sheet_by_name(name) == Some(sheet),
+            };
+            let text = formula::adjust_references(&self.names[i].formula, edit, &on_edited_sheet);
+            if text != self.names[i].formula {
+                self.names[i].formula = text;
+                self.reparse_name(i);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Axis, CellRef};
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn show(book: &Book, sheet: SheetId, cell: &str) -> String {
+        book.display(sheet, at(cell)).unwrap_or_default()
+    }
+
+    /// A book with 1..=4 in Sheet1!A1:A4.
+    fn numbers() -> (Book, SheetId) {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (i, cell) in ["A1", "A2", "A3", "A4"].into_iter().enumerate() {
+            book.set_input(s, at(cell), &(i + 1).to_string()).unwrap();
+        }
+        (book, s)
+    }
+
+    #[test]
+    fn names_stand_for_ranges_cells_and_formulas() {
+        let (mut book, s) = numbers();
+        book.define_name("Sales", None, "=Sheet1!$A$1:$A$4")
+            .unwrap();
+        book.define_name("Rate", None, "Sheet1!$A$2").unwrap();
+        book.define_name("Double", None, "Rate*2").unwrap();
+        book.set_input(s, at("B1"), "=SUM(Sales)").unwrap();
+        book.set_input(s, at("B2"), "=rate*10").unwrap();
+        book.set_input(s, at("B3"), "=Double+1").unwrap();
+        book.set_input(s, at("B4"), "=Sales").unwrap();
+        book.set_input(s, at("B5"), "=Missing").unwrap();
+        assert_eq!(show(&book, s, "B1"), "10");
+        assert_eq!(show(&book, s, "B2"), "20");
+        assert_eq!(show(&book, s, "B3"), "5");
+        assert_eq!(
+            show(&book, s, "B4"),
+            "#VALUE!",
+            "a range where one value is expected"
+        );
+        assert_eq!(show(&book, s, "B5"), "#NAME?");
+        // The definition keeps how it was written, without the `=`.
+        assert_eq!(book.name_formula("SALES", None), Some("Sheet1!$A$1:$A$4"));
+    }
+
+    #[test]
+    fn formulas_using_names_recalculate() {
+        let (mut book, s) = numbers();
+        book.set_input(s, at("B1"), "=SUM(Sales)+Two").unwrap();
+        assert_eq!(show(&book, s, "B1"), "#NAME?");
+
+        // Defining the names later links formulas that already use them.
+        book.define_name("Sales", None, "Sheet1!A1:A4").unwrap();
+        book.define_name("Two", None, "Sheet1!A2").unwrap();
+        assert_eq!(show(&book, s, "B1"), "12");
+        book.set_input(s, at("A3"), "30").unwrap();
+        assert_eq!(show(&book, s, "B1"), "39");
+
+        // Redefining moves what the formula reads.
+        let previous = book.define_name("Sales", None, "Sheet1!A1:A2").unwrap();
+        assert_eq!(previous.as_deref(), Some("Sheet1!A1:A4"));
+        assert_eq!(show(&book, s, "B1"), "5");
+        book.set_input(s, at("A4"), "100").unwrap();
+        assert_eq!(show(&book, s, "B1"), "5", "A4 is no longer read");
+        book.set_input(s, at("A1"), "10").unwrap();
+        assert_eq!(show(&book, s, "B1"), "14");
+
+        assert_eq!(
+            book.remove_name("sales", None).as_deref(),
+            Some("Sheet1!A1:A2")
+        );
+        assert_eq!(show(&book, s, "B1"), "#NAME?");
+        assert_eq!(book.remove_name("Sales", None), None);
+    }
+
+    #[test]
+    fn names_through_names_track_the_cells_at_the_end() {
+        let (mut book, s) = numbers();
+        book.define_name("Base", None, "Sheet1!A1").unwrap();
+        book.define_name("Twice", None, "Base*2").unwrap();
+        book.set_input(s, at("B1"), "=Twice").unwrap();
+        assert_eq!(show(&book, s, "B1"), "2");
+        book.set_input(s, at("A1"), "21").unwrap();
+        assert_eq!(show(&book, s, "B1"), "42");
+        book.define_name("Base", None, "Sheet1!A4").unwrap();
+        assert_eq!(show(&book, s, "B1"), "8");
+    }
+
+    #[test]
+    fn names_that_refer_to_themselves_are_circular() {
+        let (mut book, s) = numbers();
+        book.define_name("Ping", None, "Pong+1").unwrap();
+        book.define_name("Pong", None, "Ping+1").unwrap();
+        book.set_input(s, at("B1"), "=Ping").unwrap();
+        assert_eq!(show(&book, s, "B1"), "#CIRC!");
+        book.define_name("Pong", None, "1").unwrap();
+        assert_eq!(show(&book, s, "B1"), "2");
+    }
+
+    #[test]
+    fn sheet_names_win_over_book_names_on_their_sheet() {
+        let (mut book, first) = numbers();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.set_input(other, at("A1"), "100").unwrap();
+        book.define_name("Pick", None, "Sheet1!A1").unwrap();
+        book.define_name("Pick", Some(other), "Other!A1").unwrap();
+        // Unqualified references read from the sheet of the formula.
+        book.define_name("Here", None, "A1").unwrap();
+        for sheet in [first, other] {
+            book.set_input(sheet, at("C1"), "=Pick").unwrap();
+            book.set_input(sheet, at("C2"), "=Here").unwrap();
+        }
+        assert_eq!(show(&book, first, "C1"), "1");
+        assert_eq!(show(&book, other, "C1"), "100");
+        assert_eq!(show(&book, first, "C2"), "1");
+        assert_eq!(show(&book, other, "C2"), "100");
+        book.set_input(other, at("A1"), "7").unwrap();
+        assert_eq!(show(&book, other, "C1"), "7");
+        assert_eq!(show(&book, other, "C2"), "7");
+
+        book.remove_name("Pick", Some(other));
+        assert_eq!(
+            show(&book, other, "C1"),
+            "1",
+            "falls back to the book's name"
+        );
+    }
+
+    #[test]
+    fn names_lead_to_the_cells_they_stand_for() {
+        let (mut book, first) = numbers();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        book.define_name("Sales", None, "Sheet1!$A$1:$A$4").unwrap();
+        book.define_name("Alias", None, "Sales").unwrap();
+        book.define_name("Here", None, "B2").unwrap();
+        book.define_name("Rate", None, "0.2").unwrap();
+        book.define_name("Mine", Some(other), "Other!$C$3").unwrap();
+        assert_eq!(
+            book.name_target(other, "sales"),
+            Some((first, range("A1", "A4")))
+        );
+        assert_eq!(
+            book.name_target(other, "Alias"),
+            Some((first, range("A1", "A4")))
+        );
+        assert_eq!(
+            book.name_target(other, "Here"),
+            Some((other, range("B2", "B2")))
+        );
+        assert_eq!(book.name_target(other, "Rate"), None);
+        assert_eq!(book.name_target(first, "Mine"), None, "belongs to Other");
+        assert_eq!(
+            book.name_target(other, "Mine"),
+            Some((other, range("C3", "C3")))
+        );
+
+        assert_eq!(book.name_for_range(first, range("A1", "A4")), Some("Sales"));
+        assert_eq!(book.name_for_range(first, range("A1", "A3")), None);
+        assert_eq!(book.name_for_range(other, range("C3", "C3")), Some("Mine"));
+        assert_eq!(book.name_for_range(first, range("C3", "C3")), None);
+        // A sheet's own name hides the book's name of the same spelling.
+        book.define_name("Sales", Some(other), "Other!$A$1")
+            .unwrap();
+        assert_eq!(book.name_for_range(other, range("A1", "A4")), None);
+        assert_eq!(book.name_for_range(other, range("A1", "A1")), Some("Sales"));
+    }
+
+    #[test]
+    fn names_are_checked() {
+        let mut book = Book::new();
+        let define = |book: &mut Book, name: &str| book.define_name(name, None, "1").map(|_| ());
+        for name in ["Sales", "_tax", "Q1.Total", "Größe", "XFE1", "Rate"] {
+            assert_eq!(define(&mut book, name), Ok(()), "{name}");
+        }
+        for (name, error) in [
+            ("", NameError::EmptyName),
+            ("1st", NameError::InvalidStart('1')),
+            ("my name", NameError::InvalidCharacter(' ')),
+            ("a-b", NameError::InvalidCharacter('-')),
+            ("A1", NameError::Reserved("A1".into())),
+            ("r2c3", NameError::Reserved("r2c3".into())),
+            ("True", NameError::Reserved("True".into())),
+        ] {
+            assert_eq!(define(&mut book, name), Err(error), "{name:?}");
+        }
+        assert_eq!(
+            define(&mut book, &"n".repeat(256)),
+            Err(NameError::NameTooLong)
+        );
+        assert!(matches!(
+            book.define_name("Bad", None, "=SUM(1"),
+            Err(NameError::Formula(_))
+        ));
+        assert_eq!(
+            book.define_name("Gone", Some(SheetId(99)), "1"),
+            Err(NameError::NoSuchSheet)
+        );
+    }
+
+    #[test]
+    fn definitions_follow_renamed_deleted_and_shifted_sheets() {
+        let (mut book, first) = numbers();
+        let data = book.add_sheet(Some("Data"), None).unwrap();
+        book.set_input(data, at("A1"), "5").unwrap();
+        book.set_input(data, at("A2"), "6").unwrap();
+        book.define_name("Total", None, "Data!$A$1:$A$2").unwrap();
+        book.define_name("Local", Some(data), "A1*2").unwrap();
+        book.set_input(first, at("B1"), "=SUM(Total)").unwrap();
+        assert_eq!(show(&book, first, "B1"), "11");
+
+        book.rename_sheet(data, "Q1 Data").unwrap();
+        assert_eq!(
+            book.name_formula("Total", None),
+            Some("'Q1 Data'!$A$1:$A$2")
+        );
+        assert_eq!(show(&book, first, "B1"), "11");
+
+        // Inserting a row inside the range grows it; the moved formula still
+        // reads the name.
+        let undo = book
+            .edit_lines(data, LineEdit::insert(Axis::Rows, 1, 1))
+            .unwrap();
+        assert_eq!(
+            book.name_formula("Total", None),
+            Some("'Q1 Data'!$A$1:$A$3")
+        );
+        book.set_input(data, at("A2"), "100").unwrap();
+        assert_eq!(show(&book, first, "B1"), "111");
+        book.set_input(data, at("A2"), "").unwrap();
+        book.undo_lines(undo);
+        assert_eq!(
+            book.name_formula("Total", None),
+            Some("'Q1 Data'!$A$1:$A$2")
+        );
+        assert_eq!(show(&book, first, "B1"), "11");
+
+        // Rows moving under a formula that uses a name keep it linked.
+        book.edit_lines(first, LineEdit::insert(Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(show(&book, first, "B2"), "11");
+        book.set_input(data, at("A1"), "50").unwrap();
+        assert_eq!(show(&book, first, "B2"), "56");
+
+        book.remove_sheet(data).unwrap();
+        assert_eq!(book.name_formula("Total", None), Some("#REF!"));
+        assert_eq!(book.name_formula("Local", Some(data)), None);
+        assert_eq!(show(&book, first, "B2"), "#REF!");
+    }
+}

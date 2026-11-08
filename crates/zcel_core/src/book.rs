@@ -15,9 +15,11 @@ use crate::{CellStyle, StylePatch};
 mod styles;
 
 mod filter;
+mod names;
 mod sort;
 
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
+pub use names::{DefinedName, NameError};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
@@ -145,6 +147,8 @@ pub struct LinesUndo {
     /// The sheet's formats, styles, column widths and frozen panes before the
     /// edit.
     layout: Layout,
+    /// Defined names before the edit moved their references.
+    names: Vec<DefinedName>,
 }
 
 impl LinesUndo {
@@ -182,6 +186,8 @@ pub struct Book {
     dependents: HashMap<Addr, HashSet<Addr>>,
     /// Large ranges read by formulas, as `(sheet, range, formula cell)`.
     wide: Vec<(SheetId, CellRange, Addr)>,
+    /// Defined names, in the order they were defined.
+    names: Vec<DefinedName>,
 }
 
 impl Default for Book {
@@ -202,6 +208,7 @@ impl Book {
             next_id: 1,
             dependents: HashMap::new(),
             wide: Vec::new(),
+            names: Vec::new(),
         }
     }
 
@@ -290,14 +297,15 @@ impl Book {
                 formula::rename_sheet_references(src, &old, Some(name))
             );
         }
+        self.rename_sheet_in_names(sheet, &old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
         }
         Ok(())
     }
 
-    /// Deletes a sheet. Formulas elsewhere that read it get `#REF!` in place
-    /// of those references.
+    /// Deletes a sheet, and the names that belong to it. Formulas and names
+    /// elsewhere that read it get `#REF!` in place of those references.
     pub fn remove_sheet(&mut self, sheet: SheetId) -> Result<(), SheetError> {
         if self.sheets.len() == 1 {
             return Err(SheetError::LastSheet);
@@ -316,6 +324,8 @@ impl Book {
         self.dependents.retain(|addr, _| addr.sheet != sheet);
         self.wide.retain(|(s, _, _)| *s != sheet);
         self.sheets.remove(index);
+        let had_names = !self.names.is_empty();
+        self.rename_sheet_in_names(sheet, &old, None);
 
         for addr in &readers {
             let input = self.cell(*addr).expect("formula cells exist").input.clone();
@@ -324,7 +334,11 @@ impl Book {
             let content = self.lenient_content(&rewritten);
             self.write(*addr, &rewritten, content);
         }
-        self.recalculate(&readers);
+        if had_names {
+            self.names_changed(readers);
+        } else {
+            self.recalculate(&readers);
+        }
         Ok(())
     }
 
@@ -616,12 +630,7 @@ impl Book {
             return;
         };
         if let Content::Formula(f) = &mut content {
-            f.deps = f
-                .expr
-                .references()
-                .into_iter()
-                .map(|(sheet, range)| (sheet.unwrap_or(addr.sheet), range))
-                .collect();
+            f.deps = self.dependencies(addr.sheet, &f.expr);
             let deps = f.deps.clone();
             self.link(addr, &deps);
             implicit = self.infer_format(addr.sheet, &f.expr);
@@ -784,13 +793,20 @@ impl Book {
             filter: grid.filter.clone(),
             frozen: grid.frozen,
         };
-        let (before, touched) = self.shift_lines(sheet, edit);
+        let names = self.names.clone();
+        self.edit_lines_in_names(sheet, &edit);
+        let (before, mut touched) = self.shift_lines(sheet, edit);
+        // Formulas that moved, or read names that moved, follow the names.
+        if !names.is_empty() {
+            touched.extend(self.relink_name_users());
+        }
         self.recalculate(&touched);
         Ok(LinesUndo {
             sheet,
             edit,
             before,
             layout,
+            names,
         })
     }
 
@@ -802,7 +818,9 @@ impl Book {
             edit,
             before,
             layout,
+            names,
         } = undo;
+        self.names = names;
         let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = layout.formats;
@@ -817,6 +835,9 @@ impl Book {
         for (addr, cell) in before {
             self.put(addr, cell);
             touched.push(addr);
+        }
+        if !self.names.is_empty() {
+            touched.extend(self.relink_name_users());
         }
         self.recalculate(&touched);
         (sheet, edit)
@@ -1129,6 +1150,10 @@ impl CellSource for Book {
             hits.sort_unstable_by_key(|(at, _)| **at);
             hits.into_iter().for_each(|(at, cell)| f(*at, cell.value()));
         }
+    }
+
+    fn name(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
+        self.name_expr(sheet, name)
     }
 }
 

@@ -1,5 +1,6 @@
 //! Formula evaluation with spreadsheet coercion rules.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 
 use super::{BinaryOp, Expr, UnaryOp};
@@ -29,7 +30,18 @@ pub trait CellSource {
     fn for_each_in(&self, sheet: SheetId, range: CellRange, f: &mut dyn FnMut(&CellValue)) {
         self.for_each_cell(sheet, range, &mut |_, v| f(v));
     }
+
+    /// What a defined name stands for in a formula on `sheet`; `None` when
+    /// there is no such name.
+    fn name(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
+        let _ = (sheet, name);
+        None
+    }
 }
+
+/// How many names deep a name may refer to other names. Deeper than this
+/// is taken to be a name that (indirectly) refers to itself.
+const MAX_NAME_DEPTH: u8 = 32;
 
 /// Longest text a cell can hold, as in other spreadsheets.
 const MAX_TEXT: usize = 32_767;
@@ -120,7 +132,12 @@ impl Value {
 /// as `0`, like a reference to an empty cell.
 /// Unqualified references read from `sheet`, the formula's own sheet.
 pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValue {
-    let value = Eval { cells, sheet }.scalar(expr);
+    let value = Eval {
+        cells,
+        sheet,
+        depth: Cell::new(0),
+    }
+    .scalar(expr);
     match value {
         Value::Blank => CellValue::Number(0.),
         Value::Number(n) => CellValue::number(n),
@@ -141,9 +158,28 @@ struct Eval<'a> {
     cells: &'a dyn CellSource,
     /// The formula's own sheet, for unqualified references.
     sheet: SheetId,
+    /// How many defined names are being evaluated inside one another.
+    depth: Cell<u8>,
 }
 
 impl Eval<'_> {
+    /// Runs `f` on what `name` stands for. Unqualified references in it read
+    /// from the formula's own sheet. A name that does not exist gives
+    /// `#NAME?`, and one that refers to itself `#CIRC!`.
+    fn named<T>(&self, name: &str, f: impl FnOnce(&Expr) -> T, error: fn(CellError) -> T) -> T {
+        let Some(definition) = self.cells.name(self.sheet, name) else {
+            return error(CellError::Name);
+        };
+        let depth = self.depth.get();
+        if depth >= MAX_NAME_DEPTH {
+            return error(CellError::Circular);
+        }
+        self.depth.set(depth + 1);
+        let out = f(definition);
+        self.depth.set(depth);
+        out
+    }
+
     fn scalar(&self, expr: &Expr) -> Value {
         match expr {
             Expr::Number(n) => Value::Number(*n),
@@ -156,7 +192,7 @@ impl Eval<'_> {
             Expr::Range(r) if r.is_single() => self.cells.value(self.sheet, r.start).into(),
             Expr::SheetRef(sheet, r) if r.is_single() => self.cells.value(*sheet, r.start).into(),
             Expr::Range(_) | Expr::SheetRef(..) => Value::Error(CellError::Value),
-            Expr::Name(_) => Value::Error(CellError::Name),
+            Expr::Name(name) => self.named(name, |e| self.scalar(e), Value::Error),
             Expr::Unary(op, e) => self.unary(*op, e).into(),
             Expr::Binary(op, l, r) => self.binary(*op, l, r).into(),
             Expr::Call(name, args) => self.call(name, args).into(),
@@ -205,6 +241,7 @@ impl Eval<'_> {
             Expr::Ref(at) => Arg::Range(self.sheet, CellRange::single(*at)),
             Expr::Range(r) => Arg::Range(self.sheet, *r),
             Expr::SheetRef(sheet, r) => Arg::Range(*sheet, *r),
+            Expr::Name(name) => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
             e => Arg::Value(self.scalar(e)),
         }
     }

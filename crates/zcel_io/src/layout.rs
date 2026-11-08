@@ -75,7 +75,7 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
     Some(layouts)
 }
 
-fn read_entry(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {
+pub(crate) fn read_entry(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {
     let mut text = String::new();
     zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
     Some(text)

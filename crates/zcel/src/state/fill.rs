@@ -408,6 +408,7 @@ impl GridState {
             formats,
             lines: None,
             data: None,
+            names: None,
             view,
         });
         self.redo.clear();
