@@ -1,24 +1,26 @@
 //! A workbook: named sheets of cells whose formulas are kept up to date,
 //! including formulas that read other sheets.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::panes::Frozen;
 use crate::{
-    Axis, CellError, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS,
-    MAX_ROWS, NumberFormat, SheetId,
+    Axis, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS, MAX_ROWS,
+    NumberFormat, SheetId,
 };
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
 mod styles;
 
+mod calc;
 mod conditional;
 mod filter;
 mod merges;
 mod names;
 mod sort;
+mod spill;
 mod validation;
 
 pub use conditional::{ConditionalEval, RuleError};
@@ -204,6 +206,8 @@ pub struct Book {
     wide: Vec<(SheetId, CellRange, Addr)>,
     /// Defined names, in the order they were defined.
     names: Vec<DefinedName>,
+    /// Volatile formulas and the references they resolved when they ran.
+    calc: calc::Calc,
 }
 
 impl Default for Book {
@@ -225,6 +229,7 @@ impl Book {
             dependents: HashMap::new(),
             wide: Vec::new(),
             names: Vec::new(),
+            calc: calc::Calc::default(),
         }
     }
 
@@ -341,6 +346,7 @@ impl Book {
         }
         self.dependents.retain(|addr, _| addr.sheet != sheet);
         self.wide.retain(|(s, _, _)| *s != sheet);
+        self.calc.forget_sheet(sheet);
         self.sheets.remove(index);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
@@ -440,7 +446,9 @@ impl Book {
 
     /// The displayed value: a constant, or a formula's current result.
     pub fn get(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue> {
-        self.cell(Addr { sheet, at }).map(Cell::value)
+        self.cell(Addr { sheet, at })
+            .map(Cell::value)
+            .or_else(|| self.spilled_value(sheet, at))
     }
 
     /// The raw text the user entered in a cell, including any leading `=`.
@@ -526,12 +534,16 @@ impl Book {
         previous
     }
 
-    /// The block from `A1` to the last occupied row and column, or `None`
-    /// for an empty sheet.
+    /// The block from `A1` to the last row and column that is occupied or
+    /// shows a spilled value, or `None` for an empty sheet.
     pub fn used_range(&self, sheet: SheetId) -> Option<CellRange> {
         let cells = &self.grid(sheet)?.cells;
+        // Arrays spill from occupied cells, so they only ever add to it.
+        let spills = self.spill_areas(sheet);
         let last_row = cells.keys().map(|at| at.row).max()?;
         let last_col = cells.keys().map(|at| at.col).max()?;
+        let last_row = spills.clone().map(|r| r.end.row).fold(last_row, u32::max);
+        let last_col = spills.map(|r| r.end.col).fold(last_col, u32::max);
         Some(CellRange::new(
             CellRef::new(0, 0),
             CellRef::new(last_row, last_col),
@@ -1000,7 +1012,9 @@ impl Book {
             }
             Expr::Call(name, args) => match name.as_str() {
                 "SUM" | "MIN" | "MAX" | "AVERAGE" => self.infer_format(sheet, args.first()?),
-                "DATE" | "TODAY" | "EDATE" | "EOMONTH" => Some(NumberFormat::new("yyyy-mm-dd")),
+                "DATE" | "TODAY" | "EDATE" | "EOMONTH" | "WORKDAY" => {
+                    Some(NumberFormat::new("yyyy-mm-dd"))
+                }
                 "TIME" => Some(NumberFormat::new("h:mm")),
                 "NOW" => Some(NumberFormat::new("yyyy-mm-dd h:mm")),
                 _ => None,
@@ -1021,7 +1035,10 @@ impl Book {
         let cell = self.grid_mut(addr.sheet)?.cells.remove(&addr.at)?;
         if let Some(f) = cell.formula() {
             self.unlink(addr, &f.deps);
+            self.calc.forget(addr);
         }
+        // A spill this cell was in the way of may have room now.
+        self.calc.spills.vacated(addr);
         Some(cell)
     }
 
@@ -1087,67 +1104,10 @@ impl Book {
                 .filter(|(sheet, range, _)| *sheet == addr.sheet && range.contains(addr.at))
                 .map(|(_, _, f)| *f),
         );
+        self.calc.readers_of(addr, &mut out);
         out.sort_unstable();
         out.dedup();
         out
-    }
-
-    /// Re-evaluates every formula downstream of `changed`, in dependency order.
-    ///
-    /// Formulas that cannot be ordered because they sit on, or downstream of,
-    /// a reference cycle get `#CIRC!`.
-    fn recalculate(&mut self, changed: &[Addr]) {
-        // Walk the dependents, recording edges and how many affected cells each
-        // formula waits on.
-        let mut edges: HashMap<Addr, Vec<Addr>> = HashMap::new();
-        let mut waiting: HashMap<Addr, usize> = HashMap::new();
-        let mut seen: HashSet<Addr> = changed.iter().copied().collect();
-        let mut queue: VecDeque<Addr> = seen.iter().copied().collect();
-        while let Some(cell) = queue.pop_front() {
-            let deps = self.dependents_of(cell);
-            for &f in &deps {
-                *waiting.entry(f).or_default() += 1;
-                if seen.insert(f) {
-                    queue.push_back(f);
-                }
-            }
-            edges.insert(cell, deps);
-        }
-
-        // Kahn's algorithm: evaluate each formula once all its inputs are done.
-        let mut ready: Vec<Addr> = seen
-            .iter()
-            .filter(|c| !waiting.contains_key(c))
-            .copied()
-            .collect();
-        while let Some(cell) = ready.pop() {
-            if let Some(f) = self.cell(cell).and_then(Cell::formula) {
-                let value = formula::evaluate(&f.expr, self, cell.sheet);
-                self.set_result(cell, value);
-            }
-            for f in edges.remove(&cell).unwrap_or_default() {
-                let n = waiting.get_mut(&f).expect("every edge target is counted");
-                *n -= 1;
-                if *n == 0 {
-                    waiting.remove(&f);
-                    ready.push(f);
-                }
-            }
-        }
-
-        for cell in waiting.into_keys() {
-            self.set_result(cell, CellValue::Error(CellError::Circular));
-        }
-    }
-
-    fn set_result(&mut self, addr: Addr, value: CellValue) {
-        if let Some(Cell {
-            content: Content::Formula(f),
-            ..
-        }) = self.cell_mut(addr)
-        {
-            f.value = value;
-        }
     }
 }
 
@@ -1162,29 +1122,23 @@ impl CellSource for Book {
         range: CellRange,
         f: &mut dyn FnMut(CellRef, &CellValue),
     ) {
-        let Some(grid) = self.grid(sheet) else {
-            return;
-        };
-        // Probe each coordinate for small ranges; filter stored cells for big ones.
-        if area(&range) <= grid.cells.len() as u64 {
-            for at in cells_of(&range) {
-                if let Some(cell) = grid.cells.get(&at) {
-                    f(at, cell.value());
-                }
-            }
-        } else {
-            let mut hits: Vec<(&CellRef, &Cell)> = grid
-                .cells
-                .iter()
-                .filter(|(at, _)| range.contains(**at))
-                .collect();
-            hits.sort_unstable_by_key(|(at, _)| **at);
-            hits.into_iter().for_each(|(at, cell)| f(*at, cell.value()));
-        }
+        self.for_each_shown(sheet, range, f);
     }
 
     fn name(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
         self.name_expr(sheet, name)
+    }
+
+    fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        Book::sheet_by_name(self, name)
+    }
+
+    fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
+        Book::is_formula(self, sheet, at)
+    }
+
+    fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
+        self.calc.spills.active_area(Addr { sheet, at })
     }
 }
 

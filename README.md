@@ -21,7 +21,9 @@ cargo test --workspace
 ```
 
 xlsx files keep every sheet, formulas (including references between
-sheets), defined names (book-wide and per-sheet), number formats, cell styles (bold, italic, underline,
+sheets, and dynamic arrays: formulas that spill, such as `=SORT(A1:A9)`, and
+spill references such as `=SUM(B1#)`, in the form Excel reads and writes),
+defined names (book-wide and per-sheet), number formats, cell styles (bold, italic, underline,
 strikethrough, font and fill colours, alignment, borders), conditional
 formatting (rules comparing values or text, formulas, top/bottom and
 above/below average, duplicates, blanks, errors and dates, with their

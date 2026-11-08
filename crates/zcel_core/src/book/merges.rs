@@ -127,6 +127,7 @@ impl Book {
         }
         grid.merges.retain(|m| !encloses(&range, m));
         grid.merges.push(range);
+        self.respill(sheet, range);
         Ok(())
     }
 
@@ -137,9 +138,15 @@ impl Book {
         let Some(grid) = self.grid_mut(sheet) else {
             return 0;
         };
-        let before = grid.merges.len();
-        grid.merges.retain(|m| !intersects(m, &range));
-        before - grid.merges.len()
+        let (gone, kept) = std::mem::take(&mut grid.merges)
+            .into_iter()
+            .partition::<Vec<_>, _>(|m| intersects(m, &range));
+        grid.merges = kept;
+        // Arrays that merged cells were blocking may spill now.
+        for m in &gone {
+            self.respill(sheet, *m);
+        }
+        gone.len()
     }
 
     /// Replaces the sheet's merged ranges, as undo puts them back. They must

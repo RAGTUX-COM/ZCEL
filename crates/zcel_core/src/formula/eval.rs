@@ -1,15 +1,25 @@
 //! Formula evaluation with spreadsheet coercion rules.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 use super::{BinaryOp, Expr, UnaryOp};
 use crate::format::{date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, parse_number};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
+use array::{Array, zip};
 
+mod array;
 mod criteria;
+mod dates;
+mod dynamic;
+mod financial;
+mod math;
 mod ranges;
+mod reference;
+mod stats;
+mod text;
 
 pub(crate) use criteria::wildcard_span;
 
@@ -37,6 +47,51 @@ pub trait CellSource {
         let _ = (sheet, name);
         None
     }
+
+    /// The sheet called `name` (ignoring case), for INDIRECT.
+    fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
+        let _ = name;
+        None
+    }
+
+    /// Whether the cell holds a formula, for ISFORMULA.
+    fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
+        let _ = (sheet, at);
+        false
+    }
+
+    /// The cells the formula in `at` spills into, itself included, while
+    /// its array result is shown; for `A1#`.
+    fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
+        let _ = (sheet, at);
+        None
+    }
+}
+
+/// A formula's result together with what evaluating it found out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Evaluation {
+    /// The value the formula's cell shows: for an array, its first value.
+    pub value: CellValue,
+    /// An array result, which spills into the cells below and to the right.
+    pub spill: Option<Spilled>,
+    /// Whether evaluating made arrays, so the formula needs dynamic-array
+    /// semantics (files mark such formulas).
+    pub arrays: bool,
+    /// Whether the result can change with nothing it refers to changing
+    /// (NOW, RAND, OFFSET, INDIRECT), so it is recalculated on every change.
+    pub volatile: bool,
+    /// References worked out while evaluating, by OFFSET, INDIRECT and
+    /// spill references, which the formula's text does not show.
+    pub reads: Vec<(SheetId, CellRange)>,
+}
+
+/// An array result: `rows` by `cols` values, row by row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spilled {
+    pub rows: u32,
+    pub cols: u32,
+    pub values: Vec<CellValue>,
 }
 
 /// How many names deep a name may refer to other names. Deeper than this
@@ -49,7 +104,8 @@ const MAX_TEXT: usize = 32_767;
 /// Largest date serial: 9999-12-31.
 const MAX_DATE: f64 = 2_958_465.;
 
-/// A scalar during evaluation. Unlike [`CellValue`] it can be blank.
+/// A value during evaluation. Unlike [`CellValue`] it can be blank, or an
+/// array of values.
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     Blank,
@@ -57,6 +113,7 @@ enum Value {
     Text(String),
     Bool(bool),
     Error(CellError),
+    Array(Rc<Array>),
 }
 
 type Result<T> = std::result::Result<T, CellError>;
@@ -95,6 +152,8 @@ impl Value {
         }
     }
 
+    // Where one value is needed, an array stands for its first.
+
     fn to_number(&self) -> Result<f64> {
         match self {
             Self::Blank => Ok(0.),
@@ -102,6 +161,7 @@ impl Value {
             Self::Bool(b) => Ok(f64::from(u8::from(*b))),
             Self::Text(s) => parse_number(s.trim()).ok_or(CellError::Value),
             Self::Error(e) => Err(*e),
+            Self::Array(a) => a.get(0, 0).to_number(),
         }
     }
 
@@ -112,6 +172,7 @@ impl Value {
             Self::Text(s) => Ok(s.clone()),
             Self::Bool(b) => Ok(if *b { "TRUE" } else { "FALSE" }.to_owned()),
             Self::Error(e) => Err(*e),
+            Self::Array(a) => a.get(0, 0).to_text(),
         }
     }
 
@@ -124,6 +185,15 @@ impl Value {
             Self::Text(s) if s.eq_ignore_ascii_case("FALSE") => Ok(false),
             Self::Text(_) => Err(CellError::Value),
             Self::Error(e) => Err(*e),
+            Self::Array(a) => a.get(0, 0).to_bool(),
+        }
+    }
+
+    /// The first value of an array, or the value itself.
+    fn first(self) -> Self {
+        match self {
+            Self::Array(a) => a.get(0, 0).clone(),
+            v => v,
         }
     }
 }
@@ -132,23 +202,34 @@ impl Value {
 /// as `0`, like a reference to an empty cell.
 /// Unqualified references read from `sheet`, the formula's own sheet.
 pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValue {
-    let value = Eval {
-        cells,
-        sheet,
-        depth: Cell::new(0),
-    }
-    .scalar(expr);
+    Eval::new(cells, sheet, None).run(expr).value
+}
+
+/// Evaluates the formula in cell `at` of `sheet`: ROW() and COLUMN()
+/// without arguments, and relative R1C1 text in INDIRECT, refer to it.
+pub fn evaluate_cell(
+    expr: &Expr,
+    cells: &dyn CellSource,
+    sheet: SheetId,
+    at: CellRef,
+) -> Evaluation {
+    Eval::new(cells, sheet, Some(at)).run(expr)
+}
+
+fn to_cell_value(value: Value) -> CellValue {
     match value {
         Value::Blank => CellValue::Number(0.),
         Value::Number(n) => CellValue::number(n),
         Value::Text(s) => CellValue::Text(s),
         Value::Bool(b) => CellValue::Bool(b),
         Value::Error(e) => CellValue::Error(e),
+        v @ Value::Array(_) => to_cell_value(v.first()),
     }
 }
 
 /// A function argument: references stay unevaluated so functions such as
 /// SUM can skip text in cells while still rejecting text literals.
+#[derive(Clone)]
 enum Arg {
     Value(Value),
     Range(SheetId, CellRange),
@@ -158,8 +239,51 @@ struct Eval<'a> {
     cells: &'a dyn CellSource,
     /// The formula's own sheet, for unqualified references.
     sheet: SheetId,
+    /// The formula's own cell, when it is in one.
+    origin: Option<CellRef>,
     /// How many defined names are being evaluated inside one another.
     depth: Cell<u8>,
+    volatile: Cell<bool>,
+    /// Whether any value so far was an array.
+    arrays: Cell<bool>,
+    /// References resolved at run time, by OFFSET, INDIRECT and `A1#`.
+    reads: RefCell<Vec<(SheetId, CellRange)>>,
+}
+
+impl<'a> Eval<'a> {
+    fn new(cells: &'a dyn CellSource, sheet: SheetId, origin: Option<CellRef>) -> Self {
+        Self {
+            cells,
+            sheet,
+            origin,
+            depth: Cell::new(0),
+            volatile: Cell::new(false),
+            arrays: Cell::new(false),
+            reads: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn run(self, expr: &Expr) -> Evaluation {
+        let result = self.value(expr);
+        let spill = match &result {
+            Value::Array(a) => Some(Spilled {
+                rows: a.rows(),
+                cols: a.cols(),
+                values: array::cell_values(a),
+            }),
+            _ => None,
+        };
+        let mut reads = self.reads.into_inner();
+        reads.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
+        reads.dedup();
+        Evaluation {
+            value: to_cell_value(result),
+            spill,
+            arrays: self.arrays.get(),
+            volatile: self.volatile.get(),
+            reads,
+        }
+    }
 }
 
 impl Eval<'_> {
@@ -180,27 +304,71 @@ impl Eval<'_> {
         out
     }
 
-    fn scalar(&self, expr: &Expr) -> Value {
-        match expr {
+    /// The value of an expression; an array for one that computes several,
+    /// such as a multi-cell range.
+    fn value(&self, expr: &Expr) -> Value {
+        let v = match expr {
             Expr::Number(n) => Value::Number(*n),
             Expr::Text(s) => Value::Text(s.clone()),
             Expr::Bool(b) => Value::Bool(*b),
             Expr::Error(e) => Value::Error(*e),
             Expr::Empty => Value::Blank,
             Expr::Ref(at) => self.cells.value(self.sheet, *at).into(),
-            // A multi-cell range where one value is expected.
-            Expr::Range(r) if r.is_single() => self.cells.value(self.sheet, r.start).into(),
-            Expr::SheetRef(sheet, r) if r.is_single() => self.cells.value(*sheet, r.start).into(),
-            Expr::Range(_) | Expr::SheetRef(..) => Value::Error(CellError::Value),
-            Expr::Name(name) => self.named(name, |e| self.scalar(e), Value::Error),
-            Expr::Unary(op, e) => self.unary(*op, e).into(),
-            Expr::Binary(op, l, r) => self.binary(*op, l, r).into(),
+            Expr::Range(r) => self.range_value(self.sheet, *r),
+            Expr::SheetRef(sheet, r) => self.range_value(*sheet, *r),
+            Expr::Spill(sheet, at) => match self.spill_ref(*sheet, *at) {
+                Ok((sheet, r)) => self.range_value(sheet, r),
+                Err(e) => Value::Error(e),
+            },
+            Expr::Array(rows) => {
+                let cols = rows[0].len() as u32;
+                let items: Vec<Value> = rows.iter().flatten().map(|e| self.value(e)).collect();
+                Array::new(rows.len() as u32, cols, items).into_value()
+            }
+            Expr::Name(name) => self.named(name, |e| self.value(e), Value::Error),
+            Expr::Unary(op, e) => {
+                let op = *op;
+                zip(&[&self.value(e)], |v| self.unary(op, &v[0]).into())
+            }
+            Expr::Binary(op, l, r) => {
+                let op = *op;
+                let (l, r) = (self.value(l), self.value(r));
+                zip(&[&l, &r], |v| self.binary(op, &v[0], &v[1]).into())
+            }
             Expr::Call(name, args) => self.call(name, args).into(),
+        };
+        if matches!(v, Value::Array(_)) {
+            self.arrays.set(true);
+        }
+        v
+    }
+
+    /// The values of a range: one value for a single cell, else an array.
+    fn range_value(&self, sheet: SheetId, r: CellRange) -> Value {
+        if r.is_single() {
+            return self.cells.value(sheet, r.start).into();
+        }
+        self.range_array(sheet, r)
+            .map_or_else(Value::Error, Array::into_value)
+    }
+
+    /// The cells `at#` stands for: the array the formula in `at` spills.
+    fn spill_ref(&self, sheet: Option<SheetId>, at: CellRef) -> Result<(SheetId, CellRange)> {
+        let sheet = sheet.unwrap_or(self.sheet);
+        match self.cells.spill_range(sheet, at) {
+            Some(range) => {
+                self.reads.borrow_mut().push((sheet, range));
+                Ok((sheet, range))
+            }
+            None => match self.cells.value(sheet, at) {
+                Some(CellValue::Error(e)) => Err(*e),
+                _ => Err(CellError::Ref),
+            },
         }
     }
 
-    fn unary(&self, op: UnaryOp, e: &Expr) -> Result<Value> {
-        let n = self.scalar(e).to_number()?;
+    fn unary(&self, op: UnaryOp, v: &Value) -> Result<Value> {
+        let n = v.to_number()?;
         Ok(match op {
             UnaryOp::Neg => Value::number(-n),
             UnaryOp::Plus => Value::number(n),
@@ -208,8 +376,8 @@ impl Eval<'_> {
         })
     }
 
-    fn binary(&self, op: BinaryOp, l: &Expr, r: &Expr) -> Result<Value> {
-        let (l, r) = (self.scalar(l).check()?, self.scalar(r).check()?);
+    fn binary(&self, op: BinaryOp, l: &Value, r: &Value) -> Result<Value> {
+        let (l, r) = (l.clone().check()?, r.clone().check()?);
         let arith = |f: fn(f64, f64) -> Result<f64>| -> Result<Value> {
             Ok(Value::number(f(l.to_number()?, r.to_number()?)?))
         };
@@ -236,13 +404,62 @@ impl Eval<'_> {
         }
     }
 
+    /// Evaluates a function argument, keeping references as references:
+    /// written ones, names standing for them, and the references OFFSET,
+    /// INDIRECT, INDEX, CHOOSE and IF return.
     fn arg(&self, expr: &Expr) -> Arg {
         match expr {
             Expr::Ref(at) => Arg::Range(self.sheet, CellRange::single(*at)),
             Expr::Range(r) => Arg::Range(self.sheet, *r),
             Expr::SheetRef(sheet, r) => Arg::Range(*sheet, *r),
+            Expr::Spill(sheet, at) => match self.spill_ref(*sheet, *at) {
+                Ok((sheet, r)) => Arg::Range(sheet, r),
+                Err(e) => Arg::Value(Value::Error(e)),
+            },
             Expr::Name(name) => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
-            e => Arg::Value(self.scalar(e)),
+            Expr::Call(name, args) => match name.as_str() {
+                "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" => self
+                    .reference_call(name, args)
+                    .unwrap_or_else(|e| Arg::Value(Value::Error(e))),
+                // An array condition or index chooses value by value, giving
+                // an array rather than a reference.
+                "IF" => match self.value(&args[0]) {
+                    cond @ Value::Array(_) => Arg::Value(self.if_each(&cond, args)),
+                    cond => match cond.to_bool() {
+                        Ok(true) => self.arg(&args[1]),
+                        Ok(false) => args
+                            .get(2)
+                            .map_or(Arg::Value(Value::Bool(false)), |e| self.arg(e)),
+                        Err(e) => Arg::Value(Value::Error(e)),
+                    },
+                },
+                "CHOOSE" => match self.value(&args[0]) {
+                    index @ Value::Array(_) => Arg::Value(self.choose_each(&index, args)),
+                    index => match self.choice(&index, args) {
+                        Ok(e) => self.arg(e),
+                        Err(e) => Arg::Value(Value::Error(e)),
+                    },
+                },
+                _ => Arg::Value(self.value(expr)),
+            },
+            e => Arg::Value(self.value(e)),
+        }
+    }
+
+    /// The value of an argument that may be a reference; an array for a
+    /// multi-cell range.
+    fn deref(&self, arg: Arg) -> Value {
+        match arg {
+            Arg::Value(v) => v,
+            Arg::Range(sheet, r) => self.range_value(sheet, r),
+        }
+    }
+
+    /// An optional numeric argument, `default` when left out or empty.
+    fn opt_number(&self, args: &[Arg], i: usize, default: f64) -> Result<f64> {
+        match args.get(i) {
+            Some(Arg::Value(Value::Blank)) | None => Ok(default),
+            Some(a) => self.arg_scalar(a).to_number(),
         }
     }
 
@@ -258,9 +475,19 @@ impl Eval<'_> {
     /// Feeds every number in `args` to `f`, the way SUM and friends see them:
     /// numbers inside ranges count and other range contents are skipped, while
     /// literal arguments are coerced and fail on text that is not a number.
+    /// Arrays count like ranges.
     fn numbers(&self, args: &[Arg], mut f: impl FnMut(f64)) -> Result<()> {
         for arg in args {
             match arg {
+                Arg::Value(Value::Array(a)) => {
+                    for v in a.values() {
+                        match v {
+                            Value::Number(n) => f(*n),
+                            Value::Error(e) => return Err(*e),
+                            _ => {}
+                        }
+                    }
+                }
                 Arg::Value(v) => f(v.to_number()?),
                 Arg::Range(sheet, r) => {
                     let mut error = None;
@@ -280,64 +507,184 @@ impl Eval<'_> {
         Ok(())
     }
 
+    /// IF with an array condition: each value picks from the branches,
+    /// which are both evaluated.
+    fn if_each(&self, cond: &Value, args: &[Expr]) -> Value {
+        let yes = self.value(&args[1]);
+        let no = args.get(2).map_or(Value::Bool(false), |e| self.value(e));
+        zip(&[cond, &yes, &no], |v| match v[0].to_bool() {
+            Ok(true) => v[1].clone(),
+            Ok(false) => v[2].clone(),
+            Err(e) => Value::Error(e),
+        })
+    }
+
+    /// CHOOSE with an array of indexes: each picks from the choices.
+    fn choose_each(&self, index: &Value, args: &[Expr]) -> Value {
+        let choices: Vec<Value> = args[1..].iter().map(|e| self.value(e)).collect();
+        let mut all: Vec<&Value> = vec![index];
+        all.extend(&choices);
+        zip(&all, |v| match v[0].to_number() {
+            Ok(i) if i >= 1. && i < v.len() as f64 => v[i.trunc() as usize].clone(),
+            Ok(_) => Value::Error(CellError::Value),
+            Err(e) => Value::Error(e),
+        })
+    }
+
     fn call(&self, name: &str, args: &[Expr]) -> Result<Value> {
         // Lazy functions evaluate only the arguments they need.
         match name {
             "IF" => {
-                let cond = self.scalar(&args[0]).to_bool()?;
-                return Ok(match (cond, args.get(2)) {
-                    (true, _) => self.scalar(&args[1]),
-                    (false, Some(e)) => self.scalar(e),
-                    (false, None) => Value::Bool(false),
+                let cond = self.value(&args[0]);
+                if let Value::Array(_) = cond {
+                    return Ok(self.if_each(&cond, args));
+                }
+                return Ok(if cond.to_bool()? {
+                    self.value(&args[1])
+                } else {
+                    args.get(2).map_or(Value::Bool(false), |e| self.value(e))
                 });
             }
-            "IFERROR" => {
-                return Ok(match self.scalar(&args[0]) {
-                    Value::Error(_) => self.scalar(&args[1]),
-                    v => v,
-                });
-            }
-            "IFNA" => {
-                return Ok(match self.scalar(&args[0]) {
-                    Value::Error(CellError::NA) => self.scalar(&args[1]),
-                    v => v,
-                });
+            "IFERROR" | "IFNA" => {
+                let caught = |v: &Value| match v {
+                    Value::Error(CellError::NA) => true,
+                    Value::Error(_) => name == "IFERROR",
+                    _ => false,
+                };
+                let v = self.value(&args[0]);
+                if let Value::Array(_) = v {
+                    let fallback = self.value(&args[1]);
+                    return Ok(zip(&[&v, &fallback], |v| {
+                        if caught(&v[0]) { &v[1] } else { &v[0] }.clone()
+                    }));
+                }
+                return Ok(if caught(&v) { self.value(&args[1]) } else { v });
             }
             "IFS" => {
                 let (pairs, []) = args.as_chunks::<2>() else {
                     return Err(CellError::Value);
                 };
                 for [condition, value] in pairs {
-                    if self.scalar(condition).to_bool()? {
-                        return Ok(self.scalar(value));
+                    if self.value(condition).to_bool()? {
+                        return Ok(self.value(value));
                     }
                 }
                 return Err(CellError::NA);
             }
             "SWITCH" => {
-                let subject = self.scalar(&args[0]).check()?;
+                let subject = self.value(&args[0]).check()?;
                 let (cases, default) = args[1..].as_chunks::<2>();
                 for [value, result] in cases {
-                    let value = self.scalar(value).check()?;
+                    let value = self.value(value).check()?;
                     if compare(&subject, &value).is_eq() {
-                        return Ok(self.scalar(result));
+                        return Ok(self.value(result));
                     }
                 }
-                return default.first().map(|e| self.scalar(e)).ok_or(CellError::NA);
+                return default.first().map(|e| self.value(e)).ok_or(CellError::NA);
+            }
+            "CHOOSE" => {
+                let index = self.value(&args[0]);
+                if let Value::Array(_) = index {
+                    return Ok(self.choose_each(&index, args));
+                }
+                return Ok(self.value(self.choice(&index, args)?));
+            }
+            "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" => {
+                return Ok(self.deref(self.reference_call(name, args)?));
+            }
+            "ISREF" => return Ok(Value::Bool(matches!(self.arg(&args[0]), Arg::Range(..)))),
+            // Excel's `@`, which files store as SINGLE: the one value of a
+            // range in the formula's own row or column, or an array's first.
+            "SINGLE" => {
+                return Ok(match self.arg(&args[0]) {
+                    Arg::Value(v) => v.first(),
+                    Arg::Range(sheet, r) => {
+                        let at = match self.origin {
+                            _ if r.is_single() => r.start,
+                            Some(o) if r.cols() == 1 && r.contains_row(o.row) => {
+                                CellRef::new(o.row, r.start.col)
+                            }
+                            Some(o) if r.rows() == 1 && r.contains_col(o.col) => {
+                                CellRef::new(r.start.row, o.col)
+                            }
+                            _ => return Err(CellError::Value),
+                        };
+                        self.cells.value(sheet, at).into()
+                    }
+                });
+            }
+            "ROW" | "COLUMN" if args.is_empty() => {
+                let at = self.origin.ok_or(CellError::Value)?;
+                let n = if name == "ROW" { at.row } else { at.col };
+                return Ok(Value::Number(f64::from(n) + 1.));
             }
             _ => {}
         }
 
         let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
+        // Several values where a function takes one: apply it to each.
+        let spread: Vec<usize> = (0..args.len())
+            .filter(|&i| lifts(name, i) && is_many(&args[i]))
+            .collect();
+        if !spread.is_empty() {
+            return Ok(self.lift(name, &args, &spread));
+        }
+        self.apply(name, &args)
+    }
+
+    /// Calls `name` once for each position of the arrays and ranges at
+    /// `spread`, with that position's values, making an array of the results.
+    fn lift(&self, name: &str, args: &[Arg], spread: &[usize]) -> Value {
+        let values: Vec<Value> = spread
+            .iter()
+            .map(|&i| self.deref(args[i].clone()))
+            .collect();
+        let refs: Vec<&Value> = values.iter().collect();
+        let mut each: Vec<Arg> = args.to_vec();
+        zip(&refs, |cell| {
+            for (&i, v) in spread.iter().zip(cell) {
+                each[i] = Arg::Value(v.clone());
+            }
+            Value::from(self.apply(name, &each)).first()
+        })
+    }
+
+    /// Applies a function to evaluated arguments.
+    fn apply(&self, name: &str, args: &[Arg]) -> Result<Value> {
         match name {
-            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "INDEX" | "MATCH" => {
-                return self.lookup(name, &args);
+            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "MATCH" | "LOOKUP" => {
+                return self.lookup(name, args);
             }
-            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" => {
-                return self.conditional(name, &args);
+            "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS"
+            | "MINIFS" => {
+                return self.conditional(name, args);
             }
-            "SUMPRODUCT" => return self.sum_product(&args),
+            "SUMPRODUCT" => return self.sum_product(args),
             "COUNTBLANK" => return self.count_blank(&args[0]),
+            "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "ADDRESS" | "ISFORMULA" => {
+                return self.reference_info(name, args);
+            }
+            "PMT" | "PPMT" | "IPMT" | "PV" | "FV" | "NPER" | "RATE" | "NPV" | "XNPV" | "IRR"
+            | "XIRR" | "SLN" | "DB" | "DDB" => return self.financial(name, args),
+            "STDEV" | "STDEV.S" | "STDEV.P" | "STDEVP" | "VAR" | "VAR.S" | "VAR.P" | "VARP"
+            | "LARGE" | "SMALL" | "RANK" | "RANK.EQ" | "RANK.AVG" | "MODE" | "MODE.SNGL"
+            | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC"
+            | "QUARTILE.EXC" | "SUMSQ" | "AVERAGEA" | "MAXA" | "MINA" => {
+                return self.statistics(name, args);
+            }
+            "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH"
+            | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG" | "LOG10" | "LN" | "EXP"
+            | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND" | "RANDBETWEEN" | "ISEVEN" | "ISODD"
+            | "TYPE" | "ERROR.TYPE" | "N" => {
+                return self.math(name, args);
+            }
+            "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
+            | "NUMBERVALUE" | "T" => return self.text(name, args),
+            "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" | "WEEKNUM" | "ISOWEEKNUM" | "DATEVALUE"
+            | "TIMEVALUE" => return self.dates(name, args),
+            "FILTER" | "SORT" | "SORTBY" | "UNIQUE" | "SEQUENCE" | "RANDARRAY" | "TRANSPOSE" => {
+                return self.dynamic(name, args);
+            }
             _ => {}
         }
         let one = || self.arg_scalar(&args[0]);
@@ -353,12 +700,12 @@ impl Eval<'_> {
         Ok(match name {
             "SUM" => {
                 let mut sum = 0.;
-                self.numbers(&args, |n| sum += n)?;
+                self.numbers(args, |n| sum += n)?;
                 Value::number(sum)
             }
             "AVERAGE" => {
                 let (mut sum, mut count) = (0., 0u32);
-                self.numbers(&args, |n| {
+                self.numbers(args, |n| {
                     sum += n;
                     count += 1;
                 })?;
@@ -370,15 +717,22 @@ impl Eval<'_> {
             "MIN" | "MAX" => {
                 let pick: fn(f64, f64) -> f64 = if name == "MIN" { f64::min } else { f64::max };
                 let mut best: Option<f64> = None;
-                self.numbers(&args, |n| best = Some(best.map_or(n, |b| pick(b, n))))?;
+                self.numbers(args, |n| best = Some(best.map_or(n, |b| pick(b, n))))?;
                 Value::Number(best.unwrap_or(0.))
             }
             "COUNT" | "COUNTA" => {
                 let all = name == "COUNTA";
                 let mut count = 0u32;
-                for arg in &args {
+                for arg in args {
                     match arg {
                         Arg::Value(Value::Blank) => {}
+                        // COUNTA counts every value of an array, even the
+                        // empty ones a range brings in, as Excel does.
+                        Arg::Value(Value::Array(a)) => {
+                            for v in a.values() {
+                                count += u32::from(all || matches!(v, Value::Number(_)));
+                            }
+                        }
                         Arg::Value(v) => count += u32::from(all || v.to_number().is_ok()),
                         Arg::Range(sheet, r) => self.cells.for_each_in(*sheet, *r, &mut |v| {
                             count += u32::from(all || matches!(v, CellValue::Number(_)));
@@ -387,15 +741,26 @@ impl Eval<'_> {
                 }
                 Value::Number(f64::from(count))
             }
-            "AND" | "OR" => {
-                let (mut seen, mut any, mut all) = (false, false, true);
-                for arg in &args {
+            "AND" | "OR" | "XOR" => {
+                let (mut seen, mut any, mut all, mut odd) = (false, false, true, false);
+                for arg in args {
                     let mut visit = |b: bool| {
                         seen = true;
                         any |= b;
                         all &= b;
+                        odd ^= b;
                     };
                     match arg {
+                        Arg::Value(Value::Array(a)) => {
+                            for v in a.values() {
+                                match v {
+                                    Value::Bool(b) => visit(*b),
+                                    Value::Number(n) => visit(*n != 0.),
+                                    Value::Error(e) => return Err(*e),
+                                    _ => {}
+                                }
+                            }
+                        }
                         Arg::Value(v) => visit(v.to_bool()?),
                         Arg::Range(sheet, r) => {
                             let mut error = None;
@@ -416,7 +781,11 @@ impl Eval<'_> {
                 if !seen {
                     return Err(CellError::Value);
                 }
-                Value::Bool(if name == "AND" { all } else { any })
+                Value::Bool(match name {
+                    "AND" => all,
+                    "OR" => any,
+                    _ => odd,
+                })
             }
             "NOT" => Value::Bool(!one().to_bool()?),
             "ABS" => Value::number(num(0)?.abs()),
@@ -449,7 +818,7 @@ impl Eval<'_> {
             }),
             "PRODUCT" => {
                 let (mut product, mut seen) = (1., false);
-                self.numbers(&args, |n| {
+                self.numbers(args, |n| {
                     product *= n;
                     seen = true;
                 })?;
@@ -457,7 +826,7 @@ impl Eval<'_> {
             }
             "MEDIAN" => {
                 let mut all = Vec::new();
-                self.numbers(&args, |n| all.push(n))?;
+                self.numbers(args, |n| all.push(n))?;
                 if all.is_empty() {
                     return Err(CellError::Num);
                 }
@@ -568,6 +937,7 @@ impl Eval<'_> {
             }
             "TODAY" | "NOW" => {
                 use chrono::{Datelike, Timelike};
+                self.volatile.set(true);
                 let now = chrono::Local::now().naive_local();
                 let date = date_serial(
                     i64::from(now.year()),
@@ -670,7 +1040,7 @@ impl Eval<'_> {
                     Some(CellValue::Number(n)) => Value::Number(n),
                     _ => return Err(CellError::Value),
                 },
-                Value::Bool(_) | Value::Error(_) => return Err(CellError::Value),
+                Value::Bool(_) | Value::Error(_) | Value::Array(_) => return Err(CellError::Value),
             },
             "EXACT" => Value::Bool(text(0)? == text(1)?),
             "REPT" => {
@@ -704,6 +1074,11 @@ impl Eval<'_> {
                 let mut parts = Vec::new();
                 for arg in &args[2..] {
                     match arg {
+                        Arg::Value(Value::Array(a)) => {
+                            for v in a.values() {
+                                parts.push(v.to_text()?);
+                            }
+                        }
                         Arg::Value(v) => parts.push(v.to_text()?),
                         Arg::Range(sheet, r) => {
                             let mut error = None;
@@ -749,8 +1124,13 @@ impl Eval<'_> {
             "TRIM" => Value::Text(text(0)?.split_whitespace().collect::<Vec<_>>().join(" ")),
             "CONCAT" | "CONCATENATE" => {
                 let mut out = String::new();
-                for arg in &args {
+                for arg in args {
                     match arg {
+                        Arg::Value(Value::Array(a)) => {
+                            for v in a.values() {
+                                out += &v.to_text()?;
+                            }
+                        }
                         Arg::Value(v) => out += &v.to_text()?,
                         Arg::Range(sheet, r) => {
                             let mut error = None;
@@ -777,6 +1157,42 @@ impl Eval<'_> {
             "ISLOGICAL" => Value::Bool(matches!(one(), Value::Bool(_))),
             _ => return Err(CellError::Name),
         })
+    }
+}
+
+/// Whether argument `i` of `name` takes a single value, so that an array
+/// or a range there makes the function give an array of results, one for
+/// each of its values, as `LEN(A1:A3)` or `VLOOKUP({"a";"b"}, T, 2)`.
+fn lifts(name: &str, i: usize) -> bool {
+    match name {
+        "ABS" | "INT" | "SQRT" | "SIGN" | "NOT" | "LEN" | "UPPER" | "LOWER" | "TRIM" | "PROPER"
+        | "VALUE" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "ROUND" | "TRUNC"
+        | "LEFT" | "RIGHT" | "MID" | "WEEKDAY" | "MOD" | "POWER" | "ROUNDUP" | "ROUNDDOWN"
+        | "EXACT" | "REPT" | "TEXT" | "EDATE" | "EOMONTH" | "DAYS" | "DATE" | "TIME"
+        | "DATEDIF" | "FIND" | "SEARCH" | "SUBSTITUTE" | "REPLACE" | "CONCATENATE" | "ISBLANK"
+        | "ISNUMBER" | "ISTEXT" | "ISERROR" | "ISNA" | "ISERR" | "ISLOGICAL" | "EVEN" | "ODD"
+        | "LOG" | "LOG10" | "LN" | "EXP" | "FACT" | "QUOTIENT" | "MROUND" | "CEILING"
+        | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE"
+        | "RANDBETWEEN" | "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED"
+        | "DOLLAR" | "NUMBERVALUE" | "T" | "N" | "ISEVEN" | "ISODD" | "ERROR.TYPE"
+        | "ISOWEEKNUM" | "WEEKNUM" | "DATEVALUE" | "TIMEVALUE" | "YEARFRAC" | "PMT" | "PV"
+        | "FV" | "NPER" | "IPMT" | "PPMT" | "RATE" | "SLN" | "DB" | "DDB" | "ADDRESS" => true,
+        "VLOOKUP" | "HLOOKUP" | "MATCH" | "XLOOKUP" | "LOOKUP" | "RANK" | "RANK.EQ"
+        | "RANK.AVG" => i == 0,
+        "COUNTIF" | "SUMIF" | "AVERAGEIF" | "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC"
+        | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC" | "QUARTILE.EXC" => i == 1,
+        "COUNTIFS" => i % 2 == 1,
+        "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" => i >= 2 && i.is_multiple_of(2),
+        _ => false,
+    }
+}
+
+/// Whether an argument holds more than one value.
+fn is_many(arg: &Arg) -> bool {
+    match arg {
+        Arg::Range(_, r) => !r.is_single(),
+        Arg::Value(Value::Array(_)) => true,
+        Arg::Value(_) => false,
     }
 }
 
@@ -838,21 +1254,14 @@ fn compare(l: &Value, r: &Value) -> Ordering {
     }
     fn rank(v: &Value) -> u8 {
         match v {
-            Value::Number(_) | Value::Blank | Value::Error(_) => 0,
+            Value::Number(_) | Value::Blank | Value::Error(_) | Value::Array(_) => 0,
             Value::Text(_) => 1,
             Value::Bool(_) => 2,
         }
     }
-    let l = if *l == Value::Blank {
-        blank_like(r)
-    } else {
-        l.clone()
-    };
-    let r = if *r == Value::Blank {
-        blank_like(&l)
-    } else {
-        r.clone()
-    };
+    let (l, r) = (l.clone().first(), r.clone().first());
+    let l = if l == Value::Blank { blank_like(&r) } else { l };
+    let r = if r == Value::Blank { blank_like(&l) } else { r };
     match (&l, &r) {
         (Value::Number(a), Value::Number(b)) => a.total_cmp(b),
         (Value::Text(a), Value::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
@@ -919,13 +1328,93 @@ mod tests {
             let at: CellRef = at.parse().unwrap();
             c.0.insert((at.row, at.col), v);
         }
+        // Columns H to N hold cash flows, their dates, a list with ties and
+        // holidays, from the examples in Excel's documentation.
+        let date = |y, m, d| CellValue::Number(date_serial(y, m, d));
+        let columns: [(u32, Vec<CellValue>); 7] = [
+            (
+                7,
+                [-40000., 8000., 9200., 10000., 12000., 14500.]
+                    .map(CellValue::Number)
+                    .to_vec(),
+            ),
+            (
+                8,
+                [-70000., 12000., 15000., 18000., 21000., 26000.]
+                    .map(CellValue::Number)
+                    .to_vec(),
+            ),
+            (
+                9,
+                [-10000., 2750., 4250., 3250., 2750.]
+                    .map(CellValue::Number)
+                    .to_vec(),
+            ),
+            (
+                10,
+                vec![
+                    date(2008, 1, 1),
+                    date(2008, 3, 1),
+                    date(2008, 10, 30),
+                    date(2009, 2, 15),
+                    date(2009, 4, 1),
+                ],
+            ),
+            (11, [1., 2., 2., 3., 2.].map(CellValue::Number).to_vec()),
+            (
+                12,
+                vec![date(2012, 11, 22), date(2012, 12, 4), date(2013, 1, 21)],
+            ),
+            (
+                13,
+                vec![date(2008, 11, 26), date(2008, 12, 4), date(2009, 1, 21)],
+            ),
+        ];
+        for (col, values) in columns {
+            for (row, v) in (0u32..).zip(values) {
+                c.0.insert((row, col), v);
+            }
+        }
         c
+    }
+
+    /// A result as text, arrays written as array constants: `{1,2;3,4}`.
+    fn show(result: Evaluation) -> String {
+        let Some(spill) = result.spill else {
+            return result.value.to_string();
+        };
+        let rows: Vec<String> = spill
+            .values
+            .chunks(spill.cols as usize)
+            .map(|row| {
+                let row: Vec<String> = row.iter().map(ToString::to_string).collect();
+                row.join(",")
+            })
+            .collect();
+        format!("{{{}}}", rows.join(";"))
     }
 
     fn eval(src: &str) -> String {
         let expr = parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
-        evaluate(&expr, &cells(), SheetId(0)).to_string()
+        show(Eval::new(&cells(), SheetId(0), None).run(&expr))
     }
+
+    /// Evaluates `src` as the formula of cell `at`.
+    fn eval_at(src: &str, at: &str) -> String {
+        let expr = parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+        let at: CellRef = at.parse().unwrap();
+        show(evaluate_cell(&expr, &cells(), SheetId(0), at))
+    }
+
+    /// Checks each `(formula, result)` pair, results as cells show them.
+    fn check(cases: &[(&str, &str)]) {
+        for (src, want) in cases {
+            assert_eq!(eval(src), *want, "{src:?}");
+        }
+    }
+
+    mod arrays;
+    mod excel;
 
     #[test]
     fn arithmetic() {
@@ -946,7 +1435,7 @@ mod tests {
             ("TRUE+1", "2"),
             ("Z9+1", "1"),
             ("Z9", "0"),
-            ("A1:A2", "#VALUE!"),
+            ("A1:A2", "{1;2}"),
             ("B1+1", "#DIV/0!"),
             ("nope", "#NAME?"),
             ("NOPE(1)", "#NAME?"),
@@ -1068,8 +1557,8 @@ mod tests {
             ("INDEX(E1:G5, 2, 3)", "yellow"),
             ("INDEX(E1:G1, 2)", "3"),
             ("INDEX(E1:G5, 6, 1)", "#REF!"),
-            ("INDEX(E1:G5, 2)", "#VALUE!"),
-            ("INDEX(E1:G5, 0, 1)", "#VALUE!"),
+            ("INDEX(E1:G5, 2)", "{banana,5,yellow}"),
+            ("INDEX(E1:G5, 0, 2)", "{3;5;7;9;11}"),
             ("INDEX(F1:F5, 2, 0)", "5"),
             ("MATCH(\"cherry\", E1:E5, 0)", "3"),
             ("MATCH(\"app*\", E1:E5, 0)", "1"),

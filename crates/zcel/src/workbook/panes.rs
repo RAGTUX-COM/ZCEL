@@ -121,9 +121,15 @@ impl Workbook {
         lines
     }
 
-    /// Dashed rectangles around `range` in a cell area `w` by `h`: one per
-    /// pane it shows in, clipped to that pane, with no edge along the split.
-    pub(super) fn outlines(&self, range: CellRange, color: Rgba, (w, h): (f32, f32)) -> Vec<Div> {
+    /// Rectangles around `range` in a cell area `w` by `h`, dashed or thin:
+    /// one per pane it shows in, clipped to that pane, with no edge along
+    /// the split.
+    pub(super) fn outlines(
+        &self,
+        range: CellRange,
+        (color, dashed): (Rgba, bool),
+        (w, h): (f32, f32),
+    ) -> Vec<Div> {
         let frozen = self.state.frozen();
         let (fw, fh) = (
             self.state.frozen_width().min(w),
@@ -173,8 +179,8 @@ impl Workbook {
                                 .top(px(y0 - 1.))
                                 .w(px(x1 - x0 + 1.))
                                 .h(px(y1 - y0 + 1.))
-                                .border_2()
-                                .border_dashed()
+                                .when(dashed, |d| d.border_2().border_dashed())
+                                .when(!dashed, |d| d.border_1())
                                 .border_color(color),
                         ),
                 );

@@ -19,10 +19,14 @@ pub enum CellError {
     NA,
     /// `#CIRC!`: the formula depends on its own result.
     Circular,
+    /// `#SPILL!`: an array result has no room to spill into.
+    Spill,
+    /// `#CALC!`: an array came out empty, as FILTER with no matches.
+    Calc,
 }
 
 impl CellError {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Div0,
         Self::Value,
         Self::Ref,
@@ -30,6 +34,8 @@ impl CellError {
         Self::Num,
         Self::NA,
         Self::Circular,
+        Self::Spill,
+        Self::Calc,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -41,6 +47,8 @@ impl CellError {
             Self::Num => "#NUM!",
             Self::NA => "#N/A",
             Self::Circular => "#CIRC!",
+            Self::Spill => "#SPILL!",
+            Self::Calc => "#CALC!",
         }
     }
 

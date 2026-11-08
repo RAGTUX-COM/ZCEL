@@ -1,0 +1,245 @@
+//! Array values: a block of values that a formula computes, such as
+//! `{1,2;3,4}`, `A1:A3*2` or `SEQUENCE(5)`, and the areas (ranges or
+//! arrays) that functions read row by row and column by column.
+
+use std::rc::Rc;
+
+use super::{Arg, Eval, Result, Value};
+use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
+
+/// Most cells one array may hold, to keep a formula such as
+/// `SEQUENCE(1E6, 1E4)` from exhausting memory.
+pub(super) const MAX_CELLS: u64 = 1 << 22;
+
+/// A block of values, row by row. Values in it are never arrays.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Array {
+    rows: u32,
+    cols: u32,
+    data: Vec<Value>,
+}
+
+impl Array {
+    pub fn new(rows: u32, cols: u32, data: Vec<Value>) -> Self {
+        debug_assert_eq!(data.len() as u64, u64::from(rows) * u64::from(cols));
+        Self { rows, cols, data }
+    }
+
+    /// An array of `rows` by `cols` from a function of each position;
+    /// `#NUM!` when it would be too big.
+    pub fn build(rows: u32, cols: u32, mut f: impl FnMut(u32, u32) -> Value) -> Result<Self> {
+        if u64::from(rows) * u64::from(cols) > MAX_CELLS {
+            return Err(CellError::Num);
+        }
+        let mut data = Vec::with_capacity((rows * cols) as usize);
+        for r in 0..rows {
+            for c in 0..cols {
+                data.push(f(r, c));
+            }
+        }
+        Ok(Self::new(rows, cols, data))
+    }
+
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+
+    pub fn cols(&self) -> u32 {
+        self.cols
+    }
+
+    pub fn get(&self, r: u32, c: u32) -> &Value {
+        &self.data[(r * self.cols + c) as usize]
+    }
+
+    pub fn values(&self) -> &[Value] {
+        &self.data
+    }
+
+    /// The value at `(r, c)` when this array is stretched to a bigger
+    /// shape: a single row or column repeats, and positions beyond the
+    /// array are `#N/A`, as in Excel.
+    pub fn stretched(&self, r: u32, c: u32) -> Value {
+        let r = if self.rows == 1 { 0 } else { r };
+        let c = if self.cols == 1 { 0 } else { c };
+        if r < self.rows && c < self.cols {
+            self.get(r, c).clone()
+        } else {
+            Value::Error(CellError::NA)
+        }
+    }
+
+    pub fn into_value(self) -> Value {
+        if self.rows == 1 && self.cols == 1 {
+            self.data.into_iter().next().unwrap_or(Value::Blank)
+        } else {
+            Value::Array(Rc::new(self))
+        }
+    }
+}
+
+/// The rows and columns of a value, `(1, 1)` for one that is not an array.
+pub(super) fn shape(v: &Value) -> (u32, u32) {
+    match v {
+        Value::Array(a) => (a.rows, a.cols),
+        _ => (1, 1),
+    }
+}
+
+/// `v` at `(r, c)` of a broadcast: a single value applies everywhere.
+pub(super) fn stretched(v: &Value, r: u32, c: u32) -> Value {
+    match v {
+        Value::Array(a) => a.stretched(r, c),
+        v => v.clone(),
+    }
+}
+
+/// Combines values position by position, broadcasting single values and
+/// single rows or columns across the others; a plain value when none is
+/// an array.
+pub(super) fn zip(values: &[&Value], mut f: impl FnMut(&[Value]) -> Value) -> Value {
+    if !values.iter().any(|v| matches!(v, Value::Array(_))) {
+        let plain: Vec<Value> = values.iter().map(|v| (*v).clone()).collect();
+        return f(&plain);
+    }
+    let (rows, cols) = values
+        .iter()
+        .map(|v| shape(v))
+        .fold((1, 1), |(r, c), (vr, vc)| (r.max(vr), c.max(vc)));
+    let mut cell = Vec::with_capacity(values.len());
+    Array::build(rows, cols, |r, c| {
+        cell.clear();
+        cell.extend(values.iter().map(|v| stretched(v, r, c)));
+        f(&cell)
+    })
+    .map_or_else(Value::Error, Array::into_value)
+}
+
+/// Where a function reads a block of values from: cells of a range, or an
+/// array computed in the formula.
+#[derive(Debug, Clone)]
+pub(super) enum Area {
+    Range(SheetId, CellRange),
+    Array(Rc<Array>),
+}
+
+impl Area {
+    pub fn rows(&self) -> u32 {
+        match self {
+            Self::Range(_, r) => r.rows(),
+            Self::Array(a) => a.rows,
+        }
+    }
+
+    pub fn cols(&self) -> u32 {
+        match self {
+            Self::Range(_, r) => r.cols(),
+            Self::Array(a) => a.cols,
+        }
+    }
+
+    /// The part `rows` by `cols` from `(r, c)`, which must lie inside.
+    pub fn part(&self, r: u32, c: u32, rows: u32, cols: u32) -> Self {
+        match self {
+            Self::Range(sheet, range) => {
+                let start = CellRef::new(range.start.row + r, range.start.col + c);
+                let end = CellRef::new(start.row + rows - 1, start.col + cols - 1);
+                Self::Range(*sheet, CellRange::new(start, end))
+            }
+            Self::Array(a) => Self::Array(Rc::new(
+                Array::build(rows, cols, |i, j| a.get(r + i, c + j).clone())
+                    .expect("smaller than the array it is part of"),
+            )),
+        }
+    }
+
+    /// How many cells a single row or column has; `None` for a block.
+    pub fn line_len(&self) -> Option<u32> {
+        if self.cols() == 1 {
+            Some(self.rows())
+        } else if self.rows() == 1 {
+            Some(self.cols())
+        } else {
+            None
+        }
+    }
+
+    /// The position `i` steps into a single row or column.
+    pub fn line_pos(&self, i: u32) -> (u32, u32) {
+        if self.cols() == 1 { (i, 0) } else { (0, i) }
+    }
+}
+
+impl Eval<'_> {
+    /// The block of values an argument holds: a range, an array, or a
+    /// single value as a one-cell array. Errors pass through.
+    pub(super) fn area(&self, arg: &Arg) -> Result<Area> {
+        Ok(match arg {
+            Arg::Range(sheet, r) => Area::Range(*sheet, *r),
+            Arg::Value(Value::Array(a)) => Area::Array(a.clone()),
+            Arg::Value(Value::Error(e)) => return Err(*e),
+            Arg::Value(v) => Area::Array(Rc::new(Array::new(1, 1, vec![v.clone()]))),
+        })
+    }
+
+    /// The value at `(r, c)` of an area.
+    pub(super) fn area_get(&self, area: &Area, r: u32, c: u32) -> Value {
+        match area {
+            Area::Range(sheet, range) => self
+                .cells
+                .value(
+                    *sheet,
+                    CellRef::new(range.start.row + r, range.start.col + c),
+                )
+                .into(),
+            Area::Array(a) => a.get(r, c).clone(),
+        }
+    }
+
+    /// Calls `f` with the position and value of every filled cell of an
+    /// area, row by row; blank cells of ranges are skipped.
+    pub(super) fn area_for_each(&self, area: &Area, f: &mut dyn FnMut(u32, u32, Value)) {
+        match area {
+            Area::Range(sheet, range) => self.cells.for_each_cell(*sheet, *range, &mut |at, v| {
+                f(
+                    at.row - range.start.row,
+                    at.col - range.start.col,
+                    Value::from(Some(v)),
+                );
+            }),
+            Area::Array(a) => {
+                for r in 0..a.rows {
+                    for c in 0..a.cols {
+                        let v = a.get(r, c);
+                        if *v != Value::Blank {
+                            f(r, c, v.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The values of a range as an array, blanks included.
+    pub(super) fn range_array(&self, sheet: SheetId, range: CellRange) -> Result<Array> {
+        if u64::from(range.rows()) * u64::from(range.cols()) > MAX_CELLS {
+            return Err(CellError::Num);
+        }
+        let mut data = vec![Value::Blank; (range.rows() * range.cols()) as usize];
+        let cols = range.cols();
+        self.cells.for_each_cell(sheet, range, &mut |at, v| {
+            let i = (at.row - range.start.row) * cols + (at.col - range.start.col);
+            data[i as usize] = Value::from(Some(v));
+        });
+        Ok(Array::new(range.rows(), cols, data))
+    }
+}
+
+/// A computed array as cells show it: blanks as 0.
+pub(super) fn cell_values(a: &Array) -> Vec<CellValue> {
+    a.values()
+        .iter()
+        .cloned()
+        .map(super::to_cell_value)
+        .collect()
+}

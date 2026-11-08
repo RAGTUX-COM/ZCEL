@@ -5,11 +5,11 @@ mod functions;
 mod parse;
 
 pub(crate) use eval::wildcard_span;
-pub use eval::{CellSource, evaluate};
+pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, canonical, parse, parse_with, quote_sheet_name,
-    rename_sheet_references, shift_references,
+    rename_sheet_references, shift_references, spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};
@@ -68,6 +68,11 @@ pub enum Expr {
     Range(CellRange),
     /// A cell or range on a named sheet, as in `Sheet2!A1:B3`.
     SheetRef(SheetId, CellRange),
+    /// The cells a formula spills into, `A1#`, on the formula's own sheet
+    /// (`None`) or a named one.
+    Spill(Option<SheetId>, CellRef),
+    /// An array constant, `{1,2;3,4}`, row by row.
+    Array(Vec<Vec<Expr>>),
     /// An identifier that is not a function, reference or boolean.
     Name(String),
     /// An omitted function argument, as in `IF(A1,,1)`.
@@ -107,6 +112,8 @@ impl Expr {
             | Self::Ref(_)
             | Self::Range(_)
             | Self::SheetRef(..)
+            | Self::Spill(..)
+            | Self::Array(_)
             | Self::Empty => {}
         }
     }
@@ -123,6 +130,8 @@ impl Expr {
             Self::Ref(at) => out.push((None, CellRange::single(*at))),
             Self::Range(r) => out.push((None, *r)),
             Self::SheetRef(sheet, r) => out.push((Some(*sheet), *r)),
+            // The spilled cells themselves depend on the formula there.
+            Self::Spill(sheet, at) => out.push((*sheet, CellRange::single(*at))),
             Self::Unary(_, e) => e.collect_references(out),
             Self::Binary(_, l, r) => {
                 l.collect_references(out);
@@ -134,6 +143,7 @@ impl Expr {
             | Self::Bool(_)
             | Self::Error(_)
             | Self::Name(_)
+            | Self::Array(_)
             | Self::Empty => {}
         }
     }
