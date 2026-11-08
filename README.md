@@ -20,6 +20,10 @@ cargo run -- path/to/book.xlsx # open a file (.xlsx, .xlsm or .csv)
 cargo test --workspace
 ```
 
+With [just](https://github.com/casey/just) installed, `just` lists shortcuts
+for these and more: `just run book.xlsx`, `just test`, `just lint`, and
+`just ci` to run everything CI checks.
+
 xlsx files keep every sheet, formulas (including references between
 sheets, and dynamic arrays: formulas that spill, such as `=SORT(A1:A9)`, and
 spill references such as `=SUM(B1#)`, in the form Excel reads and writes),
