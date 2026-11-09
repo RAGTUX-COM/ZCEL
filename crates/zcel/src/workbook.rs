@@ -2,8 +2,8 @@
 
 use gpui::{
     App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ScrollDelta, ScrollWheelEvent, SharedString,
-    Window, actions, div, prelude::*, px, rgb,
+    MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent,
+    SharedString, Window, actions, div, prelude::*, px, rgb,
 };
 use std::ops::Range;
 use std::path::PathBuf;
@@ -314,6 +314,16 @@ impl Workbook {
         }
     }
 
+    /// The status bar's word on a cell showing a value zcel did not compute.
+    fn kept_hint(&self) -> Option<String> {
+        if self.state.editor().is_some() {
+            return None;
+        }
+        self.state.kept_formula(self.state.active()).map(|_| {
+            "Shows the value saved in the file: zcel can't calculate this formula yet".to_owned()
+        })
+    }
+
     /// Runs `f` on the grid state and re-renders.
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
         // The grid waits while a dialog is open over it.
@@ -328,7 +338,7 @@ impl Workbook {
         cx.notify();
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if keystroke.modifiers.control || keystroke.modifiers.platform {
             return;
@@ -339,8 +349,43 @@ impl Workbook {
         if text.is_empty() || text.chars().any(char::is_control) {
             return;
         }
-        self.update(cx, |s| s.type_text(text));
+        let text = text.to_owned();
+        self.edit_active(move |s| s.type_text(&text), window, cx);
         cx.stop_propagation();
+    }
+
+    /// Runs `edit`, which starts editing the active cell, asking first when
+    /// the cell holds a formula zcel cannot calculate: it shows the value the
+    /// file saved, and editing replaces the formula. While an edit is in
+    /// progress `edit` only continues it, so nothing is asked.
+    fn edit_active(
+        &mut self,
+        edit: impl FnOnce(&mut GridState) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.state.active();
+        let kept = self.state.editor().is_none() && self.state.kept_formula(active).is_some();
+        if !kept {
+            self.update(cx, edit);
+            return;
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Replace the formula in {active}?"),
+            Some(
+                "zcel can't calculate this formula yet, so the cell shows the value saved \
+                 in the file. Editing the cell replaces the formula; Undo brings it back.",
+            ),
+            &["Replace", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update(cx, |wb, cx| wb.update(cx, edit));
+            }
+        })
+        .detach();
     }
 
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -370,13 +415,11 @@ impl Workbook {
     ) {
         window.focus(&self.focus);
         let extend = event.modifiers.shift;
-        self.update(cx, |s| {
-            let was_editing = s.editor().is_some();
-            s.click(cell, extend);
-            if event.click_count >= 2 && !extend && !was_editing {
-                s.begin_edit();
-            }
-        });
+        let was_editing = self.state.editor().is_some();
+        self.update(cx, |s| s.click(cell, extend));
+        if event.click_count >= 2 && !extend && !was_editing {
+            self.edit_active(GridState::begin_edit, window, cx);
+        }
         if !extend && event.click_count < 2 {
             self.drag = Drag::Cells;
         }
@@ -575,7 +618,7 @@ impl Workbook {
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus);
-                            this.update(cx, GridState::begin_edit);
+                            this.edit_active(GridState::begin_edit, window, cx);
                         }),
                     )
                     .child(content),
@@ -997,6 +1040,7 @@ impl Workbook {
                     .flex()
                     .gap_3()
                     .child(self.state.mode_label())
+                    .children(self.kept_hint().map(SharedString::from))
                     .children(self.state.error().map(|e| {
                         div()
                             .text_color(colors::error())
@@ -1084,7 +1128,6 @@ impl Render for Workbook {
             TabNext => |s| s.tab(true),
             TabPrev => |s| s.tab(false),
             Cancel => GridState::cancel,
-            EditCell => GridState::toggle_edit,
             Backspace => GridState::backspace,
             Delete => GridState::delete,
             PageUp => |s| s.page(false, false),
@@ -1108,6 +1151,9 @@ impl Render for Workbook {
         });
 
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
+            .on_action(cx.listener(|this, _: &EditCell, window, cx| {
+                this.edit_active(GridState::toggle_edit, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {

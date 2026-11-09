@@ -275,3 +275,94 @@ fn a_book_without_macros_is_not_saved_as_xlsm() {
     let err = zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap_err();
     assert!(matches!(err, zcel_io::Error::NoMacros), "{err}");
 }
+
+#[test]
+fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "kept.xlsx", &[], |name, xml| {
+        if name == "xl/worksheets/sheet1.xml" {
+            *xml = xml.replace(
+                "<c r=\"A5\"><v>7</v></c></row>",
+                "<c r=\"A5\"><v>7</v></c>\
+                 <c r=\"E5\"><f>SUM(B:B)</f><v>1234.5</v></c>\
+                 <c r=\"F5\" t=\"str\"><f>_xlfn.INDEX(A:A,2)</f><v>Rent</v></c>\
+                 <c r=\"G5\"><f t=\"array\" ref=\"G5:G6\">A:A</f><v>1</v></c>\
+                 <c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">A:A</f><v>3</v></c></row>\
+                 <row r=\"6\"><c r=\"G6\"><v>2</v></c><c r=\"H6\"><v>4</v></c></row>",
+            );
+        }
+    });
+    let book = zcel_io::load(&path).unwrap();
+    let s = book.sheet_by_name("Budget").unwrap();
+    // The test holds while whole-column references are not understood.
+    // Once they are, it needs a formula zcel still cannot parse.
+    assert!(book.check_formula("SUM(B:B)").is_err());
+
+    // Each shows the value Excel stored and its formula text, but is not a
+    // formula zcel evaluates.
+    assert_eq!(book.input(s, at("E5")), Some("=SUM(B:B)"));
+    assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
+    assert!(!book.is_formula(s, at("E5")));
+    let kept = book.kept_formula(s, at("E5")).unwrap();
+    assert_eq!(kept.formula, "SUM(B:B)");
+    assert_eq!(kept.array, None);
+    assert_eq!(book.input(s, at("F5")), Some("=INDEX(A:A,2)"));
+    assert_eq!(book.get(s, at("F5")), Some(&CellValue::Text("Rent".into())));
+    // An array formula keeps its range and kind, and the cells it covered
+    // their values.
+    let kept = book.kept_formula(s, at("G5")).unwrap();
+    assert_eq!(kept.array.map(|r| r.to_string()).as_deref(), Some("G5:G6"));
+    assert!(!kept.dynamic);
+    assert_eq!(book.get(s, at("G5")), Some(&CellValue::Number(1.)));
+    assert_eq!(book.get(s, at("G6")), Some(&CellValue::Number(2.)));
+    assert_eq!(book.input(s, at("G6")), Some("2"));
+    let kept = book.kept_formula(s, at("H5")).unwrap();
+    assert_eq!(kept.array.map(|r| r.to_string()).as_deref(), Some("H5:H6"));
+    assert!(kept.dynamic);
+    assert_eq!(book.get(s, at("H6")), Some(&CellValue::Number(4.)));
+    // Formulas zcel does evaluate still are.
+    assert!(book.is_formula(s, at("B4")));
+
+    // Other formulas read the stored value.
+    let mut book = book;
+    book.set_input(s, at("I5"), "=E5*2").unwrap();
+    assert_eq!(book.get(s, at("I5")), Some(&CellValue::Number(2469.)));
+
+    let saved = dir.path().join("kept-again.xlsx");
+    zcel_io::save(&book, s, &saved).unwrap();
+    let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
+    assert!(sheet.contains("<f>SUM(B:B)</f><v>1234.5</v>"), "{sheet}");
+    assert!(sheet.contains("INDEX(A:A,2)</f>"), "{sheet}");
+    // The fixed array formula is written without cell metadata, the dynamic
+    // one with it.
+    assert!(
+        sheet.contains("<c r=\"G5\"><f t=\"array\" ref=\"G5:G6\">A:A</f>"),
+        "{sheet}"
+    );
+    assert!(
+        sheet.contains("<c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">A:A</f>"),
+        "{sheet}"
+    );
+
+    let again = zcel_io::load(&saved).unwrap();
+    let s = again.sheet_by_name("Budget").unwrap();
+    assert_eq!(again.input(s, at("E5")), Some("=SUM(B:B)"));
+    assert_eq!(again.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
+    assert_eq!(
+        again.get(s, at("F5")),
+        Some(&CellValue::Text("Rent".into()))
+    );
+    assert_eq!(
+        again
+            .kept_formula(s, at("G5"))
+            .unwrap()
+            .array
+            .map(|r| r.to_string()),
+        Some("G5:G6".to_owned())
+    );
+    assert_eq!(again.get(s, at("G6")), Some(&CellValue::Number(2.)));
+    assert!(!again.kept_formula(s, at("G5")).unwrap().dynamic);
+    assert!(again.kept_formula(s, at("H5")).unwrap().dynamic);
+    assert_eq!(again.get(s, at("H6")), Some(&CellValue::Number(4.)));
+    assert_eq!(again.get(s, at("I5")), Some(&CellValue::Number(2469.)));
+}

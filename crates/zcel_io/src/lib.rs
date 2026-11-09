@@ -22,11 +22,11 @@ use std::path::Path;
 
 use calamine::{Data, Reader};
 use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Workbook, Worksheet};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use zcel_core::{
-    Book, CellError, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
-    SheetVisibility, delimited, formula,
+    Book, CellError, CellInput, CellRef, CellStyle, CellValue, KeptFormula, MAX_COLS, MAX_ROWS,
+    NumberFormat, SheetId, SheetVisibility, delimited, formula,
 };
 
 #[derive(Debug)]
@@ -275,11 +275,13 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
 
     // Cached values first; formulas we can parse then replace them. Cells
     // an array formula spills into are left for it to spill into again.
+    // A formula zcel cannot evaluate is kept as the file had it, with its
+    // cached value, and so are the cells it spilled into.
     let array_ranges = arrays::read_array_ranges(path);
     let mut values = Vec::new();
     let mut formulas = Vec::new();
     for (name, &sheet) in names.iter().zip(&sheets) {
-        let spilled = array_ranges.get(name).map_or(&[][..], Vec::as_slice);
+        let arrays = array_ranges.get(name).map_or(&[][..], Vec::as_slice);
         let inputs = match workbook.worksheet_range(name) {
             Ok(range) => {
                 let mut inputs = Vec::new();
@@ -299,26 +301,49 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
             // from the sheet part directly.
             Err(e) => cells::read_inputs(path, name).ok_or(e)?,
         };
-        for (at, input) in inputs {
-            if spilled.iter().any(|a| a.contains(at) && a.start != at) {
-                continue;
-            }
-            values.push((sheet, at, input));
-        }
+        let mut kept_anchors: HashSet<CellRef> = HashSet::new();
         let range = workbook.worksheet_formula(name)?;
         if let Some((row0, col0)) = range.start() {
             for (r, c, text) in range.used_cells() {
                 let src = arrays::from_file(text);
-                if src.is_empty() || book.check_formula(&src).is_err() {
+                if src.is_empty() {
                     continue;
                 }
                 let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-                formulas.push((sheet, at, format!("={src}")));
+                if book.check_formula(&src).is_ok() {
+                    formulas.push((sheet, at, CellInput::Typed(format!("={src}"))));
+                    continue;
+                }
+                let value = inputs
+                    .iter()
+                    .find(|(cell, _)| *cell == at)
+                    .and_then(|(_, input)| CellValue::parse_input(input))
+                    .unwrap_or_else(|| CellValue::Text(String::new()));
+                let array = arrays.iter().find(|a| a.range.start == at);
+                kept_anchors.insert(at);
+                let kept = KeptFormula {
+                    formula: src,
+                    value,
+                    array: array.map(|a| a.range),
+                    dynamic: array.is_some_and(|a| a.dynamic),
+                };
+                formulas.push((sheet, at, CellInput::Kept(kept)));
             }
+        }
+        for (at, input) in inputs {
+            let spilled = arrays.iter().any(|a| {
+                a.range.contains(at)
+                    && a.range.start != at
+                    && !kept_anchors.contains(&a.range.start)
+            });
+            if spilled {
+                continue;
+            }
+            values.push((sheet, at, CellInput::Typed(input)));
         }
     }
     values.extend(formulas);
-    book.apply(&values);
+    book.apply_inputs(&values);
     merges::read_merges(&mut workbook, &names, &sheets, &mut book);
     let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
     validation::load(path, &mut book, &named);
@@ -429,6 +454,10 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
             let (row, col) = (at.row, at.col as u16);
             let value = book.get(sheet, at);
             let format = format_of(book, sheet, at);
+            if let Some(kept) = book.kept_formula(sheet, at) {
+                arrays::write_kept(kept, at, worksheet, &format)?;
+                continue;
+            }
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
                     let mut format_of = |cell| format_of(book, sheet, cell);

@@ -9,8 +9,9 @@ use std::collections::HashMap;
 
 use zcel_core::formula::shift_references;
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, LinesUndo,
-    MAX_COLS, MAX_ROWS, MergeError, NumberFormat, SheetError, SheetId, TextBuffer, delimited,
+    Axis, Book, CellInput, CellRange, CellRef, CellValue, Direction, KeptFormula, LineEdit,
+    LinesError, LinesUndo, MAX_COLS, MAX_ROWS, MergeError, NumberFormat, SheetError, SheetId,
+    TextBuffer, delimited,
 };
 
 mod find;
@@ -61,8 +62,8 @@ const MAX_TILED_EDITS: u64 = 1_000_000;
 /// One undoable step.
 #[derive(Debug, Clone)]
 struct Change {
-    /// Inputs that reverse the step.
-    edits: Vec<(SheetId, CellRef, String)>,
+    /// Inputs that reverse the step, formulas kept from a file included.
+    edits: Vec<(SheetId, CellRef, CellInput)>,
     /// Number format and style layers to restore on the step's sheet, for
     /// format changes.
     formats: Option<FormatLayers>,
@@ -299,6 +300,12 @@ impl GridState {
 
     pub fn input(&self, at: CellRef) -> Option<&str> {
         self.book.input(self.sheet, at)
+    }
+
+    /// The formula a file stored in a cell that zcel cannot calculate, which
+    /// shows the value the file saved. Editing the cell replaces it.
+    pub fn kept_formula(&self, at: CellRef) -> Option<&KeptFormula> {
+        self.book.kept_formula(self.sheet, at)
     }
 
     /// What a cell shows, with numbers in its format.
@@ -1151,7 +1158,7 @@ impl GridState {
         });
         let data = change.data.and_then(|step| self.revert_data(step));
         let names = change.names.map(|step| self.revert_name(step));
-        let edits = self.book.apply(&change.edits);
+        let edits = self.book.apply_inputs(&change.edits);
         let formats = change
             .formats
             .map(|layers| layers.restore(&mut self.book, sheet));
@@ -1500,6 +1507,31 @@ mod tests {
         s.set_digit_width(digit_for_96px_columns());
         s.set_viewport(10, 5. * s.default_col_width());
         s
+    }
+
+    #[test]
+    fn overwriting_a_kept_formula_is_undone_exactly() {
+        let mut s = state();
+        let kept = zcel_core::KeptFormula {
+            formula: "SUM(A:A)".to_owned(),
+            value: CellValue::Number(9.),
+            array: None,
+            dynamic: false,
+        };
+        s.book
+            .apply_inputs(&[(s.sheet, at("A1"), CellInput::Kept(kept.clone()))]);
+        assert_eq!(s.kept_formula(at("A1")), Some(&kept));
+        assert_eq!(s.display(at("A1")).as_deref(), Some("9"));
+
+        s.type_text("4");
+        s.confirm(true);
+        assert_eq!(s.value(at("A1")), Some(&CellValue::Number(4.)));
+        assert_eq!(s.kept_formula(at("A1")), None);
+        s.undo();
+        assert_eq!(s.kept_formula(at("A1")), Some(&kept));
+        assert_eq!(s.input(at("A1")), Some("=SUM(A:A)"));
+        s.redo();
+        assert_eq!(s.value(at("A1")), Some(&CellValue::Number(4.)));
     }
 
     #[test]

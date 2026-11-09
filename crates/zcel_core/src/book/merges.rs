@@ -316,7 +316,7 @@ mod tests {
         let previous = book.apply(&edits);
         assert_eq!(book.inputs_in(S, range("A1:C5")).len(), 2);
         assert_eq!(book.input(S, at("A1")), Some("a"));
-        book.apply(&previous);
+        book.apply_inputs(&previous);
         assert_eq!(book.input(S, at("A2")), Some("=1+1"));
 
         // An empty anchor takes the first value there is.
