@@ -99,7 +99,49 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
             })
             .unwrap_or(true)
         });
-        view.update(cx, |wb, cx| wb.watch_file(window, cx));
+        view.update(cx, |wb, cx| {
+            wb.watch_file(window, cx);
+            wb.start_autosave(window, cx);
+        });
+        view
+    });
+    if let Err(e) = opened {
+        eprintln!("zcel: could not open a window: {e}");
+    }
+}
+
+/// Opens a recovery copy left by an earlier launch, as unsaved changes
+/// to the file it belongs to.
+pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered) {
+    let super::recovery::Recovered { copy, original } = recovered;
+    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("zcel".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let opened = cx.open_window(options, |window, cx| {
+        let view = cx.new(|cx| {
+            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                .detach();
+            Workbook::new(Book::new(), None, None, cx)
+        });
+        window.focus(&view.focus_handle(cx));
+        let weak = view.downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |wb, cx| {
+                wb.confirm_close(AfterClose::Nothing, window, cx)
+            })
+            .unwrap_or(true)
+        });
+        view.update(cx, |wb, cx| {
+            wb.restoring = Some((original, copy.clone()));
+            wb.load_in_place(copy, window, cx);
+            wb.start_autosave(window, cx);
+        });
         view
     });
     if let Err(e) = opened {
@@ -134,7 +176,10 @@ pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
             })
             .unwrap_or(true)
         });
-        view.update(cx, |wb, cx| wb.load_in_place(path, window, cx));
+        view.update(cx, |wb, cx| {
+            wb.load_in_place(path, window, cx);
+            wb.start_autosave(window, cx);
+        });
         view
     });
     if let Err(e) = opened {
@@ -297,14 +342,27 @@ impl Workbook {
                 match loaded {
                     Ok(Loaded { book, report }) => {
                         wb.state = GridState::new(book);
-                        wb.notice = load_notice(&path, &report);
-                        wb.file_modified = modified(&path);
-                        wb.path = Some(path.clone());
-                        wb.saved_revision = wb.state.revision();
-                        recent::remember(&path, cx);
+                        if let Some((original, copy)) = wb.restoring.take() {
+                            // Recovered changes: they belong to the original
+                            // file and are unsaved until saved there.
+                            wb.notice = Some(Self::recovered_notice(original.as_deref()));
+                            wb.path = original.clone();
+                            wb.file_modified = original.as_deref().and_then(modified);
+                            wb.saved_revision = u64::MAX;
+                            Self::remove_recovered(&copy);
+                        } else {
+                            wb.notice = load_notice(&path, &report);
+                            wb.file_modified = modified(&path);
+                            wb.path = Some(path.clone());
+                            wb.saved_revision = wb.state.revision();
+                            recent::remember(&path, cx);
+                        }
                         wb.watch_file(window, cx);
                     }
-                    Err(e) => wb.notice = Some(open_error(&path, &e)),
+                    Err(e) => {
+                        wb.restoring = None;
+                        wb.notice = Some(open_error(&path, &e));
+                    }
                 }
                 cx.notify();
             });
@@ -482,6 +540,7 @@ impl Workbook {
                         let new_path = wb.path.as_deref() != Some(path.as_path());
                         wb.path = Some(path.clone());
                         wb.saved_revision = revision;
+                        wb.clear_recovery();
                         recent::remember(&path, cx);
                         if new_path {
                             wb.watch_file(window, cx);
@@ -517,6 +576,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.is_dirty() {
+            self.clear_recovery();
             return true;
         }
         if self.closing {
@@ -540,7 +600,10 @@ impl Workbook {
                     Err(_) => false,
                 },
                 Ok(1) => this
-                    .update(cx, |wb, _| wb.saved_revision = wb.state.revision())
+                    .update(cx, |wb, _| {
+                        wb.saved_revision = wb.state.revision();
+                        wb.clear_recovery();
+                    })
                     .is_ok(),
                 _ => false,
             };

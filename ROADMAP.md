@@ -650,7 +650,13 @@ clipboard, on all three platforms.
   `on_open_urls`; macOS shows the edited dot via `set_window_edited`. GPUI
   exposes neither a proxy icon nor file-type filters for its open dialog,
   so those wait on GPUI.
-- **M** Autosave to a recovery location and restore after a crash.
+- **M** ~~Autosave to a recovery location and restore after a crash.~~ Done
+  2026-11-09 (`zcel/src/workbook/recovery.rs`). A window with unsaved
+  changes writes them every minute (`ZCEL_AUTOSAVE_SECS` overrides) to an
+  `.xlsx` copy under the configuration directory's `recovery` folder, with
+  a sidecar naming the file; a save or a close removes the copy. Copies a
+  crash left behind open at the next launch as unsaved changes to their
+  files, with a notice saying so.
 - **M** ~~Reload prompt when the file changes on disk.~~ Done 2026-11-09. Each
   window checks its file's modification time every two seconds; a change
   made elsewhere asks to Reload or Keep This Version (warning when there
