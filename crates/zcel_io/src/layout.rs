@@ -39,6 +39,10 @@ pub struct SheetLayout {
     pub auto_filter: Option<AutoFilter>,
     /// Rows and columns frozen in the sheet's first view.
     pub frozen: Frozen,
+    /// The first view draws no gridlines.
+    pub gridlines_hidden: bool,
+    /// The first view shows formulas in place of values.
+    pub show_formulas: bool,
     /// Styles of cells that have one other than the default.
     pub styles: Vec<(CellRef, CellStyle)>,
     /// Filter columns with criteria other than a list of values (custom,
@@ -236,10 +240,16 @@ fn sheet_layout(
             Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
                 "sheetView" => {
                     views += 1;
-                    let top_left = attributes(&e)
-                        .get("topLeftCell")
-                        .and_then(|r| r.parse().ok());
+                    let attrs = attributes(&e);
+                    let top_left = attrs.get("topLeftCell").and_then(|r| r.parse().ok());
                     view = (views == 1).then(|| top_left.unwrap_or(CellRef::new(0, 0)));
+                    if views == 1 {
+                        let flag = |key: &str, default: bool| {
+                            attrs.get(key).map_or(default, |v| v == "1" || v == "true")
+                        };
+                        layout.gridlines_hidden = !flag("showGridLines", true);
+                        layout.show_formulas = flag("showFormulas", false);
+                    }
                 }
                 "pane" => {
                     if let Some(top_left) = view.take() {
@@ -521,6 +531,26 @@ mod tests {
                 r#"<sheetView><selection activeCell="B2"/></sheetView><sheetView><pane ySplit="1" state="frozen"/></sheetView>"#
             ),
             Frozen::NONE,
+            "only the first view counts"
+        );
+    }
+
+    #[test]
+    fn reads_gridlines_and_show_formulas_from_the_first_view() {
+        let view = |views: &str| {
+            let xml =
+                format!("<worksheet><sheetViews>{views}</sheetViews><sheetData/></worksheet>");
+            let layout = sheet_layout(xml.as_bytes(), &[], &[]);
+            (layout.gridlines_hidden, layout.show_formulas)
+        };
+        assert_eq!(view(r#"<sheetView workbookViewId="0"/>"#), (false, false));
+        assert_eq!(
+            view(r#"<sheetView showGridLines="0" showFormulas="1" workbookViewId="0"/>"#),
+            (true, true)
+        );
+        assert_eq!(
+            view(r#"<sheetView showGridLines="true"/><sheetView showGridLines="0"/>"#),
+            (false, false),
             "only the first view counts"
         );
     }

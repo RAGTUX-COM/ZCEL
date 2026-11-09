@@ -1,12 +1,14 @@
-//! Frozen panes in the view: the View menu, the divider drawn at the
-//! split, and outlines of ranges that cross it.
+//! Frozen panes in the view: the View menu (with the sheet's gridlines
+//! and Show Formulas toggles), the divider drawn at the split, and
+//! outlines of ranges that cross it.
 
 use gpui::{Context, Div, Rgba, div, prelude::*, px, rgb};
 use zcel_core::{CellRange, MAX_COLS, MAX_ROWS};
 
 use super::document::Notice;
 use super::{
-    FreezeFirstColumn, FreezePanes, FreezeTopRow, HEADER_H, HEADER_W, UnfreezePanes, Workbook,
+    FreezeFirstColumn, FreezePanes, FreezeTopRow, HEADER_H, HEADER_W, ToggleFormulas,
+    ToggleGridlines, UnfreezePanes, Workbook,
 };
 use crate::state::{FreezeError, GridState};
 
@@ -27,6 +29,9 @@ pub(super) fn view_menu() -> gpui::Menu {
             MenuItem::action("Freeze Top Row", FreezeTopRow),
             MenuItem::action("Freeze First Column", FreezeFirstColumn),
             MenuItem::action("Unfreeze Panes", UnfreezePanes),
+            MenuItem::separator(),
+            MenuItem::action("Gridlines", ToggleGridlines),
+            MenuItem::action("Show Formulas", ToggleFormulas),
         ],
     }
 }
@@ -73,8 +78,15 @@ impl Workbook {
         }
     }
 
-    /// Handles the View menu's freeze commands.
+    /// Handles the View menu's commands.
     pub(super) fn on_freeze_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        let root = root
+            .on_action(cx.listener(|this, _: &ToggleGridlines, _, cx| {
+                this.update(cx, GridState::toggle_gridlines);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFormulas, _, cx| {
+                this.update(cx, GridState::toggle_show_formulas);
+            }));
         root.on_action(cx.listener(|this, _: &FreezePanes, _, cx| {
             this.freeze(cx, GridState::freeze_panes);
         }))

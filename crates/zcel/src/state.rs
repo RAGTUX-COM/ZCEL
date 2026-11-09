@@ -23,6 +23,7 @@ mod data;
 use data::DataStep;
 
 mod panes;
+mod view;
 
 pub use panes::FreezeError;
 

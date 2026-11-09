@@ -413,6 +413,8 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
                 }
                 book.set_default_row_height(sheet, layout.default_row_height);
                 book.set_frozen(sheet, layout.frozen);
+                book.set_show_gridlines(sheet, !layout.gridlines_hidden);
+                book.set_show_formulas(sheet, layout.show_formulas);
                 for (at, code) in &layout.formats {
                     let format = parsed
                         .entry(code.clone())
@@ -475,8 +477,17 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
             .or_insert_with_key(|(code, style)| styles::xlsx_format(code.as_deref(), style))
             .clone()
     };
-    for sheet in book.sheet_ids() {
+    // Package entries of the sheets that show formulas, which the writer
+    // cannot mark; see `patched`.
+    let mut formula_sheets = Vec::new();
+    for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
         let worksheet = workbook.add_worksheet();
+        if !book.show_gridlines(sheet) {
+            worksheet.set_screen_gridlines(false);
+        }
+        if book.show_formulas(sheet) {
+            formula_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
+        }
         worksheet.set_name(book.sheet_name(sheet))?;
         if let Some(code) = macros.and_then(|m| m.sheet_names.get(book.sheet_name(sheet))) {
             worksheet.set_vba_name(code)?;
@@ -579,39 +590,74 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
         workbook.define_name(full, &format!("={}", formula::canonical(name.formula())))?;
     }
     let bytes = workbook.save_to_buffer()?;
-    match book.date_system() {
-        DateSystem::From1900 => Ok(bytes),
-        DateSystem::From1904 => with_1904_dates(&bytes),
+    let dates_1904 = book.date_system() == DateSystem::From1904;
+    if !dates_1904 && formula_sheets.is_empty() {
+        return Ok(bytes);
     }
+    patched(&bytes, |name, xml| {
+        if name == "xl/workbook.xml" && dates_1904 {
+            Some(with_1904_dates(xml))
+        } else if formula_sheets.iter().any(|s| s == name) {
+            Some(with_show_formulas(xml))
+        } else {
+            None
+        }
+    })
 }
 
-/// The package with `date1904="1"` on its `<workbookPr>`, which the writer
-/// cannot set itself. Every other entry is copied as it is.
-fn with_1904_dates(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+/// The package with the entries `patch` rewrites (given each entry's name
+/// and XML) replaced, for what the writer cannot set itself. The other
+/// entries are copied as they are.
+fn patched(bytes: &[u8], patch: impl Fn(&str, &str) -> Option<String>) -> Result<Vec<u8>, Error> {
     let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(zip_error)?;
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_error)?;
         let name = entry.name().map_err(zip_error)?.into_owned();
-        if name == "xl/workbook.xml" {
-            let mut xml = String::new();
-            std::io::Read::read_to_string(&mut entry, &mut xml)?;
-            let xml = match xml.find("<workbookPr") {
-                Some(i) => {
-                    let (head, tail) = xml.split_at(i + "<workbookPr".len());
-                    format!("{head} date1904=\"1\"{tail}")
-                }
-                None => xml.replacen("<sheets>", "<workbookPr date1904=\"1\"/><sheets>", 1),
-            };
-            out.start_file(name, zip::write::SimpleFileOptions::default())
-                .map_err(zip_error)?;
-            out.write_all(xml.as_bytes())?;
-        } else {
+        if !name.ends_with(".xml") {
             out.raw_copy_file(entry).map_err(zip_error)?;
+            continue;
+        }
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut entry, &mut xml)?;
+        match patch(&name, &xml) {
+            Some(xml) => {
+                out.start_file(name, zip::write::SimpleFileOptions::default())
+                    .map_err(zip_error)?;
+                out.write_all(xml.as_bytes())?;
+            }
+            None => {
+                drop(entry);
+                let entry = zip.by_index(i).map_err(zip_error)?;
+                out.raw_copy_file(entry).map_err(zip_error)?;
+            }
         }
     }
     Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
+/// `xl/workbook.xml` with `date1904="1"` on its `<workbookPr>`.
+fn with_1904_dates(xml: &str) -> String {
+    match xml.find("<workbookPr") {
+        Some(i) => {
+            let (head, tail) = xml.split_at(i + "<workbookPr".len());
+            format!("{head} date1904=\"1\"{tail}")
+        }
+        None => xml.replacen("<sheets>", "<workbookPr date1904=\"1\"/><sheets>", 1),
+    }
+}
+
+/// A worksheet part with `showFormulas="1"` on its `<sheetView>`. The
+/// writer always writes one view, with attributes.
+fn with_show_formulas(xml: &str) -> String {
+    match xml.find("<sheetView ") {
+        Some(i) => {
+            let (head, tail) = xml.split_at(i + "<sheetView".len());
+            format!("{head} showFormulas=\"1\"{tail}")
+        }
+        None => xml.to_owned(),
+    }
 }
 
 /// The sheet's AutoFilter and hidden rows. Rows are hidden as the book
@@ -1201,6 +1247,44 @@ mod tests {
         let filter = loaded.auto_filter(s).unwrap();
         assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [1]);
         assert_eq!(loaded.hidden_rows(s).count(), 5);
+    }
+
+    #[test]
+    fn xlsx_round_trips_gridlines_and_show_formulas() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("views.xlsx");
+        let mut book = Book::new();
+        let plain = book.first_sheet();
+        let no_lines = book.add_sheet(None, None).unwrap();
+        let formulas = book.add_sheet(None, None).unwrap();
+        book.set_input(formulas, at("A1"), "=1+1").unwrap();
+        book.set_show_gridlines(no_lines, false);
+        book.set_show_formulas(formulas, true);
+        save(&book, plain, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let part = |zip: &mut zip::ZipArchive<std::fs::File>, name: &str| {
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
+            xml
+        };
+        let plain_xml = part(&mut zip, "xl/worksheets/sheet1.xml");
+        assert!(!plain_xml.contains("showGridLines") && !plain_xml.contains("showFormulas"));
+        assert!(part(&mut zip, "xl/worksheets/sheet2.xml").contains(r#"showGridLines="0""#));
+        let formulas_xml = part(&mut zip, "xl/worksheets/sheet3.xml");
+        assert!(
+            formulas_xml.contains(r#"<sheetView showFormulas="1" "#),
+            "{formulas_xml}"
+        );
+
+        let loaded = load(&path).unwrap().book;
+        let ids = loaded.sheet_ids();
+        let views: Vec<_> = ids
+            .iter()
+            .map(|&s| (loaded.show_gridlines(s), loaded.show_formulas(s)))
+            .collect();
+        assert_eq!(views, [(true, false), (false, false), (true, true)]);
+        assert_eq!(loaded.input(ids[2], at("A1")), Some("=1+1"));
     }
 
     #[test]
