@@ -2,7 +2,7 @@
 //! and Show Formulas toggles), the divider drawn at the split, and
 //! outlines of ranges that cross it.
 
-use gpui::{Context, Div, Rgba, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Rgba, div, prelude::*, px};
 use zcel_core::{CellRange, MAX_COLS, MAX_ROWS};
 
 use super::document::Notice;
@@ -16,7 +16,7 @@ use crate::state::{FreezeError, GridState};
 const SPLIT_W: f32 = 2.;
 
 fn split_color() -> Rgba {
-    rgb(0xa8a8a8)
+    super::colors::split_line()
 }
 
 /// The View menu.

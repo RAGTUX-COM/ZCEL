@@ -391,7 +391,7 @@ impl Workbook {
             .rounded_sm()
             .border_1()
             .border_color(colors::header_border())
-            .bg(gpui::white())
+            .bg(colors::surface())
             .whitespace_nowrap()
             .text_xs()
             .child(label);
@@ -459,7 +459,7 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_1()
             .border_color(if focused {
                 colors::accent()

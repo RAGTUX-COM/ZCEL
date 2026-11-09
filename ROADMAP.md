@@ -591,8 +591,14 @@ clipboard, on all three platforms.
 - **S** Sheet tab bar scrolling, drag to reorder tabs, tab context menu, tab
   colours, duplicate and hide sheet.
 - **S** Status bar Average, Min, Max, Numerical Count with a picker.
-- **M** Dark mode following `window_appearance`, with theme tokens instead of
-  the hard-coded colours. `zcel/src/workbook.rs:213-251`
+- **M** ~~Dark mode following `window_appearance`, with theme tokens instead of
+  the hard-coded colours.~~ Done 2026-11-09. `zcel/src/workbook/theme.rs`
+  holds a light and a dark `Theme` of named tokens; `colors::*` read the
+  one set at the start of each frame from the window's appearance (or
+  `ZCEL_APPEARANCE=light|dark`), and the window redraws when the system
+  switches. The grid darkens too; cells keep the fills and font colours
+  their file gives them, with automatic text picked dark or light to
+  read on a fill.
 - **M** Zoom (Cmd+plus/minus, pinch, a zoom slider).
 
 ### M4. Compute right: formula breadth and semantics

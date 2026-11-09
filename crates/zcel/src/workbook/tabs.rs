@@ -72,7 +72,7 @@ impl Workbook {
             .border_r_1()
             .border_color(colors::header_border())
             .when(active, |d| {
-                d.bg(gpui::white())
+                d.bg(colors::surface())
                     .text_color(colors::accent())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
             })

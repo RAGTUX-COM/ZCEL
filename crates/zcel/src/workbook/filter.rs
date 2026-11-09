@@ -298,7 +298,7 @@ impl Workbook {
             .py_1()
             .flex()
             .flex_col()
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_1()
             .border_color(colors::header_border())
             .rounded_md()
@@ -407,7 +407,7 @@ impl Workbook {
             .text_xs()
             .when(checked, |d| {
                 d.bg(colors::accent())
-                    .text_color(gpui::white())
+                    .text_color(colors::on_accent())
                     .child("\u{2713}")
             });
         Self::menu_item(cx)

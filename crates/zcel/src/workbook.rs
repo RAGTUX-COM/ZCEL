@@ -3,7 +3,7 @@
 use gpui::{
     App, Context, CursorStyle, Div, FocusHandle, Focusable, MouseButton, MouseDownEvent,
     MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions, div,
-    prelude::*, px, rgb,
+    prelude::*, px,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -194,10 +194,12 @@ mod panes;
 mod styling;
 mod tabs;
 mod text_input;
+mod theme;
 mod validation;
 
 use formula_aids::ToggleAbsolute;
 use text_input::Surface;
+use theme::colors;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
@@ -359,64 +361,6 @@ actions!(
         Quit,
     ]
 );
-
-mod colors {
-    use gpui::{Rgba, rgb};
-    pub fn grid_line() -> Rgba {
-        rgb(0xe2e2e2)
-    }
-    /// A scrollbar's thumb, translucent over the cells.
-    pub fn thumb() -> Rgba {
-        gpui::rgba(0x00000050)
-    }
-    pub fn thumb_hover() -> Rgba {
-        gpui::rgba(0x00000090)
-    }
-    pub fn header_bg() -> Rgba {
-        rgb(0xf3f3f3)
-    }
-    pub fn header_active_bg() -> Rgba {
-        rgb(0xdde6f5)
-    }
-    pub fn header_border() -> Rgba {
-        rgb(0xd0d0d0)
-    }
-    /// The bar on a header beside hidden rows or columns.
-    pub fn hidden_mark() -> Rgba {
-        rgb(0x8c8c8c)
-    }
-    pub fn accent() -> Rgba {
-        rgb(0x2f6fde)
-    }
-    pub fn selection_bg() -> Rgba {
-        rgb(0xe9f0fc)
-    }
-    pub fn text() -> Rgba {
-        rgb(0x1f1f1f)
-    }
-    pub fn muted() -> Rgba {
-        rgb(0x5f5f5f)
-    }
-    pub fn point() -> Rgba {
-        rgb(0x1e8e3e)
-    }
-    pub fn spill() -> Rgba {
-        rgb(0x7da7ea)
-    }
-    pub fn point_bg() -> Rgba {
-        rgb(0xeaf6ec)
-    }
-    /// Selected text in an entry or a field.
-    pub fn text_selection() -> Rgba {
-        rgb(0xb4d5fe)
-    }
-    pub fn error() -> Rgba {
-        rgb(0xc62828)
-    }
-    pub fn warning() -> Rgba {
-        rgb(0x9a6700)
-    }
-}
 
 pub struct Workbook {
     state: GridState,
@@ -1222,7 +1166,7 @@ impl Workbook {
         // The entry itself is drawn over the cell (see `editor_overlay`),
         // so it can grow past the cell's edges.
         if editing {
-            return base.bg(rgb(0xffffff));
+            return base.bg(colors::cell_bg());
         }
 
         let Some(value) = self.shown_value(cell).filter(|_| !hide_value) else {
@@ -1627,7 +1571,7 @@ impl Workbook {
                 .size(px(FILL_HANDLE))
                 .bg(colors::accent())
                 .border_1()
-                .border_color(rgb(0xffffff))
+                .border_color(colors::surface())
                 .cursor(CursorStyle::Crosshair)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1690,7 +1634,7 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .whitespace_nowrap()
-                .bg(rgb(0xffffff))
+                .bg(colors::cell_bg())
                 .border_2()
                 .border_color(colors::accent())
                 .cursor_text()
@@ -1776,6 +1720,7 @@ macro_rules! handlers {
 
 impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        theme::set_current(theme::Theme::for_appearance(window.appearance()));
         let title = self.window_title();
         if title != self.title {
             window.set_window_title(&title);
@@ -1790,7 +1735,7 @@ impl Render for Workbook {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0xffffff))
+            .bg(colors::surface())
             .text_color(colors::text())
             .text_sm()
             .on_mouse_move(cx.listener(Self::on_mouse_move))

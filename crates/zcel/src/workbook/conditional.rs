@@ -673,7 +673,7 @@ impl Workbook {
                     .and_then(|b| b.color)
                     .map_or(colors::header_border(), color),
             )
-            .bg(sample.fill.map_or(gpui::white(), |c| color(c).into()))
+            .bg(sample.fill.map_or(colors::surface(), color))
             .text_xs()
             .whitespace_nowrap()
             .child(PRESETS[self.conditional.preset % PRESETS.len()].0)
@@ -720,7 +720,7 @@ impl Workbook {
             .rounded_sm()
             .border_1()
             .border_color(colors::header_border())
-            .bg(gpui::white())
+            .bg(colors::surface())
             .whitespace_nowrap()
             .text_xs()
             .child(label.into())
@@ -763,7 +763,7 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_1()
             .border_color(if focused {
                 colors::accent()
@@ -831,7 +831,7 @@ impl Workbook {
                 styled_text(swatch, &style)
                     .when_some(style.fill, |d, fill| d.bg(color(fill)))
                     .when_some(style.borders.top, |d, b| {
-                        d.border_color(b.color.map_or(rgb(0x000000), color))
+                        d.border_color(b.color.map_or(colors::auto_border(), color))
                     })
                     .child("AaBbCcYyZz")
             }
@@ -959,7 +959,7 @@ impl Workbook {
             .w(px(PANEL_W))
             .flex()
             .flex_col()
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_1()
             .border_color(colors::header_border())
             .rounded_md()
