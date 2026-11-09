@@ -109,6 +109,7 @@ impl GridState {
                 formula: previous,
             }),
             validation: None,
+            links: None,
             size: None,
             sheet: None,
             view: self.view(),
@@ -119,7 +120,7 @@ impl GridState {
 
     /// Selects `range` on the current sheet, with the active cell at its
     /// top-left, and scrolls to it.
-    fn select_range(&mut self, range: CellRange) {
+    pub(super) fn select_range(&mut self, range: CellRange) {
         self.active = self.merge_anchor(range.start);
         self.anchor = range.start;
         self.extent = range.end;

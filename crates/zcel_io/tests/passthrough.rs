@@ -155,6 +155,7 @@ const OWNED_ELEMENTS: &[&str] = &[
     "mergeCells",
     "conditionalFormatting",
     "dataValidations",
+    "hyperlinks",
     "extLst",
 ];
 
@@ -169,7 +170,8 @@ fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
         let (before, after) = (entries(&path), entries(&saved));
 
         for (name, bytes) in &before {
-            if OWNED_PARTS.contains(&name.as_str()) {
+            // Sheet relationships are checked below, hyperlinks aside.
+            if OWNED_PARTS.contains(&name.as_str()) || name.starts_with("xl/worksheets/_rels/") {
                 continue;
             }
             let Some(now) = after.get(name) else {
@@ -206,9 +208,24 @@ fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
                 );
             }
         }
-        for name in before.keys() {
-            if name.starts_with("xl/worksheets/_rels/") {
-                assert!(after.contains_key(name), "{file}: {name}");
+        // A sheet's relationships other than its hyperlinks (which zcel
+        // writes afresh) survive as written.
+        for (name, bytes) in &before {
+            if !name.starts_with("xl/worksheets/_rels/") {
+                continue;
+            }
+            let kept: Vec<(String, String)> = after
+                .get(name)
+                .map(|b| children(&String::from_utf8(b.clone()).unwrap()))
+                .unwrap_or_default();
+            for (_, rel) in children(&String::from_utf8(bytes.clone()).unwrap()) {
+                if rel.contains("relationships/hyperlink\"") {
+                    continue;
+                }
+                assert!(
+                    kept.iter().any(|(_, k)| *k == rel),
+                    "{file}: {name} lost {rel}"
+                );
             }
         }
         // The workbook keeps what Excel put around the sheets.

@@ -23,9 +23,9 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, CellInput, ColumnFilter, DEFAULT_ROW_POINTS, DefinedName, FilterSnapshot,
-    KeptFormula, LinesUndo, MAX_MERGE_CELLS, MergeError, NameError, RemovedSheet, RowHeight,
-    SheetError, SheetVisibility, SortError, SortKey, SortUndo, StyleEdit, ValidationRule,
-    ValidationSnapshot, compare_values,
+    Hyperlink, KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError,
+    NameError, RemovedSheet, RowHeight, SheetError, SheetVisibility, SortError, SortKey, SortUndo,
+    StyleEdit, ValidationRule, ValidationSnapshot, compare_values,
 };
 
 pub use book::{ConditionalEval, RuleError};

@@ -258,7 +258,7 @@ fn finish(open: Open) -> Option<FileValidation> {
 }
 
 /// A range of an sqref: `B2`, `B2:D9`, or whole columns or rows (`A:C`, `2:5`).
-fn parse_range(text: &str) -> Option<CellRange> {
+pub(crate) fn parse_range(text: &str) -> Option<CellRange> {
     let text = text.replace('$', "");
     let (a, b) = text.split_once(':').unwrap_or((&text, &text));
     if let (Ok(a), Ok(b)) = (a.parse::<CellRef>(), b.parse::<CellRef>()) {

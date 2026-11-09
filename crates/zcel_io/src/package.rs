@@ -27,6 +27,8 @@ use quick_xml::events::{BytesStart, Event};
 use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
+use zcel_core::{CellRange, Hyperlink, LinkTarget};
+
 use crate::{Error, Format};
 
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
@@ -58,6 +60,7 @@ const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "mergeCells",
     "conditionalFormatting",
     "dataValidations",
+    "hyperlinks",
 ];
 
 /// Worksheet extensions the book models: x14 conditional formatting and
@@ -363,6 +366,23 @@ pub(crate) fn merge(
                 let orig_doc = orig_sheet_docs
                     .remove(&p.part)
                     .ok_or_else(|| malformed(&p.part))?;
+                // The sheet's relationships: the original's, minus those of
+                // the elements the generated sheet brings, plus its own.
+                let rels_name = rels_part(&p.part);
+                let orig_rels = text(&mut orig, &rels_name);
+                let gen_rels = text(&mut built, &rels_part(&gen_sheet.part));
+                let (gen_xml, rels_xml) =
+                    merge_sheet_rels(orig_rels.as_deref(), gen_rels.as_deref(), &gen_xml)?;
+                match (rels_xml, orig_rels.is_some()) {
+                    (Some(xml), true) => {
+                        replaced.insert(rels_name, xml.into_bytes());
+                    }
+                    (Some(xml), false) => added.push((rels_name, xml.into_bytes())),
+                    (None, true) => {
+                        removed.insert(rels_name);
+                    }
+                    (None, false) => {}
+                }
                 let merged = merge_sheet(&orig_doc, &gen_xml, &renumber)?;
                 replaced.insert(p.part.clone(), merged.into_bytes());
             }
@@ -582,27 +602,7 @@ pub(crate) fn merge(
     replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
 
     // The original's entries in their order, then the new ones.
-    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = SimpleFileOptions::default();
-    for i in 0..orig.len() {
-        let entry = orig.by_index(i).map_err(zip_error)?;
-        let name = entry.name().map_err(zip_error)?.into_owned();
-        if removed.contains(&name) {
-            continue;
-        }
-        if let Some(bytes) = replaced.remove(&name) {
-            drop(entry);
-            out.start_file(name, options).map_err(zip_error)?;
-            out.write_all(&bytes)?;
-            continue;
-        }
-        out.raw_copy_file(entry).map_err(zip_error)?;
-    }
-    for (name, bytes) in replaced.into_iter().chain(added) {
-        out.start_file(name, options).map_err(zip_error)?;
-        out.write_all(&bytes)?;
-    }
-    Ok(out.finish().map_err(zip_error)?.into_inner())
+    rewrite_zip(&mut orig, replaced, &removed, added)
 }
 
 /// Where one of the book's sheets ends up in the merged package.
@@ -618,6 +618,7 @@ struct Placed {
 
 /// A `<sheet>` of a workbook part, with the part it refers to.
 struct SheetEntry {
+    name: String,
     sheet_id: u32,
     rid: String,
     part: String,
@@ -634,6 +635,7 @@ fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
         .iter()
         .filter_map(|sheet| {
             let tag = Tag::parse(&sheet.xml)?;
+            let name = tag.get("name")?;
             let sheet_id = tag.get("sheetId")?.parse().ok()?;
             let rid = tag
                 .attrs
@@ -642,6 +644,7 @@ fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
                 .map(|(_, v)| unescape(v))?;
             let rel = rels.by_id(&rid)?;
             Some(SheetEntry {
+                name,
                 sheet_id,
                 rid,
                 part: rel.part("xl"),
@@ -978,6 +981,21 @@ impl Rels {
         Doc::parse(xml).map(|doc| Self { doc })
     }
 
+    /// A relationships part with nothing in it yet.
+    fn empty() -> Self {
+        Self {
+            doc: Doc {
+                prolog: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                    .to_owned(),
+                root: Tag {
+                    name: "Relationships".to_owned(),
+                    attrs: vec![("xmlns".to_owned(), PACKAGE_RELS_NS.to_owned())],
+                },
+                children: Vec::new(),
+            },
+        }
+    }
+
     fn all(&self) -> Vec<Rel> {
         self.doc
             .children_named("Relationship")
@@ -1011,6 +1029,19 @@ impl Rels {
             name: "Relationship".to_owned(),
             xml: format!(
                 r#"<Relationship Id="{}" Type="{}" Target="{}"/>"#,
+                escape(id),
+                escape(kind),
+                escape(target)
+            ),
+        });
+    }
+
+    /// Adds a relationship to something outside the package.
+    fn add_external(&mut self, id: &str, kind: &str, target: &str) {
+        self.doc.children.push(Child {
+            name: "Relationship".to_owned(),
+            xml: format!(
+                r#"<Relationship Id="{}" Type="{}" Target="{}" TargetMode="External"/>"#,
                 escape(id),
                 escape(kind),
                 escape(target)
@@ -1363,6 +1394,224 @@ fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
     Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
 }
 
+// ---- Hyperlinks --------------------------------------------------------
+
+const HYPERLINK_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+const PACKAGE_RELS_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+/// The hyperlinks of every worksheet in the file at `path`, by sheet name:
+/// the cells each covers and where it goes. `None` if the package cannot
+/// be read.
+pub(crate) fn read_hyperlinks(path: &Path) -> Option<HashMap<String, Vec<(CellRange, Hyperlink)>>> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).ok()?;
+    let workbook = Doc::parse(&text(&mut zip, WORKBOOK)?)?;
+    let rels = Rels::parse(&text(&mut zip, WORKBOOK_RELS)?)?;
+    let mut out = HashMap::new();
+    for sheet in sheet_entries(&workbook, &rels) {
+        let Some(xml) = text(&mut zip, &sheet.part) else {
+            continue;
+        };
+        let Some(doc) = Doc::parse(&xml) else {
+            continue;
+        };
+        let sheet_rels = text(&mut zip, &rels_part(&sheet.part)).and_then(|xml| Rels::parse(&xml));
+        let links: Vec<(CellRange, Hyperlink)> = doc
+            .children_named("hyperlinks")
+            .flat_map(|h| children(&h.xml))
+            .filter_map(|link| {
+                let tag = Tag::parse(&link.xml)?;
+                let range = parse_range(&tag.get("ref")?)?;
+                let location = tag.get("location").filter(|l| !l.is_empty());
+                let rid = tag
+                    .attrs
+                    .iter()
+                    .find(|(k, _)| k == "r:id" || k.ends_with(":id"))
+                    .map(|(_, v)| unescape(v));
+                let target = match rid {
+                    Some(rid) => {
+                        let rel = sheet_rels.as_ref()?.by_id(&rid)?;
+                        match location {
+                            Some(location) => LinkTarget::Url(format!("{}#{location}", rel.target)),
+                            None => LinkTarget::Url(rel.target),
+                        }
+                    }
+                    None => LinkTarget::Location(location?),
+                };
+                Some((
+                    range,
+                    Hyperlink {
+                        target,
+                        tooltip: tag.get("tooltip").filter(|t| !t.is_empty()),
+                    },
+                ))
+            })
+            .collect();
+        if !links.is_empty() {
+            out.insert(sheet.name, links);
+        }
+    }
+    Some(out)
+}
+
+/// A range of a `ref` attribute: `B2`, `B2:D9`, or whole columns or rows.
+fn parse_range(text: &str) -> Option<CellRange> {
+    crate::validation::parse_range(text)
+}
+
+/// The generated package with each sheet's hyperlinks written in:
+/// `links[i]` belongs to the i-th sheet of the workbook. Addresses outside
+/// the workbook go in the sheet's relationships, places in it in the
+/// element itself, as Excel writes them.
+pub(crate) fn with_hyperlinks(
+    generated: &[u8],
+    links: &[&[(CellRange, Hyperlink)]],
+) -> Result<Vec<u8>, Error> {
+    if links.iter().all(|l| l.is_empty()) {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let names = entry_names(&mut zip)?;
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut added: Vec<(String, Vec<u8>)> = Vec::new();
+    for (sheet, links) in sheet_entries(&workbook, &rels).iter().zip(links) {
+        if links.is_empty() {
+            continue;
+        }
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let rels_name = rels_part(&sheet.part);
+        let mut sheet_rels = match text(&mut zip, &rels_name) {
+            Some(xml) => Rels::parse(&xml).ok_or_else(|| malformed(&rels_name))?,
+            None => Rels::empty(),
+        };
+        let mut elements = String::new();
+        for (range, link) in links.iter() {
+            let tooltip = link
+                .tooltip
+                .as_deref()
+                .map(|t| format!(r#" tooltip="{}""#, escape(t)))
+                .unwrap_or_default();
+            let element = match &link.target {
+                LinkTarget::Url(url) => {
+                    let id = sheet_rels.fresh_id();
+                    sheet_rels.add_external(&id, HYPERLINK_REL, url);
+                    format!(r#"<hyperlink ref="{range}" r:id="{id}"{tooltip}/>"#)
+                }
+                LinkTarget::Location(location) => format!(
+                    r#"<hyperlink ref="{range}" location="{}"{tooltip}/>"#,
+                    escape(location)
+                ),
+            };
+            elements.push_str(&element);
+        }
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert(
+            "hyperlinks",
+            vec![format!("<hyperlinks>{elements}</hyperlinks>")],
+        );
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+        if !sheet_rels.doc.children.is_empty() {
+            let xml = sheet_rels.to_xml().into_bytes();
+            if names.contains(&rels_name) {
+                replaced.insert(rels_name, xml);
+            } else {
+                added.push((rels_name, xml));
+            }
+        }
+    }
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), added)
+}
+
+/// The generated sheet with its relationship ids renumbered after the
+/// original's, and the relationships part for the merged sheet: the
+/// original's, minus those of elements zcel owns (hyperlinks), plus the
+/// generated ones. `None` when nothing is left to relate.
+fn merge_sheet_rels(
+    original: Option<&str>,
+    generated: Option<&str>,
+    sheet_xml: &str,
+) -> Result<(String, Option<String>), Error> {
+    let mut rels = match original {
+        Some(xml) => Rels::parse(xml).ok_or_else(|| malformed("a worksheet's relationships"))?,
+        None => Rels::empty(),
+    };
+    rels.remove(|r| r.kind.ends_with("/hyperlink"));
+    let mut sheet_xml = sheet_xml.to_owned();
+    if let Some(generated) = generated {
+        let generated = Rels::parse(generated)
+            .ok_or_else(|| malformed("a generated worksheet's relationships"))?;
+        let mut renamed: Vec<(String, String)> = Vec::new();
+        for child in &generated.doc.children {
+            let Some((mut tag, inner)) = split_element(&child.xml) else {
+                continue;
+            };
+            let Some(old) = tag.get("Id") else {
+                continue;
+            };
+            let id = rels.fresh_id();
+            tag.set("Id", escape(&id));
+            rels.doc.children.push(Child {
+                name: child.name.clone(),
+                xml: tag.to_xml(inner),
+            });
+            renamed.push((old, id));
+        }
+        // Ids are renamed through a stage no id matches, so a swap of two
+        // ids cannot catch the same attribute twice.
+        for (i, (old, _)) in renamed.iter().enumerate() {
+            sheet_xml = sheet_xml.replace(
+                &format!(r#"r:id="{}""#, escape(old)),
+                &format!(r#"r:id="\0{i}""#),
+            );
+        }
+        for (i, (_, new)) in renamed.iter().enumerate() {
+            sheet_xml = sheet_xml.replace(
+                &format!(r#"r:id="\0{i}""#),
+                &format!(r#"r:id="{}""#, escape(new)),
+            );
+        }
+    }
+    let rels_xml = (!rels.doc.children.is_empty()).then(|| rels.to_xml());
+    Ok((sheet_xml, rels_xml))
+}
+
+/// The archive with `replaced` entries rewritten, `removed` left out and
+/// `added` appended, every other entry copied as it is.
+fn rewrite_zip(
+    zip: &mut Zip<'_>,
+    mut replaced: HashMap<String, Vec<u8>>,
+    removed: &HashSet<String>,
+    added: Vec<(String, Vec<u8>)>,
+) -> Result<Vec<u8>, Error> {
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default();
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i).map_err(zip_error)?;
+        let name = entry.name().map_err(zip_error)?.into_owned();
+        if removed.contains(&name) {
+            continue;
+        }
+        if let Some(bytes) = replaced.remove(&name) {
+            drop(entry);
+            out.start_file(name, options).map_err(zip_error)?;
+            out.write_all(&bytes)?;
+            continue;
+        }
+        out.raw_copy_file(entry).map_err(zip_error)?;
+    }
+    for (name, bytes) in replaced.into_iter().chain(added) {
+        out.start_file(name, options).map_err(zip_error)?;
+        out.write_all(&bytes)?;
+    }
+    Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1438,7 +1687,6 @@ mod tests {
                 "mergeCells",
                 "conditionalFormatting",
                 "dataValidations",
-                "hyperlinks",
                 "pageMargins",
                 "pageSetup",
                 "drawing",
@@ -1447,6 +1695,9 @@ mod tests {
                 "extLst"
             ]
         );
+        // Hyperlinks are the book's: with none in the generated sheet, the
+        // file's go.
+        assert!(doc.child("hyperlinks").is_none());
         // The file's namespaces plus the generated one it lacked.
         assert!(doc.root.has("xmlns:xr") && doc.root.has("xmlns:x14ac"));
         assert_eq!(
@@ -1486,7 +1737,6 @@ mod tests {
         assert!(ext.contains("x14:dataValidations"), "{ext}");
         assert!(!ext.contains("x14:conditionalFormattings"), "{ext}");
         for kept in [
-            r#"<hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks>"#,
             r#"<pageSetup orientation="landscape" r:id="rId2"/>"#,
             r#"<drawing r:id="rId3"/>"#,
             r#"<legacyDrawing r:id="rId4"/>"#,

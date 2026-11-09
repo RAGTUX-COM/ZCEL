@@ -23,7 +23,7 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC" | "QUARTILE.EXC" => (2, Some(2)),
         "IF" | "INDEX" | "MATCH" | "FIND" | "SEARCH" | "SUMIF" | "AVERAGEIF" | "LOOKUP"
         | "RANK" | "RANK.EQ" | "RANK.AVG" | "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" => (2, Some(3)),
-        "IRR" => (1, Some(2)),
+        "IRR" | "HYPERLINK" => (1, Some(2)),
         "TRANSPOSE" | "ANCHORARRAY" | "SINGLE" => (1, Some(1)),
         "UNIQUE" => (1, Some(3)),
         "FILTER" => (2, Some(3)),

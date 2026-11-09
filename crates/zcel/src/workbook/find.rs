@@ -354,7 +354,7 @@ impl Workbook {
         )
     }
 
-    fn row(label: &'static str) -> Div {
+    pub(super) fn row(label: &'static str) -> Div {
         div()
             .h(px(ROW_H))
             .flex()
@@ -371,7 +371,7 @@ impl Workbook {
     }
 
     /// A clickable label. Clicks keep the focus where it is.
-    fn find_button(
+    pub(super) fn find_button(
         &self,
         label: &'static str,
         enabled: bool,

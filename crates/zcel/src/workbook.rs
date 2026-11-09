@@ -169,6 +169,7 @@ mod conditional;
 mod document;
 mod filter;
 mod find;
+mod links;
 mod merges;
 mod name_box;
 mod panes;
@@ -369,6 +370,8 @@ pub struct Workbook {
     name_box: Option<name_box::NameBox>,
     name_box_focus: FocusHandle,
     find: find::FindBar,
+    /// The link bar.
+    links: links::LinkBar,
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
     /// The Data Validation dialog and list dropdown.
@@ -407,6 +410,7 @@ impl Workbook {
             name_box: None,
             name_box_focus: cx.focus_handle(),
             find: find::FindBar::new(cx),
+            links: links::LinkBar::new(cx),
             filter_menu: None,
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
@@ -513,6 +517,14 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus);
+        // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
+        if event.modifiers.platform
+            && event.click_count == 1
+            && self.state.editor().is_none()
+            && self.follow_link(cell, cx)
+        {
+            return;
+        }
         let extend = event.modifiers.shift;
         let was_editing = self.state.editor().is_some();
         self.update(cx, |s| s.click(cell, extend));
@@ -698,7 +710,7 @@ impl Workbook {
             .values_in(line)
             .filter(|(at, _)| self.state.merge_at(*at).is_none())
             .filter_map(|(at, value)| {
-                let style = self.state.style_at(at);
+                let style = self.shown_style(at);
                 GridState::content_height(value, &style, |text, width| {
                     let width =
                         width.unwrap_or(self.state.col_width(at.col) - crate::state::CELL_CHROME);
@@ -911,7 +923,8 @@ impl Workbook {
         let selection = self.state.selection();
         let is_active = cell == self.state.active();
         let selected = selection.contains(cell) && !selection.is_single();
-        let style = self.state.style_at(cell);
+        let linked = self.state.link_target(cell).is_some();
+        let style = links::link_look(self.state.style_at(cell), linked);
         // A merged cell is drawn over its cells (see `merge_layer`); they
         // pass clicks on to it. Data bars and icons are not drawn under it.
         let merge = self.state.merge_at(cell);
@@ -937,6 +950,7 @@ impl Workbook {
             .when(!layout.covered, |d| d.border_r_1())
             .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
             .when(is_active, |d| d.border_2().border_color(colors::accent()))
+            .when(linked, |d| d.cursor_pointer())
             .when(
                 self.state.point_range().is_some_and(|r| r.contains(cell)),
                 |d| d.bg(colors::point_bg()),
@@ -1088,10 +1102,11 @@ impl Workbook {
             - HEADER_H
             - tabs::TAB_BAR_H
             - self.find.height()
+            - self.links.height()
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
         // Where the cell area starts, from the top of the window.
-        let top = BAR_H + self.find.height() + self.conditional.height();
+        let top = BAR_H + self.find.height() + self.links.height() + self.conditional.height();
         // Rows whose text wraps take the height that text needs.
         self.state.fit_wrapped_rows(|text, style, width| {
             styling::wrapped_height(window, text, style, width)
@@ -1155,7 +1170,7 @@ impl Workbook {
                 .map(|(col, spill)| {
                     let cell = CellRef::new(row, col);
                     let text = self.shown_value(cell).map(|value| value.to_string());
-                    let style = self.state.style_at(cell);
+                    let style = self.shown_style(cell);
                     let x = self.state.col_offset(col) - self.state.col_offset(spill.from)
                         + styling::text_x(&style, self.state.col_width(col), spill.text_width);
                     let text = div()
@@ -1413,6 +1428,7 @@ impl Workbook {
                     .gap_3()
                     .child(self.state.mode_label())
                     .children(self.kept_hint().map(SharedString::from))
+                    .children(self.link_hint().map(SharedString::from))
                     .children(self.state.error().map(|e| {
                         div()
                             .text_color(colors::error())
@@ -1594,8 +1610,10 @@ impl Render for Workbook {
         let root = Self::on_merge_actions(root, cx);
 
         let root = self.find_actions(root, cx);
+        let root = self.link_actions(root, cx);
         let root = self.conditional_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
+        let link_bar = self.render_link_bar(window, cx);
         let rule_bar = self.render_rule_bar(window, cx);
         let rules_panel = self.render_rules_panel(cx);
         let tabs = self.render_tabs(window, cx);
@@ -1603,6 +1621,7 @@ impl Render for Workbook {
         let validation_popups = self.render_validation_popups(window, cx);
         root.child(self.render_formula_bar(cx))
             .children(find_bar)
+            .children(link_bar)
             .children(rule_bar)
             .child(grid)
             .child(tabs)
@@ -1685,6 +1704,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     }
     bindings.extend(styling::key_bindings());
     bindings.extend(validation::key_bindings());
+    bindings.extend(links::key_bindings());
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
@@ -1736,7 +1756,10 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Find Next", FindNext),
                 MenuItem::action("Find Previous", FindPrevious),
                 MenuItem::action("Go To…", GoTo),
-            ],
+            ]
+            .into_iter()
+            .chain(links::menu_items())
+            .collect(),
         },
         panes::view_menu(),
         Menu {

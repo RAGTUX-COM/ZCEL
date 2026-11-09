@@ -291,8 +291,23 @@ a part-level diff of the two packages shows only the parts zcel edited.
   regenerated shared strings and are lost; named cell styles
   (`cellStyleXfs`) and themed colours are still the generated defaults; a
   book not loaded from an xlsx file is written from scratch.
-- **M** Hyperlinks: model, read, write, click to open, Insert Hyperlink
-  command, HYPERLINK function.
+- **M** ~~Hyperlinks: model, read, write, click to open, Insert Hyperlink
+  command, HYPERLINK function.~~ Done 2026-11-09. `Book` keeps a
+  `Hyperlink` (a `LinkTarget::Url` outside the workbook or a
+  `LinkTarget::Location` in it, plus a tooltip) per block of cells
+  (`zcel_core/src/book/links.rs`); blocks never overlap, move with rows
+  and columns, follow sheet renames and are undoable. `HYPERLINK(link,
+  [friendly])` evaluates to its friendly name and `Book::link_target`
+  reads the link off the formula. Files: `<hyperlinks>` and the sheet's
+  external relationships are read and written for any cell (numbers,
+  formulas, ranges), and the merge keeps a sheet's other relationships.
+  In the window: Edit > Hyperlink… (Cmd+K) opens a link bar with address
+  and text fields, Open Hyperlink and Remove Hyperlink; linked cells are
+  drawn blue and underlined unless styled; Cmd+click (Ctrl elsewhere)
+  follows a link, selecting cells in the workbook or opening an address
+  outside it; the status bar shows the active cell's address and
+  tooltip. Gaps: links do not copy, fill or sort with their cells; no
+  hover tooltip; no Hyperlink cell style (visited colour).
 - **M** Cell notes (legacy comments with VML) and threaded comments read and
   written, shown on hover, editable from a context menu.
 - **M** Print settings as a preserved blob first (`pageSetup`, `pageMargins`,

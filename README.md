@@ -49,7 +49,7 @@ rules (whole numbers, decimals, lists, dates, times, text lengths and custom
 formulas, with their input messages and error alerts, including the
 extension form Excel uses for lists read from other sheets), column widths,
 row heights, hidden rows and columns, frozen panes, hidden sheets, merged
-cells and the 1904 date system. Saving a file writes into the package it
+cells, hyperlinks and the 1904 date system. Saving a file writes into the package it
 came from, so what zcel does not model (the VBA project, charts, pictures,
 comments, tables, pivot tables, print settings and anything else) stays
 as it was. Opening a file reports what zcel holds but does not show, and

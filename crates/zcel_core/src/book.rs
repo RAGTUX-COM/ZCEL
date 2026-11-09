@@ -19,6 +19,7 @@ mod calc;
 mod conditional;
 mod filter;
 mod hidden;
+mod links;
 mod merges;
 mod names;
 mod sort;
@@ -27,6 +28,7 @@ mod validation;
 
 pub use conditional::{ConditionalEval, RuleError};
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
+pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
@@ -210,6 +212,8 @@ struct Grid {
     show_formulas: bool,
     /// Merged ranges, which never overlap.
     merges: Vec<CellRange>,
+    /// Hyperlinks and the cells each covers, which never overlap.
+    links: Vec<(CellRange, Hyperlink)>,
     /// Data validation rules, whose cells never overlap.
     validations: Vec<ValidationRule>,
     /// Conditional formats, highest priority first.
@@ -331,6 +335,7 @@ struct Layout {
     filter: Option<AutoFilter>,
     frozen: Frozen,
     merges: Vec<CellRange>,
+    links: Vec<(CellRange, Hyperlink)>,
     conditional: Vec<ConditionalRule>,
 }
 
@@ -521,6 +526,7 @@ impl Book {
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
+        self.rename_sheet_in_links(&old, Some(name));
         self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
@@ -573,6 +579,7 @@ impl Book {
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
         self.rename_sheet_in_validations(&old, None);
+        self.rename_sheet_in_links(&old, None);
         self.rename_sheet_in_conditional(&old, None);
 
         for addr in &reader_addrs {
@@ -1240,6 +1247,7 @@ impl Book {
             filter: grid.filter.clone(),
             frozen: grid.frozen,
             merges: grid.merges.clone(),
+            links: grid.links.clone(),
             conditional: grid.conditional.clone(),
         };
         let names = self.names.clone();
@@ -1287,6 +1295,7 @@ impl Book {
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
             grid.merges = layout.merges;
+            grid.links = layout.links;
             grid.conditional = layout.conditional;
         }
         for (addr, cell) in before {
@@ -1355,6 +1364,7 @@ impl Book {
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);
             merges::shift_lines(grid, &edit);
+            links::shift_lines(grid, &edit);
         }
 
         let mut affected: Vec<Addr> = self
