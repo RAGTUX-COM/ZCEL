@@ -131,12 +131,30 @@ fn saving_and_loading_again_keeps_what_the_book_holds() {
             .unwrap_or_else(|e| panic!("{file}: save: {e}"));
         let again = zcel_io::load(&saved).unwrap_or_else(|e| panic!("{file}: reload: {e}"));
         // Formulas kept from the original are written back as they were,
-        // so they are kept again; nothing else should need a warning.
+        // so they are kept again, and content zcel does not model is
+        // carried through, so it is reported again, as it was. Nothing
+        // else should need a warning: what was not understood is gone.
+        let carried = |report: &zcel_io::LoadReport| -> Vec<zcel_io::Warning> {
+            report
+                .warnings()
+                .iter()
+                .filter(|w| {
+                    matches!(w, zcel_io::Warning::Unsupported { what, .. } if what.kept_on_save())
+                })
+                .cloned()
+                .collect()
+        };
+        assert_eq!(carried(&again.report), carried(&loaded.report), "{file}");
         let unexpected: Vec<_> = again
             .report
             .warnings()
             .iter()
-            .filter(|w| !matches!(w, zcel_io::Warning::KeptFormulas { .. }))
+            .filter(|w| {
+                !matches!(
+                    w,
+                    zcel_io::Warning::KeptFormulas { .. } | zcel_io::Warning::Unsupported { .. }
+                )
+            })
             .collect();
         assert!(
             unexpected.is_empty(),

@@ -1,0 +1,409 @@
+//! Saving into the file a book came from keeps every part zcel does not
+//! model, byte for byte, and every worksheet element it does not own.
+//! The fixtures are the Excel-saved corpus and the Excel-made workbook with
+//! parts added the way Excel writes them.
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use quick_xml::Reader;
+use quick_xml::events::Event;
+use zcel_core::Book;
+
+fn corpus() -> Vec<PathBuf> {
+    let dir = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/corpus"
+    ));
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "xlsx" || e == "xlsm"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn corpus_file(name: &str) -> PathBuf {
+    corpus()
+        .into_iter()
+        .find(|p| p.file_name().unwrap() == name)
+        .unwrap_or_else(|| panic!("{name} in the corpus"))
+}
+
+fn excel_made() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/excel-made.xlsx"
+    ))
+}
+
+/// Every entry of the package at `path`, by name.
+fn entries(path: &Path) -> HashMap<String, Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut out = HashMap::new();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        out.insert(entry.name().unwrap().into_owned(), bytes);
+    }
+    out
+}
+
+fn xml(entries: &HashMap<String, Vec<u8>>, name: &str) -> String {
+    String::from_utf8(
+        entries
+            .get(name)
+            .unwrap_or_else(|| panic!("{name}"))
+            .clone(),
+    )
+    .unwrap()
+}
+
+/// The root's children of an XML part: each one's local name and its text
+/// as written.
+fn children(xml: &str) -> Vec<(String, String)> {
+    let mut reader = Reader::from_str(xml);
+    let mut depth = 0;
+    let mut out = Vec::new();
+    let (mut start, mut name) = (0, String::new());
+    loop {
+        let before = reader.buffer_position() as usize;
+        let event = reader.read_event().unwrap();
+        let after = reader.buffer_position() as usize;
+        match event {
+            Event::Eof => return out,
+            Event::Start(e) => {
+                if depth == 1 {
+                    start = before;
+                    name = e.local_name().as_ref().to_owned();
+                }
+                depth += 1;
+            }
+            Event::Empty(e) if depth == 1 => {
+                out.push((
+                    e.local_name().as_ref().to_owned(),
+                    xml[before..after].to_owned(),
+                ));
+            }
+            Event::End(_) => {
+                depth -= 1;
+                if depth == 1 {
+                    out.push((std::mem::take(&mut name), xml[start..after].to_owned()));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `source` written to `dir/name` with every XML entry passed through
+/// `edit` and `extra` entries added.
+fn patched(
+    source: &Path,
+    dir: &Path,
+    name: &str,
+    extra: &[(&str, &str)],
+    mut edit: impl FnMut(&str, &mut String),
+) -> PathBuf {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(source).unwrap()).unwrap();
+    let path = dir.join(name);
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if let Ok(mut text) = String::from_utf8(bytes.clone()) {
+            edit(&name, &mut text);
+            bytes = text.into_bytes();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    for (name, text) in extra {
+        out.start_file(*name, options).unwrap();
+        out.write_all(text.as_bytes()).unwrap();
+    }
+    out.finish().unwrap();
+    path
+}
+
+/// Parts zcel writes itself, whose bytes change on every save.
+const OWNED_PARTS: &[&str] = &[
+    "[Content_Types].xml",
+    "xl/workbook.xml",
+    "xl/_rels/workbook.xml.rels",
+    "xl/styles.xml",
+    "xl/sharedStrings.xml",
+    "xl/metadata.xml",
+    "xl/calcChain.xml",
+];
+
+/// Worksheet elements zcel writes itself, or merges.
+const OWNED_ELEMENTS: &[&str] = &[
+    "sheetPr",
+    "dimension",
+    "sheetViews",
+    "sheetFormatPr",
+    "cols",
+    "sheetData",
+    "autoFilter",
+    "mergeCells",
+    "conditionalFormatting",
+    "dataValidations",
+    "extLst",
+];
+
+#[test]
+fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
+    let dir = tempfile::tempdir().unwrap();
+    for path in corpus() {
+        let file = path.file_name().unwrap().to_str().unwrap();
+        let book = zcel_io::load(&path).unwrap().book;
+        let saved = dir.path().join(file);
+        zcel_io::save_as(&book, book.first_sheet(), &saved, Some(&path)).unwrap();
+        let (before, after) = (entries(&path), entries(&saved));
+
+        for (name, bytes) in &before {
+            if OWNED_PARTS.contains(&name.as_str()) {
+                continue;
+            }
+            let Some(now) = after.get(name) else {
+                panic!("{file}: {name} was dropped");
+            };
+            if name.starts_with("xl/worksheets/") && name.ends_with(".xml") {
+                // Elements zcel does not own survive as written.
+                let kept = children(&String::from_utf8(now.clone()).unwrap());
+                for (element, text) in children(&String::from_utf8(bytes.clone()).unwrap()) {
+                    if OWNED_ELEMENTS.contains(&element.as_str()) {
+                        continue;
+                    }
+                    assert!(
+                        kept.iter().any(|(_, t)| *t == text),
+                        "{file}: {name} lost <{element}>: {text}"
+                    );
+                }
+            } else {
+                assert_eq!(now, bytes, "{file}: {name} changed");
+            }
+        }
+        // The calculation chain is Excel's to rebuild; the rest of the
+        // package is still bound in.
+        assert!(!after.contains_key("xl/calcChain.xml"), "{file}");
+        let rels = xml(&after, "xl/_rels/workbook.xml.rels");
+        assert!(!rels.contains("calcChain"), "{file}: {rels}");
+        let types = xml(&after, "[Content_Types].xml");
+        assert!(!types.contains("calcChain"), "{file}: {types}");
+        for name in after.keys() {
+            if name.ends_with(".xml") && !name.ends_with(".rels") && name != "[Content_Types].xml" {
+                assert!(
+                    types.contains(&format!("PartName=\"/{name}\"")),
+                    "{file}: {name} has no content type"
+                );
+            }
+        }
+        for name in before.keys() {
+            if name.starts_with("xl/worksheets/_rels/") {
+                assert!(after.contains_key(name), "{file}: {name}");
+            }
+        }
+        // The workbook keeps what Excel put around the sheets.
+        let workbook = xml(&after, "xl/workbook.xml");
+        assert!(workbook.contains("<fileVersion"), "{file}");
+        assert!(workbook.contains(r#"fullCalcOnLoad="1""#), "{file}");
+        if file == "macros.xlsm" {
+            assert!(types.contains("macroEnabled.main+xml"), "{types}");
+            assert_eq!(before["xl/vbaProject.bin"], after["xl/vbaProject.bin"]);
+        }
+    }
+}
+
+#[test]
+fn renamed_added_and_deleted_sheets_each_keep_or_lose_their_own_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus_file("tables.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let tables = book.first_sheet();
+    book.rename_sheet(tables, "Renamed").unwrap();
+    let extra = book.add_sheet(Some("Extra"), None).unwrap();
+    book.set_input(extra, "A1".parse().unwrap(), "new").unwrap();
+    let saved = dir.path().join("renamed.xlsx");
+    zcel_io::save_as(&book, tables, &saved, Some(&source)).unwrap();
+
+    let (before, after) = (entries(&source), entries(&saved));
+    // The renamed sheet keeps its part, its table and its relationships.
+    assert_eq!(
+        before["xl/tables/table1.xml"],
+        after["xl/tables/table1.xml"]
+    );
+    assert_eq!(
+        before["xl/worksheets/_rels/sheet1.xml.rels"],
+        after["xl/worksheets/_rels/sheet1.xml.rels"]
+    );
+    let sheet1 = xml(&after, "xl/worksheets/sheet1.xml");
+    assert!(sheet1.contains(r#"<tableParts count="1"><tablePart r:id="rId1"/></tableParts>"#));
+    let workbook = xml(&after, "xl/workbook.xml");
+    assert!(
+        workbook.contains(r#"<sheet name="Renamed" sheetId="1" r:id="rId1"/>"#),
+        "{workbook}"
+    );
+    // The new sheet gets a part, a relationship and a content type of its
+    // own.
+    assert!(
+        workbook.contains(r#"<sheet name="Extra" sheetId="2" r:id="rId6"/>"#),
+        "{workbook}"
+    );
+    let rels = xml(&after, "xl/_rels/workbook.xml.rels");
+    assert!(rels.contains(r#"Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml""#), "{rels}");
+    assert!(xml(&after, "xl/worksheets/sheet2.xml").contains("<sheetData>"));
+    assert!(xml(&after, "[Content_Types].xml").contains(r#"PartName="/xl/worksheets/sheet2.xml""#));
+    let again = zcel_io::load(&saved).unwrap().book;
+    let names: Vec<&str> = again
+        .sheet_ids()
+        .iter()
+        .map(|s| again.sheet_name(*s))
+        .collect();
+    assert_eq!(names, ["Renamed", "Extra"]);
+    assert_eq!(
+        again
+            .display(again.sheet_ids()[1], "A1".parse().unwrap())
+            .as_deref(),
+        Some("new")
+    );
+
+    // Deleting the original sheet drops its part and relationships; the
+    // sheet made in zcel is still there, and the file still opens.
+    let mut book = again;
+    let renamed = book.sheet_by_name("Renamed").unwrap();
+    book.remove_sheet(renamed).unwrap();
+    let deleted = dir.path().join("deleted.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &deleted, Some(&saved)).unwrap();
+    let after = entries(&deleted);
+    assert!(!after.contains_key("xl/worksheets/sheet1.xml"));
+    assert!(!after.contains_key("xl/worksheets/_rels/sheet1.xml.rels"));
+    let workbook = xml(&after, "xl/workbook.xml");
+    assert!(
+        workbook.contains(r#"<sheets><sheet name="Extra" sheetId="2" r:id="rId6"/></sheets>"#),
+        "{workbook}"
+    );
+    assert!(!xml(&after, "xl/_rels/workbook.xml.rels").contains("sheet1.xml"));
+    assert!(!xml(&after, "[Content_Types].xml").contains("sheet1.xml"));
+    let again = zcel_io::load(&deleted).unwrap().book;
+    assert_eq!(again.sheet_count(), 1);
+}
+
+#[test]
+fn table_formats_stay_valid_while_conditional_formats_are_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    const TABLE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="Items" displayName="Items" ref="A1:B4" headerRowDxfId="1" dataDxfId="2"><autoFilter ref="A1:B4"/><tableColumns count="2"><tableColumn id="1" name="Item" dataDxfId="2"/><tableColumn id="2" name="Amount"/></tableColumns><tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/></table>"#;
+    const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>"#;
+    let path = patched(
+        excel_made(),
+        dir.path(),
+        "table.xlsx",
+        &[
+            ("xl/tables/table1.xml", TABLE),
+            ("xl/worksheets/_rels/sheet1.xml.rels", RELS),
+        ],
+        |name, xml| match name {
+            "[Content_Types].xml" => {
+                *xml = xml.replace(
+                    "</Types>",
+                    "<Override PartName=\"/xl/tables/table1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml\"/></Types>",
+                );
+            }
+            "xl/styles.xml" => {
+                // Three formats: one for a conditional rule, two for the
+                // table.
+                let dxfs = "<dxfs count=\"3\">\
+                    <dxf><font><color rgb=\"FF9C0006\"/></font><fill><patternFill><bgColor rgb=\"FFFFC7CE\"/></patternFill></fill></dxf>\
+                    <dxf><font><b/></font></dxf>\
+                    <dxf><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF00FF00\"/></patternFill></fill></dxf>\
+                    </dxfs>";
+                assert!(xml.contains("<dxfs count=\"0\"/>"), "{xml}");
+                *xml = xml.replace("<dxfs count=\"0\"/>", dxfs);
+            }
+            "xl/worksheets/sheet1.xml" => {
+                *xml = xml.replace(
+                    "</sheetData>",
+                    "</sheetData><conditionalFormatting sqref=\"B2:B3\"><cfRule type=\"cellIs\" dxfId=\"0\" priority=\"1\" operator=\"greaterThan\"><formula>1000</formula></cfRule></conditionalFormatting>",
+                );
+                *xml = xml.replace(
+                    "</worksheet>",
+                    "<tableParts count=\"1\"><tablePart r:id=\"rId1\"/></tableParts></worksheet>",
+                );
+            }
+            _ => {}
+        },
+    );
+    let book = zcel_io::load(&path).unwrap().book;
+    assert_eq!(book.conditional_rules(book.first_sheet()).len(), 1);
+    let saved = dir.path().join("table-again.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &saved, Some(&path)).unwrap();
+
+    let after = entries(&saved);
+    // The table's two formats come first, renumbered; the rule's follows.
+    let table = xml(&after, "xl/tables/table1.xml");
+    assert!(
+        table.contains(r#"headerRowDxfId="0" dataDxfId="1""#),
+        "{table}"
+    );
+    assert!(
+        table.contains(r#"<tableColumn id="1" name="Item" dataDxfId="1"/>"#),
+        "{table}"
+    );
+    let styles = xml(&after, "xl/styles.xml");
+    let dxfs = children(&styles)
+        .into_iter()
+        .find(|(name, _)| name == "dxfs")
+        .map(|(_, xml)| xml)
+        .unwrap();
+    assert!(dxfs.starts_with(r#"<dxfs count="3">"#), "{dxfs}");
+    let formats: Vec<String> = children(&dxfs).into_iter().map(|(_, xml)| xml).collect();
+    assert!(formats[0].contains("<b/>"), "{dxfs}");
+    assert!(formats[1].contains("FF00FF00"), "{dxfs}");
+    assert!(formats[2].contains("FFC7CE"), "{dxfs}");
+    let sheet = xml(&after, "xl/worksheets/sheet1.xml");
+    assert!(sheet.contains(r#"dxfId="2""#), "{sheet}");
+    assert!(sheet.contains("<tableParts"), "{sheet}");
+}
+
+#[test]
+fn saving_an_xlsm_as_xlsx_drops_the_macros_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus_file("macros.xlsm");
+    let book = zcel_io::load(&source).unwrap().book;
+    let saved = dir.path().join("plain.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &saved, Some(&source)).unwrap();
+    let after = entries(&saved);
+    assert!(!after.contains_key("xl/vbaProject.bin"));
+    let types = xml(&after, "[Content_Types].xml");
+    assert!(types.contains("spreadsheetml.sheet.main+xml"), "{types}");
+    assert!(!types.contains("macroEnabled"), "{types}");
+    assert!(!xml(&after, "xl/_rels/workbook.xml.rels").contains("vbaProject"));
+    assert_eq!(
+        entries(&source)["docProps/core.xml"],
+        after["docProps/core.xml"]
+    );
+    assert!(zcel_io::load(&saved).unwrap().report.is_empty());
+}
+
+#[test]
+fn a_book_not_loaded_from_a_package_is_written_from_scratch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fresh.xlsx");
+    std::fs::copy(corpus_file("charts.xlsx"), &path).unwrap();
+    let mut book = Book::new();
+    book.set_input(book.first_sheet(), "A1".parse().unwrap(), "1")
+        .unwrap();
+    zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+    let after = entries(&path);
+    assert!(!after.contains_key("xl/charts/chart1.xml"));
+    assert_eq!(zcel_io::load(&path).unwrap().book.sheet_count(), 1);
+}

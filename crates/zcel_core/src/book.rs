@@ -222,6 +222,9 @@ struct SheetData {
     name: String,
     grid: Grid,
     visibility: SheetVisibility,
+    /// The `sheetId` the file this sheet was loaded from gave it, so a
+    /// save can find its part in that file again whatever it is named now.
+    file_id: Option<u32>,
 }
 
 /// A sheet taken out of a book by [`Book::take_sheet`], with everything
@@ -365,6 +368,7 @@ impl Book {
                 name: "Sheet1".to_owned(),
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
+                file_id: None,
             }],
             next_id: 1,
             date_system: DateSystem::From1900,
@@ -440,9 +444,25 @@ impl Book {
                 name,
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
+                file_id: None,
             },
         );
         Ok(id)
+    }
+
+    /// The `sheetId` the file the sheet was loaded from gave it, if any. It
+    /// follows the sheet through renames and moves, and is how a save finds
+    /// the sheet's part in that file again; a sheet made in zcel has none.
+    pub fn file_sheet_id(&self, sheet: SheetId) -> Option<u32> {
+        self.data(sheet).and_then(|s| s.file_id)
+    }
+
+    /// Records the `sheetId` a file gave the sheet; see
+    /// [`Book::file_sheet_id`]. Meant for loading.
+    pub fn set_file_sheet_id(&mut self, sheet: SheetId, id: Option<u32>) {
+        if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
+            data.file_id = id;
+        }
     }
 
     pub fn sheet_visibility(&self, sheet: SheetId) -> SheetVisibility {

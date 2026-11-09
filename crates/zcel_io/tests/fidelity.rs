@@ -455,7 +455,7 @@ fn loading_reports_what_is_not_kept_or_understood() {
     assert_eq!(
         report.summary().as_deref(),
         Some(
-            "1 chart, 2 notes and 1 hyperlink are not kept, so saving drops them. \
+            "1 chart, 2 notes and 1 hyperlink are kept in the file but not shown. \
              1 defined name, 1 filter condition and 1 conditional formatting rule \
              were not understood and left out."
         )

@@ -12,7 +12,10 @@ tools/oracle/oracle quit                      # quit Excel, saving nothing
 ```
 
 `just oracle ...` runs the same. `ORACLE_TIMEOUT` (seconds, default 120)
-bounds each run.
+bounds each run. `just resave in.xlsx out.xlsx [edits]` saves a file through
+zcel, optionally renaming, adding or deleting sheets or setting cells on
+the way, which is how a change to the writer is checked here: resave the
+corpus, then `open` each result.
 
 ## What each command does
 

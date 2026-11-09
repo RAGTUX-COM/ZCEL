@@ -11,9 +11,9 @@ mod cells;
 mod compare;
 mod conditional;
 mod layout;
-mod macros;
 mod merges;
 mod names;
+mod package;
 mod report;
 mod styles;
 mod survey;
@@ -93,7 +93,8 @@ pub enum Format {
     Csv,
     Xlsx,
     /// xlsx with a VBA project, which the book does not model but a save
-    /// carries over from the file it was loaded from.
+    /// carries over from the file it was loaded from, like every other
+    /// part the book does not hold.
     Xlsm,
 }
 
@@ -151,23 +152,48 @@ pub fn save(book: &Book, sheet: SheetId, path: &Path) -> Result<(), Error> {
 }
 
 /// Like [`save`], also carrying over what `source`, the file the book was
-/// loaded from, holds that the book does not model: today, the VBA project
-/// of an .xlsm file. Without a source the macros come from `path` itself,
-/// which is what saving a file in place needs. Saving as .xlsm with no
-/// macros to carry fails with [`Error::NoMacros`], since Excel would not
-/// open the result.
+/// loaded from, holds that the book does not model: the VBA project,
+/// charts, pictures, comments, tables, pivot tables, print settings,
+/// document properties and anything else. The saved file is that package
+/// with the parts the book models replaced; sheets are matched by the ids
+/// the file gave them, so a renamed sheet keeps its drawings. Without a
+/// source the content comes from `path` itself, which is what saving a file
+/// in place needs. A book that was not loaded from an xlsx file is written
+/// from scratch. Saving as .xlsm with no macros to carry fails with
+/// [`Error::NoMacros`], since Excel would not open the result.
 pub fn save_as(
     book: &Book,
     sheet: SheetId,
     path: &Path,
     source: Option<&Path>,
 ) -> Result<(), Error> {
-    let bytes = match Format::from_path(path)? {
+    let format = Format::from_path(path)?;
+    let bytes = match format {
         Format::Csv => write_csv(book, sheet).into_bytes(),
-        Format::Xlsx => write_xlsx(book, None)?,
-        Format::Xlsm => {
-            let macros = macros::read(source.unwrap_or(path)).ok_or(Error::NoMacros)?;
-            write_xlsx(book, Some(&macros))?
+        Format::Xlsx | Format::Xlsm => {
+            let generated = write_xlsx(book)?;
+            let file_ids: Vec<Option<u32>> = book
+                .sheet_ids()
+                .iter()
+                .map(|&s| book.file_sheet_id(s))
+                .collect();
+            // Only a book loaded from a package has one to save into.
+            let original = file_ids
+                .iter()
+                .any(Option::is_some)
+                .then(|| std::fs::read(source.unwrap_or(path)).ok())
+                .flatten()
+                .filter(|bytes| package::is_package(bytes));
+            match original {
+                Some(original) => {
+                    if format == Format::Xlsm && !package::has_macros(&original) {
+                        return Err(Error::NoMacros);
+                    }
+                    package::merge(&original, &generated, &file_ids, format)?
+                }
+                None if format == Format::Xlsm => return Err(Error::NoMacros),
+                None => generated,
+            }
         }
     };
     replace_file(path, &bytes)
@@ -291,6 +317,12 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
             .find(|(n, _)| n == name)
             .map(|(_, sheet)| *sheet)
     };
+    // The ids the file gave its sheets, by which a save finds their parts.
+    for (name, id) in package::sheet_file_ids(path) {
+        if let Some(sheet) = sheet_named(&name) {
+            book.set_file_sheet_id(sheet, Some(id));
+        }
+    }
 
     // Names before formulas, so formulas link to what they name.
     let mut names_skipped = 0;
@@ -454,18 +486,10 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
     Ok(Loaded { book, report })
 }
 
-fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, Error> {
+/// A package holding what the book models, written from scratch. Saving
+/// into the file a book came from merges this into that file.
+fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
-    if let Some(macros) = macros {
-        // The writer takes the VBA project from a file.
-        let mut project = tempfile::NamedTempFile::new()?;
-        project.write_all(&macros.project)?;
-        project.flush()?;
-        workbook.add_vba_project(project.path())?;
-        if let Some(name) = &macros.book_name {
-            workbook.set_vba_name(name)?;
-        }
-    }
     let first_visible = book.first_visible_sheet();
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // The writer format for a cell's number format and style.
@@ -489,9 +513,6 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
             formula_sheets.push(format!("xl/worksheets/sheet{}.xml", index + 1));
         }
         worksheet.set_name(book.sheet_name(sheet))?;
-        if let Some(code) = macros.and_then(|m| m.sheet_names.get(book.sheet_name(sheet))) {
-            worksheet.set_vba_name(code)?;
-        }
         match book.sheet_visibility(sheet) {
             SheetVisibility::Visible => {}
             SheetVisibility::Hidden => {

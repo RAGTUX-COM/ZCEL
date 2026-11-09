@@ -49,10 +49,11 @@ rules (whole numbers, decimals, lists, dates, times, text lengths and custom
 formulas, with their input messages and error alerts, including the
 extension form Excel uses for lists read from other sheets), column widths,
 row heights, hidden rows and columns, frozen panes, hidden sheets, merged
-cells and the 1904 date system. Saving
-an .xlsm file keeps its VBA project. Opening a file reports what zcel does
-not keep (charts, pictures, comments, tables and so on) and what it did
-not understand, so nothing is lost in silence.
+cells and the 1904 date system. Saving a file writes into the package it
+came from, so what zcel does not model (the VBA project, charts, pictures,
+comments, tables, pivot tables, print settings and anything else) stays
+as it was. Opening a file reports what zcel holds but does not show, and
+what it did not understand, so nothing is lost in silence.
 Column widths are kept in the file's unit (characters),
 so a column holds the same number of digits in zcel as in other
 spreadsheets.

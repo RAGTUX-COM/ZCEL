@@ -33,8 +33,7 @@ xlsx read and write for all of the above, CSV, native macOS menus, and CI on
 three platforms. 355 tests pass.
 
 Not done: hyperlinks, comments, tables, charts, images, pivots, print
-settings, protection, package pass-through on save, scrollbars, menus on
-Linux and Windows, rich clipboard, packaging and releases.
+settings, protection, menus on Linux and Windows, rich clipboard, packaging and releases.
 
 ## Milestones
 
@@ -266,15 +265,32 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
 Exit: load, save, load of any file in the corpus produces the same model, and
 a part-level diff of the two packages shows only the parts zcel edited.
 
-- **L** Package pass-through. Saving rebuilds the package from scratch with
-  rust_xlsxwriter, so every part the model does not hold is lost. Two
-  options: (a) patch the original zip, rewriting only the parts zcel owns
-  (sheets, styles, shared strings, workbook) and copying every other part and
-  relationship through; (b) keep rust_xlsxwriter and inject preserved parts
-  afterwards. Option (a) is more work up front but is the only way to keep
-  `vbaProject.bin`, drawings, charts, pivot caches, custom XML, `docProps` and
-  the unknown `extLst` content intact. This is the largest single piece of
-  architecture work on the roadmap. `zcel_io/src/lib.rs:277-359`
+- **L** ~~Package pass-through.~~ Done 2026-11-09. `zcel_io/src/package.rs`
+  takes the package rust_xlsxwriter still writes from scratch and merges it
+  into the original: shared strings, styles and cell metadata are replaced;
+  the workbook and each worksheet are merged element by element (the
+  generated `sheetData`, `cols`, `sheetViews` pane and gridlines, filter,
+  merges, conditional formats and validations, with the original's
+  `sheetPr`, protection, hyperlinks, page setup, drawings, legacy drawings,
+  table parts and other extensions kept in schema order); every other part
+  and relationship is copied through byte for byte, including
+  `vbaProject.bin`, charts, pictures, comments, tables, pivot caches,
+  `docProps` and the workbook's `extLst`. `calcChain.xml` is dropped for
+  Excel to rebuild. `Book` remembers each sheet's file `sheetId`, so a
+  renamed sheet keeps its parts, a deleted sheet loses them and a new sheet
+  gets a part, relationship and content type of its own. Differential
+  formats that tables and pivots refer to are kept and renumbered ahead of
+  the regenerated conditional-format ones; the original's table styles and
+  indexed colours stay. Saving an .xlsm as .xlsx drops the project and
+  retypes the workbook part. `tests/passthrough.rs` diffs the packages
+  part by part over the corpus; Excel opens every resaved corpus file, the
+  renamed, added and deleted sheet cases and a table with format references
+  without repair. Gaps: kept content does not follow edits (a table,
+  comment or chart anchor stays where it was when rows are inserted or a
+  sheet is renamed in a formula); rich text runs still live in the
+  regenerated shared strings and are lost; named cell styles
+  (`cellStyleXfs`) and themed colours are still the generated defaults; a
+  book not loaded from an xlsx file is written from scratch.
 - **M** Hyperlinks: model, read, write, click to open, Insert Hyperlink
   command, HYPERLINK function.
 - **M** Cell notes (legacy comments with VML) and threaded comments read and
@@ -612,8 +628,8 @@ contain user-submitted files of unclear provenance):
 1. Unit tests inside each crate (today: 348).
 2. Snapshot tests of written XML (insta).
 3. Round-trip tests: load, save, load, compare the model (today:
-   `tests/corpus.rs` over every corpus file); plus a part-level diff of the
-   two packages once pass-through exists.
+   `tests/corpus.rs` over every corpus file), plus the part-level diff of
+   the two packages in `tests/passthrough.rs`.
 4. Cached-value comparison: zcel's results versus the values Excel stored in
    every fixture (today: 577 cells, 96 formulas, no mismatches).
 5. Oracle tests, run locally or on a self-hosted macOS runner: Excel opens
