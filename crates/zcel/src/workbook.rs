@@ -194,6 +194,7 @@ mod filter;
 mod find;
 mod format_cells;
 mod formula_aids;
+mod frames;
 mod links;
 mod menu;
 mod merges;
@@ -467,6 +468,10 @@ pub struct Workbook {
     tab_scroll: usize,
     /// The statistics the status bar shows for the selection.
     stats_shown: Vec<status::Stat>,
+    /// Statistics of a large selection waiting for it to settle.
+    stats_due: Option<status::StatsDue>,
+    /// Frame timing, when asked for (see `frames.rs`).
+    frame_stats: frames::FrameStats,
     /// Where the zoom slider's track starts, from the last frame.
     zoom_track_left: Option<f32>,
 }
@@ -507,6 +512,8 @@ impl Workbook {
             on_move_edge: false,
             tab_scroll: 0,
             stats_shown: status::default_stats(),
+            stats_due: None,
+            frame_stats: Default::default(),
             zoom_track_left: None,
             renaming: None,
             rename_focus: cx.focus_handle(),
@@ -2033,7 +2040,14 @@ impl Render for Workbook {
             self.shown_edited = edited;
         }
         self.close_blurred_name_box(window);
+        self.refresh_stats(window, cx);
+        let started = std::time::Instant::now();
         let grid = self.render_grid(window, cx);
+        if frames::enabled() {
+            self.frame_stats.frame(started.elapsed());
+            self.state.scroll_by(1, 0);
+            window.request_animation_frame();
+        }
         let root = div()
             .relative()
             .key_context(CONTEXT)

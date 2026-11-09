@@ -1352,6 +1352,17 @@ impl Book {
             .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
     }
 
+    /// The columns with a width set in `cols`, in column order.
+    pub fn col_widths_in(
+        &self,
+        sheet: SheetId,
+        cols: std::ops::Range<u32>,
+    ) -> impl Iterator<Item = (u32, f32)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(move |g| g.col_widths.range(cols.clone()).map(|(c, w)| (*c, *w)))
+    }
+
     // ---- Row heights -----------------------------------------------------
 
     /// A row's height, if one was set, in points as files store them.

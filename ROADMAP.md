@@ -968,15 +968,28 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   open 2.4 s, save 1.1 s, full recalculation 146 ms, one edit 12.5 ms,
   200 exact lookups over 100k rows 1.9 s, inserting a row 1.06 s, the
   status bar's sums 3 to 4.5 ms per frame.
-- **M** Status bar aggregates computed incrementally or lazily rather than by
-  scanning every occupied cell per frame. `zcel/src/workbook.rs:968-982`
+- **M** ~~Status bar aggregates computed incrementally or lazily rather than by
+  scanning every occupied cell per frame.~~ Done 2026-11-09: the sums are
+  worked out once per selection and state of the sheet
+  (`zcel/src/state/stats.rs`) instead of on every frame; a selection of
+  more than 20,000 cells (whole columns, a long drag) is summed once it has
+  stayed the same for 120 ms, so dragging never adds up a column per mouse
+  move.
 - **M** Style, format and merge lookup in O(log n) or O(1): compact layers
   into a per-cell style index on write, or keep an interval structure.
   `zcel_core/src/book/styles.rs:15-26`
-- **S** Column offsets via a prefix-sum over custom widths instead of a scan
-  per cell. `zcel/src/state.rs:540-554`
-- **S** Do not bump the document revision (and rebuild the conditional
-  formatting cache) on every mouse move during a column resize.
+- **S** ~~Column offsets via a prefix-sum over custom widths instead of a scan
+  per cell.~~ Done 2026-11-09 without the prefix sum: offsets are measured
+  from the scroll origin, so `col_span` only needs the custom widths
+  between the origin and the column, which `Book::col_widths_in` reads
+  from the ordered map (as rows already did). With 200 custom widths a
+  frame's offsets went from 746 µs to 76 µs.
+- **S** ~~Do not bump the document revision (and rebuild the conditional
+  formatting cache) on every mouse move during a column resize.~~ Done
+  2026-11-09: the steps of a drag bump a separate resize counter that only
+  the wrapped-row fit looks at; the finished drag is the one change.
+  `ZCEL_FRAME_STATS=1` makes the app scroll a row per frame and print how
+  long frames take (`zcel/src/workbook/frames.rs`).
 - **M** Wide-range dependents in an interval tree rather than a linear list;
   range reads larger than the stored-cell count should iterate the range's
   intersection with a row index rather than the whole sheet `HashMap`.

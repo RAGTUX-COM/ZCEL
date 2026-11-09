@@ -51,6 +51,7 @@ use notes::NoteStep;
 mod clipboard;
 mod formula_aids;
 mod shortcuts;
+mod stats;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
@@ -172,8 +173,9 @@ pub(crate) enum SizeStep {
 /// of the sheet they fit.
 #[derive(Debug, Clone, Default)]
 struct Fitted {
-    /// The revision and digit width the heights were computed for.
-    key: (u64, u32),
+    /// The revision, resize count and digit width the heights were
+    /// computed for.
+    key: (u64, u64, u32),
     rows: Vec<u32>,
 }
 
@@ -308,6 +310,11 @@ pub struct GridState {
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
+    /// Bumped by each step of dragging a row or column to a new size,
+    /// which changes where things sit but not what the cells hold, so
+    /// only what depends on sizes is worked out again while dragging.
+    /// The finished drag is recorded as a change like any other.
+    resizes: u64,
     /// Top-left cell of the scrolling part of the view: below and right
     /// of any frozen rows and columns, which are always shown.
     origin: CellRef,
@@ -330,6 +337,8 @@ pub struct GridState {
     /// What conditional formats do to the cells drawn, until the sheet
     /// changes.
     conditional: std::cell::RefCell<conditional::LookCache>,
+    /// What the status bar last added up (see `stats.rs`).
+    stats: std::cell::RefCell<stats::StatsCache>,
 }
 
 impl GridState {
@@ -380,6 +389,7 @@ impl GridState {
             redo: Vec::new(),
             clip: None,
             revision: 0,
+            resizes: 0,
             origin: start.origin,
             viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
@@ -389,6 +399,7 @@ impl GridState {
             digit_width: 7.,
             validating: validation::Validating::default(),
             conditional: Default::default(),
+            stats: Default::default(),
         };
         state.origin = state.clamp_origin(state.origin);
         state
@@ -997,7 +1008,7 @@ impl GridState {
         }
         let chars = (width != self.default_col_width()).then(|| self.pixels_to_chars(width));
         self.book.set_col_width(self.sheet, col, chars);
-        self.revision += 1;
+        self.resizes += 1;
         self.origin = self.clamp_origin(self.origin);
     }
 
@@ -1014,6 +1025,7 @@ impl GridState {
             self.book.set_col_width(self.sheet, col, before);
             self.record_size(SizeStep::Hidden(Axis::Cols, vec![(col, false)]));
         } else if self.col_width_setting(col) != before {
+            self.revision += 1;
             self.record_size(SizeStep::Col(col, before));
         }
     }
@@ -1143,7 +1155,7 @@ impl GridState {
             return;
         }
         self.book.set_row_height(self.sheet, row, setting);
-        self.revision += 1;
+        self.resizes += 1;
         self.origin = self.clamp_origin(self.origin);
     }
 
@@ -1155,6 +1167,7 @@ impl GridState {
             self.book.set_row_height(self.sheet, row, before);
             self.record_size(SizeStep::Hidden(Axis::Rows, vec![(row, false)]));
         } else if self.row_height_setting(row) != before {
+            self.revision += 1;
             self.record_size(SizeStep::Row(row, before));
         }
     }
@@ -1208,7 +1221,7 @@ impl GridState {
     /// document as far as undo and saving are concerned: it is how the
     /// sheet is shown.
     pub fn fit_wrapped_rows(&mut self, mut measure: impl FnMut(&str, &CellStyle, f32) -> f32) {
-        let key = (self.revision, self.digit_width.to_bits());
+        let key = (self.revision, self.resizes, self.digit_width.to_bits());
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
             return;
         }
@@ -1355,9 +1368,9 @@ impl GridState {
         let shown = hi - lo - self.book.hidden_cols_in(self.sheet, lo..hi);
         let custom: f32 = self
             .book
-            .col_widths(self.sheet)
-            .filter(|(c, _)| (lo..hi).contains(c) && !self.is_col_hidden(*c))
-            .map(|(c, _)| self.col_width(c) - default)
+            .col_widths_in(self.sheet, lo..hi)
+            .filter(|(c, _)| !self.is_col_hidden(*c))
+            .map(|(_, chars)| self.chars_to_pixels(chars) - default)
             .sum();
         sign * (shown as f32 * default + custom)
     }
@@ -2398,6 +2411,22 @@ impl GridState {
 mod tests {
     use super::*;
     use zcel_core::CellValue;
+
+    #[test]
+    fn dragging_a_column_edge_is_one_change_when_let_go() {
+        let mut s = GridState::new(Book::new());
+        let before = s.col_width_setting(2);
+        let default = s.col_width(2);
+        let revision = s.revision();
+        s.set_col_width(2, default + 40.);
+        s.set_col_width(2, default + 60.);
+        assert_eq!(s.revision(), revision, "the steps of a drag are not edits");
+        assert!(s.col_width(2) > default);
+        s.record_col_resize(2, before);
+        assert!(s.revision() > revision, "the finished drag is");
+        s.undo();
+        assert_eq!(s.col_width(2), default);
+    }
 
     #[test]
     fn a_book_opens_where_the_file_left_it_and_stores_views_back() {

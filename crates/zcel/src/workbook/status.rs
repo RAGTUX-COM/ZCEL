@@ -3,9 +3,9 @@
 
 use gpui::{
     Action, Context, Div, KeyBinding, MenuItem, MouseButton, MouseDownEvent, MouseMoveEvent,
-    SharedString, actions, div, prelude::*, px,
+    SharedString, Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellValue, format_general};
+use zcel_core::format_general;
 
 use super::{CONTEXT, Workbook, colors, primary};
 use crate::state::{MAX_ZOOM, MIN_ZOOM};
@@ -60,6 +60,17 @@ pub(super) fn default_stats() -> Vec<Stat> {
 
 const SLIDER_W: f32 = 96.;
 
+/// How long a large selection stays the same before its statistics are
+/// worked out.
+const STATS_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// The selection whose statistics are due, and the task that will work
+/// them out.
+pub(super) type StatsDue = (
+    (u64, zcel_core::SheetId, zcel_core::CellRange),
+    gpui::Task<()>,
+);
+
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
     vec![
@@ -98,36 +109,64 @@ impl Workbook {
             }))
     }
 
-    /// The statistics of the selection the picker shows, as text.
+    /// Works out the selection's statistics for the status bar: at once
+    /// for a small selection, and for a large one (whole columns, a long
+    /// drag) once it has stayed the same for a moment, so dragging does
+    /// not add up a column on every mouse move.
+    pub(super) fn refresh_stats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.selection_is_cell() || self.state.known_selection_stats().is_some() {
+            self.stats_due = None;
+            return;
+        }
+        if self.state.stats_are_cheap() {
+            self.state.selection_stats();
+            self.stats_due = None;
+            return;
+        }
+        let key = (
+            self.state.revision(),
+            self.state.sheet(),
+            self.state.selection(),
+        );
+        if self.stats_due.as_ref().is_some_and(|(due, _)| *due == key) {
+            return;
+        }
+        let timer = cx.background_executor().clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            timer.timer(STATS_DELAY).await;
+            let _ = this.update(cx, |wb, cx| {
+                wb.state.selection_stats();
+                wb.stats_due = None;
+                cx.notify();
+            });
+        });
+        // Replacing the task drops, and so cancels, the one before.
+        self.stats_due = Some((key, task));
+    }
+
+    /// The statistics of the selection the picker shows, as text; none
+    /// while those of a large selection are still to be worked out.
     fn stat_texts(&self) -> Vec<String> {
         if self.state.selection_is_cell() {
             return Vec::new();
         }
-        let (mut count, mut numbers, mut sum) = (0usize, 0usize, 0f64);
-        let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
-        for (_, value) in self.state.values_in(self.state.selection()) {
-            count += 1;
-            if let CellValue::Number(n) = value {
-                numbers += 1;
-                sum += n;
-                min = min.min(*n);
-                max = max.max(*n);
-            }
-        }
-        if count == 0 {
+        let Some(stats) = self.state.known_selection_stats() else {
+            return Vec::new();
+        };
+        if stats.count == 0 {
             return Vec::new();
         }
         self.stats_shown
             .iter()
             .filter_map(|stat| {
                 let value = match stat {
-                    Stat::Count => count.to_string(),
-                    Stat::NumericalCount => numbers.to_string(),
-                    _ if numbers == 0 => return None,
-                    Stat::Average => format_general(sum / numbers as f64),
-                    Stat::Min => format_general(min),
-                    Stat::Max => format_general(max),
-                    Stat::Sum => format_general(sum),
+                    Stat::Count => stats.count.to_string(),
+                    Stat::NumericalCount => stats.numbers.to_string(),
+                    _ if stats.numbers == 0 => return None,
+                    Stat::Average => format_general(stats.sum / stats.numbers as f64),
+                    Stat::Min => format_general(stats.min),
+                    Stat::Max => format_general(stats.max),
+                    Stat::Sum => format_general(stats.sum),
                 };
                 Some(format!("{}: {value}", stat.label()))
             })
