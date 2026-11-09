@@ -72,7 +72,7 @@ impl Book {
 
     /// The merged range `at` is part of, if any.
     pub fn merge_at(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
-        self.merges(sheet).iter().find(|m| m.contains(at)).copied()
+        self.grid(sheet)?.merges.first_at(at).copied()
     }
 
     /// The cell that stands for `at`: the anchor (top-left cell) of the
@@ -83,22 +83,20 @@ impl Book {
 
     /// Merged ranges that share a cell with `range`.
     pub fn merges_in(&self, sheet: SheetId, range: CellRange) -> impl Iterator<Item = CellRange> {
-        self.merges(sheet)
-            .iter()
-            .filter(move |m| intersects(m, &range))
-            .copied()
+        let merges = self.grid(sheet).map(|g| &g.merges);
+        let hits = merges.map(|m| m.hits_in(range)).unwrap_or_default();
+        hits.into_iter()
+            .filter_map(move |i| merges?.get(i as usize).copied())
     }
 
     /// `range` grown until no merged range lies partly outside it, as
     /// selections grow to take in whole merged cells.
     pub fn expand_to_merges(&self, sheet: SheetId, range: CellRange) -> CellRange {
-        let merges = self.merges(sheet);
         let mut range = range;
         loop {
-            let grown = merges
-                .iter()
-                .filter(|m| intersects(m, &range))
-                .fold(range, |r, m| bounding(&r, m));
+            let grown = self
+                .merges_in(sheet, range)
+                .fold(range, |r, m| bounding(&r, &m));
             if grown == range {
                 return range;
             }
@@ -141,7 +139,7 @@ impl Book {
         let (gone, kept) = std::mem::take(&mut grid.merges)
             .into_iter()
             .partition::<Vec<_>, _>(|m| intersects(m, &range));
-        grid.merges = kept;
+        grid.merges = kept.into();
         // Arrays that merged cells were blocking may spill now.
         for m in &gone {
             self.respill(sheet, *m);
@@ -433,5 +431,83 @@ mod tests {
         );
         book.sort(S, range("A1:B3"), &[SortKey::ascending(0)])
             .unwrap();
+    }
+
+    /// Random merges, unmerges and line edits, with every lookup checked
+    /// against a look through the whole list.
+    #[test]
+    fn indexed_merges_match_a_scan() {
+        use crate::LineEdit;
+        use crate::book::spatial::tests::Rng;
+        let mut rng = Rng::new(5);
+        let mut book = Book::new();
+        let mut undo = Vec::new();
+        for step in 0..2_000 {
+            match rng.below(100) {
+                0..55 => {
+                    let start = rng.probe(book.merges(S));
+                    let end = CellRef::new(
+                        (start.row + rng.below(300)).min(MAX_ROWS - 1),
+                        (start.col + rng.below(4)).min(crate::MAX_COLS - 1),
+                    );
+                    _ = book.merge(S, CellRange::new(start, end));
+                }
+                55..70 => {
+                    let at = rng.probe(book.merges(S));
+                    book.unmerge(S, CellRange::single(at));
+                }
+                70..80 => {
+                    let axis = if rng.chance(50) {
+                        Axis::Rows
+                    } else {
+                        Axis::Cols
+                    };
+                    let at = rng.probe(book.merges(S));
+                    let start = if axis == Axis::Rows { at.row } else { at.col };
+                    let edit = if rng.chance(50) {
+                        LineEdit::insert(axis, start, 1 + rng.below(3))
+                    } else {
+                        LineEdit::delete(axis, start.min(axis.size() - 3), 1 + rng.below(3))
+                    };
+                    if let Ok(lines) = book.edit_lines(S, edit) {
+                        undo.push(lines);
+                    }
+                }
+                80..88 => {
+                    if let Some(lines) = undo.pop() {
+                        book.undo_lines(lines);
+                    }
+                }
+                _ => {
+                    let mut kept = book.merges(S).to_vec();
+                    kept.truncate(rng.below(kept.len() as u32 + 1) as usize);
+                    book.set_merges(S, kept);
+                    undo.clear();
+                }
+            }
+            let all = book.merges(S).to_vec();
+            for _ in 0..30 {
+                let at = rng.probe(&all);
+                let scanned = all.iter().find(|m| m.contains(at)).copied();
+                assert_eq!(book.merge_at(S, at), scanned, "step {step}, at {at}");
+                let other = rng.probe(&all);
+                let r = CellRange::new(at, other);
+                let scanned: Vec<CellRange> =
+                    all.iter().filter(|m| intersects(m, &r)).copied().collect();
+                assert_eq!(book.merges_in(S, r).collect::<Vec<_>>(), scanned, "in {r}");
+                let mut grown = r;
+                loop {
+                    let next = all
+                        .iter()
+                        .filter(|m| intersects(m, &grown))
+                        .fold(grown, |g, m| bounding(&g, m));
+                    if next == grown {
+                        break;
+                    }
+                    grown = next;
+                }
+                assert_eq!(book.expand_to_merges(S, r), grown);
+            }
+        }
     }
 }

@@ -165,7 +165,7 @@ impl Book {
 
     /// The rule covering a cell, if any.
     pub fn validation_at(&self, sheet: SheetId, at: CellRef) -> Option<&ValidationRule> {
-        self.validations(sheet).iter().find(|r| r.contains(at))
+        self.grid(sheet)?.validations.first_at(at)
     }
 
     /// Sets `validation` on the cells of `ranges`, taking them out of other
@@ -198,6 +198,11 @@ impl Book {
     /// Takes the cells of `range` out of every rule.
     pub fn clear_validation(&mut self, sheet: SheetId, range: CellRange) {
         if let Some(grid) = self.grid_mut(sheet) {
+            // Left alone when nothing is cut, so the rules' index is kept.
+            let cut = |r: &CellRange| intersect(r, &range).is_some();
+            if !grid.validations.iter().any(|v| v.ranges.iter().any(cut)) {
+                return;
+            }
             for rule in &mut grid.validations {
                 rule.ranges = rule
                     .ranges
@@ -260,7 +265,7 @@ impl Book {
         ValidationSnapshot(
             self.sheets
                 .iter()
-                .map(|s| (s.id, s.grid.validations.clone()))
+                .map(|s| (s.id, s.grid.validations.to_vec()))
                 .collect(),
         )
     }
@@ -270,7 +275,7 @@ impl Book {
         let current = self.validation_snapshot();
         for (sheet, rules) in snapshot.0 {
             if let Some(grid) = self.grid_mut(sheet) {
-                grid.validations = rules;
+                grid.validations = rules.into();
             }
         }
         current

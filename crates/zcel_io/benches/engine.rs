@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use divan::{Bencher, black_box};
-use zcel_core::{Book, CellRef, SheetId};
+use zcel_core::{Book, CellRange, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch};
 
 fn main() {
     divan::main();
@@ -194,6 +194,163 @@ fn read_a_screen_of_styled_cells(bencher: Bencher) {
             }
         }
     });
+}
+
+/// The first row of the screen the screen benchmarks read: 60 rows of
+/// [`workload::COLS`] columns, 1,200 cells.
+const SCREEN_ROW: u32 = 30_000;
+
+/// Calls `read` for every cell of the screen.
+fn each_screen_cell(mut read: impl FnMut(CellRef)) {
+    for row in SCREEN_ROW..SCREEN_ROW + 60 {
+        for col in 0..workload::COLS {
+            read(CellRef::new(row, col));
+        }
+    }
+}
+
+/// Small style layers every ten rows down the whole sheet, a few whole
+/// columns and rows, and one over everything: what a heavily formatted
+/// sheet or a very long editing session leaves.
+fn many_style_layers(count: u32) -> Vec<(CellRange, StylePatch)> {
+    let mut layers = vec![(
+        CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1)),
+        StylePatch {
+            italic: Some(true),
+            ..StylePatch::default()
+        },
+    )];
+    for i in 0..count {
+        let at = CellRef::new((i * 10) % (MAX_ROWS - 4), (i * 7) % workload::COLS);
+        let range = match i % 1_000 {
+            0 => CellRange::columns(at.col, at.col),
+            500 => CellRange::rows_span(at.row, at.row + 1),
+            _ => CellRange::new(at, at.offset(2, 1)),
+        };
+        let patch = match i % 3 {
+            0 => StylePatch {
+                bold: Some(i % 2 == 0),
+                ..StylePatch::default()
+            },
+            1 => StylePatch {
+                fill: Some(Some(zcel_core::Color::rgb(i & 0xFF_FFFF))),
+                ..StylePatch::default()
+            },
+            _ => StylePatch::borders(Some(zcel_core::Border::thin())),
+        };
+        layers.push((range, patch));
+    }
+    layers
+}
+
+/// A screen of styles with a hundred thousand layers on the sheet, a few
+/// of them on the screen.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn read_a_screen_with_100k_style_layers(bencher: Bencher) {
+    let mut book = big_book().clone();
+    let sheet = data(&book);
+    book.set_style_layers(sheet, many_style_layers(100_000));
+    bencher.bench_local(|| each_screen_cell(|at| _ = black_box(book.style_at(sheet, at))));
+}
+
+/// Formatting a block on the screen, reading the screen, and undoing it,
+/// with a hundred thousand layers: what each frame of dragging a format
+/// costs.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn restyle_a_screen_with_100k_style_layers(bencher: Bencher) {
+    let mut book = big_book().clone();
+    let sheet = data(&book);
+    book.set_style_layers(sheet, many_style_layers(100_000));
+    let block = CellRange::new(
+        CellRef::new(SCREEN_ROW + 5, 2),
+        CellRef::new(SCREEN_ROW + 20, 8),
+    );
+    let bold = StylePatch {
+        bold: Some(true),
+        ..StylePatch::default()
+    };
+    bencher.bench_local(|| {
+        let edit = book.set_style(sheet, block, bold);
+        each_screen_cell(|at| _ = black_box(book.style_at(sheet, at)));
+        book.undo_style(edit);
+    });
+}
+
+/// A screen of values and number formats with ten thousand format layers
+/// on the sheet.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn read_a_screen_with_10k_format_layers(bencher: Bencher) {
+    let mut book = big_book().clone();
+    let sheet = data(&book);
+    let formats = ["0.00", "#,##0", "0%", "yyyy-mm-dd", "0.0E+00"].map(NumberFormat::new);
+    let layers = (0..10_000u32)
+        .map(|i| {
+            let at = CellRef::new((i * 97) % (MAX_ROWS - 8), (i * 3) % workload::COLS);
+            let range = CellRange::new(at, at.offset(7, 2));
+            (range, formats[i as usize % formats.len()].clone())
+        })
+        .collect();
+    book.set_format_layers(sheet, layers);
+    bencher.bench_local(|| {
+        let mut shown = 0usize;
+        each_screen_cell(|at| {
+            shown += book.display(sheet, at).map_or(0, |s| s.len());
+            black_box(book.format_at(sheet, at));
+        });
+        shown
+    });
+}
+
+/// The merged cell of each cell of a screen, with ten thousand merges on
+/// the sheet.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn read_a_screen_with_10k_merges(bencher: Bencher) {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let merges = (0..10_000u32)
+        .map(|i| {
+            let at = CellRef::new(i * 100 + (i % 7), (i * 3) % workload::COLS);
+            CellRange::new(at, at.offset(1, 1))
+        })
+        .collect();
+    book.set_merges(sheet, merges);
+    bencher.bench_local(|| each_screen_cell(|at| _ = black_box(book.merge_at(sheet, at))));
+}
+
+/// Rows that hold one link or rule each in the two benchmarks below.
+const LINKED_ROWS: u32 = 5_000;
+
+fn spread_row(i: u32) -> CellRef {
+    CellRef::new(i * 200 + (i % 11), (i * 3) % workload::COLS)
+}
+
+/// The link of each cell of a screen, with five thousand links on the
+/// sheet.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn read_a_screen_with_5k_links(bencher: Bencher) {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for i in 0..LINKED_ROWS {
+        let at = spread_row(i);
+        let link = zcel_core::Hyperlink::to(&format!("https://example.com/{i}"));
+        book.set_hyperlink(sheet, CellRange::new(at, at.offset(2, 1)), link);
+    }
+    bencher.bench_local(|| each_screen_cell(|at| _ = black_box(book.hyperlink_at(sheet, at))));
+}
+
+/// The validation rule of each cell of a screen, with five thousand rules
+/// on the sheet.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn read_a_screen_with_5k_validations(bencher: Bencher) {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for i in 0..LINKED_ROWS {
+        let at = spread_row(i);
+        let rule = zcel_core::DataValidation::list(&["yes", "no"]);
+        book.set_validation(sheet, &[CellRange::new(at, at.offset(2, 1))], at, rule)
+            .expect("a list rule");
+    }
+    bencher.bench_local(|| each_screen_cell(|at| _ = black_box(book.validation_at(sheet, at))));
 }
 
 #[divan::bench(sample_count = 10, sample_size = 1)]
