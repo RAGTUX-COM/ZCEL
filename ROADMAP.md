@@ -507,12 +507,31 @@ clipboard, on all three platforms.
   through `replace_text_in_range`; composing text is underlined, and the
   candidate window is placed at the caret. Typing into the grid starts an
   entry through the same path (the per-field key-down handlers are gone).
-- **M** Colour-coded reference highlighting while editing a formula, and
-  pointing at ranges on other sheets without committing the edit.
-  `zcel/src/state.rs:349-350`
-- **M** Function-name autocomplete and an argument tooltip.
-- **S** F4 cycles absolute and relative references.
-- **S** AutoComplete from values already in the column.
+- **M** ~~Colour-coded reference highlighting while editing a formula, and
+  pointing at ranges on other sheets without committing the edit.~~ Done
+  2026-11-09. `zcel_core::formula::reference_spans` finds the references
+  of the text typed so far (cut at the first fault); each is coloured in
+  the cell and formula bar and outlined on its sheet in the same colour.
+  A formula entry stays open when the sheet changes (tab click or
+  Ctrl+PageUp/Down): clicks, drags and arrows there insert
+  `Sheet2!A1:B2`, and Enter, Tab or Escape go back to the cell. Other
+  entries still commit on a sheet change, as in Excel.
+- **M** ~~Function-name autocomplete and an argument tooltip.~~ Done
+  2026-11-09. Typing a name where a function may go lists the functions it
+  starts under the cell; Up/Down move, Tab or a click takes one as
+  `NAME(`. Inside a call a hint shows its signature with the current
+  argument bold (`signature` in `zcel_core/src/formula/editing.rs`, with
+  hand-written names for the common functions and `value1, …` for the
+  rest).
+- **S** ~~F4 cycles absolute and relative references.~~ Done 2026-11-09:
+  `A1`, `$A$1`, `A$1`, `$A1` on the reference at the caret, both ends of a
+  range together. Pointing stops after F4 (the arrow keys then commit
+  rather than move the reference).
+- **S** ~~AutoComplete from values already in the column.~~ Done
+  2026-11-09. When the text typed so far starts exactly one of the text
+  values in the column's run of data, the rest is added selected, so
+  typing on replaces it and Enter keeps it; numbers, formulas and
+  edits in the middle of an entry are left alone.
 
 **Dialogs:**
 

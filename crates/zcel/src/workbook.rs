@@ -172,6 +172,7 @@ mod conditional;
 mod document;
 mod filter;
 mod find;
+mod formula_aids;
 mod links;
 mod merges;
 mod name_box;
@@ -182,6 +183,7 @@ mod tabs;
 mod text_input;
 mod validation;
 
+use formula_aids::ToggleAbsolute;
 use text_input::Surface;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
@@ -421,6 +423,8 @@ pub struct Workbook {
     /// Text an input method is composing in the focused entry or field,
     /// as bytes of its text.
     marked: Option<Range<usize>>,
+    /// The function names offered while a formula is typed.
+    completion: formula_aids::CompletionUi,
     find: find::FindBar,
     /// The link bar.
     links: links::LinkBar,
@@ -467,6 +471,7 @@ impl Workbook {
             name_box_focus: cx.focus_handle(),
             text_layouts: text_input::TextLayouts::default(),
             marked: None,
+            completion: formula_aids::CompletionUi::default(),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
             notes: notes::NoteBar::new(cx),
@@ -872,6 +877,16 @@ impl Workbook {
         BAR_H + (self.bar_lines() as f32 - 1.) * LINE_H
     }
 
+    /// Where the column headers start, from the top of the window: below
+    /// the formula bar and whichever bars are open.
+    fn grid_top(&self) -> f32 {
+        self.bar_height()
+            + self.find.height()
+            + self.links.height()
+            + self.notes.height()
+            + self.conditional.height()
+    }
+
     fn render_formula_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editing = self.state.editor().is_some();
         let content = self.text_view(Surface::FormulaBar, LINE_H, window, cx);
@@ -1061,7 +1076,7 @@ impl Workbook {
         // pass clicks on to it. Data bars and icons are not drawn under it.
         let merge = self.state.merge_at(cell);
         let target = merge.map_or(cell, |m| m.start);
-        let editing = is_active && self.state.editor().is_some();
+        let editing = is_active && self.state.editor().is_some() && !self.state.editing_away();
         let (extras, hide_value) = match editing || merge.is_some() {
             false => self.conditional_extras(cell),
             true => (Vec::new(), false),
@@ -1236,11 +1251,7 @@ impl Workbook {
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
         // Where the cell area starts, from the top of the window.
-        let top = self.bar_height()
-            + self.find.height()
-            + self.links.height()
-            + self.notes.height()
-            + self.conditional.height();
+        let top = self.grid_top();
         // Rows whose text wraps take the height that text needs.
         self.state.fit_wrapped_rows(|text, style, width| {
             styling::wrapped_height(window, text, style, width)
@@ -1355,6 +1366,13 @@ impl Workbook {
             _ => None,
         };
         // The array spilling over the active cell gets a thin outline.
+        let sheet = self.state.sheet();
+        let references = self
+            .state
+            .reference_highlights()
+            .into_iter()
+            .filter(|r| r.sheet == Some(sheet))
+            .map(|r| (Some(r.range), (formula_aids::ref_color(r.index), false)));
         let outlines = [
             (self.state.spill_range(), (colors::spill(), false)),
             (self.state.clip_range(), (colors::accent(), true)),
@@ -1362,6 +1380,7 @@ impl Workbook {
             (fill_target, (colors::muted(), true)),
         ]
         .into_iter()
+        .chain(references)
         .filter_map(|(range, look)| Some(self.outlines(range?, look, (grid_w, grid_h))))
         .flatten();
         let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
@@ -1535,6 +1554,9 @@ impl Workbook {
     /// the caret, unless a formula is taking a reference.
     fn editor_overlay(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         self.state.editor()?;
+        if self.state.editing_away() {
+            return None;
+        }
         let active = self.state.active();
         if !self.cell_on_screen(active) {
             return None;
@@ -1678,8 +1700,6 @@ impl Render for Workbook {
             });
 
         let root = handlers!(root, cx, {
-            MoveUp => |s| s.arrow(Direction::Up, false),
-            MoveDown => |s| s.arrow(Direction::Down, false),
             MoveLeft => |s| s.arrow(Direction::Left, false),
             MoveRight => |s| s.arrow(Direction::Right, false),
             SelectUp => |s| s.arrow(Direction::Up, true),
@@ -1696,8 +1716,8 @@ impl Render for Workbook {
             JumpSelectRight => |s| text_input::jump(s, Direction::Right, true),
             Confirm => |s| s.confirm(true),
             ConfirmUp => |s| s.confirm(false),
-            TabNext => |s| s.tab(true),
             TabPrev => |s| s.tab(false),
+            ToggleAbsolute => GridState::toggle_absolute,
             Cancel => GridState::cancel,
             Backspace => GridState::backspace,
             Delete => GridState::delete,
@@ -1741,6 +1761,15 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &NewLine, window, cx| {
                 this.edit_active(GridState::insert_newline, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
+            }))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                this.step_completion_or(1, cx, |s| s.arrow(Direction::Down, false));
+            }))
+            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
+                this.accept_completion_or(cx, |s| s.tab(true));
             }))
             .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
                 this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
@@ -1832,6 +1861,7 @@ impl Render for Workbook {
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let validation_popups = self.render_validation_popups(window, cx);
+        let formula_popups = self.render_formula_popups(cx);
         root.child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
@@ -1841,6 +1871,7 @@ impl Render for Workbook {
             .child(tabs)
             .child(self.render_status_bar())
             .children(filter_menu)
+            .children(formula_popups)
             .children(validation_popups)
             .children(rules_panel)
     }
@@ -1966,6 +1997,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         "6", "^" => FormatScientific,
     );
     bindings.extend(styling::key_bindings());
+    bindings.extend(formula_aids::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
