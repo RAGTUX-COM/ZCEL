@@ -1033,7 +1033,14 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   invalidated by the dependency graph; avoid cloning and lower-casing strings
   per comparison.
 - **M** Shared formula representation to cut per-cell `Expr` memory; share
-  parsed defined names.
+  parsed defined names. Partly done 2026-11-09, by measuring what a cell
+  costs (`cargo run --release -p zcel_io --example heap_probe`) and
+  removing what was not needed: a number format's parsed form is shared
+  between its clones and each code is parsed once, so a date cell went
+  from 743 to 123 bytes; rows, call argument lists and dependency index
+  nodes no longer allocate room for four entries to hold one, so a cell
+  alone in its row went from 472 to 120 bytes and `=SUM(A1:D1)` from
+  1,131 to 515. Formulas are still parsed trees of their own.
 - **M** ~~Streaming xlsx read: parse the zip once (it is opened six times
   today), stream sheet XML rather than reading it into a `String`, and avoid
   calamine's dense bounding-box range for sparse sheets, which can allocate

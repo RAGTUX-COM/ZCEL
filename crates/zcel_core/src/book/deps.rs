@@ -204,6 +204,10 @@ impl Node {
                     item.count += 1;
                     return false;
                 }
+                // Most nodes hold the one reference of one formula.
+                if items.is_empty() {
+                    items.reserve_exact(1);
+                }
                 items.push(Item {
                     start,
                     end,
