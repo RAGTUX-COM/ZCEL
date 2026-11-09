@@ -12,6 +12,7 @@ mod compare;
 mod conditional;
 mod layout;
 mod merges;
+mod metadata;
 mod names;
 mod package;
 mod report;
@@ -598,12 +599,17 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
     } else {
         HashMap::new()
     };
+    let error_metadata = if package {
+        metadata::read_error_metadata(path)
+    } else {
+        HashMap::new()
+    };
     let mut values = Vec::new();
     let mut formulas = Vec::new();
     let mut kept_count = 0;
     for (name, &sheet) in names.iter().zip(&sheets) {
         let arrays = array_ranges.get(name).map_or(&[][..], Vec::as_slice);
-        let inputs = match workbook.worksheet_range(name) {
+        let mut inputs = match workbook.worksheet_range(name) {
             Ok(range) => {
                 let mut inputs = Vec::new();
                 if let Some((row0, col0)) = range.start() {
@@ -623,6 +629,10 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
             Err(e) if package => cells::read_inputs(path, name).ok_or(e)?,
             Err(e) => return Err(e.into()),
         };
+        // The newer errors are saved as `#VALUE!` with metadata saying which.
+        if let Some(errors) = error_metadata.get(name) {
+            metadata::patch_inputs(&mut inputs, errors);
+        }
         let mut kept_anchors: HashSet<CellRef> = HashSet::new();
         // Formulas the reader cannot decode (some binary files) leave their
         // cells as values, which were read above.
@@ -645,7 +655,23 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
                 }
                 let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
                 if book.check_formula(&src).is_ok() {
-                    formulas.push((sheet, at, CellInput::Typed(format!("={src}"))));
+                    let array = arrays.iter().find(|a| a.range.start == at);
+                    let input = match array {
+                        // Entered with Ctrl+Shift+Enter: it fills its block.
+                        Some(a) if !a.dynamic => CellInput::Array {
+                            formula: format!("={src}"),
+                            rows: a.range.rows(),
+                            cols: a.range.cols(),
+                        },
+                        Some(_) => CellInput::Typed(format!("={src}")),
+                        // Written before dynamic arrays: it keeps the one
+                        // value it showed, marked with `@`.
+                        None => {
+                            let src = book.legacy_formula(sheet, &src).unwrap_or(src);
+                            CellInput::Typed(format!("={src}"))
+                        }
+                    };
+                    formulas.push((sheet, at, input));
                     continue;
                 }
                 let value = inputs

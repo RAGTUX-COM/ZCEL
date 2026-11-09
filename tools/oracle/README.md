@@ -39,9 +39,10 @@ the file opened with no dialog at all.
 ```
 
 `v` is the raw value (dates as serials, in the workbook's date system), `t`
-what the cell displays, `f` the formula for formula cells, `e` the error
-for error cells (whose `v` is null), and `array` the range of a CSE array
-formula.
+what the cell displays, `f` the formula for formula cells, `f2` its
+dynamic-array form when that differs (with `@` where Excel applies
+implicit intersection to a legacy formula), `e` the error for error cells
+(whose `v` is null), and `array` the range of a CSE array formula.
 
 **resave** opens the file (copied to `out` first when given), marks it
 changed, and saves it, so the result is Excel's own package with Excel's

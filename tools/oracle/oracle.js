@@ -264,6 +264,12 @@ function dumpSheet(ws) {
   var range = ws.ranges[spec];
   var texts = grid(range.stringValue(), rows, cols);
   var formulas = grid(range.formula(), rows, cols);
+  // The dynamic-array form of each formula, with `@` where Excel applies
+  // implicit intersection; not every Excel has it.
+  var formulas2 = null;
+  try {
+    formulas2 = grid(range.formula2(), rows, cols);
+  } catch (e) {}
   var values = grid(range.value2(), rows, cols);
   // A range with error cells reads back collapsed; read it in pieces.
   if (!values) {
@@ -290,6 +296,8 @@ function dumpSheet(ws) {
       var cell = { a: cellName(row0 + r2, col0 + c2), v: value, t: text };
       if (isFormula) {
         cell.f = formula;
+        var formula2 = formulas2 ? formulas2[r2][c2] : null;
+        if (typeof formula2 === "string" && formula2 !== formula) cell.f2 = formula2;
         var at = ws.ranges[cell.a];
         try {
           if (at.hasArray()) {

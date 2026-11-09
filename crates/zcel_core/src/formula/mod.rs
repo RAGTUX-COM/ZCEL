@@ -3,6 +3,7 @@
 mod editing;
 mod eval;
 mod functions;
+mod legacy;
 mod parse;
 
 pub use editing::{
@@ -10,12 +11,14 @@ pub use editing::{
     toggle_absolute,
 };
 
+pub use legacy::{NameIsMany, with_implicit_intersections};
+
 pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, canonical, implicit_from_file, implicit_to_file,
-    move_references, parse, parse_with, quote_sheet_name, rename_sheet_references,
+    move_references, parse, parse_spanned, parse_with, quote_sheet_name, rename_sheet_references,
     shift_references, spill_refs_from_file, spill_refs_to_file,
 };
 

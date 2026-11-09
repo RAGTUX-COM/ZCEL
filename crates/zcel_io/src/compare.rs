@@ -78,12 +78,22 @@ pub fn compare_cached(path: &Path) -> Result<Comparison, Error> {
 /// Compares `book`, loaded from `path`, with the values saved in `path`.
 pub fn compare_with(path: &Path, book: &Book) -> Result<Comparison, Error> {
     let mut workbook = calamine::open_workbook_auto(path)?;
+    let error_metadata = crate::metadata::read_error_metadata(path);
     let mut out = Comparison::default();
     for name in workbook.sheet_names() {
         let Some(sheet) = book.sheet_by_name(&name) else {
             continue;
         };
-        let cached = cached_values(&mut workbook, path, &name)?;
+        let mut cached = cached_values(&mut workbook, path, &name)?;
+        if let Some(errors) = error_metadata.get(&name) {
+            for (at, value) in &mut cached {
+                if *value == CellValue::Error(zcel_core::CellError::Value)
+                    && let Some(e) = errors.get(at)
+                {
+                    *value = CellValue::Error(*e);
+                }
+            }
+        }
         let formulas = formula_texts(&mut workbook, &name)?;
         let volatile: Vec<CellRef> = formulas
             .iter()

@@ -166,6 +166,21 @@ pub(crate) fn write_formula(
     // MAX_COLS is 16 384, so every column fits in a u16.
     let (row, col) = (at.row, at.col as u16);
     let format = format_of(at);
+    // A formula entered with Ctrl+Shift+Enter is written over its block,
+    // without the dynamic marker, and the block's values with it.
+    if let Some(area) = book.fixed_array(sheet, at).filter(|r| r.start == at) {
+        let (end_row, end_col) = (area.end.row, area.end.col as u16);
+        worksheet.write_array_formula_with_format(row, col, end_row, end_col, f, &format)?;
+        for r in area.start.row..=area.end.row {
+            for c in area.start.col..=area.end.col {
+                let cell = CellRef::new(r, c);
+                if cell != at {
+                    write_value(worksheet, cell, book.get(sheet, cell), &format_of(cell))?;
+                }
+            }
+        }
+        return Ok(());
+    }
     match book.spill_range(sheet, at).filter(|r| r.start == at) {
         Some(area) => {
             let (end_row, end_col) = (area.end.row, area.end.col as u16);
@@ -181,7 +196,10 @@ pub(crate) fn write_formula(
                 }
             }
         }
-        None if book.is_array_formula(sheet, at) => {
+        // Marked dynamic when it computed arrays, and when read as a legacy
+        // formula it would mean something else (as Excel marks them), so
+        // it reads back as written.
+        None if book.is_array_formula(sheet, at) || book.legacy_formula(sheet, src).is_some() => {
             worksheet.write_dynamic_formula_with_format(row, col, f, &format)?;
         }
         None => {

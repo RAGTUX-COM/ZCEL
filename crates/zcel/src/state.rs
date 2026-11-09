@@ -5,6 +5,7 @@
 
 mod fill;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use zcel_core::{
@@ -761,11 +762,76 @@ impl GridState {
         self.origin
     }
 
-    /// Text for the formula bar: the edit buffer, or the active cell's raw input.
-    pub fn formula_text(&self) -> &str {
-        match &self.editor {
-            Some(e) => e.buffer.text(),
-            None => self.input(self.active).unwrap_or_default(),
+    /// Text for the formula bar: the edit buffer, or the active cell's raw
+    /// input. A formula entered with Ctrl+Shift+Enter shows in braces,
+    /// `{=A1:A3*2}`, from every cell of its block.
+    pub fn formula_text(&self) -> Cow<'_, str> {
+        if let Some(e) = &self.editor {
+            return Cow::Borrowed(e.buffer.text());
+        }
+        if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
+            let formula = self.input(block.start).unwrap_or_default();
+            return Cow::Owned(format!("{{{formula}}}"));
+        }
+        Cow::Borrowed(self.input(self.active).unwrap_or_default())
+    }
+
+    /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
+    /// cells `range` does not all cover: such a block changes only as a
+    /// whole, as in Excel.
+    fn breaks_array(&self, at: CellRef, range: CellRange) -> bool {
+        self.book
+            .fixed_array(self.sheet, at)
+            .is_some_and(|block| !(range.contains(block.start) && range.contains(block.end)))
+    }
+
+    /// Ctrl+Shift+Enter: enters the formula being edited over the whole
+    /// selection as one array, the way older spreadsheets entered array
+    /// formulas; its result fills the block whatever its size. Without an
+    /// entry in progress it is just Enter.
+    pub fn confirm_array(&mut self) {
+        let Some(editor) = &self.editor else {
+            self.confirm(true);
+            return;
+        };
+        let text = editor.buffer.text().to_owned();
+        if !text.starts_with('=') {
+            self.confirm(true);
+            return;
+        }
+        let (sheet, range) = (self.sheet, self.selection());
+        if range.start != self.active {
+            self.error = Some("Select the block from its top-left cell to enter an array".into());
+            return;
+        }
+        let view = self.view();
+        match self.book.set_array_formula(sheet, range, &text) {
+            Ok(inverse) => {
+                self.editor = None;
+                self.error = None;
+                self.clip = None;
+                self.revision += 1;
+                self.push_change(Change {
+                    edits: inverse,
+                    formats: None,
+                    lines: None,
+                    data: None,
+                    names: Vec::new(),
+                    validation: None,
+                    links: None,
+                    notes: None,
+                    size: None,
+                    sheet: None,
+                    view,
+                });
+            }
+            Err(e) => {
+                if let Some(editor) = &mut self.editor {
+                    editor.kind = EditKind::Edit;
+                    editor.point = None;
+                }
+                self.error = Some(e.to_string());
+            }
         }
     }
 
@@ -1783,6 +1849,13 @@ impl GridState {
             self.error = Some(e.to_string());
             return false;
         }
+        let breaks_array = self.breaks_array(self.active, CellRange::single(self.active));
+        if breaks_array && let Some(editor) = &mut self.editor {
+            editor.kind = EditKind::Edit;
+            editor.point = None;
+            self.error = Some("You can't change part of an array".into());
+            return false;
+        }
         if !self.passes_validation(&text) {
             return false;
         }
@@ -2163,10 +2236,22 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                let sheet = self.sheet;
+                let (sheet, range) = (self.sheet, self.selection());
+                // A Ctrl+Shift+Enter block only clears as a whole.
+                let whole =
+                    |block: &CellRange| range.contains(block.start) && range.contains(block.end);
+                if self
+                    .book
+                    .fixed_arrays_in(sheet, range)
+                    .iter()
+                    .any(|b| !whole(b))
+                {
+                    self.error = Some("You can't change part of an array".into());
+                    return;
+                }
                 let edits = self
                     .book
-                    .inputs_in(sheet, self.selection())
+                    .inputs_in(sheet, range)
                     .into_iter()
                     .map(|(at, _)| (sheet, at, String::new()))
                     .collect();
@@ -2568,6 +2653,38 @@ mod tests {
     }
 
     #[test]
+    fn array_blocks_show_braces_and_change_only_as_a_whole() {
+        let mut s = state();
+        for (cell, n) in [("A1", "1"), ("A2", "2"), ("A3", "3")] {
+            s.set_cell(at(cell), n).unwrap();
+        }
+        s.select(at("C1"), false);
+        s.select(at("C3"), true);
+        s.type_text("=A1:A3*2");
+        s.confirm_array();
+        assert_eq!(s.display(at("C3")).as_deref(), Some("6"));
+        s.select(at("C2"), false);
+        assert_eq!(s.formula_text(), "{=A1:A3*2}");
+        // One cell of the block cannot be edited or cleared on its own.
+        s.type_text("5");
+        s.confirm(true);
+        assert_eq!(s.error(), Some("You can't change part of an array"));
+        s.cancel();
+        s.select(at("C2"), false);
+        s.delete();
+        assert_eq!(s.error(), Some("You can't change part of an array"));
+        assert_eq!(s.display(at("C2")).as_deref(), Some("4"));
+        // The whole block clears, and undo brings it back.
+        s.select(at("C1"), false);
+        s.select(at("C3"), true);
+        s.delete();
+        assert_eq!(s.display(at("C2")), None);
+        s.undo();
+        assert_eq!(s.display(at("C2")).as_deref(), Some("4"));
+        assert_eq!(s.formula_text(), "{=A1:A3*2}");
+    }
+
+    #[test]
     fn syntax_error_keeps_editor_open() {
         let mut s = state();
         s.type_text("=SUM(1,");
@@ -2589,7 +2706,10 @@ mod tests {
         s.select(at("C3"), false);
         s.type_text("=");
         s.arrow(Direction::Up, false);
-        assert_eq!((s.formula_text(), s.mode_label()), ("=C2", "Point"));
+        assert_eq!(
+            (s.formula_text().as_ref(), s.mode_label()),
+            ("=C2", "Point")
+        );
         s.arrow(Direction::Left, false); // moves the reference, not the cell
         assert_eq!(s.formula_text(), "=B2");
         s.arrow(Direction::Down, true); // Shift extends it to a range

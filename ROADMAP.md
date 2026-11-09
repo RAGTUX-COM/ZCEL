@@ -718,17 +718,28 @@ lost; see M0):
   COUNT, AND, CONCAT, TEXTJOIN, cash flows, INDEX `area_num` and the new
   AREAS, and are `#VALUE!` elsewhere as in Excel; an empty intersection
   is `#NULL!`. Checked against Excel 16.114 with a resaved workbook.
-- **S** `@` implicit intersection as an operator (SINGLE exists but is
+- **S** ~~`@` implicit intersection as an operator (SINGLE exists but is
   unreachable), and show CSE arrays as `{=...}` with fixed ranges. A plain
   (non-dynamic) formula calling an array function, such as `=SEQUENCE(3)`
   written without the dynamic marker, gives `#VALUE!` in Excel and spills
-  in zcel today. *Partly done 2026-11-09:* `@x` parses to SINGLE and
-  round-trips with files as `_xlfn.SINGLE(x)` (Excel shows `@` only
-  around calls, and drops it from legacy formulas). CSE display and
-  legacy implicit intersection remain.
-- **S** Read value metadata (`vm`, `xl/metadata.xml`, `richData`) so a
+  in zcel today.~~ Done 2026-11-09. `@x` parses to SINGLE and round-trips
+  as `_xlfn.SINGLE(x)`. A formula loaded without the dynamic marker is
+  rewritten with `@` where Excel's own rules apply implicit intersection
+  (`formula/legacy.rs`, checked case by case against Excel's `formula2`:
+  ranges and range names in scalar places, legacy array functions such
+  as ROW inside reducers, and the whole formula when it would spill;
+  nothing inside SUMPRODUCT, LOOKUP or the dynamic-array functions), so
+  `=SEQUENCE(3)` shows 1 as Excel does, not `#VALUE!` as this item
+  guessed. Formulas entered with Ctrl+Shift+Enter keep their block
+  (`CellInput::Array`, `Book::set_array_formula`): the result fills it
+  exactly, `#N/A` where it runs out, the formula bar shows `{=...}`
+  from every cell, and a part of the block cannot be edited or cleared
+  on its own. Saving marks a formula dynamic when Excel would, so files
+  round-trip without gaining `@`.
+- **S** ~~Read value metadata (`vm`, `xl/metadata.xml`, `richData`) so a
   cached `#VALUE!` standing in for `#SPILL!`, `#CALC!` or a newer error
-  shows as the error it is.
+  shows as the error it is.~~ Done 2026-11-09 (`zcel_io/src/metadata.rs`):
+  kept formulas and the cached-value comparison see the real error.
 - **L** External workbook references kept as opaque text with cached values.
 - **L** Tables and structured references `Table1[Col]`, `[@Col]`, including
   the table model, header row, totals row, banding and the `table*.xml` parts.

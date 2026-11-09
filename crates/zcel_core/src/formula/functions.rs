@@ -1,5 +1,7 @@
 //! Built-in function table.
 
+pub(super) use super::eval::lifts;
+
 /// Argument count bounds `(min, max)` for a known function; `None` max means
 /// unlimited. Unknown names return `None` and evaluate to `#NAME?`.
 pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
