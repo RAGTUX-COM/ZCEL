@@ -1249,9 +1249,9 @@ impl Types {
 /// A start tag: the element's name and its attributes with their values as
 /// written, escapes and all.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Tag {
-    name: String,
-    attrs: Vec<(String, String)>,
+pub(crate) struct Tag {
+    pub(crate) name: String,
+    pub(crate) attrs: Vec<(String, String)>,
 }
 
 impl Tag {
@@ -1266,7 +1266,7 @@ impl Tag {
     }
 
     /// The start tag of the element `xml` holds.
-    fn parse(xml: &str) -> Option<Self> {
+    pub(crate) fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         loop {
             match reader.read_event().ok()? {
@@ -1290,12 +1290,12 @@ impl Tag {
     }
 
     /// The value with escapes resolved.
-    fn get(&self, key: &str) -> Option<String> {
+    pub(crate) fn get(&self, key: &str) -> Option<String> {
         self.get_raw(key).map(|v| unescape(&v))
     }
 
     /// Sets the value as written: already escaped.
-    fn set(&mut self, key: &str, value: impl Into<String>) {
+    pub(crate) fn set(&mut self, key: &str, value: impl Into<String>) {
         let value = value.into();
         match self.attrs.iter_mut().find(|(k, _)| k == key) {
             Some((_, v)) => *v = value,
@@ -1309,7 +1309,7 @@ impl Tag {
 
     /// The element with `inner` as its content; empty content gives a
     /// self-closing tag.
-    fn to_xml(&self, inner: &str) -> String {
+    pub(crate) fn to_xml(&self, inner: &str) -> String {
         let mut out = format!("<{}", self.name);
         for (k, v) in &self.attrs {
             out.push(' ');
@@ -1333,23 +1333,23 @@ impl Tag {
 
 /// One child element of a parsed element, as written.
 #[derive(Debug, Clone)]
-struct Child {
+pub(crate) struct Child {
     /// The qualified name, prefix included.
-    name: String,
-    xml: String,
+    pub(crate) name: String,
+    pub(crate) xml: String,
 }
 
 /// An XML part split into what comes before the root element, the root's
 /// start tag and the root's children, each as written.
 #[derive(Debug, Clone)]
-struct Doc {
-    prolog: String,
-    root: Tag,
-    children: Vec<Child>,
+pub(crate) struct Doc {
+    pub(crate) prolog: String,
+    pub(crate) root: Tag,
+    pub(crate) children: Vec<Child>,
 }
 
 impl Doc {
-    fn parse(xml: &str) -> Option<Self> {
+    pub(crate) fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         let mut depth = 0usize;
         let mut prolog_end = 0;
@@ -1404,11 +1404,11 @@ impl Doc {
     }
 
     /// The first child with the local name `name`.
-    fn child(&self, name: &str) -> Option<&Child> {
+    pub(crate) fn child(&self, name: &str) -> Option<&Child> {
         self.children_named(name).next()
     }
 
-    fn children_named<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a Child> + 'a {
+    pub(crate) fn children_named<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a Child> + 'a {
         let name = name.to_owned();
         self.children.iter().filter(move |c| local(&c.name) == name)
     }
@@ -1420,12 +1420,12 @@ impl Doc {
 }
 
 /// The children of the element `xml` holds.
-fn children(xml: &str) -> Vec<Child> {
+pub(crate) fn children(xml: &str) -> Vec<Child> {
     Doc::parse(xml).map(|d| d.children).unwrap_or_default()
 }
 
 /// The start tag of the element `xml` holds, and its content as written.
-fn split_element(xml: &str) -> Option<(Tag, &str)> {
+pub(crate) fn split_element(xml: &str) -> Option<(Tag, &str)> {
     let mut reader = Reader::from_str(xml);
     loop {
         match reader.read_event().ok()? {
@@ -1443,7 +1443,7 @@ fn split_element(xml: &str) -> Option<(Tag, &str)> {
 }
 
 /// The local part of a qualified name.
-fn local(name: &str) -> &str {
+pub(crate) fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
@@ -1671,7 +1671,7 @@ fn runs_text(xml: &str) -> String {
 }
 
 /// The text content of an element with no child elements.
-fn inner_text(xml: &str) -> String {
+pub(crate) fn inner_text(xml: &str) -> String {
     split_element(xml).map_or_else(String::new, |(_, inner)| unescape(inner))
 }
 
