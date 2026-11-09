@@ -203,6 +203,7 @@ mod panes;
 mod recent;
 mod recovery;
 mod sort;
+mod status;
 mod styling;
 mod tabs;
 mod text_input;
@@ -461,6 +462,10 @@ pub struct Workbook {
     on_move_edge: bool,
     /// The first sheet tab shown when the tabs outgrow the bar.
     tab_scroll: usize,
+    /// The statistics the status bar shows for the selection.
+    stats_shown: Vec<status::Stat>,
+    /// Where the zoom slider's track starts, from the last frame.
+    zoom_track_left: Option<f32>,
 }
 
 impl Focusable for Workbook {
@@ -498,6 +503,8 @@ impl Workbook {
             title: String::new(),
             on_move_edge: false,
             tab_scroll: 0,
+            stats_shown: status::default_stats(),
+            zoom_track_left: None,
             renaming: None,
             rename_focus: cx.focus_handle(),
             name_box: None,
@@ -615,6 +622,17 @@ impl Workbook {
     }
 
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // Cmd/Ctrl and the wheel zoom, as in other spreadsheets.
+        if event.modifiers.platform || event.modifiers.control {
+            let dy = match event.delta {
+                ScrollDelta::Lines(p) => p.y,
+                ScrollDelta::Pixels(p) => f32::from(p.y) / 20.,
+            };
+            if dy.abs() >= 0.2 {
+                self.update(cx, |s| s.zoom_by(if dy > 0. { 1 } else { -1 }));
+            }
+            return;
+        }
         let (col_w, row_h) = (
             self.state.default_col_width(),
             self.state.default_row_height(),
@@ -1396,7 +1414,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        self.state.set_digit_width(text_width(window, "0"));
+        // The digit width is measured at 100%: the state scales it.
+        self.state
+            .set_digit_width(text_width(window, "0") / self.state.zoom());
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height)
@@ -1905,24 +1925,7 @@ impl Workbook {
         self.open_menu(items, event.position, cx);
     }
 
-    fn render_status_bar(&self) -> impl IntoElement {
-        let selection = self.state.selection();
-        let summary = (!self.state.selection_is_cell()).then(|| {
-            let (mut count, mut sum, mut numbers) = (0usize, 0f64, 0usize);
-            for (_, value) in self.state.values_in(selection) {
-                count += 1;
-                if let CellValue::Number(n) = value {
-                    sum += n;
-                    numbers += 1;
-                }
-            }
-            if numbers > 0 {
-                format!("Sum: {}    Count: {count}", format_general(sum))
-            } else {
-                format!("Count: {count}")
-            }
-        });
-
+    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .h(px(STATUS_H))
             .px_3()
@@ -1958,7 +1961,7 @@ impl Workbook {
                             .child(SharedString::from(n.text.clone()))
                     })),
             )
-            .child(summary.unwrap_or_default())
+            .child(self.render_status_right(cx))
     }
 }
 
@@ -1971,6 +1974,7 @@ macro_rules! handlers {
 impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
+        styling::set_zoom(self.state.zoom());
         let title = self.window_title();
         if title != self.title {
             window.set_window_title(&title);
@@ -2234,6 +2238,7 @@ impl Render for Workbook {
 
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
+        let root = self.status_actions(root, cx);
         let root = self.link_actions(root, cx);
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
@@ -2264,7 +2269,7 @@ impl Render for Workbook {
             .children(rule_bar)
             .child(grid)
             .child(tabs)
-            .child(self.render_status_bar())
+            .child(self.render_status_bar(cx))
             .children(filter_menu)
             .children(filter_presets)
             .children(formula_popups)
@@ -2404,6 +2409,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(clipboard::key_bindings());
     bindings.extend(format_cells::key_bindings());
     bindings.extend(names::key_bindings());
+    bindings.extend(status::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());

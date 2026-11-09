@@ -668,7 +668,10 @@ clipboard, on all three platforms.
   Sheet menu offer Duplicate, Hide, Unhide (a list of hidden sheets) and a
   Tab Color submenu, each an undo step (`Book::duplicate_sheet` copies
   cells, formatting and settings).
-- **S** Status bar Average, Min, Max, Numerical Count with a picker.
+- **S** ~~Status bar Average, Min, Max, Numerical Count with a picker.~~ Done
+  2026-11-09 (`zcel/src/workbook/status.rs`). Average, Count and Sum show
+  by default; a click on them opens a picker ticking any of Average,
+  Count, Numerical Count, Min, Max and Sum (per window).
 - **M** ~~Dark mode following `window_appearance`, with theme tokens instead of
   the hard-coded colours.~~ Done 2026-11-09. `zcel/src/workbook/theme.rs`
   holds a light and a dark `Theme` of named tokens; `colors::*` read the
@@ -677,7 +680,14 @@ clipboard, on all three platforms.
   switches. The grid darkens too; cells keep the fills and font colours
   their file gives them, with automatic text picked dark or light to
   read on a fill.
-- **M** Zoom (Cmd+plus/minus, pinch, a zoom slider).
+- **M** ~~Zoom (Cmd+plus/minus, pinch, a zoom slider).~~ Done 2026-11-09.
+  `GridState::set_zoom` scales rows, columns and (through an ambient
+  factor in `styling`) cell fonts from 25% to 400%, leaving the stored
+  sizes alone; Cmd/Ctrl+= and Cmd/Ctrl+- (the shift form, since Cmd+-
+  deletes lines) step by 10%, as does Cmd/Ctrl+wheel; the status bar has
+  a slider, − and + and a percentage that resets to 100%; View offers Zoom
+  In, Zoom Out and Actual Size. GPUI 0.2 reports no pinch gesture, so
+  pinching waits on GPUI.
 
 ### M4. Compute right: formula breadth and semantics
 
