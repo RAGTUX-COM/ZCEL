@@ -98,7 +98,7 @@ impl GridState {
             .book
             .define_name(name, None, &definition)
             .map_err(|e| e.to_string())?;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
             formats: None,
             lines: None,
@@ -110,9 +110,9 @@ impl GridState {
             }),
             validation: None,
             size: None,
+            sheet: None,
             view: self.view(),
         });
-        self.redo.clear();
         self.revision += 1;
         Ok(())
     }

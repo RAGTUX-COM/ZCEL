@@ -2,15 +2,14 @@
 //! screen while the rest of the sheet scrolls.
 //!
 //! The split is stored per sheet in the book, so it is saved with the file,
-//! but like a column width it is a view setting: freezing marks the
-//! document changed and is not an undo step. Inserting or deleting rows or
-//! columns moves it, and undoing that restores it.
+//! and freezing is one undo step, like resizing a column. Inserting or
+//! deleting rows or columns moves it, and undoing that restores it.
 
 use std::fmt;
 
 use zcel_core::{CellRef, Frozen};
 
-use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H};
+use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H, SizeStep};
 
 /// Why panes could not be frozen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,13 +111,15 @@ impl GridState {
         {
             return Err(FreezeError);
         }
-        if frozen == self.frozen() {
+        let before = self.frozen();
+        if frozen == before {
             return Ok(());
         }
         self.book.set_frozen(self.sheet, frozen);
         self.revision += 1;
         self.origin = self.clamp_origin(frozen.split());
         self.scroll_into_view(self.active);
+        self.record_size(SizeStep::Frozen(before));
         Ok(())
     }
 }
@@ -142,6 +143,23 @@ mod tests {
     }
 
     #[test]
+    fn freezing_is_one_undo_step() {
+        let mut s = state();
+        s.select(at("C4"), false);
+        s.freeze_panes().unwrap();
+        assert_eq!(s.frozen(), Frozen::new(3, 2));
+        s.freeze_top_row().unwrap();
+        assert_eq!(s.frozen(), Frozen::new(1, 0));
+        s.undo();
+        assert_eq!(s.frozen(), Frozen::new(3, 2));
+        s.undo();
+        assert_eq!(s.frozen(), Frozen::NONE);
+        s.redo();
+        assert_eq!(s.frozen(), Frozen::new(3, 2));
+        assert_eq!(s.origin(), at("C4"), "the view is back at the split");
+    }
+
+    #[test]
     fn freezing_at_the_active_cell_keeps_the_split_in_view() {
         let mut s = state();
         s.select(at("C4"), false);
@@ -149,7 +167,7 @@ mod tests {
         assert_eq!(s.frozen(), Frozen::new(3, 2));
         assert_eq!(s.origin(), at("C4"), "scrolling starts at the split");
         assert_eq!(s.revision(), 1, "freezing changes the document");
-        assert!(!s.can_undo(), "but is a view setting, not an undo step");
+        assert!(s.can_undo(), "as one undo step");
         assert_eq!(s.frozen_width(), 192.);
         assert_eq!(s.visible_cols(), 3, "three of five columns scroll");
         assert_eq!(s.col_offset(1), 96.);

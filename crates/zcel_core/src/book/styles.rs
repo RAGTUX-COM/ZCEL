@@ -9,6 +9,31 @@ use crate::{CellRange, CellRef, CellStyle, MAX_COLS, MAX_ROWS, SheetId, StylePat
 /// only listed where that block reaches.
 const LISTED_LAYER_CELLS: u64 = 500_000;
 
+/// What one [`Book::set_style`] did, so [`Book::undo_style`] can reverse
+/// it without a copy of every layer: the layers inside its range that it
+/// changed or dropped, as they were.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleEdit {
+    sheet: SheetId,
+    range: CellRange,
+    patch: StylePatch,
+    /// Layers the edit hid parts of, by their index before the edit, as
+    /// they were, and whether that emptied them (so they were dropped).
+    touched: Vec<(usize, (CellRange, StylePatch), bool)>,
+    /// Whether a layer was pushed (an empty patch pushes none).
+    pushed: bool,
+}
+
+impl StyleEdit {
+    pub fn range(&self) -> CellRange {
+        self.range
+    }
+
+    pub fn patch(&self) -> StylePatch {
+        self.patch
+    }
+}
+
 impl Book {
     /// How a cell looks: the style stored for it (from a file), with the
     /// layers applied to ranges over it in order.
@@ -37,20 +62,57 @@ impl Book {
     }
 
     /// Applies `patch` to every cell in `range`, including empty cells and
-    /// cells filled later.
-    pub fn set_style(&mut self, sheet: SheetId, range: CellRange, patch: StylePatch) {
+    /// cells filled later. Returns what it did, for [`Book::undo_style`].
+    pub fn set_style(&mut self, sheet: SheetId, range: CellRange, patch: StylePatch) -> StyleEdit {
+        let mut edit = StyleEdit {
+            sheet,
+            range,
+            patch,
+            touched: Vec::new(),
+            pushed: false,
+        };
         if patch.is_empty() {
-            return;
+            return edit;
         }
         if let Some(grid) = self.grid_mut(sheet) {
             // What this layer sets is no longer needed from layers inside it.
-            for (r, older) in &mut grid.styles {
+            for (i, (r, older)) in grid.styles.iter_mut().enumerate() {
                 if range.contains(r.start) && range.contains(r.end) {
+                    let was = (*r, *older);
                     older.hide(&patch);
+                    if *older != was.1 {
+                        edit.touched.push((i, was, older.is_empty()));
+                    }
                 }
             }
             grid.styles.retain(|(_, p)| !p.is_empty());
             grid.styles.push((range, patch));
+            edit.pushed = true;
+        }
+        edit
+    }
+
+    /// Reverses a [`Book::set_style`], given what it did. The layers must
+    /// be as that edit left them: later edits are undone first.
+    pub fn undo_style(&mut self, edit: StyleEdit) {
+        let Some(grid) = self.grid_mut(edit.sheet) else {
+            return;
+        };
+        if edit.pushed {
+            grid.styles.pop();
+        }
+        // Dropped layers go back where they were, lowest index first, so
+        // the layers after them shift back into place; then the layers
+        // that were only changed are as they were, by their old index.
+        for (i, layer, dropped) in &edit.touched {
+            if *dropped {
+                grid.styles.insert((*i).min(grid.styles.len()), *layer);
+            }
+        }
+        for (i, layer, dropped) in &edit.touched {
+            if !*dropped && let Some(slot) = grid.styles.get_mut(*i) {
+                *slot = *layer;
+            }
         }
     }
 
@@ -266,5 +328,34 @@ mod tests {
         assert!(book.style_at(S, at("C3")).bold);
         book.undo_lines(undo);
         assert_eq!(styles(&book), before);
+    }
+
+    #[test]
+    fn style_edits_undo_exactly_without_copying_layers() {
+        let mut book = Book::new();
+        let mut snapshots = vec![book.style_layers(S).to_vec()];
+        let mut edits = Vec::new();
+        let steps = [
+            ("A1:C3", bold(true)),
+            ("B2", fill(0xffff00)),
+            ("A1:C3", bold(false)),
+            ("D4", StylePatch::default()),
+            ("A1:D9", StylePatch::clear()),
+            ("B2", fill(0xff0000)),
+        ];
+        for (r, p) in steps {
+            edits.push(book.set_style(S, range(r), p));
+            snapshots.push(book.style_layers(S).to_vec());
+        }
+        assert!(
+            snapshots[5].len() < snapshots[4].len(),
+            "clearing dropped the layers inside"
+        );
+        while let Some(edit) = edits.pop() {
+            snapshots.pop();
+            book.undo_style(edit);
+            assert_eq!(book.style_layers(S), snapshots.last().unwrap().as_slice());
+        }
+        assert!(book.style_layers(S).is_empty());
     }
 }

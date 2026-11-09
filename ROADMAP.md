@@ -245,9 +245,21 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   text system draws no double ones); justified text wraps and draws
   from the left, distributed text from the middle, with lines not yet
   spread to both edges. No menu sets any of them yet.
-- **M** Column resize, freeze panes and sheet insertion undoable; sheet
+- **M** ~~Column resize, freeze panes and sheet insertion undoable; sheet
   rename and delete should no longer wipe undo history; cap undo depth and
-  stop cloning whole style layers per step. `zcel/src/state.rs:372-418`
+  stop cloning whole style layers per step.~~ Done 2026-11-09 (column
+  resizes were already steps since the row-height work). Freezing is a
+  `SizeStep::Frozen`; adding a sheet is a `SheetStep` whose undo takes
+  the sheet out (`Book::take_sheet`) and whose redo puts the same sheet,
+  id and cells back (`Book::restore_sheet`, which also restores the
+  formulas that read it); renaming is a step too, so older steps' inputs
+  name the sheet as it was by the time they are undone. Deleting a sheet
+  stays irreversible, as in Excel, but now drops only the steps that
+  touched it. Every step goes through `push_change`, which keeps the
+  last 100. `Book::set_style` returns a `StyleEdit` (the layers it hid
+  or dropped) that `undo_style` reverses, so a plain style change no
+  longer copies every layer; number formats, merges and conditional
+  formats still snapshot the sheet's layers.
 
 ### M2. Keep everything: package fidelity
 
