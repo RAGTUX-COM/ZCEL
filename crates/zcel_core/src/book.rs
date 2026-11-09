@@ -13,6 +13,7 @@ use crate::{
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
 mod styles;
+mod tables;
 pub use styles::StyleEdit;
 
 mod calc;
@@ -38,6 +39,7 @@ pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use notes::{Note, NoteSnapshot, Reply};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
@@ -344,6 +346,8 @@ pub struct LinesUndo {
     names: Vec<DefinedName>,
     /// Every sheet's validation rules before the edit moved them.
     validations: ValidationSnapshot,
+    /// Tables before the edit moved them.
+    tables: Vec<tables::Table>,
 }
 
 impl LinesUndo {
@@ -399,6 +403,10 @@ pub struct Book {
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
     active_sheet: Option<SheetId>,
+    /// Tables, in the order they were added (see `tables.rs`).
+    tables: Vec<tables::Table>,
+    /// Other workbooks' cells, as the file cached them.
+    externals: Vec<tables::ExternalBook>,
 }
 
 impl Default for Book {
@@ -422,6 +430,8 @@ impl Book {
             }],
             next_id: 1,
             date_system: DateSystem::From1900,
+            tables: Vec::new(),
+            externals: Vec::new(),
             dependents: HashMap::new(),
             wide: Vec::new(),
             names: Vec::new(),
@@ -636,6 +646,7 @@ impl Book {
         }
         self.dependents.retain(|addr, _| addr.sheet != sheet);
         self.wide.retain(|(s, _, _)| *s != sheet);
+        self.tables.retain(|t| t.sheet != sheet);
         self.calc.forget_sheet(sheet);
         let mut data = self.sheets.remove(index);
         data.grid.cells.extend(cells);
@@ -859,7 +870,28 @@ impl Book {
 
     /// Checks formula text (without its `=`) against this book's sheets.
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
-        formula::parse_with(src, &|name| self.sheet_by_name(name)).map(|_| ())
+        let expr = formula::parse_with(src, &|name| self.sheet_by_name(name))?;
+        self.check_tables(&expr)
+    }
+
+    /// Every table a formula names must exist, as Excel insists on entry.
+    fn check_tables(&self, expr: &Expr) -> Result<(), FormulaError> {
+        let mut missing = None;
+        expr.for_each_structured(&mut |s| {
+            if let Some(name) = &s.table
+                && self.table_named(name).is_none()
+                && missing.is_none()
+            {
+                missing = Some(name.clone());
+            }
+        });
+        match missing {
+            Some(name) => Err(formula::formula_error(
+                format!("There is no table named \"{name}\""),
+                0,
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Formula text (without its `=`) from a file written before dynamic
@@ -1133,6 +1165,7 @@ impl Book {
         Ok(match input.strip_prefix('=') {
             Some(src) => {
                 let expr = formula::parse_with(src, &|name| self.sheet_by_name(name))?;
+                self.check_tables(&expr)?;
                 let formula = Formula {
                     deps: Vec::new(), // resolved in `write`, which knows the sheet
                     expr,
@@ -1459,6 +1492,8 @@ impl Book {
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
         let validations = self.edit_lines_in_validations(sheet, &edit);
+        let tables = self.tables.clone();
+        self.edit_lines_in_tables(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
@@ -1472,6 +1507,7 @@ impl Book {
             layout,
             names,
             validations,
+            tables,
         })
     }
 
@@ -1485,8 +1521,10 @@ impl Book {
             layout,
             names,
             validations,
+            tables,
         } = undo;
         self.names = names;
+        self.tables = tables;
         self.restore_validations(validations);
         let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
         if let Some(grid) = self.grid_mut(sheet) {
@@ -1847,6 +1885,19 @@ impl CellSource for Book {
 
     fn calc_automatic(&self) -> bool {
         self.settings.automatic
+    }
+
+    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
+        self.external_cell(book, sheet, at)
+    }
+
+    fn table_range(
+        &self,
+        sref: &formula::StructuredRef,
+        sheet: SheetId,
+        origin: Option<CellRef>,
+    ) -> std::result::Result<(SheetId, CellRange), crate::CellError> {
+        self.resolve_structured(sref, sheet, origin)
     }
 }
 

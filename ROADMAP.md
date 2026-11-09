@@ -37,12 +37,23 @@ a text editor with selection and input-method support, formula aids
 (coloured references, function completion, F4), a rich clipboard with
 Paste Special, drag and drop, Format Cells, Name Manager, Sort and filter
 dialogs, dark mode, zoom, background load and save with autosave and
-recovery, and CI on three platforms. 474 tests pass. M3 landed on
-2026-11-09 as seventeen merges.
+recovery, and CI on three platforms. Formulas: every reference form
+(whole lines, 3D spans, unions, intersections, spill and external
+references, structured references into tables), legacy implicit
+intersection with `@`, fixed and dynamic arrays, Excel's 15-digit
+semantics, circular references with iterative calculation and manual
+calculation, relative names, LET and LAMBDA with named lambdas, and some
+500 functions including the database, financial, engineering,
+statistical distribution, regular expression, CELL and INFO sets;
+number formats with fractions, conditions, colours, fill and localised
+names. 519 tests pass. M3 landed on 2026-11-09 as seventeen merges and
+M4 the same day as twelve, each batch checked against Excel 16.114.
 
-Not done: editing threaded comments, tables, charts, images, pivots, a page
-setup dialog, protection enforcement, pinch to zoom and file-type filters
-(both waiting on GPUI), packaging and releases.
+Not done: editing threaded comments, drawing and editing tables, charts,
+images, pivots, a page setup dialog, protection enforcement, pinch to zoom
+and file-type filters (both waiting on GPUI), packaging and releases,
+locale-aware formula entry, GROUPBY/PIVOTBY and the odd-period bond
+functions.
 
 ## Milestones
 
@@ -740,9 +751,28 @@ lost; see M0):
   cached `#VALUE!` standing in for `#SPILL!`, `#CALC!` or a newer error
   shows as the error it is.~~ Done 2026-11-09 (`zcel_io/src/metadata.rs`):
   kept formulas and the cached-value comparison see the real error.
-- **L** External workbook references kept as opaque text with cached values.
-- **L** Tables and structured references `Table1[Col]`, `[@Col]`, including
-  the table model, header row, totals row, banding and the `table*.xml` parts.
+- **L** ~~External workbook references kept as opaque text with cached values.~~
+  Done 2026-11-09, further than kept text: `[1]Sheet1!A1` and
+  `'[Budget.xlsx]Sheet1'!A1:B2` parse (`Expr::External`), the
+  `externalLink*.xml` caches are read into `Book::external_books`, and
+  formulas read the cached cells (`#REF!` for a book or sheet the file
+  could not refresh); files number the books and zcel shows their names.
+  The link parts pass through a save; a reference to a book the file has
+  no link part for is written as typed and cannot be made from zcel yet.
+  `external.xlsx` (typed by Excel) checks it.
+- **L** ~~Tables and structured references `Table1[Col]`, `[@Col]`, including
+  the table model, header row, totals row, banding and the `table*.xml` parts.~~
+  Done 2026-11-09 for the model and the references: `Book::tables` holds
+  name, range, header and totals rows, columns (totals functions, calculated
+  formulas) and style info read from the table parts; `Sales[Q1]`,
+  `Sales[[#Headers],[Q1]]`, `Sales[[Q1]:[Q2]]`, `Sales[#All]`, `[@Q1]` and
+  `Sales[[#This Row],[Q1]]` resolve to ranges when evaluated and when
+  dependencies are linked, with Excel's `#VALUE!` for a row reference
+  outside the table and `#REF!` for parts it lacks; row and column edits
+  move tables; a formula naming an unknown table is refused on entry, as
+  Excel refuses it. The parts pass through a save unchanged. Drawing
+  tables (banding, filter buttons) and editing them stay in M6.
+  `structured.xlsx` (29 formulas typed by Excel) checks the references.
 
 **Semantics:**
 

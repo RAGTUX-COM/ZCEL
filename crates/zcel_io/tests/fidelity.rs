@@ -428,7 +428,8 @@ fn loading_reports_what_is_not_kept_or_understood() {
         matches!(&rules[1].rule, zcel_core::Rule::Foreign { kind, .. } if kind == "someFutureKind")
     );
     assert!(loaded.book.auto_filter(budget).is_some());
-    // The name that refers to another workbook is kept as text.
+    // The name that refers to another workbook is read as an external
+    // reference, and keeps its book number (the file links no book).
     assert_eq!(loaded.book.names().len(), 2);
     let elsewhere = loaded
         .book
@@ -436,7 +437,7 @@ fn loading_reports_what_is_not_kept_or_understood() {
         .iter()
         .find(|n| n.name() == "Elsewhere")
         .unwrap();
-    assert!(elsewhere.is_opaque());
+    assert!(!elsewhere.is_opaque());
     assert_eq!(elsewhere.formula(), "[1]Sheet1!$A$1");
 
     let unsupported = |what| {

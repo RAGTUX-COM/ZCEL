@@ -18,6 +18,7 @@ mod package;
 mod report;
 mod styles;
 mod survey;
+mod tables;
 mod validation;
 
 use std::fmt;
@@ -590,6 +591,27 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
     }
     report.not_understood(NotUnderstood::Names, None, names_skipped);
 
+    // Tables, for structured references, and other workbooks' cached
+    // cells, for external references; formulas number the books, zcel
+    // names them.
+    let mut external_books = Vec::new();
+    if package {
+        for file_table in tables::read_tables(path, &sheet_named) {
+            if book.add_table(file_table.table).is_err() {
+                report.not_understood(NotUnderstood::Names, None, 1);
+            }
+        }
+        external_books = tables::read_external_books(path);
+        book.set_external_books(external_books.clone());
+    }
+    let book_name = |index: &str| -> Option<String> {
+        let n: usize = index.parse().ok()?;
+        external_books
+            .get(n.checked_sub(1)?)
+            .map(|b| b.name.clone())
+            .filter(|name| !name.is_empty())
+    };
+
     // Cached values first; formulas we can parse then replace them. Cells
     // an array formula spills into are left for it to spill into again.
     // A formula zcel cannot evaluate is kept as the file had it, with its
@@ -648,7 +670,7 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
                 let src = if text.starts_with("of:") || text.starts_with("oooc:") {
                     odf_formula(text)
                 } else {
-                    arrays::from_file(text)
+                    formula::map_external_books(&arrays::from_file(text), &book_name)
                 };
                 if src.is_empty() {
                     continue;
@@ -2045,7 +2067,9 @@ mod tests {
         assert!(!find("Local").hidden());
         assert_eq!(find("Local").comment(), Some("on one sheet"));
         assert_eq!(find("Local").scope(), Some(book.first_sheet()));
-        assert!(find("Elsewhere").is_opaque());
+        // External references are read, not kept as opaque text, and the
+        // book number stays when the file names no book for it.
+        assert!(!find("Elsewhere").is_opaque());
         assert_eq!(find("Elsewhere").formula(), "[1]Sheet1!$A$1");
     }
 

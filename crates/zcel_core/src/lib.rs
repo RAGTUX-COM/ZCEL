@@ -23,10 +23,11 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, CellInput, ColumnFilter, Condition, Criteria, DEFAULT_ROW_POINTS,
-    DefinedName, DynamicKind, FilterOp, FilterSnapshot, Hyperlink, KeptFormula, LinesUndo,
-    LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError, NameError, Note, NoteSnapshot,
-    RemovedSheet, Reply, RowHeight, SheetError, SheetView, SheetVisibility, SortError, SortKey,
-    SortState, SortUndo, StyleEdit, ValidationRule, ValidationSnapshot, compare_values,
+    DefinedName, DynamicKind, ExternalBook, ExternalSheet, FilterOp, FilterSnapshot, Hyperlink,
+    KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError, NameError, Note,
+    NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetError, SheetView, SheetVisibility,
+    SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn, TableError,
+    TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
 };
 
 pub use book::{CalcSettings, ConditionalEval, RuleError};
@@ -36,7 +37,7 @@ pub use conditional::{
 };
 pub use editor::TextBuffer;
 pub use format::{DateSystem, NumberFormat, Rendered};
-pub use formula::FormulaError;
+pub use formula::{FormulaError, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub use panes::Frozen;
 pub use range::CellRange;

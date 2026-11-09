@@ -17,10 +17,11 @@ pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
-    FormulaError, SheetLookup, adjust_references, canonical, eta_to_file, has_relative_references,
-    implicit_from_file, implicit_to_file, move_references, optional_params_from_file,
-    params_to_file, parse, parse_spanned, parse_with, quote_sheet_name, rename_sheet_references,
-    shift_references, shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    FormulaError, SheetLookup, adjust_references, canonical, eta_to_file, formula_error,
+    has_relative_references, implicit_from_file, implicit_to_file, map_external_books,
+    move_references, optional_params_from_file, params_to_file, parse, parse_spanned, parse_with,
+    quote_sheet_name, rename_sheet_references, shift_references, shift_references_wrapping,
+    spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};
@@ -112,6 +113,152 @@ pub enum Expr {
     Apply(Box<Expr>, Vec<Expr>),
     /// An optional LAMBDA parameter, `[y]`, in a LAMBDA's parameter list.
     Optional(String),
+    /// Cells of another workbook, `[1]Sheet1!A1` or `'[Budget.xlsx]Sheet1'!A1`,
+    /// read from the values the file cached for them.
+    External {
+        book: String,
+        sheet: String,
+        range: CellRange,
+    },
+    /// A structured reference into a table, `Sales[Q1]`, `Sales[[#Totals],[Q1]]`
+    /// or `[@Q1]`, resolved against the book's tables when evaluated.
+    Structured(Box<StructuredRef>),
+}
+
+/// A structured reference: a table (or the one around the formula), which
+/// of its parts, and which columns.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StructuredRef {
+    pub table: Option<String>,
+    pub items: TableItems,
+    /// One column, or a run of columns from the first to the second.
+    pub columns: Option<(String, Option<String>)>,
+}
+
+/// Which rows of a table a structured reference covers; none means the
+/// data rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TableItems {
+    pub all: bool,
+    pub data: bool,
+    pub headers: bool,
+    pub totals: bool,
+    /// `[@...]` or `[#This Row]`: the formula's own row.
+    pub this_row: bool,
+}
+
+impl StructuredRef {
+    /// Parses what stands between a table's brackets, `Q1`,
+    /// `[#Totals],[Q1]`, `@Q1` or `[Q1]:[Q2]`.
+    pub fn parse(table: Option<String>, inner: &str) -> Option<Self> {
+        let mut out = Self {
+            table,
+            ..Self::default()
+        };
+        let inner = inner.trim();
+        let body = match inner.strip_prefix('@') {
+            Some(rest) => {
+                out.items.this_row = true;
+                rest.trim()
+            }
+            None => inner,
+        };
+        if body.is_empty() {
+            return Some(out);
+        }
+        // Items in brackets, separated by commas; `[a]:[b]` is a run.
+        let parts: Vec<String> = if body.starts_with('[') {
+            split_bracketed(body)?
+        } else {
+            vec![body.to_owned()]
+        };
+        let mut columns: Vec<String> = Vec::new();
+        for part in parts {
+            let raw = part.trim();
+            if let Some((a, b)) = raw.split_once("]:[") {
+                columns.push(unescape(a.trim_start_matches('[')));
+                columns.push(unescape(b.trim_end_matches(']')));
+                continue;
+            }
+            let item = raw.trim_matches(['[', ']']).trim();
+            if let Some(name) = item.strip_prefix('#') {
+                match name.trim().to_ascii_lowercase().as_str() {
+                    "all" => out.items.all = true,
+                    "data" => out.items.data = true,
+                    "headers" => out.items.headers = true,
+                    "totals" => out.items.totals = true,
+                    "this row" => out.items.this_row = true,
+                    _ => return None,
+                }
+            } else {
+                columns.push(unescape(item));
+            }
+        }
+        out.columns = match columns.len() {
+            0 => None,
+            1 => Some((columns.remove(0), None)),
+            2 => {
+                let last = columns.pop();
+                Some((columns.remove(0), last))
+            }
+            _ => return None,
+        };
+        Some(out)
+    }
+}
+
+/// `[a],[b]:[c]` split at the commas outside brackets, each item with its
+/// brackets.
+fn split_bracketed(text: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut current = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                current.push(c);
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            '[' => {
+                depth += 1;
+                current.push(c);
+            }
+            ']' => {
+                depth -= 1;
+                current.push(c);
+            }
+            ',' if depth == 0 => {
+                out.push(std::mem::take(&mut current));
+            }
+            c => current.push(c),
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    if !current.trim().is_empty() {
+        out.push(current);
+    }
+    Some(out)
+}
+
+/// A column name with its `'` escapes removed.
+fn unescape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 impl Expr {
@@ -152,7 +299,9 @@ impl Expr {
                 callee.for_each_name(f);
                 args.iter().for_each(|a| a.for_each_name(f));
             }
-            Self::Optional(_)
+            Self::External { .. }
+            | Self::Structured(_)
+            | Self::Optional(_)
             | Self::Number(_)
             | Self::Text(_)
             | Self::Bool(_)
@@ -164,6 +313,27 @@ impl Expr {
             | Self::Spill(..)
             | Self::Array(_)
             | Self::Empty => {}
+        }
+    }
+
+    /// Calls `f` with every structured reference in the formula.
+    pub fn for_each_structured<'a>(&'a self, f: &mut dyn FnMut(&'a StructuredRef)) {
+        match self {
+            Self::Structured(s) => f(s),
+            Self::Unary(_, e) => e.for_each_structured(f),
+            Self::Binary(_, l, r) | Self::Intersect(l, r) | Self::RangeOf(l, r) => {
+                l.for_each_structured(f);
+                r.for_each_structured(f);
+            }
+            Self::Call(_, args) | Self::Union(args) => {
+                args.iter().for_each(|a| a.for_each_structured(f));
+            }
+            Self::Apply(callee, args) => {
+                callee.for_each_structured(f);
+                args.iter().for_each(|a| a.for_each_structured(f));
+            }
+            Self::Array(rows) => rows.iter().flatten().for_each(|e| e.for_each_structured(f)),
+            _ => {}
         }
     }
 
@@ -225,7 +395,11 @@ impl Expr {
                 callee.collect_references(out);
                 args.iter().for_each(|a| a.collect_references(out));
             }
-            Self::Number(_)
+            // Structured references resolve through the book's tables;
+            // see `Expr::for_each_structured`.
+            Self::External { .. }
+            | Self::Structured(_)
+            | Self::Number(_)
             | Self::Text(_)
             | Self::Bool(_)
             | Self::Error(_)
