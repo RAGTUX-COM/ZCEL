@@ -543,9 +543,14 @@ impl GridState {
         result
     }
 
+    /// How many undo steps there are, for [`GridState::merge_changes_since`].
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
     /// Folds the undo steps pushed since the stack was `undo_len` long
     /// into one, so a command made of several edits undoes at once.
-    fn merge_changes_since(&mut self, undo_len: usize) {
+    pub fn merge_changes_since(&mut self, undo_len: usize) {
         if self.undo.len() <= undo_len + 1 {
             return;
         }
