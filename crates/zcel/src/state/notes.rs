@@ -94,7 +94,7 @@ impl GridState {
             formats: None,
             lines: None,
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: Some(before),

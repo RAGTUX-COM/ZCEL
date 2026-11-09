@@ -36,6 +36,8 @@ pub(super) enum TextTarget {
     Validation,
     /// The Format Cells dialog's current field.
     FormatCells,
+    /// The Name Manager's form field.
+    Names,
     Conditional(conditional::Field),
 }
 
@@ -123,6 +125,7 @@ impl Workbook {
             TextTarget::Note,
             TextTarget::Validation,
             TextTarget::FormatCells,
+            TextTarget::Names,
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
         ]
@@ -141,6 +144,7 @@ impl Workbook {
             TextTarget::Note => &self.notes.focus,
             TextTarget::Validation => &self.validation.dialog_focus,
             TextTarget::FormatCells => &self.format_cells.focus,
+            TextTarget::Names => &self.names.focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
         }
     }
@@ -157,6 +161,7 @@ impl Workbook {
             TextTarget::Note => Some(&self.notes.text),
             TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
             TextTarget::FormatCells => self.format_cells.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::Names => self.names.buffer_ref(),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
         }
     }
@@ -193,6 +198,11 @@ impl Workbook {
             TextTarget::FormatCells => {
                 if let Some(d) = &mut self.format_cells.dialog {
                     f(d.buffer());
+                }
+            }
+            TextTarget::Names => {
+                if let Some(b) = self.names.buffer() {
+                    f(b);
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),

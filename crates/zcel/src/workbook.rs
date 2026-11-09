@@ -191,6 +191,7 @@ mod links;
 mod menu;
 mod merges;
 mod name_box;
+mod names;
 mod notes;
 mod panes;
 mod styling;
@@ -396,6 +397,8 @@ pub struct Workbook {
     paste_special: clipboard::PasteSpecialUi,
     /// The Format Cells dialog.
     format_cells: format_cells::FormatCellsUi,
+    /// The Name Manager and the name box's dropdown.
+    names: names::NamesUi,
     /// A popup menu that is open (a context menu or one of the bar's).
     menu: Option<menu::OpenMenu>,
     /// The toolbar is shown.
@@ -454,6 +457,7 @@ impl Workbook {
             completion: formula_aids::CompletionUi::default(),
             paste_special: clipboard::PasteSpecialUi::new(cx),
             format_cells: format_cells::FormatCellsUi::new(cx),
+            names: names::NamesUi::new(cx),
             menu: None,
             show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
@@ -483,6 +487,7 @@ impl Workbook {
         if self.validation.is_modal()
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
+            || self.names.dialog.is_some()
         {
             return;
         }
@@ -2069,6 +2074,9 @@ impl Render for Workbook {
                     this.open_format_cells(window, cx);
                 }),
             )
+            .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
+                this.open_name_manager(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
@@ -2156,6 +2164,8 @@ impl Render for Workbook {
         let formula_popups = self.render_formula_popups(cx);
         let paste_special = self.render_paste_special(window, cx);
         let format_cells = self.render_format_cells(window, cx);
+        let name_dropdown = self.render_name_dropdown(cx);
+        let name_manager = self.render_name_manager(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2174,6 +2184,8 @@ impl Render for Workbook {
             .children(validation_popups)
             .children(paste_special)
             .children(format_cells)
+            .children(name_dropdown)
+            .children(name_manager)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2303,6 +2315,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(formula_aids::key_bindings());
     bindings.extend(clipboard::key_bindings());
     bindings.extend(format_cells::key_bindings());
+    bindings.extend(names::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
@@ -2373,6 +2386,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             ])
             .chain(links::menu_items())
             .chain(notes::menu_items())
+            .chain(names::menu_items())
             .collect(),
         },
         panes::view_menu(),

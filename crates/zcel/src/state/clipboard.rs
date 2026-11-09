@@ -565,6 +565,7 @@ impl GridState {
                     let mut edits = step.edits;
                     edits.extend(first.edits);
                     first.edits = edits;
+                    first.names.extend(step.names);
                     first.formats = first.formats.or(step.formats);
                     first.validation = first.validation.or(step.validation);
                     first.links = first.links.or(step.links);
