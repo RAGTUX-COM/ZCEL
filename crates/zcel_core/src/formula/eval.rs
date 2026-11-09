@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::{BinaryOp, Expr, UnaryOp};
 use crate::format::{DateSystem, date_serial, serial_to_datetime, weekday};
-use crate::value::{format_general, parse_number};
+use crate::value::{format_general, nearly_equal};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
 use array::{Array, zip};
 
@@ -174,7 +174,11 @@ impl Value {
             Self::Blank => Ok(0.),
             Self::Number(n) => Ok(*n),
             Self::Bool(b) => Ok(f64::from(u8::from(*b))),
-            Self::Text(s) => parse_number(s.trim()).ok_or(CellError::Value),
+            // Text reads as typed input does: `"10%"`, `"$1,000"`, dates.
+            Self::Text(s) => match CellValue::parse_input(s.trim()) {
+                Some(CellValue::Number(n)) => Ok(n),
+                _ => Err(CellError::Value),
+            },
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_number(),
         }
@@ -283,7 +287,28 @@ impl<'a> Eval<'a> {
     }
 
     fn run(self, expr: &Expr) -> Evaluation {
-        let result = self.value(expr);
+        let result = match expr {
+            // A result within rounding of zero from a final addition or
+            // subtraction is zero, as `0.5-0.4-0.1` is in Excel.
+            Expr::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), l, r) => {
+                let (l, r) = (self.value(l), self.value(r));
+                let v = zip(&[&l, &r], |v| self.binary(*op, &v[0], &v[1]).into());
+                match (&v, &l, &r) {
+                    (Value::Number(n), Value::Number(a), Value::Number(b))
+                        if n.abs() < (a.abs() + b.abs()) * 2f64.powi(-50) =>
+                    {
+                        Value::Number(0.)
+                    }
+                    _ => {
+                        if matches!(v, Value::Array(_)) {
+                            self.arrays.set(true);
+                        }
+                        v
+                    }
+                }
+            }
+            _ => self.value(expr),
+        };
         let spill = match &result {
             Value::Array(a) => Some(Spilled {
                 rows: a.rows(),
@@ -1404,6 +1429,16 @@ fn find_chars(needle: &str, haystack: &str, from: usize) -> Option<usize> {
         .find(|&i| haystack[i..i + needle.len()] == needle[..])
 }
 
+/// Orders two numbers as a spreadsheet does, equal when they agree to 15
+/// significant digits. Numbers are never NaN here (those become `#NUM!`).
+pub(super) fn compare_numbers(a: f64, b: f64) -> Ordering {
+    if nearly_equal(a, b) {
+        Ordering::Equal
+    } else {
+        a.partial_cmp(&b).unwrap_or_else(|| a.total_cmp(&b))
+    }
+}
+
 /// Orders two values the way spreadsheet comparisons do: numbers before
 /// text before booleans, text case-insensitively, and a blank equal to `0`,
 /// `""` or `FALSE` depending on the other side.
@@ -1426,9 +1461,7 @@ fn compare(l: &Value, r: &Value) -> Ordering {
     let l = if l == Value::Blank { blank_like(&r) } else { l };
     let r = if r == Value::Blank { blank_like(&l) } else { r };
     match (&l, &r) {
-        // `partial_cmp` treats -0 and 0 as equal, as Excel does; numbers are
-        // never NaN here (those become #NUM!), so the fallback never runs.
-        (Value::Number(a), Value::Number(b)) => a.partial_cmp(b).unwrap_or_else(|| a.total_cmp(b)),
+        (Value::Number(a), Value::Number(b)) => compare_numbers(*a, *b),
         (Value::Text(a), Value::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
         (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
         _ => rank(&l).cmp(&rank(&r)),
@@ -1765,7 +1798,14 @@ mod tests {
             ("MATCH(\"app*\", E1:E5, 0)", "1"),
             ("MATCH(8, F1:F5)", "3"),
             ("MATCH(9, F1:F5, 1)", "4"),
-            ("MATCH(8, F1:F5, -1)", "4"),
+            // Descending order is what -1 expects; ascending data misleads
+            // the halving search, as it does in Excel.
+            ("MATCH(8, F1:F5, -1)", "#N/A"),
+            ("MATCH(8, {11;9;7;5;3}, -1)", "2"),
+            ("MATCH(9, {11;9;9;5;3}, -1)", "2"),
+            ("MATCH(2, {1;2;2;5}, 1)", "3"),
+            ("MATCH(12, {11;9;7;5;3}, -1)", "#N/A"),
+            ("MATCH(1, {11;9;7;5;3}, -1)", "5"),
             ("MATCH(1, F1:F5)", "#N/A"),
             ("MATCH(1, E1:G5, 0)", "#N/A"),
             ("MATCH(Z9, F1:F5, 0)", "#N/A"),

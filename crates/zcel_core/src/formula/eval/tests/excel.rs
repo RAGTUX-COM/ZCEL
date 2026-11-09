@@ -134,7 +134,10 @@ fn references_built_at_run_time() {
         ("LOOKUP(\"c\", E1:E3, F1:F3)", "5"),
         ("LOOKUP(9, F1:F5, E1:I1)", "-40000"),
         ("LOOKUP(6, F1:G5)", "yellow"),
-        ("LOOKUP(\"b\", E1:G2)", "banana"),
+        (
+            "LOOKUP(\"b\", {\"apple\",\"cherry\",\"date\";\"pie\",\"tart\",\"tea\"})",
+            "pie",
+        ),
         ("LOOKUP(\"zebra\", E1:G2)", "yellow"),
         ("LOOKUP(\"cherry\", E1:E5, G1:G5)", "red"),
     ]);

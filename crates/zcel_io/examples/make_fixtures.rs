@@ -46,6 +46,7 @@ fn main() -> Result<()> {
         ("names.xlsx", names),
         ("arrays.xlsx", arrays),
         ("references.xlsx", references),
+        ("semantics.xlsx", semantics),
         ("dates-1904.xlsx", dates_1904),
         ("hidden-sheets.xlsx", hidden_sheets),
         ("filters.xlsx", filters),
@@ -759,6 +760,130 @@ fn references(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
     three.write(0, 0, 1000)?;
     wb.define_name("Total", "=Refs!$A$2:$A$4")?;
     wb.define_name("Two!Total", "=Two!$A$1:$A$2")?;
+    Ok(())
+}
+
+/// Calculation semantics: 15-digit equality and near-zero snapping, the
+/// 1900 leap day, text coerced to numbers in arithmetic, criteria over
+/// numbers stored as text, and binary-search lookups over unsorted data.
+fn semantics(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Semantics")?;
+    title(
+        sheet,
+        "Calculation semantics; column D names each case, E computes it",
+    )?;
+    // A2:A7 numbers stored as text and as numbers, B2:B9 unsorted lookup
+    // keys with C2:C9 their values, G2:G9 sorted keys, H2:H9 sorted down.
+    for (i, text) in ["5", "7", "12", "abc", "4.5", "5"].iter().enumerate() {
+        sheet.write_string(1 + i as u32, 0, *text)?;
+    }
+    sheet.write(7, 0, 5.)?;
+    sheet.write(8, 0, 6.)?;
+    for (i, (key, value)) in [
+        (3., "c"),
+        (9., "i"),
+        (5., "e"),
+        (1., "a"),
+        (7., "g"),
+        (2., "b"),
+        (8., "h"),
+        (4., "d"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        sheet.write(1 + i as u32, 1, *key)?;
+        sheet.write(1 + i as u32, 2, *value)?;
+    }
+    for (i, n) in [1., 2., 2., 5., 5., 5., 8., 9.].iter().enumerate() {
+        sheet.write(1 + i as u32, 6, *n)?;
+        sheet.write(1 + i as u32, 7, 10. - n)?;
+    }
+    let formulas = [
+        "=0.1+0.2=0.3",
+        "=0.5-0.4-0.1",
+        "=1*(0.5-0.4-0.1)",
+        "=(0.1+0.2)-0.3",
+        "=0.1+0.2-0.3",
+        "=1.0000000000000005=1",
+        "=1.000000000000002=1",
+        "=1.000000000000006=1",
+        "=1/3*3=1",
+        "=123456789012345678",
+        "=4.35*100=435",
+        "=DATE(1900,2,29)",
+        "=DATE(1900,1,60)",
+        "=DATE(1900,2,30)",
+        "=DATE(1900,3,1)",
+        "=DATE(1900,2,28)",
+        "=\"10%\"+1",
+        "=\"$1,000\"*2",
+        "=\"12/25/2026\"+0",
+        "=\"1,000.5\"+0",
+        "=\" 3 \"+1",
+        "=\"TRUE\"+1",
+        "=\"1e3\"+0",
+        "=\"2026-11-07\"+0",
+        "=\"3:30 PM\"+0",
+        "=-\"5\"",
+        "=\"5\"%",
+        "=\"5\"^2",
+        "=COUNTIF(A2:A9,5)",
+        "=COUNTIF(A2:A9,\">4\")",
+        "=COUNTIF(A2:A9,\"5\")",
+        "=COUNTIF(A2:A9,\"<>5\")",
+        "=SUMIF(A2:A9,\">4\",B2:B9)",
+        "=SUMIF(A2:A9,\">4\")",
+        "=AVERAGEIF(A2:A9,\">4\")",
+        "=COUNTIFS(A2:A9,\">=5\",A2:A9,\"<10\")",
+        "=MATCH(5,B2:B9,1)",
+        "=MATCH(6,B2:B9,1)",
+        "=MATCH(0,B2:B9,1)",
+        "=MATCH(9,B2:B9,-1)",
+        "=MATCH(5,G2:G9,1)",
+        "=MATCH(6,G2:G9,1)",
+        "=MATCH(5,H2:H9,-1)",
+        "=MATCH(6,H2:H9,-1)",
+        "=VLOOKUP(5,B2:C9,2)",
+        "=VLOOKUP(6,B2:C9,2,TRUE)",
+        "=LOOKUP(5,B2:B9,C2:C9)",
+        "=LOOKUP(6,G2:G9)",
+        "=_xlfn.XLOOKUP(5,G2:G9,H2:H9,,0,2)",
+        "=_xlfn.XLOOKUP(6,G2:G9,H2:H9,,1,2)",
+        "=_xlfn.XLOOKUP(6,G2:G9,H2:H9,,-1,2)",
+        "=_xlfn.XLOOKUP(5,H2:H9,G2:G9,,0,-2)",
+        "=_xlfn.XLOOKUP(6,H2:H9,G2:G9,,-1,-2)",
+        "=_xlfn.XLOOKUP(5,B2:B9,C2:C9,,0,2)",
+        "=_xlfn.XLOOKUP(6,B2:B9,C2:C9,,1,2)",
+        "=_xlfn.XLOOKUP(2,G2:G9,H2:H9,,0,-2)",
+        "=_xlfn.XLOOKUP(5,G2:G9,H2:H9,,0,-1)",
+        "=SUM(_xlfn.XLOOKUP(\"x\",C2:C9,B2:B9,{1,2,3}))",
+        "=COUNTIF(A2:A9,A8)",
+        "=COUNTIF(B2:B9,\"<\"&5)",
+        "=\"abc\"+1",
+        "=\"\"+1",
+        "=\"12.5%\"*2",
+        "=ROUND(0.1+0.2,15)=0.3",
+        "=0.1+0.2>0.3",
+        "=1E+300*1E+300",
+        "=2^1024",
+        "=COUNTIF(A2:A9,\"=5\")",
+        "=COUNTIF(A2:A9,\"abc\")",
+        "=SUMPRODUCT((A2:A9=5)*1)",
+        "=SUMPRODUCT((A2:A9>4)*1)",
+        "=A2=5",
+        "=A2>4",
+        "=A2+0",
+        "=\"5\"=5",
+        "=\"5\">4",
+    ];
+    for (i, formula) in formulas.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 3, *formula)?;
+        sheet.write_formula(row, 4, *formula)?;
+    }
+    sheet.set_column_width(3, 36)?;
     Ok(())
 }
 

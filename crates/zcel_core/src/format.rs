@@ -747,9 +747,12 @@ const SERIAL_EPOCH: i64 = -25_569;
 pub fn date_serial(year: i64, month: i64, day: i64) -> f64 {
     let months = year * 12 + month - 1;
     let (y, m) = (months.div_euclid(12), months.rem_euclid(12) as u32 + 1);
-    let days = days_from_civil(y, m, 1) + day - 1 - SERIAL_EPOCH;
-    // Serials before March 1900 sit one lower, around the fake leap day.
-    (if days < 61 { days - 1 } else { days }) as f64
+    let first = days_from_civil(y, m, 1) - SERIAL_EPOCH;
+    // Months before March 1900 start one serial lower, so that the days
+    // counted on from them run through the fake leap day: both
+    // `DATE(1900, 2, 29)` and `DATE(1900, 1, 60)` are 60, as in Excel.
+    let first = if first < 61 { first - 1 } else { first };
+    (first + day - 1) as f64
 }
 
 /// Splits a serial into date and time, or `None` outside 1900..=9999.

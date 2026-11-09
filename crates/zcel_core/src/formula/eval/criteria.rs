@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 
+use super::compare_numbers;
 use crate::{CellError, CellValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +114,20 @@ impl Criterion {
                     _ => false,
                 };
             }
-            (Target::Number(n), Some(CellValue::Number(x))) => x.partial_cmp(n),
+            (Target::Number(n), Some(CellValue::Number(x))) => Some(compare_numbers(*x, *n)),
+            // Text that reads as the number counts as equal to it, but
+            // never as more or less than it, nor as different from it.
+            (Target::Number(n), Some(CellValue::Text(t))) => {
+                let as_number = match CellValue::parse_input(t) {
+                    Some(CellValue::Number(x)) => compare_numbers(x, *n).is_eq(),
+                    _ => false,
+                };
+                return match op {
+                    Op::Eq => as_number,
+                    Op::Ne => true,
+                    _ => false,
+                };
+            }
             (Target::Bool(b), Some(CellValue::Bool(x))) => Some(x.cmp(b)),
             (Target::Error(e), Some(CellValue::Error(x))) => (x == e).then_some(Ordering::Equal),
             (Target::Text(pattern), Some(CellValue::Text(t))) => {
@@ -275,6 +289,13 @@ mod tests {
         assert!(check("<>5", n(4.)));
         assert!(check("<>5", None), "a blank is not 5");
         assert!(!check(">5", t("9")), "text never compares with numbers");
+        assert!(
+            check("5", t("5")),
+            "text that reads as the number is equal to it"
+        );
+        assert!(check("=5", t("5.0")));
+        assert!(check("<>5", t("5")), "but it is not unequal to it either");
+        assert!(!check(">=5", t("5")));
         assert!(check("=apple", t("APPLE")));
         assert!(check("ap*", t("Apple pie")));
         assert!(check("<>ap*", t("banana")));
