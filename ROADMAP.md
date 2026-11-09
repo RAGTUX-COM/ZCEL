@@ -362,8 +362,18 @@ a part-level diff of the two packages shows only the parts zcel edited.
   Negative bars take the negative colour; the axis itself is not drawn
   (bars still start at the cell's left edge). Excel opens a resaved
   corpus file with the x14 bar without repair.
-- **M** AutoFilter custom, top-10, dynamic date, colour and icon filters, and
-  `sortState`. `zcel_io/src/layout.rs:261-308`
+- **M** ~~AutoFilter custom, top-10, dynamic date, colour and icon filters, and
+  `sortState`.~~ Done 2026-11-09. `ColumnFilter` carries an optional
+  `Criteria` (custom comparisons with wildcards, top or bottom N or
+  percent, dynamic periods and averages, fill or font colour, icon),
+  which `Book::filter_rows` judges against the cells, their styles and
+  their conditional-format icons; `AutoFilter` keeps a `SortState` that
+  sorting from a heading records. Every form is read, and written through
+  `package::with_filters`, which replaces the writer's `<autoFilter>`,
+  adds `<sortState>` and `filterMode`, and appends the formats colour
+  filters refer to. The filter menu names a condition and offers to
+  clear it. Gaps: no UI to set a condition (the menu edits lists only);
+  colour filters look at the cell's own style, not a conditional fill.
 - **S** ~~Defined names: keep `hidden` and `comment`, keep the `_xlnm` built-ins,
   keep external names as opaque strings.~~ Done 2026-11-09. `DefinedName`
   carries `hidden` and `comment`, read from the file and written back

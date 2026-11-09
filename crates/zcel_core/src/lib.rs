@@ -22,11 +22,11 @@ mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
-    AutoFilter, Book, CellInput, ColumnFilter, DEFAULT_ROW_POINTS, DefinedName, FilterSnapshot,
-    Hyperlink, KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError,
-    NameError, Note, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetError, SheetView,
-    SheetVisibility, SortError, SortKey, SortUndo, StyleEdit, ValidationRule, ValidationSnapshot,
-    compare_values,
+    AutoFilter, Book, CellInput, ColumnFilter, Condition, Criteria, DEFAULT_ROW_POINTS,
+    DefinedName, DynamicKind, FilterOp, FilterSnapshot, Hyperlink, KeptFormula, LinesUndo,
+    LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError, NameError, Note, NoteSnapshot,
+    RemovedSheet, Reply, RowHeight, SheetError, SheetView, SheetVisibility, SortError, SortKey,
+    SortState, SortUndo, StyleEdit, ValidationRule, ValidationSnapshot, compare_values,
 };
 
 pub use book::{ConditionalEval, RuleError};

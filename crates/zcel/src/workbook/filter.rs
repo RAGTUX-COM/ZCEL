@@ -27,6 +27,9 @@ pub(super) struct FilterMenu {
     checked: Vec<bool>,
     /// Whether empty cells show; `None` when the column has none.
     blanks: Option<bool>,
+    /// The condition the column is filtered by, when it is one rather
+    /// than a list of values.
+    criteria: Option<String>,
 }
 
 impl FilterMenu {
@@ -52,6 +55,7 @@ impl FilterMenu {
                 .map(|(v, _)| v.clone())
                 .collect(),
             blanks: self.blanks.unwrap_or(false),
+            criteria: None,
         })
     }
 }
@@ -148,12 +152,17 @@ impl Workbook {
             .map(|v| current.as_ref().is_none_or(|f| f.matches(Some(v))))
             .collect();
         let blanks = has_blanks.then(|| current.as_ref().is_none_or(|f| f.blanks));
+        let criteria = current
+            .as_ref()
+            .and_then(|f| f.criteria.as_ref())
+            .map(ToString::to_string);
         self.filter_menu = Some(FilterMenu {
             sheet: self.state.sheet(),
             col,
             values,
             checked,
             blanks,
+            criteria,
         });
         cx.notify();
     }
@@ -259,6 +268,26 @@ impl Workbook {
             this.update(cx, |s| s.set_column_filter(menu.col, filter));
         });
         let cancel = Self::filter_button("Cancel", cx, Self::close_filter_menu);
+        // A filter by a condition, which the list cannot show: say what it
+        // is and offer to clear it.
+        let criteria = menu.criteria.clone().map(|text| {
+            div()
+                .px_2()
+                .py_1()
+                .text_xs()
+                .text_color(colors::muted())
+                .child(SharedString::from(format!("Filtered: {text}")))
+        });
+        let clear = menu.criteria.is_some().then(|| {
+            Self::menu_item(cx).child("Clear Filter").on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.filter_menu = None;
+                    this.update(cx, |s| s.set_column_filter(col, None));
+                }),
+            )
+        });
 
         let separator = || div().my_1().h(px(1.)).bg(colors::header_border());
         let panel = div()
@@ -278,6 +307,8 @@ impl Workbook {
             .child(action("Sort Ascending", false, cx))
             .child(action("Sort Descending", true, cx))
             .child(separator())
+            .children(criteria)
+            .children(clear)
             .child(all)
             .child(list)
             .children(blanks)

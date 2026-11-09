@@ -24,7 +24,7 @@ use std::io::Write;
 use std::path::Path;
 
 use calamine::{Data, Reader};
-use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Workbook, Worksheet};
+use rust_xlsxwriter::{Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::{HashMap, HashSet};
 
 pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
@@ -722,6 +722,12 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.sheet_view(s))
         .collect();
     let bytes = package::with_views(&bytes, &views)?;
+    let filters: Vec<Option<&zcel_core::AutoFilter>> = book
+        .sheet_ids()
+        .iter()
+        .map(|&s| book.auto_filter(s))
+        .collect();
+    let bytes = package::with_filters(&bytes, &filters)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {
         return Ok(bytes);
@@ -796,25 +802,13 @@ fn with_show_formulas(xml: &str) -> String {
 /// has them rather than by the writer re-running the filter (hidden
 /// columns are written with the widths).
 fn write_filter(book: &Book, sheet: SheetId, worksheet: &mut Worksheet) -> Result<(), Error> {
+    // The writer puts in the range (and the filter's defined name); the
+    // columns' criteria are written into the package afterwards, since
+    // the writer knows only some kinds.
     if let Some(filter) = book.auto_filter(sheet) {
         let r = filter.range;
         // MAX_COLS is 16 384, so every column fits in a u16.
         worksheet.autofilter(r.start.row, r.start.col as u16, r.end.row, r.end.col as u16)?;
-        for (col, f) in &filter.columns {
-            // A column showing nothing has no list to write; its rows are
-            // still saved as hidden.
-            if f.values.is_empty() && !f.blanks {
-                continue;
-            }
-            let mut condition = FilterCondition::new();
-            for value in &f.values {
-                condition = condition.add_list_filter(value.as_str());
-            }
-            if f.blanks {
-                condition = condition.add_list_blanks_filter();
-            }
-            worksheet.filter_column(*col as u16, &condition)?;
-        }
         worksheet.filter_automatic_off();
     }
     for row in book.hidden_rows(sheet) {
@@ -1432,6 +1426,7 @@ mod tests {
         let only = |values: &[&str], blanks| ColumnFilter {
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks,
+            criteria: None,
         };
         book.set_column_filter(s, 1, Some(only(&["East", "North"], true)));
         book.set_column_filter(s, 2, Some(only(&["10", "40"], false)));
@@ -1729,6 +1724,96 @@ mod tests {
         assert_eq!(c4.text, "A longer note\nover two lines & more.");
         assert!(!c4.threaded && c4.replies.is_empty());
         assert_eq!(book.notes(s).map(|n| n.len()), Some(2));
+    }
+
+    #[test]
+    fn xlsx_round_trips_every_kind_of_filter_and_the_sort_state() {
+        use zcel_core::{
+            CellRange, Color, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, IconStyle,
+            SortState,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("criteria.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for col in 0..6u32 {
+            book.set_input(s, CellRef::new(0, col), &format!("H{col}"))
+                .unwrap();
+            for row in 1..4u32 {
+                book.set_input(s, CellRef::new(row, col), &(row * 10).to_string())
+                    .unwrap();
+            }
+        }
+        let range = CellRange::new(at("A1"), at("F4"));
+        book.add_auto_filter(s, range);
+        let custom = Criteria::Custom {
+            first: Condition {
+                op: FilterOp::GreaterThan,
+                value: "10".into(),
+            },
+            second: Some(Condition {
+                op: FilterOp::NotEqual,
+                value: "a*&b".into(),
+            }),
+            and: false,
+        };
+        let kinds = [
+            custom,
+            Criteria::Top {
+                top: false,
+                percent: true,
+                count: 25,
+            },
+            Criteria::Dynamic(DynamicKind::LastQuarter),
+            Criteria::Color {
+                color: Some(Color::rgb(0x00FF00)),
+                font: false,
+            },
+            Criteria::Color {
+                color: Some(Color::rgb(0xC00000)),
+                font: true,
+            },
+            Criteria::Icon {
+                style: IconStyle::Flags3,
+                index: None,
+            },
+        ];
+        for (col, criteria) in kinds.iter().enumerate() {
+            book.set_column_filter(s, col as u32, Some(ColumnFilter::by(criteria.clone())));
+        }
+        let mut filter = book.auto_filter(s).unwrap().clone();
+        filter.sort_state = Some(SortState {
+            range: CellRange::new(at("A2"), at("F4")),
+            keys: vec![(CellRange::new(at("B2"), at("B4")), true)],
+        });
+        book.set_auto_filter(s, Some(filter.clone()));
+        save(&book, s, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        for part in [
+            r#"<sheetPr filterMode="1"/>"#,
+            r#"<customFilters><customFilter operator="greaterThan" val="10"/><customFilter operator="notEqual" val="a*&amp;b"/></customFilters>"#,
+            r#"<top10 top="0" percent="1" val="25"/>"#,
+            r#"<dynamicFilter type="lastQuarter"/>"#,
+            r#"<colorFilter dxfId="0"/>"#,
+            r#"<colorFilter dxfId="1" cellColor="0"/>"#,
+            r#"<iconFilter iconSet="3Flags"/>"#,
+            r#"<sortState ref="A2:F4"><sortCondition descending="1" ref="B2:B4"/></sortState>"#,
+        ] {
+            assert!(xml.contains(part), "{part}\nin\n{xml}");
+        }
+
+        let loaded = load(&path).unwrap();
+        assert!(loaded.report.is_empty(), "{:?}", loaded.report);
+        let book = loaded.book;
+        let s = book.first_sheet();
+        assert_eq!(book.auto_filter(s), Some(&filter));
     }
 
     #[test]

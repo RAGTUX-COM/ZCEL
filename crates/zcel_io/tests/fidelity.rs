@@ -372,7 +372,7 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
 /// silence.
 #[test]
 fn loading_reports_what_is_not_kept_or_understood() {
-    use zcel_io::{NotUnderstood, Unsupported, Warning};
+    use zcel_io::{Unsupported, Warning};
     let dir = tempfile::tempdir().unwrap();
     let comments = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>A</author></authors>
@@ -452,26 +452,9 @@ fn loading_reports_what_is_not_kept_or_understood() {
         Some("#'Q1 Data'!A1".to_owned())
     );
     assert_eq!(unsupported(Unsupported::Pictures), None);
-    let not_understood = |what| {
-        report.warnings().iter().find_map(|w| match w {
-            Warning::NotUnderstood {
-                what: w,
-                sheet,
-                count,
-            } if *w == what => Some((sheet.clone(), *count)),
-            _ => None,
-        })
-    };
-    assert_eq!(
-        not_understood(NotUnderstood::Filters),
-        Some((Some("Budget".to_owned()), 1))
-    );
     assert_eq!(
         report.summary().as_deref(),
-        Some(
-            "1 chart is kept in the file but not shown. \
-             1 filter condition was not understood and left out."
-        )
+        Some("1 chart is kept in the file but not shown.")
     );
 
     // Files zcel wrote itself, and the plain Excel fixture, have nothing to

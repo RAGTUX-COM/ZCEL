@@ -27,7 +27,10 @@ use quick_xml::events::{BytesStart, Event};
 use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
-use zcel_core::{CellRange, CellRef, Hyperlink, LinkTarget, Note, Reply, SheetView};
+use zcel_core::{
+    AutoFilter, CellRange, CellRef, Color, ColumnFilter, Condition, Criteria, Hyperlink,
+    LinkTarget, Note, Reply, SheetView,
+};
 
 use crate::{Error, Format};
 
@@ -1494,6 +1497,186 @@ fn required(zip: &mut Zip<'_>, name: &str) -> Result<String, Error> {
 
 fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
     Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
+}
+
+// ---- AutoFilter --------------------------------------------------------
+
+/// The generated package with each sheet's AutoFilter written in full:
+/// the writer puts in the range, and this adds the columns' criteria of
+/// every kind, the last sort, the filter mode and the formats colour
+/// filters refer to.
+pub(crate) fn with_filters(
+    generated: &[u8],
+    filters: &[Option<&AutoFilter>],
+) -> Result<Vec<u8>, Error> {
+    let wanted = |f: &&AutoFilter| !f.columns.is_empty() || f.sort_state.is_some();
+    if !filters.iter().any(|f| f.filter(wanted).is_some()) {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let styles = parse_part(&mut zip, STYLES)?;
+    let mut dxfs: Vec<String> = styles
+        .child("dxfs")
+        .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
+        .unwrap_or_default();
+    let dxfs_before = dxfs.len();
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for (sheet, filter) in sheet_entries(&workbook, &rels).iter().zip(filters) {
+        let Some(filter) = filter.filter(wanted) else {
+            continue;
+        };
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let mut columns = String::new();
+        for (col, f) in &filter.columns {
+            if let Some(inner) = filter_column_xml(f, &mut dxfs) {
+                columns.push_str(&format!(
+                    r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
+                    col - filter.range.start.col
+                ));
+            }
+        }
+        let auto = if columns.is_empty() {
+            format!(r#"<autoFilter ref="{}"/>"#, filter.range)
+        } else {
+            format!(
+                r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
+                filter.range
+            )
+        };
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert("autoFilter", vec![auto]);
+        if let Some(sort) = &filter.sort_state {
+            let conditions: String = sort
+                .keys
+                .iter()
+                .map(|(range, descending)| {
+                    format!(
+                        r#"<sortCondition{} ref="{range}"/>"#,
+                        if *descending {
+                            r#" descending="1""#
+                        } else {
+                            ""
+                        }
+                    )
+                })
+                .collect();
+            replace.insert(
+                "sortState",
+                vec![format!(
+                    r#"<sortState ref="{}">{conditions}</sortState>"#,
+                    sort.range
+                )],
+            );
+        }
+        if !columns.is_empty() {
+            let pr = match doc.child("sheetPr").and_then(|c| split_element(&c.xml)) {
+                Some((mut tag, inner)) => {
+                    tag.set("filterMode", "1");
+                    tag.to_xml(inner)
+                }
+                None => r#"<sheetPr filterMode="1"/>"#.to_owned(),
+            };
+            replace.insert("sheetPr", vec![pr]);
+        }
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+    }
+    if dxfs.len() > dxfs_before {
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert(
+            "dxfs",
+            vec![format!(
+                r#"<dxfs count="{}">{}</dxfs>"#,
+                dxfs.len(),
+                dxfs.concat()
+            )],
+        );
+        let body = merge_children(&styles.children, &replace, STYLES_ORDER);
+        let xml = format!("{}{}", styles.prolog, styles.root.to_xml(&body.concat()));
+        replaced.insert(STYLES.to_owned(), xml.into_bytes());
+    }
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The content of a `<filterColumn>` for `filter`, adding the format a
+/// colour filter refers to; `None` for a filter that shows everything.
+fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<String> {
+    let Some(criteria) = &filter.criteria else {
+        if filter.values.is_empty() && !filter.blanks {
+            return None;
+        }
+        let mut xml = String::from(if filter.blanks {
+            r#"<filters blank="1">"#
+        } else {
+            "<filters>"
+        });
+        for value in &filter.values {
+            xml.push_str(&format!(r#"<filter val="{}"/>"#, escape(value)));
+        }
+        xml.push_str("</filters>");
+        return Some(xml);
+    };
+    Some(match criteria {
+        Criteria::Custom { first, second, and } => {
+            let condition = |c: &Condition| {
+                format!(
+                    r#"<customFilter operator="{}" val="{}"/>"#,
+                    c.op.name(),
+                    escape(&c.value)
+                )
+            };
+            let mut xml = String::from(if *and {
+                r#"<customFilters and="1">"#
+            } else {
+                "<customFilters>"
+            });
+            xml.push_str(&condition(first));
+            if let Some(second) = second {
+                xml.push_str(&condition(second));
+            }
+            xml.push_str("</customFilters>");
+            xml
+        }
+        Criteria::Top {
+            top,
+            percent,
+            count,
+        } => format!(
+            r#"<top10{}{} val="{count}"/>"#,
+            if *top { "" } else { r#" top="0""# },
+            if *percent { r#" percent="1""# } else { "" }
+        ),
+        Criteria::Dynamic(kind) => format!(r#"<dynamicFilter type="{}"/>"#, kind.name()),
+        Criteria::Color { color, font } => {
+            let rgb = |c: &Color| format!("FF{:06X}", c.to_rgb());
+            let dxf = match (color, font) {
+                (Some(c), false) => format!(
+                    r#"<dxf><fill><patternFill><bgColor rgb="{}"/></patternFill></fill></dxf>"#,
+                    rgb(c)
+                ),
+                (None, false) => {
+                    r#"<dxf><fill><patternFill patternType="none"/></fill></dxf>"#.to_owned()
+                }
+                (Some(c), true) => format!(r#"<dxf><font><color rgb="{}"/></font></dxf>"#, rgb(c)),
+                (None, true) => "<dxf><font/></dxf>".to_owned(),
+            };
+            dxfs.push(dxf);
+            format!(
+                r#"<colorFilter dxfId="{}"{}/>"#,
+                dxfs.len() - 1,
+                if *font { r#" cellColor="0""# } else { "" }
+            )
+        }
+        Criteria::Icon { style, index } => format!(
+            r#"<iconFilter iconSet="{}"{}/>"#,
+            style.name(),
+            index.map_or_else(String::new, |i| format!(r#" iconId="{i}""#))
+        ),
+    })
 }
 
 // ---- Notes -------------------------------------------------------------

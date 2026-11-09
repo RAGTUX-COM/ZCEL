@@ -2,21 +2,355 @@
 //! the rows below it to chosen values.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt;
 
 use super::sort::SortValue;
 use super::{Book, Grid};
-use crate::{Axis, CellRange, CellRef, LineEdit, MAX_ROWS, SheetId};
+use crate::format::{serial_to_datetime, weekday};
+use crate::formula::{self, Expr};
+use crate::{Axis, CellRange, CellRef, CellValue, Color, IconStyle, LineEdit, MAX_ROWS, SheetId};
 
-/// Which values a filtered column shows, matched against what cells
-/// display, ignoring case.
+/// Which values a filtered column shows: a list of what cells display,
+/// matched ignoring case, or a condition instead.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ColumnFilter {
     pub values: Vec<String>,
     /// Whether empty cells show.
     pub blanks: bool,
+    /// A condition the cells must meet; the list above is ignored then.
+    pub criteria: Option<Criteria>,
+}
+
+/// How a filter compares a cell with a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FilterOp {
+    Equal,
+    NotEqual,
+    GreaterThan,
+    GreaterOrEqual,
+    LessThan,
+    LessOrEqual,
+}
+
+impl FilterOp {
+    pub const ALL: [(Self, &'static str); 6] = [
+        (Self::Equal, "equal"),
+        (Self::NotEqual, "notEqual"),
+        (Self::GreaterThan, "greaterThan"),
+        (Self::GreaterOrEqual, "greaterThanOrEqual"),
+        (Self::LessThan, "lessThan"),
+        (Self::LessOrEqual, "lessThanOrEqual"),
+    ];
+
+    /// The operator as files name it.
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(o, _)| *o == self)
+            .map_or("equal", |(_, n)| n)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, n)| *n == name).map(|(o, _)| *o)
+    }
+}
+
+/// One comparison of a custom filter: the cell against `value`, a number
+/// or text (text may hold `*` and `?` wildcards).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Condition {
+    pub op: FilterOp,
+    pub value: String,
+}
+
+impl Condition {
+    fn passes(&self, value: Option<&CellValue>, shown: &str) -> bool {
+        let number = match value {
+            Some(CellValue::Number(n)) => Some(*n),
+            _ => None,
+        };
+        if let (Some(n), Ok(target)) = (number, self.value.trim().parse::<f64>()) {
+            return match self.op {
+                FilterOp::Equal => n == target,
+                FilterOp::NotEqual => n != target,
+                FilterOp::GreaterThan => n > target,
+                FilterOp::GreaterOrEqual => n >= target,
+                FilterOp::LessThan => n < target,
+                FilterOp::LessOrEqual => n <= target,
+            };
+        }
+        if shown.is_empty() {
+            // Only "does not equal" lets empty cells through.
+            return self.op == FilterOp::NotEqual;
+        }
+        let (text, target) = (shown.to_lowercase(), self.value.to_lowercase());
+        match self.op {
+            FilterOp::Equal => wildcard_match(&target, &text),
+            FilterOp::NotEqual => !wildcard_match(&target, &text),
+            FilterOp::GreaterThan => text > target,
+            FilterOp::GreaterOrEqual => text >= target,
+            FilterOp::LessThan => text < target,
+            FilterOp::LessOrEqual => text <= target,
+        }
+    }
+}
+
+/// Whether `text` matches `pattern`, where `*` stands for any text and
+/// `?` for any one character.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    fn go(p: &[char], t: &[char]) -> bool {
+        match p.split_first() {
+            None => t.is_empty(),
+            Some(('*', rest)) => (0..=t.len()).any(|i| go(rest, &t[i..])),
+            Some(('?', rest)) => !t.is_empty() && go(rest, &t[1..]),
+            Some((c, rest)) => t.first() == Some(c) && go(rest, &t[1..]),
+        }
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    go(&p, &t)
+}
+
+/// Dates relative to today (and two averages), as Excel's dynamic filters
+/// offer them. Named as files name them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DynamicKind {
+    Tomorrow,
+    Today,
+    Yesterday,
+    NextWeek,
+    ThisWeek,
+    LastWeek,
+    NextMonth,
+    ThisMonth,
+    LastMonth,
+    NextQuarter,
+    ThisQuarter,
+    LastQuarter,
+    NextYear,
+    ThisYear,
+    LastYear,
+    YearToDate,
+    /// A quarter of any year, 1 to 4.
+    Quarter(u8),
+    /// A month of any year, 1 to 12.
+    Month(u8),
+    AboveAverage,
+    BelowAverage,
+}
+
+impl DynamicKind {
+    const NAMED: [(Self, &'static str); 18] = [
+        (Self::Tomorrow, "tomorrow"),
+        (Self::Today, "today"),
+        (Self::Yesterday, "yesterday"),
+        (Self::NextWeek, "nextWeek"),
+        (Self::ThisWeek, "thisWeek"),
+        (Self::LastWeek, "lastWeek"),
+        (Self::NextMonth, "nextMonth"),
+        (Self::ThisMonth, "thisMonth"),
+        (Self::LastMonth, "lastMonth"),
+        (Self::NextQuarter, "nextQuarter"),
+        (Self::ThisQuarter, "thisQuarter"),
+        (Self::LastQuarter, "lastQuarter"),
+        (Self::NextYear, "nextYear"),
+        (Self::ThisYear, "thisYear"),
+        (Self::LastYear, "lastYear"),
+        (Self::YearToDate, "yearToDate"),
+        (Self::AboveAverage, "aboveAverage"),
+        (Self::BelowAverage, "belowAverage"),
+    ];
+
+    pub fn name(self) -> String {
+        match self {
+            Self::Quarter(q) => format!("Q{q}"),
+            Self::Month(m) => format!("M{m}"),
+            other => Self::NAMED
+                .iter()
+                .find(|(k, _)| *k == other)
+                .map_or_else(String::new, |(_, n)| (*n).to_owned()),
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        if let Some(q) = name.strip_prefix('Q') {
+            return q
+                .parse()
+                .ok()
+                .filter(|q| (1..=4).contains(q))
+                .map(Self::Quarter);
+        }
+        if let Some(m) = name.strip_prefix('M') {
+            return m
+                .parse()
+                .ok()
+                .filter(|m| (1..=12).contains(m))
+                .map(Self::Month);
+        }
+        Self::NAMED
+            .iter()
+            .find(|(_, n)| *n == name)
+            .map(|(k, _)| *k)
+    }
+
+    /// Whether the kind looks at dates (rather than at the average).
+    pub fn is_date(self) -> bool {
+        !matches!(self, Self::AboveAverage | Self::BelowAverage)
+    }
+
+    /// Whether the day `day` falls in the period, today being `today`,
+    /// both as 1900 serials. Weeks start on Sunday.
+    fn in_period(self, day: f64, today: f64) -> bool {
+        let Some(d) = serial_to_datetime(day) else {
+            return false;
+        };
+        let Some(t) = serial_to_datetime(today) else {
+            return false;
+        };
+        let week = today.floor() - weekday(today) as f64;
+        let months = |x: &crate::format::DateTime| x.year * 12 + i64::from(x.month) - 1;
+        let quarters = |x: &crate::format::DateTime| x.year * 4 + i64::from((x.month - 1) / 3);
+        let day_floor = day.floor();
+        match self {
+            Self::Today => day_floor == today.floor(),
+            Self::Tomorrow => day_floor == today.floor() + 1.,
+            Self::Yesterday => day_floor == today.floor() - 1.,
+            Self::ThisWeek => (week..week + 7.).contains(&day_floor),
+            Self::NextWeek => (week + 7.0..week + 14.).contains(&day_floor),
+            Self::LastWeek => (week - 7.0..week).contains(&day_floor),
+            Self::ThisMonth => months(&d) == months(&t),
+            Self::NextMonth => months(&d) == months(&t) + 1,
+            Self::LastMonth => months(&d) == months(&t) - 1,
+            Self::ThisQuarter => quarters(&d) == quarters(&t),
+            Self::NextQuarter => quarters(&d) == quarters(&t) + 1,
+            Self::LastQuarter => quarters(&d) == quarters(&t) - 1,
+            Self::ThisYear => d.year == t.year,
+            Self::NextYear => d.year == t.year + 1,
+            Self::LastYear => d.year == t.year - 1,
+            Self::YearToDate => d.year == t.year && day_floor <= today.floor(),
+            Self::Quarter(q) => (d.month - 1) / 3 + 1 == u32::from(q),
+            Self::Month(m) => d.month == u32::from(m),
+            Self::AboveAverage | Self::BelowAverage => false,
+        }
+    }
+}
+
+/// A condition a filtered column's cells must meet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Criteria {
+    /// One or two comparisons, both (`and`) or either of which must hold.
+    Custom {
+        first: Condition,
+        second: Option<Condition>,
+        and: bool,
+    },
+    /// The `count` highest (or lowest) numbers, or that percentage of them.
+    Top {
+        top: bool,
+        percent: bool,
+        count: u32,
+    },
+    /// Dates in a period relative to today, or numbers above or below the
+    /// column's average.
+    Dynamic(DynamicKind),
+    /// Cells filled with `color` (or, with `font`, written in it); `None`
+    /// is cells with no fill (or the default font colour).
+    Color { color: Option<Color>, font: bool },
+    /// Cells showing the `index`-th icon of `style` from a conditional
+    /// format, or no icon at all.
+    Icon { style: IconStyle, index: Option<u8> },
+}
+
+impl fmt::Display for Criteria {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let op = |c: &Condition| {
+            let sign = match c.op {
+                FilterOp::Equal => "=",
+                FilterOp::NotEqual => "\u{2260}",
+                FilterOp::GreaterThan => ">",
+                FilterOp::GreaterOrEqual => "\u{2265}",
+                FilterOp::LessThan => "<",
+                FilterOp::LessOrEqual => "\u{2264}",
+            };
+            format!("{sign} {}", c.value)
+        };
+        match self {
+            Self::Custom { first, second, and } => match second {
+                Some(second) => write!(
+                    f,
+                    "{} {} {}",
+                    op(first),
+                    if *and { "and" } else { "or" },
+                    op(second)
+                ),
+                None => f.write_str(&op(first)),
+            },
+            Self::Top {
+                top,
+                percent,
+                count,
+            } => write!(
+                f,
+                "{} {count}{}",
+                if *top { "Top" } else { "Bottom" },
+                if *percent { "%" } else { "" }
+            ),
+            Self::Dynamic(kind) => write!(f, "{}", kind.name()),
+            Self::Color { color, font } => match (color, font) {
+                (Some(_), false) => f.write_str("By fill colour"),
+                (None, false) => f.write_str("No fill"),
+                (Some(_), true) => f.write_str("By font colour"),
+                (None, true) => f.write_str("Default font colour"),
+            },
+            Self::Icon { style, index } => match index {
+                Some(i) => write!(f, "Icon {} of {}", i + 1, style.name()),
+                None => f.write_str("No icon"),
+            },
+        }
+    }
+}
+
+/// The last sort applied to a filtered block, as files remember it for
+/// the sort dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SortState {
+    /// The rows sorted (below the headings).
+    pub range: CellRange,
+    /// The columns sorted by, first key first, each with whether it was
+    /// descending.
+    pub keys: Vec<(CellRange, bool)>,
+}
+
+/// What a column's cells are measured against: the column's numbers in
+/// the data rows, when a criterion needs them.
+#[derive(Debug, Default)]
+struct ColumnStats {
+    average: Option<f64>,
+    /// The number the `count`-th highest (or lowest) value is, for a top
+    /// filter: cells on the right side of it pass.
+    top_bound: Option<f64>,
+    today: f64,
 }
 
 impl ColumnFilter {
+    /// A filter showing only `values` (and blanks when `blanks`).
+    pub fn values(values: Vec<String>, blanks: bool) -> Self {
+        Self {
+            values,
+            blanks,
+            criteria: None,
+        }
+    }
+
+    /// A filter by a condition.
+    pub fn by(criteria: Criteria) -> Self {
+        Self {
+            values: Vec::new(),
+            blanks: false,
+            criteria: Some(criteria),
+        }
+    }
+
     fn matcher(&self) -> impl Fn(Option<&str>) -> bool + '_ {
         let values: HashSet<String> = self.values.iter().map(|v| v.to_lowercase()).collect();
         move |shown| match shown {
@@ -25,7 +359,9 @@ impl ColumnFilter {
         }
     }
 
-    /// Whether a cell showing `shown` (`None`: empty) passes.
+    /// Whether a cell showing `shown` (`None`: empty) passes a filter by a
+    /// list of values. A filter by a condition is judged on the whole cell
+    /// when rows are filtered.
     pub fn matches(&self, shown: Option<&str>) -> bool {
         self.matcher()(shown)
     }
@@ -39,6 +375,8 @@ pub struct AutoFilter {
     pub range: CellRange,
     /// Filters by sheet column; columns without one show every row.
     pub columns: BTreeMap<u32, ColumnFilter>,
+    /// The last sort applied to the data rows, if files remember one.
+    pub sort_state: Option<SortState>,
 }
 
 impl AutoFilter {
@@ -46,6 +384,7 @@ impl AutoFilter {
         Self {
             range,
             columns: BTreeMap::new(),
+            sort_state: None,
         }
     }
 
@@ -136,25 +475,150 @@ impl Book {
             self.set_auto_filter(sheet, Some(filter));
             return;
         };
-        let hidden: Vec<(u32, bool)> = {
-            let matchers: Vec<(u32, _)> = filter
-                .columns
-                .iter()
-                .map(|(col, f)| (*col, f.matcher()))
-                .collect();
-            (data.start.row..=data.end.row)
-                .map(|row| {
-                    let shows = matchers.iter().all(|(col, matches)| {
-                        matches(self.display(sheet, CellRef::new(row, *col)).as_deref())
-                    });
-                    (row, !shows)
-                })
-                .collect()
-        };
+        let eval = self.conditional_eval(sheet);
+        let stats: Vec<(u32, &ColumnFilter, ColumnStats)> = filter
+            .columns
+            .iter()
+            .map(|(col, f)| (*col, f, self.column_stats(sheet, *col, &data, f)))
+            .collect();
+        let hidden: Vec<(u32, bool)> = (data.start.row..=data.end.row)
+            .map(|row| {
+                let shows = stats.iter().all(|(col, f, st)| {
+                    self.passes_filter(sheet, &eval, CellRef::new(row, *col), f, st)
+                });
+                (row, !shows)
+            })
+            .collect();
         for (row, hide) in hidden {
             self.set_row_hidden(sheet, row, hide);
         }
         self.set_auto_filter(sheet, Some(filter));
+    }
+
+    /// What a column's criterion measures its cells against.
+    fn column_stats(
+        &self,
+        sheet: SheetId,
+        col: u32,
+        data: &CellRange,
+        filter: &ColumnFilter,
+    ) -> ColumnStats {
+        let mut stats = ColumnStats::default();
+        let Some(criteria) = &filter.criteria else {
+            return stats;
+        };
+        let numbers = || -> Vec<f64> {
+            (data.start.row..=data.end.row)
+                .filter_map(|row| match self.get(sheet, CellRef::new(row, col)) {
+                    Some(CellValue::Number(n)) => Some(*n),
+                    _ => None,
+                })
+                .collect()
+        };
+        match criteria {
+            Criteria::Top {
+                top,
+                percent,
+                count,
+            } => {
+                let mut nums = numbers();
+                if nums.is_empty() {
+                    return stats;
+                }
+                nums.sort_by(f64::total_cmp);
+                if *top {
+                    nums.reverse();
+                }
+                let n = if *percent {
+                    (nums.len() as f64 * f64::from(*count) / 100.).ceil() as usize
+                } else {
+                    *count as usize
+                };
+                stats.top_bound = Some(nums[n.clamp(1, nums.len()) - 1]);
+            }
+            Criteria::Dynamic(kind) if !kind.is_date() => {
+                let nums = numbers();
+                if !nums.is_empty() {
+                    stats.average = Some(nums.iter().sum::<f64>() / nums.len() as f64);
+                }
+            }
+            Criteria::Dynamic(_) => {
+                let today = Expr::Call("TODAY".into(), Vec::new());
+                if let CellValue::Number(n) = formula::evaluate(&today, self, sheet) {
+                    stats.today = self.date_system().to_1900(n);
+                }
+            }
+            _ => {}
+        }
+        stats
+    }
+
+    /// Whether the cell at `at` passes `filter`.
+    fn passes_filter(
+        &self,
+        sheet: SheetId,
+        eval: &super::ConditionalEval,
+        at: CellRef,
+        filter: &ColumnFilter,
+        stats: &ColumnStats,
+    ) -> bool {
+        let Some(criteria) = &filter.criteria else {
+            return filter.matches(self.display(sheet, at).as_deref());
+        };
+        let value = self.get(sheet, at);
+        let number = match value {
+            Some(CellValue::Number(n)) => Some(*n),
+            _ => None,
+        };
+        match criteria {
+            Criteria::Custom { first, second, and } => {
+                let shown = self.display(sheet, at).unwrap_or_default();
+                let a = first.passes(value, &shown);
+                match second {
+                    Some(second) => {
+                        let b = second.passes(value, &shown);
+                        if *and { a && b } else { a || b }
+                    }
+                    None => a,
+                }
+            }
+            Criteria::Top { top, .. } => match (number, stats.top_bound) {
+                (Some(n), Some(bound)) => {
+                    if *top {
+                        n >= bound
+                    } else {
+                        n <= bound
+                    }
+                }
+                _ => false,
+            },
+            Criteria::Dynamic(DynamicKind::AboveAverage) => {
+                matches!((number, stats.average), (Some(n), Some(a)) if n > a)
+            }
+            Criteria::Dynamic(DynamicKind::BelowAverage) => {
+                matches!((number, stats.average), (Some(n), Some(a)) if n < a)
+            }
+            Criteria::Dynamic(kind) => {
+                number.is_some_and(|n| kind.in_period(self.date_system().to_1900(n), stats.today))
+            }
+            Criteria::Color { color, font } => {
+                let style = self.style_at(sheet, at);
+                let actual = if *font {
+                    style.font_color
+                } else {
+                    style.shown_fill()
+                };
+                actual.map(|c| c.to_rgb()) == color.map(|c| c.to_rgb())
+            }
+            Criteria::Icon { style, index } => {
+                let icon = self.conditional_look(eval, at).and_then(|look| look.icon);
+                match index {
+                    Some(i) => icon
+                        .is_some_and(|icon| icon.style == *style && icon.index == usize::from(*i)),
+                    None => icon.is_none(),
+                }
+            }
+        }
     }
 
     /// The distinct values shown in column `col` below the filter's
@@ -239,7 +703,21 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
                     .filter_map(|(col, f)| Some((edit.map_line(col)?, f)))
                     .collect(),
             };
-            grid.filter = Some(AutoFilter { range, columns });
+            let sort_state = filter.sort_state.and_then(|s| {
+                Some(SortState {
+                    range: edit.map_range(s.range)?,
+                    keys: s
+                        .keys
+                        .into_iter()
+                        .filter_map(|(r, d)| Some((edit.map_range(r)?, d)))
+                        .collect(),
+                })
+            });
+            grid.filter = Some(AutoFilter {
+                range,
+                columns,
+                sort_state,
+            });
         }
         // Deleted rows took their hidden rows with them; deleted columns
         // leave the rows, which should show again.
@@ -263,6 +741,213 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
 mod tests {
     use super::*;
     use crate::{LineEdit, SortKey};
+
+    #[test]
+    fn criteria_judge_numbers_text_dates_colours_and_icons() {
+        use crate::{Color, IconSet, IconStyle, Rule, StylePatch};
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (row, (name, n)) in [
+            ("Head", "n"),
+            ("apple", "5"),
+            ("Banana", "15"),
+            ("cherry", "25"),
+            ("", "35"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let row = row as u32;
+            if !name.is_empty() {
+                book.set_input(s, CellRef::new(row, 0), name).unwrap();
+            }
+            book.set_input(s, CellRef::new(row, 1), n).unwrap();
+        }
+        book.add_auto_filter(s, CellRange::new(CellRef::new(0, 0), CellRef::new(4, 1)));
+        let hidden = |book: &Book| -> Vec<u32> { book.hidden_rows(s).collect() };
+        let custom = |first: (FilterOp, &str), second: Option<(FilterOp, &str)>, and: bool| {
+            Criteria::Custom {
+                first: Condition {
+                    op: first.0,
+                    value: first.1.into(),
+                },
+                second: second.map(|(op, v)| Condition {
+                    op,
+                    value: v.into(),
+                }),
+                and,
+            }
+        };
+
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(custom(
+                (FilterOp::GreaterThan, "10"),
+                None,
+                true,
+            ))),
+        );
+        assert_eq!(hidden(&book), [1]);
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(custom(
+                (FilterOp::GreaterOrEqual, "15"),
+                Some((FilterOp::LessThan, "30")),
+                true,
+            ))),
+        );
+        assert_eq!(hidden(&book), [1, 4]);
+        book.set_column_filter(
+            s,
+            0,
+            Some(ColumnFilter::by(custom(
+                (FilterOp::Equal, "*an*"),
+                None,
+                true,
+            ))),
+        );
+        // Wildcards ignore case; an empty cell fails everything but "not equal".
+        assert_eq!(hidden(&book), [1, 3, 4]);
+        book.set_column_filter(
+            s,
+            0,
+            Some(ColumnFilter::by(custom(
+                (FilterOp::NotEqual, "apple"),
+                None,
+                true,
+            ))),
+        );
+        assert_eq!(hidden(&book), [1, 4], "the second column still hides row 5");
+        book.set_column_filter(s, 0, None);
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(Criteria::Top {
+                top: true,
+                percent: false,
+                count: 2,
+            })),
+        );
+        assert_eq!(hidden(&book), [1, 2]);
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(Criteria::Top {
+                top: false,
+                percent: true,
+                count: 50,
+            })),
+        );
+        assert_eq!(hidden(&book), [3, 4]);
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(Criteria::Dynamic(
+                DynamicKind::AboveAverage,
+            ))),
+        );
+        assert_eq!(hidden(&book), [1, 2], "20 is the average");
+
+        // Dates: today's month and a fixed quarter.
+        book.set_input(s, CellRef::new(1, 1), "=TODAY()").unwrap();
+        book.set_input(s, CellRef::new(2, 1), "=TODAY()-400")
+            .unwrap();
+        book.set_input(s, CellRef::new(3, 1), "=DATE(2030,5,1)")
+            .unwrap();
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(Criteria::Dynamic(DynamicKind::ThisMonth))),
+        );
+        assert_eq!(hidden(&book), [2, 3, 4]);
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(Criteria::Dynamic(DynamicKind::Quarter(2)))),
+        );
+        assert!(hidden(&book).contains(&4) && !hidden(&book).contains(&3));
+        assert_eq!(DynamicKind::from_name("Q2"), Some(DynamicKind::Quarter(2)));
+        assert_eq!(DynamicKind::Month(11).name(), "M11");
+        assert_eq!(
+            DynamicKind::from_name("thisWeek").map(|k| k.name()),
+            Some("thisWeek".into())
+        );
+
+        // Colours come from the cell's style, icons from conditional formats.
+        book.set_style(
+            s,
+            CellRange::single(CellRef::new(2, 0)),
+            StylePatch {
+                fill: Some(Some(Color::rgb(0xFFFF00))),
+                ..StylePatch::default()
+            },
+        );
+        book.set_column_filter(
+            s,
+            0,
+            Some(ColumnFilter::by(Criteria::Color {
+                color: Some(Color::rgb(0xFFFF00)),
+                font: false,
+            })),
+        );
+        book.set_column_filter(s, 1, None);
+        assert_eq!(hidden(&book), [1, 3, 4]);
+        book.set_column_filter(
+            s,
+            0,
+            Some(ColumnFilter::by(Criteria::Color {
+                color: None,
+                font: false,
+            })),
+        );
+        assert_eq!(hidden(&book), [2]);
+        for row in 1..=4 {
+            book.set_input(s, CellRef::new(row, 1), &(row * 10).to_string())
+                .unwrap();
+        }
+        book.set_conditional_rules(
+            s,
+            vec![crate::ConditionalRule::new(
+                vec![CellRange::new(CellRef::new(1, 1), CellRef::new(4, 1))],
+                Rule::IconSet(IconSet::new(IconStyle::Arrows3)),
+                StylePatch::default(),
+            )],
+        );
+        book.set_column_filter(s, 0, None);
+        book.set_column_filter(
+            s,
+            1,
+            Some(ColumnFilter::by(Criteria::Icon {
+                style: IconStyle::Arrows3,
+                index: Some(2),
+            })),
+        );
+        assert_eq!(
+            hidden(&book),
+            [1, 2, 3],
+            "only 40 reaches the last icon's 67%"
+        );
+        assert_eq!(
+            Criteria::Top {
+                top: true,
+                percent: true,
+                count: 10
+            }
+            .to_string(),
+            "Top 10%"
+        );
+        assert_eq!(
+            custom(
+                (FilterOp::GreaterThan, "10"),
+                Some((FilterOp::LessThan, "20")),
+                true
+            )
+            .to_string(),
+            "> 10 and < 20"
+        );
+    }
 
     const S: SheetId = SheetId(0);
 
@@ -305,6 +990,7 @@ mod tests {
         ColumnFilter {
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks: false,
+            criteria: None,
         }
     }
 
@@ -333,6 +1019,7 @@ mod tests {
             Some(ColumnFilter {
                 values: Vec::new(),
                 blanks: true,
+                criteria: None,
             }),
         );
         assert_eq!(hidden(&book), [2, 3, 4, 6]);
