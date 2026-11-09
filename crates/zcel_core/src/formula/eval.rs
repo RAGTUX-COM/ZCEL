@@ -1263,7 +1263,9 @@ fn compare(l: &Value, r: &Value) -> Ordering {
     let l = if l == Value::Blank { blank_like(&r) } else { l };
     let r = if r == Value::Blank { blank_like(&l) } else { r };
     match (&l, &r) {
-        (Value::Number(a), Value::Number(b)) => a.total_cmp(b),
+        // `partial_cmp` treats -0 and 0 as equal, as Excel does; numbers are
+        // never NaN here (those become #NUM!), so the fallback never runs.
+        (Value::Number(a), Value::Number(b)) => a.partial_cmp(b).unwrap_or_else(|| a.total_cmp(b)),
         (Value::Text(a), Value::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
         (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
         _ => rank(&l).cmp(&rank(&r)),

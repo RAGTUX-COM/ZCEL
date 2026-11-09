@@ -39,18 +39,32 @@ pub struct SheetLayout {
 /// cannot be read; layout is optional, so callers carry on without it.
 pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
     let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
-    let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
+    let entries = sheet_entries(&mut zip)?;
     let styles_xml = read_entry(&mut zip, "xl/styles.xml").unwrap_or_default();
     let styles = style_formats(&styles_xml);
     let theme = read_entry(&mut zip, "xl/theme/theme1.xml");
     let looks = crate::styles::cell_styles(&styles_xml, theme.as_deref());
+
+    let mut layouts = HashMap::new();
+    for (name, entry) in entries {
+        let Ok(file) = zip.by_name(&entry) else {
+            continue;
+        };
+        layouts.insert(name, sheet_layout(BufReader::new(file), &styles, &looks));
+    }
+    Some(layouts)
+}
+
+/// Each sheet's name and the zip entry holding it, in tab order, from the
+/// workbook part and its relationships.
+pub(crate) fn sheet_entries(zip: &mut ZipArchive<File>) -> Option<Vec<(String, String)>> {
+    let workbook = read_entry(zip, "xl/workbook.xml")?;
+    let rels = read_entry(zip, "xl/_rels/workbook.xml.rels")?;
     let targets: HashMap<String, String> = elements(&rels, "Relationship")
         .into_iter()
         .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
         .collect();
-
-    let mut layouts = HashMap::new();
+    let mut entries = Vec::new();
     for mut sheet in elements(&workbook, "sheet") {
         let Some(name) = sheet.remove("name") else {
             continue;
@@ -67,12 +81,9 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
             Some(absolute) => absolute.to_owned(),
             None => format!("xl/{target}"),
         };
-        let Ok(file) = zip.by_name(&entry) else {
-            continue;
-        };
-        layouts.insert(name, sheet_layout(BufReader::new(file), &styles, &looks));
+        entries.push((name, entry));
     }
-    Some(layouts)
+    Some(entries)
 }
 
 pub(crate) fn read_entry(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {

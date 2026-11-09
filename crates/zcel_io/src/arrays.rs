@@ -21,9 +21,15 @@ use zip::ZipArchive;
 use crate::Error;
 use crate::layout::{attributes, read_entry};
 
+/// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
+/// before functions newer than Excel 2007.
+pub(crate) fn strip_prefixes(text: &str) -> String {
+    text.replace("_xlfn._xlws.", "").replace("_xlfn.", "")
+}
+
 /// Formula text as zcel writes it, from the text in a file.
 pub(crate) fn from_file(text: &str) -> String {
-    let src = text.replace("_xlfn._xlws.", "").replace("_xlfn.", "");
+    let src = strip_prefixes(text);
     let src = formula::spill_refs_from_file(&src);
     // A formula that is just an array constant is written in brackets.
     match src.strip_prefix("({").and_then(|s| s.strip_suffix("})")) {
@@ -201,6 +207,16 @@ pub(crate) fn write_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefixes_of_newer_functions_are_stripped() {
+        assert_eq!(strip_prefixes("_xlfn.CONCAT(A1,B1)"), "CONCAT(A1,B1)");
+        assert_eq!(strip_prefixes("_xlfn._xlws.SORT(A1:A3)"), "SORT(A1:A3)");
+        assert_eq!(
+            strip_prefixes("SUM(_xlfn._xlws.FILTER(A:A,B:B>1))"),
+            "SUM(FILTER(A:A,B:B>1))"
+        );
+    }
 
     #[test]
     fn formula_text_to_and_from_files() {

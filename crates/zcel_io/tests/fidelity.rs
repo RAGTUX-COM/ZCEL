@@ -1,0 +1,277 @@
+//! Opening a file and saving it must keep what the user did not touch:
+//! hidden sheets, macros, and a file Excel wrote with cached values the
+//! reader library does not know. The fixtures are the Excel-made workbook
+//! with parts patched the way Excel would have written them.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use zcel_core::{Book, CellError, CellRef, CellValue, SheetVisibility};
+
+fn at(s: &str) -> CellRef {
+    s.parse().unwrap()
+}
+
+fn fixture() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/excel-made.xlsx"
+    ))
+}
+
+/// The fixture written to `dir/name`, with every XML entry passed through
+/// `edit`, and `extra` entries added.
+fn patched(
+    dir: &Path,
+    name: &str,
+    extra: &[(&str, &[u8])],
+    mut edit: impl FnMut(&str, &mut String),
+) -> PathBuf {
+    let mut source = zip::ZipArchive::new(std::fs::File::open(fixture()).unwrap()).unwrap();
+    let path = dir.join(name);
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..source.len() {
+        let mut entry = source.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if let Ok(mut xml) = String::from_utf8(bytes.clone()) {
+            edit(&name, &mut xml);
+            bytes = xml.into_bytes();
+        }
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    for (name, bytes) in extra {
+        out.start_file(*name, options).unwrap();
+        out.write_all(bytes).unwrap();
+    }
+    out.finish().unwrap();
+    path
+}
+
+fn entry(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    zip.by_name(name).ok()?.read_to_end(&mut bytes).unwrap();
+    Some(bytes)
+}
+
+fn xml(path: &Path, name: &str) -> String {
+    String::from_utf8(entry(path, name).unwrap()).unwrap()
+}
+
+#[test]
+fn hidden_sheets_stay_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "hidden.xlsx", &[], |name, xml| {
+        if name == "xl/workbook.xml" {
+            *xml = xml.replace(
+                "<sheet name=\"Budget\" sheetId=\"1\"",
+                "<sheet name=\"Budget\" sheetId=\"1\" state=\"hidden\"",
+            );
+        }
+    });
+    let book = zcel_io::load(&path).unwrap();
+    let budget = book.sheet_by_name("Budget").unwrap();
+    let data = book.sheet_by_name("Q1 Data").unwrap();
+    assert_eq!(book.sheet_visibility(budget), SheetVisibility::Hidden);
+    assert_eq!(book.sheet_visibility(data), SheetVisibility::Visible);
+    assert_eq!(book.visible_sheet_ids(), vec![data]);
+    assert_eq!(book.first_visible_sheet(), data);
+    // The hidden sheet is still there, formulas and all.
+    assert_eq!(book.get(budget, at("D1")), Some(&CellValue::Number(42.)));
+
+    let saved = dir.path().join("hidden-again.xlsx");
+    zcel_io::save(&book, data, &saved).unwrap();
+    let again = zcel_io::load(&saved).unwrap();
+    let budget = again.sheet_by_name("Budget").unwrap();
+    assert_eq!(again.sheet_visibility(budget), SheetVisibility::Hidden);
+    assert_eq!(again.visible_sheet_ids().len(), 1);
+    let workbook = xml(&saved, "xl/workbook.xml");
+    assert!(workbook.contains("state=\"hidden\""), "{workbook}");
+    // The visible sheet is the active one, since a hidden sheet cannot be.
+    assert!(workbook.contains("activeTab=\"1\""), "{workbook}");
+}
+
+#[test]
+fn very_hidden_sheets_stay_very_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "very-hidden.xlsx", &[], |name, xml| {
+        if name == "xl/workbook.xml" {
+            *xml = xml.replace(
+                "<sheet name=\"Q1 Data\" sheetId=\"2\"",
+                "<sheet name=\"Q1 Data\" sheetId=\"2\" state=\"veryHidden\"",
+            );
+        }
+    });
+    let book = zcel_io::load(&path).unwrap();
+    let data = book.sheet_by_name("Q1 Data").unwrap();
+    assert_eq!(book.sheet_visibility(data), SheetVisibility::VeryHidden);
+    let saved = dir.path().join("very-hidden-again.xlsx");
+    zcel_io::save(&book, book.first_sheet(), &saved).unwrap();
+    let again = zcel_io::load(&saved).unwrap();
+    let data = again.sheet_by_name("Q1 Data").unwrap();
+    assert_eq!(again.sheet_visibility(data), SheetVisibility::VeryHidden);
+}
+
+#[test]
+fn a_file_hiding_every_sheet_keeps_one_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "all-hidden.xlsx", &[], |name, xml| {
+        if name == "xl/workbook.xml" {
+            *xml = xml
+                .replace("sheetId=\"1\"", "sheetId=\"1\" state=\"hidden\"")
+                .replace("sheetId=\"2\"", "sheetId=\"2\" state=\"hidden\"");
+        }
+    });
+    let book = zcel_io::load(&path).unwrap();
+    assert_eq!(book.visible_sheet_ids().len(), 1);
+}
+
+#[test]
+fn cached_errors_the_reader_library_does_not_know_do_not_stop_loading() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "spill.xlsx", &[], |name, xml| {
+        if name == "xl/worksheets/sheet1.xml" {
+            *xml = xml.replace(
+                "<c r=\"A5\"><v>7</v></c>",
+                "<c r=\"A5\"><v>7</v></c>\
+                 <c r=\"B5\" t=\"e\"><f>SORT(C1:C3)</f><v>#SPILL!</v></c>\
+                 <c r=\"C5\" t=\"e\"><v>#N/A</v></c>\
+                 <c r=\"D5\" t=\"inlineStr\"><is><t>inline</t></is></c>",
+            );
+        }
+    });
+    // The fallback is only exercised while calamine refuses such a sheet.
+    // Should it start reading them, this file needs a new trigger.
+    {
+        use calamine::Reader as _;
+        let mut raw = calamine::open_workbook_auto(&path).unwrap();
+        assert!(raw.worksheet_range("Budget").is_err());
+    }
+
+    let book = zcel_io::load(&path).unwrap();
+    let s = book.sheet_by_name("Budget").unwrap();
+    // Shared strings, numbers, formulas and cross-sheet references all read.
+    assert_eq!(book.get(s, at("A1")), Some(&CellValue::Text("Item".into())));
+    assert_eq!(book.get(s, at("A5")), Some(&CellValue::Number(7.)));
+    assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(1200.5)));
+    assert_eq!(book.get(s, at("B4")), Some(&CellValue::Number(1545.75)));
+    assert_eq!(book.get(s, at("D1")), Some(&CellValue::Number(42.)));
+    assert_eq!(
+        book.get(s, at("D2")),
+        Some(&CellValue::Text("Rent!".into()))
+    );
+    // Number formats and widths still come from the layout reader.
+    assert!(book.format_at(s, at("B2")).is_some());
+    assert!(book.col_width(s, 0).is_some());
+    // The new cells.
+    assert!(book.is_formula(s, at("B5")));
+    assert_eq!(
+        book.get(s, at("C5")),
+        Some(&CellValue::Error(CellError::NA))
+    );
+    assert_eq!(
+        book.get(s, at("D5")),
+        Some(&CellValue::Text("inline".into()))
+    );
+}
+
+#[test]
+fn a_failed_save_leaves_the_file_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.xlsx");
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.apply(&[(s, at("A1"), "kept".to_owned())]);
+    zcel_io::save(&book, s, &path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    // Excel limits cell text to 32,767 characters, and the writer refuses more.
+    book.apply(&[(s, at("A2"), "x".repeat(40_000))]);
+    assert!(zcel_io::save(&book, s, &path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(left.len(), 1, "no temporary file is left behind");
+}
+
+#[test]
+fn saving_an_xlsm_keeps_its_macros() {
+    let dir = tempfile::tempdir().unwrap();
+    let vba = b"not a real VBA project, but every byte must survive".to_vec();
+    let path = patched(
+        dir.path(),
+        "macros.xlsm",
+        &[("xl/vbaProject.bin", &vba)],
+        |name, xml| match name {
+            "[Content_Types].xml" => {
+                *xml = xml
+                    .replace(
+                        "<Default Extension=\"xml\" ContentType=\"application/xml\"/>",
+                        "<Default Extension=\"xml\" ContentType=\"application/xml\"/>\
+                         <Default Extension=\"bin\" ContentType=\"application/vnd.ms-office.vbaProject\"/>",
+                    )
+                    .replace(
+                        "spreadsheetml.sheet.main+xml",
+                        "ms-excel.sheet.macroEnabled.main+xml",
+                    );
+            }
+            "xl/_rels/workbook.xml.rels" => {
+                *xml = xml.replace(
+                    "</Relationships>",
+                    "<Relationship Id=\"rId9\" \
+                     Type=\"http://schemas.microsoft.com/office/2006/relationships/vbaProject\" \
+                     Target=\"vbaProject.bin\"/></Relationships>",
+                );
+            }
+            "xl/workbook.xml" => {
+                *xml = xml.replace(
+                    "<workbookPr defaultThemeVersion=\"202300\"/>",
+                    "<workbookPr codeName=\"ThisWorkbook\" defaultThemeVersion=\"202300\"/>",
+                );
+            }
+            "xl/worksheets/sheet1.xml" => {
+                *xml = xml.replace(
+                    "<dimension ref=\"A1:D5\"/>",
+                    "<sheetPr codeName=\"BudgetSheet\"/><dimension ref=\"A1:D5\"/>",
+                );
+            }
+            _ => {}
+        },
+    );
+    let book = zcel_io::load(&path).unwrap();
+
+    // Saved in place, the file keeps its project and code names.
+    zcel_io::save(&book, book.first_sheet(), &path).unwrap();
+    assert_eq!(entry(&path, "xl/vbaProject.bin"), Some(vba.clone()));
+    let types = xml(&path, "[Content_Types].xml");
+    assert!(types.contains("macroEnabled.main+xml"), "{types}");
+    assert!(types.contains("vbaProject"), "{types}");
+    let workbook = xml(&path, "xl/workbook.xml");
+    assert!(workbook.contains("codeName=\"ThisWorkbook\""), "{workbook}");
+    let sheet1 = xml(&path, "xl/worksheets/sheet1.xml");
+    assert!(sheet1.contains("codeName=\"BudgetSheet\""), "{sheet1}");
+
+    // Saved as another file, the project comes from the file that was open.
+    let copy = dir.path().join("copy.xlsm");
+    zcel_io::save_as(&book, book.first_sheet(), &copy, Some(&path)).unwrap();
+    assert_eq!(entry(&copy, "xl/vbaProject.bin"), Some(vba));
+    assert!(zcel_io::load(&copy).is_ok());
+}
+
+#[test]
+fn a_book_without_macros_is_not_saved_as_xlsm() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plain.xlsm");
+    let book = Book::new();
+    let err = zcel_io::save(&book, book.first_sheet(), &path).unwrap_err();
+    assert!(matches!(err, zcel_io::Error::NoMacros), "{err}");
+    assert!(!path.exists());
+    // Nor from an .xlsx that was open.
+    let source = dir.path().join("plain.xlsx");
+    zcel_io::save(&book, book.first_sheet(), &source).unwrap();
+    let err = zcel_io::save_as(&book, book.first_sheet(), &path, Some(&source)).unwrap_err();
+    assert!(matches!(err, zcel_io::Error::NoMacros), "{err}");
+}

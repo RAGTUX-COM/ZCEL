@@ -244,7 +244,7 @@ fn finish(open: Open) -> Option<FileValidation> {
     }
     for f in [&mut validation.formula1, &mut validation.formula2] {
         let text = f.trim();
-        *f = text.strip_prefix('=').unwrap_or(text).replace("_xlfn.", "");
+        *f = crate::arrays::strip_prefixes(text.strip_prefix('=').unwrap_or(text));
     }
     Some(FileValidation { ranges, validation })
 }

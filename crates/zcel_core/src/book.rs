@@ -118,6 +118,18 @@ struct SheetData {
     id: SheetId,
     name: String,
     grid: Grid,
+    visibility: SheetVisibility,
+}
+
+/// Whether a sheet has a tab. Hidden sheets stay in the book, and formulas
+/// keep reading them; a "very hidden" sheet is one Excel shows again only
+/// through a macro, and is kept as such so files round-trip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SheetVisibility {
+    #[default]
+    Visible,
+    Hidden,
+    VeryHidden,
 }
 
 /// Why a sheet could not be named, added or removed.
@@ -128,7 +140,7 @@ pub enum SheetError {
     /// Names cannot contain `: \ / ? * [ ]` or start or end with `'`.
     InvalidCharacter(char),
     DuplicateName(String),
-    /// A workbook always keeps at least one sheet.
+    /// A workbook always keeps at least one visible sheet.
     LastSheet,
     NoSuchSheet,
 }
@@ -143,7 +155,7 @@ impl fmt::Display for SheetError {
             ),
             Self::InvalidCharacter(c) => write!(f, "A sheet name cannot contain \"{c}\""),
             Self::DuplicateName(name) => write!(f, "There is already a sheet named \"{name}\""),
-            Self::LastSheet => f.write_str("A workbook needs at least one sheet"),
+            Self::LastSheet => f.write_str("A workbook needs at least one visible sheet"),
             Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
         }
     }
@@ -224,6 +236,7 @@ impl Book {
                 id: SheetId(0),
                 name: "Sheet1".to_owned(),
                 grid: Grid::default(),
+                visibility: SheetVisibility::Visible,
             }],
             next_id: 1,
             dependents: HashMap::new(),
@@ -297,9 +310,48 @@ impl Book {
                 id,
                 name,
                 grid: Grid::default(),
+                visibility: SheetVisibility::Visible,
             },
         );
         Ok(id)
+    }
+
+    pub fn sheet_visibility(&self, sheet: SheetId) -> SheetVisibility {
+        self.data(sheet)
+            .map_or(SheetVisibility::Visible, |s| s.visibility)
+    }
+
+    /// Hides or shows a sheet. The last visible sheet cannot be hidden.
+    pub fn set_sheet_visibility(
+        &mut self,
+        sheet: SheetId,
+        visibility: SheetVisibility,
+    ) -> Result<(), SheetError> {
+        let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
+        let hiding = visibility != SheetVisibility::Visible
+            && self.sheets[index].visibility == SheetVisibility::Visible;
+        if hiding && self.visible_sheet_ids().len() == 1 {
+            return Err(SheetError::LastSheet);
+        }
+        self.sheets[index].visibility = visibility;
+        Ok(())
+    }
+
+    /// Ids of the sheets that have tabs, in tab order.
+    pub fn visible_sheet_ids(&self) -> Vec<SheetId> {
+        self.sheets
+            .iter()
+            .filter(|s| s.visibility == SheetVisibility::Visible)
+            .map(|s| s.id)
+            .collect()
+    }
+
+    /// The first sheet with a tab: the one to show when a book opens.
+    pub fn first_visible_sheet(&self) -> SheetId {
+        self.visible_sheet_ids()
+            .first()
+            .copied()
+            .unwrap_or_else(|| self.first_sheet())
     }
 
     /// Renames a sheet, rewriting formulas that refer to it by name.
@@ -330,10 +382,11 @@ impl Book {
     /// Deletes a sheet, and the names that belong to it. Formulas and names
     /// elsewhere that read it get `#REF!` in place of those references.
     pub fn remove_sheet(&mut self, sheet: SheetId) -> Result<(), SheetError> {
-        if self.sheets.len() == 1 {
+        let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
+        let visible = self.sheets[index].visibility == SheetVisibility::Visible;
+        if self.sheets.len() == 1 || (visible && self.visible_sheet_ids().len() == 1) {
             return Err(SheetError::LastSheet);
         }
-        let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let old = self.sheets[index].name.clone();
         let readers: Vec<Addr> = self
             .formulas_reading(sheet)
@@ -1650,5 +1703,29 @@ mod tests {
         assert_eq!(show(&book, "A1"), "#REF!");
         book.remove_sheet(middle).unwrap();
         assert_eq!(book.remove_sheet(S), Err(SheetError::LastSheet));
+    }
+
+    #[test]
+    fn hidden_sheets_keep_their_place_but_not_a_tab() {
+        let mut b = Book::new();
+        let s1 = b.first_sheet();
+        let s2 = b.add_sheet(Some("Data"), None).unwrap();
+        assert_eq!(b.set_sheet_visibility(s2, SheetVisibility::Hidden), Ok(()));
+        assert_eq!(b.visible_sheet_ids(), vec![s1]);
+        assert_eq!(b.sheet_ids(), vec![s1, s2]);
+        assert_eq!(b.sheet_visibility(s2), SheetVisibility::Hidden);
+        // The last visible sheet can be neither hidden nor deleted.
+        assert_eq!(
+            b.set_sheet_visibility(s1, SheetVisibility::VeryHidden),
+            Err(SheetError::LastSheet)
+        );
+        assert_eq!(b.remove_sheet(s1), Err(SheetError::LastSheet));
+        // Hiding the first sheet makes the next one the one a book opens on.
+        b.set_sheet_visibility(s2, SheetVisibility::Visible)
+            .unwrap();
+        b.set_sheet_visibility(s1, SheetVisibility::Hidden).unwrap();
+        assert_eq!(b.first_visible_sheet(), s2);
+        assert_eq!(b.remove_sheet(s1), Ok(()));
+        assert_eq!(b.sheet_ids(), vec![s2]);
     }
 }

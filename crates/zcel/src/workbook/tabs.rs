@@ -29,7 +29,7 @@ impl Workbook {
         let tabs: Vec<_> = self
             .state
             .book
-            .sheet_ids()
+            .visible_sheet_ids()
             .into_iter()
             .map(|sheet| self.render_tab(sheet, sheet == current, cx))
             .collect();

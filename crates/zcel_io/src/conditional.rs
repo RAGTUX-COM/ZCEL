@@ -235,10 +235,10 @@ fn number<T: std::str::FromStr>(a: &Attrs, key: &str) -> Option<T> {
     a.get(key).and_then(|v| v.parse().ok())
 }
 
-/// A formula as we keep it: no `=`, no `_xlfn.` prefixes.
+/// A formula as we keep it: no `=`, no `_xlfn.` or `_xlfn._xlws.` prefixes.
 fn our_formula(text: &str) -> String {
     let text = text.trim();
-    text.strip_prefix('=').unwrap_or(text).replace("_xlfn.", "")
+    crate::arrays::strip_prefixes(text.strip_prefix('=').unwrap_or(text))
 }
 
 fn threshold(a: &Attrs) -> Threshold {

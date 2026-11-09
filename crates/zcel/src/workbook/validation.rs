@@ -835,7 +835,11 @@ impl Workbook {
         let menu = self.validation.list.as_ref()?;
         let at = menu.at;
         let left = HEADER_W + self.col_x(at.col);
-        let top = BAR_H + self.find.height() + CELL_H + self.row_y(at.row + 1);
+        let top = BAR_H
+            + self.find.height()
+            + self.conditional.height()
+            + CELL_H
+            + self.row_y(at.row + 1);
         let width = self.state.col_width(at.col).max(LIST_MIN_W);
         let list = uniform_list(
             "validation-list",

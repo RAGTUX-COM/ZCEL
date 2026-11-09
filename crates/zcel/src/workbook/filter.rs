@@ -188,11 +188,16 @@ impl Workbook {
         let col = menu.col;
         let header = filter?.header_row();
 
-        let below = (self.state.rows_below_origin(header) + 1).max(0) as f32;
         let viewport = window.viewport_size();
         let left = (HEADER_W + self.state.col_offset(col))
             .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.));
-        let top = BAR_H + CELL_H + below * CELL_H;
+        // Below the bars above the grid, the column headers, and the
+        // heading row, wherever frozen and hidden rows put it.
+        let top = BAR_H
+            + self.find.height()
+            + self.conditional.height()
+            + CELL_H
+            + self.row_y(header + 1);
 
         let action = |label: &'static str, descending: bool, cx: &mut Context<Self>| {
             Self::menu_item(cx).child(label).on_mouse_down(
