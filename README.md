@@ -3,6 +3,7 @@
 A fast, native spreadsheet app written in Rust with [GPUI](https://gpui.rs).
 
 > **Status:** early prototype. Expect everything to change.
+> See [ROADMAP.md](ROADMAP.md) for what is planned and in what order.
 
 ## Layout
 

@@ -1,0 +1,518 @@
+# zcel roadmap
+
+zcel aims to be a spreadsheet that feels instant and that people can trust
+with their existing Excel files. This document turns that aim into ordered
+milestones. It was assembled on 2026-11-08 from a code survey of all three
+crates (engine, file formats, app) plus the project infrastructure. It is a
+living plan: edit it as work lands or priorities change.
+
+Sizes: **S** under a day, **M** a few days to a week, **L** several weeks.
+File references point at the code the item touches.
+
+## Guiding principles
+
+1. **Never lose what the user did not touch.** Opening a file and saving it
+   must not drop formulas, VBA, charts, comments or anything else zcel does not
+   yet understand. Fidelity before features.
+2. **Excel is the oracle.** Where Excel's behaviour is observable, we test
+   against Excel itself rather than against our reading of its documentation.
+3. **Fast by default.** Nothing in the per-frame path may scale with the number
+   of cells in the sheet. Nothing on the UI thread may scale with file size.
+4. **One engine, many fronts.** `zcel_core` stays free of GPUI so it can be
+   tested, benchmarked and reused. `GridState` stays free of GPUI for the same
+   reason.
+
+## Where we are (November 2026)
+
+Done: sparse sheet storage, incremental recalculation with a dependency graph,
+186 worksheet functions including dynamic arrays and spilling, number formats
+and date serials, cell styles, merges, freeze panes, sort and AutoFilter,
+find and replace, fill handle, defined names, conditional formatting (2007
+form), data validation (including the x14 cross-sheet list form), undo/redo,
+xlsx read and write for all of the above, CSV, native macOS menus, and CI on
+three platforms. 319 tests pass.
+
+Not done: anything about rows other than hiding them (no heights, no wrap
+text), hidden columns, hyperlinks, comments, tables, charts, images, pivots,
+print settings, protection, package pass-through on save, scrollbars, menus
+on Linux and Windows, rich clipboard, packaging and releases.
+
+## Milestones
+
+Each milestone has an exit criterion. Items within a milestone are roughly in
+suggested order. The milestones themselves are ordered by how much they
+protect users' data and how much later work depends on them.
+
+### M0. Trust: fidelity floor and an Excel oracle
+
+Exit: opening any of our fixture files and saving them yields a file Excel
+opens without repair, with every formula, part and setting still present, and
+the test suite compares zcel's results against values computed by Excel.
+
+**Fix first** (bugs found during the survey):
+
+- **S** Saving `.xlsm` drops the VBA project and writes an xlsx-typed package
+  under the `.xlsm` name, which Excel refuses. Until pass-through exists, warn
+  and save as `.xlsx`, or copy `vbaProject.bin` through. `zcel_io/src/lib.rs:93`
+- **S** Saves are not atomic: `File::create` truncates the target before
+  writing, so a failed save corrupts the original. Write to a temp file in the
+  same directory and rename. `zcel_io/src/lib.rs:357`, `lib.rs:120`
+- **S** `-0` compares unequal to `0` because comparison uses `total_cmp`.
+  `=-A1=0` with A1 empty gives FALSE; also affects SORT and lookups.
+  `zcel_core/src/formula/eval.rs:1266`
+- **S** `_xlfn._xlws.` prefixes in conditional formatting and validation
+  formulas leave `_xlws.` behind. `zcel_io/src/conditional.rs:241`,
+  `validation.rs:247`
+- **S** Newer cached error values (`#SPILL!`, `#CALC!`) in a file probably
+  fail the whole load through calamine. Catch and degrade per cell.
+  `zcel_io/src/lib.rs:213`
+- **S** Hidden and very-hidden sheets become visible. Read calamine's
+  visibility flag and keep it. `zcel_io/src/lib.rs:171-185`
+- **S** Filter dropdown position ignores the find bar, rule bar and frozen
+  rows. `zcel/src/workbook/filter.rs:191-195`
+
+**Stop losing formulas:**
+
+- **M** Keep formulas zcel cannot parse. Store the original formula text and
+  Excel's cached value as an opaque cell; display the cached value, refuse to
+  edit without confirmation, and write the text back unchanged. Today any
+  formula using `A:A`, `Sheet1:Sheet3!A1`, `Table1[Col]`, `@`, union or
+  intersection becomes a constant on the next save. `zcel_io/src/lib.rs:229`
+- **M** A load report. Every reader currently stops silently on the first
+  malformed element and returns `None`, which is swallowed. Collect warnings
+  ("3 conditional formatting rules were not understood") and show them once
+  per open. `zcel_io/src/lib.rs:188-269`
+
+**Excel as oracle** (see "Compatibility testing" below for tooling):
+
+- **M** `tools/oracle/`: scripts that drive Excel for Mac through AppleScript
+  or JXA to (a) open a file and report whether Excel repaired it, (b) force a
+  full recalculation and dump every cell's value and formula as JSON, (c) save
+  a file through Excel to produce a reference package. Verified on this
+  machine with Excel 16.114: launching, writing a formula and reading back the
+  result works from `osascript`.
+- **M** Cached-value comparison. The loader currently recalculates every
+  formula and throws away the value Excel stored. Add a test mode that keeps
+  the cached values and diffs them against zcel's results across the corpus.
+  That gives thousands of Excel-computed assertions for free.
+  `zcel_io/src/lib.rs:206-238`
+- **M** A fixture corpus under `crates/zcel_io/tests/fixtures/` with files
+  saved by Excel for Mac covering every feature we write: styles, wrap text,
+  row heights, merges, CF (2007 and x14), validation, names, spills, CSE
+  arrays, 1904 dates, hidden sheets, tables, comments, hyperlinks, charts,
+  images, an `.xlsm`. Generate them with the oracle scripts so they can be
+  regenerated when Excel updates. Add Windows Excel, LibreOffice and Google
+  Sheets exports as they become available.
+- **S** `just oracle` and `just fixtures` recipes.
+
+**Dates and errors:**
+
+- **M** The 1904 date system. Read `workbookPr date1904`, carry it on `Book`,
+  offset serials in formatting and parsing, and write it back. Mac-made files
+  using it currently show dates four years off.
+- **S** `#NULL!` and the newer error values as first-class `Value` variants;
+  stop mapping them to `#N/A` on load.
+
+### M1. Look right: rows, text and the grid
+
+Exit: a typical report workbook saved by Excel renders in zcel with the same
+row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
+
+- **L** Row heights. Replace the fixed `CELL_H` with per-row heights in the
+  model, read `<row ht customHeight>` and `sheetFormatPr defaultRowHeight`,
+  write them back, resize rows by dragging the header edge, autofit on
+  double-click, make all of it undoable. Every overlay (merges, outlines,
+  frozen panes, filter buttons, fill handle) depends on row geometry, so do
+  this before wrap text. `zcel/src/workbook.rs:124`
+- **M** Wrap text, indent, rotation and shrink-to-fit in `CellStyle`,
+  `styles.xml` read and write, and a Format menu entry for wrap. Wrapped text
+  autofits the row height when the height is not custom.
+  `zcel_core/src/style.rs:180-192`
+- **M** Hidden columns, and Hide/Unhide commands for rows and columns with a
+  visual marker in the headers. Rows are only hidden today by filters or by
+  files. `zcel_io/src/layout.rs:345-361`
+- **M** Font family and size in `CellStyle`, read and written, with menu
+  entries. Rendering uses the window font today.
+- **S** Text overflow for right- and centre-aligned cells (leftward and both
+  ways). `zcel/src/workbook.rs:730-764`
+- **M** Scrollbars, horizontal and vertical, with proportional thumbs over
+  the used range plus a margin.
+- **S** Gridlines toggle and Show Formulas mode; read `showGridLines` from
+  `sheetView`.
+- **S** Remaining built-in number format ids (5-8, 41-44, 47 and the locale
+  ids) and the `@` text format on read. `zcel_io/src/layout.rs:147-175`
+- **S** Pattern fills (read as their foreground colour at least), diagonal
+  borders, double underline, justify and distributed alignment.
+- **M** Column resize, freeze panes and sheet insertion undoable; sheet
+  rename and delete should no longer wipe undo history; cap undo depth and
+  stop cloning whole style layers per step. `zcel/src/state.rs:372-418`
+
+### M2. Keep everything: package fidelity
+
+Exit: load, save, load of any file in the corpus produces the same model, and
+a part-level diff of the two packages shows only the parts zcel edited.
+
+- **L** Package pass-through. Saving rebuilds the package from scratch with
+  rust_xlsxwriter, so every part the model does not hold is lost. Two
+  options: (a) patch the original zip, rewriting only the parts zcel owns
+  (sheets, styles, shared strings, workbook) and copying every other part and
+  relationship through; (b) keep rust_xlsxwriter and inject preserved parts
+  afterwards. Option (a) is more work up front but is the only way to keep
+  `vbaProject.bin`, drawings, charts, pivot caches, custom XML, `docProps` and
+  the unknown `extLst` content intact. This is the largest single piece of
+  architecture work on the roadmap. `zcel_io/src/lib.rs:277-359`
+- **M** Hyperlinks: model, read, write, click to open, Insert Hyperlink
+  command, HYPERLINK function.
+- **M** Cell notes (legacy comments with VML) and threaded comments read and
+  written, shown on hover, editable from a context menu.
+- **M** Print settings as a preserved blob first (`pageSetup`, `pageMargins`,
+  `headerFooter`, breaks, `printOptions`, print area and titles names), then
+  edited through a Page Setup dialog in M6.
+- **S** Sheet tab colours, selection and active cell, active tab, zoom,
+  right-to-left flag, split (unfrozen) panes read and written.
+- **S** Sheet and workbook protection flags preserved; cell `locked` and
+  `hidden` flags in `CellStyle`.
+- **M** x14 conditional formatting: negative data bars, axis and gradient
+  options, custom icon sets, and rules referencing other sheets. Preserve
+  unknown rule types. `zcel_io/src/conditional.rs:107-160`
+- **M** AutoFilter custom, top-10, dynamic date, colour and icon filters, and
+  `sortState`. `zcel_io/src/layout.rs:261-308`
+- **S** Defined names: keep `hidden` and `comment`, keep the `_xlnm` built-ins,
+  keep external names as opaque strings.
+- **S** Theme colours. Resolve to RGB for display but remember the theme
+  index and tint so saving does not convert every themed colour to a literal.
+- **S** Row and column default styles (`<col style>`, `<row s>`), and
+  `cellStyleXfs` named styles preserved.
+- **S** Workbook properties (`docProps/core.xml`, `app.xml`) and `calcPr`
+  preserved.
+- **M** CSV: delimiter detection (comma, semicolon, tab), `.tsv` and `.txt`,
+  UTF-16 and Windows-1252 detection, an import prompt for locale decimals and
+  day-first dates, keep leading zeros as text, write a UTF-8 BOM option, and
+  neutralise `=` `+` `-` `@` prefixes on export to prevent formula injection.
+- **S** Read `.xls`, `.xlsb` and `.ods` through calamine (read-only, with a
+  Save As to xlsx prompt).
+
+### M3. Feel native: editing and the app shell
+
+Exit: a user who knows Excel can do a day's work in zcel without reaching for
+the menu bar for anything they would normally do with the keyboard, mouse or
+clipboard, on all three platforms.
+
+**Reach every command everywhere:**
+
+- **M** In-window menu bar for Linux and Windows. GPUI stores `set_menus` but
+  never draws them there, so number formats, colours, merges, CF, validation,
+  freeze panes and sort are unreachable on those platforms. Add `ctrl-q`.
+  `zcel/src/workbook.rs:1262-1351`
+- **M** Right-click context menus for cells, row and column headers and sheet
+  tabs (cut, copy, paste, paste special, insert, delete, clear, hide, unhide,
+  format cells, hyperlink, note).
+- **M** A compact toolbar: font, size, bold/italic/underline, alignment, wrap,
+  merge, number format, fill and font colour, borders, decimal buttons.
+- **S** Stop binding Ctrl on macOS where it clashes with the system (Ctrl+arrows
+  are Mission Control); bind Cmd on macOS and Ctrl elsewhere.
+
+**Clipboard and moving data:**
+
+- **M** Rich clipboard: write TSV, HTML and an internal format carrying inputs,
+  styles, number formats, merges and validation; read HTML and the internal
+  format from other zcel windows. The internal clipboard drops styles today.
+  `zcel/src/state.rs:100-148`
+- **M** Paste Special: values, formulas, formats, transpose, skip blanks,
+  add/subtract/multiply/divide, column widths.
+- **M** Cut should move references. Formulas elsewhere that pointed at the cut
+  cells must follow them. `zcel/src/state.rs:1296-1336`
+- **M** Drag and drop a selection to move or copy it.
+- **S** Double-click the fill handle to fill to the adjacent data; Ctrl+drag to
+  toggle copy vs series; weekday and month-name series; custom lists.
+- **S** Ctrl+Enter to fill the selection; Ctrl+; and Ctrl+Shift+; for date and
+  time; Shift+Space and Ctrl+Space; Ctrl+End, Ctrl+Shift+Home/End,
+  Shift+PageUp/Down; Ctrl+Shift+1..6 number formats; Ctrl+1 Format Cells.
+- **M** Insert and delete cells with shift right or down.
+- **S** Clear All, Clear Contents, Clear Formats as separate commands.
+
+**The editor:**
+
+- **M** Text selection in the editor (Shift+arrows, word movement, mouse
+  placement and drag, select all), Alt+Enter line breaks, a multi-line formula
+  bar with accept and cancel buttons. `zcel_core/src/editor.rs`
+- **M** IME and dead-key input through GPUI's `InputHandler`. CJK input is
+  likely broken today. `zcel/src/workbook.rs:331-344`
+- **M** Colour-coded reference highlighting while editing a formula, and
+  pointing at ranges on other sheets without committing the edit.
+  `zcel/src/state.rs:349-350`
+- **M** Function-name autocomplete and an argument tooltip.
+- **S** F4 cycles absolute and relative references.
+- **S** AutoComplete from values already in the column.
+
+**Dialogs:**
+
+- **M** Format Cells dialog with a custom number format code field and a
+  preview, full colour picker, per-side border styles and colours, vertical
+  alignment, protection flags.
+- **M** Name Manager (list, edit, delete, scope) and a dropdown of names on the
+  name box.
+- **M** Multi-key sort dialog with header detection, case option and sort by
+  colour; filter menu search box and number, text and date conditions.
+- **M** Edit an existing conditional formatting rule and pick a custom format.
+
+**App shell:**
+
+- **M** Load and save off the UI thread with a progress indicator; the window
+  freezes on large files today. `zcel/src/workbook/document.rs:77-218`
+- **S** Recent files, drag a file onto the window, Finder "Open With" through
+  `on_open_urls`, native edited-state in the title bar and proxy icon, file
+  type filters in the open dialog.
+- **M** Autosave to a recovery location and restore after a crash.
+- **M** Reload prompt when the file changes on disk.
+- **S** Sheet tab bar scrolling, drag to reorder tabs, tab context menu, tab
+  colours, duplicate and hide sheet.
+- **S** Status bar Average, Min, Max, Numerical Count with a picker.
+- **M** Dark mode following `window_appearance`, with theme tokens instead of
+  the hard-coded colours. `zcel/src/workbook.rs:213-251`
+- **M** Zoom (Cmd+plus/minus, pinch, a zoom slider).
+
+### M4. Compute right: formula breadth and semantics
+
+Exit: every formula in the fixture corpus parses and evaluates, and the
+cached-value comparison from M0 shows zero mismatches outside a documented
+list.
+
+**Reference forms the parser rejects today** (these are why formulas get
+lost; see M0):
+
+- **M** Whole columns and rows `A:A`, `1:1`, `A:C`. `zcel_core/src/formula/parse.rs:233-247`
+- **M** 3D references `Sheet1:Sheet3!A1` across a sheet span.
+- **M** Union `(A1,B1)` and intersection `A1:B5 B3:C9`; `Sheet1!Name` syntax;
+  range operator with computed ends `A1:INDEX(...)`.
+- **S** `@` implicit intersection as an operator (SINGLE exists but is
+  unreachable), and show CSE arrays as `{=...}` with fixed ranges.
+- **L** External workbook references kept as opaque text with cached values.
+- **L** Tables and structured references `Table1[Col]`, `[@Col]`, including
+  the table model, header row, totals row, banding and the `table*.xml` parts.
+
+**Semantics:**
+
+- **S** 15-significant-digit equality and near-zero snapping so `0.1+0.2=0.3`
+  is TRUE; truncate typed input to 15 digits; `DATE(1900,2,29)` should be 60.
+- **S** Text-to-number coercion in arithmetic accepting `"10%"`, `"$1,000"`
+  and dates as VALUE does. `zcel_core/src/formula/eval.rs:162`
+- **S** COUNTIF numeric criteria matching numeric text; binary search in
+  approximate MATCH, VLOOKUP, LOOKUP and XLOOKUP modes 2 and -2; array
+  `if_not_found` in XLOOKUP.
+- **M** Circular references: compute downstream cells using 0 with a warning
+  as Excel does, plus iterative calculation with max iterations and max
+  change from `calcPr`. Rename `#CIRC!` to Excel's behaviour.
+- **S** Manual calculation mode, a public Recalculate All, and F9.
+- **M** Relative defined names and `Sheet1!Name`.
+- **S** Excel limits: 8192 characters, 64 nesting levels, 255 arguments.
+
+**Functions, by expected demand:**
+
+- **S** Trigonometry: SIN, COS, TAN, ASIN, ACOS, ATAN, ATAN2, SINH, COSH, TANH,
+  DEGREES, RADIANS, SQRTPI.
+- **S** TEXTBEFORE, TEXTAFTER, XMATCH, VALUETOTEXT, ARRAYTOTEXT, FORMULATEXT,
+  SHEET, SHEETS, ISNONTEXT, DAYS360, NETWORKDAYS.INTL, WORKDAY.INTL, INDEX
+  `area_num`.
+- **M** TEXTSPLIT, VSTACK, HSTACK, TAKE, DROP, CHOOSEROWS, CHOOSECOLS, EXPAND,
+  TOCOL, TOROW, WRAPROWS, WRAPCOLS, TRIMRANGE.
+- **M** LET (parser scope plus evaluation environment).
+- **L** LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, ISOMITTED and named
+  LAMBDAs. Needs a function variant in `Value`. GROUPBY and PIVOTBY after.
+- **M** SUBTOTAL and AGGREGATE (need hidden and filtered row information and
+  nested-subtotal skipping).
+- **S** Descriptive statistics: GEOMEAN, HARMEAN, TRIMMEAN, AVEDEV, DEVSQ,
+  KURT, SKEW, STDEVA, STDEVPA, VARA, VARPA, MODE.MULT, PERCENTRANK, FREQUENCY.
+- **M** Regression: CORREL, PEARSON, RSQ, COVARIANCE.S/P, SLOPE, INTERCEPT,
+  STEYX, FORECAST.LINEAR, TREND, GROWTH, LINEST, LOGEST.
+- **L** Distributions: NORM.*, T.*, CHISQ.*, F.*, BINOM.*, POISSON, EXPON,
+  GAMMA*, BETA*, LOGNORM, WEIBULL, HYPGEOM, CONFIDENCE.*, Z.TEST. Needs
+  special-function numerics (erf, incomplete gamma and beta).
+- **M** MMULT, MINVERSE, MDETERM, MUNIT; COMBIN, PERMUT, ROMAN, ARABIC, BASE,
+  DECIMAL, SUMX2MY2 family, SERIESSUM.
+- **M** Database functions DSUM, DAVERAGE, DCOUNT, DCOUNTA, DGET, DMAX, DMIN,
+  DPRODUCT, DSTDEV(P), DVAR(P).
+- **M** Financial: EFFECT, NOMINAL, CUMIPMT, CUMPRINC, MIRR, SYD, VDB, ISPMT,
+  PDURATION, RRI, FVSCHEDULE, DOLLARDE, DOLLARFR. Bonds and securities (PRICE,
+  YIELD, DURATION, ACCRINT, COUP*, TBILL*) are **L** because of day-count
+  conventions.
+- **M** Engineering: DEC2BIN family, BIT*, DELTA, GESTEP, ERF, ERFC, CONVERT,
+  COMPLEX and IM*.
+- **M** REGEXTEST, REGEXEXTRACT, REGEXREPLACE.
+- **M** CELL and INFO.
+
+**Number formats** (`zcel_core/src/format.rs`):
+
+- **M** Fractions `# ?/?`, `# ??/16`.
+- **S** Conditional sections `[>100]`, colours `[Red]` reaching the renderer,
+  text sections and `@`, `?` padding in the integer part, fractional seconds,
+  engineering notation, literals inside digit runs.
+- **M** Accounting alignment (`*` fill and `_x` padding, width-aware).
+- **M** Locale: LCIDs, localised month and day names, `[$-x-sysdate]`.
+- **L** Locale-aware formula entry (`;` separators, `,` decimals, localised
+  function names) if non-English users become a target.
+
+### M5. Stay fast: scale and performance
+
+Exit: a 1,000,000-cell workbook with 50,000 formulas opens in under two
+seconds, scrolls at the display refresh rate, and recalculates a single edit
+in under 16 ms, with benchmarks in CI guarding against regression.
+
+- **S** Criterion or divan benchmarks for load, save, full recalculation,
+  single-edit recalculation, spill, lookup over 100k rows, and render-model
+  construction; `just bench`; a regression check in CI.
+- **M** Status bar aggregates computed incrementally or lazily rather than by
+  scanning every occupied cell per frame. `zcel/src/workbook.rs:968-982`
+- **M** Style, format and merge lookup in O(log n) or O(1): compact layers
+  into a per-cell style index on write, or keep an interval structure.
+  `zcel_core/src/book/styles.rs:15-26`
+- **S** Column offsets via a prefix-sum over custom widths instead of a scan
+  per cell. `zcel/src/state.rs:540-554`
+- **S** Do not bump the document revision (and rebuild the conditional
+  formatting cache) on every mouse move during a column resize.
+- **M** Wide-range dependents in an interval tree rather than a linear list;
+  range reads larger than the stored-cell count should iterate the range's
+  intersection with a row index rather than the whole sheet `HashMap`.
+  `zcel_core/src/book.rs:1101-1106`, `spill.rs:294-320`
+- **M** Lookup caching: sorted indexes or hash maps over lookup columns,
+  invalidated by the dependency graph; avoid cloning and lower-casing strings
+  per comparison.
+- **M** Shared formula representation to cut per-cell `Expr` memory; share
+  parsed defined names.
+- **M** Streaming xlsx read: parse the zip once (it is opened six times
+  today), stream sheet XML rather than reading it into a `String`, and avoid
+  calamine's dense bounding-box range for sparse sheets, which can allocate
+  billions of slots. `zcel_io/src/lib.rs:164-275`
+- **S** Zip limits: maximum uncompressed size, entry count and ratio, with a
+  clear error.
+- **M** Multi-threaded recalculation of independent dependency-graph levels,
+  once the engine moves from `Rc`/`RefCell` to `Arc` or an arena.
+- **M** Render path: cache shaped text per cell and revision; consider a
+  canvas-style paint for the grid body instead of one element per cell.
+
+### M6. Beyond the grid: tables, charts, print
+
+Exit: a workbook with tables, charts, images and print settings round-trips
+unchanged, tables and charts render, and the user can print or export a PDF.
+
+- **L** Tables (ListObjects) with banding, filter buttons, totals row and
+  structured references (the parser half is in M4).
+- **L** Images in drawings: render anchored pictures, insert, move, resize.
+- **L** Charts: render the common chart types (column, bar, line, pie,
+  scatter, area) from `chart*.xml`; editing after rendering is stable.
+- **M** Sparklines (x14).
+- **L** Pivot tables: preserve first (M2), then render the cached result,
+  then refresh, then edit.
+- **L** Page setup dialog, print preview, print and PDF export with page
+  breaks, headers and footers, print area and titles, scaling.
+- **L** Split panes with independent scrolling, and multiple windows on one
+  workbook.
+- **M** Rich text runs in cells (read, render, write; editing later).
+- **M** Sheet and workbook protection enforced in the UI; encrypted files
+  rejected with a clear message.
+- **L** Accessibility tree once GPUI exposes one.
+
+### M7. Ship it: packaging, releases, documentation
+
+Exit: a user on macOS, Linux or Windows can download a signed build, double-
+click an `.xlsx` to open it in zcel, and read what zcel does and does not
+support.
+
+- **M** macOS `.app` bundle with Info.plist, icon, file type associations and
+  `on_open_urls`; **L** including Developer ID signing and notarisation.
+- **M** Linux: `.desktop` file, icon, MIME association, AppImage or Flatpak,
+  and a Nix package derivation (the `shell.nix` is a dev shell only).
+- **M** Windows: icon and resources, an installer (MSI or Inno), SmartScreen
+  signing when a certificate exists.
+- **M** Release workflow: tag-driven builds for all three platforms with
+  artefacts attached to a GitHub release, `cargo-dist` or a custom workflow,
+  a CHANGELOG, a semver policy.
+- **S** `[profile.release]` tuning (lto, codegen-units, strip, panic=abort),
+  a pinned toolchain or an MSRV job, `cargo deny` for advisories and licences,
+  `cargo doc -D warnings`, coverage.
+- **S** Track gpui upstream to drop the `libc` pin; Dependabot ignores `libc`
+  until then. Watch the future-incompatibility warnings for `block` and
+  `proc-macro-error2` pulled in by gpui.
+- **S** Release builds for PRs on macOS and Windows, not only after merge.
+- **M** Documentation: a supported-functions list generated from the dispatch
+  table, a keyboard shortcut reference, a known-limitations page, an
+  architecture overview (storage, dependency graph, spill handling, layers),
+  screenshots in the README, issue and PR templates.
+
+## Compatibility testing
+
+This section records how we probe Excel and what is needed on a development
+machine.
+
+**What is already available on the primary development Mac (checked
+2026-11-08):**
+
+- Microsoft Excel 16.114.4. It is scriptable: `osascript` can launch it, make
+  a workbook, set a formula, read the computed value and quit. This is the
+  oracle. Excel's AppleScript dictionary is at
+  `/Applications/Microsoft Excel.app/Contents/Resources/Excel.sdef`.
+- `xmllint`, `unzip`, `zipinfo`, `jq`, `rg`, `hyperfine`, `uv`, `node`, `nix`.
+
+**Worth adding (none are required to start M0):**
+
+| Tool | Why | How |
+| --- | --- | --- |
+| LibreOffice (headless) | Second opinion on rendering and formula results, and a producer of non-Excel fixtures; `soffice --headless --convert-to` recalculates and converts in batch | `nix-shell -p libreoffice-bin` on macOS |
+| openpyxl (Python) | Inspect and generate xlsx packages quickly in test scripts, independent of calamine and rust_xlsxwriter | `uv run --with openpyxl script.py`, no install step |
+| ECMA-376 XSD schemas | Validate the XML zcel writes with `xmllint --schema` before Excel ever sees it | Download the transitional schemas from ECMA into `tools/schemas/` |
+| cargo-nextest | Faster, better-isolated test runs | `cargo install cargo-nextest` or nix |
+| cargo-fuzz | Fuzz the formula parser, the CSV reader and the xlsx readers with the corpus as seeds | `cargo install cargo-fuzz`; needs nightly |
+| cargo-insta | Snapshot the XML zcel writes so unintended output changes are visible in review | `cargo install cargo-insta` |
+| criterion or divan | Benchmarks for M5 | dev-dependency only |
+| cargo-deny | Advisory and licence checks in CI | `cargo install cargo-deny` |
+| Numbers | Third producer for fixtures | App Store, optional |
+| Excel for Windows | Formats, fonts and some functions differ; CI already builds on Windows | A VM or a GitHub Actions `windows-latest` runner with Office is not available; use a colleague's machine or a licensed VM |
+
+**Public test corpora** worth mining for fixtures (check each licence; some
+contain user-submitted files of unclear provenance):
+
+- rust_xlsxwriter and XlsxWriter `test/comparison/xlsx_files`: hundreds of
+  Excel-authored reference files built for byte comparison of writer output.
+  The most directly useful for our writer.
+- calamine `tests/`: fixtures for the reader we already use.
+- openpyxl `tests/data`, ExcelJS `spec/integration/data`, ClosedXML
+  `ClosedXML.Tests/Resource`: focused files for styles, CF, validation,
+  tables, images (MIT).
+- LibreOffice `sc/qa/unit/data`: hundreds of regression files including
+  function test sheets that compute pass or fail in-sheet (MPL-2.0).
+- Apache POI `test-data/spreadsheet`: large, varied, including formula
+  evaluation data (Apache-2.0; individual files vary).
+- SheetJS `test_files`: very broad multi-format corpus (mixed licences).
+- IronCalc: a Rust engine with xlsx-driven formula tests (MIT or Apache).
+- Enron and FUSE corpora: real-world spreadsheets for robustness and fuzz
+  seeds (research licences; privacy concerns).
+
+**The test pyramid we are building toward:**
+
+1. Unit tests inside each crate (today: 319).
+2. Snapshot tests of written XML (insta).
+3. Round-trip tests: load, save, load, compare the model; plus a part-level
+   diff of the two packages once pass-through exists.
+4. Cached-value comparison: zcel's results versus the values Excel stored in
+   every fixture.
+5. Oracle tests, run locally or on a self-hosted macOS runner: Excel opens
+   zcel's output without repair, and Excel's recalculated values match zcel's.
+6. Property tests for the parser, addressing and reference adjustment; fuzzing
+   for every reader.
+7. Benchmarks with regression thresholds.
+
+## Sequencing summary
+
+| Order | Milestone | Why here |
+| --- | --- | --- |
+| 1 | M0 Trust | Stops silent data loss and gives every later milestone an oracle. Mostly S and M items. |
+| 2 | M1 Look right | Row heights and wrap text are the most visible defects, and every overlay depends on row geometry. |
+| 3 | M2 Keep everything | Package pass-through is the biggest architectural change; do it before more features pile onto the from-scratch writer. |
+| 4 | M3 Feel native | Daily-use ergonomics; largely independent of the engine so it can interleave with M4. |
+| 5 | M4 Compute right | Breadth work that is easy to parallelise across contributors once the parser accepts every reference form. |
+| 6 | M5 Stay fast | Needs the benchmark harness from M0 and the data structures settled by M1 and M2. |
+| 7 | M6 Beyond the grid | Tables, charts, print. Large, self-contained features. |
+| 8 | M7 Ship it | Packaging and releases can start any time; listed last only because the first public release should follow M1 and M2. |
+
+Infrastructure items in M7 that are S (release profile, cargo deny, MSRV,
+toolchain pin) should be done opportunistically rather than waiting.
