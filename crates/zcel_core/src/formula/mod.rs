@@ -14,7 +14,7 @@ pub use editing::{
 pub use legacy::{NameIsMany, with_implicit_intersections};
 
 pub(crate) use eval::wildcard_span;
-pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
+pub use eval::{CellSource, Evaluation, LookupCache, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, canonical, eta_to_file, formula_error,

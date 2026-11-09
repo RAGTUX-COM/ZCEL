@@ -28,6 +28,9 @@ pub(super) struct Spills {
     /// Cells that started or stopped showing a spilled value, whose readers
     /// and blocked neighbours have yet to be recalculated.
     moved: Vec<Addr>,
+    /// Areas whose spilled values changed, for the book to drop lookup
+    /// indexes over them (see `Book::forget_spilled_lookups`).
+    changed: Vec<(SheetId, CellRange)>,
 }
 
 pub(super) fn intersection(a: CellRange, b: CellRange) -> Option<CellRange> {
@@ -123,8 +126,14 @@ impl Spills {
     /// stop showing spilled values.
     fn set(&mut self, anchor: Addr, spill: Option<Spill>) {
         let old = self.by_anchor.remove(&anchor);
-        let old_area = old.filter(|s| !s.blocked).map(|s| s.area);
+        let old_area = old.as_ref().filter(|s| !s.blocked).map(|s| s.area);
         let new_area = spill.as_ref().filter(|s| !s.blocked).map(|s| s.area);
+        let same = old_area == new_area
+            && old.as_ref().map(|s| &s.values) == spill.as_ref().map(|s| &s.values);
+        if !same {
+            let areas = old_area.into_iter().chain(new_area);
+            self.changed.extend(areas.map(|a| (anchor.sheet, a)));
+        }
         if let Some(area) = old_area {
             for at in cells_of(&area).filter(|at| *at != anchor.at) {
                 let cell = Addr {
@@ -173,6 +182,16 @@ impl Spills {
 
     pub fn take_moved(&mut self) -> Vec<Addr> {
         std::mem::take(&mut self.moved)
+    }
+
+    /// The areas whose spilled values changed since this was last asked.
+    pub fn take_changed(&mut self) -> Vec<(SheetId, CellRange)> {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// Whether spilled values changed since [`Spills::take_changed`].
+    pub fn has_changed(&self) -> bool {
+        !self.changed.is_empty()
     }
 
     pub fn forget_sheet(&mut self, sheet: SheetId) {

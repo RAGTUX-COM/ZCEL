@@ -409,6 +409,10 @@ pub struct Book {
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
     externals: Vec<tables::ExternalBook>,
+    /// Indexes over ranges that lookups search, dropped as the cells in
+    /// them change (see `Book::take`, `Book::set_result` and
+    /// `Book::forget_spilled_lookups`).
+    lookups: formula::LookupCache,
 }
 
 impl Default for Book {
@@ -439,6 +443,7 @@ impl Book {
             calc: calc::Calc::default(),
             settings: calc::CalcSettings::default(),
             active_sheet: None,
+            lookups: formula::LookupCache::new(),
         }
     }
 
@@ -648,6 +653,7 @@ impl Book {
         self.dependents.forget_sheet(sheet);
         self.tables.retain(|t| t.sheet != sheet);
         self.calc.forget_sheet(sheet);
+        self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
         data.grid.cells.extend(cells);
         let had_names = !self.names.is_empty();
@@ -1656,6 +1662,9 @@ impl Book {
                 self.calc.spills.vacated(Addr { sheet, at: *at });
             }
         }
+        // Rows and columns move whole, not cell by cell through `take`,
+        // so what lookups know of the sheet goes at once.
+        self.lookups.invalidate_sheet(sheet);
         let deleted = self
             .grid_mut(sheet)
             .map(|g| g.cells.shift(&edit))
@@ -1771,15 +1780,29 @@ impl Book {
     }
 
     /// Removes a cell, unlinking its formula, and returns it.
+    ///
+    /// Every change to what a cell holds comes through here (writing one
+    /// takes out what was there first), so this is where lookup indexes
+    /// over the cell go, whether or not it held anything.
     fn take(&mut self, addr: Addr) -> Option<Cell> {
+        self.lookups.invalidate(addr.sheet, addr.at);
         let cell = self.grid_mut(addr.sheet)?.cells.remove(&addr.at)?;
         if let Some(f) = cell.formula() {
             self.unlink(addr, &f.deps);
             self.calc.forget(addr);
+            // Its spill, if it had one, is gone.
+            self.forget_spilled_lookups();
         }
         // A spill this cell was in the way of may have room now.
         self.calc.spills.vacated(addr);
         Some(cell)
+    }
+
+    /// Drops the lookup indexes over cells whose spilled values changed.
+    fn forget_spilled_lookups(&mut self) {
+        for (sheet, range) in self.calc.spills.take_changed() {
+            self.lookups.invalidate_range(sheet, range);
+        }
     }
 
     /// Stores a cell as it is, linking its formula, without recalculating.
@@ -1833,6 +1856,12 @@ impl CellSource for Book {
         f: &mut dyn FnMut(CellRef, &CellValue),
     ) {
         self.for_each_shown(sheet, range, f);
+    }
+
+    fn lookup_cache(&self) -> Option<&formula::LookupCache> {
+        // Until spills that changed have dropped the indexes over them,
+        // ranges are searched cell by cell.
+        (!self.calc.spills.has_changed()).then_some(&self.lookups)
     }
 
     fn name(

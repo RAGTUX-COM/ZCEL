@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 use super::compare_numbers;
+use super::fold::FoldedText;
 use crate::{CellError, CellValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,8 +33,9 @@ impl Op {
 #[derive(Debug, Clone, PartialEq)]
 enum Target {
     Number(f64),
-    /// Lower-cased; `=` and `<>` treat it as a wildcard pattern.
-    Text(String),
+    /// Lower-cased; `=` and `<>` treat it as a wildcard pattern, compiled
+    /// once when it has wildcards (or escapes) in it.
+    Text(FoldedText, Option<Box<[Glob]>>),
     Bool(bool),
     Error(CellError),
     /// An empty criterion: `""` matches blank cells and empty text, while
@@ -48,6 +50,17 @@ enum Target {
 pub(super) struct Criterion {
     op: Op,
     target: Target,
+}
+
+/// The value an equality criterion picks out, for finding the cells it
+/// matches in a lookup index rather than testing every cell.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Wanted<'a> {
+    /// A number; cells holding text that reads as it match too.
+    Number(f64),
+    /// Text equal to this, ignoring case.
+    Text(&'a FoldedText),
+    Bool(bool),
 }
 
 impl Criterion {
@@ -89,12 +102,34 @@ impl Criterion {
                 Some(CellValue::Number(n)) => Target::Number(n),
                 Some(CellValue::Bool(b)) => Target::Bool(b),
                 Some(CellValue::Error(e)) => Target::Error(e),
-                _ => Target::Text(rest.to_lowercase()),
+                _ => {
+                    let pattern = FoldedText::new(rest);
+                    // Without wildcards or escapes a pattern matches just
+                    // the text equal to it.
+                    let glob = has_wildcards(pattern.as_str())
+                        .then(|| glob(pattern.as_str()).into_boxed_slice());
+                    Target::Text(pattern, glob)
+                }
             }
         };
         Self {
             op: op.unwrap_or(Op::Eq),
             target,
+        }
+    }
+
+    /// What an equality criterion matches, when its cells can be looked
+    /// up rather than tested one by one: never blanks, errors, or text by
+    /// a wildcard pattern.
+    pub fn wanted(&self) -> Option<Wanted<'_>> {
+        if self.op != Op::Eq {
+            return None;
+        }
+        match &self.target {
+            Target::Number(n) => Some(Wanted::Number(*n)),
+            Target::Text(pattern, None) => Some(Wanted::Text(pattern)),
+            Target::Bool(b) => Some(Wanted::Bool(*b)),
+            Target::Text(_, Some(_)) | Target::Error(_) | Target::Empty { .. } => None,
         }
     }
 
@@ -118,24 +153,23 @@ impl Criterion {
             // Text that reads as the number counts as equal to it, but
             // never as more or less than it, nor as different from it.
             (Target::Number(n), Some(CellValue::Text(t))) => {
-                let as_number = match CellValue::parse_input(t) {
-                    Some(CellValue::Number(x)) => compare_numbers(x, *n).is_eq(),
-                    _ => false,
-                };
                 return match op {
-                    Op::Eq => as_number,
+                    Op::Eq => text_as_number(t).is_some_and(|x| compare_numbers(x, *n).is_eq()),
                     Op::Ne => true,
                     _ => false,
                 };
             }
             (Target::Bool(b), Some(CellValue::Bool(x))) => Some(x.cmp(b)),
             (Target::Error(e), Some(CellValue::Error(x))) => (x == e).then_some(Ordering::Equal),
-            (Target::Text(pattern), Some(CellValue::Text(t))) => {
-                let t = t.to_lowercase();
+            (Target::Text(pattern, glob), Some(CellValue::Text(t))) => {
                 if matches!(op, Op::Eq | Op::Ne) {
-                    return wildcard_match(pattern, &t) == (op == Op::Eq);
+                    let hit = match glob {
+                        Some(glob) => glob_match_folded(glob, t),
+                        None => pattern.eq(t),
+                    };
+                    return hit == (op == Op::Eq);
                 }
-                Some(t.as_str().cmp(pattern.as_str()))
+                Some(pattern.cmp_text(t))
             }
             // Different kinds of value never compare, so only `<>` holds.
             _ => None,
@@ -144,14 +178,23 @@ impl Criterion {
     }
 }
 
+/// The number text in a cell reads as, the way an equality criterion for
+/// a number reads it.
+pub(super) fn text_as_number(text: &str) -> Option<f64> {
+    match CellValue::parse_input(text) {
+        Some(CellValue::Number(x)) => Some(x),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Glob {
+pub(super) enum Glob {
     Any,
     One,
     Char(char),
 }
 
-fn glob(pattern: &str) -> Vec<Glob> {
+pub(super) fn glob(pattern: &str) -> Vec<Glob> {
     let mut out = Vec::new();
     let mut chars = pattern.chars();
     while let Some(c) = chars.next() {
@@ -191,10 +234,55 @@ fn glob_match(pattern: &[Glob], text: &[char]) -> bool {
     pattern[p..].iter().all(|g| *g == Glob::Any)
 }
 
+/// [`glob_match`] over the characters an iterator yields, so text can be
+/// matched as it is folded, without collecting it first.
+fn glob_match_chars<I: Iterator<Item = char> + Clone>(pattern: &[Glob], mut text: I) -> bool {
+    let mut p = 0;
+    // The last `*` seen and the text from where it started matching.
+    let mut star: Option<(usize, I)> = None;
+    loop {
+        let mut rest = text.clone();
+        let Some(c) = rest.next() else {
+            break;
+        };
+        match pattern.get(p) {
+            Some(Glob::One) => (p, text) = (p + 1, rest),
+            Some(Glob::Char(g)) if *g == c => (p, text) = (p + 1, rest),
+            Some(Glob::Any) => {
+                star = Some((p, text.clone()));
+                p += 1;
+            }
+            // Let the last `*` take one more character and try again.
+            _ => match &mut star {
+                Some((s, from)) => {
+                    from.next();
+                    (p, text) = (*s + 1, from.clone());
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|g| *g == Glob::Any)
+}
+
+/// Whether text matches a compiled, lower-cased pattern ignoring case.
+/// Only text holding a capital sigma, which lower-cases by context, is
+/// lower-cased into a new string first.
+pub(super) fn glob_match_folded(pattern: &[Glob], text: &str) -> bool {
+    if text.is_ascii() {
+        glob_match_chars(pattern, text.chars().map(|c| c.to_ascii_lowercase()))
+    } else if text.contains('Σ') {
+        glob_match_chars(pattern, text.to_lowercase().chars())
+    } else {
+        glob_match_chars(pattern, text.chars().flat_map(char::to_lowercase))
+    }
+}
+
 /// Whether all of `text` matches `pattern`, where `*` matches any run of
 /// characters, `?` any one character, and `~` escapes the next one.
 /// Case-sensitive: callers lower-case both sides to ignore case.
-pub(super) fn wildcard_match(pattern: &str, text: &str) -> bool {
+#[cfg(test)]
+fn wildcard_match(pattern: &str, text: &str) -> bool {
     glob_match(&glob(pattern), &text.chars().collect::<Vec<_>>())
 }
 
@@ -255,6 +343,39 @@ mod tests {
             ("?", "", false),
         ] {
             assert_eq!(wildcard_match(pattern, text), want, "{pattern:?} {text:?}");
+        }
+        // Matching as text is folded gives what lower-casing both does.
+        let texts = [
+            "apple",
+            "APPLE",
+            "Apple pie",
+            "aXbYbZc",
+            "*",
+            "a",
+            "",
+            "İx",
+            "ΟΔΟΣ",
+            "οδος",
+            "ΣΑΣ",
+            "straße",
+            "\u{212A}b",
+            "kb",
+            "日本語",
+        ];
+        let patterns = [
+            "a*", "*E", "a?ple", "*p*l*", "a*b*c", "~*", "", "*", "?", "i*", "i?x", "*ς", "*σ*",
+            "οδοσ", "k?", "日*", "??",
+        ];
+        for pattern in patterns {
+            let lower = pattern.to_lowercase();
+            let compiled = glob(&lower);
+            for text in texts {
+                assert_eq!(
+                    glob_match_folded(&compiled, text),
+                    wildcard_match(&lower, &text.to_lowercase()),
+                    "{pattern:?} {text:?}"
+                );
+            }
         }
         assert_eq!(wildcard_find("l?o", "hello", 0), Some(2));
         assert_eq!(wildcard_find("lo", "hello", 0), Some(3));

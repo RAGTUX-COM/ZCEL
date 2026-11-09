@@ -2,11 +2,13 @@
 //! HLOOKUP, XLOOKUP, INDEX, MATCH), conditional aggregates (SUMIF,
 //! COUNTIFS, ...), SUMPRODUCT and COUNTBLANK.
 
-use super::array::{Area, Array};
-use super::criteria::{Criterion, has_wildcards, wildcard_match};
 use std::cmp::Ordering;
 
-use super::{Arg, Eval, Result, Value, compare};
+use super::array::{Area, Array};
+use super::criteria::{Criterion, Glob, Wanted, glob, glob_match_folded, has_wildcards};
+use super::fold::{FoldedText, cmp_text};
+use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex};
+use super::{Arg, Eval, Result, Value, compare, compare_numbers};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
 /// How a lookup picks its match among the values of a row or column.
@@ -31,14 +33,125 @@ enum Want {
     AtLeast,
 }
 
-/// Lookups only match numbers with numbers, text with text and booleans
-/// with booleans; blanks and errors match nothing.
-fn kind(v: &Value) -> Option<u8> {
-    match v {
-        Value::Number(_) => Some(0),
-        Value::Text(_) => Some(1),
-        Value::Bool(_) => Some(2),
-        Value::Blank | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => None,
+/// A value a lookup can match. Lookups only match numbers with numbers,
+/// text with text and booleans with booleans; blanks and errors match
+/// nothing.
+#[derive(Debug, Clone, Copy)]
+enum Item<'a> {
+    Number(f64),
+    Text(&'a str),
+    Bool(bool),
+}
+
+impl<'a> Item<'a> {
+    fn of_cell(v: &'a CellValue) -> Option<Self> {
+        match v {
+            CellValue::Number(n) => Some(Self::Number(*n)),
+            CellValue::Text(t) => Some(Self::Text(t)),
+            CellValue::Bool(b) => Some(Self::Bool(*b)),
+            CellValue::Error(_) => None,
+        }
+    }
+
+    fn of_value(v: &'a Value) -> Option<Self> {
+        match v {
+            Value::Number(n) => Some(Self::Number(*n)),
+            Value::Text(t) => Some(Self::Text(t)),
+            Value::Bool(b) => Some(Self::Bool(*b)),
+            Value::Blank | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => None,
+        }
+    }
+}
+
+/// The value a lookup looks for, prepared once for comparing with every
+/// cell: text folded, a wildcard pattern compiled.
+enum Needle {
+    Number(f64),
+    Text(FoldedText),
+    Bool(bool),
+    Pattern(Vec<Glob>),
+}
+
+impl Needle {
+    fn new(target: &Value, wildcards: bool) -> Option<Self> {
+        Some(match target {
+            Value::Number(n) => Self::Number(*n),
+            Value::Text(t) => {
+                let folded = FoldedText::new(t);
+                if wildcards && has_wildcards(t) {
+                    Self::Pattern(glob(folded.as_str()))
+                } else {
+                    Self::Text(folded)
+                }
+            }
+            Value::Bool(b) => Self::Bool(*b),
+            Value::Blank | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => return None,
+        })
+    }
+
+    /// What to find in an index; patterns are searched cell by cell.
+    fn key(&self) -> Option<Key<'_>> {
+        match self {
+            Self::Number(n) => Some(Key::Number(*n)),
+            Self::Text(t) => Some(Key::Text(t)),
+            Self::Bool(b) => Some(Key::Bool(*b)),
+            Self::Pattern(_) => None,
+        }
+    }
+
+    /// Whether a value equals this, or matches the pattern.
+    fn matches(&self, v: Item) -> bool {
+        match (self, v) {
+            (Self::Number(n), Item::Number(x)) => compare_numbers(x, *n).is_eq(),
+            (Self::Text(t), Item::Text(x)) => t.eq(x),
+            (Self::Bool(b), Item::Bool(x)) => x == *b,
+            (Self::Pattern(p), Item::Text(x)) => glob_match_folded(p, x),
+            _ => false,
+        }
+    }
+
+    /// How a value of the same kind orders against this; `None` for other
+    /// kinds, which lookups skip.
+    fn cmp(&self, v: Item) -> Option<Ordering> {
+        match (self, v) {
+            (Self::Number(n), Item::Number(x)) => Some(compare_numbers(x, *n)),
+            (Self::Text(t), Item::Text(x)) => Some(t.cmp_text(x)),
+            (Self::Bool(b), Item::Bool(x)) => Some(x.cmp(b)),
+            _ => None,
+        }
+    }
+}
+
+/// The best value a nearest-match lookup has found so far, kept without
+/// allocating for each improvement.
+#[derive(Default)]
+struct Best {
+    at: Option<u32>,
+    number: f64,
+    text: String,
+    bool: bool,
+}
+
+impl Best {
+    fn set(&mut self, at: u32, v: Item) {
+        self.at = Some(at);
+        match v {
+            Item::Number(n) => self.number = n,
+            Item::Text(t) => {
+                self.text.clear();
+                self.text.push_str(t);
+            }
+            Item::Bool(b) => self.bool = b,
+        }
+    }
+
+    /// How `v` orders against the best value, of the same kind.
+    fn cmp(&self, v: Item) -> Ordering {
+        match v {
+            Item::Number(n) => compare_numbers(n, self.number),
+            Item::Text(t) => cmp_text(t, &self.text),
+            Item::Bool(b) => b.cmp(&self.bool),
+        }
     }
 }
 
@@ -64,50 +177,69 @@ impl Eval<'_> {
     /// Where in a one-row or one-column area `seek` finds `target`, as a
     /// 0-based position.
     fn seek(&self, line: &Area, target: &Value, seek: Seek, reverse: bool) -> Option<u32> {
-        let want = kind(target)?;
-        let pattern = match (seek, target) {
-            (Seek::Exact { wildcards: true }, Value::Text(t)) if has_wildcards(t) => {
-                Some(t.to_lowercase())
+        let wildcards = matches!(seek, Seek::Exact { wildcards: true });
+        let needle = Needle::new(target, wildcards)?;
+        if let (Seek::Exact { .. }, Area::Range(sheet, range), Some(key)) =
+            (seek, line, needle.key())
+            && let Some(index) = self.range_index(*sheet, *range)
+        {
+            return index.find(self.cells, key, reverse);
+        }
+        let mut best = Best::default();
+        let mut visit = |i: u32, v: Item| match seek {
+            Seek::Exact { .. } => {
+                if (reverse || best.at.is_none()) && needle.matches(v) {
+                    best.at = Some(i);
+                }
             }
-            _ => None,
+            Seek::Nearest {
+                below,
+                last_of_ties,
+            } => {
+                let Some(ord) = needle.cmp(v) else {
+                    return;
+                };
+                if (below && ord.is_gt()) || (!below && ord.is_lt()) {
+                    return;
+                }
+                let better = best.at.is_none() || {
+                    // Closer means larger when looking below, smaller above.
+                    let closer = best.cmp(v);
+                    let closer = if below { closer } else { closer.reverse() };
+                    closer.is_gt() || (closer.is_eq() && last_of_ties)
+                };
+                if better {
+                    best.set(i, v);
+                }
+            }
         };
-        let mut best: Option<(u32, Value)> = None;
-        self.area_for_each(line, &mut |r, c, v| {
-            if kind(&v) != Some(want) {
-                return;
-            }
-            let i = r + c;
-            match seek {
-                Seek::Exact { .. } => {
-                    let hit = match (&pattern, &v) {
-                        (Some(p), Value::Text(t)) => wildcard_match(p, &t.to_lowercase()),
-                        _ => compare(&v, target).is_eq(),
-                    };
-                    if hit && (reverse || best.is_none()) {
-                        best = Some((i, v));
-                    }
+        match line {
+            Area::Range(sheet, range) => self.cells.for_each_cell(*sheet, *range, &mut |at, v| {
+                if let Some(v) = Item::of_cell(v) {
+                    visit(at.row - range.start.row + at.col - range.start.col, v);
                 }
-                Seek::Nearest {
-                    below,
-                    last_of_ties,
-                } => {
-                    let ord = compare(&v, target);
-                    if (below && ord.is_gt()) || (!below && ord.is_lt()) {
-                        return;
-                    }
-                    let better = best.as_ref().is_none_or(|(_, b)| {
-                        // Closer means larger when looking below, smaller above.
-                        let closer = compare(&v, b);
-                        let closer = if below { closer } else { closer.reverse() };
-                        closer.is_gt() || (closer.is_eq() && last_of_ties)
-                    });
-                    if better {
-                        best = Some((i, v));
+            }),
+            Area::Array(a) => {
+                for (i, v) in a.values().iter().enumerate() {
+                    if let Some(v) = Item::of_value(v) {
+                        visit(i as u32, v);
                     }
                 }
             }
-        });
-        best.map(|(i, _)| i)
+        }
+        best.at
+    }
+
+    /// The index over a range of cells, when the range is big enough to
+    /// be worth one and has been searched before (see [`LookupCache`]).
+    ///
+    /// [`LookupCache`]: super::LookupCache
+    fn range_index(&self, sheet: SheetId, range: CellRange) -> Option<std::sync::Arc<RangeIndex>> {
+        let cache = self.cells.lookup_cache()?;
+        if u64::from(range.rows()) * u64::from(range.cols()) < MIN_INDEXED_CELLS {
+            return None;
+        }
+        cache.index(sheet, range, || RangeIndex::build(self.cells, sheet, range))
     }
 
     /// Where a binary search over `line`, taken to be sorted ascending (or
@@ -393,26 +525,60 @@ impl Eval<'_> {
         if criteria.iter().any(|(_, r, _)| shape(r) != (rows, cols)) {
             return Err(CellError::Value);
         }
-        let holds = |dr: u32, dc: u32| {
-            criteria.iter().all(|(sheet, r, c)| {
-                let at = CellRef::new(r.start.row + dr, r.start.col + dc);
-                c.matches(self.cells.value(*sheet, at))
+        // Whether every criterion but the one at `skip` holds at a position.
+        let holds_but = |skip: Option<usize>, dr: u32, dc: u32| {
+            criteria.iter().enumerate().all(|(i, (sheet, r, c))| {
+                Some(i) == skip || {
+                    let at = CellRef::new(r.start.row + dr, r.start.col + dc);
+                    c.matches(self.cells.value(*sheet, at))
+                }
             })
         };
+        let holds = |dr: u32, dc: u32| holds_but(None, dr, dc);
+        // An equality criterion over a range with an index picks out the
+        // positions where it holds, in order, so only those are visited.
+        let picked = criteria.iter().enumerate().find_map(|(i, (sheet, r, c))| {
+            let key = match c.wanted()? {
+                Wanted::Number(n) => Key::Number(n),
+                Wanted::Text(t) => Key::Text(t),
+                Wanted::Bool(b) => Key::Bool(b),
+            };
+            let index = self.range_index(*sheet, *r)?;
+            Some((i, index.matching(self.cells, key)))
+        });
+        let split = |p: u32| (p / cols, p % cols);
 
         let Some(values) = values else {
             // Count the positions where every criterion holds, visiting only
             // the filled cells of a range whose criterion skips blanks.
             let mut count = 0u64;
+            if let Some((i, positions)) = &picked {
+                for &p in positions {
+                    let (dr, dc) = split(p);
+                    count += u64::from(holds_but(Some(*i), dr, dc));
+                }
+                return Ok(Value::Number(count as f64));
+            }
             match criteria.iter().find(|(_, _, c)| !c.matches(None)) {
                 Some((sheet, r, _)) => self.cells.for_each_cell(*sheet, *r, &mut |at, _| {
                     count += u64::from(holds(at.row - r.start.row, at.col - r.start.col));
                 }),
                 None => {
-                    for dr in 0..rows {
-                        for dc in 0..cols {
-                            count += u64::from(holds(dr, dc));
-                        }
+                    // Every criterion holds for a blank, so every position
+                    // left blank in all the ranges counts; test the others.
+                    let mut filled: Vec<u64> = Vec::new();
+                    for (sheet, r, _) in &criteria {
+                        self.cells.for_each_cell(*sheet, *r, &mut |at, _| {
+                            let (dr, dc) = (at.row - r.start.row, at.col - r.start.col);
+                            filled.push(u64::from(dr) * u64::from(cols) + u64::from(dc));
+                        });
+                    }
+                    filled.sort_unstable();
+                    filled.dedup();
+                    count = u64::from(rows) * u64::from(cols) - filled.len() as u64;
+                    for p in filled {
+                        let (dr, dc) = (p / u64::from(cols), p % u64::from(cols));
+                        count += u64::from(holds(dr as u32, dc as u32));
                     }
                 }
             }
@@ -430,23 +596,41 @@ impl Eval<'_> {
         );
         let (mut sum, mut count, mut error) = (0., 0u32, None);
         let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
-        self.cells.for_each_cell(sheet, r, &mut |at, v| {
-            if !holds(at.row - r.start.row, at.col - r.start.col) {
-                return;
+        let mut add = |v: &CellValue| match v {
+            CellValue::Number(n) => {
+                sum += n;
+                count += 1;
+                min = min.min(*n);
+                max = max.max(*n);
             }
-            match v {
-                CellValue::Number(n) => {
-                    sum += n;
-                    count += 1;
-                    min = min.min(*n);
-                    max = max.max(*n);
-                }
-                CellValue::Error(e) => {
-                    error.get_or_insert(*e);
-                }
-                CellValue::Text(_) | CellValue::Bool(_) => {}
+            CellValue::Error(e) => {
+                error.get_or_insert(*e);
             }
-        });
+            CellValue::Text(_) | CellValue::Bool(_) => {}
+        };
+        match &picked {
+            // The same cells in the same order as going through the filled
+            // cells of the range, so sums round the same.
+            Some((i, positions)) => {
+                for &p in positions {
+                    let (dr, dc) = split(p);
+                    if dr > r.end.row - r.start.row || dc > r.end.col - r.start.col {
+                        continue;
+                    }
+                    let at = CellRef::new(r.start.row + dr, r.start.col + dc);
+                    if let Some(v) = self.cells.value(sheet, at)
+                        && holds_but(Some(*i), dr, dc)
+                    {
+                        add(v);
+                    }
+                }
+            }
+            None => self.cells.for_each_cell(sheet, r, &mut |at, v| {
+                if holds(at.row - r.start.row, at.col - r.start.col) {
+                    add(v);
+                }
+            }),
+        }
         if let Some(e) = error {
             return Err(e);
         }

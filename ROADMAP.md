@@ -1029,9 +1029,26 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   book's heap went from 303 MB to 170 MB. Left: inserting a row still
   re-parses the formulas it rewrites and recalculates every moved one;
   spill bookkeeping is still a hash map of covered cells.
-- **M** Lookup caching: sorted indexes or hash maps over lookup columns,
+- **M** ~~Lookup caching: sorted indexes or hash maps over lookup columns,
   invalidated by the dependency graph; avoid cloning and lower-casing strings
-  per comparison.
+  per comparison.~~ Done 2026-11-09. Comparisons no longer allocate
+  (`compare` works on references; a criterion compiles its pattern once).
+  `formula/eval/index.rs` holds `LookupCache`, reached through
+  `CellSource::lookup_cache`: a range searched a second time gets an
+  index (sorted case-folded text hashes, sorted numbers confirmed with
+  the 15-digit comparison, booleans), at most 64 ranges and four million
+  positions, least recently used dropped first, behind a lock so
+  threads can share it. Exact VLOOKUP, HLOOKUP, MATCH, XMATCH and
+  XLOOKUP and the equality criteria of COUNTIF(S), SUMIF(S),
+  AVERAGEIF(S), MINIFS and MAXIFS use it. The book drops an index when a
+  cell inside its range changes what it shows: in `take` (typing,
+  clearing, sort, undo), in `set_result` when a result changes, when a
+  spill starts, moves or ends, when lines shift, and when a sheet goes;
+  a result stored outside the range leaves it alone. 10,000 exact
+  lookups over 100,000 rows went from about 10 ms each to 12 ms in all;
+  one cold lookup takes 0.7 ms. Left scanning: nearest-match searches
+  that are not binary, criteria other than equality, and the database
+  functions.
 - **M** Shared formula representation to cut per-cell `Expr` memory; share
   parsed defined names. Partly done 2026-11-09, by measuring what a cell
   costs (`cargo run --release -p zcel_io --example heap_probe`) and

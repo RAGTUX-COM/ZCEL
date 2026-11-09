@@ -128,13 +128,33 @@ fn read_a_spill(bencher: Bencher) {
 }
 
 const LOOKUP_ROWS: u32 = 100_000;
-const LOOKUPS: u32 = 200;
+const LOOKUPS: u32 = 10_000;
 
+/// Recalculates `LOOKUPS` lookups over the same `LOOKUP_ROWS` keys, from a
+/// copy of the book, which starts without the indexes building it made:
+/// the first lookup searches cell by cell, the second builds an index,
+/// and the rest use it.
 fn lookups(bencher: Bencher, formula: &str) {
+    let book = workload::lookup_book(LOOKUP_ROWS, LOOKUPS, formula);
     bencher
-        .with_inputs(|| workload::lookup_book(LOOKUP_ROWS, LOOKUPS, formula))
+        .with_inputs(|| book.clone())
         .bench_local_values(|mut book| {
             book.calculate_all();
+            book
+        });
+}
+
+/// One lookup entered over `LOOKUP_ROWS` keys no lookup searched before,
+/// which searches them cell by cell.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn one_lookup_100k(bencher: Bencher) {
+    let book = workload::lookup_book(LOOKUP_ROWS, 0, "");
+    bencher
+        .with_inputs(|| book.clone())
+        .bench_local_values(|mut book| {
+            let sheet = book.first_sheet();
+            book.set_input(sheet, CellRef::new(0, 3), "=VLOOKUP(\"k123\",A:B,2,FALSE)")
+                .expect("a formula");
             book
         });
 }
