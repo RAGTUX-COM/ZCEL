@@ -5,11 +5,12 @@
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{
-    Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatUnderline,
+    Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatDiagonalBorder,
+    FormatPattern, FormatUnderline,
 };
 use zcel_core::{
-    Border, BorderStyle, CellStyle, Color, FontFamily, FontSize, HAlign, Rotation, Side,
-    StylePatch, VAlign,
+    Border, BorderStyle, CellStyle, Color, Diagonal, FillPattern, FontFamily, FontSize, HAlign,
+    Rotation, Side, StylePatch, Underline, VAlign,
 };
 
 use crate::layout::attributes;
@@ -70,9 +71,17 @@ struct Font {
     size: Option<FontSize>,
     bold: bool,
     italic: bool,
-    underline: bool,
+    underline: Underline,
     strikethrough: bool,
     color: Option<RawColor>,
+}
+
+/// A fill as written: its pattern and the pattern's two colours.
+#[derive(Debug, Clone, Copy)]
+struct RawFill {
+    pattern: FillPattern,
+    fg: Option<RawColor>,
+    bg: Option<RawColor>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -88,14 +97,31 @@ struct Xf {
     rotation: Rotation,
 }
 
-/// Borders as written: a style and colour per side.
-type RawBorders = [Option<(BorderStyle, Option<RawColor>)>; 4];
+/// A border line as written: a style and colour.
+type RawLine = Option<(BorderStyle, Option<RawColor>)>;
+
+/// Borders as written: a line per side, and the diagonal with which ways
+/// it is drawn.
+#[derive(Debug, Default, Clone, Copy)]
+struct RawBorders {
+    sides: [RawLine; 4],
+    diagonal: RawLine,
+    up: bool,
+    down: bool,
+}
+
+/// The border line being read, whose `<color>` comes next.
+#[derive(Debug, Clone, Copy)]
+enum Edge {
+    Side(Side),
+    Diagonal,
+}
 
 /// The parts of `styles.xml` that make up cell styles.
 #[derive(Debug, Default)]
 struct Sheet {
     fonts: Vec<Font>,
-    fills: Vec<Option<RawColor>>,
+    fills: Vec<Option<RawFill>>,
     borders: Vec<RawBorders>,
     xfs: Vec<Xf>,
     palette: Vec<u32>,
@@ -109,6 +135,15 @@ fn flag(a: &std::collections::HashMap<String, String>) -> bool {
 /// Whether a boolean attribute value is on.
 fn flag_value(value: &str) -> bool {
     !matches!(value, "0" | "false" | "none")
+}
+
+/// The underline a `<u>` element sets: single unless it says otherwise.
+fn underline_of(a: &std::collections::HashMap<String, String>) -> Underline {
+    match a.get("val").map(String::as_str) {
+        Some("double" | "doubleAccounting") => Underline::Double,
+        Some(v) if !flag_value(v) => Underline::None,
+        _ => Underline::Single,
+    }
 }
 
 fn side_of(name: &str) -> Option<Side> {
@@ -136,7 +171,7 @@ fn parse(xml: &str) -> Sheet {
     // The list being read: `fonts`, `fills`, `borders`, `cellXfs` or
     // `indexedColors`. Fonts and fills inside `dxfs` are not cell styles.
     let mut section = String::new();
-    let mut side: Option<Side> = None;
+    let mut edge: Option<Edge> = None;
     let mut in_pattern = false;
     loop {
         let (e, empty) = match reader.read_event() {
@@ -147,8 +182,8 @@ fn parse(xml: &str) -> Sheet {
                 let name = name.as_ref();
                 if name == section.as_str() {
                     section.clear();
-                } else if side_of(name).is_some() {
-                    side = None;
+                } else if side_of(name).is_some() || name == "diagonal" {
+                    edge = None;
                 } else if name == "patternFill" {
                     in_pattern = false;
                 }
@@ -179,7 +214,7 @@ fn parse(xml: &str) -> Sheet {
                     "b" => font.bold = flag(&a),
                     "i" => font.italic = flag(&a),
                     "strike" => font.strikethrough = flag(&a),
-                    "u" => font.underline = flag(&a),
+                    "u" => font.underline = underline_of(&a),
                     "name" => font.name = a.get("val").cloned(),
                     "sz" => {
                         font.size = a
@@ -193,28 +228,59 @@ fn parse(xml: &str) -> Sheet {
             }
             ("fills", "fill") => sheet.fills.push(None),
             ("fills", "patternFill") => {
-                in_pattern = !empty && a.get("patternType").map(String::as_str) == Some("solid");
+                // No `patternType`, like `none`, is no fill.
+                let pattern = a.get("patternType").and_then(|p| FillPattern::from_name(p));
+                if let (Some(pattern), Some(fill)) = (pattern, sheet.fills.last_mut()) {
+                    *fill = Some(RawFill {
+                        pattern,
+                        fg: None,
+                        bg: None,
+                    });
+                }
+                in_pattern = !empty && pattern.is_some();
             }
-            ("fills", "fgColor") if in_pattern => {
-                if let Some(fill) = sheet.fills.last_mut() {
-                    *fill = RawColor::parse(&a);
+            ("fills", "fgColor" | "bgColor") if in_pattern => {
+                if let Some(Some(fill)) = sheet.fills.last_mut() {
+                    let color = RawColor::parse(&a);
+                    if name == "fgColor" {
+                        fill.fg = color;
+                    } else {
+                        fill.bg = color;
+                    }
                 }
             }
-            ("borders", "border") => sheet.borders.push([None; 4]),
-            ("borders", _) if side_of(name).is_some() => {
+            ("borders", "border") => sheet.borders.push(RawBorders {
+                up: a.get("diagonalUp").is_some_and(|v| flag_value(v)),
+                down: a.get("diagonalDown").is_some_and(|v| flag_value(v)),
+                ..RawBorders::default()
+            }),
+            ("borders", _) if side_of(name).is_some() || name == "diagonal" => {
                 let style = a.get("style").and_then(|s| BorderStyle::from_name(s));
                 let Some(border) = sheet.borders.last_mut() else {
                     continue;
                 };
-                let s = side_of(name).expect("checked");
-                border[side_index(s)] = style.map(|style| (style, None));
-                side = (!empty && style.is_some()).then_some(s);
+                let line = style.map(|style| (style, None));
+                let at = match side_of(name) {
+                    Some(s) => {
+                        border.sides[side_index(s)] = line;
+                        Edge::Side(s)
+                    }
+                    None => {
+                        border.diagonal = line;
+                        Edge::Diagonal
+                    }
+                };
+                edge = (!empty && style.is_some()).then_some(at);
             }
             ("borders", "color") => {
-                if let (Some(s), Some(border)) = (side, sheet.borders.last_mut())
-                    && let Some((_, color)) = &mut border[side_index(s)]
-                {
-                    *color = RawColor::parse(&a);
+                if let (Some(at), Some(border)) = (edge, sheet.borders.last_mut()) {
+                    let line = match at {
+                        Edge::Side(s) => &mut border.sides[side_index(s)],
+                        Edge::Diagonal => &mut border.diagonal,
+                    };
+                    if let Some((_, color)) = line {
+                        *color = RawColor::parse(&a);
+                    }
                 }
             }
             ("cellXfs", "xf") => {
@@ -231,9 +297,11 @@ fn parse(xml: &str) -> Sheet {
                     continue;
                 };
                 xf.h_align = match a.get("horizontal").map(String::as_str) {
-                    Some("left" | "justify" | "distributed") => HAlign::Left,
+                    Some("left") => HAlign::Left,
                     Some("center" | "centerContinuous") => HAlign::Center,
                     Some("right") => HAlign::Right,
+                    Some("justify") => HAlign::Justify,
+                    Some("distributed") => HAlign::Distributed,
                     _ => HAlign::General,
                 };
                 xf.v_align = match a.get("vertical").map(String::as_str) {
@@ -415,14 +483,37 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
             let font = sheet.fonts.get(xf.font).cloned().unwrap_or_default();
             let mut borders = zcel_core::Borders::default();
             if let Some(raw) = sheet.borders.get(xf.border) {
-                for side in Side::ALL {
-                    let border = raw[side_index(side)].map(|(style, color)| Border {
+                let line = |line: RawLine| {
+                    line.map(|(style, color)| Border {
                         style,
                         color: color.and_then(resolve),
-                    });
-                    borders.set(side, border);
+                    })
+                };
+                for side in Side::ALL {
+                    borders.set(side, line(raw.sides[side_index(side)]));
                 }
+                // A diagonal line drawn neither way is not drawn.
+                borders.diagonal =
+                    line(raw.diagonal)
+                        .filter(|_| raw.up || raw.down)
+                        .map(|border| Diagonal {
+                            border,
+                            up: raw.up,
+                            down: raw.down,
+                        });
             }
+            let raw_fill = sheet.fills.get(xf.fill).copied().flatten();
+            let fill_pattern = raw_fill.map_or(FillPattern::Solid, |f| f.pattern);
+            let fill = raw_fill.and_then(|f| match f.fg.and_then(resolve) {
+                Some(c) => Some(c),
+                // A pattern with no colour of its own is drawn in black.
+                None if f.pattern != FillPattern::Solid => Some(Color::BLACK),
+                None => None,
+            });
+            let fill_background = raw_fill
+                .filter(|f| f.pattern != FillPattern::Solid)
+                .and_then(|f| f.bg)
+                .and_then(resolve);
             CellStyle {
                 font_family: font
                     .name
@@ -437,12 +528,9 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                     .color
                     .and_then(resolve)
                     .filter(|c| Some(*c) != default_text),
-                fill: sheet
-                    .fills
-                    .get(xf.fill)
-                    .copied()
-                    .flatten()
-                    .and_then(resolve),
+                fill,
+                fill_pattern,
+                fill_background,
                 h_align: xf.h_align,
                 v_align: xf.v_align,
                 wrap: xf.wrap,
@@ -523,7 +611,7 @@ pub(crate) fn dxf_styles(styles: &str, palette: &Palette) -> Vec<StylePatch> {
             ("font", "b") => patch.bold = Some(flag(&a)),
             ("font", "i") => patch.italic = Some(flag(&a)),
             ("font", "strike") => patch.strikethrough = Some(flag(&a)),
-            ("font", "u") => patch.underline = Some(flag(&a)),
+            ("font", "u") => patch.underline = Some(underline_of(&a)),
             ("font", "color") => patch.font_color = Some(palette.color(&a)),
             ("fill", "patternFill") => {
                 fill.2 = a.get("patternType").map(String::as_str) == Some("none");
@@ -570,8 +658,8 @@ pub fn dxf_format(patch: &StylePatch) -> XlsxFormat {
     if patch.italic == Some(true) {
         f = f.set_italic();
     }
-    if patch.underline == Some(true) {
-        f = f.set_underline(FormatUnderline::Single);
+    if let Some(kind) = patch.underline.and_then(underline_kind) {
+        f = f.set_underline(kind);
     }
     if patch.strikethrough == Some(true) {
         f = f.set_font_strikethrough();
@@ -607,6 +695,37 @@ pub fn dxf_format(patch: &StylePatch) -> XlsxFormat {
         }
     }
     f
+}
+
+fn underline_kind(underline: Underline) -> Option<FormatUnderline> {
+    match underline {
+        Underline::None => None,
+        Underline::Single => Some(FormatUnderline::Single),
+        Underline::Double => Some(FormatUnderline::Double),
+    }
+}
+
+fn pattern_kind(pattern: FillPattern) -> FormatPattern {
+    match pattern {
+        FillPattern::Solid => FormatPattern::Solid,
+        FillPattern::DarkGray => FormatPattern::DarkGray,
+        FillPattern::MediumGray => FormatPattern::MediumGray,
+        FillPattern::LightGray => FormatPattern::LightGray,
+        FillPattern::Gray125 => FormatPattern::Gray125,
+        FillPattern::Gray0625 => FormatPattern::Gray0625,
+        FillPattern::DarkHorizontal => FormatPattern::DarkHorizontal,
+        FillPattern::DarkVertical => FormatPattern::DarkVertical,
+        FillPattern::DarkDown => FormatPattern::DarkDown,
+        FillPattern::DarkUp => FormatPattern::DarkUp,
+        FillPattern::DarkGrid => FormatPattern::DarkGrid,
+        FillPattern::DarkTrellis => FormatPattern::DarkTrellis,
+        FillPattern::LightHorizontal => FormatPattern::LightHorizontal,
+        FillPattern::LightVertical => FormatPattern::LightVertical,
+        FillPattern::LightDown => FormatPattern::LightDown,
+        FillPattern::LightUp => FormatPattern::LightUp,
+        FillPattern::LightGrid => FormatPattern::LightGrid,
+        FillPattern::LightTrellis => FormatPattern::LightTrellis,
+    }
 }
 
 fn border_kind(style: BorderStyle) -> FormatBorder {
@@ -646,8 +765,8 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
     if style.italic {
         f = f.set_italic();
     }
-    if style.underline {
-        f = f.set_underline(FormatUnderline::Single);
+    if let Some(kind) = underline_kind(style.underline) {
+        f = f.set_underline(kind);
     }
     if style.strikethrough {
         f = f.set_font_strikethrough();
@@ -656,13 +775,24 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
         f = f.set_font_color(color(c));
     }
     if let Some(c) = style.fill {
-        f = f.set_background_color(color(c));
+        if style.fill_pattern == FillPattern::Solid {
+            f = f.set_background_color(color(c));
+        } else {
+            f = f
+                .set_pattern(pattern_kind(style.fill_pattern))
+                .set_foreground_color(color(c));
+            if let Some(bg) = style.fill_background {
+                f = f.set_background_color(color(bg));
+            }
+        }
     }
     f = match style.h_align {
         HAlign::General => f,
         HAlign::Left => f.set_align(FormatAlign::Left),
         HAlign::Center => f.set_align(FormatAlign::Center),
         HAlign::Right => f.set_align(FormatAlign::Right),
+        HAlign::Justify => f.set_align(FormatAlign::Justify),
+        HAlign::Distributed => f.set_align(FormatAlign::Distributed),
     };
     f = match style.v_align {
         VAlign::Bottom => f,
@@ -706,6 +836,19 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
             f = f.set_border_bottom_color(color(c));
         }
     }
+    if let Some(d) = b.diagonal {
+        let ways = match (d.up, d.down) {
+            (true, true) => FormatDiagonalBorder::BorderUpDown,
+            (true, false) => FormatDiagonalBorder::BorderUp,
+            _ => FormatDiagonalBorder::BorderDown,
+        };
+        f = f
+            .set_border_diagonal(border_kind(d.border.style))
+            .set_border_diagonal_type(ways);
+        if let Some(c) = d.border.color {
+            f = f.set_border_diagonal_color(color(c));
+        }
+    }
     f
 }
 
@@ -746,13 +889,94 @@ mod tests {
         </styleSheet>"#;
 
     #[test]
+    fn reads_patterns_diagonals_double_underlines_and_spread_alignment() {
+        let xml = r#"<styleSheet>
+            <fonts>
+              <font><sz val="11"/><name val="Calibri"/></font>
+              <font><u val="double"/><sz val="11"/><name val="Calibri"/></font>
+              <font><u val="none"/><sz val="11"/><name val="Calibri"/></font>
+            </fonts>
+            <fills>
+              <fill><patternFill patternType="none"/></fill>
+              <fill><patternFill patternType="gray125"/></fill>
+              <fill><patternFill patternType="lightUp"><fgColor rgb="FFFF0000"/><bgColor rgb="FFFFFF00"/></patternFill></fill>
+              <fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/><bgColor indexed="64"/></patternFill></fill>
+              <fill><patternFill/></fill>
+            </fills>
+            <borders>
+              <border><left/><right/><top/><bottom/><diagonal/></border>
+              <border diagonalUp="1"><left/><right/><top/><bottom/><diagonal style="thin"><color rgb="FF0070C0"/></diagonal></border>
+              <border diagonalUp="1" diagonalDown="1"><left/><diagonal style="medium"/></border>
+              <border><diagonal style="thin"/></border>
+            </borders>
+            <cellXfs>
+              <xf fontId="1" fillId="1" borderId="1"/>
+              <xf fontId="2" fillId="2" borderId="2"><alignment horizontal="justify"/></xf>
+              <xf fontId="0" fillId="3" borderId="3"><alignment horizontal="distributed"/></xf>
+              <xf fontId="0" fillId="4" borderId="0"/>
+            </cellXfs>
+            </styleSheet>"#;
+        let styles = cell_styles(xml, None);
+        assert_eq!(styles[0].underline, Underline::Double);
+        assert_eq!(styles[1].underline, Underline::None);
+        assert_eq!(
+            (
+                styles[0].fill,
+                styles[0].fill_pattern,
+                styles[0].fill_background
+            ),
+            (Some(Color::BLACK), FillPattern::Gray125, None),
+            "a bare pattern is black on white"
+        );
+        assert_eq!(
+            (
+                styles[1].fill,
+                styles[1].fill_pattern,
+                styles[1].fill_background
+            ),
+            (
+                Some(Color::rgb(0xFF0000)),
+                FillPattern::LightUp,
+                Some(Color::rgb(0xFFFF00))
+            )
+        );
+        assert_eq!(
+            (
+                styles[2].fill,
+                styles[2].fill_pattern,
+                styles[2].fill_background
+            ),
+            (Some(Color::rgb(0x00FF00)), FillPattern::Solid, None),
+            "a solid fill's automatic background is nothing"
+        );
+        assert_eq!(styles[3].fill, None, "no pattern type is no fill");
+        assert_eq!(
+            styles[0].borders.diagonal,
+            Some(Diagonal {
+                border: Border {
+                    style: BorderStyle::Thin,
+                    color: Some(Color::rgb(0x0070C0)),
+                },
+                up: true,
+                down: false,
+            })
+        );
+        let both = styles[1].borders.diagonal.unwrap();
+        assert!(both.up && both.down && both.border.style == BorderStyle::Medium);
+        assert_eq!(styles[2].borders.diagonal, None, "drawn neither way");
+        assert_eq!(styles[1].h_align, HAlign::Justify);
+        assert_eq!(styles[2].h_align, HAlign::Distributed);
+        assert!(styles[1].wraps() && styles[2].wraps());
+    }
+
+    #[test]
     fn reads_fonts_fills_borders_and_alignment() {
         let styles = cell_styles(STYLES, None);
         assert_eq!(styles.len(), 7);
         assert!(styles[0].is_default());
 
         let red_bold = styles[1];
-        assert!(red_bold.bold && red_bold.underline && !red_bold.italic);
+        assert!(red_bold.bold && red_bold.underline == Underline::Single && !red_bold.italic);
         assert_eq!(
             (red_bold.font_family, red_bold.font_size),
             (None, None),
@@ -845,7 +1069,9 @@ mod tests {
             Some(BorderStyle::Double)
         );
         assert_eq!(dxfs[1].bold, None, "fonts outside dxfs do not count");
-        assert!(dxfs[2].strikethrough == Some(true) && dxfs[2].underline == Some(true));
+        assert!(
+            dxfs[2].strikethrough == Some(true) && dxfs[2].underline == Some(Underline::Single)
+        );
         assert_eq!(dxfs[2].font_color, Some(Some(Color::rgb(0x000000))));
         assert!(dxfs[3].is_empty());
     }

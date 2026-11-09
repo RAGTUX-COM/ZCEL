@@ -745,7 +745,7 @@ impl GridState {
         mut measure: impl FnMut(&str, Option<f32>) -> f32,
     ) -> Option<f32> {
         match value {
-            CellValue::Text(text) if style.wrap => Some(measure(text, None)),
+            CellValue::Text(text) if style.wraps() => Some(measure(text, None)),
             _ if style.font_size.is_some() => Some(measure("X", Some(UNWRAPPED_WIDTH))),
             _ => None,
         }

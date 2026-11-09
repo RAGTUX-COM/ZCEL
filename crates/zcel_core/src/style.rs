@@ -136,6 +136,17 @@ impl Color {
         };
         u32::from_str_radix(digits, 16).ok().map(Self)
     }
+
+    /// This colour over `under`, covering `amount` of it (0 to 1).
+    pub fn blend(self, under: Self, amount: f32) -> Self {
+        let amount = amount.clamp(0., 1.);
+        let mix = |shift: u32| {
+            let (a, b) = ((self.0 >> shift) & 0xff, (under.0 >> shift) & 0xff);
+            let c = (a as f32 * amount + b as f32 * (1. - amount)).round() as u32;
+            c.min(0xff) << shift
+        };
+        Self(mix(16) | mix(8) | mix(0))
+    }
 }
 
 /// Where text sits across a cell. General puts text on the left, numbers
@@ -147,6 +158,10 @@ pub enum HAlign {
     Left,
     Center,
     Right,
+    /// Lines spread to both edges, and text wraps.
+    Justify,
+    /// Like [`HAlign::Justify`], with the last line spread too.
+    Distributed,
 }
 
 /// Where text sits from top to bottom of a cell.
@@ -156,6 +171,89 @@ pub enum VAlign {
     Center,
     #[default]
     Bottom,
+}
+
+/// How text is underlined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Underline {
+    #[default]
+    None,
+    Single,
+    Double,
+}
+
+/// The pattern a cell's fill is drawn in: a solid colour, or a pattern of
+/// the fill's colour over a background colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum FillPattern {
+    #[default]
+    Solid,
+    DarkGray,
+    MediumGray,
+    LightGray,
+    Gray125,
+    Gray0625,
+    DarkHorizontal,
+    DarkVertical,
+    DarkDown,
+    DarkUp,
+    DarkGrid,
+    DarkTrellis,
+    LightHorizontal,
+    LightVertical,
+    LightDown,
+    LightUp,
+    LightGrid,
+    LightTrellis,
+}
+
+impl FillPattern {
+    const ALL: [(Self, &'static str, f32); 18] = [
+        (Self::Solid, "solid", 1.),
+        (Self::DarkGray, "darkGray", 0.75),
+        (Self::MediumGray, "mediumGray", 0.5),
+        (Self::LightGray, "lightGray", 0.25),
+        (Self::Gray125, "gray125", 0.125),
+        (Self::Gray0625, "gray0625", 0.0625),
+        (Self::DarkHorizontal, "darkHorizontal", 0.5),
+        (Self::DarkVertical, "darkVertical", 0.5),
+        (Self::DarkDown, "darkDown", 0.5),
+        (Self::DarkUp, "darkUp", 0.5),
+        (Self::DarkGrid, "darkGrid", 0.5),
+        (Self::DarkTrellis, "darkTrellis", 0.75),
+        (Self::LightHorizontal, "lightHorizontal", 0.25),
+        (Self::LightVertical, "lightVertical", 0.25),
+        (Self::LightDown, "lightDown", 0.25),
+        (Self::LightUp, "lightUp", 0.25),
+        (Self::LightGrid, "lightGrid", 0.375),
+        (Self::LightTrellis, "lightTrellis", 0.5),
+    ];
+
+    /// The pattern as xlsx files name it (`solid`, `gray125`, …).
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(p, _, _)| *p == self)
+            .map_or("solid", |(_, n, _)| n)
+    }
+
+    /// The pattern an xlsx name stands for; `None` for `none` and unknown
+    /// names.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|(_, n, _)| *n == name)
+            .map(|(p, _, _)| *p)
+    }
+
+    /// How much of the cell the pattern covers with the fill colour, 0 to
+    /// 1, for drawing the pattern as one blended colour.
+    pub fn density(self) -> f32 {
+        Self::ALL
+            .iter()
+            .find(|(p, _, _)| *p == self)
+            .map_or(1., |(_, _, d)| *d)
+    }
 }
 
 /// The line kinds spreadsheet files know for borders.
@@ -248,13 +346,23 @@ impl Side {
     pub const ALL: [Self; 4] = [Self::Left, Self::Right, Self::Top, Self::Bottom];
 }
 
-/// The border on each side of a cell, if any.
+/// A line across a cell from corner to corner: `down` from the top left,
+/// `up` from the bottom left, or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Diagonal {
+    pub border: Border,
+    pub up: bool,
+    pub down: bool,
+}
+
+/// The border on each side of a cell, if any, and across it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Borders {
     pub left: Option<Border>,
     pub right: Option<Border>,
     pub top: Option<Border>,
     pub bottom: Option<Border>,
+    pub diagonal: Option<Diagonal>,
 }
 
 impl Borders {
@@ -292,12 +400,16 @@ pub struct CellStyle {
     pub font_size: Option<FontSize>,
     pub bold: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline: Underline,
     pub strikethrough: bool,
     /// `None` is the default text colour.
     pub font_color: Option<Color>,
-    /// Solid background colour; `None` is no fill.
+    /// The fill's colour: the whole cell for a solid fill, the pattern's
+    /// lines or dots otherwise. `None` is no fill.
     pub fill: Option<Color>,
+    pub fill_pattern: FillPattern,
+    /// The colour behind a patterned fill; `None` is white.
+    pub fill_background: Option<Color>,
     pub h_align: HAlign,
     pub v_align: VAlign,
     /// Long text wraps onto more lines inside the cell instead of running
@@ -315,6 +427,25 @@ impl CellStyle {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
+
+    /// Whether long text wraps inside the cell: when told to, and for the
+    /// alignments that spread text over lines.
+    pub fn wraps(&self) -> bool {
+        self.wrap || matches!(self.h_align, HAlign::Justify | HAlign::Distributed)
+    }
+
+    /// The one colour the cell is painted: the fill, or for a pattern the
+    /// fill blended into the background as densely as the pattern is.
+    pub fn shown_fill(&self) -> Option<Color> {
+        let fill = self.fill?;
+        Some(match self.fill_pattern {
+            FillPattern::Solid => fill,
+            pattern => fill.blend(
+                self.fill_background.unwrap_or(Color::rgb(0xFFFFFF)),
+                pattern.density(),
+            ),
+        })
+    }
 }
 
 /// A change to some attributes of cell styles, applied over a range: every
@@ -325,10 +456,14 @@ pub struct StylePatch {
     pub font_size: Option<Option<FontSize>>,
     pub bold: Option<bool>,
     pub italic: Option<bool>,
-    pub underline: Option<bool>,
+    pub underline: Option<Underline>,
     pub strikethrough: Option<bool>,
     pub font_color: Option<Option<Color>>,
+    /// A fill colour on its own makes a solid fill; with `fill_pattern`
+    /// and `fill_background` it is the pattern's colour.
     pub fill: Option<Option<Color>>,
+    pub fill_pattern: Option<FillPattern>,
+    pub fill_background: Option<Option<Color>>,
     pub h_align: Option<HAlign>,
     pub v_align: Option<VAlign>,
     pub wrap: Option<bool>,
@@ -339,6 +474,7 @@ pub struct StylePatch {
     pub right: Option<Option<Border>>,
     pub top: Option<Option<Border>>,
     pub bottom: Option<Option<Border>>,
+    pub diagonal: Option<Option<Diagonal>>,
 }
 
 impl StylePatch {
@@ -353,6 +489,8 @@ impl StylePatch {
             strikethrough: Some(style.strikethrough),
             font_color: Some(style.font_color),
             fill: Some(style.fill),
+            fill_pattern: Some(style.fill_pattern),
+            fill_background: Some(style.fill_background),
             h_align: Some(style.h_align),
             v_align: Some(style.v_align),
             wrap: Some(style.wrap),
@@ -363,6 +501,7 @@ impl StylePatch {
             right: Some(style.borders.right),
             top: Some(style.borders.top),
             bottom: Some(style.borders.bottom),
+            diagonal: Some(style.borders.diagonal),
         }
     }
 
@@ -411,7 +550,14 @@ impl StylePatch {
         set(&mut style.underline, self.underline);
         set(&mut style.strikethrough, self.strikethrough);
         set(&mut style.font_color, self.font_color);
-        set(&mut style.fill, self.fill);
+        if let Some(fill) = self.fill {
+            style.fill = fill;
+            style.fill_pattern = self.fill_pattern.unwrap_or_default();
+            style.fill_background = self.fill_background.unwrap_or_default();
+        } else {
+            set(&mut style.fill_pattern, self.fill_pattern);
+            set(&mut style.fill_background, self.fill_background);
+        }
         set(&mut style.h_align, self.h_align);
         set(&mut style.v_align, self.v_align);
         set(&mut style.wrap, self.wrap);
@@ -422,6 +568,7 @@ impl StylePatch {
         set(&mut style.borders.right, self.right);
         set(&mut style.borders.top, self.top);
         set(&mut style.borders.bottom, self.bottom);
+        set(&mut style.borders.diagonal, self.diagonal);
     }
 
     /// Forgets the attributes `newer` sets, which hide this patch's.
@@ -439,6 +586,8 @@ impl StylePatch {
         unset(&mut self.strikethrough, &newer.strikethrough);
         unset(&mut self.font_color, &newer.font_color);
         unset(&mut self.fill, &newer.fill);
+        unset(&mut self.fill_pattern, &newer.fill_pattern);
+        unset(&mut self.fill_background, &newer.fill_background);
         unset(&mut self.h_align, &newer.h_align);
         unset(&mut self.v_align, &newer.v_align);
         unset(&mut self.wrap, &newer.wrap);
@@ -449,6 +598,76 @@ impl StylePatch {
         unset(&mut self.right, &newer.right);
         unset(&mut self.top, &newer.top);
         unset(&mut self.bottom, &newer.bottom);
+        unset(&mut self.diagonal, &newer.diagonal);
+    }
+}
+
+#[cfg(test)]
+mod fill_tests {
+    use super::*;
+
+    #[test]
+    fn patterns_blend_into_one_colour() {
+        let mut style = CellStyle {
+            fill: Some(Color::BLACK),
+            fill_pattern: FillPattern::Gray125,
+            ..CellStyle::default()
+        };
+        assert_eq!(
+            style.shown_fill(),
+            Some(Color::rgb(0xDFDFDF)),
+            "an eighth black on white"
+        );
+        style.fill_background = Some(Color::rgb(0x0000FF));
+        assert_eq!(style.shown_fill(), Some(Color::rgb(0x0000DF)));
+        style.fill_pattern = FillPattern::Solid;
+        assert_eq!(style.shown_fill(), Some(Color::BLACK));
+        assert_eq!(
+            FillPattern::from_name("gray125"),
+            Some(FillPattern::Gray125)
+        );
+        assert_eq!(FillPattern::from_name("none"), None);
+        assert_eq!(FillPattern::LightUp.name(), "lightUp");
+    }
+
+    #[test]
+    fn a_colour_patch_makes_a_solid_fill() {
+        let mut style = CellStyle {
+            fill: Some(Color::BLACK),
+            fill_pattern: FillPattern::Gray125,
+            fill_background: Some(Color::rgb(0x0000FF)),
+            ..CellStyle::default()
+        };
+        StylePatch {
+            fill: Some(Some(Color::rgb(0xFFFF00))),
+            ..StylePatch::default()
+        }
+        .apply(&mut style);
+        assert_eq!(style.fill_pattern, FillPattern::Solid);
+        assert_eq!(style.fill_background, None);
+        // A patch that only changes the pattern keeps the colour.
+        StylePatch {
+            fill_pattern: Some(FillPattern::DarkGray),
+            ..StylePatch::default()
+        }
+        .apply(&mut style);
+        assert_eq!(
+            (style.fill, style.fill_pattern),
+            (Some(Color::rgb(0xFFFF00)), FillPattern::DarkGray)
+        );
+    }
+
+    #[test]
+    fn spread_alignments_wrap() {
+        let mut style = CellStyle::default();
+        assert!(!style.wraps());
+        style.h_align = HAlign::Justify;
+        assert!(style.wraps());
+        style.h_align = HAlign::Distributed;
+        assert!(style.wraps());
+        style.h_align = HAlign::Right;
+        style.wrap = true;
+        assert!(style.wraps());
     }
 }
 

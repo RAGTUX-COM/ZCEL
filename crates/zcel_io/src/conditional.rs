@@ -779,7 +779,7 @@ mod tests {
         let boxed = StylePatch {
             bold: Some(true),
             italic: Some(true),
-            underline: Some(true),
+            underline: Some(zcel_core::Underline::Single),
             strikethrough: Some(true),
             bottom: Some(Some(Border {
                 style: BorderStyle::Medium,

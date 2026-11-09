@@ -226,8 +226,18 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   names the Text format; a number in such a cell shows as typed, on the
   left, like text. Gaps: fraction formats (12, 13, 69, 70) still show as
   General, and typing into a Text-format cell does not store text.
-- **S** Pattern fills (read as their foreground colour at least), diagonal
-  borders, double underline, justify and distributed alignment.
+- **S** ~~Pattern fills (read as their foreground colour at least), diagonal
+  borders, double underline, justify and distributed alignment.~~ Done
+  2026-11-09. `CellStyle` keeps a fill's pattern and background colour
+  (`FillPattern`, `fill_background`), the diagonal border with its
+  directions (`Diagonal`), `Underline::Double`, and `HAlign::Justify`
+  and `Distributed`; all read, written and undone like the rest. On
+  screen a pattern is one colour, the fill blended into the background
+  by the pattern's density (`CellStyle::shown_fill`); diagonals are
+  stroked with a GPUI canvas; a double underline is one thick line (the
+  text system draws no double ones); justified text wraps and draws
+  from the left, distributed text from the middle, with lines not yet
+  spread to both edges. No menu sets any of them yet.
 - **M** Column resize, freeze panes and sheet insertion undoable; sheet
   rename and delete should no longer wipe undo history; cap undo depth and
   stop cloning whole style layers per step. `zcel/src/state.rs:372-418`

@@ -85,9 +85,9 @@ fn spill_span(
     let (mut left, mut right) = (0., 0.);
     let short = needed - widths[at];
     let (wants_left, wants_right) = match align {
-        HAlign::General | HAlign::Left => (0., short),
+        HAlign::General | HAlign::Left | HAlign::Justify => (0., short),
         HAlign::Right => (short, 0.),
-        HAlign::Center => (short / 2., short / 2.),
+        HAlign::Center | HAlign::Distributed => (short / 2., short / 2.),
     };
     while left < wants_left && start > 0 && free(start - 1) {
         start -= 1;
@@ -893,7 +893,7 @@ impl Workbook {
             .border_b_1()
             .border_color(self.gridline_color())
             // A fill covers the cell's gridlines.
-            .when_some(style.fill.map(styling::color), |d, fill| {
+            .when_some(style.shown_fill().map(styling::color), |d, fill| {
                 d.bg(fill).border_color(fill)
             })
             .when(!layout.covered, |d| d.border_r_1())
@@ -949,7 +949,7 @@ impl Workbook {
             },
             other => other.to_string(),
         };
-        let wraps = style.wrap && matches!(value, CellValue::Text(_));
+        let wraps = style.wraps() && matches!(value, CellValue::Text(_));
         let shrunk = (style.shrink && !wraps)
             .then(|| styling::shrunk_font_size(window, &text, &style, room))
             .flatten();

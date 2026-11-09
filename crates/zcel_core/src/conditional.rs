@@ -670,6 +670,8 @@ pub(crate) fn fill_missing(into: &mut StylePatch, from: &StylePatch) {
     fill(&mut into.strikethrough, from.strikethrough);
     fill(&mut into.font_color, from.font_color);
     fill(&mut into.fill, from.fill);
+    fill(&mut into.fill_pattern, from.fill_pattern);
+    fill(&mut into.fill_background, from.fill_background);
     fill(&mut into.h_align, from.h_align);
     fill(&mut into.v_align, from.v_align);
     fill(&mut into.left, from.left);
