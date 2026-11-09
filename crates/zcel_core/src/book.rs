@@ -29,7 +29,9 @@ mod validation;
 mod views;
 
 pub use conditional::{ConditionalEval, RuleError};
-pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
+pub use filter::{
+    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterSnapshot, SortState,
+};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};

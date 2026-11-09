@@ -69,7 +69,20 @@ impl GridState {
             .auto_filter()
             .and_then(AutoFilter::data)
             .ok_or("There are no rows under the headings to sort")?;
-        self.sort_range(data, vec![sort_key(col, descending)])
+        self.sort_range(data, vec![sort_key(col, descending)])?;
+        // Files remember the sort for the sort dialog.
+        if let Some(mut filter) = self.auto_filter().cloned() {
+            let key = CellRange::new(
+                CellRef::new(data.start.row, col),
+                CellRef::new(data.end.row, col),
+            );
+            filter.sort_state = Some(zcel_core::SortState {
+                range: data,
+                keys: vec![(key, descending)],
+            });
+            self.book.set_auto_filter(self.sheet, Some(filter));
+        }
+        Ok(())
     }
 
     fn sort_range(&mut self, range: CellRange, keys: Vec<SortKey>) -> Result<(), &'static str> {
@@ -289,6 +302,7 @@ mod tests {
             Some(ColumnFilter {
                 values: vec!["cat".into(), "bee".into()],
                 blanks: false,
+                criteria: None,
             }),
         );
         assert!(s.is_row_hidden(3));

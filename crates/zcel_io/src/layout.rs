@@ -10,8 +10,8 @@ use std::path::Path;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, CellStyle, Color, ColumnFilter, Frozen, MAX_COLS, RowHeight,
-    SheetView,
+    AutoFilter, CellRange, CellRef, CellStyle, Color, ColumnFilter, Condition, Criteria,
+    DynamicKind, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetView, SortState,
 };
 use zip::ZipArchive;
 
@@ -52,9 +52,11 @@ pub struct SheetLayout {
     pub tab_color: Option<Color>,
     /// Where the first view left the sheet: its selection and scroll.
     pub view: Option<SheetView>,
-    /// Filter columns with criteria other than a list of values (custom,
-    /// top 10, colour, icon and date filters), which are left out.
+    /// Filter columns holding nothing zcel reads, which are left out.
     pub skipped_filters: usize,
+    /// Colour filters by column, with the `dxfId` naming the colour and
+    /// whether it is the font's; resolved into the filter by [`read_layout`].
+    pub(crate) color_filters: Vec<(u32, usize, bool)>,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -67,6 +69,7 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
     let theme = read_entry(&mut zip, "xl/theme/theme1.xml");
     let looks = crate::styles::cell_styles(&styles_xml, theme.as_deref());
     let palette = crate::styles::Palette::new(&styles_xml, theme.as_deref());
+    let dxfs = crate::styles::dxf_styles(&styles_xml, &palette);
 
     let mut layouts = HashMap::new();
     for (name, entry) in entries {
@@ -78,6 +81,23 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
             .tab_color_attrs
             .as_ref()
             .and_then(|a| palette.color(a));
+        // Colour filters name their colour through a format.
+        for (col, dxf, font) in std::mem::take(&mut layout.color_filters) {
+            let color = dxfs.get(dxf).and_then(|patch| {
+                if font {
+                    patch.font_color.flatten()
+                } else {
+                    patch.fill.flatten()
+                }
+            });
+            if let Some(column) = layout
+                .auto_filter
+                .as_mut()
+                .and_then(|a| a.columns.get_mut(&col))
+            {
+                column.criteria = Some(Criteria::Color { color, font });
+            }
+        }
         layouts.insert(name, layout);
     }
     Some(layouts)
@@ -243,7 +263,7 @@ fn sheet_layout(
     let mut after_data = false;
     // The filter column being read, by sheet column, and whether it is a
     // list of values (`<filters>`).
-    let mut column: Option<(u32, ColumnFilter, bool)> = None;
+    let mut column: Option<OpenColumn> = None;
     // The top-left cell of the first `<sheetView>`, until its `<pane>`.
     let mut view: Option<CellRef> = None;
     let mut views = 0;
@@ -400,13 +420,26 @@ fn sheet_layout(
     }
 }
 
-/// Takes in an element of `<autoFilter>`.
+/// A `<filterColumn>` being read.
+#[derive(Debug, Default)]
+struct OpenColumn {
+    col: u32,
+    filter: ColumnFilter,
+    /// Something zcel reads was found in it.
+    known: bool,
+    /// The comparisons of a custom filter, and whether both must hold.
+    conditions: Vec<Condition>,
+    and: bool,
+}
+
+/// Takes in an element of `<autoFilter>` or `<sortState>`.
 fn read_filter(
     tag: &str,
     attrs: &HashMap<String, String>,
     layout: &mut SheetLayout,
-    column: &mut Option<(u32, ColumnFilter, bool)>,
+    column: &mut Option<OpenColumn>,
 ) {
+    let on = |key: &str| matches!(attrs.get(key).map(String::as_str), Some("1" | "true"));
     match tag {
         "autoFilter" => {
             layout.auto_filter = attrs
@@ -417,41 +450,137 @@ fn read_filter(
         "filterColumn" => {
             let id = attrs.get("colId").and_then(|c| c.parse::<u32>().ok());
             let first = layout.auto_filter.as_ref().map(|f| f.range.start.col);
-            *column = id
-                .zip(first)
-                .map(|(id, first)| (first + id, ColumnFilter::default(), false));
+            *column = id.zip(first).map(|(id, first)| OpenColumn {
+                col: first + id,
+                ..OpenColumn::default()
+            });
         }
         "filters" => {
-            if let Some((_, filter, is_list)) = column {
-                *is_list = true;
-                filter.blanks =
-                    matches!(attrs.get("blank").map(String::as_str), Some("1" | "true"));
-            }
-        }
-        "customFilters" | "top10" | "colorFilter" | "iconFilter" | "dynamicFilter" => {
-            if column.is_some() {
-                layout.skipped_filters += 1;
+            if let Some(c) = column {
+                c.known = true;
+                c.filter.blanks = on("blank");
             }
         }
         "filter" => {
-            if let (Some((_, filter, _)), Some(value)) = (column, attrs.get("val")) {
-                filter.values.push(value.clone());
+            if let (Some(c), Some(value)) = (column, attrs.get("val")) {
+                c.filter.values.push(value.clone());
+            }
+        }
+        "customFilters" => {
+            if let Some(c) = column {
+                c.known = true;
+                c.and = on("and");
+            }
+        }
+        "customFilter" => {
+            if let Some(c) = column {
+                let op = attrs
+                    .get("operator")
+                    .map_or(Some(FilterOp::Equal), |o| FilterOp::from_name(o));
+                if let Some(op) = op {
+                    c.conditions.push(Condition {
+                        op,
+                        value: attrs.get("val").cloned().unwrap_or_default(),
+                    });
+                }
+            }
+        }
+        "top10" => {
+            if let Some(c) = column {
+                c.known = true;
+                let count = attrs
+                    .get("val")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .map_or(10, |v| v.round().max(1.) as u32);
+                c.filter.criteria = Some(Criteria::Top {
+                    top: attrs.get("top").is_none_or(|t| t != "0" && t != "false"),
+                    percent: on("percent"),
+                    count,
+                });
+            }
+        }
+        "dynamicFilter" => {
+            if let Some(c) = column
+                && let Some(kind) = attrs.get("type").and_then(|t| DynamicKind::from_name(t))
+            {
+                c.known = true;
+                c.filter.criteria = Some(Criteria::Dynamic(kind));
+            }
+        }
+        "colorFilter" => {
+            if let Some(c) = column {
+                c.known = true;
+                let font = attrs
+                    .get("cellColor")
+                    .is_some_and(|v| v == "0" || v == "false");
+                // The colour is resolved from the format by `read_layout`.
+                c.filter.criteria = Some(Criteria::Color { color: None, font });
+                if let Some(dxf) = attrs.get("dxfId").and_then(|d| d.parse().ok()) {
+                    layout.color_filters.push((c.col, dxf, font));
+                }
+            }
+        }
+        "iconFilter" => {
+            if let Some(c) = column
+                && let Some(style) = attrs.get("iconSet").and_then(|s| IconStyle::from_name(s))
+            {
+                c.known = true;
+                c.filter.criteria = Some(Criteria::Icon {
+                    style,
+                    index: attrs.get("iconId").and_then(|i| i.parse().ok()),
+                });
+            }
+        }
+        "sortState" => {
+            if let (Some(auto), Some(range)) = (
+                &mut layout.auto_filter,
+                attrs.get("ref").and_then(|r| parse_range(r)),
+            ) {
+                auto.sort_state = Some(SortState {
+                    range,
+                    keys: Vec::new(),
+                });
+            }
+        }
+        "sortCondition" => {
+            if let (Some(sort), Some(range)) = (
+                layout
+                    .auto_filter
+                    .as_mut()
+                    .and_then(|a| a.sort_state.as_mut()),
+                attrs.get("ref").and_then(|r| parse_range(r)),
+            ) {
+                sort.keys.push((range, on("descending")));
             }
         }
         _ => {}
     }
 }
 
-/// Finishes an element of `<autoFilter>`: a list filter column joins the
-/// filter.
-fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<(u32, ColumnFilter, bool)>) {
+/// Finishes an element of `<autoFilter>`: a column zcel could read joins
+/// the filter; one it could not is counted.
+fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColumn>) {
     if tag != "filterColumn" {
         return;
     }
-    if let (Some((col, filter, true)), Some(auto)) = (column.take(), &mut layout.auto_filter)
-        && auto.range.contains_col(col)
+    let Some(mut c) = column.take() else {
+        return;
+    };
+    if let Some(first) = c.conditions.first().cloned() {
+        c.filter.criteria = Some(Criteria::Custom {
+            first,
+            second: c.conditions.get(1).cloned(),
+            and: c.and,
+        });
+    }
+    if !c.known {
+        layout.skipped_filters += 1;
+        return;
+    }
+    if let Some(auto) = &mut layout.auto_filter
+        && auto.range.contains_col(c.col)
     {
-        auto.columns.insert(col, filter);
+        auto.columns.insert(c.col, c.filter);
     }
 }
 
@@ -728,15 +857,28 @@ mod tests {
                     1,
                     ColumnFilter {
                         values: vec!["East".into(), "North & up".into()],
-                        blanks: true
+                        blanks: true,
+                        criteria: None,
                     }
                 ),
                 (
                     2,
                     ColumnFilter {
                         values: vec!["7".into()],
-                        blanks: false
+                        blanks: false,
+                        criteria: None,
                     }
+                ),
+                (
+                    3,
+                    ColumnFilter::by(Criteria::Custom {
+                        first: Condition {
+                            op: FilterOp::GreaterThan,
+                            value: "5".into(),
+                        },
+                        second: None,
+                        and: false,
+                    })
                 ),
             ]
         );
