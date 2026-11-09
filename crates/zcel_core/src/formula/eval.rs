@@ -572,7 +572,7 @@ impl Eval<'_> {
             },
             Expr::Apply(callee, args) => self.deref(self.apply_expr(callee, args)),
             Expr::Optional(_) => Value::Error(CellError::Value),
-            Expr::External { book, sheet, range } => self.external(book, sheet, *range),
+            Expr::External(e) => self.external(&e.book, &e.sheet, e.range),
             Expr::Structured(_) => self.deref(self.arg(expr)),
             Expr::Unary(op, e) => {
                 let op = *op;

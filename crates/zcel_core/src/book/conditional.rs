@@ -197,7 +197,7 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
                 .zip(parts2)
                 .map(|(a, b)| relocate(a, b, dr, dc))
                 .collect::<Option<Vec<_>>>()?;
-            Expr::Union(parts)
+            Expr::Union(parts.into())
         }
         (Expr::Unary(op, e), Expr::Unary(op2, f)) if op == op2 => {
             Expr::Unary(*op, Box::new(relocate(e, f, dr, dc)?))
@@ -215,7 +215,7 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
                 .zip(args2)
                 .map(|(a, b)| relocate(a, b, dr, dc))
                 .collect::<Option<Vec<_>>>()?;
-            Expr::Call(name.clone(), args)
+            Expr::Call(*name, args.into())
         }
         (Expr::Apply(callee, args), Expr::Apply(callee2, args2)) if args.len() == args2.len() => {
             let args = args
@@ -549,7 +549,7 @@ impl Book {
                 Stats::Counts(counts)
             }
             Rule::TimePeriod(_) => {
-                let today = Expr::Call("TODAY".into(), Vec::new());
+                let today = Expr::Call("TODAY".into(), Box::default());
                 match formula::evaluate(&today, self, sheet) {
                     CellValue::Number(n) => Stats::Today(n.floor()),
                     _ => Stats::None,

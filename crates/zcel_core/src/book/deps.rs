@@ -169,66 +169,85 @@ const LAST_ADDR: Addr = Addr {
 
 #[derive(Debug, Clone)]
 enum Node {
+    /// The one reference of one formula, which is what most nodes hold
+    /// (each formula of a filled column reads its own row), kept without
+    /// an allocation of its own.
+    One(Item),
     Small(Vec<Item>),
     /// The same references twice: by `(start, end, formula)` and by
-    /// `(end, start, formula)`, each with its count.
-    Large {
-        by_start: BTreeMap<(u32, u32, Addr), u32>,
-        by_end: BTreeMap<(u32, u32, Addr), u32>,
-    },
+    /// `(end, start, formula)`, each with its count. Boxed, so the few
+    /// large nodes do not make every node their size.
+    Large(Box<Ordered>),
+}
+
+/// A large node's references in both orders.
+#[derive(Debug, Clone, Default)]
+struct Ordered {
+    by_start: BTreeMap<(u32, u32, Addr), u32>,
+    by_end: BTreeMap<(u32, u32, Addr), u32>,
 }
 
 impl Node {
     fn len(&self) -> usize {
         match self {
+            Self::One(_) => 1,
             Self::Small(items) => items.len(),
-            Self::Large { by_start, .. } => by_start.len(),
+            Self::Large(ordered) => ordered.by_start.len(),
         }
     }
 
     fn formulas(&self) -> Box<dyn Iterator<Item = Addr> + '_> {
         match self {
+            Self::One(item) => Box::new(std::iter::once(item.formula)),
             Self::Small(items) => Box::new(items.iter().map(|i| i.formula)),
-            Self::Large { by_start, .. } => Box::new(by_start.keys().map(|k| k.2)),
+            Self::Large(ordered) => Box::new(ordered.by_start.keys().map(|k| k.2)),
         }
     }
 
     /// Adds a reference; returns whether it is new rather than counted again.
     fn insert(&mut self, start: u32, end: u32, formula: Addr) -> bool {
+        let new = Item {
+            start,
+            end,
+            formula,
+            count: 1,
+        };
+        let same = |i: &Item| i.start == start && i.end == end && i.formula == formula;
         match self {
+            Self::One(item) if same(item) => {
+                item.count += 1;
+                false
+            }
+            Self::One(item) => {
+                *self = Self::Small(vec![*item, new]);
+                true
+            }
+            Self::Small(items) if items.is_empty() => {
+                *self = Self::One(new);
+                true
+            }
             Self::Small(items) => {
-                if let Some(item) = items
-                    .iter_mut()
-                    .find(|i| i.start == start && i.end == end && i.formula == formula)
-                {
+                if let Some(item) = items.iter_mut().find(|i| same(i)) {
                     item.count += 1;
                     return false;
                 }
-                // Most nodes hold the one reference of one formula.
-                if items.is_empty() {
-                    items.reserve_exact(1);
-                }
-                items.push(Item {
-                    start,
-                    end,
-                    formula,
-                    count: 1,
-                });
+                items.push(new);
                 if items.len() > SMALL_NODE {
-                    let mut by_start = BTreeMap::new();
-                    let mut by_end = BTreeMap::new();
+                    let mut ordered = Ordered::default();
                     for i in items.drain(..) {
-                        by_start.insert((i.start, i.end, i.formula), i.count);
-                        by_end.insert((i.end, i.start, i.formula), i.count);
+                        ordered
+                            .by_start
+                            .insert((i.start, i.end, i.formula), i.count);
+                        ordered.by_end.insert((i.end, i.start, i.formula), i.count);
                     }
-                    *self = Self::Large { by_start, by_end };
+                    *self = Self::Large(Box::new(ordered));
                 }
                 true
             }
-            Self::Large { by_start, by_end } => {
-                let n = by_start.entry((start, end, formula)).or_insert(0);
+            Self::Large(ordered) => {
+                let n = ordered.by_start.entry((start, end, formula)).or_insert(0);
                 *n += 1;
-                *by_end.entry((end, start, formula)).or_insert(0) += 1;
+                *ordered.by_end.entry((end, start, formula)).or_insert(0) += 1;
                 *n == 1
             }
         }
@@ -237,6 +256,17 @@ impl Node {
     /// Takes away one count of a reference; returns whether it is gone.
     fn remove(&mut self, start: u32, end: u32, formula: Addr) -> bool {
         let gone = match self {
+            Self::One(item) => {
+                if item.start != start || item.end != end || item.formula != formula {
+                    return false;
+                }
+                item.count -= 1;
+                let gone = item.count == 0;
+                if gone {
+                    *self = Self::Small(Vec::new());
+                }
+                gone
+            }
             Self::Small(items) => {
                 let Some(i) = items
                     .iter()
@@ -248,10 +278,14 @@ impl Node {
                 let gone = items[i].count == 0;
                 if gone {
                     items.swap_remove(i);
+                    if let [last] = items[..] {
+                        *self = Self::One(last);
+                    }
                 }
                 gone
             }
-            Self::Large { by_start, by_end } => {
+            Self::Large(ordered) => {
+                let Ordered { by_start, by_end } = &mut **ordered;
                 let key = (start, end, formula);
                 let Some(n) = by_start.get_mut(&key) else {
                     return false;
@@ -269,10 +303,11 @@ impl Node {
                 gone
             }
         };
-        if let Self::Large { by_start, .. } = self
-            && by_start.len() <= SMALL_NODE / 2
+        if let Self::Large(ordered) = self
+            && ordered.by_start.len() <= SMALL_NODE / 2
         {
-            let items = by_start
+            let items = ordered
+                .by_start
                 .iter()
                 .map(|(&(start, end, formula), &count)| Item {
                     start,
@@ -290,6 +325,11 @@ impl Node {
     /// reference here takes in `mid`.
     fn stab(&self, row: u32, mid: u32, out: &mut Vec<Addr>) {
         match self {
+            Self::One(item) => {
+                if item.start <= row && row <= item.end {
+                    out.push(item.formula);
+                }
+            }
             Self::Small(items) => out.extend(
                 items
                     .iter()
@@ -298,13 +338,14 @@ impl Node {
             ),
             // Above the midpoint every reference ends below `row`; below
             // it every one starts above.
-            Self::Large { by_start, .. } if row < mid => out.extend(
-                by_start
+            Self::Large(ordered) if row < mid => out.extend(
+                ordered
+                    .by_start
                     .range(..=(row, u32::MAX, LAST_ADDR))
                     .map(|(k, _)| k.2),
             ),
-            Self::Large { by_end, .. } => {
-                out.extend(by_end.range((row, 0, NO_ADDR)..).map(|(k, _)| k.2));
+            Self::Large(ordered) => {
+                out.extend(ordered.by_end.range((row, 0, NO_ADDR)..).map(|(k, _)| k.2));
             }
         }
     }

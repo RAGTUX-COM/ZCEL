@@ -1050,14 +1050,26 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   that are not binary, criteria other than equality, and the database
   functions.
 - **M** Shared formula representation to cut per-cell `Expr` memory; share
-  parsed defined names. Partly done 2026-11-09, by measuring what a cell
-  costs (`cargo run --release -p zcel_io --example heap_probe`) and
-  removing what was not needed: a number format's parsed form is shared
-  between its clones and each code is parsed once, so a date cell went
-  from 743 to 123 bytes; rows, call argument lists and dependency index
-  nodes no longer allocate room for four entries to hold one, so a cell
-  alone in its row went from 472 to 120 bytes and `=SUM(A1:D1)` from
-  1,131 to 515. Formulas are still parsed trees of their own.
+  parsed defined names. Done 2026-11-09 as far as measuring pointed
+  (`cargo run --release -p zcel_io --example heap_probe` prints what a
+  cell of each kind costs), short of sharing one tree between formulas:
+  - a number format's parsed form is shared between its clones and each
+    code is parsed once (a date cell: 743 to 123 bytes);
+  - rows, argument lists and dependency index nodes no longer allocate
+    room for four entries to hold one, and an index node holding one
+    reference holds it inline (a cell alone in its row: 472 to 120);
+  - an `Expr` node is 32 bytes, not 64: a called function's name is a
+    pointer to the one copy of that name (`FnName`), argument lists are
+    boxed slices, and the rare wide variants are boxed.
+  Together `=SUM(A1:D1)` went from 1,131 to 393 bytes and `=A1*B1-C1`
+  from 1,578 to 652. Defined names were already parsed once and
+  borrowed; only relative ones are re-read per formula. Not done: one
+  tree shared by the formulas of a filled column, which differ only by
+  row. The tree holds absolute cells and no record of which references
+  had a `$`, so sharing needs references kept relative in the tree and
+  an evaluator that offsets them, a change to every place that reads a
+  reference. What a formula still costs is its own tree, its entry in
+  the dependency index for each reference, and its text.
 - **M** ~~Streaming xlsx read: parse the zip once (it is opened six times
   today), stream sheet XML rather than reading it into a `String`, and avoid
   calamine's dense bounding-box range for sparse sheets, which can allocate

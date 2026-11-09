@@ -1563,7 +1563,7 @@ impl Parser<'_> {
         if self.peek() == Some(&Token::At) {
             self.pos += 1;
             let inner = self.implicit()?;
-            return Ok(self.node(Expr::Call("SINGLE".to_owned(), vec![inner]), start));
+            return Ok(self.node(Expr::Call("SINGLE".into(), [inner].into()), start));
         }
         self.primary()
     }
@@ -1593,7 +1593,7 @@ impl Parser<'_> {
                 }
                 match self.next() {
                     Some(Token::RParen) if parts.len() == 1 => Ok(parts.pop().expect("one part")),
-                    Some(Token::RParen) => Ok(self.node(Expr::Union(parts), at)),
+                    Some(Token::RParen) => Ok(self.node(Expr::Union(parts.into()), at)),
                     _ => err("Missing closing parenthesis", at),
                 }
             }
@@ -1692,11 +1692,11 @@ impl Parser<'_> {
             self.pos += 1;
             let range = self.range_from(start)?;
             return Ok(self.node(
-                Expr::External {
+                Expr::External(Box::new(super::ExternalRef {
                     book: book.to_owned(),
                     sheet: sheet.to_owned(),
                     range,
-                },
+                })),
                 at,
             ));
         }
@@ -1736,7 +1736,7 @@ impl Parser<'_> {
             if first != last {
                 return err(format!("Invalid reference \"{text}\""), ref_at);
             }
-            return Ok(self.node(Expr::SheetName(first, text), at));
+            return Ok(self.node(Expr::SheetName(first, text.into()), at));
         };
         if self.peek() == Some(&Token::Hash) {
             self.pos += 1;
@@ -1905,7 +1905,7 @@ impl Parser<'_> {
     }
 
     fn call_args(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
-        let mut args = self.arg_list(&name, at, name == "LAMBDA")?;
+        let args = self.arg_list(&name, at, name == "LAMBDA")?;
         if name == "LAMBDA" {
             // Every argument but the last names a parameter, once.
             let mut seen: Vec<String> = Vec::new();
@@ -1935,9 +1935,7 @@ impl Parser<'_> {
                 );
             }
         }
-        // Kept for as long as the formula is: no room to spare.
-        args.shrink_to_fit();
-        Ok(Expr::Call(name, args))
+        Ok(Expr::Call(name.into(), args.into()))
     }
 }
 
@@ -2097,13 +2095,14 @@ mod tests {
                     Expr::Range(CellRange::new(a("A1"), a("A3"))),
                     Expr::Number(4.)
                 ]
+                .into()
             )
         );
         assert_eq!(
             p("IF(A1,,1)"),
             Expr::Call(
                 "IF".into(),
-                vec![Expr::Ref(a("A1")), Expr::Empty, Expr::Number(1.)]
+                vec![Expr::Ref(a("A1")), Expr::Empty, Expr::Number(1.)].into()
             )
         );
         assert_eq!(p("foo"), Expr::Name("foo".into()));
@@ -2119,14 +2118,20 @@ mod tests {
         assert_eq!(p("$C:A"), cols(0, 2));
         assert_eq!(p("1:1"), rows(0, 0));
         assert_eq!(p("$2:5"), rows(1, 4));
-        assert_eq!(p("SUM(B:B)"), Expr::Call("SUM".into(), vec![cols(1, 1)]));
+        assert_eq!(
+            p("SUM(B:B)"),
+            Expr::Call("SUM".into(), vec![cols(1, 1)].into())
+        );
         assert_eq!(p("A"), Expr::Name("A".into()), "a lone column is a name");
         assert_eq!(
             p("(A1:B2,D4)"),
-            Expr::Union(vec![
-                Expr::Range(CellRange::new(a("A1"), a("B2"))),
-                Expr::Ref(a("D4"))
-            ])
+            Expr::Union(
+                vec![
+                    Expr::Range(CellRange::new(a("A1"), a("B2"))),
+                    Expr::Ref(a("D4"))
+                ]
+                .into()
+            )
         );
         assert_eq!(
             p("A1:B5 B3:C9"),
@@ -2139,7 +2144,7 @@ mod tests {
             p("SUM(A:A 2:2)"),
             Expr::Call(
                 "SUM".into(),
-                vec![Expr::Intersect(Box::new(cols(0, 0)), Box::new(rows(1, 1)))]
+                vec![Expr::Intersect(Box::new(cols(0, 0)), Box::new(rows(1, 1)))].into()
             )
         );
         assert_eq!(
@@ -2152,6 +2157,7 @@ mod tests {
                         Expr::Range(CellRange::new(a("B1"), a("B9"))),
                         Expr::Number(3.)
                     ]
+                    .into()
                 ))
             )
         );
@@ -2160,7 +2166,7 @@ mod tests {
             Expr::RangeOf(
                 Box::new(Expr::Call(
                     "OFFSET".into(),
-                    vec![Expr::Ref(a("A1")), Expr::Number(1.), Expr::Number(0.)]
+                    vec![Expr::Ref(a("A1")), Expr::Number(1.), Expr::Number(0.)].into()
                 )),
                 Box::new(Expr::Ref(a("C5")))
             )
@@ -2171,14 +2177,14 @@ mod tests {
                 BinaryOp::Mul,
                 Expr::Call(
                     "SINGLE".into(),
-                    vec![Expr::Range(CellRange::new(a("A1"), a("A3")))]
+                    vec![Expr::Range(CellRange::new(a("A1"), a("A3")))].into()
                 ),
                 Expr::Number(2.)
             )
         );
         assert_eq!(
             p("@Total"),
-            Expr::Call("SINGLE".into(), vec![Expr::Name("Total".into())])
+            Expr::Call("SINGLE".into(), vec![Expr::Name("Total".into())].into())
         );
         // Spaces that do not sit between two references are just spaces.
         assert_eq!(
@@ -2207,6 +2213,7 @@ mod tests {
                     SheetId(3),
                     CellRange::single(a("A1"))
                 )]
+                .into()
             )
         );
         assert_eq!(
@@ -2493,7 +2500,7 @@ mod tests {
             p("SUM('My Sheet'!A1:A3)").unwrap(),
             Expr::Call(
                 "SUM".into(),
-                vec![Expr::SheetRef(SheetId(3), CellRange::new(a("A1"), a("A3")))]
+                vec![Expr::SheetRef(SheetId(3), CellRange::new(a("A1"), a("A3")))].into()
             )
         );
         assert_eq!(
@@ -2575,14 +2582,14 @@ mod tests {
         assert_eq!(p("b2#"), Expr::Spill(None, a("B2")));
         assert_eq!(
             p("SUM(A1#)"),
-            Expr::Call("SUM".into(), vec![Expr::Spill(None, a("A1"))])
+            Expr::Call("SUM".into(), vec![Expr::Spill(None, a("A1"))].into())
         );
         // An error value after a reference is still an error value.
         assert_eq!(
             p("IFERROR(A1,#N/A)"),
             Expr::Call(
                 "IFERROR".into(),
-                vec![Expr::Ref(a("A1")), Expr::Error(CellError::NA)]
+                vec![Expr::Ref(a("A1")), Expr::Error(CellError::NA)].into()
             )
         );
         let lookup = |name: &str| (name == "Data").then_some(SheetId(2));
