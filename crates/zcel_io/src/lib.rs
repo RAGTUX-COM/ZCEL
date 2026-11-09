@@ -815,6 +815,15 @@ mod tests {
         book.set_style(sheet, range("A1", "F1"), header);
         book.set_style(
             sheet,
+            range("B3", "B3"),
+            StylePatch {
+                font_family: Some(Some(zcel_core::FontFamily::named("Arial"))),
+                font_size: Some(Some(zcel_core::FontSize::from_points(14.))),
+                ..StylePatch::default()
+            },
+        );
+        book.set_style(
+            sheet,
             range("A2", "A3"),
             StylePatch {
                 italic: Some(true),

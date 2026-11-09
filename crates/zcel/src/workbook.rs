@@ -604,23 +604,20 @@ impl Workbook {
         }
     }
 
-    /// Height that the wrapped text in `row` needs (auto-fit), or `None`
-    /// when nothing in it wraps.
+    /// Height that the wrapped text and larger fonts in `row` need
+    /// (auto-fit), or `None` when nothing in it needs more than a line.
     fn fitted_height(&self, row: u32, window: &Window) -> Option<f32> {
         let line = CellRange::new(CellRef::new(row, 0), CellRef::new(row, MAX_COLS - 1));
         self.state
             .values_in(line)
-            .filter_map(|(at, value)| match value {
-                CellValue::Text(text) => Some((at, text)),
-                _ => None,
-            })
             .filter(|(at, _)| self.state.merge_at(*at).is_none())
-            .filter_map(|(at, text)| {
+            .filter_map(|(at, value)| {
                 let style = self.state.style_at(at);
-                let width = self.state.col_width(at.col) - crate::state::CELL_CHROME;
-                style
-                    .wrap
-                    .then(|| styling::wrapped_height(window, text, &style, width))
+                GridState::content_height(value, &style, |text, width| {
+                    let width =
+                        width.unwrap_or(self.state.col_width(at.col) - crate::state::CELL_CHROME);
+                    styling::wrapped_height(window, text, &style, width)
+                })
             })
             .fold(None, |max: Option<f32>, h| {
                 Some(max.map_or(h, |m| m.max(h)))

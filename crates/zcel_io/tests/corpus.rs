@@ -195,7 +195,7 @@ fn saving_and_loading_again_keeps_what_the_book_holds() {
 /// sheet default, a hidden row and a hidden column, all read.
 #[test]
 fn the_styles_file_has_wrap_text_and_row_heights() {
-    use zcel_core::{HAlign, Rotation, RowHeight};
+    use zcel_core::{FontFamily, FontSize, HAlign, Rotation, RowHeight};
     let path = corpus()
         .into_iter()
         .find(|p| name(p) == "styles.xlsx")
@@ -211,6 +211,15 @@ fn the_styles_file_has_wrap_text_and_row_heights() {
     assert_eq!(style("B20").rotation, Rotation::Degrees(45), "rotated 45");
     assert_eq!(style("B21").rotation, Rotation::Stacked, "vertical text");
     assert!(style("B22").shrink, "shrink");
+    assert_eq!(style("B23").font_family, Some(FontFamily::named("Arial")));
+    assert_eq!(style("B23").font_size, Some(FontSize::from_points(14.)));
+    assert_eq!(
+        style("B24").font_family,
+        Some(FontFamily::named("Courier New"))
+    );
+    assert_eq!(style("B24").font_size, Some(FontSize::from_points(9.)));
+    assert_eq!(style("B22").font_family, None, "Calibri 11 is the default");
+    assert_eq!(style("B22").font_size, None);
     // The seed set the default to 18 and rows 18 and 32 to 40 and 30;
     // Excel keeps heights in whole pixels, so 40 became 39.75.
     assert_eq!(book.default_row_height(sheet), 18.);

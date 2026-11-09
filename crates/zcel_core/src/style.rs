@@ -1,6 +1,66 @@
-//! How a cell looks besides its number format: font emphasis and colour,
-//! fill, alignment (including wrapping, indent, rotation and shrinking)
-//! and borders.
+//! How a cell looks besides its number format: font family, size,
+//! emphasis and colour, fill, alignment (including wrapping, indent,
+//! rotation and shrinking) and borders.
+
+use std::sync::{OnceLock, RwLock};
+
+/// A font family by name, such as `Arial`. Names are interned so a style
+/// stays small and copyable; a book sees a handful of families at most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FontFamily(u16);
+
+fn families() -> &'static RwLock<Vec<&'static str>> {
+    static FAMILIES: OnceLock<RwLock<Vec<&'static str>>> = OnceLock::new();
+    FAMILIES.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+impl FontFamily {
+    /// The family called `name`, as a file or a menu names it.
+    pub fn named(name: &str) -> Self {
+        let name = name.trim();
+        let found = families()
+            .read()
+            .expect("the font table is not poisoned")
+            .iter()
+            .position(|n| *n == name);
+        if let Some(index) = found {
+            return Self(index as u16);
+        }
+        let mut table = families().write().expect("the font table is not poisoned");
+        // Another thread may have added it since the read.
+        let index = match table.iter().position(|n| *n == name) {
+            Some(index) => index,
+            None => {
+                table.push(Box::leak(name.to_owned().into_boxed_str()));
+                table.len() - 1
+            }
+        };
+        Self(u16::try_from(index).expect("fewer than 65 536 font families"))
+    }
+
+    pub fn name(self) -> &'static str {
+        families().read().expect("the font table is not poisoned")[usize::from(self.0)]
+    }
+}
+
+/// A font size in points, kept to a hundredth of a point as files write
+/// sizes such as 10.5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FontSize(u16);
+
+impl FontSize {
+    /// The largest size files allow, in points.
+    pub const MAX_POINTS: f32 = 409.5;
+
+    /// A size in points, rounded to a hundredth, at least one point.
+    pub fn from_points(points: f32) -> Self {
+        Self((points.clamp(1., Self::MAX_POINTS) * 100.).round() as u16)
+    }
+
+    pub fn points(self) -> f32 {
+        f32::from(self.0) / 100.
+    }
+}
 
 /// Text rotation of a cell. Files store angles from -90 to 90 degrees
 /// (counter-clockwise positive), or letters stacked one above the other.
@@ -226,6 +286,10 @@ impl Borders {
 /// borders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct CellStyle {
+    /// `None` is the book's default font (Calibri in new books).
+    pub font_family: Option<FontFamily>,
+    /// `None` is the default size (11 points in new books).
+    pub font_size: Option<FontSize>,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -257,6 +321,8 @@ impl CellStyle {
 /// `Some` field replaces that attribute, `None` fields leave it alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct StylePatch {
+    pub font_family: Option<Option<FontFamily>>,
+    pub font_size: Option<Option<FontSize>>,
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub underline: Option<bool>,
@@ -279,6 +345,8 @@ impl StylePatch {
     /// A patch that sets every attribute to `style`'s.
     pub fn from_style(style: CellStyle) -> Self {
         Self {
+            font_family: Some(style.font_family),
+            font_size: Some(style.font_size),
             bold: Some(style.bold),
             italic: Some(style.italic),
             underline: Some(style.underline),
@@ -336,6 +404,8 @@ impl StylePatch {
                 *to = v;
             }
         }
+        set(&mut style.font_family, self.font_family);
+        set(&mut style.font_size, self.font_size);
         set(&mut style.bold, self.bold);
         set(&mut style.italic, self.italic);
         set(&mut style.underline, self.underline);
@@ -361,6 +431,8 @@ impl StylePatch {
                 *own = None;
             }
         }
+        unset(&mut self.font_family, &newer.font_family);
+        unset(&mut self.font_size, &newer.font_size);
         unset(&mut self.bold, &newer.bold);
         unset(&mut self.italic, &newer.italic);
         unset(&mut self.underline, &newer.underline);
@@ -447,6 +519,31 @@ mod tests {
         .apply(&mut style);
         assert!(style.wrap && !style.shrink);
         assert_eq!((style.indent, style.rotation), (2, Rotation::Degrees(-45)));
+    }
+
+    #[test]
+    fn font_families_are_interned_and_sizes_kept_to_a_hundredth() {
+        let arial = FontFamily::named("Arial");
+        assert_eq!(FontFamily::named(" Arial "), arial);
+        assert_eq!(arial.name(), "Arial");
+        assert_ne!(FontFamily::named("arial"), arial, "names are exact");
+        assert_eq!(FontSize::from_points(10.5).points(), 10.5);
+        assert_eq!(FontSize::from_points(11.004).points(), 11.);
+        assert_eq!(FontSize::from_points(0.).points(), 1.);
+        assert_eq!(FontSize::from_points(1000.).points(), FontSize::MAX_POINTS);
+        assert!(FontSize::from_points(9.) < FontSize::from_points(14.));
+
+        let mut style = CellStyle::default();
+        StylePatch {
+            font_family: Some(Some(arial)),
+            font_size: Some(Some(FontSize::from_points(14.))),
+            ..StylePatch::default()
+        }
+        .apply(&mut style);
+        assert_eq!(style.font_family, Some(arial));
+        assert_eq!(style.font_size.map(FontSize::points), Some(14.));
+        StylePatch::clear().apply(&mut style);
+        assert!(style.is_default());
     }
 
     #[test]

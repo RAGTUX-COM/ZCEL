@@ -5,12 +5,15 @@ use gpui::{
     Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem, Rgba, Styled, Window, actions,
     div, prelude::*, px, rgb,
 };
-use zcel_core::{Border, CellRef, CellStyle, CellValue, Color, HAlign, Side, VAlign};
+use zcel_core::{
+    Border, CellRef, CellStyle, CellValue, Color, FontFamily, FontSize, HAlign, Side, VAlign,
+};
 
 use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook};
-use crate::state::{FontToggle, ROW_CHROME};
+use crate::state::{DEFAULT_FONT_POINTS, FontToggle, ROW_CHROME};
 
-/// The grid's font size in pixels (`text_sm`).
+/// The grid's font size in pixels (`text_sm`), which draws text of
+/// [`DEFAULT_FONT_POINTS`].
 const FONT_SIZE: f32 = 14.;
 /// Shrink-to-fit never goes below this font size.
 const MIN_FONT_SIZE: f32 = 6.;
@@ -43,8 +46,53 @@ actions!(
         NoBorders,
         ClearFormatting,
         ToggleWrap,
+        FontDefault,
+        FontArial,
+        FontCalibri,
+        FontCourierNew,
+        FontGeorgia,
+        FontHelvetica,
+        FontTimesNewRoman,
+        FontVerdana,
+        FontSizeDefault,
+        FontSize8,
+        FontSize9,
+        FontSize10,
+        FontSize11,
+        FontSize12,
+        FontSize14,
+        FontSize16,
+        FontSize18,
+        FontSize20,
+        FontSize24,
+        FontSize28,
+        FontSize36,
+        IncreaseFontSize,
+        DecreaseFontSize,
     ]
 );
+
+/// The families the Font menu offers, besides the default.
+const FAMILIES: [&str; 7] = [
+    "Arial",
+    "Calibri",
+    "Courier New",
+    "Georgia",
+    "Helvetica",
+    "Times New Roman",
+    "Verdana",
+];
+
+/// The sizes the Font Size menu offers, in points.
+const SIZES: [f32; 12] = [8., 9., 10., 11., 12., 14., 16., 18., 20., 24., 28., 36.];
+
+fn family(name: &str) -> Option<FontFamily> {
+    Some(FontFamily::named(name))
+}
+
+fn size(points: f32) -> Option<FontSize> {
+    Some(FontSize::from_points(points))
+}
 
 const RED: Color = Color::rgb(0xFF0000);
 const GREEN: Color = Color::rgb(0x00B050);
@@ -88,6 +136,29 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
         NoBorders => |s| s.set_all_borders(None),
         ClearFormatting => |s| s.clear_formatting(),
         ToggleWrap => |s| s.toggle_wrap(),
+        FontDefault => |s| s.set_font_family(None),
+        FontArial => |s| s.set_font_family(family("Arial")),
+        FontCalibri => |s| s.set_font_family(family("Calibri")),
+        FontCourierNew => |s| s.set_font_family(family("Courier New")),
+        FontGeorgia => |s| s.set_font_family(family("Georgia")),
+        FontHelvetica => |s| s.set_font_family(family("Helvetica")),
+        FontTimesNewRoman => |s| s.set_font_family(family("Times New Roman")),
+        FontVerdana => |s| s.set_font_family(family("Verdana")),
+        FontSizeDefault => |s| s.set_font_size(None),
+        FontSize8 => |s| s.set_font_size(size(8.)),
+        FontSize9 => |s| s.set_font_size(size(9.)),
+        FontSize10 => |s| s.set_font_size(size(10.)),
+        FontSize11 => |s| s.set_font_size(size(11.)),
+        FontSize12 => |s| s.set_font_size(size(12.)),
+        FontSize14 => |s| s.set_font_size(size(14.)),
+        FontSize16 => |s| s.set_font_size(size(16.)),
+        FontSize18 => |s| s.set_font_size(size(18.)),
+        FontSize20 => |s| s.set_font_size(size(20.)),
+        FontSize24 => |s| s.set_font_size(size(24.)),
+        FontSize28 => |s| s.set_font_size(size(28.)),
+        FontSize36 => |s| s.set_font_size(size(36.)),
+        IncreaseFontSize => |s| s.change_font_size(true),
+        DecreaseFontSize => |s| s.change_font_size(false),
     })
 }
 
@@ -105,6 +176,16 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     // Strikethrough is Cmd+Shift+X in Excel for Mac and Ctrl+5 elsewhere.
     bindings.push(KeyBinding::new("cmd-shift-x", ToggleStrikethrough, ctx));
     bindings.push(KeyBinding::new("ctrl-5", ToggleStrikethrough, ctx));
+    // Font size steps are Cmd+Shift+> and Cmd+Shift+<; Shift+. and Shift+,
+    // are reported as either key depending on the platform.
+    for m in ["cmd", "ctrl"] {
+        bindings.extend([
+            KeyBinding::new(&format!("{m}->"), IncreaseFontSize, ctx),
+            KeyBinding::new(&format!("{m}-shift-."), IncreaseFontSize, ctx),
+            KeyBinding::new(&format!("{m}-<"), DecreaseFontSize, ctx),
+            KeyBinding::new(&format!("{m}-shift-,"), DecreaseFontSize, ctx),
+        ]);
+    }
     bindings
 }
 
@@ -122,6 +203,41 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::action("Align Right", AlignRight),
         MenuItem::action("Wrap Text", ToggleWrap),
         MenuItem::separator(),
+        MenuItem::submenu(Menu {
+            name: "Font".into(),
+            items: vec![
+                MenuItem::action("Default", FontDefault),
+                MenuItem::separator(),
+                MenuItem::action(FAMILIES[0], FontArial),
+                MenuItem::action(FAMILIES[1], FontCalibri),
+                MenuItem::action(FAMILIES[2], FontCourierNew),
+                MenuItem::action(FAMILIES[3], FontGeorgia),
+                MenuItem::action(FAMILIES[4], FontHelvetica),
+                MenuItem::action(FAMILIES[5], FontTimesNewRoman),
+                MenuItem::action(FAMILIES[6], FontVerdana),
+            ],
+        }),
+        MenuItem::submenu(Menu {
+            name: "Font Size".into(),
+            items: vec![
+                MenuItem::action("Increase Font Size", IncreaseFontSize),
+                MenuItem::action("Decrease Font Size", DecreaseFontSize),
+                MenuItem::separator(),
+                MenuItem::action("Default", FontSizeDefault),
+                MenuItem::action(size_label(SIZES[0]), FontSize8),
+                MenuItem::action(size_label(SIZES[1]), FontSize9),
+                MenuItem::action(size_label(SIZES[2]), FontSize10),
+                MenuItem::action(size_label(SIZES[3]), FontSize11),
+                MenuItem::action(size_label(SIZES[4]), FontSize12),
+                MenuItem::action(size_label(SIZES[5]), FontSize14),
+                MenuItem::action(size_label(SIZES[6]), FontSize16),
+                MenuItem::action(size_label(SIZES[7]), FontSize18),
+                MenuItem::action(size_label(SIZES[8]), FontSize20),
+                MenuItem::action(size_label(SIZES[9]), FontSize24),
+                MenuItem::action(size_label(SIZES[10]), FontSize28),
+                MenuItem::action(size_label(SIZES[11]), FontSize36),
+            ],
+        }),
         MenuItem::submenu(Menu {
             name: "Font Color".into(),
             items: vec![
@@ -156,12 +272,37 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     ]
 }
 
+fn size_label(points: f32) -> String {
+    format!("{points}")
+}
+
 pub(super) fn color(c: Color) -> Rgba {
     rgb(c.to_rgb())
 }
 
+/// The size a cell's text draws at, in pixels: the grid's font size
+/// scaled by the cell's own point size, if it has one.
+pub(super) fn font_px(style: &CellStyle) -> f32 {
+    style
+        .font_size
+        .map_or(FONT_SIZE, |s| FONT_SIZE * s.points() / DEFAULT_FONT_POINTS)
+}
+
+/// The height of a line of a cell's text, in pixels.
+pub(super) fn line_px(style: &CellStyle) -> f32 {
+    LINE_H * font_px(style) / FONT_SIZE
+}
+
 /// `el` with its text drawn in a cell's font and colour.
 pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
+    if let Some(family) = style.font_family {
+        el = el.font_family(family.name());
+    }
+    if style.font_size.is_some() {
+        el = el
+            .text_size(px(font_px(style)))
+            .line_height(px(line_px(style)));
+    }
     if style.bold {
         el = el.font_weight(FontWeight::BOLD);
     }
@@ -180,9 +321,15 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     el
 }
 
-/// The grid's text style, bold or italic as `style` says.
+/// The grid's text style in the cell's family and size, bold or italic
+/// as `style` says.
 fn text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
     let mut text_style = window.text_style();
+    if let Some(family) = style.font_family {
+        text_style.font_family = family.name().into();
+    }
+    text_style.font_size = px(font_px(style)).into();
+    text_style.line_height = px(line_px(style)).into();
     if style.bold {
         text_style.font_weight = FontWeight::BOLD;
     }
@@ -192,13 +339,14 @@ fn text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
     text_style
 }
 
-/// Width of `text` in the grid's font, bold or italic as `style` says.
+/// Width of `text` in the cell's font, bold or italic as `style` says.
 pub(super) fn styled_text_width(window: &Window, text: &str, style: &CellStyle) -> f32 {
     let text_style = text_style(window, style);
     let run = text_style.to_run(text.len());
-    let line = window
-        .text_system()
-        .shape_line(text.to_owned().into(), px(FONT_SIZE), &[run], None);
+    let line =
+        window
+            .text_system()
+            .shape_line(text.to_owned().into(), px(font_px(style)), &[run], None);
     f32::from(line.width)
 }
 
@@ -211,7 +359,7 @@ pub(super) fn wrapped_height(window: &Window, text: &str, style: &CellStyle, wid
         .text_system()
         .shape_text(
             text.to_owned().into(),
-            px(FONT_SIZE),
+            px(font_px(style)),
             &[run],
             Some(px(width.max(1.))),
             None,
@@ -223,11 +371,11 @@ pub(super) fn wrapped_height(window: &Window, text: &str, style: &CellStyle, wid
                 .sum::<usize>()
                 .max(1)
         });
-    lines as f32 * LINE_H + ROW_CHROME
+    lines as f32 * line_px(style) + ROW_CHROME
 }
 
 /// The font size that fits `text` in `room` pixels for a shrink-to-fit
-/// cell, or `None` when the grid's font already does.
+/// cell, or `None` when the cell's font already does.
 pub(super) fn shrunk_font_size(
     window: &Window,
     text: &str,
@@ -235,7 +383,7 @@ pub(super) fn shrunk_font_size(
     room: f32,
 ) -> Option<f32> {
     let width = styled_text_width(window, text, style);
-    (width > room && room > 0.).then(|| (FONT_SIZE * room / width).floor().max(MIN_FONT_SIZE))
+    (width > room && room > 0.).then(|| (font_px(style) * room / width).floor().max(MIN_FONT_SIZE))
 }
 
 /// A cell's contents placed as its alignment says, with the cell's
