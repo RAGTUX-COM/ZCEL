@@ -253,6 +253,7 @@ impl GridState {
             names: None,
             validation: Some(before),
             links: None,
+            notes: None,
             size: None,
             sheet: None,
             view: self.view(),

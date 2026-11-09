@@ -172,6 +172,7 @@ mod find;
 mod links;
 mod merges;
 mod name_box;
+mod notes;
 mod panes;
 mod styling;
 mod tabs;
@@ -372,6 +373,10 @@ pub struct Workbook {
     find: find::FindBar,
     /// The link bar.
     links: links::LinkBar,
+    /// The note bar.
+    notes: notes::NoteBar,
+    /// The cell the pointer is over, for the note it shows.
+    hover: Option<CellRef>,
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
     /// The Data Validation dialog and list dropdown.
@@ -411,6 +416,8 @@ impl Workbook {
             name_box_focus: cx.focus_handle(),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
+            notes: notes::NoteBar::new(cx),
+            hover: None,
             filter_menu: None,
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
@@ -543,6 +550,9 @@ impl Workbook {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if event.pressed_button.is_none() {
+            self.hover_cell(cell, cx);
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             return;
         }
@@ -1103,10 +1113,15 @@ impl Workbook {
             - tabs::TAB_BAR_H
             - self.find.height()
             - self.links.height()
+            - self.notes.height()
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
         // Where the cell area starts, from the top of the window.
-        let top = BAR_H + self.find.height() + self.links.height() + self.conditional.height();
+        let top = BAR_H
+            + self.find.height()
+            + self.links.height()
+            + self.notes.height()
+            + self.conditional.height();
         // Rows whose text wraps take the height that text needs.
         self.state.fit_wrapped_rows(|text, style, width| {
             styling::wrapped_height(window, text, style, width)
@@ -1254,6 +1269,7 @@ impl Workbook {
                     .overflow_hidden()
                     .children(outlines)
                     .children(self.validation_marks((grid_w, grid_h), cx))
+                    .children(self.note_marks((grid_w, grid_h)))
                     .children(fill_handle),
             )
     }
@@ -1611,9 +1627,11 @@ impl Render for Workbook {
 
         let root = self.find_actions(root, cx);
         let root = self.link_actions(root, cx);
+        let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
+        let note_bar = self.render_note_bar(window, cx);
         let rule_bar = self.render_rule_bar(window, cx);
         let rules_panel = self.render_rules_panel(cx);
         let tabs = self.render_tabs(window, cx);
@@ -1622,6 +1640,7 @@ impl Render for Workbook {
         root.child(self.render_formula_bar(cx))
             .children(find_bar)
             .children(link_bar)
+            .children(note_bar)
             .children(rule_bar)
             .child(grid)
             .child(tabs)
@@ -1705,6 +1724,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(styling::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
+    bindings.extend(notes::key_bindings());
     bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
@@ -1759,6 +1779,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             ]
             .into_iter()
             .chain(links::menu_items())
+            .chain(notes::menu_items())
             .collect(),
         },
         panes::view_menu(),

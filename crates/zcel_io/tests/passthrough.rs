@@ -156,6 +156,7 @@ const OWNED_ELEMENTS: &[&str] = &[
     "conditionalFormatting",
     "dataValidations",
     "hyperlinks",
+    "legacyDrawing",
     "extLst",
 ];
 
@@ -170,8 +171,13 @@ fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
         let (before, after) = (entries(&path), entries(&saved));
 
         for (name, bytes) in &before {
-            // Sheet relationships are checked below, hyperlinks aside.
-            if OWNED_PARTS.contains(&name.as_str()) || name.starts_with("xl/worksheets/_rels/") {
+            // Sheet relationships are checked below, hyperlinks aside. Notes
+            // (comments and their drawing) are the book's and written afresh.
+            if OWNED_PARTS.contains(&name.as_str())
+                || name.starts_with("xl/worksheets/_rels/")
+                || name.starts_with("xl/comments")
+                || name.contains("/vmlDrawing")
+            {
                 continue;
             }
             let Some(now) = after.get(name) else {
@@ -219,7 +225,10 @@ fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
                 .map(|b| children(&String::from_utf8(b.clone()).unwrap()))
                 .unwrap_or_default();
             for (_, rel) in children(&String::from_utf8(bytes.clone()).unwrap()) {
-                if rel.contains("relationships/hyperlink\"") {
+                if rel.contains("relationships/hyperlink\"")
+                    || rel.contains("relationships/comments\"")
+                    || rel.contains("relationships/vmlDrawing\"")
+                {
                     continue;
                 }
                 assert!(
@@ -423,4 +432,106 @@ fn a_book_not_loaded_from_a_package_is_written_from_scratch() {
     let after = entries(&path);
     assert!(!after.contains_key("xl/charts/chart1.xml"));
     assert_eq!(zcel_io::load(&path).unwrap().book.sheet_count(), 1);
+}
+
+/// Threaded comments are read with their replies and carried through a
+/// save untouched, while a plain note on another sheet is written afresh.
+#[test]
+fn threaded_comments_are_shown_and_kept_while_notes_are_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    const THREAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="B2" dT="2026-11-09T09:00:00.00" personId="{P1}" id="{C1}"><text>Is this right?</text></threadedComment><threadedComment ref="B2" dT="2026-11-09T09:05:00.00" personId="{P2}" id="{C2}" parentId="{C1}"><text>Yes, checked.</text></threadedComment></ThreadedComments>"#;
+    const PERSONS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<personList xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><person displayName="Ada" id="{P1}" userId="ada" providerId="None"/><person displayName="Bob" id="{P2}" userId="bob" providerId="None"/></personList>"#;
+    const LEGACY: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>tc=Ada</author></authors><commentList><comment ref="B2" authorId="0"><text><t>[Threaded comment] Is this right?</t></text></comment></commentList></comments>"#;
+    const VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="_x0000_s1025" type="#_x0000_t202"/></xml>"##;
+    const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/><Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/></Relationships>"#;
+    let path = patched(
+        excel_made(),
+        dir.path(),
+        "threaded.xlsx",
+        &[
+            ("xl/threadedComments/threadedComment1.xml", THREAD),
+            ("xl/persons/person.xml", PERSONS),
+            ("xl/comments1.xml", LEGACY),
+            ("xl/drawings/vmlDrawing1.vml", VML),
+            ("xl/worksheets/_rels/sheet1.xml.rels", RELS),
+        ],
+        |name, xml| match name {
+            "[Content_Types].xml" => {
+                *xml = xml.replace(
+                    "</Types>",
+                    "<Default Extension=\"vml\" ContentType=\"application/vnd.openxmlformats-officedocument.vmlDrawing\"/>\
+                     <Override PartName=\"/xl/comments1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml\"/>\
+                     <Override PartName=\"/xl/threadedComments/threadedComment1.xml\" ContentType=\"application/vnd.ms-excel.threadedcomments+xml\"/>\
+                     <Override PartName=\"/xl/persons/person.xml\" ContentType=\"application/vnd.ms-excel.person+xml\"/></Types>",
+                );
+            }
+            "xl/_rels/workbook.xml.rels" => {
+                *xml = xml.replace(
+                    "</Relationships>",
+                    "<Relationship Id=\"rId9\" Type=\"http://schemas.microsoft.com/office/2017/10/relationships/person\" Target=\"persons/person.xml\"/></Relationships>",
+                );
+            }
+            "xl/worksheets/sheet1.xml" => {
+                *xml = xml.replace("</worksheet>", "<legacyDrawing r:id=\"rId1\"/></worksheet>");
+            }
+            _ => {}
+        },
+    );
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let budget = book.sheet_by_name("Budget").unwrap();
+    let thread = book.note_at(budget, "B2".parse().unwrap()).unwrap();
+    assert!(thread.threaded);
+    assert_eq!(thread.author.as_deref(), Some("Ada"));
+    assert_eq!(thread.text, "Is this right?");
+    assert_eq!(thread.replies.len(), 1);
+    assert_eq!(thread.replies[0].author.as_deref(), Some("Bob"));
+    assert_eq!(thread.replies[0].text, "Yes, checked.");
+    assert!(book.has_threaded_comments(budget));
+
+    let data = book.sheet_by_name("Q1 Data").unwrap();
+    book.set_note(
+        data,
+        "A1".parse().unwrap(),
+        Some(zcel_core::Note::new("Plain note", Some("zcel"))),
+    );
+    let saved = dir.path().join("threaded-again.xlsx");
+    zcel_io::save_as(&book, budget, &saved, Some(&path)).unwrap();
+    let (before, after) = (entries(&path), entries(&saved));
+    for part in [
+        "xl/threadedComments/threadedComment1.xml",
+        "xl/persons/person.xml",
+        "xl/comments1.xml",
+        "xl/drawings/vmlDrawing1.vml",
+        "xl/worksheets/_rels/sheet1.xml.rels",
+    ] {
+        assert_eq!(before[part], after[part], "{part}");
+    }
+    assert!(xml(&after, "xl/worksheets/sheet1.xml").contains("<legacyDrawing r:id=\"rId1\"/>"));
+    // The plain note went into parts of its own, beside the kept ones.
+    let sheet2_rels = xml(&after, "xl/worksheets/_rels/sheet2.xml.rels");
+    assert!(sheet2_rels.contains("comments2.xml"), "{sheet2_rels}");
+    assert!(after.contains_key("xl/comments2.xml"));
+    let types = xml(&after, "[Content_Types].xml");
+    assert!(types.contains("/xl/comments2.xml"), "{types}");
+    assert_eq!(types.matches("Extension=\"vml\"").count(), 1, "{types}");
+
+    let again = zcel_io::load(&saved).unwrap().book;
+    let budget = again.sheet_by_name("Budget").unwrap();
+    assert!(
+        again
+            .note_at(budget, "B2".parse().unwrap())
+            .unwrap()
+            .threaded
+    );
+    let data = again.sheet_by_name("Q1 Data").unwrap();
+    assert_eq!(
+        again
+            .note_at(data, "A1".parse().unwrap())
+            .map(|n| n.text.as_str()),
+        Some("Plain note")
+    );
 }

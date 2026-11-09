@@ -44,6 +44,8 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod notes;
+use notes::NoteStep;
 
 pub use merges::MergeKind;
 pub use validation::AlertChoice;
@@ -94,6 +96,8 @@ struct Change {
     validation: Option<ValidationStep>,
     /// Hyperlinks, to put back.
     links: Option<LinkStep>,
+    /// Notes, to put back.
+    notes: Option<NoteStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -526,6 +530,7 @@ impl GridState {
                 names: None,
                 validation: None,
                 links: None,
+                notes: None,
                 size: None,
                 sheet: Some(SheetStep::Added(sheet)),
                 view,
@@ -552,6 +557,7 @@ impl GridState {
             names: None,
             validation: None,
             links: None,
+            notes: None,
             size: None,
             sheet: Some(SheetStep::Renamed(self.sheet, old)),
             view: self.view(),
@@ -786,6 +792,7 @@ impl GridState {
             names: None,
             validation: None,
             links: None,
+            notes: None,
             size: Some(size),
             sheet: None,
             view,
@@ -1560,6 +1567,7 @@ impl GridState {
             names: None,
             validation: None,
             links: None,
+            notes: None,
             size: None,
             sheet: None,
             view,
@@ -1582,6 +1590,7 @@ impl GridState {
             names: None,
             validation: None,
             links: None,
+            notes: None,
             size: None,
             sheet: None,
             view: self.view(),
@@ -1659,6 +1668,7 @@ impl GridState {
             names: None,
             validation: None,
             links: None,
+            notes: None,
             size: None,
             sheet: None,
             view,
@@ -1733,6 +1743,7 @@ impl GridState {
         });
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let links = change.links.map(|step| step.restore(&mut self.book));
+        let notes = change.notes.map(|step| step.restore(&mut self.book));
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -1760,6 +1771,7 @@ impl GridState {
             names,
             validation,
             links,
+            notes,
             size,
             sheet: sheet_step,
             view,

@@ -120,6 +120,7 @@ fn snapshot(book: &Book, sheet: SheetId) -> Vec<String> {
         .collect();
     links.sort();
     out.push(format!("links {links:?}"));
+    out.push(format!("notes {:?}", book.notes(sheet)));
     out.push(format!("validations {}", book.validations(sheet).len()));
     out.push(format!("conditional {:?}", book.conditional_rules(sheet)));
     out.push(format!("visibility {:?}", book.sheet_visibility(sheet)));

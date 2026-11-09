@@ -448,6 +448,18 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("hyperlinks"),
     }
+    match package::read_notes(path) {
+        Some(notes) => {
+            for (name, notes) in notes {
+                if let Some(sheet) = sheet_named(&name) {
+                    for (at, note) in notes {
+                        book.set_note(sheet, at, Some(note));
+                    }
+                }
+            }
+        }
+        None => report.unreadable("notes"),
+    }
 
     match layout::read_layout(path) {
         Some(layouts) => {
@@ -610,6 +622,20 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
             worksheet.set_freeze_panes(frozen.rows, frozen.cols as u16)?;
         }
         merges::write_merges(book, sheet, worksheet)?;
+        // Notes, unless the sheet has threaded comments, which a save into
+        // the file keeps as they were.
+        if !book.has_threaded_comments(sheet)
+            && let Some(notes) = book.notes(sheet)
+        {
+            for (at, note) in notes {
+                let mut written = rust_xlsxwriter::Note::new(note.text.clone());
+                written = match &note.author {
+                    Some(author) => written.set_author(author),
+                    None => written.set_author("").add_author_prefix(false),
+                };
+                worksheet.insert_note(at.row, at.col as u16, &written)?;
+            }
+        }
         // Empty cells that are styled are written blank, keeping the style.
         for at in book.styled_cells(sheet) {
             if !book.is_occupied(sheet, at) {
@@ -1671,6 +1697,38 @@ mod tests {
         assert_eq!(find("Local").scope(), Some(book.first_sheet()));
         assert!(find("Elsewhere").is_opaque());
         assert_eq!(find("Elsewhere").formula(), "[1]Sheet1!$A$1");
+    }
+
+    #[test]
+    fn xlsx_round_trips_notes() {
+        use zcel_core::Note;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("B2"), "42").unwrap();
+        book.set_note(s, at("B2"), Some(Note::new("The answer.", Some("zcel"))));
+        book.set_note(
+            s,
+            at("C4"),
+            Some(Note::new("A longer note\nover two lines & more.", None)),
+        );
+        save(&book, s, &path).unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert!(loaded.report.is_empty(), "{:?}", loaded.report);
+        let book = loaded.book;
+        let s = book.first_sheet();
+        let b2 = book.note_at(s, at("B2")).unwrap();
+        assert_eq!(
+            (b2.author.as_deref(), b2.text.as_str()),
+            (Some("zcel"), "The answer.")
+        );
+        let c4 = book.note_at(s, at("C4")).unwrap();
+        assert_eq!(c4.author, None);
+        assert_eq!(c4.text, "A longer note\nover two lines & more.");
+        assert!(!c4.threaded && c4.replies.is_empty());
+        assert_eq!(book.notes(s).map(|n| n.len()), Some(2));
     }
 
     #[test]
