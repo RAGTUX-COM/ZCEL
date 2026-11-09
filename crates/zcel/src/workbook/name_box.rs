@@ -71,13 +71,26 @@ impl Workbook {
 
         if self.name_box.is_none() {
             let text = SharedString::from(self.state.name_box_text());
-            return field.child(text).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.open_name_box(window, cx);
-                }),
-            );
+            return field
+                .justify_between()
+                .pr_0()
+                .child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .child(text)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_name_box(window, cx);
+                            }),
+                        ),
+                )
+                .child(self.render_name_dropdown_button(cx));
         }
 
         let field = field

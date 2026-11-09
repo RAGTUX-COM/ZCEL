@@ -458,7 +458,7 @@ impl GridState {
             formats: formats.map(super::FormatStep::Layers),
             lines: None,
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: None,

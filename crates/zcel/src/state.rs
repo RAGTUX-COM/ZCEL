@@ -34,6 +34,7 @@ mod conditional;
 
 mod names;
 
+pub use names::NameInfo;
 use names::NameStep;
 
 mod hidden;
@@ -93,8 +94,8 @@ struct Change {
     lines: Option<LinesStep>,
     /// A sort or filter change, to reverse.
     data: Option<DataStep>,
-    /// A defined name, to put back.
-    names: Option<NameStep>,
+    /// Defined names, to put back (in the order they were changed).
+    names: Vec<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
     /// Hyperlinks, to put back.
@@ -509,7 +510,7 @@ impl GridState {
                 formats: None,
                 lines: None,
                 data: None,
-                names: None,
+                names: Vec::new(),
                 validation: None,
                 links: None,
                 notes: None,
@@ -536,7 +537,7 @@ impl GridState {
             formats: None,
             lines: None,
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: None,
@@ -775,7 +776,7 @@ impl GridState {
             formats: None,
             lines: None,
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: None,
@@ -1724,7 +1725,7 @@ impl GridState {
             formats: formats.map(FormatStep::Layers),
             lines: None,
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: None,
@@ -1747,7 +1748,7 @@ impl GridState {
             formats: Some(FormatStep::Layers(previous)),
             lines: None,
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: None,
@@ -1825,7 +1826,7 @@ impl GridState {
             formats: None,
             lines: Some(LinesStep::Undo(Box::new(undo))),
             data: None,
-            names: None,
+            names: Vec::new(),
             validation: None,
             links: None,
             notes: None,
@@ -1888,7 +1889,13 @@ impl GridState {
                 .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
-        let names = change.names.map(|step| self.revert_name(step));
+        // Later name changes are undone first.
+        let names: Vec<NameStep> = change
+            .names
+            .into_iter()
+            .rev()
+            .map(|step| self.revert_name(step))
+            .collect();
         let edits = self.book.apply_inputs(&change.edits);
         let formats = change.formats.map(|step| match step {
             FormatStep::Layers(layers) => FormatStep::Layers(layers.restore(&mut self.book, sheet)),

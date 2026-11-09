@@ -6,6 +6,18 @@ use zcel_core::{CellRange, CellRef, SheetId, column_name};
 
 use super::{Change, GridState};
 
+/// A defined name as the Name Manager lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameInfo {
+    pub name: String,
+    pub scope: Option<SheetId>,
+    /// `Workbook`, or the sheet's name.
+    pub scope_label: String,
+    /// The definition without its `=`.
+    pub formula: String,
+    pub comment: Option<String>,
+}
+
 /// Reversing a name being defined or removed.
 #[derive(Debug, Clone)]
 pub(super) struct NameStep {
@@ -89,25 +101,110 @@ impl GridState {
     /// Defines `name` for the whole book as the selection, as one undoable
     /// step.
     fn define_name_for_selection(&mut self, name: &str) -> Result<(), String> {
-        let definition = format!(
+        let definition = self.selection_definition();
+        self.define_name(name, None, &definition)
+    }
+
+    /// The selection as a definition: `Sheet1!$A$1:$B$2`.
+    pub fn selection_definition(&self) -> String {
+        format!(
             "{}!{}",
             formula::quote_sheet_name(self.book.sheet_name(self.sheet)),
             absolute(self.selection())
-        );
+        )
+    }
+
+    /// The names the Name Manager shows: every visible name, by name.
+    pub fn name_list(&self) -> Vec<NameInfo> {
+        let mut names: Vec<NameInfo> = self
+            .book
+            .names()
+            .iter()
+            .filter(|n| !n.hidden())
+            .map(|n| NameInfo {
+                name: n.name().to_owned(),
+                scope: n.scope(),
+                scope_label: n.scope().map_or_else(
+                    || "Workbook".to_owned(),
+                    |s| self.book.sheet_name(s).to_owned(),
+                ),
+                formula: n.formula().to_owned(),
+                comment: n.comment().map(str::to_owned),
+            })
+            .collect();
+        names.sort_by_key(|n| n.name.to_lowercase());
+        names
+    }
+
+    /// Defines (or redefines) `name` in `scope` as `formula`, as one
+    /// undoable step.
+    pub fn define_name(
+        &mut self,
+        name: &str,
+        scope: Option<SheetId>,
+        formula: &str,
+    ) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
         let previous = self
             .book
-            .define_name(name, None, &definition)
+            .define_name(name, scope, formula)
             .map_err(|e| e.to_string())?;
+        self.record_name(NameStep {
+            name: name.to_owned(),
+            scope,
+            formula: previous,
+        });
+        Ok(())
+    }
+
+    /// Removes `name` from `scope`, as one undoable step. Says whether
+    /// there was such a name.
+    pub fn delete_name(&mut self, name: &str, scope: Option<SheetId>) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let Some(formula) = self.book.remove_name(name, scope) else {
+            return false;
+        };
+        self.record_name(NameStep {
+            name: name.to_owned(),
+            scope,
+            formula: Some(formula),
+        });
+        true
+    }
+
+    /// Changes a name's name, scope or definition, as one undoable step.
+    pub fn edit_name(
+        &mut self,
+        old: (&str, Option<SheetId>),
+        name: &str,
+        scope: Option<SheetId>,
+        formula: &str,
+    ) -> Result<(), String> {
+        let same_slot = old.0.eq_ignore_ascii_case(name) && old.1 == scope;
+        if same_slot {
+            return self.define_name(name, scope, formula);
+        }
+        let undo_len = self.undo.len();
+        let kept = self.book.name_formula(old.0, old.1).map(str::to_owned);
+        self.define_name(name, scope, formula)?;
+        if kept.is_some() {
+            self.delete_name(old.0, old.1);
+        }
+        self.merge_changes_since(undo_len);
+        Ok(())
+    }
+
+    fn record_name(&mut self, step: NameStep) {
         self.push_change(Change {
             edits: Vec::new(),
             formats: None,
             lines: None,
             data: None,
-            names: Some(NameStep {
-                name: name.to_owned(),
-                scope: None,
-                formula: previous,
-            }),
+            names: vec![step],
             validation: None,
             links: None,
             notes: None,
@@ -116,7 +213,6 @@ impl GridState {
             view: self.view(),
         });
         self.revision += 1;
-        Ok(())
     }
 
     /// Selects `range` on the current sheet, with the active cell at its
@@ -235,6 +331,45 @@ mod tests {
             "\"TRUE\" cannot be a name"
         );
         assert!(!s.can_undo());
+    }
+
+    #[test]
+    fn the_name_manager_lists_defines_edits_and_deletes() {
+        let mut s = state();
+        s.set_cell(at("A1"), "5").unwrap();
+        s.set_cell(at("B1"), "=Rate*2").unwrap();
+        s.define_name("Rate", None, "0.5").unwrap();
+        s.define_name("Here", Some(s.sheet()), "Sheet1!$A$1")
+            .unwrap();
+        let list = s.name_list();
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            (list[0].name.as_str(), list[0].scope_label.as_str()),
+            ("Here", "Sheet1")
+        );
+        assert_eq!(
+            (list[1].name.as_str(), list[1].formula.as_str()),
+            ("Rate", "0.5")
+        );
+        assert_eq!(s.display(at("B1")).as_deref(), Some("1"));
+        // Editing renames and redefines in one step.
+        s.edit_name(("Rate", None), "Factor", None, "3").unwrap();
+        assert_eq!(s.book.name_formula("Rate", None), None);
+        assert_eq!(s.book.name_formula("Factor", None), Some("3"));
+        s.undo();
+        assert_eq!(s.book.name_formula("Rate", None), Some("0.5"));
+        assert_eq!(s.book.name_formula("Factor", None), None);
+        s.redo();
+        assert!(s.delete_name("Factor", None));
+        assert!(!s.delete_name("Factor", None));
+        assert_eq!(s.name_list().len(), 1);
+        s.undo();
+        assert_eq!(s.book.name_formula("Factor", None), Some("3"));
+        assert_eq!(
+            s.define_name("bad name", None, "1").unwrap_err(),
+            "A name cannot contain \" \""
+        );
+        assert!(s.define_name("Oops", None, "=1+").is_err());
     }
 
     #[test]
