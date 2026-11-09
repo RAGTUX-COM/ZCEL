@@ -278,7 +278,7 @@ impl Workbook {
             .border_r_1()
             .border_b_1()
             .border_color(self.gridline_color())
-            .when_some(style.fill.map(super::styling::color), |d, fill| {
+            .when_some(style.shown_fill().map(super::styling::color), |d, fill| {
                 d.bg(fill).border_color(fill)
             })
             .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
@@ -348,7 +348,7 @@ impl Workbook {
                     },
                     other => other.to_string(),
                 };
-                let wraps = style.wrap && matches!(value, CellValue::Text(_));
+                let wraps = style.wraps() && matches!(value, CellValue::Text(_));
                 let shrunk = (style.shrink && !wraps)
                     .then(|| super::styling::shrunk_font_size(window, &text, &style, room))
                     .flatten();

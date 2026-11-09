@@ -2,11 +2,12 @@
 //! keys and menu items, and how styled cells draw.
 
 use gpui::{
-    Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem, Rgba, Styled, Window, actions,
-    div, prelude::*, px, rgb,
+    AnyElement, Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem, PathBuilder, Rgba,
+    Styled, UnderlineStyle, Window, actions, canvas, div, point, prelude::*, px, rgb,
 };
 use zcel_core::{
-    Border, CellRef, CellStyle, CellValue, Color, FontFamily, FontSize, HAlign, Side, VAlign,
+    Border, CellRef, CellStyle, CellValue, Color, FontFamily, FontSize, HAlign, Side, Underline,
+    VAlign,
 };
 
 use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook};
@@ -309,8 +310,18 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     if style.italic {
         el = el.italic();
     }
-    if style.underline {
-        el = el.underline();
+    match style.underline {
+        Underline::None => {}
+        Underline::Single => el = el.underline(),
+        // Drawn as one thick line: the text system draws no double lines.
+        Underline::Double => {
+            el.text_style()
+                .get_or_insert_with(Default::default)
+                .underline = Some(UnderlineStyle {
+                thickness: px(2.),
+                ..Default::default()
+            });
+        }
     }
     if style.strikethrough {
         el = el.line_through();
@@ -392,11 +403,14 @@ pub(super) fn shrunk_font_size(
 /// bottom of the cell unless the style says otherwise.
 pub(super) fn aligned(el: Div, style: &CellStyle, value: &CellValue) -> Div {
     let indent = indent_px(style);
+    // Justified text draws from the left and distributed text from the
+    // middle: lines are not spread to both edges yet.
     let el = match (style.h_align, value) {
-        (HAlign::Left, _) | (HAlign::General, CellValue::Text(_)) => {
+        (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
             el.pl(px(CELL_PAD + indent)).pr(px(CELL_PAD))
         }
-        (HAlign::Center, _) | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => {
+        (HAlign::Center | HAlign::Distributed, _)
+        | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => {
             el.justify_center().px(px(CELL_PAD))
         }
         (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => {
@@ -427,8 +441,8 @@ pub(super) fn indent_px(style: &CellStyle) -> f32 {
 /// alignment, and centred text out of both sides equally.
 pub(super) fn text_x(style: &CellStyle, cell_width: f32, text_width: f32) -> f32 {
     match style.h_align {
-        HAlign::General | HAlign::Left => CELL_PAD + indent_px(style),
-        HAlign::Center => (cell_width - text_width) / 2.,
+        HAlign::General | HAlign::Left | HAlign::Justify => CELL_PAD + indent_px(style),
+        HAlign::Center | HAlign::Distributed => (cell_width - text_width) / 2.,
         HAlign::Right => cell_width - CELL_PAD - indent_px(style) - text_width,
     }
 }
@@ -440,10 +454,11 @@ pub(super) fn text_x(style: &CellStyle, cell_width: f32, text_width: f32) -> f32
 pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
     let block = div().w_full().min_w_0();
     match (style.h_align, value) {
-        (HAlign::Left, _) | (HAlign::General, CellValue::Text(_)) => block.text_left(),
-        (HAlign::Center, _) | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => {
-            block.text_center()
+        (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
+            block.text_left()
         }
+        (HAlign::Center | HAlign::Distributed, _)
+        | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => block.text_center(),
         (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => block.text_right(),
     }
 }
@@ -452,13 +467,14 @@ pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
 /// cells beside it. Wrapped text stays in its cell, and shrunk text
 /// shrinks to its cell instead.
 pub(super) fn spills(style: &CellStyle) -> bool {
-    !style.wrap && !style.shrink
+    !style.wraps() && !style.shrink
 }
 
 impl Workbook {
     /// The border lines of the visible cells of `row`, drawn over the row
-    /// (like spilled text) so they can sit on the gridlines they replace.
-    pub(super) fn border_lines(&self, row: u32, cols: &[u32]) -> Vec<Div> {
+    /// (like spilled text) so they can sit on the gridlines they replace,
+    /// and the diagonals across cells.
+    pub(super) fn border_lines(&self, row: u32, cols: &[u32]) -> Vec<AnyElement> {
         let mut lines = Vec::new();
         let row_h = self.state.row_height(row);
         for &col in cols {
@@ -468,6 +484,36 @@ impl Workbook {
             }
             let x = HEADER_W + self.state.col_offset(col);
             let w = self.state.col_width(col);
+            if let Some(d) = borders.diagonal {
+                let (t, line) = (d.border.style.width(), d.border.color.map_or(rgb(0), color));
+                let (up, down) = (d.up, d.down);
+                lines.push(
+                    canvas(
+                        |_, _, _| (),
+                        move |b, _, window, _| {
+                            let (o, s) = (b.origin, b.size);
+                            let mut path = PathBuilder::stroke(px(t));
+                            if down {
+                                path.move_to(o);
+                                path.line_to(point(o.x + s.width, o.y + s.height));
+                            }
+                            if up {
+                                path.move_to(point(o.x, o.y + s.height));
+                                path.line_to(point(o.x + s.width, o.y));
+                            }
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, line);
+                            }
+                        },
+                    )
+                    .absolute()
+                    .left(px(x))
+                    .top(px(0.))
+                    .w(px(w))
+                    .h(px(row_h))
+                    .into_any_element(),
+                );
+            }
             for side in Side::ALL {
                 let Some(border) = borders.get(side) else {
                     continue;
@@ -490,7 +536,8 @@ impl Workbook {
                         .top(px(top))
                         .w(px(width))
                         .h(px(height))
-                        .bg(border.color.map_or(rgb(0x000000), color)),
+                        .bg(border.color.map_or(rgb(0x000000), color))
+                        .into_any_element(),
                 );
             }
         }

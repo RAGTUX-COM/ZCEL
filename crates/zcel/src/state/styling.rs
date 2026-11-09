@@ -124,7 +124,12 @@ impl GridState {
         match attr {
             FontToggle::Bold => patch.bold = Some(!style.bold),
             FontToggle::Italic => patch.italic = Some(!style.italic),
-            FontToggle::Underline => patch.underline = Some(!style.underline),
+            FontToggle::Underline => {
+                patch.underline = Some(match style.underline {
+                    zcel_core::Underline::None => zcel_core::Underline::Single,
+                    _ => zcel_core::Underline::None,
+                });
+            }
             FontToggle::Strikethrough => patch.strikethrough = Some(!style.strikethrough),
         }
         self.set_style(patch);
@@ -294,13 +299,13 @@ mod tests {
         s.toggle_font(FontToggle::Underline);
         s.toggle_font(FontToggle::Strikethrough);
         let a1 = s.style_at(at("A1"));
-        assert!(a1.italic && a1.underline && a1.strikethrough);
+        assert!(a1.italic && a1.underline == zcel_core::Underline::Single && a1.strikethrough);
 
         for _ in 0..3 {
             s.undo();
         }
         let a1 = s.style_at(at("A1"));
-        assert!(a1.bold && !a1.italic && !a1.underline);
+        assert!(a1.bold && !a1.italic && a1.underline == zcel_core::Underline::None);
         s.undo();
         s.undo();
         assert!(s.style_at(at("B2")).bold);

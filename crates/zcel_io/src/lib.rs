@@ -846,6 +846,83 @@ mod tests {
     }
 
     #[test]
+    fn xlsx_round_trips_patterns_diagonals_and_spread_text() {
+        use zcel_core::{
+            Border, BorderStyle, CellRange, Color, Diagonal, FillPattern, HAlign, StylePatch,
+            Underline,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extras.xlsx");
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, at("A1"), "x").unwrap();
+        let patterned = StylePatch {
+            fill: Some(Some(Color::rgb(0xFF0000))),
+            fill_pattern: Some(FillPattern::Gray125),
+            fill_background: Some(Some(Color::rgb(0xFFFF00))),
+            underline: Some(Underline::Double),
+            h_align: Some(HAlign::Justify),
+            diagonal: Some(Some(Diagonal {
+                border: Border {
+                    style: BorderStyle::Thin,
+                    color: Some(Color::rgb(0x0070C0)),
+                },
+                up: true,
+                down: false,
+            })),
+            ..StylePatch::default()
+        };
+        book.set_style(sheet, range("A1", "A1"), patterned);
+        book.set_style(
+            sheet,
+            range("B1", "B1"),
+            StylePatch {
+                h_align: Some(HAlign::Distributed),
+                diagonal: Some(Some(Diagonal {
+                    border: Border::thin(),
+                    up: true,
+                    down: true,
+                })),
+                ..StylePatch::default()
+            },
+        );
+        save(&book, sheet, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("xl/styles.xml").unwrap(), &mut xml)
+            .unwrap();
+        for needle in [
+            r#"patternType="gray125""#,
+            r#"<u val="double"/>"#,
+            r#"horizontal="justify""#,
+            r#"horizontal="distributed""#,
+            r#"diagonalUp="1""#,
+            r#"diagonalDown="1""#,
+        ] {
+            assert!(xml.contains(needle), "{needle} in {xml}");
+        }
+
+        let loaded = load(&path).unwrap().book;
+        let again = loaded.first_sheet();
+        let a1 = loaded.style_at(again, at("A1"));
+        let mut want = zcel_core::CellStyle::default();
+        patterned.apply(&mut want);
+        assert_eq!(a1, want);
+        let b1 = loaded.style_at(again, at("B1"));
+        assert_eq!(b1.h_align, HAlign::Distributed);
+        assert_eq!(
+            b1.borders.diagonal,
+            Some(Diagonal {
+                border: Border::thin(),
+                up: true,
+                down: true,
+            })
+        );
+    }
+
+    #[test]
     fn xlsx_round_trips_cell_styles() {
         use zcel_core::{Border, BorderStyle, CellRange, Color, HAlign, StylePatch, VAlign};
         let dir = tempfile::tempdir().unwrap();
@@ -873,7 +950,7 @@ mod tests {
             range("A2", "A3"),
             StylePatch {
                 italic: Some(true),
-                underline: Some(true),
+                underline: Some(zcel_core::Underline::Single),
                 strikethrough: Some(true),
                 font_color: Some(Some(Color::rgb(0xC00000))),
                 v_align: Some(VAlign::Top),
