@@ -1,10 +1,19 @@
-//! Styling the selection: font emphasis, colours, alignment and borders,
+//! Styling the selection: font, emphasis, colours, alignment and borders,
 //! each one undoable step.
 
 use zcel_core::{
-    Book, Border, CellRange, CellRef, CellStyle, Color, ConditionalRule, HAlign, NumberFormat,
-    SheetId, Side, StylePatch,
+    Book, Border, CellRange, CellRef, CellStyle, Color, ConditionalRule, FontFamily, FontSize,
+    HAlign, NumberFormat, SheetId, Side, StylePatch,
 };
+
+/// The size of text in the default font, in points.
+pub const DEFAULT_FONT_POINTS: f32 = 11.;
+
+/// The sizes Increase and Decrease Font Size step through, in points, as
+/// the font size list in other spreadsheets.
+const FONT_SIZES: [f32; 16] = [
+    8., 9., 10., 11., 12., 14., 16., 18., 20., 22., 24., 26., 28., 36., 48., 72.,
+];
 
 use super::{Change, GridState};
 
@@ -146,6 +155,46 @@ impl GridState {
         });
     }
 
+    /// Sets (or with `None`, resets) the selection's font family.
+    pub fn set_font_family(&mut self, family: Option<FontFamily>) {
+        self.set_style(StylePatch {
+            font_family: Some(family),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Sets (or with `None`, resets) the selection's font size.
+    pub fn set_font_size(&mut self, size: Option<FontSize>) {
+        self.set_style(StylePatch {
+            font_size: Some(size),
+            ..StylePatch::default()
+        });
+    }
+
+    /// The active cell's font size in points, the default when it has
+    /// none of its own.
+    pub fn active_font_points(&self) -> f32 {
+        self.own_style(self.active)
+            .font_size
+            .map_or(DEFAULT_FONT_POINTS, FontSize::points)
+    }
+
+    /// Steps the selection's font size up (`larger`) or down through
+    /// [`FONT_SIZES`] from the active cell's size: to the next listed size
+    /// past it, or at the end of the list, nothing.
+    pub fn change_font_size(&mut self, larger: bool) {
+        let current = self.active_font_points();
+        let next = if larger {
+            FONT_SIZES.iter().find(|s| **s > current)
+        } else {
+            FONT_SIZES.iter().rev().find(|s| **s < current)
+        };
+        if let Some(points) = next {
+            let size = (*points != DEFAULT_FONT_POINTS).then(|| FontSize::from_points(*points));
+            self.set_font_size(size);
+        }
+    }
+
     /// Sets (or with `None`, resets) the selection's text colour.
     pub fn set_font_color(&mut self, color: Option<Color>) {
         self.set_style(StylePatch {
@@ -261,6 +310,55 @@ mod tests {
         s.redo();
         assert!(s.style_at(at("B2")).bold);
         assert_eq!(s.active(), at("B2"), "redo restores the selection");
+    }
+
+    #[test]
+    fn font_family_and_size_set_and_step() {
+        let mut s = state();
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        let arial = FontFamily::named("Arial");
+        s.set_font_family(Some(arial));
+        assert_eq!(s.style_at(at("B2")).font_family, Some(arial));
+        assert_eq!(s.active_font_points(), DEFAULT_FONT_POINTS);
+        s.change_font_size(true);
+        assert_eq!(s.active_font_points(), 12.);
+        s.change_font_size(true);
+        assert_eq!(
+            s.style_at(at("B2")).font_size,
+            Some(FontSize::from_points(14.))
+        );
+        s.change_font_size(false);
+        s.change_font_size(false);
+        assert_eq!(s.style_at(at("B2")).font_size, None, "back to the default");
+        s.set_font_size(Some(FontSize::from_points(72.)));
+        s.change_font_size(true);
+        assert_eq!(s.active_font_points(), 72., "the list ends");
+        s.set_font_size(Some(FontSize::from_points(10.5)));
+        s.change_font_size(true);
+        assert_eq!(
+            s.active_font_points(),
+            11.,
+            "a size off the list steps to the next on it"
+        );
+        s.undo();
+        assert_eq!(s.active_font_points(), 10.5);
+        s.set_font_family(None);
+        s.set_font_size(None);
+        assert_eq!(s.style_at(at("A1")).font_family, None);
+
+        // Rows fit text in larger fonts, and go back when the font does.
+        s.set_cell(at("A1"), "1").unwrap();
+        s.select(at("A1"), false);
+        s.set_font_size(Some(FontSize::from_points(22.)));
+        let measure = |_: &str, style: &CellStyle, _: f32| {
+            style.font_size.map_or(24., |s| s.points() * 2.) + 4.
+        };
+        s.fit_wrapped_rows(measure);
+        assert_eq!(s.row_height(0), 48.);
+        s.undo();
+        s.fit_wrapped_rows(measure);
+        assert_eq!(s.row_height(0), crate::state::DEFAULT_ROW_H);
     }
 
     #[test]

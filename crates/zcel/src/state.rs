@@ -42,8 +42,8 @@ pub use merges::MergeKind;
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
 
-pub use styling::FontToggle;
 use styling::FormatLayers;
+pub use styling::{DEFAULT_FONT_POINTS, FontToggle};
 
 /// Width of a column nobody has resized, in characters as files store
 /// them: the common spreadsheet default of 8.43 digits plus cell padding.
@@ -63,6 +63,8 @@ pub const DEFAULT_ROW_H: f32 = 24.;
 pub const MIN_ROW_H: f32 = 2.;
 /// What a cell spends on padding above and below wrapped text, in pixels.
 pub const ROW_CHROME: f32 = 4.;
+/// A width no line of text reaches, for measuring text that does not wrap.
+pub const UNWRAPPED_WIDTH: f32 = 1e6;
 
 /// Pastes that would write more cells than this paste once instead of tiling.
 const MAX_TILED_EDITS: u64 = 1_000_000;
@@ -732,6 +734,22 @@ impl GridState {
         self.record_size(SizeStep::Row(row, before));
     }
 
+    /// The height a cell's contents need, if they need more than a line of
+    /// the default font: wrapped text measured at the cell's width
+    /// (`measure` is given `None` for it), or any value in a font size of
+    /// its own measured as one unwrapped line.
+    pub fn content_height(
+        value: &CellValue,
+        style: &CellStyle,
+        mut measure: impl FnMut(&str, Option<f32>) -> f32,
+    ) -> Option<f32> {
+        match value {
+            CellValue::Text(text) if style.wrap => Some(measure(text, None)),
+            _ if style.font_size.is_some() => Some(measure("X", Some(UNWRAPPED_WIDTH))),
+            _ => None,
+        }
+    }
+
     /// The height to store for a row whose wrapped text needs `content`
     /// pixels: none when the default height holds it.
     fn fitted_setting(default: f32, content: Option<f32>) -> Option<RowHeight> {
@@ -739,14 +757,15 @@ impl GridState {
         (height > default).then(|| RowHeight::fitted(Self::pixels_to_points(height)))
     }
 
-    /// Fits the rows of the current sheet whose text wraps to that text,
-    /// unless someone set their height. `measure` gives the height in
-    /// pixels that a cell's text takes wrapped in a cell of the given
-    /// style and width. Rows fitted earlier whose text no longer wraps go
-    /// back to the default height. Nothing happens when the sheet has not
-    /// changed since the last fit, so this is cheap to call every frame.
-    /// Fitting does not change the document as far as undo and saving
-    /// are concerned: it is how the sheet is shown.
+    /// Fits the rows of the current sheet to the text that wraps in them
+    /// and to text in a font size of its own, unless someone set their
+    /// height. `measure` gives the height in pixels that a cell's text
+    /// takes wrapped in a cell of the given style and width. Rows fitted
+    /// earlier that no longer need it go back to the default height.
+    /// Nothing happens when the sheet has not changed since the last fit,
+    /// so this is cheap to call every frame. Fitting does not change the
+    /// document as far as undo and saving are concerned: it is how the
+    /// sheet is shown.
     pub fn fit_wrapped_rows(&mut self, mut measure: impl FnMut(&str, &CellStyle, f32) -> f32) {
         let key = (self.revision, self.digit_width.to_bits());
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
@@ -755,19 +774,20 @@ impl GridState {
         let mut needed: HashMap<u32, f32> = HashMap::new();
         if let Some(used) = self.book.used_range(self.sheet) {
             for (at, value) in self.book.values_in(self.sheet, used) {
-                let CellValue::Text(text) = value else {
-                    continue;
-                };
                 let custom = self.row_height_setting(at.row).is_some_and(|h| h.custom);
                 if custom || self.merge_at(at).is_some() {
                     continue;
                 }
                 let style = self.style_at(at);
-                if !style.wrap {
+                let Some(height) = Self::content_height(value, &style, |text, width| {
+                    measure(
+                        text,
+                        &style,
+                        width.unwrap_or(self.col_width(at.col) - CELL_CHROME),
+                    )
+                }) else {
                     continue;
-                }
-                let width = self.col_width(at.col) - CELL_CHROME;
-                let height = measure(text, &style, width);
+                };
                 let row = needed.entry(at.row).or_insert(0.);
                 *row = row.max(height);
             }

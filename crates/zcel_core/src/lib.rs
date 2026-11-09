@@ -42,7 +42,8 @@ pub use range::CellRange;
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
 pub use style::{
-    Border, BorderStyle, Borders, CellStyle, Color, HAlign, Rotation, Side, StylePatch, VAlign,
+    Border, BorderStyle, Borders, CellStyle, Color, FontFamily, FontSize, HAlign, Rotation, Side,
+    StylePatch, VAlign,
 };
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

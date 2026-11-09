@@ -175,8 +175,22 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   last visible line of an axis. Headers beside hidden lines carry a grey
   bar. Dragging a row or column shut hides it, keeping its size. Checked
   against `corpus/styles.xlsx`, whose column E Excel hid.
-- **M** Font family and size in `CellStyle`, read and written, with menu
-  entries. Rendering uses the window font today.
+- **M** ~~Font family and size in `CellStyle`, read and written, with menu
+  entries.~~ Done 2026-11-09. `CellStyle` and `StylePatch` carry
+  `font_family` (`FontFamily`, an interned name, so styles stay `Copy`)
+  and `font_size` (`FontSize`, hundredths of a point); `None` is the
+  book's default font. The reader takes `<name>` and `<sz>` of each font
+  relative to the first (default) font, the writer sets them on the cell
+  format. Cells draw and measure in their font (`font_px`, `line_px`),
+  spill, shrink and `###` included, and rows without a custom height
+  fit text in a larger font as they fit wrapped text. Format > Font
+  (seven families and Default) and Format > Font Size (sizes, Default,
+  Increase and Decrease on Cmd+Shift+> and <, which step through Excel's
+  size list from the active cell's size). Checked against the Arial 14
+  and Courier New 9 cells in `corpus/styles.xlsx`. Gap: the file's own
+  default font (Normal style) is not kept, so a book whose default is
+  not Calibri 11 saves with Calibri 11 and the cells that used it show
+  in the window font; a Font dialog and a font name box are not there.
 - **S** Text overflow for right- and centre-aligned cells (leftward and both
   ways). `zcel/src/workbook.rs:730-764`
 - **M** Scrollbars, horizontal and vertical, with proportional thumbs over

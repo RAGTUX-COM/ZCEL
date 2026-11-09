@@ -1,6 +1,6 @@
-//! Cell styles (font emphasis and colour, fill, alignment with wrapping,
-//! indent, rotation and shrinking, borders) read from an xlsx
-//! `styles.xml`, and turned back into writer formats.
+//! Cell styles (font family, size, emphasis and colour, fill, alignment
+//! with wrapping, indent, rotation and shrinking, borders) read from an
+//! xlsx `styles.xml`, and turned back into writer formats.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -8,7 +8,8 @@ use rust_xlsxwriter::{
     Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatUnderline,
 };
 use zcel_core::{
-    Border, BorderStyle, CellStyle, Color, HAlign, Rotation, Side, StylePatch, VAlign,
+    Border, BorderStyle, CellStyle, Color, FontFamily, FontSize, HAlign, Rotation, Side,
+    StylePatch, VAlign,
 };
 
 use crate::layout::attributes;
@@ -63,8 +64,10 @@ impl RawColor {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct Font {
+    name: Option<String>,
+    size: Option<FontSize>,
     bold: bool,
     italic: bool,
     underline: bool,
@@ -168,7 +171,7 @@ fn parse(xml: &str) -> Sheet {
         let a = attributes(&e);
         match (section.as_str(), name) {
             ("fonts", "font") => sheet.fonts.push(Font::default()),
-            ("fonts", "b" | "i" | "strike" | "u" | "color") => {
+            ("fonts", "b" | "i" | "strike" | "u" | "color" | "name" | "sz") => {
                 let Some(font) = sheet.fonts.last_mut() else {
                     continue;
                 };
@@ -177,6 +180,14 @@ fn parse(xml: &str) -> Sheet {
                     "i" => font.italic = flag(&a),
                     "strike" => font.strikethrough = flag(&a),
                     "u" => font.underline = flag(&a),
+                    "name" => font.name = a.get("val").cloned(),
+                    "sz" => {
+                        font.size = a
+                            .get("val")
+                            .and_then(|v| v.parse::<f32>().ok())
+                            .filter(|s| *s > 0.)
+                            .map(FontSize::from_points);
+                    }
                     _ => font.color = RawColor::parse(&a),
                 }
             }
@@ -393,13 +404,15 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
     let sheet = parse(styles);
     let palette = Palette::of(&sheet, theme);
     let resolve = |c: RawColor| palette.resolve(c);
-    // Text in the default font's colour has no colour of its own.
-    let default_text = sheet.fonts.first().and_then(|f| f.color).and_then(resolve);
+    // Text in the default font (the first one), its colour, family or
+    // size, has none of its own.
+    let default_font = sheet.fonts.first().cloned().unwrap_or_default();
+    let default_text = default_font.color.and_then(resolve);
     sheet
         .xfs
         .iter()
         .map(|xf| {
-            let font = sheet.fonts.get(xf.font).copied().unwrap_or_default();
+            let font = sheet.fonts.get(xf.font).cloned().unwrap_or_default();
             let mut borders = zcel_core::Borders::default();
             if let Some(raw) = sheet.borders.get(xf.border) {
                 for side in Side::ALL {
@@ -411,6 +424,11 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                 }
             }
             CellStyle {
+                font_family: font
+                    .name
+                    .filter(|n| Some(n) != default_font.name.as_ref())
+                    .map(|n| FontFamily::named(&n)),
+                font_size: font.size.filter(|s| Some(*s) != default_font.size),
                 bold: font.bold,
                 italic: font.italic,
                 underline: font.underline,
@@ -616,6 +634,12 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
     if let Some(code) = code {
         f = f.set_num_format(code);
     }
+    if let Some(family) = style.font_family {
+        f = f.set_font_name(family.name());
+    }
+    if let Some(size) = style.font_size {
+        f = f.set_font_size(size.points());
+    }
     if style.bold {
         f = f.set_bold();
     }
@@ -696,6 +720,7 @@ mod tests {
           <font><sz val="12"/><color theme="1"/><name val="Aptos Narrow"/></font>
           <font><b/><i val="0"/><u/><sz val="12"/><color rgb="FFFF0000"/><name val="Aptos Narrow"/></font>
           <font><i/><strike/><sz val="12"/><color theme="1"/><name val="Aptos Narrow"/></font>
+          <font><sz val="9.5"/><color theme="1"/><name val="Courier New"/><family val="3"/></font>
         </fonts>
         <fills count="4">
           <fill><patternFill patternType="none"/></fill>
@@ -715,6 +740,7 @@ mod tests {
           <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
           <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" indent="2" shrinkToFit="true" textRotation="135"/></xf>
           <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment textRotation="255" wrapText="0"/></xf>
+          <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>
         </cellXfs>
         <dxfs count="1"><dxf><font><b/><color rgb="FF00FF00"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs>
         </styleSheet>"#;
@@ -722,11 +748,16 @@ mod tests {
     #[test]
     fn reads_fonts_fills_borders_and_alignment() {
         let styles = cell_styles(STYLES, None);
-        assert_eq!(styles.len(), 6);
+        assert_eq!(styles.len(), 7);
         assert!(styles[0].is_default());
 
         let red_bold = styles[1];
         assert!(red_bold.bold && red_bold.underline && !red_bold.italic);
+        assert_eq!(
+            (red_bold.font_family, red_bold.font_size),
+            (None, None),
+            "the default family and size are not a cell's own"
+        );
         assert_eq!(red_bold.font_color, Some(Color::rgb(0xFF0000)));
         // Accent 1 of the Office theme, lightened 80%.
         assert_eq!(red_bold.fill, Some(Color::rgb(0xDAE3F3)));
@@ -767,6 +798,11 @@ mod tests {
         assert_eq!(indented.rotation, Rotation::Degrees(-45));
         assert_eq!(styles[5].rotation, Rotation::Stacked);
         assert!(!styles[5].wrap);
+
+        let courier = styles[6];
+        assert_eq!(courier.font_family, Some(FontFamily::named("Courier New")));
+        assert_eq!(courier.font_size, Some(FontSize::from_points(9.5)));
+        assert!(!courier.bold && courier.font_color.is_none());
     }
 
     #[test]
