@@ -64,7 +64,7 @@ impl Workbook {
     /// Where popups under the active cell go: the cell's left edge and
     /// bottom, from the window's top-left, or `None` when the cell is
     /// off screen or the entry is on another sheet.
-    fn below_active_cell(&self) -> Option<(f32, f32)> {
+    pub(super) fn below_active_cell(&self) -> Option<(f32, f32)> {
         if self.state.editing_away() {
             return None;
         }

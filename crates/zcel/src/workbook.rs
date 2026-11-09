@@ -1,9 +1,9 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, Context, CursorStyle, Div, FocusHandle, Focusable, MouseButton, MouseDownEvent,
-    MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions, div,
-    prelude::*, px,
+    App, Context, CursorStyle, Div, FocusHandle, Focusable, Menu, MenuItem, MouseButton,
+    MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString,
+    Window, actions, div, prelude::*, px,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -187,6 +187,7 @@ mod filter;
 mod find;
 mod formula_aids;
 mod links;
+mod menu;
 mod merges;
 mod name_box;
 mod notes;
@@ -301,6 +302,7 @@ actions!(
         DeleteColumns,
         InsertLines,
         DeleteLines,
+        ContextMenu,
         InsertCellsDown,
         InsertCellsRight,
         DeleteCellsUp,
@@ -390,6 +392,10 @@ pub struct Workbook {
     completion: formula_aids::CompletionUi,
     /// The Paste Special dialog.
     paste_special: clipboard::PasteSpecialUi,
+    /// A popup menu that is open (a context menu or one of the bar's).
+    menu: Option<menu::OpenMenu>,
+    /// The menus, for the in-window menu bar.
+    menu_bar: Vec<gpui::OwnedMenu>,
     find: find::FindBar,
     /// The link bar.
     links: links::LinkBar,
@@ -441,6 +447,8 @@ impl Workbook {
             marked: None,
             completion: formula_aids::CompletionUi::default(),
             paste_special: clipboard::PasteSpecialUi::new(cx),
+            menu: None,
+            menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
             notes: notes::NoteBar::new(cx),
@@ -918,6 +926,15 @@ impl Workbook {
         lines.clamp(1, MAX_BAR_LINES)
     }
 
+    /// Height of the in-window menu bar, where one is drawn.
+    fn menu_bar_height(&self) -> f32 {
+        if menu::wants_menu_bar() {
+            menu::MENU_BAR_H
+        } else {
+            0.
+        }
+    }
+
     /// Height of the formula bar, which grows with a multi-line entry.
     fn bar_height(&self) -> f32 {
         BAR_H + (self.bar_lines() as f32 - 1.) * LINE_H
@@ -926,7 +943,8 @@ impl Workbook {
     /// Where the column headers start, from the top of the window: below
     /// the formula bar and whichever bars are open.
     fn grid_top(&self) -> f32 {
-        self.bar_height()
+        self.menu_bar_height()
+            + self.bar_height()
             + self.find.height()
             + self.links.height()
             + self.notes.height()
@@ -1075,6 +1093,12 @@ impl Workbook {
                     this.header_mouse_down(line, event, window, cx)
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.header_context_menu(line, event, window, cx)
+                }),
+            )
             .on_mouse_move(
                 cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
             );
@@ -1154,6 +1178,12 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
                     this.cell_mouse_down(target, event, window, cx)
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.cell_context_menu(target, event, window, cx)
                 }),
             )
             .on_mouse_move(cx.listener(move |this, event, window, cx| {
@@ -1287,6 +1317,7 @@ impl Workbook {
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height)
+            - self.menu_bar_height()
             - self.bar_height()
             - STATUS_H
             - HEADER_H
@@ -1655,6 +1686,139 @@ impl Workbook {
         )
     }
 
+    /// A right-click on `cell`: selects it unless it is in the selection,
+    /// then opens the cell menu there.
+    fn cell_context_menu(
+        &mut self,
+        cell: CellRef,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        window.focus(&self.focus);
+        if !self.state.selection().contains(cell) {
+            self.update(cx, |s| s.click(cell, false));
+        }
+        let has_note = self.state.note_at(self.state.active()).is_some();
+        let has_link = self.state.hyperlink_at(self.state.active()).is_some();
+        let mut items = vec![
+            MenuItem::action("Cut", Cut),
+            MenuItem::action("Copy", Copy),
+            MenuItem::action("Paste", Paste),
+            MenuItem::action("Paste Special…", clipboard::PasteSpecialDialog),
+            MenuItem::separator(),
+            MenuItem::submenu(Menu {
+                name: "Insert Cells".into(),
+                items: vec![
+                    MenuItem::action("Shift Down", InsertCellsDown),
+                    MenuItem::action("Shift Right", InsertCellsRight),
+                    MenuItem::action("Entire Rows", InsertRows),
+                    MenuItem::action("Entire Columns", InsertColumns),
+                ],
+            }),
+            MenuItem::submenu(Menu {
+                name: "Delete Cells".into(),
+                items: vec![
+                    MenuItem::action("Shift Up", DeleteCellsUp),
+                    MenuItem::action("Shift Left", DeleteCellsLeft),
+                    MenuItem::action("Entire Rows", DeleteRows),
+                    MenuItem::action("Entire Columns", DeleteColumns),
+                ],
+            }),
+            MenuItem::submenu(Menu {
+                name: "Clear".into(),
+                items: vec![
+                    MenuItem::action("All", ClearAll),
+                    MenuItem::action("Contents", ClearContents),
+                    MenuItem::action("Formats", styling::ClearFormatting),
+                ],
+            }),
+            MenuItem::separator(),
+            MenuItem::submenu(Menu {
+                name: "Number Format".into(),
+                items: vec![
+                    MenuItem::action("General", FormatGeneral),
+                    MenuItem::action("Number", FormatNumber),
+                    MenuItem::action("Currency", FormatCurrency),
+                    MenuItem::action("Percent", FormatPercent),
+                    MenuItem::action("Date", FormatDate),
+                    MenuItem::action("Time", FormatTime),
+                ],
+            }),
+            MenuItem::submenu(Menu {
+                name: "Format".into(),
+                items: styling::menu_items(),
+            }),
+            MenuItem::separator(),
+            MenuItem::action("Hyperlink…", links::InsertHyperlink),
+        ];
+        if has_link {
+            items.push(MenuItem::action("Remove Hyperlink", links::RemoveHyperlink));
+        }
+        items.push(MenuItem::action(
+            if has_note { "Edit Note" } else { "New Note" },
+            notes::EditNote,
+        ));
+        if has_note {
+            items.push(MenuItem::action("Delete Note", notes::DeleteNote));
+        }
+        self.open_menu(items, event.position, cx);
+    }
+
+    /// A right-click on a row or column header: selects the line unless
+    /// it is in the selection, then opens the line menu there.
+    fn header_context_menu(
+        &mut self,
+        line: Line,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        window.focus(&self.focus);
+        let selection = self.state.selection();
+        let (within, whole) = match line {
+            Line::Column(col) => (selection.contains_col(col), self.state.whole_lines().0),
+            Line::Row(row) => (selection.contains_row(row), self.state.whole_lines().1),
+        };
+        if !(within && whole) {
+            self.update(cx, |s| match line {
+                Line::Column(col) => s.select_columns(col, false),
+                Line::Row(row) => s.select_rows(row, false),
+            });
+        }
+        let items = match line {
+            Line::Row(_) => vec![
+                MenuItem::action("Cut", Cut),
+                MenuItem::action("Copy", Copy),
+                MenuItem::action("Paste", Paste),
+                MenuItem::separator(),
+                MenuItem::action("Insert Rows Above", InsertRows),
+                MenuItem::action("Delete Rows", DeleteRows),
+                MenuItem::separator(),
+                MenuItem::action("Hide", HideRows),
+                MenuItem::action("Unhide", UnhideRows),
+                MenuItem::separator(),
+                MenuItem::action("Clear Contents", ClearContents),
+            ],
+            Line::Column(_) => vec![
+                MenuItem::action("Cut", Cut),
+                MenuItem::action("Copy", Copy),
+                MenuItem::action("Paste", Paste),
+                MenuItem::separator(),
+                MenuItem::action("Insert Columns Left", InsertColumns),
+                MenuItem::action("Delete Columns", DeleteColumns),
+                MenuItem::separator(),
+                MenuItem::action("Hide", HideColumns),
+                MenuItem::action("Unhide", UnhideColumns),
+                MenuItem::separator(),
+                MenuItem::action("Clear Contents", ClearContents),
+            ],
+        };
+        self.open_menu(items, event.position, cx);
+    }
+
     fn render_status_bar(&self) -> impl IntoElement {
         let selection = self.state.selection();
         let summary = (!self.state.selection_is_cell()).then(|| {
@@ -1777,7 +1941,6 @@ impl Render for Workbook {
             ConfirmUp => |s| s.confirm(false),
             TabPrev => |s| s.tab(false),
             ToggleAbsolute => GridState::toggle_absolute,
-            Cancel => GridState::cancel,
             Backspace => GridState::backspace,
             Delete => GridState::delete,
             PageUp => |s| s.page(false, false),
@@ -1820,6 +1983,28 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &NewLine, window, cx| {
                 this.edit_active(GridState::insert_newline, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+                if this.menu_open() {
+                    this.close_menu(cx);
+                } else {
+                    this.update(cx, GridState::cancel);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ContextMenu, window, cx| {
+                // Shift+F10: the cell menu at the active cell.
+                let Some((left, bottom)) = this.below_active_cell() else {
+                    return;
+                };
+                let at = gpui::point(px(left + 12.), px(bottom - 4.));
+                let event = MouseDownEvent {
+                    button: MouseButton::Right,
+                    position: at,
+                    modifiers: gpui::Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                };
+                this.cell_context_menu(this.state.active(), &event, window, cx);
             }))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
                 this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
@@ -1947,7 +2132,10 @@ impl Render for Workbook {
         let validation_popups = self.render_validation_popups(window, cx);
         let formula_popups = self.render_formula_popups(cx);
         let paste_special = self.render_paste_special(window, cx);
-        root.child(self.render_formula_bar(window, cx))
+        let menu_bar = self.render_menu_bar(cx);
+        let popup_menu = self.render_menu(window, cx);
+        root.children(menu_bar)
+            .child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
             .children(note_bar)
@@ -1959,6 +2147,7 @@ impl Render for Workbook {
             .children(formula_popups)
             .children(validation_popups)
             .children(paste_special)
+            .children(popup_menu)
             .children(rules_panel)
     }
 }
@@ -1992,6 +2181,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     ];
     bindings.extend([
         KeyBinding::new("shift-end", SelectEnd, ctx),
+        KeyBinding::new("shift-f10", ContextMenu, ctx),
         KeyBinding::new("alt-left", WordLeft, ctx),
         KeyBinding::new("alt-right", WordRight, ctx),
         KeyBinding::new("alt-shift-left", SelectWordLeft, ctx),
@@ -2104,7 +2294,6 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
 
 /// The application menu bar.
 pub fn menus() -> Vec<gpui::Menu> {
-    use gpui::{Menu, MenuItem};
     vec![
         Menu {
             name: "zcel".into(),

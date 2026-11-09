@@ -435,13 +435,22 @@ clipboard, on all three platforms.
 
 **Reach every command everywhere:**
 
-- **M** In-window menu bar for Linux and Windows. GPUI stores `set_menus` but
+- **M** ~~In-window menu bar for Linux and Windows. GPUI stores `set_menus` but
   never draws them there, so number formats, colours, merges, CF, validation,
-  freeze panes and sort are unreachable on those platforms. Add `ctrl-q`.
-  `zcel/src/workbook.rs:1262-1351`
-- **M** Right-click context menus for cells, row and column headers and sheet
+  freeze panes and sort are unreachable on those platforms. Add `ctrl-q`.~~
+  Done 2026-11-09 (`zcel/src/workbook/menu.rs`). Off macOS (or with
+  `ZCEL_MENU_BAR` set, to see it there) a bar above the formula bar draws
+  the same `Menu` definitions the system bar uses; a click opens a popup,
+  sliding along the bar switches menus, submenus open on hover, items show
+  their shortcuts, and Escape or a click elsewhere closes. No keyboard
+  navigation inside a menu yet.
+- **M** ~~Right-click context menus for cells, row and column headers and sheet
   tabs (cut, copy, paste, paste special, insert, delete, clear, hide, unhide,
-  format cells, hyperlink, note).
+  format cells, hyperlink, note).~~ Done 2026-11-09. Cells: clipboard, Paste
+  Special, Insert/Delete Cells and lines, Clear, Number Format, Format,
+  hyperlink and note; headers: clipboard, insert, delete, hide, unhide, clear;
+  tabs: insert, rename, delete. Shift+F10 opens the cell menu from the
+  keyboard. Format Cells… joins when its dialog lands.
 - **M** A compact toolbar: font, size, bold/italic/underline, alignment, wrap,
   merge, number format, fill and font colour, borders, decimal buttons.
 - **S** ~~Stop binding Ctrl on macOS where it clashes with the system (Ctrl+arrows
