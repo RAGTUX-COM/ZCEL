@@ -9,7 +9,33 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use super::spill::{Spills, intersection};
 use super::{Addr, Book, Cell, Content, INDEXED_RANGE_CELLS, area, cells_of};
 use crate::formula;
-use crate::{CellError, CellRange, CellValue, SheetId};
+use crate::{CellRange, CellRef, CellValue, SheetId};
+
+/// When and how formulas are recalculated: Excel's calculation options.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CalcSettings {
+    /// Recalculate on every change; otherwise only on request, with the
+    /// cell just entered computed on its own.
+    pub automatic: bool,
+    /// Resolve circular references by going round them, up to
+    /// `max_iterations` times or until no value changes by more than
+    /// `max_change`. Otherwise the cells on a cycle show 0 and are listed
+    /// as circular references.
+    pub iterative: bool,
+    pub max_iterations: u32,
+    pub max_change: f64,
+}
+
+impl Default for CalcSettings {
+    fn default() -> Self {
+        Self {
+            automatic: true,
+            iterative: false,
+            max_iterations: 100,
+            max_change: 0.001,
+        }
+    }
+}
 
 /// How many times one recalculation puts off a formula that turned out to
 /// read cells not yet recalculated, before it settles for what it has.
@@ -25,9 +51,110 @@ impl Book {
     /// grow, shrink or get out of the way go round again for the cells they
     /// reach or leave.
     ///
-    /// Formulas that cannot be ordered because they sit on, or downstream of,
-    /// a reference cycle get `#CIRC!`.
+    /// Formulas on a reference cycle show 0 and are listed as circular
+    /// references, unless iterative calculation is on, in which case they
+    /// are computed round and round until they settle.
+    ///
+    /// With automatic calculation off, only the changed cells' own formulas
+    /// are computed; what reads them waits for [`Book::calculate_now`].
     pub(super) fn recalculate(&mut self, changed: &[Addr]) {
+        if !self.settings.automatic {
+            self.recalculate_manually(changed);
+            return;
+        }
+        self.recalculate_now(changed);
+    }
+
+    /// Manual mode: computes the changed cells themselves and puts off
+    /// what depends on them.
+    fn recalculate_manually(&mut self, changed: &[Addr]) {
+        for &cell in changed {
+            if let Some(f) = self.cell(cell).and_then(Cell::formula) {
+                let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
+                self.calc.record(cell, &result);
+                let shown = self.place(cell, result.value, result.spill);
+                self.set_result(cell, shown);
+            }
+            let readers = self.readers_of(cell);
+            self.calc.pending.extend(readers);
+        }
+    }
+
+    /// Computes everything that waited while calculation was manual, and
+    /// every volatile formula.
+    pub fn calculate_now(&mut self) {
+        let pending: Vec<Addr> = std::mem::take(&mut self.calc.pending).into_iter().collect();
+        self.recalculate_now(&pending);
+    }
+
+    /// Like [`Book::calculate_now`], for the formulas on one sheet only.
+    pub fn calculate_sheet(&mut self, sheet: SheetId) {
+        let (on_sheet, elsewhere): (Vec<Addr>, Vec<Addr>) = std::mem::take(&mut self.calc.pending)
+            .into_iter()
+            .partition(|a| a.sheet == sheet);
+        self.calc.pending.extend(elsewhere);
+        self.recalculate_now(&on_sheet);
+    }
+
+    /// Recomputes every formula in the book.
+    pub fn calculate_all(&mut self) {
+        self.calc.pending.clear();
+        let formulas: Vec<Addr> = self
+            .sheets
+            .iter()
+            .flat_map(|s| {
+                s.grid
+                    .cells
+                    .iter()
+                    .filter(|(_, c)| c.formula().is_some())
+                    .map(move |(at, _)| Addr {
+                        sheet: s.id,
+                        at: *at,
+                    })
+            })
+            .collect();
+        self.recalculate_now(&formulas);
+    }
+
+    /// Whether formulas wait to be calculated (manual mode).
+    pub fn has_pending_calculation(&self) -> bool {
+        !self.calc.pending.is_empty()
+    }
+
+    pub fn calc_settings(&self) -> CalcSettings {
+        self.settings
+    }
+
+    /// Changes the calculation options. Turning automatic calculation on
+    /// computes what waited; changing iteration recomputes the cells on
+    /// reference cycles.
+    pub fn set_calc_settings(&mut self, settings: CalcSettings) {
+        let before = self.settings;
+        self.settings = settings;
+        if settings.automatic && !before.automatic {
+            self.calculate_now();
+        }
+        let iteration_changed = settings.iterative != before.iterative
+            || settings.max_iterations != before.max_iterations
+            || settings.max_change != before.max_change;
+        if iteration_changed && settings.automatic {
+            let cycles: Vec<Addr> = self.calc.circular.iter().copied().collect();
+            if !cycles.is_empty() {
+                self.recalculate_now(&cycles);
+            }
+        }
+    }
+
+    /// The cells on reference cycles after the last calculation, in sheet
+    /// and cell order; empty when iterative calculation resolves them.
+    pub fn circular_references(&self) -> Vec<(SheetId, CellRef)> {
+        if self.settings.iterative {
+            return Vec::new();
+        }
+        self.calc.circular.iter().map(|a| (a.sheet, a.at)).collect()
+    }
+
+    fn recalculate_now(&mut self, changed: &[Addr]) {
         let mut seeds: Vec<Addr> = changed.to_vec();
         seeds.extend(self.calc.volatile());
         for _ in 0..MAX_SPILL_ROUNDS {
@@ -81,6 +208,12 @@ impl Book {
             edges.insert(cell, deps);
         }
 
+        // Cells recalculated here are no longer known to be circular; the
+        // ones found on a cycle below are.
+        for cell in &seen {
+            self.calc.circular.remove(cell);
+        }
+
         // Kahn's algorithm: evaluate each formula once all its inputs are done.
         let mut ready: Vec<Addr> = seen
             .iter()
@@ -89,65 +222,137 @@ impl Book {
             .collect();
         let mut done: HashSet<Addr> = HashSet::with_capacity(seen.len());
         let mut deferrals: HashMap<Addr, u8> = HashMap::new();
-        while let Some(cell) = ready.pop() {
-            if let Some(f) = self.cell(cell).and_then(Cell::formula) {
-                let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
-                let changed_reads = self.calc.record(cell, &result);
-                let shown = self.place(cell, result.value, result.spill);
-                self.set_result(cell, shown);
-                let reads_itself = self
-                    .calc
-                    .reads_of(cell)
-                    .iter()
-                    .any(|(s, r)| *s == cell.sheet && r.contains(cell.at));
-                if reads_itself {
-                    self.calc.spills.clear(cell);
-                    self.set_result(cell, CellValue::Error(CellError::Circular));
-                }
-                if changed_reads {
-                    let reads = self.calc.reads_of(cell);
-                    // It now reads cells this recalculation has yet to reach,
-                    // or cells spilled by formulas it has yet to reach: run
-                    // it again once they are done.
-                    let spills = &self.calc.spills;
-                    let pending: Vec<Addr> = seen
+        loop {
+            while let Some(cell) = ready.pop() {
+                if let Some(f) = self.cell(cell).and_then(Cell::formula) {
+                    let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
+                    let changed_reads = self.calc.record(cell, &result);
+                    let shown = self.place(cell, result.value, result.spill);
+                    self.set_result(cell, shown);
+                    let reads_itself = self
+                        .calc
+                        .reads_of(cell)
                         .iter()
-                        .filter(|c| **c != cell && !done.contains(*c))
-                        .filter(|c| {
-                            let spilled = spills.active_area(**c);
-                            reads.iter().any(|(s, r)| {
-                                *s == c.sheet
-                                    && (r.contains(c.at)
-                                        || spilled.is_some_and(|a| intersection(a, *r).is_some()))
+                        .any(|(s, r)| *s == cell.sheet && r.contains(cell.at));
+                    if reads_itself && !self.settings.iterative {
+                        // A reference it built points back at itself: a cycle
+                        // of one, shown as 0 like any other.
+                        self.calc.spills.clear(cell);
+                        self.set_result(cell, CellValue::Number(0.));
+                        self.calc.circular.insert(cell);
+                    }
+                    if changed_reads {
+                        let reads = self.calc.reads_of(cell);
+                        // It now reads cells this recalculation has yet to reach,
+                        // or cells spilled by formulas it has yet to reach: run
+                        // it again once they are done.
+                        let spills = &self.calc.spills;
+                        let pending: Vec<Addr> = seen
+                            .iter()
+                            .filter(|c| **c != cell && !done.contains(*c))
+                            .filter(|c| {
+                                let spilled = spills.active_area(**c);
+                                reads.iter().any(|(s, r)| {
+                                    *s == c.sheet
+                                        && (r.contains(c.at)
+                                            || spilled
+                                                .is_some_and(|a| intersection(a, *r).is_some()))
+                                })
                             })
-                        })
-                        .copied()
-                        .collect();
-                    let tries = deferrals.entry(cell).or_default();
-                    if !pending.is_empty() && *tries < MAX_DEFERRALS {
-                        *tries += 1;
-                        waiting.insert(cell, pending.len());
-                        for p in pending {
-                            edges.entry(p).or_default().push(cell);
+                            .copied()
+                            .collect();
+                        let tries = deferrals.entry(cell).or_default();
+                        if !pending.is_empty() && *tries < MAX_DEFERRALS {
+                            *tries += 1;
+                            waiting.insert(cell, pending.len());
+                            for p in pending {
+                                edges.entry(p).or_default().push(cell);
+                            }
+                            continue;
                         }
-                        continue;
+                    }
+                }
+                done.insert(cell);
+                for f in edges.remove(&cell).unwrap_or_default() {
+                    let n = waiting.get_mut(&f).expect("every edge target is counted");
+                    *n -= 1;
+                    if *n == 0 {
+                        waiting.remove(&f);
+                        ready.push(f);
                     }
                 }
             }
-            done.insert(cell);
-            for f in edges.remove(&cell).unwrap_or_default() {
-                let n = waiting.get_mut(&f).expect("every edge target is counted");
-                *n -= 1;
-                if *n == 0 {
-                    waiting.remove(&f);
-                    ready.push(f);
+            if waiting.is_empty() {
+                break;
+            }
+            // What still waits sits on a reference cycle, or downstream of one.
+            // Settle the cycles nothing else feeds, then carry on from them.
+            let cycles = source_cycles(&waiting, &edges);
+            for cycle in cycles {
+                if self.settings.iterative {
+                    self.iterate_cycle(&cycle);
+                } else {
+                    for &cell in &cycle {
+                        self.calc.spills.clear(cell);
+                        self.set_result(cell, CellValue::Number(0.));
+                        self.calc.circular.insert(cell);
+                    }
+                }
+                // Every member settles before any reader is released, so no
+                // member is computed again from the others' new values.
+                for cell in &cycle {
+                    waiting.remove(cell);
+                    done.insert(*cell);
+                }
+                for cell in &cycle {
+                    for f in edges.remove(cell).unwrap_or_default() {
+                        if let Some(n) = waiting.get_mut(&f) {
+                            *n = n.saturating_sub(1);
+                            if *n == 0 {
+                                waiting.remove(&f);
+                                ready.push(f);
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
 
-        for cell in waiting.into_keys() {
-            self.calc.spills.clear(cell);
-            self.set_result(cell, CellValue::Error(CellError::Circular));
+    /// Computes the formulas of a cycle round and round, in cell order,
+    /// until no value moves by more than the allowed change or the
+    /// iterations run out, as Excel's iterative calculation does.
+    fn iterate_cycle(&mut self, cycle: &[Addr]) {
+        let mut cells: Vec<Addr> = cycle.to_vec();
+        cells.sort_unstable();
+        // Remembered as a cycle, to be recomputed if iteration is turned off.
+        self.calc.circular.extend(cells.iter().copied());
+        let CalcSettings {
+            max_iterations,
+            max_change,
+            ..
+        } = self.settings;
+        for _ in 0..max_iterations.max(1) {
+            let mut biggest = 0f64;
+            for &cell in &cells {
+                let Some(f) = self.cell(cell).and_then(Cell::formula) else {
+                    continue;
+                };
+                let before = f.value.clone();
+                let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
+                self.calc.record(cell, &result);
+                let shown = self.place(cell, result.value, result.spill);
+                let change = match (&before, &shown) {
+                    (CellValue::Number(a), CellValue::Number(b)) => (a - b).abs(),
+                    (a, b) if a == b => 0.,
+                    _ => f64::INFINITY,
+                };
+                biggest = biggest.max(change);
+                self.set_result(cell, shown);
+            }
+            if biggest <= max_change {
+                break;
+            }
         }
     }
 
@@ -162,10 +367,121 @@ impl Book {
     }
 }
 
+/// Among cells still waiting on one another, the groups that form cycles
+/// and are not fed by any other waiting cell: `edges` maps a cell to the
+/// formulas reading it. Each group is one strongly connected part of the
+/// graph.
+fn source_cycles(
+    waiting: &HashMap<Addr, usize>,
+    edges: &HashMap<Addr, Vec<Addr>>,
+) -> Vec<Vec<Addr>> {
+    // Tarjan's algorithm over the waiting cells, iteratively.
+    let nodes: Vec<Addr> = {
+        let mut v: Vec<Addr> = waiting.keys().copied().collect();
+        v.sort_unstable();
+        v
+    };
+    let next = |cell: Addr| -> Vec<Addr> {
+        edges
+            .get(&cell)
+            .map(|readers| {
+                readers
+                    .iter()
+                    .filter(|r| waiting.contains_key(*r))
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut index: HashMap<Addr, usize> = HashMap::new();
+    let mut low: HashMap<Addr, usize> = HashMap::new();
+    let mut on_stack: HashSet<Addr> = HashSet::new();
+    let mut stack: Vec<Addr> = Vec::new();
+    let mut components: Vec<Vec<Addr>> = Vec::new();
+    let mut counter = 0;
+    for &root in &nodes {
+        if index.contains_key(&root) {
+            continue;
+        }
+        // (cell, its readers, how many of them were followed so far)
+        let mut work: Vec<(Addr, Vec<Addr>, usize)> = vec![(root, next(root), 0)];
+        index.insert(root, counter);
+        low.insert(root, counter);
+        counter += 1;
+        stack.push(root);
+        on_stack.insert(root);
+        while let Some((cell, readers, i)) = work.last_mut() {
+            if *i < readers.len() {
+                let reader = readers[*i];
+                *i += 1;
+                if let std::collections::hash_map::Entry::Vacant(slot) = index.entry(reader) {
+                    slot.insert(counter);
+                    low.insert(reader, counter);
+                    counter += 1;
+                    stack.push(reader);
+                    on_stack.insert(reader);
+                    work.push((reader, next(reader), 0));
+                } else if on_stack.contains(&reader) {
+                    let l = low[&reader].min(low[cell]);
+                    low.insert(*cell, l);
+                }
+                continue;
+            }
+            let cell = *cell;
+            work.pop();
+            if let Some((parent, _, _)) = work.last() {
+                let l = low[&cell].min(low[parent]);
+                low.insert(*parent, l);
+            }
+            if low[&cell] == index[&cell] {
+                let mut component = Vec::new();
+                while let Some(member) = stack.pop() {
+                    on_stack.remove(&member);
+                    component.push(member);
+                    if member == cell {
+                        break;
+                    }
+                }
+                components.push(component);
+            }
+        }
+    }
+    // Keep the components no other waiting cell feeds: every cell waits on
+    // something, so those must be cycles.
+    let component_of: HashMap<Addr, usize> = components
+        .iter()
+        .enumerate()
+        .flat_map(|(i, c)| c.iter().map(move |a| (*a, i)))
+        .collect();
+    let mut fed: HashSet<usize> = HashSet::new();
+    for (cell, readers) in edges {
+        if !waiting.contains_key(cell) {
+            continue;
+        }
+        for reader in readers {
+            if let (Some(from), Some(to)) = (component_of.get(cell), component_of.get(reader))
+                && from != to
+            {
+                fed.insert(*to);
+            }
+        }
+    }
+    components
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !fed.contains(i))
+        .map(|(_, c)| c)
+        .collect()
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Calc {
     /// Formulas whose last evaluation was volatile.
     volatile: BTreeSet<Addr>,
+    /// Formulas waiting to be calculated while calculation is manual.
+    pending: BTreeSet<Addr>,
+    /// Formulas found on a reference cycle by the last calculation.
+    circular: BTreeSet<Addr>,
     /// Formula → the references it resolved at run time.
     reads: HashMap<Addr, Vec<(SheetId, CellRange)>>,
     /// Cell → formulas reading it through a resolved reference, counted
@@ -274,6 +590,8 @@ impl Calc {
     /// Forgets a formula that was removed or moved.
     pub fn forget(&mut self, formula: Addr) {
         self.volatile.remove(&formula);
+        self.pending.remove(&formula);
+        self.circular.remove(&formula);
         self.arrays.remove(&formula);
         self.spills.clear(formula);
         self.unlink(formula);
@@ -292,6 +610,8 @@ impl Calc {
             self.unlink(f);
         }
         self.volatile.retain(|f| f.sheet != sheet);
+        self.pending.retain(|f| f.sheet != sheet);
+        self.circular.retain(|f| f.sheet != sheet);
         self.arrays.retain(|f| f.sheet != sheet);
         self.spills.forget_sheet(sheet);
     }
@@ -299,6 +619,7 @@ impl Calc {
 
 #[cfg(test)]
 mod tests {
+    use super::CalcSettings;
     use crate::{Book, CellRef, SheetId};
 
     fn at(s: &str) -> CellRef {
@@ -430,7 +751,8 @@ mod tests {
             ),
         ]);
         book.set_input(s, at("E1"), "1").unwrap();
-        assert_eq!(show(&book, s, "C1"), "#CIRC!");
+        assert_eq!(show(&book, s, "C1"), "0");
+        assert_eq!(book.circular_references(), vec![(s, at("C1"))]);
     }
 
     #[test]
@@ -491,6 +813,113 @@ mod tests {
     #[test]
     fn offset_onto_itself_is_circular() {
         let (book, s) = book(&[("A1", "=OFFSET(A2, -1, 0)+1")]);
-        assert_eq!(show(&book, s, "A1"), "#CIRC!");
+        assert_eq!(show(&book, s, "A1"), "0");
+        assert_eq!(book.circular_references(), vec![(s, at("A1"))]);
+    }
+
+    #[test]
+    fn cycles_show_zero_and_are_listed_until_broken() {
+        let (mut book, s) = book(&[
+            ("A1", "=B1+1"),
+            ("B1", "=A1*2"),
+            ("C1", "=A1+B1+10"),
+            ("D1", "=C1*2"),
+            ("E1", "=E1+1"),
+            ("F1", "=SUM(A1:F1)"),
+        ]);
+        // The cells on a cycle show 0; what reads them is computed from that.
+        assert_eq!(show(&book, s, "A1"), "0");
+        assert_eq!(show(&book, s, "B1"), "0");
+        assert_eq!(show(&book, s, "C1"), "10");
+        assert_eq!(show(&book, s, "D1"), "20");
+        assert_eq!(show(&book, s, "E1"), "0");
+        assert_eq!(show(&book, s, "F1"), "0", "a range over itself is a cycle");
+        assert_eq!(
+            book.circular_references(),
+            vec![(s, at("A1")), (s, at("B1")), (s, at("E1")), (s, at("F1"))]
+        );
+        // Breaking a cycle clears its cells.
+        book.set_input(s, at("B1"), "5").unwrap();
+        assert_eq!(show(&book, s, "A1"), "6");
+        assert_eq!(show(&book, s, "D1"), "42");
+        assert_eq!(
+            book.circular_references(),
+            vec![(s, at("E1")), (s, at("F1"))]
+        );
+        book.set_input(s, at("E1"), "").unwrap();
+        book.set_input(s, at("F1"), "=SUM(A1:E1)").unwrap();
+        assert!(book.circular_references().is_empty());
+        assert_eq!(show(&book, s, "F1"), "74");
+    }
+
+    #[test]
+    fn iterative_calculation_settles_cycles() {
+        let (mut book, s) = book(&[("A1", "=B1+1"), ("B1", "=A1*0.5"), ("C1", "=A1+B1")]);
+        assert_eq!(show(&book, s, "A1"), "0");
+        book.set_calc_settings(CalcSettings {
+            iterative: true,
+            max_iterations: 100,
+            max_change: 0.001,
+            ..CalcSettings::default()
+        });
+        // A1 = 0.5 A1 + 1 converges on 2, B1 on 1, within the allowed change.
+        let a: f64 = show(&book, s, "A1").parse().unwrap();
+        let b: f64 = show(&book, s, "B1").parse().unwrap();
+        assert!((a - 2.).abs() < 0.002 && a < 2., "{a}");
+        assert!((b - 1.).abs() < 0.001 && b < 1., "{b}");
+        assert!(book.circular_references().is_empty());
+        let c: f64 = show(&book, s, "C1").parse().unwrap();
+        assert!((c - 3.).abs() < 0.003, "{c}");
+        // One iteration at a time, by hand.
+        let mut once = book.calc_settings();
+        once.max_iterations = 1;
+        book.set_calc_settings(once);
+        book.set_input(s, at("D1"), "=D1+1").unwrap();
+        assert_eq!(show(&book, s, "D1"), "1");
+        book.set_input(s, at("E1"), "x").unwrap();
+        assert_eq!(show(&book, s, "D1"), "1", "nothing it reads changed");
+        book.calculate_all();
+        assert_eq!(show(&book, s, "D1"), "2");
+        // Turning iteration off puts the cycles back to 0.
+        book.set_calc_settings(CalcSettings::default());
+        assert_eq!(show(&book, s, "D1"), "0");
+        assert_eq!(show(&book, s, "A1"), "0");
+        assert_eq!(book.circular_references().len(), 3);
+    }
+
+    #[test]
+    fn manual_calculation_waits_for_a_request() {
+        let (mut book, s) = book(&[("A1", "1"), ("B1", "=A1*2"), ("C1", "=B1+1")]);
+        book.set_calc_settings(CalcSettings {
+            automatic: false,
+            ..CalcSettings::default()
+        });
+        book.set_input(s, at("A1"), "10").unwrap();
+        assert_eq!(show(&book, s, "B1"), "2", "not yet");
+        assert!(book.has_pending_calculation());
+        // A formula just entered is computed on its own.
+        book.set_input(s, at("D1"), "=A1+B1").unwrap();
+        assert_eq!(show(&book, s, "D1"), "12");
+        book.calculate_now();
+        assert_eq!(show(&book, s, "B1"), "20");
+        assert_eq!(show(&book, s, "C1"), "21");
+        assert_eq!(show(&book, s, "D1"), "30", "it read A1, which changed");
+        assert!(!book.has_pending_calculation());
+        book.set_input(s, at("E1"), "=D1").unwrap();
+        assert_eq!(show(&book, s, "E1"), "30");
+        book.calculate_all();
+        assert_eq!(show(&book, s, "E1"), "30");
+        // Calculating one sheet leaves the others waiting.
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.set_input(other, at("A1"), "=Sheet1!A1").unwrap();
+        book.set_input(s, at("A1"), "100").unwrap();
+        book.calculate_sheet(s);
+        assert_eq!(show(&book, s, "B1"), "200");
+        assert_eq!(show(&book, other, "A1"), "10");
+        assert!(book.has_pending_calculation());
+        // Going back to automatic computes what waited.
+        book.set_calc_settings(CalcSettings::default());
+        assert_eq!(show(&book, other, "A1"), "100");
+        assert!(!book.has_pending_calculation());
     }
 }
