@@ -20,11 +20,13 @@ mod distributions;
 mod dynamic;
 mod engineering;
 mod financial;
+mod info;
 mod lambda;
 mod math;
 mod matrix;
 mod ranges;
 mod reference;
+mod regex;
 mod securities;
 mod stats;
 mod text;
@@ -86,6 +88,41 @@ pub trait CellSource {
     /// How many sheets the book has, for SHEETS.
     fn sheet_count(&self) -> u32 {
         1
+    }
+
+    /// The code of the number format a cell shows with; `None` is General.
+    fn number_format_code(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        let _ = (sheet, at);
+        None
+    }
+
+    /// How a cell's text is aligned, for CELL("prefix").
+    fn h_align(&self, sheet: SheetId, at: CellRef) -> crate::style::HAlign {
+        let _ = (sheet, at);
+        crate::style::HAlign::General
+    }
+
+    /// Whether a cell may be edited on a protected sheet, for CELL("protect").
+    fn is_unlocked(&self, sheet: SheetId, at: CellRef) -> bool {
+        let _ = (sheet, at);
+        false
+    }
+
+    /// A column's width in characters when one was set, for CELL("width").
+    fn col_width(&self, sheet: SheetId, col: u32) -> Option<f32> {
+        let _ = (sheet, col);
+        None
+    }
+
+    /// The name of a sheet, for CELL("address") on another sheet.
+    fn sheet_name(&self, sheet: SheetId) -> Option<String> {
+        let _ = sheet;
+        None
+    }
+
+    /// Whether the book recalculates on every change, for INFO("recalc").
+    fn calc_automatic(&self) -> bool {
+        true
     }
 
     /// Whether a row is hidden, which SUBTOTAL and AGGREGATE skip.
@@ -932,6 +969,7 @@ impl Eval<'_> {
                     builtin: None,
                 })));
             }
+            "CELL" => return self.cell_info(args),
             "ISOMITTED" => {
                 return Ok(Value::Bool(match &args[0] {
                     Expr::Name(n) => self.local_omitted(n),
@@ -1078,6 +1116,8 @@ impl Eval<'_> {
                 return self.conditional(name, args);
             }
             "SUMPRODUCT" => return self.sum_product(args),
+            "REGEXTEST" | "REGEXEXTRACT" | "REGEXREPLACE" => return self.regex(name, args),
+            "INFO" => return self.info(args),
             "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
                 return self.higher_order(name, args);
             }
@@ -1680,7 +1720,7 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "ACCRINTM" | "COUPDAYBS" | "COUPDAYS" | "COUPDAYSNC" | "COUPNCD" | "COUPNUM"
         | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" => true,
-        "FORECAST" | "FORECAST.LINEAR" => i == 0,
+        "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,
         "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
         | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"
         | "T.DIST.RT" | "TDIST" | "T.INV" | "T.INV.2T" | "TINV" | "CHISQ.DIST"

@@ -38,6 +38,11 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "REDUCE" | "SCAN" | "MAKEARRAY" => (3, Some(3)),
         "BYROW" | "BYCOL" => (2, Some(2)),
         "ISOMITTED" => (1, Some(1)),
+        "REGEXTEST" => (2, Some(3)),
+        "REGEXEXTRACT" => (2, Some(4)),
+        "REGEXREPLACE" => (3, Some(5)),
+        "CELL" => (1, Some(2)),
+        "INFO" => (1, Some(1)),
         "SUBTOTAL" => (2, None),
         "AGGREGATE" => (3, None),
         "MMULT" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "DECIMAL" | "SUMX2MY2"
