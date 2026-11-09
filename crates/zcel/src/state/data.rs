@@ -158,6 +158,7 @@ impl GridState {
             data: Some(step),
             names: None,
             validation: None,
+            links: None,
             size: None,
             sheet: None,
             view,

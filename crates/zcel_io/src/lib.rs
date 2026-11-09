@@ -429,6 +429,18 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
     report.kept_formulas(kept_count);
     merges::read_merges(&mut workbook, &names, &sheets, &mut book, &mut report);
     validation::load(path, &mut book, &named, &mut report);
+    match package::read_hyperlinks(path) {
+        Some(links) => {
+            for (name, links) in links {
+                if let Some(sheet) = sheet_named(&name) {
+                    for (range, link) in links {
+                        book.set_hyperlink(sheet, range, link);
+                    }
+                }
+            }
+        }
+        None => report.unreadable("hyperlinks"),
+    }
 
     match layout::read_layout(path) {
         Some(layouts) => {
@@ -611,6 +623,14 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         workbook.define_name(full, &format!("={}", formula::canonical(name.formula())))?;
     }
     let bytes = workbook.save_to_buffer()?;
+    // The writer has no hyperlinks for cells that hold a number or a
+    // formula, nor for ranges, so they are all written into the package.
+    let links: Vec<&[(zcel_core::CellRange, zcel_core::Hyperlink)]> = book
+        .sheet_ids()
+        .iter()
+        .map(|&s| book.hyperlinks(s))
+        .collect();
+    let bytes = package::with_hyperlinks(&bytes, &links)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {
         return Ok(bytes);
@@ -1438,6 +1458,64 @@ mod tests {
         assert!(
             !loaded.is_formula(s, at("C2")),
             "CSV keeps values, not formulas"
+        );
+    }
+
+    #[test]
+    fn xlsx_round_trips_hyperlinks_on_any_cell() {
+        use zcel_core::{CellRange, Hyperlink, LinkTarget};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("links.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let other = book.add_sheet(Some("Q1 Data"), None).unwrap();
+        book.set_input(s, at("A1"), "Site").unwrap();
+        book.set_input(s, at("A2"), "42").unwrap();
+        book.set_input(s, at("A3"), "=A2*2").unwrap();
+        book.set_input(s, at("A5"), "=HYPERLINK(\"https://example.org\", \"Docs\")")
+            .unwrap();
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        book.set_hyperlink(
+            s,
+            range("A1", "A1"),
+            Hyperlink::to("https://example.com/?a=1&b=2"),
+        );
+        book.set_hyperlink(s, range("A2", "A2"), Hyperlink::to("nobody@example.com"));
+        let mut tipped = Hyperlink::to("'Q1 Data'!B2:C3");
+        tipped.tooltip = Some("Go & see".to_owned());
+        book.set_hyperlink(s, range("A3", "B4"), tipped.clone());
+        book.set_hyperlink(other, range("A1", "A1"), Hyperlink::to("#Sheet1!A1"));
+        save(&book, s, &path).unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert!(loaded.report.is_empty(), "{:?}", loaded.report);
+        let book = loaded.book;
+        let s = book.first_sheet();
+        let link = |cell: &str| book.hyperlink_at(s, at(cell)).cloned();
+        assert_eq!(
+            link("A1").map(|l| l.target),
+            Some(LinkTarget::Url("https://example.com/?a=1&b=2".into()))
+        );
+        assert_eq!(
+            link("A2").map(|l| l.target),
+            Some(LinkTarget::Url("mailto:nobody@example.com".into()))
+        );
+        assert_eq!(book.get(s, at("A2")), Some(&CellValue::Number(42.)));
+        assert_eq!(link("B4"), Some(tipped), "a range keeps all its cells");
+        assert_eq!(book.input(s, at("A3")), Some("=A2*2"));
+        assert_eq!(
+            link("A5"),
+            None,
+            "HYPERLINK is a formula, not a stored link"
+        );
+        assert_eq!(
+            book.link_target(s, at("A5")),
+            Some(LinkTarget::Url("https://example.org".into()))
+        );
+        let other = book.sheet_by_name("Q1 Data").unwrap();
+        assert_eq!(
+            book.hyperlink_at(other, at("A1")).map(|l| l.target.clone()),
+            Some(LinkTarget::Location("Sheet1!A1".into()))
         );
     }
 

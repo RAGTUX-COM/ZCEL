@@ -431,7 +431,14 @@ fn loading_reports_what_is_not_kept_or_understood() {
     };
     assert_eq!(unsupported(Unsupported::Charts), Some(1));
     assert_eq!(unsupported(Unsupported::Notes), Some(2));
-    assert_eq!(unsupported(Unsupported::Hyperlinks), Some(1));
+    // The hyperlink is read, not merely counted.
+    assert_eq!(
+        loaded
+            .book
+            .hyperlink_at(budget, at("A2"))
+            .map(|l| l.target.address()),
+        Some("#'Q1 Data'!A1".to_owned())
+    );
     assert_eq!(unsupported(Unsupported::Pictures), None);
     let not_understood = |what| {
         report.warnings().iter().find_map(|w| match w {
@@ -455,7 +462,7 @@ fn loading_reports_what_is_not_kept_or_understood() {
     assert_eq!(
         report.summary().as_deref(),
         Some(
-            "1 chart, 2 notes and 1 hyperlink are kept in the file but not shown. \
+            "1 chart and 2 notes are kept in the file but not shown. \
              1 defined name, 1 filter condition and 1 conditional formatting rule \
              were not understood and left out."
         )

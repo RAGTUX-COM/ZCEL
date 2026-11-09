@@ -113,6 +113,13 @@ fn snapshot(book: &Book, sheet: SheetId) -> Vec<String> {
         (book.default_row_height(sheet) / 0.75).round()
     ));
     out.push(format!("filter {:?}", book.auto_filter(sheet)));
+    let mut links: Vec<String> = book
+        .hyperlinks(sheet)
+        .iter()
+        .map(|(r, l)| format!("{r} {l:?}"))
+        .collect();
+    links.sort();
+    out.push(format!("links {links:?}"));
     out.push(format!("validations {}", book.validations(sheet).len()));
     out.push(format!("conditional {:?}", book.conditional_rules(sheet)));
     out.push(format!("visibility {:?}", book.sheet_visibility(sheet)));

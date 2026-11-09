@@ -425,6 +425,7 @@ impl GridState {
             data: None,
             names: None,
             validation: None,
+            links: None,
             size: None,
             sheet: None,
             view,

@@ -125,14 +125,12 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
     }
 
     // Each worksheet part.
-    let (mut hyperlinks, mut sparklines, mut protected, mut objects, mut controls) =
-        (0, 0, 0, 0, 0);
+    let (mut sparklines, mut protected, mut objects, mut controls) = (0, 0, 0, 0);
     for (name, entry) in sheet_entries(&mut zip).unwrap_or_default() {
         let Ok(file) = zip.by_name(&entry) else {
             continue;
         };
         let found = scan_sheet(BufReader::new(file));
-        hyperlinks += found.hyperlinks;
         sparklines += found.sparklines;
         protected += usize::from(found.protected);
         objects += found.objects;
@@ -141,7 +139,6 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
             printing.push(name);
         }
     }
-    report.unsupported(Unsupported::Hyperlinks, hyperlinks);
     report.unsupported(Unsupported::Sparklines, sparklines);
     report.unsupported(Unsupported::EmbeddedObjects, objects);
     report.unsupported(Unsupported::FormControls, controls);
@@ -152,7 +149,6 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
 /// What a worksheet part holds that the book does not.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct SheetSurvey {
-    hyperlinks: usize,
     sparklines: usize,
     protected: bool,
     objects: usize,
@@ -174,7 +170,6 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
             Ok(Event::Start(e) | Event::Empty(e)) => {
                 let name = e.local_name();
                 match name.as_ref() {
-                    "hyperlink" => out.hyperlinks += 1,
                     "sparklineGroup" => out.sparklines += 1,
                     "sheetProtection" => out.protected = true,
                     "oleObject" => out.objects += 1,
@@ -284,7 +279,6 @@ mod tests {
         assert_eq!(
             scan_sheet(xml.as_bytes()),
             SheetSurvey {
-                hyperlinks: 2,
                 sparklines: 2,
                 protected: true,
                 objects: 0,

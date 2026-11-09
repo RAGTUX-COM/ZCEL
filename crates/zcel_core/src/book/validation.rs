@@ -89,7 +89,7 @@ fn intersect(a: &CellRange, b: &CellRange) -> Option<CellRange> {
 }
 
 /// What is left of `r` with `cut` taken out: up to four blocks.
-fn subtract(r: CellRange, cut: &CellRange) -> Vec<CellRange> {
+pub(super) fn subtract(r: CellRange, cut: &CellRange) -> Vec<CellRange> {
     let Some(i) = intersect(&r, cut) else {
         return vec![r];
     };
