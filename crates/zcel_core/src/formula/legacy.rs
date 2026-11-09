@@ -10,6 +10,45 @@ use std::ops::Range;
 
 use super::{Expr, functions};
 
+/// The names LAMBDA parameters and LET bindings give the formula, mapped
+/// to whether each may hold several values: a parameter may hold anything,
+/// a LET name bound to a LAMBDA holds one function.
+fn bound_names(expr: &Expr, out: &mut HashMap<String, bool>) {
+    match expr {
+        Expr::Call(name, args) if name == "LAMBDA" => {
+            for p in &args[..args.len().saturating_sub(1)] {
+                if let Expr::Name(n) | Expr::Optional(n) = p {
+                    out.insert(n.to_ascii_uppercase(), true);
+                }
+            }
+            args.iter().for_each(|a| bound_names(a, out));
+        }
+        Expr::Call(name, args) if name == "LET" => {
+            for pair in args.chunks(2) {
+                if let [Expr::Name(n), value] = pair {
+                    let lambda = matches!(value, Expr::Call(f, _) if f == "LAMBDA");
+                    out.insert(n.to_ascii_uppercase(), !lambda);
+                }
+            }
+            args.iter().for_each(|a| bound_names(a, out));
+        }
+        Expr::Call(_, args) | Expr::Union(args) => {
+            args.iter().for_each(|a| bound_names(a, out));
+        }
+        Expr::Apply(callee, args) => {
+            bound_names(callee, out);
+            args.iter().for_each(|a| bound_names(a, out));
+        }
+        Expr::Unary(_, e) => bound_names(e, out),
+        Expr::Binary(_, l, r) | Expr::Intersect(l, r) | Expr::RangeOf(l, r) => {
+            bound_names(l, out);
+            bound_names(r, out);
+        }
+        Expr::Array(rows) => rows.iter().flatten().for_each(|e| bound_names(e, out)),
+        _ => {}
+    }
+}
+
 /// What a function expects in one of its argument positions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -343,6 +382,10 @@ fn post_order<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
             post_order(r, out);
         }
         Expr::Call(_, args) | Expr::Union(args) => args.iter().for_each(|a| post_order(a, out)),
+        Expr::Apply(callee, args) => {
+            post_order(callee, out);
+            args.iter().for_each(|a| post_order(a, out));
+        }
         Expr::Array(rows) => rows.iter().flatten().for_each(|e| post_order(e, out)),
         _ => {}
     }
@@ -351,6 +394,9 @@ fn post_order<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
 
 struct Legacy<'a> {
     name_is_many: NameIsMany<'a>,
+    /// Names LAMBDA parameters and LET bindings give the formula, and
+    /// whether each may hold several values.
+    bound: HashMap<String, bool>,
     /// Node address → its index in post-order.
     index: HashMap<*const Expr, usize>,
     /// Nodes (by index) that get `@` in front.
@@ -375,8 +421,11 @@ pub fn with_implicit_intersections(
     if nodes.len() != spans.len() {
         return None;
     }
+    let mut bound = HashMap::new();
+    bound_names(expr, &mut bound);
     let mut legacy = Legacy {
         name_is_many,
+        bound,
         index: nodes
             .iter()
             .enumerate()
@@ -453,6 +502,20 @@ impl Legacy<'_> {
                 self.visit(r, inner);
             }
             Expr::Call(name, _) if name == "SINGLE" => {}
+            // A LAMBDA's body is a formula of its own: operands inside want
+            // one value, and a parameter may hold several.
+            Expr::Call(name, args) if name == "LAMBDA" => {
+                if let Some(body) = args.last() {
+                    self.visit(body, Kind::Reference);
+                }
+            }
+            Expr::Apply(callee, args) => {
+                self.visit(callee, Kind::Array);
+                for a in args {
+                    self.visit(a, Kind::Reference);
+                }
+                self.wrap_if_needed(expr, kind);
+            }
             Expr::Call(name, args) => {
                 for (i, a) in args.iter().enumerate() {
                     let k = if kind == Kind::Array {
@@ -524,8 +587,14 @@ impl Legacy<'_> {
             Expr::Range(r) | Expr::SheetRef(_, r) => r.is_single(),
             Expr::SheetSpan(..) | Expr::Spill(..) | Expr::Array(_) => false,
             Expr::Union(_) | Expr::Intersect(..) | Expr::RangeOf(..) => false,
-            Expr::Name(name) => !(self.name_is_many)(None, name),
+            Expr::Name(name) => match self.bound.get(&name.to_ascii_uppercase()) {
+                Some(many) => !many,
+                None => !(self.name_is_many)(None, name),
+            },
             Expr::SheetName(sheet, name) => !(self.name_is_many)(Some(*sheet), name),
+            Expr::Optional(_) => true,
+            // What a computed function returns is not known here.
+            Expr::Apply(..) => false,
             Expr::Unary(_, e) => self.scalar(e),
             Expr::Binary(_, l, r) => self.scalar(l) && self.scalar(r),
             Expr::Call(name, args) => self.scalar_call(name, args),
@@ -538,7 +607,9 @@ impl Legacy<'_> {
             _ => None,
         };
         match name {
-            "SINGLE" => true,
+            "SINGLE" | "LAMBDA" => true,
+            // A call of a name or parameter: whatever its LAMBDA returns.
+            _ if !functions::is_function(name) => false,
             _ if reduces(name) => true,
             _ if legacy_array_function(name) => false,
             "INDEX" => {
@@ -596,6 +667,7 @@ impl Legacy<'_> {
             Expr::Unary(_, e) => !self.scalar(e),
             Expr::Binary(_, l, r) => !self.scalar(l) || !self.scalar(r),
             Expr::Call(name, args) => !returns_reference(name) && !self.scalar_call(name, args),
+            Expr::Apply(..) => true,
             _ => false,
         }
     }

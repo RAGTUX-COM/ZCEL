@@ -44,7 +44,7 @@ impl Eval<'_> {
                             Value::Number(n) => f(*n),
                             Value::Bool(b) => f(f64::from(u8::from(*b))),
                             Value::Error(e) => return Err(*e),
-                            Value::Text(_) | Value::Array(_) => f(0.),
+                            Value::Text(_) | Value::Array(_) | Value::Lambda(_) => f(0.),
                         }
                     }
                 }

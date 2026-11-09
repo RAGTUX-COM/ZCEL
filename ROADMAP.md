@@ -817,8 +817,17 @@ lost; see M0):
   the evaluator keeps a stack of LET bindings (a name bound to a range
   stays a reference, so `LET(x, A1:A3, SUM(x))` works), and files get the
   `_xlpm.` prefix on parameter names that Excel requires.
-- **L** LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, ISOMITTED and named
-  LAMBDAs. Needs a function variant in `Value`. GROUPBY and PIVOTBY after.
+- **L** ~~LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, ISOMITTED and named
+  LAMBDAs. Needs a function variant in `Value`.~~ Done 2026-11-09
+  (`eval/lambda.rs`): functions are values (`Value::Lambda`, TYPE 128,
+  `#CALC!` in a cell) closing over the LET and LAMBDA locals in scope;
+  `LAMBDA(x,x+1)(2)` and `f(1)(2)` parse as `Expr::Apply`; a call of a
+  name that is not a function calls the LAMBDA the defined name or local
+  holds, recursion included (200 levels, then `#NUM!`); `[y]` optional
+  parameters with ISOMITTED; a built-in passed by name (`MAP(A1:A3,
+  SQRT)`). Files: `_xlpm.`/`_xlop.`/`_xleta.` prefixes both ways, and
+  names are written through the same conversion. `lambda.xlsx` holds 57
+  formulas Excel typed itself (0 mismatches). GROUPBY and PIVOTBY remain.
 - **M** ~~SUBTOTAL and AGGREGATE (need hidden and filtered row information and
   nested-subtotal skipping).~~ Done 2026-11-09 (`eval/aggregate.rs`).
   Both forms skip hidden rows: a file cannot tell rows hidden by a filter

@@ -18,7 +18,7 @@ fn sort_order(a: &Value, b: &Value) -> Ordering {
             Value::Text(_) => 1,
             Value::Bool(_) => 2,
             Value::Error(_) => 3,
-            Value::Blank | Value::Array(_) => 4,
+            Value::Blank | Value::Array(_) | Value::Lambda(_) => 4,
         }
     }
     match (a, b) {
@@ -38,7 +38,7 @@ fn unique_key(values: &[Value]) -> String {
             Value::Text(s) => key += &format!("t{}:{}", s.len(), s.to_lowercase()),
             Value::Bool(b) => key += if *b { "T" } else { "F" },
             Value::Error(e) => key += e.as_str(),
-            Value::Array(_) => key.push('?'),
+            Value::Array(_) | Value::Lambda(_) => key.push('?'),
         }
         key.push('\u{1}');
     }
@@ -52,7 +52,7 @@ fn keeps(v: &Value) -> Result<bool> {
         Value::Number(n) => Ok(*n != 0.),
         Value::Bool(b) => Ok(*b),
         Value::Error(e) => Err(*e),
-        Value::Text(_) | Value::Array(_) => Err(CellError::Value),
+        Value::Text(_) | Value::Array(_) | Value::Lambda(_) => Err(CellError::Value),
     }
 }
 

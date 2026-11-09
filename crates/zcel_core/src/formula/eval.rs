@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use super::{BinaryOp, Expr, UnaryOp};
+use super::{BinaryOp, Expr, UnaryOp, functions};
 use crate::format::{DateSystem, date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, nearly_equal};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
@@ -20,6 +20,7 @@ mod distributions;
 mod dynamic;
 mod engineering;
 mod financial;
+mod lambda;
 mod math;
 mod matrix;
 mod ranges;
@@ -162,7 +163,11 @@ enum Value {
     Bool(bool),
     Error(CellError),
     Array(Rc<Array>),
+    /// A function made by LAMBDA, or a built-in one passed by name.
+    Lambda(Rc<Lambda>),
 }
+
+use lambda::{Lambda, Param};
 
 type Result<T> = std::result::Result<T, CellError>;
 
@@ -214,6 +219,7 @@ impl Value {
             },
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_number(),
+            Self::Lambda(_) => Err(CellError::Value),
         }
     }
 
@@ -225,6 +231,7 @@ impl Value {
             Self::Bool(b) => Ok(if *b { "TRUE" } else { "FALSE" }.to_owned()),
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_text(),
+            Self::Lambda(_) => Err(CellError::Value),
         }
     }
 
@@ -238,6 +245,7 @@ impl Value {
             Self::Text(_) => Err(CellError::Value),
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_bool(),
+            Self::Lambda(_) => Err(CellError::Value),
         }
     }
 
@@ -276,12 +284,14 @@ fn to_cell_value(value: Value) -> CellValue {
         Value::Bool(b) => CellValue::Bool(b),
         Value::Error(e) => CellValue::Error(e),
         v @ Value::Array(_) => to_cell_value(v.first()),
+        // A function is not a value a cell can show.
+        Value::Lambda(_) => CellValue::Error(CellError::Calc),
     }
 }
 
 /// A function argument: references stay unevaluated so functions such as
 /// SUM can skip text in cells while still rejecting text literals.
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Arg {
     Value(Value),
     Range(SheetId, CellRange),
@@ -304,8 +314,20 @@ struct Eval<'a> {
     arrays: Cell<bool>,
     /// References resolved at run time, by OFFSET, INDIRECT and `A1#`.
     reads: RefCell<Vec<(SheetId, CellRange)>>,
-    /// Names bound by the LET calls being evaluated, innermost last.
-    locals: RefCell<Vec<(String, Arg)>>,
+    /// Names bound by the LET calls and LAMBDA calls being evaluated,
+    /// innermost last.
+    locals: RefCell<Vec<Local>>,
+    /// How many LAMBDA calls are in progress inside one another.
+    lambda_depth: Cell<u32>,
+}
+
+/// A name bound by LET or by a LAMBDA call.
+#[derive(Debug, Clone, PartialEq)]
+struct Local {
+    name: String,
+    arg: Arg,
+    /// Whether the LAMBDA parameter was left out by the caller.
+    omitted: bool,
 }
 
 impl<'a> Eval<'a> {
@@ -319,6 +341,7 @@ impl<'a> Eval<'a> {
             arrays: Cell::new(false),
             reads: RefCell::new(Vec::new()),
             locals: RefCell::new(Vec::new()),
+            lambda_depth: Cell::new(0),
         }
     }
 
@@ -387,8 +410,40 @@ impl Eval<'_> {
             .borrow()
             .iter()
             .rev()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, arg)| arg.clone())
+            .find(|l| l.name.eq_ignore_ascii_case(name))
+            .map(|l| l.arg.clone())
+    }
+
+    /// Whether `name` is a LAMBDA parameter the caller left out.
+    fn local_omitted(&self, name: &str) -> bool {
+        self.locals
+            .borrow()
+            .iter()
+            .rev()
+            .find(|l| l.name.eq_ignore_ascii_case(name))
+            .is_some_and(|l| l.omitted)
+    }
+
+    /// A name that is neither local nor defined: a built-in function
+    /// passed by name, `MAP(A1:A3, SQRT)`, or else `#NAME?`.
+    fn unbound_name<T>(
+        &self,
+        name: &str,
+        f: impl FnOnce(&Expr) -> T,
+        error: fn(CellError) -> T,
+        value: fn(Value) -> T,
+    ) -> T {
+        let upper = name.to_ascii_uppercase();
+        if self
+            .cells
+            .name(self.sheet.get(), name, self.origin)
+            .is_none()
+            && functions::is_function(&upper)
+            && !matches!(upper.as_str(), "TRUE" | "FALSE")
+        {
+            return value(Value::Lambda(Rc::new(Lambda::builtin(upper))));
+        }
+        self.named(name, f, error)
     }
 
     fn named<T>(&self, name: &str, f: impl FnOnce(&Expr) -> T, error: fn(CellError) -> T) -> T {
@@ -400,7 +455,10 @@ impl Eval<'_> {
             return error(CellError::Circular);
         }
         self.depth.set(depth + 1);
+        // A definition sees no LET or LAMBDA locals of the formula using it.
+        let locals = self.locals.replace(Vec::new());
         let out = f(&definition);
+        self.locals.replace(locals);
         self.depth.set(depth);
         out
     }
@@ -443,8 +501,10 @@ impl Eval<'_> {
             }
             Expr::Name(name) => match self.local(name) {
                 Some(arg) => self.deref(arg),
-                None => self.named(name, |e| self.value(e), Value::Error),
+                None => self.unbound_name(name, |e| self.value(e), Value::Error, |v| v),
             },
+            Expr::Apply(callee, args) => self.deref(self.apply_expr(callee, args)),
+            Expr::Optional(_) => Value::Error(CellError::Value),
             Expr::Unary(op, e) => {
                 let op = *op;
                 zip(&[&self.value(e)], |v| self.unary(op, &v[0]).into())
@@ -544,11 +604,17 @@ impl Eval<'_> {
             },
             Expr::Name(name) => match self.local(name) {
                 Some(arg) => arg,
-                None => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
+                None => self.unbound_name(
+                    name,
+                    |e| self.arg(e),
+                    |e| Arg::Value(Value::Error(e)),
+                    Arg::Value,
+                ),
             },
             Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| {
                 this.named(name, |e| this.arg(e), |e| Arg::Value(Value::Error(e)))
             }),
+            Expr::Apply(callee, args) => self.apply_expr(callee, args),
             Expr::Union(parts) => {
                 let mut areas = Vec::with_capacity(parts.len());
                 for part in parts {
@@ -591,6 +657,9 @@ impl Eval<'_> {
                         Err(e) => Arg::Value(Value::Error(e)),
                     },
                 },
+                // A call of a name or parameter holding a LAMBDA, which may
+                // return a reference.
+                _ if !functions::is_function(name) => self.call_name(name, args),
                 _ => Arg::Value(self.value(expr)),
             },
             e => Arg::Value(self.value(e)),
@@ -822,7 +891,11 @@ impl Eval<'_> {
                         break;
                     };
                     let value = self.arg(&pair[1]);
-                    self.locals.borrow_mut().push((name.clone(), value));
+                    self.locals.borrow_mut().push(Local {
+                        name: name.clone(),
+                        arg: value,
+                        omitted: false,
+                    });
                 }
                 let result = match bound {
                     Ok(()) => Ok(self.deref(self.arg(&args[args.len() - 1]))),
@@ -833,6 +906,40 @@ impl Eval<'_> {
             }
             "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" | "TRIMRANGE" => {
                 return Ok(self.deref(self.reference_call(name, args)?));
+            }
+            // A function value: its parameters, its body, and the locals in
+            // scope where it was written, which the body may use.
+            "LAMBDA" => {
+                let (params, body) = args.split_at(args.len() - 1);
+                let params = params
+                    .iter()
+                    .map(|p| match p {
+                        Expr::Name(n) => Ok(Param {
+                            name: n.clone(),
+                            optional: false,
+                        }),
+                        Expr::Optional(n) => Ok(Param {
+                            name: n.clone(),
+                            optional: true,
+                        }),
+                        _ => Err(CellError::Value),
+                    })
+                    .collect::<Result<Vec<Param>>>()?;
+                return Ok(Value::Lambda(Rc::new(Lambda {
+                    params,
+                    body: Some(body[0].clone()),
+                    captured: self.locals.borrow().clone(),
+                    builtin: None,
+                })));
+            }
+            "ISOMITTED" => {
+                return Ok(Value::Bool(match &args[0] {
+                    Expr::Name(n) => self.local_omitted(n),
+                    _ => false,
+                }));
+            }
+            _ if !functions::is_function(name) => {
+                return Ok(self.deref(self.call_name(name, args)));
             }
             "ISREF" => {
                 return Ok(Value::Bool(matches!(
@@ -928,14 +1035,19 @@ impl Eval<'_> {
         }
 
         let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
-        // Several values where a function takes one: apply it to each.
+        self.invoke(name, &args)
+    }
+
+    /// Calls built-in `name` on evaluated arguments. Several values where
+    /// the function takes one: it is applied to each.
+    fn invoke(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let spread: Vec<usize> = (0..args.len())
             .filter(|&i| lifts(name, i) && is_many(&args[i]))
             .collect();
         if !spread.is_empty() {
-            return Ok(self.lift(name, &args, &spread));
+            return Ok(self.lift(name, args, &spread));
         }
-        self.apply(name, &args)
+        self.apply(name, args)
     }
 
     /// Calls `name` once for each position of the arrays and ranges at
@@ -966,6 +1078,9 @@ impl Eval<'_> {
                 return self.conditional(name, args);
             }
             "SUMPRODUCT" => return self.sum_product(args),
+            "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
+                return self.higher_order(name, args);
+            }
             "DSUM" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
             | "DSTDEV" | "DSTDEVP" | "DVAR" | "DVARP" => return self.database(name, args),
             "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "BIN2DEC" | "BIN2OCT" | "BIN2HEX" | "OCT2DEC"
@@ -1407,7 +1522,9 @@ impl Eval<'_> {
                     Some(CellValue::Number(n)) => Value::Number(n),
                     _ => return Err(CellError::Value),
                 },
-                Value::Bool(_) | Value::Error(_) | Value::Array(_) => return Err(CellError::Value),
+                Value::Bool(_) | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => {
+                    return Err(CellError::Value);
+                }
             },
             "EXACT" => Value::Bool(text(0)? == text(1)?),
             "REPT" => {
@@ -1667,6 +1784,7 @@ fn compare(l: &Value, r: &Value) -> Ordering {
             Value::Number(_) | Value::Blank | Value::Error(_) | Value::Array(_) => 0,
             Value::Text(_) => 1,
             Value::Bool(_) => 2,
+            Value::Lambda(_) => 3,
         }
     }
     let (l, r) = (l.clone().first(), r.clone().first());

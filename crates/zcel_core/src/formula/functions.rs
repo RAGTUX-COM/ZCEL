@@ -2,6 +2,13 @@
 
 pub(super) use super::eval::lifts;
 
+/// Whether `name` (upper-cased) is a built-in function. Any other name
+/// called like one, `Fct(5)`, calls the LAMBDA a defined name or a LET or
+/// LAMBDA parameter holds.
+pub fn is_function(name: &str) -> bool {
+    arity(name).is_some() || super::editing::is_function_name(name)
+}
+
 /// Argument count bounds `(min, max)` for a known function; `None` max means
 /// unlimited. Unknown names return `None` and evaluate to `#NAME?`.
 pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
@@ -26,6 +33,11 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "TOCOL" | "TOROW" | "TRIMRANGE" => (1, Some(3)),
         "WRAPROWS" | "WRAPCOLS" => (2, Some(3)),
         "LET" => (3, None),
+        "LAMBDA" => (1, None),
+        "MAP" => (2, None),
+        "REDUCE" | "SCAN" | "MAKEARRAY" => (3, Some(3)),
+        "BYROW" | "BYCOL" => (2, Some(2)),
+        "ISOMITTED" => (1, Some(1)),
         "SUBTOTAL" => (2, None),
         "AGGREGATE" => (3, None),
         "MMULT" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "DECIMAL" | "SUMX2MY2"

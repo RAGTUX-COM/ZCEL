@@ -158,6 +158,11 @@ pub fn function_names() -> &'static [&'static str] {
     FUNCTION_NAMES
 }
 
+/// Whether `name` (upper-cased) is in the function list.
+pub(super) fn is_function_name(name: &str) -> bool {
+    FUNCTION_NAMES.binary_search(&name).is_ok()
+}
+
 const FUNCTION_NAMES: &[&str] = &[
     "ABS",
     "ACCRINT",
@@ -200,6 +205,8 @@ const FUNCTION_NAMES: &[&str] = &[
     "BITOR",
     "BITRSHIFT",
     "BITXOR",
+    "BYCOL",
+    "BYROW",
     "CEILING",
     "CEILING.MATH",
     "CEILING.PRECISE",
@@ -391,11 +398,13 @@ const FUNCTION_NAMES: &[&str] = &[
     "ISNONTEXT",
     "ISNUMBER",
     "ISODD",
+    "ISOMITTED",
     "ISOWEEKNUM",
     "ISPMT",
     "ISREF",
     "ISTEXT",
     "KURT",
+    "LAMBDA",
     "LARGE",
     "LCM",
     "LEFT",
@@ -412,6 +421,8 @@ const FUNCTION_NAMES: &[&str] = &[
     "LOGNORMDIST",
     "LOOKUP",
     "LOWER",
+    "MAKEARRAY",
+    "MAP",
     "MATCH",
     "MAX",
     "MAXA",
@@ -497,6 +508,7 @@ const FUNCTION_NAMES: &[&str] = &[
     "RANK.EQ",
     "RATE",
     "RECEIVED",
+    "REDUCE",
     "REPLACE",
     "REPT",
     "RIGHT",
@@ -508,6 +520,7 @@ const FUNCTION_NAMES: &[&str] = &[
     "ROWS",
     "RRI",
     "RSQ",
+    "SCAN",
     "SEARCH",
     "SEC",
     "SECH",
@@ -702,6 +715,14 @@ pub fn signature(name: &str) -> Option<Vec<String>> {
         "WRAPROWS" | "WRAPCOLS" => "vector, wrap_count, [pad_with]",
         "TRIMRANGE" => "range, [row_trim_mode], [col_trim_mode]",
         "LET" => "name1, name_value1, [name2, name_value2], …, calculation",
+        "LAMBDA" => "[parameter1, parameter2, …,] calculation",
+        "MAP" => "array1, [array2], …, lambda(value)",
+        "REDUCE" => "[initial_value], array, lambda(accumulator, value)",
+        "SCAN" => "[initial_value], array, lambda(accumulator, value)",
+        "BYROW" => "array, lambda(row)",
+        "BYCOL" => "array, lambda(column)",
+        "MAKEARRAY" => "rows, columns, lambda(row, column)",
+        "ISOMITTED" => "argument",
         "SUBTOTAL" => "function_num, ref1, [ref2], …",
         "AGGREGATE" => "function_num, options, ref1, [ref2], …",
         "MMULT" => "array1, array2",
