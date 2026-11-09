@@ -343,11 +343,18 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
             None => None,
         };
         // Definitions we cannot read, such as references to other files,
-        // are left out.
-        if book
-            .define_name(&def.name, scope, &arrays::from_file(&def.formula))
-            .is_err()
-        {
+        // are kept as text; a name zcel cannot accept at all is left out.
+        let formula = arrays::from_file(&def.formula);
+        let defined = match book.define_name(&def.name, scope, &formula) {
+            Ok(_) => true,
+            Err(zcel_core::NameError::Formula(_)) => book
+                .define_opaque_name(&def.name, scope, &def.formula)
+                .is_ok(),
+            Err(_) => false,
+        };
+        if defined {
+            book.set_name_details(&def.name, scope, def.hidden, def.comment.as_deref());
+        } else {
             names_skipped += 1;
         }
     }
@@ -654,9 +661,27 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
             ),
             None => name.name().to_owned(),
         };
-        workbook.define_name(full, &format!("={}", formula::canonical(name.formula())))?;
+        let definition = if name.is_opaque() {
+            name.formula().to_owned()
+        } else {
+            formula::canonical(name.formula())
+        };
+        workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
+    // The writer has no hidden flag or comment for names.
+    let details: Vec<package::NameDetails> = book
+        .names()
+        .iter()
+        .filter(|n| n.hidden() || n.comment().is_some())
+        .map(|n| package::NameDetails {
+            name: n.name().to_owned(),
+            sheet: n.scope().and_then(|s| book.sheet_index(s)),
+            hidden: n.hidden(),
+            comment: n.comment().map(str::to_owned),
+        })
+        .collect();
+    let bytes = package::with_name_details(&bytes, &details)?;
     // The writer has no hyperlinks for cells that hold a number or a
     // formula, nor for ranges, so they are all written into the package.
     let links: Vec<&[(zcel_core::CellRange, zcel_core::Hyperlink)]> = book
@@ -1618,6 +1643,34 @@ mod tests {
             loaded.sheet_view(loaded.first_sheet()),
             Some(SheetView::default())
         );
+    }
+
+    #[test]
+    fn xlsx_round_trips_hidden_names_comments_and_external_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("names-extra.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "5").unwrap();
+        book.define_name("Rate", None, "Sheet1!$A$1").unwrap();
+        book.set_name_details("Rate", None, true, Some("per year & more"));
+        book.define_name("Local", Some(s), "Sheet1!$A$1").unwrap();
+        book.set_name_details("Local", Some(s), false, Some("on one sheet"));
+        book.define_opaque_name("Elsewhere", None, "[1]Sheet1!$A$1")
+            .unwrap();
+        save(&book, s, &path).unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert!(loaded.report.is_empty(), "{:?}", loaded.report);
+        let book = loaded.book;
+        let find = |name: &str| book.names().iter().find(|n| n.name() == name).unwrap();
+        assert!(find("Rate").hidden());
+        assert_eq!(find("Rate").comment(), Some("per year & more"));
+        assert!(!find("Local").hidden());
+        assert_eq!(find("Local").comment(), Some("on one sheet"));
+        assert_eq!(find("Local").scope(), Some(book.first_sheet()));
+        assert!(find("Elsewhere").is_opaque());
+        assert_eq!(find("Elsewhere").formula(), "[1]Sheet1!$A$1");
     }
 
     #[test]

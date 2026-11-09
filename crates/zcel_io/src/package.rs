@@ -1405,6 +1405,72 @@ fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
     Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
 }
 
+// ---- Defined names -----------------------------------------------------
+
+/// What the writer cannot put on a `<definedName>`: whether it is hidden
+/// and its comment.
+pub(crate) struct NameDetails {
+    pub name: String,
+    /// The index of the sheet the name belongs to, or `None` for the book.
+    pub sheet: Option<usize>,
+    pub hidden: bool,
+    pub comment: Option<String>,
+}
+
+/// The generated package with hidden flags and comments on its names.
+pub(crate) fn with_name_details(
+    generated: &[u8],
+    details: &[NameDetails],
+) -> Result<Vec<u8>, Error> {
+    if details.is_empty() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let Some(names) = workbook.child("definedNames") else {
+        return Ok(generated.to_vec());
+    };
+    let detailed: String = children(&names.xml)
+        .into_iter()
+        .map(|c| {
+            let Some((mut tag, inner)) = split_element(&c.xml) else {
+                return c.xml;
+            };
+            let name = tag.get("name").unwrap_or_default();
+            let sheet = tag
+                .get("localSheetId")
+                .and_then(|i| i.parse::<usize>().ok());
+            let Some(d) = details
+                .iter()
+                .find(|d| d.name.eq_ignore_ascii_case(&name) && d.sheet == sheet)
+            else {
+                return c.xml;
+            };
+            if d.hidden {
+                tag.set("hidden", "1");
+            }
+            if let Some(comment) = &d.comment {
+                tag.set("comment", escape(comment));
+            }
+            tag.to_xml(inner)
+        })
+        .collect();
+    let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    replace.insert(
+        "definedNames",
+        vec![format!("<definedNames>{detailed}</definedNames>")],
+    );
+    let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
+    let xml = format!(
+        "{}{}",
+        workbook.prolog,
+        workbook.root.to_xml(&body.concat())
+    );
+    let mut replaced = HashMap::new();
+    replaced.insert(WORKBOOK.to_owned(), xml.into_bytes());
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
 // ---- Sheet views -------------------------------------------------------
 
 /// The generated package with each first sheet view's active cell where
