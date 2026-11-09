@@ -113,3 +113,31 @@ fn resize_a_column(bencher: Bencher) {
         state.set_col_width(3, width);
     });
 }
+
+/// What the first frame after an edit pays to keep rows fitted to their
+/// wrapped text: nothing on this sheet wraps, so it should cost nothing.
+#[divan::bench(sample_count = 5, sample_size = 1)]
+fn fit_rows_after_an_edit(bencher: Bencher) {
+    let mut state = big_state();
+    let mut n = 0u32;
+    bencher.bench_local(|| {
+        n += 1;
+        state.select(CellRef::new(10, 3), false);
+        state.type_text(&n.to_string());
+        state.commit();
+        state.fit_wrapped_rows(|_, _, _| 20.);
+    });
+}
+
+/// The same edit without the fit, to tell the two apart.
+#[divan::bench(sample_count = 5, sample_size = 1)]
+fn commit_an_edit(bencher: Bencher) {
+    let mut state = big_state();
+    let mut n = 0u32;
+    bencher.bench_local(|| {
+        n += 1;
+        state.select(CellRef::new(10, 3), false);
+        state.type_text(&n.to_string());
+        state.commit();
+    });
+}

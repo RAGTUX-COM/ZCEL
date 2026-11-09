@@ -1000,6 +1000,14 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   the wrapped-row fit looks at; the finished drag is the one change.
   `ZCEL_FRAME_STATS=1` makes the app scroll a row per frame and print how
   long frames take (`zcel/src/workbook/frames.rs`).
+- **S** ~~Fitting rows to wrapped text read every cell of the sheet and its
+  style after every edit (found while measuring: 22 ms per edit on the
+  million-cell workbook).~~ Done 2026-11-09: `Book::tall_style_ranges`
+  lists the ranges whose style wraps text or sets a font size (layers,
+  row and column styles, and the stored cell styles that do, kept as a
+  list derived from the map and dropped on any write to it,
+  `book/derived.rs`); the fit reads only those cells and measures a
+  cell's text again only when its text, style or width changed.
 - **M** Wide-range dependents in an interval tree rather than a linear list;
   range reads larger than the stored-cell count should iterate the range's
   intersection with a row index rather than the whole sheet `HashMap`.
