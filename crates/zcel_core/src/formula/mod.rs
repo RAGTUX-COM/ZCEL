@@ -1,8 +1,14 @@
 //! Formulas: parsing, evaluation and reference extraction.
 
+mod editing;
 mod eval;
 mod functions;
 mod parse;
+
+pub use editing::{
+    CallContext, RefSpan, call_context, function_names, name_prefix_at, reference_spans, signature,
+    toggle_absolute,
+};
 
 pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};

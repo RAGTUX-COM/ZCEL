@@ -1,0 +1,372 @@
+//! Help while typing: the references of a formula for colouring, F4 on
+//! the reference at the caret, completing a function name and showing
+//! its arguments, and completing an entry from the values above and
+//! below it in the column.
+
+use std::ops::Range;
+
+use zcel_core::formula::{
+    call_context, function_names, name_prefix_at, reference_spans, signature, toggle_absolute,
+};
+use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
+
+use super::GridState;
+
+/// A reference in the entry being typed: where it sits in the text (the
+/// `=` included), the sheet it is on (`None` when the name is not a
+/// sheet) and its cells. References are numbered for their colours.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefHighlight {
+    pub span: Range<usize>,
+    pub sheet: Option<SheetId>,
+    pub range: CellRange,
+    pub index: usize,
+}
+
+/// A function name being typed and the names it could be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completion {
+    /// The typed prefix, in the entry's text.
+    pub span: Range<usize>,
+    pub names: Vec<&'static str>,
+}
+
+/// The most rows AutoComplete looks through above and below the entry.
+const AUTOCOMPLETE_ROWS: u32 = 10_000;
+
+impl GridState {
+    /// The references in the formula being typed, for colouring them and
+    /// outlining their cells.
+    pub fn reference_highlights(&self) -> Vec<RefHighlight> {
+        let Some(e) = self.editor.as_ref().filter(|e| e.is_formula()) else {
+            return Vec::new();
+        };
+        reference_spans(&e.buffer.text()[1..])
+            .into_iter()
+            .enumerate()
+            .map(|(index, r)| RefHighlight {
+                span: r.span.start + 1..r.span.end + 1,
+                sheet: match r.sheet {
+                    Some(name) => self.book.sheet_by_name(&name),
+                    None => Some(e.home.0),
+                },
+                range: r.range,
+                index,
+            })
+            .collect()
+    }
+
+    /// F4: cycles the `$` markers of the reference at the caret.
+    pub fn toggle_absolute(&mut self) {
+        let Some(e) = self.editor.as_mut().filter(|e| e.is_formula()) else {
+            return;
+        };
+        let cursor = e.buffer.cursor().saturating_sub(1);
+        if let Some((src, caret)) = toggle_absolute(&e.buffer.text()[1..], cursor) {
+            let mut buffer = TextBuffer::new(format!("={src}"));
+            buffer.move_to(caret + 1, false);
+            e.buffer = buffer;
+            e.point = None;
+        }
+    }
+
+    /// The function name being typed at the caret and the functions it
+    /// could start, when there are any.
+    pub fn function_completion(&self) -> Option<Completion> {
+        let e = self.editor.as_ref().filter(|e| e.is_formula())?;
+        if e.buffer.selection().is_some() {
+            return None;
+        }
+        let text = e.buffer.text();
+        let span = name_prefix_at(&text[1..], e.buffer.cursor().checked_sub(1)?)?;
+        let span = span.start + 1..span.end + 1;
+        let prefix = text[span.clone()].to_ascii_uppercase();
+        let names: Vec<&'static str> = function_names()
+            .iter()
+            .copied()
+            .filter(|n| n.starts_with(&prefix))
+            .collect();
+        (!names.is_empty()).then_some(Completion { span, names })
+    }
+
+    /// Puts `name(` in place of the function name being typed.
+    pub fn accept_completion(&mut self, name: &str) {
+        let Some(span) = self.function_completion().map(|c| c.span) else {
+            return;
+        };
+        self.edit_text(|b| b.replace(span, &format!("{name}(")));
+    }
+
+    /// The function call the caret is in: its name, its arguments and
+    /// which one the caret is at.
+    pub fn call_hint(&self) -> Option<(String, Vec<String>, usize)> {
+        let e = self.editor.as_ref().filter(|e| e.is_formula())?;
+        let call = call_context(&e.buffer.text()[1..], e.buffer.cursor().checked_sub(1)?)?;
+        let args = signature(&call.name)?;
+        // Past the named arguments, a repeating last one takes the rest.
+        let arg = call.arg.min(args.len().saturating_sub(1));
+        Some((call.name, args, arg))
+    }
+
+    /// AutoComplete: when the text typed so far starts exactly one of the
+    /// text values in the same column's run of data, the rest of that
+    /// value is added, selected, so typing on replaces it and Enter keeps
+    /// it. Numbers, formulas and entries edited in the middle are left
+    /// alone.
+    pub(super) fn autocomplete_from_column(&mut self) {
+        let Some(e) = &self.editor else {
+            return;
+        };
+        let typed = e.buffer.text();
+        if typed.is_empty()
+            || e.is_formula()
+            || typed.starts_with('\'')
+            || e.buffer.cursor() != typed.len()
+            || e.buffer.selection().is_some()
+            || !matches!(CellValue::parse_input(typed), Some(CellValue::Text(_)))
+        {
+            return;
+        }
+        let (sheet, at) = e.home;
+        let lower = typed.to_lowercase();
+        let mut found: Option<String> = None;
+        let mut consider = |value: &str| -> bool {
+            if value.len() <= typed.len() || !value.to_lowercase().starts_with(&lower) {
+                return true;
+            }
+            match &found {
+                Some(f) if f.eq_ignore_ascii_case(value) => true,
+                Some(_) => false,
+                None => {
+                    found = Some(value.to_owned());
+                    true
+                }
+            }
+        };
+        let text_at = |row: u32| -> Option<Option<String>> {
+            let cell = CellRef::new(row, at.col);
+            if !self.book.is_occupied(sheet, cell) {
+                return None;
+            }
+            let is_formula = self
+                .book
+                .input(sheet, cell)
+                .is_some_and(|i| i.starts_with('='));
+            Some(match self.book.get(sheet, cell) {
+                Some(CellValue::Text(t)) if !is_formula => Some(t.clone()),
+                _ => None,
+            })
+        };
+        let mut unique = true;
+        for row in (at.row.saturating_sub(AUTOCOMPLETE_ROWS)..at.row).rev() {
+            let Some(text) = text_at(row) else { break };
+            if let Some(text) = text
+                && !consider(&text)
+            {
+                unique = false;
+                break;
+            }
+        }
+        for row in at.row + 1..=at.row.saturating_add(AUTOCOMPLETE_ROWS) {
+            if !unique {
+                break;
+            }
+            let Some(text) = text_at(row) else { break };
+            if let Some(text) = text
+                && !consider(&text)
+            {
+                unique = false;
+                break;
+            }
+        }
+        let Some(value) = found.filter(|_| unique) else {
+            return;
+        };
+        let rest: String = value.chars().skip(typed.chars().count()).collect();
+        if let Some(e) = &mut self.editor {
+            let start = e.buffer.cursor();
+            e.buffer.insert(&rest);
+            let end = e.buffer.cursor();
+            e.buffer.select(start..end);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::{Book, Direction};
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state() -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(10. * crate::state::DEFAULT_ROW_H, 500.);
+        s
+    }
+
+    #[test]
+    fn references_in_the_entry_are_numbered_and_resolved() {
+        let mut s = state();
+        s.add_sheet();
+        let second = s.sheet();
+        s.cycle_sheet(-1);
+        s.type_text("=A1+Sheet2!B2:C3+Nowhere!D4");
+        let refs = s.reference_highlights();
+        assert_eq!(refs.len(), 3);
+        assert_eq!(refs[0].span, 1..3);
+        assert_eq!(refs[0].sheet, Some(s.sheet()));
+        assert_eq!(refs[1].sheet, Some(second));
+        assert_eq!(refs[1].range, CellRange::new(at("B2"), at("C3")));
+        assert_eq!(refs[2].sheet, None);
+        assert_eq!(refs[2].index, 2);
+        s.cancel();
+        s.type_text("plain");
+        assert!(s.reference_highlights().is_empty());
+    }
+
+    #[test]
+    fn f4_cycles_the_reference_at_the_caret() {
+        let mut s = state();
+        s.type_text("=A1+B2");
+        s.toggle_absolute();
+        assert_eq!(s.formula_text(), "=A1+$B$2");
+        s.toggle_absolute();
+        assert_eq!(s.formula_text(), "=A1+B$2");
+        assert_eq!(s.editor().unwrap().buffer.cursor(), 7);
+        s.cancel();
+        s.type_text("text");
+        s.toggle_absolute();
+        assert_eq!(s.formula_text(), "text");
+    }
+
+    #[test]
+    fn function_names_complete_and_arguments_are_hinted() {
+        let mut s = state();
+        s.type_text("=1+su");
+        let c = s.function_completion().unwrap();
+        assert_eq!(c.span, 3..5);
+        assert_eq!(
+            c.names,
+            [
+                "SUBSTITUTE",
+                "SUM",
+                "SUMIF",
+                "SUMIFS",
+                "SUMPRODUCT",
+                "SUMSQ"
+            ]
+        );
+        s.accept_completion("SUM");
+        assert_eq!(s.formula_text(), "=1+SUM(");
+        assert!(s.function_completion().is_none());
+        let (name, args, arg) = s.call_hint().unwrap();
+        assert_eq!((name.as_str(), arg), ("SUM", 0));
+        assert_eq!(args[0], "number1");
+        s.type_text("A1,B1,");
+        assert_eq!(s.call_hint().unwrap().2, 2); // clamped to the last argument
+        s.type_text("xy");
+        assert!(
+            s.function_completion().is_none(),
+            "no function starts with xy"
+        );
+        s.cancel();
+        s.type_text("=A1");
+        assert!(
+            s.function_completion().is_none(),
+            "a reference is not a name"
+        );
+    }
+
+    #[test]
+    fn autocomplete_offers_the_one_matching_value_in_the_column() {
+        let mut s = state();
+        s.set_cell(at("A1"), "Apples").unwrap();
+        s.set_cell(at("A2"), "Apricots").unwrap();
+        s.set_cell(at("A3"), "Bananas").unwrap();
+        s.set_cell(at("A4"), "42").unwrap();
+        s.set_cell(at("B1"), "Cherries").unwrap();
+        s.select(at("A5"), false);
+        s.type_text("b");
+        let e = s.editor().unwrap();
+        assert_eq!(e.buffer.text(), "bananas");
+        assert_eq!(e.buffer.selected_text(), "ananas");
+        // Typing on replaces the suggestion.
+        s.type_text("e");
+        assert_eq!(s.editor().unwrap().buffer.text(), "be");
+        s.cancel();
+        s.type_text("ap"); // two matches: nothing offered
+        assert_eq!(s.editor().unwrap().buffer.text(), "ap");
+        s.type_text("r");
+        assert_eq!(s.editor().unwrap().buffer.text(), "apricots");
+        s.confirm(true);
+        assert_eq!(s.input(at("A5")), Some("apricots"));
+        // Numbers and formulas are not completed; a gap ends the run.
+        s.select(at("A6"), false);
+        s.type_text("4");
+        assert_eq!(s.editor().unwrap().buffer.text(), "4");
+        s.cancel();
+        s.type_text("=b");
+        assert_eq!(s.editor().unwrap().buffer.text(), "=b");
+        s.cancel();
+        s.select(at("A8"), false);
+        s.type_text("b");
+        assert_eq!(s.editor().unwrap().buffer.text(), "b");
+        s.cancel();
+        // Backspace drops just the suggestion.
+        s.select(at("A6"), false);
+        s.type_text("ch");
+        assert_eq!(
+            s.editor().unwrap().buffer.text(),
+            "ch",
+            "other columns do not count"
+        );
+        s.cancel();
+        s.select(at("B2"), false);
+        s.type_text("c");
+        assert_eq!(s.editor().unwrap().buffer.text(), "cherries");
+        s.backspace();
+        assert_eq!(s.editor().unwrap().buffer.text(), "c");
+    }
+
+    #[test]
+    fn a_formula_points_at_another_sheet_and_comes_home() {
+        let mut s = state();
+        let first = s.sheet();
+        s.add_sheet();
+        let second = s.sheet();
+        s.set_cell(at("B2"), "5").unwrap();
+        s.switch_sheet(first);
+        s.type_text("=1+");
+        s.switch_sheet(second);
+        assert_eq!(s.sheet(), second);
+        assert!(s.editing_away());
+        s.click(at("B2"), false);
+        assert_eq!(s.formula_text(), "=1+Sheet2!B2");
+        assert_eq!(s.point_range(), Some(CellRange::single(at("B2"))));
+        s.arrow(Direction::Down, true);
+        assert_eq!(s.formula_text(), "=1+Sheet2!B2:B3");
+        s.confirm(true);
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.input(at("A1")), Some("=1+Sheet2!B2:B3"));
+        assert_eq!(s.value(at("A1")), Some(&CellValue::Number(6.)));
+        assert_eq!(s.active(), at("A2"));
+        assert!(!s.editing_away());
+
+        // Escape comes home too, dropping the entry; plain text commits
+        // when the sheet changes.
+        s.type_text("=");
+        s.switch_sheet(second);
+        s.cancel();
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.input(at("A2")), None);
+        s.type_text("hello");
+        s.switch_sheet(second);
+        assert_eq!(s.sheet(), second);
+        assert!(s.editor().is_none());
+        s.switch_sheet(first);
+        assert_eq!(s.input(at("A2")), Some("hello"));
+    }
+}

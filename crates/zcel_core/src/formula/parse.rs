@@ -28,7 +28,7 @@ impl fmt::Display for FormulaError {
 impl std::error::Error for FormulaError {}
 
 #[derive(Debug, Clone, PartialEq)]
-enum Token {
+pub(super) enum Token {
     Number(f64),
     Text(String),
     Ident(String),
@@ -77,9 +77,9 @@ fn err<T>(message: impl Into<String>, at: usize) -> Result<T, FormulaError> {
 }
 
 /// A token with its byte span in the source.
-type Spanned = (Token, usize, usize);
+pub(super) type Spanned = (Token, usize, usize);
 
-fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
+pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
     const OPS: [&str; 13] = [
         "<=", ">=", "<>", "+", "-", "*", "/", "^", "&", "=", "<", ">", "%",
     ];
@@ -222,15 +222,15 @@ fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
 
 /// A cell reference as written, with its `$` absolute markers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RefText {
-    at: CellRef,
-    col_abs: bool,
-    row_abs: bool,
+pub(super) struct RefText {
+    pub(super) at: CellRef,
+    pub(super) col_abs: bool,
+    pub(super) row_abs: bool,
 }
 
 impl RefText {
     /// Parses `A1`, `$A1`, `A$1` or `$A$1`.
-    fn parse(s: &str) -> Option<Self> {
+    pub(super) fn parse(s: &str) -> Option<Self> {
         let (col_abs, s) = s.strip_prefix('$').map_or((false, s), |s| (true, s));
         let letters = s.find(|c: char| !c.is_ascii_alphabetic())?;
         let (col, rest) = s.split_at(letters);

@@ -46,7 +46,9 @@ pub use links::Followed;
 use links::LinkStep;
 mod notes;
 use notes::NoteStep;
+mod formula_aids;
 mod shortcuts;
+pub use formula_aids::Completion;
 
 pub use merges::MergeKind;
 pub use validation::AlertChoice;
@@ -245,15 +247,24 @@ pub struct Editor {
     pub kind: EditKind,
     /// A reference being chosen with the arrow keys or mouse ("Point" mode).
     pub point: Option<Point>,
+    /// The sheet and cell being edited, which the view may leave while a
+    /// formula points at another sheet.
+    home: (SheetId, CellRef),
 }
 
 impl Editor {
-    fn new(text: &str, kind: EditKind) -> Self {
+    fn new(text: &str, kind: EditKind, home: (SheetId, CellRef)) -> Self {
         Self {
             buffer: TextBuffer::new(text),
             kind,
             point: None,
+            home,
         }
+    }
+
+    /// Whether the entry is a formula, which may point at other sheets.
+    fn is_formula(&self) -> bool {
+        self.buffer.text().starts_with('=')
     }
 
     /// Whether a reference may be inserted at the caret: inside a formula,
@@ -266,14 +277,18 @@ impl Editor {
                 .ends_with(['=', '(', ',', '+', '-', '*', '/', '^', '&', '<', '>'])
     }
 
-    /// Points at `range`: replaces the reference being pointed at, or inserts
-    /// a new one at the caret.
-    fn point_at(&mut self, anchor: CellRef, extent: CellRef) {
+    /// Points at `range` on `sheet` (`None`: the entry's own sheet):
+    /// replaces the reference being pointed at, or inserts a new one at
+    /// the caret. On another sheet the reference carries its name.
+    fn point_at(&mut self, anchor: CellRef, extent: CellRef, sheet: Option<(SheetId, &str)>) {
         let at = match &self.point {
             Some(p) => p.start..p.end,
             None => self.buffer.cursor()..self.buffer.cursor(),
         };
-        let text = CellRange::new(anchor, extent).to_string();
+        let mut text = CellRange::new(anchor, extent).to_string();
+        if let Some((_, name)) = sheet {
+            text = format!("{}!{text}", zcel_core::formula::quote_sheet_name(name));
+        }
         let end = at.start + text.len();
         self.buffer.replace(at.clone(), &text);
         self.point = Some(Point {
@@ -281,6 +296,7 @@ impl Editor {
             end,
             anchor,
             extent,
+            sheet: sheet.map(|(id, _)| id).unwrap_or(self.home.0),
         });
     }
 }
@@ -293,6 +309,8 @@ pub struct Point {
     end: usize,
     anchor: CellRef,
     extent: CellRef,
+    /// The sheet the cells are on.
+    sheet: SheetId,
 }
 
 impl Point {
@@ -488,10 +506,19 @@ impl GridState {
 
     // ---- Sheets ------------------------------------------------------------
 
-    /// Shows another sheet, where the user last left it.
+    /// Shows another sheet, where the user last left it. A formula being
+    /// typed stays open, so cells on that sheet can be pointed at; any
+    /// other entry is committed first.
     pub fn switch_sheet(&mut self, sheet: SheetId) {
-        if sheet == self.sheet || !self.book.contains_sheet(sheet) || !self.commit() {
+        if sheet == self.sheet || !self.book.contains_sheet(sheet) {
             return;
+        }
+        let formula = self.editor.as_ref().is_some_and(Editor::is_formula);
+        if !formula && !self.commit() {
+            return;
+        }
+        if formula && let Some(e) = &mut self.editor {
+            e.point = None;
         }
         self.views.insert(self.sheet, self.view());
         let a1 = CellRef::new(0, 0);
@@ -673,7 +700,11 @@ impl GridState {
 
     /// The range a formula reference is being pointed at, if any.
     pub fn point_range(&self) -> Option<CellRange> {
-        self.editor.as_ref()?.point.map(|p| p.range())
+        self.editor
+            .as_ref()?
+            .point
+            .filter(|p| p.sheet == self.sheet)
+            .map(|p| p.range())
     }
 
     /// The cells of the array spilling over the active cell, which are
@@ -1215,10 +1246,12 @@ impl GridState {
             && (editor.point.is_some() || editor.wants_reference())
         {
             let anchor = match editor.point {
-                Some(p) if extend => p.anchor,
+                Some(p) if extend && p.sheet == self.sheet => p.anchor,
                 _ => cell,
             };
-            editor.point_at(anchor, cell);
+            let away = (editor.home.0 != self.sheet)
+                .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
+            editor.point_at(anchor, cell, away);
             return;
         }
         self.select(cell, extend);
@@ -1229,8 +1262,10 @@ impl GridState {
     pub fn drag_to(&mut self, cell: CellRef) -> bool {
         if let Some(editor) = &mut self.editor {
             return match editor.point {
-                Some(p) if p.extent != cell => {
-                    editor.point_at(p.anchor, cell);
+                Some(p) if p.extent != cell && p.sheet == self.sheet => {
+                    let away = (editor.home.0 != self.sheet)
+                        .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
+                    editor.point_at(p.anchor, cell, away);
                     self.scroll_into_view(cell);
                     true
                 }
@@ -1266,15 +1301,21 @@ impl GridState {
             if editor.kind == EditKind::Enter
                 && (editor.point.is_some() || editor.wants_reference())
             {
-                let p = editor.point.unwrap_or(Point {
-                    start: 0,
-                    end: 0,
-                    anchor: self.active,
-                    extent: self.active,
-                });
+                let p = editor
+                    .point
+                    .filter(|p| p.sheet == self.sheet)
+                    .unwrap_or(Point {
+                        start: 0,
+                        end: 0,
+                        anchor: self.active,
+                        extent: self.active,
+                        sheet: self.sheet,
+                    });
                 let extent = p.extent.offset(dr, dc);
                 let anchor = if extend { p.anchor } else { extent };
-                editor.point_at(anchor, extent);
+                let away = (editor.home.0 != self.sheet)
+                    .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
+                editor.point_at(anchor, extent, away);
                 self.scroll_into_view(extent);
                 return;
             }
@@ -1571,10 +1612,15 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                self.editor = Some(Editor::new(text, EditKind::Enter));
+                self.editor = Some(Editor::new(
+                    text,
+                    EditKind::Enter,
+                    (self.sheet, self.active),
+                ));
                 self.scroll_into_view(self.active);
             }
         }
+        self.autocomplete_from_column();
     }
 
     /// F2: edit the active cell in place, or toggle Enter/Edit while editing.
@@ -1600,7 +1646,7 @@ impl GridState {
             }
             None => {
                 let text = self.input(self.active).unwrap_or_default();
-                self.editor = Some(Editor::new(text, EditKind::Edit));
+                self.editor = Some(Editor::new(text, EditKind::Edit, (self.sheet, self.active)));
                 self.scroll_into_view(self.active);
             }
         }
@@ -1609,6 +1655,7 @@ impl GridState {
     /// Writes the edit buffer to the active cell. Returns `false`, keeping the
     /// editor open in Edit mode, when the formula has a syntax error.
     pub fn commit(&mut self) -> bool {
+        self.go_home_to_edit();
         let Some(editor) = &mut self.editor else {
             return true;
         };
@@ -1652,11 +1699,41 @@ impl GridState {
     /// Escape: drop the edit, leaving the cell unchanged, or else clear the
     /// copy marquee.
     pub fn cancel(&mut self) {
+        self.go_home_to_edit();
         if self.editor.is_none() {
             self.clip = None;
         }
         self.editor = None;
         self.error = None;
+    }
+
+    /// Returns to the sheet and cell of the entry in progress, if a
+    /// formula had the view on another sheet.
+    fn go_home_to_edit(&mut self) {
+        let Some((sheet, cell)) = self.editor.as_ref().map(|e| e.home) else {
+            return;
+        };
+        if sheet == self.sheet {
+            return;
+        }
+        self.views.insert(self.sheet, self.view());
+        let mut view = self.views.get(&sheet).copied().unwrap_or(View {
+            sheet,
+            active: cell,
+            anchor: cell,
+            extent: cell,
+            origin: CellRef::new(0, 0),
+        });
+        view.active = cell;
+        view.anchor = cell;
+        view.extent = cell;
+        self.restore(view);
+    }
+
+    /// Whether a formula being typed has the view on a sheet other than
+    /// the cell's own, pointing at cells there.
+    pub fn editing_away(&self) -> bool {
+        self.editor.as_ref().is_some_and(|e| e.home.0 != self.sheet)
     }
 
     // ---- History ---------------------------------------------------------

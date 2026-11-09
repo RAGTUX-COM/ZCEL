@@ -351,6 +351,10 @@ impl Workbook {
             None => (self.surface_text(surface).unwrap_or_default(), None, None),
         };
         let cursor = cursor.filter(|_| focused);
+        let colored = match surface {
+            Surface::Cell | Surface::FormulaBar | Surface::Grid => self.reference_colors(),
+            Surface::Field(_) => Vec::new(),
+        };
         let marked = self.marked.clone().filter(|m| {
             focused
                 && m.end <= text.len()
@@ -364,6 +368,9 @@ impl Workbook {
             let end = start + line.len();
             let mut cuts: Vec<usize> = vec![start, end];
             for r in selection.iter().chain(marked.iter()) {
+                cuts.extend([r.start, r.end]);
+            }
+            for (r, _) in &colored {
                 cuts.extend([r.start, r.end]);
             }
             cuts.extend(cursor);
@@ -384,9 +391,14 @@ impl Workbook {
                     .as_ref()
                     .is_some_and(|s| s.start <= a && b <= s.end);
                 let composing = marked.as_ref().is_some_and(|m| m.start <= a && b <= m.end);
+                let color = colored
+                    .iter()
+                    .find(|(r, _)| r.start <= a && b <= r.end)
+                    .map(|(_, c)| *c);
                 let span = div()
                     .when(selected, |d| d.bg(colors::text_selection()))
                     .when(composing, |d| d.text_decoration_1())
+                    .when_some(color, |d, c| d.text_color(c))
                     .child(SharedString::from(text[a..b].to_owned()));
                 row = row.child(span);
             }
