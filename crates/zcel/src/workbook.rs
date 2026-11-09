@@ -1315,6 +1315,12 @@ impl Workbook {
         }
         let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
         let system = self.state.book.date_system();
+        // What the number format adds beyond the text: a `*x` fill and a
+        // `[Red]`-style colour.
+        let rendered = match value {
+            CellValue::Number(n) => self.state.format_at(cell).map(|f| f.render(*n, system)),
+            _ => None,
+        };
         let text = match value {
             // A number that does not fit shows as `###`, unless the cell
             // shrinks its text to fit instead.
@@ -1327,14 +1333,44 @@ impl Workbook {
             },
             other => other.to_string(),
         };
+        let fill = rendered
+            .as_ref()
+            .filter(|r| r.text == text)
+            .and_then(|r| r.fill);
+        let format_color = rendered.as_ref().and_then(|r| r.color);
         let wraps = style.wraps() && matches!(value, CellValue::Text(_));
         let shrunk = (style.shrink && !wraps)
             .then(|| styling::shrunk_font_size(window, &text, &style, room))
             .flatten();
-        let text = SharedString::from(text);
         let cell = styling::styled_text(styling::aligned(base, &style, value), &style)
             .overflow_hidden()
-            .when_some(shrunk, |d, size| d.text_size(px(size)));
+            .when_some(shrunk, |d, size| d.text_size(px(size)))
+            .when_some(
+                format_color.filter(|_| style.font_color.is_none()),
+                |d, c| d.text_color(styling::color(c)),
+            );
+        if let Some((at, fill_char)) = fill
+            && !wraps
+        {
+            // The fill repeats across whatever width the two ends leave.
+            let (left, right) = text.split_at(at);
+            let filler: String = std::iter::repeat_n(fill_char, 64).collect();
+            return cell.whitespace_nowrap().child(
+                div()
+                    .flex()
+                    .w_full()
+                    .child(SharedString::from(left.to_owned()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(SharedString::from(filler)),
+                    )
+                    .child(SharedString::from(right.to_owned())),
+            );
+        }
+        let text = SharedString::from(text);
         if wraps {
             cell.child(styling::wrapped_block(&style, value).child(text))
         } else {

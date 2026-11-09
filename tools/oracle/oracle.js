@@ -5,8 +5,9 @@
 //   oracle.js dump FILE [OUT.json]  every cell's value, text and formula
 //   oracle.js resave FILE [OUT]     save FILE through Excel, in place or to OUT
 //   oracle.js enter FILE OUT E...   have Excel enter formulas, then save as OUT:
-//                                   each entry is `Sheet!A1=formula`, or
-//                                   `Name=formula` for a defined name
+//                                   each entry is `Sheet!A1=formula`,
+//                                   `Name=formula` for a defined name, or
+//                                   `fmt:Sheet!A1=0.00` for a number format
 //   oracle.js quit                  quit Excel, saving nothing
 //
 // Run it through the `oracle` wrapper beside it, which adds a timeout and
@@ -457,14 +458,23 @@ function enter(path, out, entries) {
     var eq = entry.indexOf("=");
     var target = entry.slice(0, eq);
     var formula = entry.slice(eq + 1);
-    if (formula.charAt(0) !== "=") {
+    // `fmt:Sheet!A1=0.00` sets a number format instead of a formula.
+    var isFormat = target.indexOf("fmt:") === 0;
+    if (isFormat) {
+      target = target.slice(4);
+    } else if (formula.charAt(0) !== "=") {
       formula = "=" + formula;
     }
     try {
       var bang = target.indexOf("!");
       if (bang >= 0) {
         var ws = wb.worksheets.byName(target.slice(0, bang));
-        ws.ranges.byName(target.slice(bang + 1)).formula2 = formula;
+        var range = ws.ranges.byName(target.slice(bang + 1));
+        if (isFormat) {
+          range.numberFormat = formula;
+        } else {
+          range.formula2 = formula;
+        }
       } else {
         xl.make({ new: "named item", at: wb, withProperties: { name: target, references: formula } });
       }
