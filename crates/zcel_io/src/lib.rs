@@ -477,11 +477,18 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
                 for (at, style) in &layout.styles {
                     book.set_cell_style(sheet, *at, Some(*style));
                 }
+                book.set_tab_color(sheet, layout.tab_color);
+                book.set_sheet_view(sheet, layout.view);
             }
         }
         None => report.unreadable(
             "column widths, number formats, styles, hidden rows and columns, and filters",
         ),
+    }
+    if let Some(index) = names::read_active_tab(path)
+        && let Some(&sheet) = sheets.get(index)
+    {
+        book.set_active_sheet(Some(sheet));
     }
     match conditional::read_conditional_formats(path, &mut report) {
         Some(rules) => {
@@ -502,7 +509,11 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
 /// into the file a book came from merges this into that file.
 fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
-    let first_visible = book.first_visible_sheet();
+    // The sheet in front: the one the book was left on, if it can be shown.
+    let active = book
+        .active_sheet()
+        .filter(|s| book.sheet_visibility(*s) == SheetVisibility::Visible)
+        .unwrap_or_else(|| book.first_visible_sheet());
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // The writer format for a cell's number format and style.
     let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
@@ -535,8 +546,31 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
             }
         }
         // The first sheet is active by default, which a hidden one cannot be.
-        if sheet == first_visible {
+        if sheet == active {
             worksheet.set_active(true);
+        }
+        if let Some(color) = book.tab_color(sheet) {
+            worksheet.set_tab_color(rust_xlsxwriter::Color::RGB(color.to_rgb()));
+        }
+        if let Some(view) = book.sheet_view(sheet) {
+            // The writer puts the active cell at the selection's first cell;
+            // `with_views` moves it where the book has it.
+            let r = view.selection;
+            worksheet.set_selection(
+                r.start.row,
+                r.start.col as u16,
+                r.end.row,
+                r.end.col as u16,
+            )?;
+            let frozen = book.frozen(sheet);
+            let top_left = view.top_left;
+            if frozen.is_none() {
+                if top_left != CellRef::new(0, 0) {
+                    worksheet.set_top_left_cell(top_left.row, top_left.col as u16)?;
+                }
+            } else if top_left.row >= frozen.rows && top_left.col >= frozen.cols {
+                worksheet.set_freeze_panes_top_cell(top_left.row, top_left.col as u16)?;
+            }
         }
         for (col, width) in book.col_widths(sheet) {
             // The writer stores widths as pixels of a 7-pixel digit, so a
@@ -631,6 +665,12 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.hyperlinks(s))
         .collect();
     let bytes = package::with_hyperlinks(&bytes, &links)?;
+    let views: Vec<Option<zcel_core::SheetView>> = book
+        .sheet_ids()
+        .iter()
+        .map(|&s| book.sheet_view(s))
+        .collect();
+    let bytes = package::with_views(&bytes, &views)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {
         return Ok(bytes);
@@ -1519,6 +1559,64 @@ mod tests {
         assert_eq!(
             book.hyperlink_at(other, at("A1")).map(|l| l.target.clone()),
             Some(LinkTarget::Location("Sheet1!A1".into()))
+        );
+    }
+
+    #[test]
+    fn xlsx_round_trips_tab_colours_selections_and_the_active_sheet() {
+        use zcel_core::{CellRange, Color, Frozen, SheetView};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("views.xlsx");
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let second = book.add_sheet(Some("Data"), None).unwrap();
+        let third = book.add_sheet(None, None).unwrap();
+        book.set_input(second, at("A1"), "x").unwrap();
+        book.set_tab_color(second, Some(Color::rgb(0xFF9900)));
+        // A selection made upwards: the active cell is not its first cell.
+        let upwards = SheetView {
+            active: at("C7"),
+            selection: CellRange::new(at("B3"), at("C7")),
+            top_left: at("A3"),
+        };
+        book.set_sheet_view(second, Some(upwards));
+        // Scrolled inside frozen panes.
+        book.set_frozen(third, Frozen::new(2, 1));
+        let frozen_view = SheetView {
+            active: at("D10"),
+            selection: CellRange::single(at("D10")),
+            top_left: at("B8"),
+        };
+        book.set_sheet_view(third, Some(frozen_view));
+        book.set_active_sheet(Some(second));
+        save(&book, first, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet2.xml").unwrap(),
+            &mut xml,
+        )
+        .unwrap();
+        assert!(xml.contains(r#"<tabColor rgb="FFFF9900"/>"#), "{xml}");
+        assert!(
+            xml.contains(r#"<selection activeCell="C7" sqref="B3:C7"/>"#),
+            "{xml}"
+        );
+        assert!(xml.contains(r#"topLeftCell="A3""#), "{xml}");
+
+        let loaded = load(&path).unwrap().book;
+        let second = loaded.sheet_by_name("Data").unwrap();
+        let third = loaded.sheet_ids()[2];
+        assert_eq!(loaded.active_sheet(), Some(second));
+        assert_eq!(loaded.tab_color(second), Some(Color::rgb(0xFF9900)));
+        assert_eq!(loaded.tab_color(loaded.first_sheet()), None);
+        assert_eq!(loaded.sheet_view(second), Some(upwards));
+        assert_eq!(loaded.sheet_view(third), Some(frozen_view));
+        // A sheet with no view of its own starts at A1.
+        assert_eq!(
+            loaded.sheet_view(loaded.first_sheet()),
+            Some(SheetView::default())
         );
     }
 

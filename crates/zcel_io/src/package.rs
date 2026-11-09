@@ -27,7 +27,7 @@ use quick_xml::events::{BytesStart, Event};
 use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
-use zcel_core::{CellRange, Hyperlink, LinkTarget};
+use zcel_core::{CellRange, Hyperlink, LinkTarget, SheetView};
 
 use crate::{Error, Format};
 
@@ -746,15 +746,26 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
         }
     }
     let has_pane = |cs: &[Child]| cs.iter().any(|c| local(&c.name) == "pane");
+    // A draggable split, which the book does not model, stays as it was.
+    let has_split = |cs: &[Child]| {
+        cs.iter().any(|c| {
+            local(&c.name) == "pane"
+                && Tag::parse(&c.xml)
+                    .and_then(|t| t.get("state"))
+                    .is_none_or(|s| s == "split")
+        })
+    };
     let inner = if has_pane(&gen_children) {
+        gen_children
+    } else if has_split(&orig_children) {
+        orig_children
+    } else if !gen_children.is_empty() {
         gen_children
     } else if has_pane(&orig_children) {
         // Unfrozen: the selections referred to panes that are gone.
         Vec::new()
-    } else if !orig_children.is_empty() {
-        orig_children
     } else {
-        gen_children
+        orig_children
     };
     let inner: String = inner.into_iter().map(|c| c.xml).collect();
     let mut views = vec![tag.to_xml(&inner)];
@@ -1392,6 +1403,64 @@ fn required(zip: &mut Zip<'_>, name: &str) -> Result<String, Error> {
 
 fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
     Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
+}
+
+// ---- Sheet views -------------------------------------------------------
+
+/// The generated package with each first sheet view's active cell where
+/// the book has it. The writer puts it at the selection's first cell; a
+/// selection made upwards or leftwards has it elsewhere.
+pub(crate) fn with_views(generated: &[u8], views: &[Option<SheetView>]) -> Result<Vec<u8>, Error> {
+    let moved = |v: &Option<SheetView>| v.is_some_and(|v| v.active != v.selection.start);
+    if !views.iter().any(moved) {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for (sheet, view) in sheet_entries(&workbook, &rels).iter().zip(views) {
+        let Some(view) = view.filter(|v| v.active != v.selection.start) else {
+            continue;
+        };
+        let doc = parse_part(&mut zip, &sheet.part)?;
+        let Some(views_element) = doc.child("sheetViews") else {
+            continue;
+        };
+        let mut sheet_views = children(&views_element.xml);
+        let Some(first) = sheet_views.first_mut() else {
+            continue;
+        };
+        let Some((tag, _)) = split_element(&first.xml) else {
+            continue;
+        };
+        let (sqref, active) = (view.selection.to_string(), view.active.to_string());
+        let kids: String = children(&first.xml)
+            .into_iter()
+            .map(|c| match split_element(&c.xml) {
+                Some((mut t, _))
+                    if local(&c.name) == "selection"
+                        && t.get("sqref").as_deref() == Some(&sqref) =>
+                {
+                    t.set("activeCell", active.clone());
+                    t.to_xml("")
+                }
+                _ => c.xml,
+            })
+            .collect();
+        first.xml = tag.to_xml(&kids);
+        let all: String = sheet_views.into_iter().map(|v| v.xml).collect();
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert(
+            "sheetViews",
+            vec![format!("<sheetViews>{all}</sheetViews>")],
+        );
+        let body = merge_children(&doc.children, &replace, WORKSHEET_ORDER);
+        let xml = format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat()));
+        replaced.insert(sheet.part.clone(), xml.into_bytes());
+    }
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
 }
 
 // ---- Hyperlinks --------------------------------------------------------

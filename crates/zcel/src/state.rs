@@ -342,15 +342,46 @@ pub struct GridState {
 }
 
 impl GridState {
+    /// A grid showing `book` where it was left: on the sheet it had in
+    /// front, with each sheet's selection and scroll position as the file
+    /// remembered them.
     pub fn new(book: Book) -> Self {
         let a1 = CellRef::new(0, 0);
-        Self {
-            sheet: book.first_visible_sheet(),
-            book,
-            views: HashMap::new(),
+        let sheet = book
+            .active_sheet()
+            .filter(|s| book.sheet_visibility(*s) == zcel_core::SheetVisibility::Visible)
+            .unwrap_or_else(|| book.first_visible_sheet());
+        let mut views: HashMap<SheetId, View> = book
+            .sheet_ids()
+            .into_iter()
+            .filter_map(|s| {
+                let v = book.sheet_view(s)?;
+                Some((
+                    s,
+                    View {
+                        sheet: s,
+                        active: v.active,
+                        anchor: v.selection.start,
+                        extent: v.selection.end,
+                        origin: v.top_left,
+                    },
+                ))
+            })
+            .collect();
+        let start = views.remove(&sheet).unwrap_or(View {
+            sheet,
             active: a1,
             anchor: a1,
             extent: a1,
+            origin: a1,
+        });
+        let mut state = Self {
+            sheet,
+            book,
+            views,
+            active: start.active,
+            anchor: start.anchor,
+            extent: start.extent,
             editor: None,
             tab_origin: None,
             error: None,
@@ -358,14 +389,34 @@ impl GridState {
             redo: Vec::new(),
             clip: None,
             revision: 0,
-            origin: a1,
+            origin: start.origin,
             viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
             fitted: HashMap::new(),
             digit_width: 7.,
             validating: validation::Validating::default(),
             conditional: Default::default(),
+        };
+        state.origin = state.clamp_origin(state.origin);
+        state
+    }
+
+    /// Hands the book where every sheet was left and which is in front, so
+    /// a save writes it. Not a change to the document.
+    pub fn store_views(&mut self) {
+        let mut views = self.views.clone();
+        views.insert(self.sheet, self.view());
+        for (sheet, v) in views {
+            self.book.set_sheet_view(
+                sheet,
+                Some(zcel_core::SheetView {
+                    active: v.active,
+                    selection: CellRange::new(v.anchor, v.extent),
+                    top_left: v.origin,
+                }),
+            );
         }
+        self.book.set_active_sheet(Some(self.sheet));
     }
 
     // ---- The current sheet ---------------------------------------------
@@ -2039,6 +2090,45 @@ impl GridState {
 mod tests {
     use super::*;
     use zcel_core::CellValue;
+
+    #[test]
+    fn a_book_opens_where_the_file_left_it_and_stores_views_back() {
+        use zcel_core::{CellRange, SheetView};
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let data = book.add_sheet(Some("Data"), None).unwrap();
+        let view = SheetView {
+            active: at("C3"),
+            selection: CellRange::new(at("B2"), at("C3")),
+            top_left: at("A2"),
+        };
+        book.set_sheet_view(data, Some(view));
+        book.set_sheet_view(
+            first,
+            Some(SheetView {
+                active: at("E5"),
+                selection: CellRange::single(at("E5")),
+                top_left: at("A1"),
+            }),
+        );
+        book.set_active_sheet(Some(data));
+        let mut state = GridState::new(book);
+        assert_eq!(state.sheet(), data);
+        assert_eq!(state.active(), at("C3"));
+        assert_eq!(state.selection(), CellRange::new(at("B2"), at("C3")));
+        assert_eq!(state.origin, at("A2"));
+        state.switch_sheet(first);
+        assert_eq!(state.active(), at("E5"));
+
+        state.select(at("F6"), false);
+        state.store_views();
+        assert_eq!(state.book.active_sheet(), Some(first));
+        assert_eq!(
+            state.book.sheet_view(first).map(|v| v.active),
+            Some(at("F6"))
+        );
+        assert_eq!(state.book.sheet_view(data), Some(view));
+    }
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

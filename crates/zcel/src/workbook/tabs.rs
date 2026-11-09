@@ -73,7 +73,22 @@ impl Workbook {
                     .text_color(colors::accent())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
             })
-            .when(!active, |d| d.text_color(colors::muted()));
+            .when(!active, |d| d.text_color(colors::muted()))
+            .relative()
+            .when_some(
+                self.state.book.tab_color(sheet).map(super::styling::color),
+                |d, c| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(3.))
+                            .bg(c),
+                    )
+                },
+            );
 
         if active && let Some(buffer) = &self.renaming {
             return tab

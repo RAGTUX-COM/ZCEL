@@ -316,8 +316,16 @@ a part-level diff of the two packages shows only the parts zcel edited.
   2026-11-09 by package pass-through: the worksheet elements are kept as
   written and the `_xlnm.Print_Area` and `_xlnm.Print_Titles` names are
   kept with their sheet index remapped. The dialog remains for M6.
-- **S** Sheet tab colours, selection and active cell, active tab, zoom,
-  right-to-left flag, split (unfrozen) panes read and written.
+- **S** ~~Sheet tab colours, selection and active cell, active tab, zoom,
+  right-to-left flag, split (unfrozen) panes read and written.~~ Done
+  2026-11-09. `Book` keeps each sheet's tab colour and `SheetView` (active
+  cell, selection, top-left cell) and the active sheet (`book/views.rs`);
+  all are read, written (the writer's active cell is moved by
+  `package::with_views`) and the window opens a file where it was left,
+  storing views back before a save. Tabs show their colour as a stripe.
+  Zoom, right-to-left and draggable split panes are carried through
+  package pass-through as written; a split pane is kept with its
+  selections. Gaps: no zoom or tab-colour UI (M3).
 - **S** ~~Sheet and workbook protection flags preserved; cell `locked` and
   `hidden` flags in `CellStyle`.~~ Done 2026-11-09. `sheetProtection`,
   `protectedRanges` and `workbookProtection` come through package

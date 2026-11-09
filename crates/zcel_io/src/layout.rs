@@ -10,7 +10,8 @@ use std::path::Path;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, CellStyle, ColumnFilter, Frozen, MAX_COLS, RowHeight,
+    AutoFilter, CellRange, CellRef, CellStyle, Color, ColumnFilter, Frozen, MAX_COLS, RowHeight,
+    SheetView,
 };
 use zip::ZipArchive;
 
@@ -45,6 +46,12 @@ pub struct SheetLayout {
     pub show_formulas: bool,
     /// Styles of cells that have one other than the default.
     pub styles: Vec<(CellRef, CellStyle)>,
+    /// The tab's colour as the `<tabColor>` attributes name it, resolved
+    /// into `tab_color` by [`read_layout`].
+    pub(crate) tab_color_attrs: Option<HashMap<String, String>>,
+    pub tab_color: Option<Color>,
+    /// Where the first view left the sheet: its selection and scroll.
+    pub view: Option<SheetView>,
     /// Filter columns with criteria other than a list of values (custom,
     /// top 10, colour, icon and date filters), which are left out.
     pub skipped_filters: usize,
@@ -59,13 +66,19 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
     let styles = style_formats(&styles_xml);
     let theme = read_entry(&mut zip, "xl/theme/theme1.xml");
     let looks = crate::styles::cell_styles(&styles_xml, theme.as_deref());
+    let palette = crate::styles::Palette::new(&styles_xml, theme.as_deref());
 
     let mut layouts = HashMap::new();
     for (name, entry) in entries {
         let Ok(file) = zip.by_name(&entry) else {
             continue;
         };
-        layouts.insert(name, sheet_layout(BufReader::new(file), &styles, &looks));
+        let mut layout = sheet_layout(BufReader::new(file), &styles, &looks);
+        layout.tab_color = layout
+            .tab_color_attrs
+            .as_ref()
+            .and_then(|a| palette.color(a));
+        layouts.insert(name, layout);
     }
     Some(layouts)
 }
@@ -234,8 +247,32 @@ fn sheet_layout(
     // The top-left cell of the first `<sheetView>`, until its `<pane>`.
     let mut view: Option<CellRef> = None;
     let mut views = 0;
+    // The first view's selection: whether we are inside it, the pane its
+    // selection belongs to, its scroll position (the view's, then the
+    // pane's) and the active cell and selected range found.
+    let mut in_first_view = false;
+    let mut pane_active: Option<String> = None;
+    let mut top_left: Option<CellRef> = None;
+    let mut selected: Option<(CellRef, CellRange)> = None;
+    let finish_view = |layout: &mut SheetLayout,
+                       views: u32,
+                       top_left: Option<CellRef>,
+                       selected: Option<(CellRef, CellRange)>| {
+        if views > 0 {
+            let (active, selection) = selected.unwrap_or_else(|| {
+                let a1 = CellRef::new(0, 0);
+                (a1, CellRange::single(a1))
+            });
+            layout.view = Some(SheetView {
+                active,
+                selection,
+                top_left: top_left.unwrap_or(CellRef::new(0, 0)),
+            });
+        }
+    };
     loop {
         let event = reader.read_event_into(&mut buf);
+        let started = matches!(event, Ok(Event::Start(_)));
         if after_data {
             let empty = matches!(event, Ok(Event::Empty(_)));
             match event {
@@ -247,7 +284,10 @@ fn sheet_layout(
                     }
                 }
                 Ok(Event::End(e)) => end_filter(e.local_name().as_ref(), &mut layout, &mut column),
-                Ok(Event::Eof) | Err(_) => return layout,
+                Ok(Event::Eof) | Err(_) => {
+                    finish_view(&mut layout, views, top_left, selected);
+                    return layout;
+                }
                 _ => {}
             }
             buf.clear();
@@ -258,9 +298,11 @@ fn sheet_layout(
                 "sheetView" => {
                     views += 1;
                     let attrs = attributes(&e);
-                    let top_left = attrs.get("topLeftCell").and_then(|r| r.parse().ok());
-                    view = (views == 1).then(|| top_left.unwrap_or(CellRef::new(0, 0)));
+                    let scrolled_to = attrs.get("topLeftCell").and_then(|r| r.parse().ok());
+                    view = (views == 1).then(|| scrolled_to.unwrap_or(CellRef::new(0, 0)));
                     if views == 1 {
+                        in_first_view = started;
+                        top_left = scrolled_to;
                         let flag = |key: &str, default: bool| {
                             attrs.get(key).map_or(default, |v| v == "1" || v == "true")
                         };
@@ -269,10 +311,34 @@ fn sheet_layout(
                     }
                 }
                 "pane" => {
-                    if let Some(top_left) = view.take() {
-                        layout.frozen = frozen_pane(&attributes(&e), top_left);
+                    let attrs = attributes(&e);
+                    if let Some(scrolled_to) = view.take() {
+                        layout.frozen = frozen_pane(&attrs, scrolled_to);
+                    }
+                    if in_first_view {
+                        pane_active = attrs.get("activePane").cloned();
+                        if let Some(at) = attrs.get("topLeftCell").and_then(|r| r.parse().ok()) {
+                            top_left = Some(at);
+                        }
                     }
                 }
+                // The selection of the pane that is active, else the first one.
+                "selection" if in_first_view => {
+                    let attrs = attributes(&e);
+                    let for_active_pane = attrs.get("pane") == pane_active.as_ref();
+                    if selected.is_none() || for_active_pane {
+                        let active: Option<CellRef> =
+                            attrs.get("activeCell").and_then(|c| c.parse().ok());
+                        let range = attrs
+                            .get("sqref")
+                            .and_then(|s| s.split_whitespace().next())
+                            .and_then(parse_range);
+                        if let Some(active) = active.or(range.map(|r| r.start)) {
+                            selected = Some((active, range.unwrap_or(CellRange::single(active))));
+                        }
+                    }
+                }
+                "tabColor" => layout.tab_color_attrs = Some(attributes(&e)),
                 "sheetFormatPr" => {
                     layout.default_row_height = attributes(&e)
                         .get("defaultRowHeight")
@@ -323,7 +389,11 @@ fn sheet_layout(
                 _ => {}
             },
             Ok(Event::End(e)) if e.local_name().as_ref() == "sheetData" => after_data = true,
-            Ok(Event::Eof) | Err(_) => return layout,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "sheetView" => in_first_view = false,
+            Ok(Event::Eof) | Err(_) => {
+                finish_view(&mut layout, views, top_left, selected);
+                return layout;
+            }
             _ => {}
         }
         buf.clear();
