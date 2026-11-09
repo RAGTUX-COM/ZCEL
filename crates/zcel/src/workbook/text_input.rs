@@ -17,7 +17,7 @@ use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
     JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, SelectAll, SelectEnd,
     SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-    Workbook, colors, conditional, find, links,
+    Workbook, colors, conditional, filter, find, links,
 };
 use crate::state::GridState;
 
@@ -38,6 +38,8 @@ pub(super) enum TextTarget {
     FormatCells,
     /// The Name Manager's form field.
     Names,
+    /// A field of the filter menu.
+    Filter(filter::FilterField),
     Conditional(conditional::Field),
 }
 
@@ -126,6 +128,10 @@ impl Workbook {
             TextTarget::Validation,
             TextTarget::FormatCells,
             TextTarget::Names,
+            TextTarget::Filter(filter::FilterField::Search),
+            TextTarget::Filter(filter::FilterField::First),
+            TextTarget::Filter(filter::FilterField::Second),
+            TextTarget::Filter(filter::FilterField::Count),
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
         ]
@@ -145,6 +151,7 @@ impl Workbook {
             TextTarget::Validation => &self.validation.dialog_focus,
             TextTarget::FormatCells => &self.format_cells.focus,
             TextTarget::Names => &self.names.focus,
+            TextTarget::Filter(_) => &self.filter_focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
         }
     }
@@ -162,6 +169,11 @@ impl Workbook {
             TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
             TextTarget::FormatCells => self.format_cells.dialog.as_ref().map(|d| d.buffer_ref()),
             TextTarget::Names => self.names.buffer_ref(),
+            TextTarget::Filter(field) => self
+                .filter_menu
+                .as_ref()
+                .filter(|m| m.field_is(field))
+                .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
         }
     }
@@ -203,6 +215,11 @@ impl Workbook {
             TextTarget::Names => {
                 if let Some(b) = self.names.buffer() {
                     f(b);
+                }
+            }
+            TextTarget::Filter(field) => {
+                if let Some(m) = self.filter_menu.as_mut().filter(|m| m.field_is(field)) {
+                    f(m.buffer());
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),

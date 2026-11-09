@@ -273,9 +273,12 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
     .on_action(cx.listener(|this, _: &ClearValidationCircles, _, cx| {
         this.update(cx, |s| s.show_circles(false));
     }))
-    .on_action(
-        cx.listener(|this, _: &ShowListChoices, window, cx| this.open_validation_list(window, cx)),
-    )
+    .on_action(cx.listener(|this, _: &ShowListChoices, window, cx| {
+        // Alt+Down: a list cell's choices, or a filter heading's menu.
+        if this.state.has_list_dropdown() || !this.open_filter_menu_at_active(window, cx) {
+            this.open_validation_list(window, cx);
+        }
+    }))
 }
 
 /// Alt+Down opens a list cell's dropdown, as in other spreadsheets.

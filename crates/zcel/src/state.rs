@@ -20,6 +20,7 @@ pub use find::Replaced;
 mod data;
 
 use data::DataStep;
+pub use data::FilterKind;
 
 mod panes;
 mod scroll;
