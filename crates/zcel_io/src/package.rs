@@ -558,11 +558,19 @@ pub(crate) fn merge(
         (None, Some(g)) => vec![g.xml.clone()],
         (None, None) => Vec::new(),
     };
-    // Excel recalculates on open, since the values written are zcel's.
+    // Excel recalculates on open, since the values written are zcel's. The
+    // calculation options are the book's, as the generated part has them.
     let calc_pr = match (orig_workbook.child("calcPr"), gen_workbook.child("calcPr")) {
-        (Some(o), _) => {
+        (Some(o), generated) => {
             let (mut tag, inner) = split_element(&o.xml).ok_or_else(|| malformed(WORKBOOK))?;
             tag.set("fullCalcOnLoad", "1");
+            let generated = generated.and_then(|g| Tag::parse(&g.xml));
+            for attr in CALC_ATTRIBUTES {
+                match generated.as_ref().and_then(|g| g.get(attr)) {
+                    Some(v) => tag.set(attr, v),
+                    None => tag.remove(attr),
+                }
+            }
             vec![tag.to_xml(inner)]
         }
         (None, Some(g)) => vec![g.xml.clone()],
@@ -2123,6 +2131,77 @@ pub(crate) fn with_name_details(
         "definedNames",
         vec![format!("<definedNames>{detailed}</definedNames>")],
     );
+    let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
+    let xml = format!(
+        "{}{}",
+        workbook.prolog,
+        workbook.root.to_xml(&body.concat())
+    );
+    let mut replaced = HashMap::new();
+    replaced.insert(WORKBOOK.to_owned(), xml.into_bytes());
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// The attributes of `<calcPr>` that carry the calculation options.
+const CALC_ATTRIBUTES: [&str; 4] = ["calcMode", "iterate", "iterateCount", "iterateDelta"];
+
+/// Sets the calculation options on a `<calcPr>` tag, leaving out what
+/// matches the defaults.
+fn set_calc_attributes(tag: &mut Tag, settings: zcel_core::CalcSettings) {
+    let defaults = zcel_core::CalcSettings::default();
+    if settings.automatic {
+        tag.remove("calcMode");
+    } else {
+        tag.set("calcMode", "manual");
+    }
+    if settings.iterative {
+        tag.set("iterate", "1");
+    } else {
+        tag.remove("iterate");
+    }
+    if settings.max_iterations != defaults.max_iterations || settings.iterative {
+        tag.set("iterateCount", settings.max_iterations.to_string());
+    } else {
+        tag.remove("iterateCount");
+    }
+    if settings.max_change != defaults.max_change || settings.iterative {
+        tag.set(
+            "iterateDelta",
+            zcel_core::format_general(settings.max_change),
+        );
+    } else {
+        tag.remove("iterateDelta");
+    }
+}
+
+/// The generated package with the book's calculation options on its
+/// `<calcPr>`.
+pub(crate) fn with_calc_settings(
+    generated: &[u8],
+    settings: zcel_core::CalcSettings,
+) -> Result<Vec<u8>, Error> {
+    if settings == zcel_core::CalcSettings::default() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let workbook = parse_part(&mut zip, WORKBOOK)?;
+    let calc_pr = match workbook.child("calcPr") {
+        Some(c) => {
+            let (mut tag, inner) = split_element(&c.xml).ok_or_else(|| malformed(WORKBOOK))?;
+            set_calc_attributes(&mut tag, settings);
+            tag.to_xml(inner)
+        }
+        None => {
+            let mut tag = Tag {
+                name: "calcPr".to_owned(),
+                attrs: Vec::new(),
+            };
+            set_calc_attributes(&mut tag, settings);
+            tag.to_xml("")
+        }
+    };
+    let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    replace.insert("calcPr", vec![calc_pr]);
     let body = merge_children(&workbook.children, &replace, WORKBOOK_ORDER);
     let xml = format!(
         "{}{}",

@@ -28,6 +28,7 @@ mod spill;
 mod validation;
 mod views;
 
+pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterSnapshot, SortState,
@@ -392,6 +393,8 @@ pub struct Book {
     names: Vec<DefinedName>,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
+    /// When and how formulas are recalculated.
+    settings: calc::CalcSettings,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
@@ -423,6 +426,7 @@ impl Book {
             wide: Vec::new(),
             names: Vec::new(),
             calc: calc::Calc::default(),
+            settings: calc::CalcSettings::default(),
             active_sheet: None,
         }
     }
@@ -2027,18 +2031,24 @@ mod tests {
     }
 
     #[test]
-    fn cycles_become_errors_and_recover() {
+    fn cycles_show_zero_and_recover() {
         let mut book = book(&[("A1", "=B1+1"), ("B1", "=A1+1"), ("C1", "=A1")]);
         for cell in ["A1", "B1", "C1"] {
-            assert_eq!(show(&book, cell), "#CIRC!", "{cell}");
+            assert_eq!(show(&book, cell), "0", "{cell}");
         }
+        assert_eq!(
+            book.circular_references(),
+            vec![(S, at("A1")), (S, at("B1"))]
+        );
         // Breaking the cycle recalculates everything that was stuck on it.
         book.set_input(S, at("B1"), "5").unwrap();
         assert_eq!(show(&book, "A1"), "6");
         assert_eq!(show(&book, "C1"), "6");
+        assert!(book.circular_references().is_empty());
 
         book.set_input(S, at("D1"), "=D1").unwrap();
-        assert_eq!(show(&book, "D1"), "#CIRC!");
+        assert_eq!(show(&book, "D1"), "0");
+        assert_eq!(book.circular_references(), vec![(S, at("D1"))]);
     }
 
     #[test]

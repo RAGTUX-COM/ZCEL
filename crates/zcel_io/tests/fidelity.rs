@@ -537,3 +537,43 @@ fn legacy_formulas_keep_their_meaning_and_array_blocks_their_shape() {
         Some("G5:G7")
     );
 }
+
+#[test]
+fn calculation_options_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "calc.xlsx", &[], |name, xml| {
+        if name == "xl/workbook.xml" {
+            assert!(xml.contains("<calcPr"), "{xml}");
+            *xml = xml.replacen(
+                "<calcPr",
+                "<calcPr calcMode=\"manual\" iterate=\"1\" iterateCount=\"50\" iterateDelta=\"0.01\"",
+                1,
+            );
+        }
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let settings = book.calc_settings();
+    assert!(!settings.automatic);
+    assert!(settings.iterative);
+    assert_eq!((settings.max_iterations, settings.max_change), (50, 0.01));
+    // The file's formulas were still computed once on loading.
+    let s = book.sheet_by_name("Budget").unwrap();
+    assert_eq!(book.get(s, at("B4")), Some(&CellValue::Number(1545.75)));
+
+    let saved = dir.path().join("calc-again.xlsx");
+    zcel_io::save(&book, s, &saved).unwrap();
+    let workbook = xml(&saved, "xl/workbook.xml");
+    assert!(workbook.contains("calcMode=\"manual\""), "{workbook}");
+    assert!(workbook.contains("iterate=\"1\""), "{workbook}");
+    assert!(workbook.contains("iterateCount=\"50\""), "{workbook}");
+    assert!(workbook.contains("iterateDelta=\"0.01\""), "{workbook}");
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(again.calc_settings(), settings);
+    // Back to the defaults, the attributes go.
+    let mut book = again;
+    book.set_calc_settings(zcel_core::CalcSettings::default());
+    zcel_io::save(&book, s, &saved).unwrap();
+    let workbook = xml(&saved, "xl/workbook.xml");
+    assert!(!workbook.contains("calcMode"), "{workbook}");
+    assert!(!workbook.contains("iterate"), "{workbook}");
+}

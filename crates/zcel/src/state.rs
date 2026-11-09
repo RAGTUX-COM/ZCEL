@@ -9,9 +9,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use zcel_core::{
-    Axis, Book, CellInput, CellRange, CellRef, CellStyle, CellValue, DEFAULT_ROW_POINTS, Direction,
-    Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
-    RemovedSheet, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
+    Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue,
+    DEFAULT_ROW_POINTS, Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS,
+    MAX_ROWS, NumberFormat, RemovedSheet, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
+    TextBuffer,
 };
 
 mod find;
@@ -862,6 +863,57 @@ impl GridState {
     /// outlined while the active cell is among them.
     pub fn spill_range(&self) -> Option<CellRange> {
         self.book.spill_range(self.sheet, self.active)
+    }
+
+    // ---- Calculation -------------------------------------------------------
+
+    pub fn calc_settings(&self) -> CalcSettings {
+        self.book.calc_settings()
+    }
+
+    /// Changes the calculation options; the document counts as changed.
+    pub fn set_calc_settings(&mut self, settings: CalcSettings) {
+        if settings == self.book.calc_settings() {
+            return;
+        }
+        self.book.set_calc_settings(settings);
+        self.revision += 1;
+    }
+
+    /// F9: computes what waits while calculation is manual.
+    pub fn calculate_now(&mut self) {
+        if !self.commit() {
+            return;
+        }
+        self.book.calculate_now();
+        self.revision += 1;
+    }
+
+    /// Shift+F9: computes what waits on the sheet shown.
+    pub fn calculate_sheet(&mut self) {
+        if !self.commit() {
+            return;
+        }
+        self.book.calculate_sheet(self.sheet);
+        self.revision += 1;
+    }
+
+    /// Ctrl+Alt+F9: recomputes every formula.
+    pub fn calculate_all(&mut self) {
+        if !self.commit() {
+            return;
+        }
+        self.book.calculate_all();
+        self.revision += 1;
+    }
+
+    pub fn has_pending_calculation(&self) -> bool {
+        self.book.has_pending_calculation()
+    }
+
+    /// The cells on reference cycles, in sheet and cell order.
+    pub fn circular_references(&self) -> Vec<(SheetId, CellRef)> {
+        self.book.circular_references()
     }
 
     /// Tells the state how tall and wide the cell area is, in pixels,

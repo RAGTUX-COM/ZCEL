@@ -706,6 +706,10 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
     values.extend(formulas);
     book.apply_inputs(&values);
     report.kept_formulas(kept_count);
+    // After the cells, so a manual-calculation file still computes once.
+    if package && let Some(settings) = names::read_calc_settings(path) {
+        book.set_calc_settings(settings);
+    }
     merges::read_merges(&mut workbook, &names, &sheets, &mut book, &mut report);
     if !package {
         report.finish();
@@ -1021,6 +1025,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         })
         .collect();
     let bytes = package::with_name_details(&bytes, &details)?;
+    let bytes = package::with_calc_settings(&bytes, book.calc_settings())?;
     // The writer has no hyperlinks for cells that hold a number or a
     // formula, nor for ranges, so they are all written into the package.
     let links: Vec<&[(zcel_core::CellRange, zcel_core::Hyperlink)]> = book

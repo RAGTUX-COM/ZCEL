@@ -7,7 +7,7 @@ use std::path::Path;
 use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
-use zcel_core::DateSystem;
+use zcel_core::{CalcSettings, DateSystem};
 use zip::ZipArchive;
 
 use crate::layout::{attributes, read_entry};
@@ -51,6 +51,37 @@ pub(crate) fn read_date_system(path: &Path) -> DateSystem {
     match flag().as_deref() {
         Some("1" | "true") => DateSystem::From1904,
         _ => DateSystem::From1900,
+    }
+}
+
+/// The calculation options the workbook part declares in `<calcPr>`:
+/// `calcMode="manual"`, `iterate="1"`, `iterateCount` and `iterateDelta`.
+/// `None` when the part has no `calcPr`.
+pub(crate) fn read_calc_settings(path: &Path) -> Option<CalcSettings> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+    let mut reader = Reader::from_str(&workbook);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "calcPr" => {
+                let a = attributes(&e);
+                let flag = |v: Option<&String>| v.is_some_and(|v| v == "1" || v == "true");
+                let mut settings = CalcSettings::default();
+                if a.get("calcMode").map(String::as_str) == Some("manual") {
+                    settings.automatic = false;
+                }
+                settings.iterative = flag(a.get("iterate"));
+                if let Some(n) = a.get("iterateCount").and_then(|v| v.parse().ok()) {
+                    settings.max_iterations = n;
+                }
+                if let Some(d) = a.get("iterateDelta").and_then(|v| v.parse().ok()) {
+                    settings.max_change = d;
+                }
+                return Some(settings);
+            }
+            Ok(Event::Eof) | Err(_) => return None,
+            _ => {}
+        }
     }
 }
 

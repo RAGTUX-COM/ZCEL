@@ -29,7 +29,7 @@ pub use book::{
     SortState, SortUndo, StyleEdit, ValidationRule, ValidationSnapshot, compare_values,
 };
 
-pub use book::{ConditionalEval, RuleError};
+pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use conditional::{
     BarAxis, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet,
     IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold, ThresholdKind, TimePeriod,

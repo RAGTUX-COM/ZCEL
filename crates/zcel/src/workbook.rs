@@ -185,6 +185,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
+mod calc;
 mod clipboard;
 mod conditional;
 mod dialog;
@@ -435,6 +436,7 @@ pub struct Workbook {
     names: names::NamesUi,
     /// The Sort dialog.
     sort_ui: sort::SortUi,
+    calc_ui: calc::CalcUi,
     /// A popup menu that is open (a context menu or one of the bar's).
     menu: Option<menu::OpenMenu>,
     /// The toolbar is shown.
@@ -517,6 +519,7 @@ impl Workbook {
             format_cells: format_cells::FormatCellsUi::new(cx),
             names: names::NamesUi::new(cx),
             sort_ui: sort::SortUi::new(cx),
+            calc_ui: calc::CalcUi::new(cx),
             menu: None,
             show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
@@ -550,6 +553,7 @@ impl Workbook {
             || self.format_cells.dialog.is_some()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
+            || self.calc_ui.dialog.is_some()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -1944,6 +1948,12 @@ impl Workbook {
                     .min_w_0()
                     .gap_3()
                     .child(self.state.mode_label())
+                    .children(self.calculate_hint())
+                    .children(self.circular_hint().map(|h| {
+                        div()
+                            .text_color(colors::warning())
+                            .child(SharedString::from(h))
+                    }))
                     .children(self.kept_hint().map(SharedString::from))
                     .children(self.link_hint().map(SharedString::from))
                     .children(self.state.error().map(|e| {
@@ -2157,6 +2167,20 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
                 this.open_name_manager(window, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &calc::CalculationOptions, window, cx| {
+                    this.open_calc_dialog(window, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &calc::CalculateNow, _, cx| {
+                this.update(cx, GridState::calculate_now);
+            }))
+            .on_action(cx.listener(|this, _: &calc::CalculateSheet, _, cx| {
+                this.update(cx, GridState::calculate_sheet);
+            }))
+            .on_action(cx.listener(|this, _: &calc::CalculateAll, _, cx| {
+                this.update(cx, GridState::calculate_all);
+            }))
             .on_action(cx.listener(|this, _: &sort::SortDialog, window, cx| {
                 this.open_sort_dialog(window, cx);
             }))
@@ -2259,6 +2283,7 @@ impl Render for Workbook {
         let name_dropdown = self.render_name_dropdown(cx);
         let name_manager = self.render_name_manager(window, cx);
         let sort_dialog = self.render_sort_dialog(window, cx);
+        let calc_dialog = self.render_calc_dialog(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2281,6 +2306,7 @@ impl Render for Workbook {
             .children(name_dropdown)
             .children(name_manager)
             .children(sort_dialog)
+            .children(calc_dialog)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2427,6 +2453,9 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         bindings.push(KeyBinding::new("ctrl-h", Replace, ctx));
     }
     bindings.push(KeyBinding::new("ctrl-`", ToggleFormulas, ctx));
+    bindings.push(KeyBinding::new("f9", calc::CalculateNow, ctx));
+    bindings.push(KeyBinding::new("shift-f9", calc::CalculateSheet, ctx));
+    bindings.push(KeyBinding::new("ctrl-alt-f9", calc::CalculateAll, ctx));
     bindings
 }
 
@@ -2503,6 +2532,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .collect(),
         },
         panes::view_menu(),
+        calc::menu(),
         Menu {
             name: "Sheet".into(),
             items: vec![

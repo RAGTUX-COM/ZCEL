@@ -768,10 +768,27 @@ lost; see M0):
   unsorted data gives Excel's answers too; ties go right ascending and
   left descending. All checked by `semantics.xlsx`, 76 formulas saved by
   Excel with 0 mismatches.
-- **M** Circular references: compute downstream cells using 0 with a warning
+- **M** ~~Circular references: compute downstream cells using 0 with a warning
   as Excel does, plus iterative calculation with max iterations and max
-  change from `calcPr`. Rename `#CIRC!` to Excel's behaviour.
-- **S** Manual calculation mode, a public Recalculate All, and F9.
+  change from `calcPr`. Rename `#CIRC!` to Excel's behaviour.~~ Done
+  2026-11-09. Recalculation finds the cycles among the cells it could not
+  order (strongly connected parts, `source_cycles` in `book/calc.rs`),
+  shows them as 0 and lists them (`Book::circular_references`, the status
+  bar's "Circular References: A1"), and computes what reads them from
+  that; with iterative calculation on, each cycle is computed round and
+  round in cell order until no value moves more than the allowed change.
+  `calcPr` carries the options both ways. `#CIRC!` remains only for a
+  name that refers to itself. Checked against Excel with an iterative
+  workbook: the settled values agree to the allowed change, but Excel's
+  saved values depend on how many recalculations ran before saving (a
+  running total `=B4+A4` held 300 rounds' worth after one resave), so no
+  such file sits in the corpus.
+- **S** ~~Manual calculation mode, a public Recalculate All, and F9.~~ Done
+  2026-11-09: `CalcSettings` on the book, Formulas menu (Calculate Now
+  F9, Calculate Sheet Shift+F9, Calculate All Ctrl+Alt+F9, Calculation
+  Options…), "Calculate" in the status bar while formulas wait. The
+  options dialog offers fixed choices of iteration limits rather than
+  typed values.
 - **M** Relative defined names and `Sheet1!Name`.
 - **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
   Done 2026-11-09; the parser reports each as a formula error.
