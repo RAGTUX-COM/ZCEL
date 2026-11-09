@@ -6,7 +6,7 @@
 //! it shows in, clipped to that pane, so it scrolls, freezes, hides rows
 //! and follows column widths the way the cells under it do.
 
-use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px, rgb};
+use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px};
 use zcel_core::{Border, CellRange, CellRef, CellValue, MergeError, Side};
 
 use super::document::Notice;
@@ -272,7 +272,7 @@ impl Workbook {
             .w(px(w))
             .h(px(h))
             .flex()
-            .bg(rgb(0xffffff))
+            .bg(colors::cell_bg())
             .border_r_1()
             .border_b_1()
             .border_color(self.gridline_color())
@@ -302,7 +302,9 @@ impl Workbook {
                         .top(px(top))
                         .w(px(width))
                         .h(px(height))
-                        .bg(border.color.map_or(rgb(0x000000), super::styling::color)),
+                        .bg(border
+                            .color
+                            .map_or(colors::auto_border(), super::styling::color)),
                 )
             })
             .collect();
@@ -319,7 +321,7 @@ impl Workbook {
         let shown = self.shown_value(anchor);
         let content = match (self.state.editor(), shown.as_deref()) {
             // The entry is drawn over the cell (see `editor_overlay`).
-            (Some(_), _) if is_active => Some(div().size_full().bg(rgb(0xffffff))),
+            (Some(_), _) if is_active => Some(div().size_full().bg(colors::cell_bg())),
             (_, Some(value)) => {
                 let room = w - 2. * CELL_PAD;
                 let system = self.state.book.date_system();

@@ -83,7 +83,7 @@ impl Workbook {
         let field = field
             .key_context(NAME_BOX_CONTEXT)
             .track_focus(&self.name_box_focus)
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_2()
             .border_color(colors::accent())
             .child(self.text_view(Surface::Field(TextTarget::NameBox), LINE_H, window, cx))

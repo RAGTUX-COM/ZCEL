@@ -73,7 +73,12 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
         ..Default::default()
     };
     let opened = cx.open_window(options, |window, cx| {
-        let view = cx.new(|cx| Workbook::new(book, path, notice, cx));
+        let view = cx.new(|cx| {
+            // Redraw in the other colours when the system switches modes.
+            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                .detach();
+            Workbook::new(book, path, notice, cx)
+        });
         window.focus(&view.focus_handle(cx));
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {

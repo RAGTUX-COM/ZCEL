@@ -320,10 +320,31 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     if style.strikethrough {
         el = el.line_through();
     }
-    if let Some(c) = style.font_color {
-        el = el.text_color(color(c));
+    match (style.font_color, style.shown_fill()) {
+        (Some(c), _) => el = el.text_color(color(c)),
+        // Automatic text on a fill of the file's own stays readable
+        // whatever the window's colours: dark on light fills, light on
+        // dark ones.
+        (None, Some(fill)) => el = el.text_color(contrast_text(fill)),
+        (None, None) => {}
     }
     el
+}
+
+/// Dark or light text for `fill`, by its luminance.
+fn contrast_text(fill: Color) -> Rgba {
+    let v = fill.to_rgb();
+    let (r, g, b) = (
+        f32::from(((v >> 16) & 0xff) as u8),
+        f32::from(((v >> 8) & 0xff) as u8),
+        f32::from((v & 0xff) as u8),
+    );
+    let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.;
+    if luminance > 0.55 {
+        gpui::rgb(0x1f1f1f)
+    } else {
+        gpui::rgb(0xf2f2f2)
+    }
 }
 
 /// The grid's text style in the cell's family and size, bold or italic
@@ -538,7 +559,7 @@ impl Workbook {
                         .top(px(top))
                         .w(px(width))
                         .h(px(height))
-                        .bg(border.color.map_or(rgb(0x000000), color))
+                        .bg(border.color.map_or(super::colors::auto_border(), color))
                         .into_any_element(),
                 );
             }

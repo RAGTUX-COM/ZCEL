@@ -7,7 +7,7 @@ use std::ops::Range;
 use gpui::{
     App, Context, Div, FocusHandle, FontWeight, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
     PromptLevel, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
-    prelude::*, px, rgb, uniform_list,
+    prelude::*, px, uniform_list,
 };
 use zcel_core::validation::entry_from_formula;
 use zcel_core::{
@@ -477,7 +477,7 @@ impl Workbook {
                 .p_3()
                 .flex()
                 .flex_col()
-                .bg(gpui::white())
+                .bg(colors::surface())
                 .border_1()
                 .border_color(colors::header_border())
                 .rounded_md()
@@ -783,7 +783,7 @@ impl Workbook {
             .py_1()
             .flex()
             .flex_col()
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_1()
             .border_color(colors::header_border())
             .rounded_md()
@@ -934,7 +934,7 @@ impl Workbook {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .bg(rgb(0xfffbe6))
+                    .bg(colors::tooltip_bg())
                     .border_1()
                     .border_color(colors::header_border())
                     .shadow_md()

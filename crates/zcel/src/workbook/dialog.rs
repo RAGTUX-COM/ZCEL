@@ -37,7 +37,7 @@ pub(super) fn panel(width: f32, top: f32, window: &Window) -> Div {
         .p_3()
         .flex()
         .flex_col()
-        .bg(gpui::white())
+        .bg(colors::surface())
         .border_1()
         .border_color(colors::header_border())
         .rounded_md()
@@ -144,7 +144,7 @@ pub(super) fn checkbox(
         })
         .when(checked, |d| {
             d.bg(colors::accent())
-                .text_color(gpui::white())
+                .text_color(colors::on_accent())
                 .child("\u{2713}")
         });
     div()

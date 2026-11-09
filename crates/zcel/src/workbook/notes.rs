@@ -4,7 +4,7 @@
 
 use gpui::{
     App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Window, actions, div,
-    prelude::*, px, rgb,
+    prelude::*, px,
 };
 use zcel_core::{CellRef, Note, TextBuffer};
 
@@ -179,7 +179,7 @@ impl Workbook {
                     .w(px(MARK))
                     .h(px(MARK))
                     .bg(if note.threaded {
-                        rgb(0x7b3fd4)
+                        colors::thread_mark()
                     } else {
                         colors::error()
                     }),
@@ -197,7 +197,7 @@ impl Workbook {
                         .top(px(y))
                         .w(px(POPUP_W))
                         .p_2()
-                        .bg(rgb(0xffffe1))
+                        .bg(colors::note_bg())
                         .border_1()
                         .border_color(colors::header_border())
                         .shadow_md()
@@ -269,7 +269,7 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(gpui::white())
+            .bg(colors::surface())
             .border_1()
             .border_color(if focused {
                 colors::accent()
