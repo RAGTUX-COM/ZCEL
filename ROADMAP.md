@@ -32,11 +32,17 @@ defined names, conditional formatting (2007 and 2010 forms), data validation
 (including the x14 cross-sheet list form), hyperlinks, notes, undo/redo, xlsx
 read and write for all of the above with package pass-through for
 everything else, read-only .xls, .xlsb and .ods, delimited text, native
-macOS menus, and CI on three platforms. 429 tests pass.
+macOS menus plus in-window menus, context menus and a toolbar everywhere,
+a text editor with selection and input-method support, formula aids
+(coloured references, function completion, F4), a rich clipboard with
+Paste Special, drag and drop, Format Cells, Name Manager, Sort and filter
+dialogs, dark mode, zoom, background load and save with autosave and
+recovery, and CI on three platforms. 474 tests pass. M3 landed on
+2026-11-09 as seventeen merges.
 
 Not done: editing threaded comments, tables, charts, images, pivots, a page
-setup dialog, protection enforcement, menus on Linux and Windows, rich
-clipboard, packaging and releases.
+setup dialog, protection enforcement, pinch to zoom and file-type filters
+(both waiting on GPUI), packaging and releases.
 
 ## Milestones
 
