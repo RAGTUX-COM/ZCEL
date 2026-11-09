@@ -20,6 +20,8 @@ mod distributions;
 mod dynamic;
 mod engineering;
 mod financial;
+mod fold;
+mod index;
 mod info;
 mod lambda;
 mod math;
@@ -32,6 +34,7 @@ mod stats;
 mod text;
 
 pub(crate) use criteria::wildcard_span;
+pub use index::LookupCache;
 
 /// Read access to cell values during evaluation.
 pub trait CellSource {
@@ -170,6 +173,14 @@ pub trait CellSource {
         } else {
             vec![first, last]
         }
+    }
+
+    /// Where lookups and criteria may keep indexes over ranges they search
+    /// again and again. A source that gives one must invalidate it on
+    /// every change to what [`CellSource::for_each_cell`] shows; `None`
+    /// searches every range cell by cell.
+    fn lookup_cache(&self) -> Option<&LookupCache> {
+        None
     }
 }
 
@@ -1855,28 +1866,48 @@ pub(super) fn compare_numbers(a: f64, b: f64) -> Ordering {
 /// text before booleans, text case-insensitively, and a blank equal to `0`,
 /// `""` or `FALSE` depending on the other side.
 fn compare(l: &Value, r: &Value) -> Ordering {
-    fn blank_like(other: &Value) -> Value {
-        match other {
-            Value::Text(_) => Value::Text(String::new()),
-            Value::Bool(_) => Value::Bool(false),
-            _ => Value::Number(0.),
-        }
+    /// A value as compared: a blank takes the empty value of the other
+    /// side's kind, and other kinds only order by `rank`.
+    enum Side<'a> {
+        Number(f64),
+        Text(&'a str),
+        Bool(bool),
+        Other { rank: u8 },
     }
-    fn rank(v: &Value) -> u8 {
+    fn first(v: &Value) -> &Value {
         match v {
-            Value::Number(_) | Value::Blank | Value::Error(_) | Value::Array(_) => 0,
-            Value::Text(_) => 1,
-            Value::Bool(_) => 2,
-            Value::Lambda(_) => 3,
+            Value::Array(a) => a.get(0, 0),
+            v => v,
         }
     }
-    let (l, r) = (l.clone().first(), r.clone().first());
-    let l = if l == Value::Blank { blank_like(&r) } else { l };
-    let r = if r == Value::Blank { blank_like(&l) } else { r };
+    fn side<'a>(v: &'a Value, other: &Value) -> Side<'a> {
+        match v {
+            Value::Blank => match other {
+                Value::Text(_) => Side::Text(""),
+                Value::Bool(_) => Side::Bool(false),
+                _ => Side::Number(0.),
+            },
+            Value::Number(n) => Side::Number(*n),
+            Value::Text(t) => Side::Text(t),
+            Value::Bool(b) => Side::Bool(*b),
+            Value::Error(_) | Value::Array(_) => Side::Other { rank: 0 },
+            Value::Lambda(_) => Side::Other { rank: 3 },
+        }
+    }
+    fn rank(s: &Side) -> u8 {
+        match s {
+            Side::Number(_) => 0,
+            Side::Text(_) => 1,
+            Side::Bool(_) => 2,
+            Side::Other { rank } => *rank,
+        }
+    }
+    let (l, r) = (first(l), first(r));
+    let (l, r) = (side(l, r), side(r, l));
     match (&l, &r) {
-        (Value::Number(a), Value::Number(b)) => compare_numbers(*a, *b),
-        (Value::Text(a), Value::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
-        (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
+        (Side::Number(a), Side::Number(b)) => compare_numbers(*a, *b),
+        (Side::Text(a), Side::Text(b)) => fold::cmp_text(a, b),
+        (Side::Bool(a), Side::Bool(b)) => a.cmp(b),
         _ => rank(&l).cmp(&rank(&r)),
     }
 }
@@ -2026,6 +2057,7 @@ mod tests {
 
     mod arrays;
     mod excel;
+    mod lookups;
 
     #[test]
     fn arithmetic() {

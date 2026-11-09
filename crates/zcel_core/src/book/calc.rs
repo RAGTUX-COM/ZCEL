@@ -361,9 +361,13 @@ impl Book {
             content: Content::Formula(f),
             ..
         }) = self.cell_mut(addr)
+            && f.value != value
         {
             f.value = value;
+            self.lookups.invalidate(addr.sheet, addr.at);
         }
+        // Placing the result may have spilled it, or ended a spill.
+        self.forget_spilled_lookups();
     }
 }
 
