@@ -95,7 +95,11 @@ fn main() {
         took,
     });
 
+    // Saving over a file merges into the package already there, as a
+    // save in place does; one save first, so every timed one does that
+    // whether or not an earlier run left a file behind.
     let out = dir.join("zcel-perf-save.xlsx");
+    zcel_io::save(&book, data, &out).expect("save");
     let (took, ()) = fastest(2, || zcel_io::save(&book, data, &out).expect("save"));
     checks.push(Check {
         name: "save a million cells",
