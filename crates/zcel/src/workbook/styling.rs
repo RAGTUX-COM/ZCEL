@@ -391,7 +391,7 @@ pub(super) fn shrunk_font_size(
 /// on the right, and booleans and errors in the middle; text sits at the
 /// bottom of the cell unless the style says otherwise.
 pub(super) fn aligned(el: Div, style: &CellStyle, value: &CellValue) -> Div {
-    let indent = f32::from(style.indent) * INDENT_W;
+    let indent = indent_px(style);
     let el = match (style.h_align, value) {
         (HAlign::Left, _) | (HAlign::General, CellValue::Text(_)) => {
             el.pl(px(CELL_PAD + indent)).pr(px(CELL_PAD))
@@ -403,10 +403,33 @@ pub(super) fn aligned(el: Div, style: &CellStyle, value: &CellValue) -> Div {
             el.justify_end().pl(px(CELL_PAD)).pr(px(CELL_PAD + indent))
         }
     };
+    v_aligned(el, style)
+}
+
+/// A flex row's items placed from top to bottom as `style` says, with the
+/// cell's padding.
+pub(super) fn v_aligned(el: Div, style: &CellStyle) -> Div {
     match style.v_align {
         VAlign::Top => el.items_start().pt(px(ROW_CHROME / 2.)),
         VAlign::Center => el.items_center(),
         VAlign::Bottom => el.items_end().pb(px(ROW_CHROME / 2.)),
+    }
+}
+
+/// How far a cell's indent moves its text, in pixels.
+pub(super) fn indent_px(style: &CellStyle) -> f32 {
+    f32::from(style.indent) * INDENT_W
+}
+
+/// Where text `text_width` pixels wide starts in a cell `cell_width`
+/// wide, from the cell's left edge, as the style's alignment says: text
+/// that does not fit hangs out of the cell on the side away from its
+/// alignment, and centred text out of both sides equally.
+pub(super) fn text_x(style: &CellStyle, cell_width: f32, text_width: f32) -> f32 {
+    match style.h_align {
+        HAlign::General | HAlign::Left => CELL_PAD + indent_px(style),
+        HAlign::Center => (cell_width - text_width) / 2.,
+        HAlign::Right => cell_width - CELL_PAD - indent_px(style) - text_width,
     }
 }
 
@@ -425,10 +448,11 @@ pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
     }
 }
 
-/// Whether long text in a cell styled `style` runs on into empty cells to
-/// its right. Wrapped text stays in its cell.
+/// Whether long text in a cell styled `style` runs on into the empty
+/// cells beside it. Wrapped text stays in its cell, and shrunk text
+/// shrinks to its cell instead.
 pub(super) fn spills(style: &CellStyle) -> bool {
-    matches!(style.h_align, HAlign::General | HAlign::Left) && !style.wrap
+    !style.wrap && !style.shrink
 }
 
 impl Workbook {
