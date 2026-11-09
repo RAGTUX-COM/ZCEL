@@ -30,7 +30,7 @@ pub(crate) fn strip_prefixes(text: &str) -> String {
 /// Formula text as zcel writes it, from the text in a file.
 pub(crate) fn from_file(text: &str) -> String {
     let src = strip_prefixes(text);
-    let src = formula::spill_refs_from_file(&src);
+    let src = formula::implicit_from_file(&formula::spill_refs_from_file(&src));
     // A formula that is just an array constant is written in brackets.
     match src.strip_prefix("({").and_then(|s| s.strip_suffix("})")) {
         Some(inner) if !inner.contains(['(', ')', '{', '}']) => format!("{{{inner}}}"),
@@ -41,7 +41,7 @@ pub(crate) fn from_file(text: &str) -> String {
 /// Formula text (without `=`) as files store it; the writer adds the
 /// function prefixes.
 pub(crate) fn to_file(src: &str) -> String {
-    let src = formula::spill_refs_to_file(&formula::canonical(src));
+    let src = formula::implicit_to_file(&formula::spill_refs_to_file(&formula::canonical(src)));
     // The writer takes a formula ending in `}` for an old-style array
     // formula and drops its braces.
     if src.trim_end().ends_with('}') {

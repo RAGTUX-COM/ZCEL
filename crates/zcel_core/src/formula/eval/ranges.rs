@@ -36,7 +36,7 @@ impl Eval<'_> {
         match arg {
             Arg::Range(sheet, r) => Ok((*sheet, *r)),
             Arg::Value(Value::Error(e)) => Err(*e),
-            Arg::Value(_) => Err(CellError::Value),
+            Arg::Value(_) | Arg::Union(_) => Err(CellError::Value),
         }
     }
 

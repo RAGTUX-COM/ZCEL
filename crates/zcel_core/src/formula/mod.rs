@@ -14,9 +14,9 @@ pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
-    FormulaError, SheetLookup, adjust_references, canonical, move_references, parse, parse_with,
-    quote_sheet_name, rename_sheet_references, shift_references, spill_refs_from_file,
-    spill_refs_to_file,
+    FormulaError, SheetLookup, adjust_references, canonical, implicit_from_file, implicit_to_file,
+    move_references, parse, parse_with, quote_sheet_name, rename_sheet_references,
+    shift_references, spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};
@@ -75,6 +75,21 @@ pub enum Expr {
     Range(CellRange),
     /// A cell or range on a named sheet, as in `Sheet2!A1:B3`.
     SheetRef(SheetId, CellRange),
+    /// The same cells on every sheet from one to another in tab order, as
+    /// in `Sheet1:Sheet3!A1`.
+    SheetSpan(SheetId, SheetId, CellRange),
+    /// A defined name looked up on a named sheet, `Sheet1!Total`: the
+    /// sheet's own name, or else the book's.
+    SheetName(SheetId, String),
+    /// References joined with `,` inside parentheses, `(A1:B2,D4)`: a
+    /// reference to several areas at once.
+    Union(Vec<Expr>),
+    /// The cells two references share, written with a space between them,
+    /// `A1:B5 B3:C9`; `#NULL!` when there are none.
+    Intersect(Box<Expr>, Box<Expr>),
+    /// A range between two references that are computed, as in
+    /// `A1:INDEX(B1:B9, 3)`.
+    RangeOf(Box<Expr>, Box<Expr>),
     /// The cells a formula spills into, `A1#`, on the formula's own sheet
     /// (`None`) or a named one.
     Spill(Option<SheetId>, CellRef),
@@ -102,16 +117,20 @@ impl Expr {
     }
 
     /// Calls `f` with every defined name the formula uses, in order and
-    /// with repeats.
-    pub fn for_each_name<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+    /// with repeats, and the sheet it is qualified with (`None`: looked
+    /// up from the formula's own sheet).
+    pub fn for_each_name<'a>(&'a self, f: &mut dyn FnMut(Option<SheetId>, &'a str)) {
         match self {
-            Self::Name(name) => f(name),
+            Self::Name(name) => f(None, name),
+            Self::SheetName(sheet, name) => f(Some(*sheet), name),
             Self::Unary(_, e) => e.for_each_name(f),
-            Self::Binary(_, l, r) => {
+            Self::Binary(_, l, r) | Self::Intersect(l, r) | Self::RangeOf(l, r) => {
                 l.for_each_name(f);
                 r.for_each_name(f);
             }
-            Self::Call(_, args) => args.iter().for_each(|a| a.for_each_name(f)),
+            Self::Call(_, args) | Self::Union(args) => {
+                args.iter().for_each(|a| a.for_each_name(f));
+            }
             Self::Number(_)
             | Self::Text(_)
             | Self::Bool(_)
@@ -119,6 +138,7 @@ impl Expr {
             | Self::Ref(_)
             | Self::Range(_)
             | Self::SheetRef(..)
+            | Self::SheetSpan(..)
             | Self::Spill(..)
             | Self::Array(_)
             | Self::Empty => {}
@@ -128,8 +148,31 @@ impl Expr {
     /// Whether the formula uses any defined name.
     pub fn uses_names(&self) -> bool {
         let mut any = false;
-        self.for_each_name(&mut |_| any = true);
+        self.for_each_name(&mut |_, _| any = true);
         any
+    }
+
+    /// Every run of sheets the formula reads across, `Sheet1:Sheet3!A1`,
+    /// whose sheets in between only the book knows.
+    pub fn sheet_spans(&self) -> Vec<(SheetId, SheetId, CellRange)> {
+        let mut out = Vec::new();
+        self.collect_spans(&mut out);
+        out
+    }
+
+    fn collect_spans(&self, out: &mut Vec<(SheetId, SheetId, CellRange)>) {
+        match self {
+            Self::SheetSpan(a, b, r) => out.push((*a, *b, *r)),
+            Self::Unary(_, e) => e.collect_spans(out),
+            Self::Binary(_, l, r) | Self::Intersect(l, r) | Self::RangeOf(l, r) => {
+                l.collect_spans(out);
+                r.collect_spans(out);
+            }
+            Self::Call(_, args) | Self::Union(args) => {
+                args.iter().for_each(|a| a.collect_spans(out));
+            }
+            _ => {}
+        }
     }
 
     fn collect_references(&self, out: &mut Vec<(Option<SheetId>, CellRange)>) {
@@ -137,19 +180,27 @@ impl Expr {
             Self::Ref(at) => out.push((None, CellRange::single(*at))),
             Self::Range(r) => out.push((None, *r)),
             Self::SheetRef(sheet, r) => out.push((Some(*sheet), *r)),
+            // The sheets in between are added by whoever knows their order.
+            Self::SheetSpan(a, b, r) => {
+                out.push((Some(*a), *r));
+                out.push((Some(*b), *r));
+            }
             // The spilled cells themselves depend on the formula there.
             Self::Spill(sheet, at) => out.push((*sheet, CellRange::single(*at))),
             Self::Unary(_, e) => e.collect_references(out),
-            Self::Binary(_, l, r) => {
+            Self::Binary(_, l, r) | Self::Intersect(l, r) | Self::RangeOf(l, r) => {
                 l.collect_references(out);
                 r.collect_references(out);
             }
-            Self::Call(_, args) => args.iter().for_each(|a| a.collect_references(out)),
+            Self::Call(_, args) | Self::Union(args) => {
+                args.iter().for_each(|a| a.collect_references(out));
+            }
             Self::Number(_)
             | Self::Text(_)
             | Self::Bool(_)
             | Self::Error(_)
             | Self::Name(_)
+            | Self::SheetName(..)
             | Self::Array(_)
             | Self::Empty => {}
         }
@@ -169,5 +220,12 @@ mod tests {
             .map(|(_, r)| r.to_string())
             .collect();
         assert_eq!(refs, ["A1:B2", "C3", "D4"]);
+        let expr = parse("SUM((A1:A3,C1:C3) 2:2, A:A)").unwrap();
+        let refs: Vec<String> = expr
+            .references()
+            .iter()
+            .map(|(_, r)| r.to_string())
+            .collect();
+        assert_eq!(refs, ["A1:A3", "A:A", "C1:C3", "2:2"]);
     }
 }

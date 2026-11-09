@@ -34,7 +34,7 @@ impl Eval<'_> {
     /// Every value AVERAGEA, MAXA and MINA see: in ranges, text counts as 0
     /// and booleans as 0 or 1; literal arguments are coerced to numbers.
     fn numbers_a(&self, args: &[Arg], mut f: impl FnMut(f64)) -> Result<()> {
-        for arg in args {
+        for arg in &Self::split_union(args) {
             match arg {
                 Arg::Value(Value::Array(a)) => {
                     for v in a.values() {
@@ -62,6 +62,7 @@ impl Eval<'_> {
                         return Err(e);
                     }
                 }
+                Arg::Union(_) => unreachable!("unions were split"),
             }
         }
         Ok(())

@@ -303,12 +303,19 @@ impl Book {
                 .into_iter()
                 .map(|(s, range)| (s.unwrap_or(sheet), range)),
         );
+        for (first, last, range) in expr.sheet_spans() {
+            out.extend(
+                self.sheets_between(first, last)
+                    .into_iter()
+                    .map(|s| (s, range)),
+            );
+        }
         let mut used = Vec::new();
-        expr.for_each_name(&mut |name| used.push(name));
-        for name in used {
+        expr.for_each_name(&mut |on, name| used.push((on.unwrap_or(sheet), name)));
+        for (on, name) in used {
             // A name that refers to itself is read once.
-            if let Some(i) = self.resolve_name(sheet, name).filter(|i| seen.insert(*i)) {
-                self.collect_dependencies(sheet, &self.names[i].expr, out, seen);
+            if let Some(i) = self.resolve_name(on, name).filter(|i| seen.insert(*i)) {
+                self.collect_dependencies(on, &self.names[i].expr, out, seen);
             }
         }
     }

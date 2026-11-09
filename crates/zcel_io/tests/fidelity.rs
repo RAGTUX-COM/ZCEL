@@ -284,29 +284,29 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
             *xml = xml.replace(
                 "<c r=\"A5\"><v>7</v></c></row>",
                 "<c r=\"A5\"><v>7</v></c>\
-                 <c r=\"E5\"><f>SUM(B:B)</f><v>1234.5</v></c>\
-                 <c r=\"F5\" t=\"str\"><f>_xlfn.INDEX(A:A,2)</f><v>Rent</v></c>\
-                 <c r=\"G5\"><f t=\"array\" ref=\"G5:G6\">A:A</f><v>1</v></c>\
-                 <c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">A:A</f><v>3</v></c></row>\
+                 <c r=\"E5\"><f>SUM(Table1[Amount])</f><v>1234.5</v></c>\
+                 <c r=\"F5\" t=\"str\"><f>_xlfn.INDEX(Table1[Item],2)</f><v>Rent</v></c>\
+                 <c r=\"G5\"><f t=\"array\" ref=\"G5:G6\">Table1[Item]</f><v>1</v></c>\
+                 <c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">Table1[Item]</f><v>3</v></c></row>\
                  <row r=\"6\"><c r=\"G6\"><v>2</v></c><c r=\"H6\"><v>4</v></c></row>",
             );
         }
     });
     let book = zcel_io::load(&path).unwrap().book;
     let s = book.sheet_by_name("Budget").unwrap();
-    // The test holds while whole-column references are not understood.
+    // The test holds while structured references are not understood.
     // Once they are, it needs a formula zcel still cannot parse.
-    assert!(book.check_formula("SUM(B:B)").is_err());
+    assert!(book.check_formula("SUM(Table1[Amount])").is_err());
 
     // Each shows the value Excel stored and its formula text, but is not a
     // formula zcel evaluates.
-    assert_eq!(book.input(s, at("E5")), Some("=SUM(B:B)"));
+    assert_eq!(book.input(s, at("E5")), Some("=SUM(Table1[Amount])"));
     assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
     assert!(!book.is_formula(s, at("E5")));
     let kept = book.kept_formula(s, at("E5")).unwrap();
-    assert_eq!(kept.formula, "SUM(B:B)");
+    assert_eq!(kept.formula, "SUM(Table1[Amount])");
     assert_eq!(kept.array, None);
-    assert_eq!(book.input(s, at("F5")), Some("=INDEX(A:A,2)"));
+    assert_eq!(book.input(s, at("F5")), Some("=INDEX(Table1[Item],2)"));
     assert_eq!(book.get(s, at("F5")), Some(&CellValue::Text("Rent".into())));
     // An array formula keeps its range and kind, and the cells it covered
     // their values.
@@ -331,22 +331,25 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
     let saved = dir.path().join("kept-again.xlsx");
     zcel_io::save(&book, s, &saved).unwrap();
     let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
-    assert!(sheet.contains("<f>SUM(B:B)</f><v>1234.5</v>"), "{sheet}");
-    assert!(sheet.contains("INDEX(A:A,2)</f>"), "{sheet}");
+    assert!(
+        sheet.contains("<f>SUM(Table1[Amount])</f><v>1234.5</v>"),
+        "{sheet}"
+    );
+    assert!(sheet.contains("INDEX(Table1[Item],2)</f>"), "{sheet}");
     // The fixed array formula is written without cell metadata, the dynamic
     // one with it.
     assert!(
-        sheet.contains("<c r=\"G5\"><f t=\"array\" ref=\"G5:G6\">A:A</f>"),
+        sheet.contains("<c r=\"G5\"><f t=\"array\" ref=\"G5:G6\">Table1[Item]</f>"),
         "{sheet}"
     );
     assert!(
-        sheet.contains("<c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">A:A</f>"),
+        sheet.contains("<c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">Table1[Item]</f>"),
         "{sheet}"
     );
 
     let again = zcel_io::load(&saved).unwrap().book;
     let s = again.sheet_by_name("Budget").unwrap();
-    assert_eq!(again.input(s, at("E5")), Some("=SUM(B:B)"));
+    assert_eq!(again.input(s, at("E5")), Some("=SUM(Table1[Amount])"));
     assert_eq!(again.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
     assert_eq!(
         again.get(s, at("F5")),

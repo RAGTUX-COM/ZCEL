@@ -434,6 +434,61 @@ mod tests {
     }
 
     #[test]
+    fn sheet_spans_read_every_sheet_between() {
+        let (mut book, s) = book(&[("A1", "1")]);
+        let b = book.add_sheet(Some("B"), None).unwrap();
+        let c = book.add_sheet(Some("C"), None).unwrap();
+        let d = book.add_sheet(Some("D"), None).unwrap();
+        for (sheet, n) in [(b, "2"), (c, "4"), (d, "8")] {
+            book.set_input(sheet, at("A1"), n).unwrap();
+        }
+        book.set_input(s, at("B1"), "=SUM(B:D!A1)").unwrap();
+        book.set_input(s, at("B2"), "=SUM(Sheet1:D!A1)").unwrap();
+        book.set_input(s, at("B3"), "=COUNT(D:B!A1:A2)").unwrap();
+        assert_eq!(show(&book, s, "B1"), "14");
+        assert_eq!(show(&book, s, "B2"), "15");
+        assert_eq!(show(&book, s, "B3"), "3");
+        // A change on a sheet in the middle of the span is seen.
+        book.set_input(c, at("A1"), "40").unwrap();
+        assert_eq!(show(&book, s, "B1"), "50");
+        // Reordering the tabs changes which sheets the span covers.
+        book.move_sheet(c, 0);
+        book.set_input(c, at("A2"), "100").unwrap();
+        assert_eq!(book.sheets_between(b, d), vec![b, d]);
+    }
+
+    #[test]
+    fn names_can_be_qualified_with_a_sheet() {
+        let (mut book, s) = book(&[("A1", "1"), ("A2", "2")]);
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.set_input(other, at("A1"), "10").unwrap();
+        book.set_input(other, at("A2"), "20").unwrap();
+        // The same name on each sheet, standing for that sheet's column.
+        book.define_name("Items", Some(s), "$A$1:$A$2").unwrap();
+        book.define_name("Items", Some(other), "$A$1:$A$2").unwrap();
+        book.define_name("Rate", None, "0.5").unwrap();
+        book.set_input(s, at("B1"), "=SUM(Items)").unwrap();
+        book.set_input(s, at("B2"), "=SUM(Other!Items)").unwrap();
+        book.set_input(s, at("B3"), "=Other!Rate*2").unwrap();
+        book.set_input(s, at("B4"), "=Other!Nope").unwrap();
+        assert_eq!(show(&book, s, "B1"), "3");
+        assert_eq!(show(&book, s, "B2"), "30");
+        assert_eq!(show(&book, s, "B3"), "1");
+        assert_eq!(show(&book, s, "B4"), "#NAME?");
+        book.set_input(other, at("A2"), "25").unwrap();
+        assert_eq!(show(&book, s, "B2"), "35");
+    }
+
+    #[test]
+    fn whole_columns_and_unions_recalculate() {
+        let (mut book, s) = book(&[("A1", "1"), ("A2", "2"), ("C1", "=SUM(A:A)+SUM((A1,B1))")]);
+        assert_eq!(show(&book, s, "C1"), "4");
+        book.set_input(s, at("A500"), "10").unwrap();
+        book.set_input(s, at("B1"), "5").unwrap();
+        assert_eq!(show(&book, s, "C1"), "19");
+    }
+
+    #[test]
     fn offset_onto_itself_is_circular() {
         let (book, s) = book(&[("A1", "=OFFSET(A2, -1, 0)+1")]);
         assert_eq!(show(&book, s, "A1"), "#CIRC!");

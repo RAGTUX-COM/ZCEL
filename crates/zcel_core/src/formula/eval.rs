@@ -71,6 +71,16 @@ pub trait CellSource {
     fn date_system(&self) -> DateSystem {
         DateSystem::From1900
     }
+
+    /// The sheets from `first` to `last` in tab order, both included, for
+    /// `Sheet1:Sheet3!A1`. Without an order to go by, just the two.
+    fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {
+        if first == last {
+            vec![first]
+        } else {
+            vec![first, last]
+        }
+    }
 }
 
 /// A formula's result together with what evaluating it found out.
@@ -238,12 +248,16 @@ fn to_cell_value(value: Value) -> CellValue {
 enum Arg {
     Value(Value),
     Range(SheetId, CellRange),
+    /// A reference to several areas at once, from `(A1:B2,D4)` or
+    /// `Sheet1:Sheet3!A1`; only some functions take one.
+    Union(Vec<(SheetId, CellRange)>),
 }
 
 struct Eval<'a> {
     cells: &'a dyn CellSource,
-    /// The formula's own sheet, for unqualified references.
-    sheet: SheetId,
+    /// The formula's own sheet, for unqualified references; switched
+    /// while a name qualified with another sheet is evaluated.
+    sheet: Cell<SheetId>,
     /// The formula's own cell, when it is in one.
     origin: Option<CellRef>,
     /// How many defined names are being evaluated inside one another.
@@ -259,7 +273,7 @@ impl<'a> Eval<'a> {
     fn new(cells: &'a dyn CellSource, sheet: SheetId, origin: Option<CellRef>) -> Self {
         Self {
             cells,
-            sheet,
+            sheet: Cell::new(sheet),
             origin,
             depth: Cell::new(0),
             volatile: Cell::new(false),
@@ -307,7 +321,7 @@ impl Eval<'_> {
     /// from the formula's own sheet. A name that does not exist gives
     /// `#NAME?`, and one that refers to itself `#CIRC!`.
     fn named<T>(&self, name: &str, f: impl FnOnce(&Expr) -> T, error: fn(CellError) -> T) -> T {
-        let Some(definition) = self.cells.name(self.sheet, name) else {
+        let Some(definition) = self.cells.name(self.sheet.get(), name) else {
             return error(CellError::Name);
         };
         let depth = self.depth.get();
@@ -320,6 +334,15 @@ impl Eval<'_> {
         out
     }
 
+    /// Runs `f` with `sheet` as the formula's own sheet, for a name
+    /// qualified with a sheet: `Sheet2!Total` reads from Sheet2.
+    fn on_sheet<T>(&self, sheet: SheetId, f: impl FnOnce(&Self) -> T) -> T {
+        let own = self.sheet.replace(sheet);
+        let out = f(self);
+        self.sheet.set(own);
+        out
+    }
+
     /// The value of an expression; an array for one that computes several,
     /// such as a multi-cell range.
     fn value(&self, expr: &Expr) -> Value {
@@ -329,13 +352,19 @@ impl Eval<'_> {
             Expr::Bool(b) => Value::Bool(*b),
             Expr::Error(e) => Value::Error(*e),
             Expr::Empty => Value::Blank,
-            Expr::Ref(at) => self.cells.value(self.sheet, *at).into(),
-            Expr::Range(r) => self.range_value(self.sheet, *r),
+            Expr::Ref(at) => self.cells.value(self.sheet.get(), *at).into(),
+            Expr::Range(r) => self.range_value(self.sheet.get(), *r),
             Expr::SheetRef(sheet, r) => self.range_value(*sheet, *r),
             Expr::Spill(sheet, at) => match self.spill_ref(*sheet, *at) {
                 Ok((sheet, r)) => self.range_value(sheet, r),
                 Err(e) => Value::Error(e),
             },
+            Expr::SheetSpan(..) | Expr::Union(_) | Expr::Intersect(..) | Expr::RangeOf(..) => {
+                self.deref(self.arg(expr))
+            }
+            Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| {
+                this.named(name, |e| this.value(e), Value::Error)
+            }),
             Expr::Array(rows) => {
                 let cols = rows[0].len() as u32;
                 let items: Vec<Value> = rows.iter().flatten().map(|e| self.value(e)).collect();
@@ -370,7 +399,7 @@ impl Eval<'_> {
 
     /// The cells `at#` stands for: the array the formula in `at` spills.
     fn spill_ref(&self, sheet: Option<SheetId>, at: CellRef) -> Result<(SheetId, CellRange)> {
-        let sheet = sheet.unwrap_or(self.sheet);
+        let sheet = sheet.unwrap_or(self.sheet.get());
         match self.cells.spill_range(sheet, at) {
             Some(range) => {
                 self.reads.borrow_mut().push((sheet, range));
@@ -425,14 +454,38 @@ impl Eval<'_> {
     /// INDIRECT, INDEX, CHOOSE and IF return.
     fn arg(&self, expr: &Expr) -> Arg {
         match expr {
-            Expr::Ref(at) => Arg::Range(self.sheet, CellRange::single(*at)),
-            Expr::Range(r) => Arg::Range(self.sheet, *r),
+            Expr::Ref(at) => Arg::Range(self.sheet.get(), CellRange::single(*at)),
+            Expr::Range(r) => Arg::Range(self.sheet.get(), *r),
             Expr::SheetRef(sheet, r) => Arg::Range(*sheet, *r),
+            Expr::SheetSpan(first, last, r) => {
+                let sheets = self.cells.sheets_between(*first, *last);
+                match sheets[..] {
+                    [sheet] => Arg::Range(sheet, *r),
+                    _ => Arg::Union(sheets.into_iter().map(|s| (s, *r)).collect()),
+                }
+            }
             Expr::Spill(sheet, at) => match self.spill_ref(*sheet, *at) {
                 Ok((sheet, r)) => Arg::Range(sheet, r),
                 Err(e) => Arg::Value(Value::Error(e)),
             },
             Expr::Name(name) => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
+            Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| {
+                this.named(name, |e| this.arg(e), |e| Arg::Value(Value::Error(e)))
+            }),
+            Expr::Union(parts) => {
+                let mut areas = Vec::with_capacity(parts.len());
+                for part in parts {
+                    match self.arg(part) {
+                        Arg::Range(sheet, r) => areas.push((sheet, r)),
+                        Arg::Union(more) => areas.extend(more),
+                        Arg::Value(Value::Error(e)) => return Arg::Value(Value::Error(e)),
+                        Arg::Value(_) => return Arg::Value(Value::Error(CellError::Value)),
+                    }
+                }
+                Arg::Union(areas)
+            }
+            Expr::Intersect(l, r) => self.intersect(self.arg(l), self.arg(r)),
+            Expr::RangeOf(l, r) => self.range_of(self.arg(l), self.arg(r)),
             Expr::Call(name, args) => match name.as_str() {
                 "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" => self
                     .reference_call(name, args)
@@ -463,11 +516,59 @@ impl Eval<'_> {
     }
 
     /// The value of an argument that may be a reference; an array for a
-    /// multi-cell range.
+    /// multi-cell range. A reference to several areas has no one value.
     fn deref(&self, arg: Arg) -> Value {
         match arg {
             Arg::Value(v) => v,
             Arg::Range(sheet, r) => self.range_value(sheet, r),
+            Arg::Union(_) => Value::Error(CellError::Value),
+        }
+    }
+
+    /// The areas a reference argument covers; a value is `#VALUE!`.
+    fn areas(&self, arg: Arg) -> Result<Vec<(SheetId, CellRange)>> {
+        match arg {
+            Arg::Range(sheet, r) => Ok(vec![(sheet, r)]),
+            Arg::Union(areas) => Ok(areas),
+            Arg::Value(Value::Error(e)) => Err(e),
+            Arg::Value(_) => Err(CellError::Value),
+        }
+    }
+
+    /// The cells two references share: `A1:B5 B3:C9` is `B3:B5`, and
+    /// `#NULL!` when there are none.
+    fn intersect(&self, l: Arg, r: Arg) -> Arg {
+        let (l, r) = match (self.areas(l), self.areas(r)) {
+            (Ok(l), Ok(r)) => (l, r),
+            (Err(e), _) | (_, Err(e)) => return Arg::Value(Value::Error(e)),
+        };
+        let mut shared: Vec<(SheetId, CellRange)> = l
+            .iter()
+            .flat_map(|(sheet, a)| {
+                r.iter()
+                    .filter(move |(other, _)| other == sheet)
+                    .filter_map(move |(_, b)| a.intersection(b).map(|r| (*sheet, r)))
+            })
+            .collect();
+        match shared.len() {
+            0 => Arg::Value(Value::Error(CellError::Null)),
+            1 => {
+                let (sheet, r) = shared.remove(0);
+                Arg::Range(sheet, r)
+            }
+            _ => Arg::Union(shared),
+        }
+    }
+
+    /// The range from one reference to another on the same sheet, as in
+    /// `A1:INDEX(B1:B9, 3)`.
+    fn range_of(&self, l: Arg, r: Arg) -> Arg {
+        match (l, r) {
+            (Arg::Range(s, a), Arg::Range(t, b)) if s == t => Arg::Range(s, a.union(&b)),
+            (Arg::Value(Value::Error(e)), _) | (_, Arg::Value(Value::Error(e))) => {
+                Arg::Value(Value::Error(e))
+            }
+            _ => Arg::Value(Value::Error(CellError::Value)),
         }
     }
 
@@ -484,7 +585,7 @@ impl Eval<'_> {
         match arg {
             Arg::Value(v) => v.clone(),
             Arg::Range(sheet, r) if r.is_single() => self.cells.value(*sheet, r.start).into(),
-            Arg::Range(..) => Value::Error(CellError::Value),
+            Arg::Range(..) | Arg::Union(_) => Value::Error(CellError::Value),
         }
     }
 
@@ -505,22 +606,42 @@ impl Eval<'_> {
                     }
                 }
                 Arg::Value(v) => f(v.to_number()?),
-                Arg::Range(sheet, r) => {
-                    let mut error = None;
-                    self.cells.for_each_in(*sheet, *r, &mut |v| match v {
-                        CellValue::Number(n) => f(*n),
-                        CellValue::Error(e) => {
-                            error.get_or_insert(*e);
-                        }
-                        CellValue::Text(_) | CellValue::Bool(_) => {}
-                    });
-                    if let Some(e) = error {
-                        return Err(e);
+                Arg::Range(sheet, r) => self.range_numbers(*sheet, *r, &mut f)?,
+                Arg::Union(areas) => {
+                    for (sheet, r) in areas {
+                        self.range_numbers(*sheet, *r, &mut f)?;
                     }
                 }
             }
         }
         Ok(())
+    }
+
+    /// Feeds the numbers in a range to `f`, stopping at the first error.
+    fn range_numbers(&self, sheet: SheetId, r: CellRange, f: &mut impl FnMut(f64)) -> Result<()> {
+        let mut error = None;
+        self.cells.for_each_in(sheet, r, &mut |v| match v {
+            CellValue::Number(n) => f(*n),
+            CellValue::Error(e) => {
+                error.get_or_insert(*e);
+            }
+            CellValue::Text(_) | CellValue::Bool(_) => {}
+        });
+        match error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// The areas of a union as range arguments, so functions that take a
+    /// list of ranges can treat a union as several.
+    fn split_union(args: &[Arg]) -> Vec<Arg> {
+        args.iter()
+            .flat_map(|arg| match arg {
+                Arg::Union(areas) => areas.iter().map(|(s, r)| Arg::Range(*s, *r)).collect(),
+                arg => vec![arg.clone()],
+            })
+            .collect()
     }
 
     /// IF with an array condition: each value picks from the branches,
@@ -608,12 +729,26 @@ impl Eval<'_> {
             "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" => {
                 return Ok(self.deref(self.reference_call(name, args)?));
             }
-            "ISREF" => return Ok(Value::Bool(matches!(self.arg(&args[0]), Arg::Range(..)))),
+            "ISREF" => {
+                return Ok(Value::Bool(matches!(
+                    self.arg(&args[0]),
+                    Arg::Range(..) | Arg::Union(_)
+                )));
+            }
+            "AREAS" => {
+                return Ok(Value::Number(match self.arg(&args[0]) {
+                    Arg::Range(..) => 1.,
+                    Arg::Union(areas) => areas.len() as f64,
+                    Arg::Value(Value::Error(e)) => return Err(e),
+                    Arg::Value(_) => return Err(CellError::Value),
+                }));
+            }
             // Excel's `@`, which files store as SINGLE: the one value of a
             // range in the formula's own row or column, or an array's first.
             "SINGLE" => {
                 return Ok(match self.arg(&args[0]) {
                     Arg::Value(v) => v.first(),
+                    Arg::Union(_) => return Err(CellError::Value),
                     Arg::Range(sheet, r) => {
                         let at = match self.origin {
                             _ if r.is_single() => r.start,
@@ -739,7 +874,7 @@ impl Eval<'_> {
             "COUNT" | "COUNTA" => {
                 let all = name == "COUNTA";
                 let mut count = 0u32;
-                for arg in args {
+                for arg in &Self::split_union(args) {
                     match arg {
                         Arg::Value(Value::Blank) => {}
                         // COUNTA counts every value of an array, even the
@@ -753,13 +888,14 @@ impl Eval<'_> {
                         Arg::Range(sheet, r) => self.cells.for_each_in(*sheet, *r, &mut |v| {
                             count += u32::from(all || matches!(v, CellValue::Number(_)));
                         }),
+                        Arg::Union(_) => unreachable!("unions were split"),
                     }
                 }
                 Value::Number(f64::from(count))
             }
             "AND" | "OR" | "XOR" => {
                 let (mut seen, mut any, mut all, mut odd) = (false, false, true, false);
-                for arg in args {
+                for arg in &Self::split_union(args) {
                     let mut visit = |b: bool| {
                         seen = true;
                         any |= b;
@@ -792,6 +928,7 @@ impl Eval<'_> {
                                 return Err(e);
                             }
                         }
+                        Arg::Union(_) => unreachable!("unions were split"),
                     }
                 }
                 if !seen {
@@ -1095,7 +1232,7 @@ impl Eval<'_> {
                 let delimiter = text(0)?;
                 let skip_empty = self.arg_scalar(&args[1]).to_bool()?;
                 let mut parts = Vec::new();
-                for arg in &args[2..] {
+                for arg in &Self::split_union(&args[2..]) {
                     match arg {
                         Arg::Value(Value::Array(a)) => {
                             for v in a.values() {
@@ -1130,6 +1267,7 @@ impl Eval<'_> {
                                 return Err(e);
                             }
                         }
+                        Arg::Union(_) => unreachable!("unions were split"),
                     }
                 }
                 if skip_empty {
@@ -1147,7 +1285,7 @@ impl Eval<'_> {
             "TRIM" => Value::Text(text(0)?.split_whitespace().collect::<Vec<_>>().join(" ")),
             "CONCAT" | "CONCATENATE" => {
                 let mut out = String::new();
-                for arg in args {
+                for arg in &Self::split_union(args) {
                     match arg {
                         Arg::Value(Value::Array(a)) => {
                             for v in a.values() {
@@ -1167,6 +1305,7 @@ impl Eval<'_> {
                                 return Err(e);
                             }
                         }
+                        Arg::Union(_) => unreachable!("unions were split"),
                     }
                 }
                 Value::Text(out)
@@ -1216,7 +1355,7 @@ fn is_many(arg: &Arg) -> bool {
     match arg {
         Arg::Range(_, r) => !r.is_single(),
         Arg::Value(Value::Array(_)) => true,
-        Arg::Value(_) => false,
+        Arg::Value(_) | Arg::Union(_) => false,
     }
 }
 
@@ -1468,6 +1607,42 @@ mod tests {
         ] {
             assert_eq!(eval(src), want, "{src:?}");
         }
+    }
+
+    #[test]
+    fn unions_intersections_and_whole_lines() {
+        for (src, want) in [
+            ("SUM(A:A)", "3"),
+            ("COUNT(4:4)", "6"),
+            ("COUNT(F:F)", "5"),
+            ("SUM((A1:A2,F1:F2))", "11"),
+            ("COUNTA((E1:E5,G1:G5))", "9"),
+            ("AND((A4,A1))", "TRUE"),
+            ("(A1:A2,F1:F2)", "#VALUE!"),
+            ("SUM(A:A 2:2)", "2"),
+            ("A1:B5 B3:C9", "{0;0;0}"),
+            ("A1:A2 F1:F2", "#NULL!"),
+            ("SUM(A1:A2 1:1)", "1"),
+            ("SUM((A1:A2,F1:F2) 1:1)", "4"),
+            ("SUM(F1:INDEX(F1:F5,3))", "15"),
+            ("SUM(INDEX(F1:F5,2):INDEX(F1:F5,4))", "21"),
+            ("SUM(A1:IF(TRUE,1,2))", "#VALUE!"),
+            ("AREAS((A1,B1:C3,D4))", "3"),
+            ("AREAS(A1:B2)", "1"),
+            ("INDEX((E1:E5,F1:F5),2,1,2)", "5"),
+            ("INDEX((E1:E5,F1:F5),2,1,3)", "#REF!"),
+            ("INDEX(F1:F5,2,1,2)", "#REF!"),
+            ("ROWS((F1:F5,A1))", "#REF!"),
+            ("ISREF((A1,B1))", "TRUE"),
+            ("@E1:E5", "#VALUE!"),
+            ("SUMIF((A1:A2,F1:F2), \">0\")", "#VALUE!"),
+        ] {
+            assert_eq!(eval(src), want, "{src:?}");
+        }
+        assert_eq!(eval_at("@F1:F5", "H3"), "7");
+        assert_eq!(eval_at("@E1:G1", "F9"), "3");
+        assert_eq!(eval_at("@E1:G1", "B1"), "#VALUE!");
+        assert_eq!(eval_at("SUM(A:A 3:3)", "C9"), "0");
     }
 
     #[test]
