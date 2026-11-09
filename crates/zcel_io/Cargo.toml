@@ -11,11 +11,9 @@ rust-version.workspace = true
 calamine = "0.38.0"
 quick-xml = "0.42.0"
 rust_xlsxwriter = "0.102.0"
+tempfile = "3.27.0"
 zcel_core.workspace = true
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-tempfile = "3.27.0"

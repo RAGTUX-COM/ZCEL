@@ -265,7 +265,7 @@ impl GridState {
     pub fn new(book: Book) -> Self {
         let a1 = CellRef::new(0, 0);
         Self {
-            sheet: book.first_sheet(),
+            sheet: book.first_visible_sheet(),
             book,
             views: HashMap::new(),
             active: a1,
@@ -362,10 +362,11 @@ impl GridState {
         self.restore(view);
     }
 
-    /// Moves to the sheet `delta` tabs away, wrapping around.
+    /// Moves to the sheet `delta` tabs away, wrapping around and skipping
+    /// hidden sheets.
     pub fn cycle_sheet(&mut self, delta: isize) {
-        let ids = self.book.sheet_ids();
-        let here = self.book.sheet_index(self.sheet).unwrap_or(0) as isize;
+        let ids = self.book.visible_sheet_ids();
+        let here = ids.iter().position(|&s| s == self.sheet).unwrap_or(0) as isize;
         let next = (here + delta).rem_euclid(ids.len() as isize) as usize;
         self.switch_sheet(ids[next]);
     }
@@ -397,12 +398,14 @@ impl GridState {
     /// cleared, as edits to the deleted sheet can no longer be undone.
     pub fn remove_sheet(&mut self) -> Result<(), SheetError> {
         let gone = self.sheet;
-        let index = self.book.sheet_index(gone).unwrap_or(0);
+        let tabs = self.book.visible_sheet_ids();
+        let index = tabs.iter().position(|&s| s == gone).unwrap_or(0);
         self.editor = None;
         self.error = None;
         self.book.remove_sheet(gone)?;
         self.views.remove(&gone);
-        let ids = self.book.sheet_ids();
+        // Removing the last visible sheet is refused, so a tab remains.
+        let ids = self.book.visible_sheet_ids();
         let next = ids[index.min(ids.len() - 1)];
         self.sheet = gone; // switch_sheet ignores a switch to the same id
         self.switch_sheet(next);
@@ -2082,5 +2085,27 @@ mod tests {
         assert_eq!(s.selection().to_string(), "A3");
         s.jump(Direction::Down, false);
         assert_eq!(s.active(), CellRef::new(MAX_ROWS - 1, 0));
+    }
+
+    #[test]
+    fn hidden_sheets_have_no_tab_and_are_skipped() {
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let hidden = book.add_sheet(Some("Hidden"), None).unwrap();
+        let third = book.add_sheet(Some("Third"), None).unwrap();
+        book.set_sheet_visibility(hidden, zcel_core::SheetVisibility::Hidden)
+            .unwrap();
+        let mut s = GridState::new(book);
+        assert_eq!(s.sheet(), first);
+        s.cycle_sheet(1);
+        assert_eq!(s.sheet(), third);
+        s.cycle_sheet(1);
+        assert_eq!(s.sheet(), first);
+        s.cycle_sheet(-1);
+        assert_eq!(s.sheet(), third);
+        s.remove_sheet().unwrap();
+        assert_eq!(s.sheet(), first);
+        // The hidden sheet does not count as a tab to fall back to.
+        assert_eq!(s.remove_sheet(), Err(SheetError::LastSheet));
     }
 }

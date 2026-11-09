@@ -49,27 +49,23 @@ Exit: opening any of our fixture files and saving them yields a file Excel
 opens without repair, with every formula, part and setting still present, and
 the test suite compares zcel's results against values computed by Excel.
 
-**Fix first** (bugs found during the survey):
+**Fix first** (bugs found during the survey; all fixed on 2026-11-08):
 
-- **S** Saving `.xlsm` drops the VBA project and writes an xlsx-typed package
-  under the `.xlsm` name, which Excel refuses. Until pass-through exists, warn
-  and save as `.xlsx`, or copy `vbaProject.bin` through. `zcel_io/src/lib.rs:93`
-- **S** Saves are not atomic: `File::create` truncates the target before
-  writing, so a failed save corrupts the original. Write to a temp file in the
-  same directory and rename. `zcel_io/src/lib.rs:357`, `lib.rs:120`
-- **S** `-0` compares unequal to `0` because comparison uses `total_cmp`.
-  `=-A1=0` with A1 empty gives FALSE; also affects SORT and lookups.
-  `zcel_core/src/formula/eval.rs:1266`
-- **S** `_xlfn._xlws.` prefixes in conditional formatting and validation
-  formulas leave `_xlws.` behind. `zcel_io/src/conditional.rs:241`,
-  `validation.rs:247`
-- **S** Newer cached error values (`#SPILL!`, `#CALC!`) in a file probably
-  fail the whole load through calamine. Catch and degrade per cell.
-  `zcel_io/src/lib.rs:213`
-- **S** Hidden and very-hidden sheets become visible. Read calamine's
-  visibility flag and keep it. `zcel_io/src/lib.rs:171-185`
-- **S** Filter dropdown position ignores the find bar, rule bar and frozen
-  rows. `zcel/src/workbook/filter.rs:191-195`
+- Saving `.xlsm` dropped the VBA project and wrote an xlsx-typed package
+  under the `.xlsm` name. The project and its code names are now carried
+  over from the open file, and saving as `.xlsm` with none to carry is
+  refused with a message to save as `.xlsx`.
+- Saves were not atomic: a failed save truncated the original. Files are
+  now written beside the target and renamed into place.
+- `-0` compared unequal to `0`, which also affected SORT and lookups.
+- `_xlfn._xlws.` prefixes in conditional formatting and validation
+  formulas left `_xlws.` behind.
+- Cached error values calamine does not know (`#SPILL!`, `#CALC!`) made a
+  sheet, and so the whole file, fail to load. Such a sheet's cells are now
+  read from the sheet part directly (`zcel_io/src/cells.rs`).
+- Hidden and very-hidden sheets became visible. They now stay hidden in
+  the model, the file and the tab bar.
+- The filter dropdown ignored the find bar, rule bar and frozen rows.
 
 **Stop losing formulas:**
 

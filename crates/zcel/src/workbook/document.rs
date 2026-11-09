@@ -215,7 +215,8 @@ impl Workbook {
     fn save_to(&mut self, path: PathBuf, cx: &mut Context<Self>) -> bool {
         let name = file_name(&path);
         let (book, sheet) = (&self.state.book, self.state.sheet());
-        let saved = match zcel_io::save(book, sheet, &path) {
+        // Macros in the open file are carried over to the saved one.
+        let saved = match zcel_io::save_as(book, sheet, &path, self.path.as_deref()) {
             Ok(()) => {
                 let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
                 let mut text = format!("Saved {name}.");

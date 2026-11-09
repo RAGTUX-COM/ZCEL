@@ -7,14 +7,17 @@
 //! data, never as a formula.
 
 mod arrays;
+mod cells;
 mod conditional;
 mod layout;
+mod macros;
 mod merges;
 mod names;
 mod styles;
 mod validation;
 
 use std::fmt;
+use std::io::Write;
 use std::path::Path;
 
 use calamine::{Data, Reader};
@@ -23,7 +26,7 @@ use std::collections::HashMap;
 
 use zcel_core::{
     Book, CellError, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
-    delimited, formula,
+    SheetVisibility, delimited, formula,
 };
 
 #[derive(Debug)]
@@ -37,6 +40,9 @@ pub enum Error {
     TooLarge,
     /// The file extension is not one we read or write.
     UnsupportedFormat(String),
+    /// An .xlsm file was asked for, but there is no VBA project to put in
+    /// it; Excel does not open a macro-enabled file without one.
+    NoMacros,
 }
 
 impl fmt::Display for Error {
@@ -50,6 +56,9 @@ impl fmt::Display for Error {
                 "the data does not fit in {MAX_ROWS} rows by {MAX_COLS} columns"
             ),
             Self::UnsupportedFormat(ext) => write!(f, "unsupported file type \"{ext}\""),
+            Self::NoMacros => f.write_str(
+                "there are no macros to keep in an .xlsm file; save it as .xlsx instead",
+            ),
         }
     }
 }
@@ -78,6 +87,9 @@ impl From<rust_xlsxwriter::XlsxError> for Error {
 pub enum Format {
     Csv,
     Xlsx,
+    /// xlsx with a VBA project, which the book does not model but a save
+    /// carries over from the file it was loaded from.
+    Xlsm,
 }
 
 impl Format {
@@ -90,7 +102,8 @@ impl Format {
             .to_ascii_lowercase();
         match ext.as_str() {
             "csv" => Ok(Self::Csv),
-            "xlsx" | "xlsm" => Ok(Self::Xlsx),
+            "xlsx" => Ok(Self::Xlsx),
+            "xlsm" => Ok(Self::Xlsm),
             _ => Err(Error::UnsupportedFormat(ext)),
         }
     }
@@ -109,17 +122,60 @@ pub fn load(path: &Path) -> Result<Book, Error> {
             }
             Ok(book)
         }
-        Format::Xlsx => read_xlsx(path),
+        Format::Xlsx | Format::Xlsm => read_xlsx(path),
     }
 }
 
 /// Writes a CSV or xlsx file, chosen by extension. CSV holds one sheet, so
-/// only `sheet` is written; xlsx holds them all.
+/// only `sheet` is written; xlsx holds them all. The file is replaced only
+/// once the new one is complete, so a failed save leaves it as it was.
 pub fn save(book: &Book, sheet: SheetId, path: &Path) -> Result<(), Error> {
-    match Format::from_path(path)? {
-        Format::Csv => Ok(std::fs::write(path, write_csv(book, sheet))?),
-        Format::Xlsx => write_xlsx(book, path),
+    save_as(book, sheet, path, None)
+}
+
+/// Like [`save`], also carrying over what `source`, the file the book was
+/// loaded from, holds that the book does not model: today, the VBA project
+/// of an .xlsm file. Without a source the macros come from `path` itself,
+/// which is what saving a file in place needs. Saving as .xlsm with no
+/// macros to carry fails with [`Error::NoMacros`], since Excel would not
+/// open the result.
+pub fn save_as(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    source: Option<&Path>,
+) -> Result<(), Error> {
+    let bytes = match Format::from_path(path)? {
+        Format::Csv => write_csv(book, sheet).into_bytes(),
+        Format::Xlsx => write_xlsx(book, None)?,
+        Format::Xlsm => {
+            let macros = macros::read(source.unwrap_or(path)).ok_or(Error::NoMacros)?;
+            write_xlsx(book, Some(&macros))?
+        }
+    };
+    replace_file(path, &bytes)
+}
+
+/// Writes `bytes` to a temporary file beside `path` and renames it into
+/// place, so `path` is either untouched or complete.
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let mut temp = tempfile::Builder::new()
+        .prefix(".zcel-")
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
+    temp.write_all(bytes)?;
+    temp.flush()?;
+    // A replaced file keeps its permissions rather than the temporary
+    // file's private ones.
+    if let Ok(meta) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(temp.path(), meta.permissions());
     }
+    temp.persist(path).map_err(|e| Error::Io(e.error))?;
+    Ok(())
 }
 
 /// Parses CSV text into a one-sheet book, treating every field as data.
@@ -183,6 +239,20 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
         };
         sheets.push(sheet);
     }
+    // Sheets the file hides stay hidden. Should a file hide every sheet,
+    // the last one stays visible, as the book refuses to hide it.
+    let visibility: Vec<SheetVisibility> = workbook
+        .sheets_metadata()
+        .iter()
+        .map(|meta| match meta.visible {
+            calamine::SheetVisible::Visible => SheetVisibility::Visible,
+            calamine::SheetVisible::Hidden => SheetVisibility::Hidden,
+            calamine::SheetVisible::VeryHidden => SheetVisibility::VeryHidden,
+        })
+        .collect();
+    for (&sheet, visibility) in sheets.iter().zip(visibility) {
+        let _ = book.set_sheet_visibility(sheet, visibility);
+    }
 
     // Names before formulas, so formulas link to what they name.
     for def in names::read_defined_names(path).unwrap_or_default() {
@@ -210,17 +280,30 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     let mut formulas = Vec::new();
     for (name, &sheet) in names.iter().zip(&sheets) {
         let spilled = array_ranges.get(name).map_or(&[][..], Vec::as_slice);
-        let range = workbook.worksheet_range(name)?;
-        if let Some((row0, col0)) = range.start() {
-            for (r, c, data) in range.used_cells() {
-                let at = cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
-                if spilled.iter().any(|a| a.contains(at) && a.start != at) {
-                    continue;
+        let inputs = match workbook.worksheet_range(name) {
+            Ok(range) => {
+                let mut inputs = Vec::new();
+                if let Some((row0, col0)) = range.start() {
+                    for (r, c, data) in range.used_cells() {
+                        let at =
+                            cell_at(row0 as usize + r, col0 as usize + c).ok_or(Error::TooLarge)?;
+                        if let Some(input) = data_to_input(data) {
+                            inputs.push((at, input));
+                        }
+                    }
                 }
-                if let Some(input) = data_to_input(data) {
-                    values.push((sheet, at, input));
-                }
+                inputs
             }
+            // calamine refuses a sheet whose cached values include an error
+            // it does not know, such as `#SPILL!`; its cells are then read
+            // from the sheet part directly.
+            Err(e) => cells::read_inputs(path, name).ok_or(e)?,
+        };
+        for (at, input) in inputs {
+            if spilled.iter().any(|a| a.contains(at) && a.start != at) {
+                continue;
+            }
+            values.push((sheet, at, input));
         }
         let range = workbook.worksheet_formula(name)?;
         if let Some((row0, col0)) = range.start() {
@@ -274,8 +357,19 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     Ok(book)
 }
 
-fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
+fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
+    if let Some(macros) = macros {
+        // The writer takes the VBA project from a file.
+        let mut project = tempfile::NamedTempFile::new()?;
+        project.write_all(&macros.project)?;
+        project.flush()?;
+        workbook.add_vba_project(project.path())?;
+        if let Some(name) = &macros.book_name {
+            workbook.set_vba_name(name)?;
+        }
+    }
+    let first_visible = book.first_visible_sheet();
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // The writer format for a cell's number format and style.
     let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
@@ -289,6 +383,22 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
     for sheet in book.sheet_ids() {
         let worksheet = workbook.add_worksheet();
         worksheet.set_name(book.sheet_name(sheet))?;
+        if let Some(code) = macros.and_then(|m| m.sheet_names.get(book.sheet_name(sheet))) {
+            worksheet.set_vba_name(code)?;
+        }
+        match book.sheet_visibility(sheet) {
+            SheetVisibility::Visible => {}
+            SheetVisibility::Hidden => {
+                worksheet.set_hidden(true);
+            }
+            SheetVisibility::VeryHidden => {
+                worksheet.set_very_hidden(true);
+            }
+        }
+        // The first sheet is active by default, which a hidden one cannot be.
+        if sheet == first_visible {
+            worksheet.set_active(true);
+        }
         for (col, width) in book.col_widths(sheet) {
             // The writer stores widths as pixels of a 7-pixel digit, so a
             // width that is a whole number of sevenths is written exactly.
@@ -354,8 +464,7 @@ fn write_xlsx(book: &Book, path: &Path) -> Result<(), Error> {
         };
         workbook.define_name(full, &format!("={}", formula::canonical(name.formula())))?;
     }
-    workbook.save(path)?;
-    Ok(())
+    Ok(workbook.save_to_buffer()?)
 }
 
 /// The sheet's AutoFilter and hidden rows. Rows are hidden as the book
@@ -424,15 +533,19 @@ fn data_to_input(data: &Data) -> Option<String> {
         }
         Data::DateTime(d) => d.as_f64().to_string(),
         Data::Error(e) => error_name(e).to_string(),
-        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => {
-            let is_text = CellValue::parse_input(s) == Some(CellValue::Text(s.clone()));
-            if is_text && !s.starts_with('=') {
-                s.clone()
-            } else {
-                format!("'{s}")
-            }
-        }
+        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => text_input(s),
     })
+}
+
+/// Typed input that gives the text `s`: quoted when it would otherwise be
+/// taken for a number, date, boolean, error or formula.
+pub(crate) fn text_input(s: &str) -> String {
+    let is_text = CellValue::parse_input(s) == Some(CellValue::Text(s.to_owned()));
+    if is_text && !s.starts_with('=') {
+        s.to_owned()
+    } else {
+        format!("'{s}")
+    }
 }
 
 fn error_name(e: &calamine::CellErrorType) -> CellError {

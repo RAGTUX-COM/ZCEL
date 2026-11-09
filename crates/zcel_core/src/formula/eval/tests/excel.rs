@@ -452,3 +452,17 @@ fn working_days_week_numbers_and_dates_from_text() {
         ("TIMEVALUE(\"x\")", "#VALUE!"),
     ]);
 }
+
+#[test]
+fn negative_zero_equals_zero() {
+    // IEEE -0 and 0 compare equal in Excel, in `=` and in ordering.
+    check(&[
+        ("-0=0", "TRUE"),
+        ("0*-1=0", "TRUE"),
+        ("0*-1<0", "FALSE"),
+        ("0*-1>=0", "TRUE"),
+        ("0<>-0", "FALSE"),
+        ("IF(-(1-1)=0,\"zero\",\"other\")", "zero"),
+        ("AND(-0>=0, -0<=0)", "TRUE"),
+    ]);
+}
