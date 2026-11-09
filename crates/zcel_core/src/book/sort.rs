@@ -7,14 +7,19 @@ use std::fmt;
 use super::{Addr, Book, Cell};
 use crate::formula;
 use crate::{
-    CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch,
+    CellRange, CellRef, CellStyle, CellValue, Color, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
+    StylePatch,
 };
 
-/// One column to sort by.
+/// One column to sort by: its values, or with `color` the cells filled
+/// with that colour first (last when descending).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SortKey {
     pub col: u32,
     pub descending: bool,
+    /// Tell `a` from `A`; lower case sorts first, as Excel has it.
+    pub case_sensitive: bool,
+    pub color: Option<Color>,
 }
 
 impl SortKey {
@@ -22,6 +27,8 @@ impl SortKey {
         Self {
             col,
             descending: false,
+            case_sensitive: false,
+            color: None,
         }
     }
 
@@ -29,7 +36,20 @@ impl SortKey {
         Self {
             col,
             descending: true,
+            case_sensitive: false,
+            color: None,
         }
+    }
+
+    pub const fn with_case(mut self, case_sensitive: bool) -> Self {
+        self.case_sensitive = case_sensitive;
+        self
+    }
+
+    /// Sort on the cells' fill colour rather than their values.
+    pub const fn by_color(mut self, color: Color) -> Self {
+        self.color = Some(color);
+        self
     }
 }
 
@@ -96,16 +116,23 @@ impl SortUndo {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SortValue {
     Number(f64),
-    Text(String),
+    /// The text lower-cased, and as written when case matters.
+    Text(String, Option<String>),
     Bool(bool),
     Error,
 }
 
 impl SortValue {
     pub(super) fn of(value: &CellValue) -> Self {
+        Self::of_case(value, false)
+    }
+
+    /// Like [`SortValue::of`], keeping the case of text to tell `a` from
+    /// `A` when `case_sensitive`.
+    pub(super) fn of_case(value: &CellValue, case_sensitive: bool) -> Self {
         match value {
             CellValue::Number(n) => Self::Number(*n),
-            CellValue::Text(t) => Self::Text(t.to_lowercase()),
+            CellValue::Text(t) => Self::Text(t.to_lowercase(), case_sensitive.then(|| t.clone())),
             CellValue::Bool(b) => Self::Bool(*b),
             CellValue::Error(_) => Self::Error,
         }
@@ -114,7 +141,7 @@ impl SortValue {
     fn rank(&self) -> u8 {
         match self {
             Self::Number(_) => 0,
-            Self::Text(_) => 1,
+            Self::Text(..) => 1,
             Self::Bool(_) => 2,
             Self::Error => 3,
         }
@@ -124,7 +151,11 @@ impl SortValue {
     pub(super) fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
-            (Self::Text(a), Self::Text(b)) => a.cmp(b),
+            (Self::Text(a, ra), Self::Text(b, rb)) => a.cmp(b).then_with(|| match (ra, rb) {
+                // Same letters: lower case first, so `a` before `A`.
+                (Some(ra), Some(rb)) => rb.cmp(ra),
+                _ => Ordering::Equal,
+            }),
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             _ => self.rank().cmp(&other.rank()),
         }
@@ -187,8 +218,15 @@ impl Book {
             .map(|&row| {
                 keys.iter()
                     .map(|k| {
-                        let cell = grid.cells.get(&CellRef::new(row, k.col));
-                        cell.map(|c| SortValue::of(c.value()))
+                        let at = CellRef::new(row, k.col);
+                        if let Some(color) = k.color {
+                            // The chosen colour ranks first; others after it.
+                            let fill = self.style_at(sheet, at).shown_fill();
+                            let matches = fill.is_some_and(|f| f.to_rgb() == color.to_rgb());
+                            return Some(SortValue::Number(if matches { 0. } else { 1. }));
+                        }
+                        let cell = grid.cells.get(&at);
+                        cell.map(|c| SortValue::of_case(c.value(), k.case_sensitive))
                     })
                     .collect()
             })

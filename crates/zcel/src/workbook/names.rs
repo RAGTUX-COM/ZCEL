@@ -159,7 +159,7 @@ impl Workbook {
             return;
         }
         let mut result = Ok(());
-        self.update(cx, |s| {
+        self.apply(cx, |s| {
             result = match &editing {
                 Some((old, old_scope)) => s.edit_name((old, *old_scope), &name, scope, &refers_to),
                 None => s.define_name(&name, scope, &refers_to),
@@ -189,7 +189,7 @@ impl Workbook {
         else {
             return;
         };
-        self.update(cx, |s| {
+        self.apply(cx, |s| {
             s.delete_name(&n.name, n.scope);
         });
         let names = self.state.name_list();

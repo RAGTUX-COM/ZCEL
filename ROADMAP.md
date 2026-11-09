@@ -608,6 +608,14 @@ clipboard, on all three platforms.
   list of name changes, so a rename and redefinition undo together.
 - **M** Multi-key sort dialog with header detection, case option and sort by
   colour; filter menu search box and number, text and date conditions.
+  Sort dialog done 2026-11-09 (`zcel/src/workbook/sort.rs`, Data > Sort…):
+  up to five levels, each a column by values or by one of the fill colours
+  found in it, ascending or descending; "My data has headers" preset from
+  the data's first row; case sensitive puts `a` before `A`. `SortKey` grew
+  `case_sensitive` and `color`. Dialogs now apply their work through
+  `Workbook::apply`, which the modal guard does not block (the Name
+  Manager's Save and Delete were silently blocked before). The filter
+  menu's search box and conditions are still to do.
 - **M** Edit an existing conditional formatting rule and pick a custom format.
 
 **App shell:**
