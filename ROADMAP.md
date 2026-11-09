@@ -444,8 +444,12 @@ clipboard, on all three platforms.
   format cells, hyperlink, note).
 - **M** A compact toolbar: font, size, bold/italic/underline, alignment, wrap,
   merge, number format, fill and font colour, borders, decimal buttons.
-- **S** Stop binding Ctrl on macOS where it clashes with the system (Ctrl+arrows
-  are Mission Control); bind Cmd on macOS and Ctrl elsewhere.
+- **S** ~~Stop binding Ctrl on macOS where it clashes with the system (Ctrl+arrows
+  are Mission Control); bind Cmd on macOS and Ctrl elsewhere.~~ Done
+  2026-11-09. `workbook::PRIMARY` is `cmd` on macOS and `ctrl` elsewhere and
+  every command is bound with it once; Replace and Strikethrough keep their
+  platform-specific keys, and Ctrl+PageUp/PageDown and Ctrl+` stay on both
+  platforms as Excel has them. Quit is Cmd+Q or Ctrl+Q.
 
 **Clipboard and moving data:**
 
@@ -460,11 +464,25 @@ clipboard, on all three platforms.
 - **M** Drag and drop a selection to move or copy it.
 - **S** Double-click the fill handle to fill to the adjacent data; Ctrl+drag to
   toggle copy vs series; weekday and month-name series; custom lists.
-- **S** Ctrl+Enter to fill the selection; Ctrl+; and Ctrl+Shift+; for date and
+- **S** ~~Ctrl+Enter to fill the selection; Ctrl+; and Ctrl+Shift+; for date and
   time; Shift+Space and Ctrl+Space; Ctrl+End, Ctrl+Shift+Home/End,
-  Shift+PageUp/Down; Ctrl+Shift+1..6 number formats; Ctrl+1 Format Cells.
+  Shift+PageUp/Down; Ctrl+Shift+1..6 number formats; Ctrl+1 Format Cells.~~
+  Done 2026-11-09 (`zcel/src/state/shortcuts.rs`). Ctrl+Enter writes the
+  entry to every selected cell, shifting relative references from the
+  active cell, and keeps the selection; Ctrl+; types today's date as
+  `yyyy-mm-dd` and Ctrl+Shift+; the time as `h:mm AM/PM`, at the caret;
+  Shift+Space and Ctrl+Space grow the selection to whole rows or columns
+  (Shift+Space types a space while editing, and in text fields); Ctrl+End
+  goes to the corner of the used range; Ctrl+Shift+Home/End and
+  Shift+PageUp/Down extend; Ctrl+Shift+~ and 1 to 6 apply General, Number,
+  Time, Date, Currency, Percent and Scientific. Ctrl+1 waits for the
+  Format Cells dialog below.
 - **M** Insert and delete cells with shift right or down.
-- **S** Clear All, Clear Contents, Clear Formats as separate commands.
+- **S** ~~Clear All, Clear Contents, Clear Formats as separate commands.~~ Done
+  2026-11-09. Edit > Clear > All / Contents / Formats. Clear All takes
+  contents, styles, number formats, merges, conditional formats, notes and
+  hyperlinks off the selection as one undoable step (threaded comments and
+  data validation stay, as in Excel).
 
 **The editor:**
 

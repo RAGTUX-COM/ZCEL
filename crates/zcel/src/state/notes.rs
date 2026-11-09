@@ -78,7 +78,7 @@ impl GridState {
     /// Makes a change to notes (from `before`) undoable: as part of the
     /// step pushed since the undo stack was `undo_len` long, or as a step
     /// of its own. Does nothing if the notes did not change.
-    fn record_notes(&mut self, before: NoteStep, undo_len: usize) {
+    pub(super) fn record_notes(&mut self, before: NoteStep, undo_len: usize) {
         if self.book.note_snapshot() == before.0 {
             return;
         }

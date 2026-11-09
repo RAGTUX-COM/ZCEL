@@ -10,7 +10,7 @@ use zcel_core::{
     VAlign,
 };
 
-use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook};
+use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook, primary};
 use crate::state::{DEFAULT_FONT_POINTS, FontToggle, ROW_CHROME};
 
 /// The grid's font size in pixels (`text_sm`), which draws text of
@@ -166,26 +166,22 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
 /// Keys for the styling commands: Cmd on macOS, Ctrl elsewhere.
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
-    let mut bindings = Vec::new();
-    for m in ["cmd", "ctrl"] {
-        bindings.extend([
-            KeyBinding::new(&format!("{m}-b"), ToggleBold, ctx),
-            KeyBinding::new(&format!("{m}-i"), ToggleItalic, ctx),
-            KeyBinding::new(&format!("{m}-u"), ToggleUnderline, ctx),
-        ]);
-    }
+    let mut bindings = vec![
+        KeyBinding::new(&primary("b"), ToggleBold, ctx),
+        KeyBinding::new(&primary("i"), ToggleItalic, ctx),
+        KeyBinding::new(&primary("u"), ToggleUnderline, ctx),
+        // Font size steps are Cmd+Shift+> and Cmd+Shift+<; Shift+. and
+        // Shift+, are reported as either key depending on the platform.
+        KeyBinding::new(&primary(">"), IncreaseFontSize, ctx),
+        KeyBinding::new(&primary("shift-."), IncreaseFontSize, ctx),
+        KeyBinding::new(&primary("<"), DecreaseFontSize, ctx),
+        KeyBinding::new(&primary("shift-,"), DecreaseFontSize, ctx),
+    ];
     // Strikethrough is Cmd+Shift+X in Excel for Mac and Ctrl+5 elsewhere.
-    bindings.push(KeyBinding::new("cmd-shift-x", ToggleStrikethrough, ctx));
-    bindings.push(KeyBinding::new("ctrl-5", ToggleStrikethrough, ctx));
-    // Font size steps are Cmd+Shift+> and Cmd+Shift+<; Shift+. and Shift+,
-    // are reported as either key depending on the platform.
-    for m in ["cmd", "ctrl"] {
-        bindings.extend([
-            KeyBinding::new(&format!("{m}->"), IncreaseFontSize, ctx),
-            KeyBinding::new(&format!("{m}-shift-."), IncreaseFontSize, ctx),
-            KeyBinding::new(&format!("{m}-<"), DecreaseFontSize, ctx),
-            KeyBinding::new(&format!("{m}-shift-,"), DecreaseFontSize, ctx),
-        ]);
+    if cfg!(target_os = "macos") {
+        bindings.push(KeyBinding::new("cmd-shift-x", ToggleStrikethrough, ctx));
+    } else {
+        bindings.push(KeyBinding::new("ctrl-5", ToggleStrikethrough, ctx));
     }
     bindings
 }
@@ -268,8 +264,6 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                 MenuItem::action("No Borders", NoBorders),
             ],
         }),
-        MenuItem::separator(),
-        MenuItem::action("Clear Formatting", ClearFormatting),
     ]
 }
 

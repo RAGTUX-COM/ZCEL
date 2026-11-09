@@ -182,6 +182,21 @@ pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
 pub const CONTEXT: &str = "Workbook";
 
+/// The key most commands are bound with: Cmd on macOS, Ctrl elsewhere.
+/// Ctrl is not bound on macOS, where Ctrl+arrows belong to Mission
+/// Control and Ctrl+click is a right click.
+pub const PRIMARY: &str = if cfg!(target_os = "macos") {
+    "cmd"
+} else {
+    "ctrl"
+};
+
+/// `keys` with the primary modifier in front: `primary("s")` is `cmd-s`
+/// on macOS and `ctrl-s` elsewhere.
+pub fn primary(keys: &str) -> String {
+    format!("{PRIMARY}-{keys}")
+}
+
 /// Width of the name box beside the formula bar, past the row headers.
 const NAME_BOX_W: f32 = 96.;
 /// Horizontal padding inside a cell (`px_1`).
@@ -292,6 +307,18 @@ actions!(
         FindPrevious,
         FillDown,
         FillRight,
+        FillSelection,
+        InsertDate,
+        InsertTime,
+        SelectRow,
+        SelectColumn,
+        GoToEnd,
+        SelectToStart,
+        SelectToEnd,
+        SelectPageUp,
+        SelectPageDown,
+        ClearAll,
+        ClearContents,
         GoTo,
         Quit,
     ]
@@ -462,6 +489,22 @@ impl Workbook {
         let text = text.to_owned();
         self.edit_active(move |s| s.type_text(&text), window, cx);
         cx.stop_propagation();
+    }
+
+    /// Runs `f` on the grid when the grid itself has focus. Keys that type
+    /// a character in a text field, such as Shift+Space, pass through to
+    /// the field otherwise.
+    fn grid_only(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut GridState),
+    ) {
+        if self.focus.is_focused(window) {
+            self.update(cx, f);
+        } else {
+            cx.propagate();
+        }
     }
 
     /// Runs `edit`, which starts editing the active cell, asking first when
@@ -1537,6 +1580,14 @@ impl Render for Workbook {
             Delete => GridState::delete,
             PageUp => |s| s.page(false, false),
             PageDown => |s| s.page(true, false),
+            SelectPageUp => |s| s.page(false, true),
+            SelectPageDown => |s| s.page(true, true),
+            GoToEnd => |s| s.go_end(false),
+            SelectToEnd => |s| s.go_end(true),
+            SelectToStart => GridState::select_to_start,
+            FillSelection => GridState::confirm_all,
+            ClearAll => GridState::clear_all,
+            ClearContents => GridState::clear_contents,
             Home => |s| s.home(false),
             SelectHome => |s| s.home(true),
             End => GridState::end,
@@ -1558,6 +1609,18 @@ impl Render for Workbook {
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
+                this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
+            }))
+            .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
+                this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
+            }))
+            .on_action(cx.listener(|this, _: &InsertDate, window, cx| {
+                this.grid_only(window, cx, |s| s.insert_now(false));
+            }))
+            .on_action(cx.listener(|this, _: &InsertTime, window, cx| {
+                this.grid_only(window, cx, |s| s.insert_now(true));
             }))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
@@ -1678,63 +1741,98 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("shift-home", SelectHome, ctx),
         KeyBinding::new("end", End, ctx),
     ];
-    // Cmd on macOS, Ctrl elsewhere; both work everywhere.
-    for m in ["cmd", "ctrl"] {
-        bindings.extend([
-            KeyBinding::new(&format!("{m}-up"), JumpUp, ctx),
-            KeyBinding::new(&format!("{m}-down"), JumpDown, ctx),
-            KeyBinding::new(&format!("{m}-left"), JumpLeft, ctx),
-            KeyBinding::new(&format!("{m}-right"), JumpRight, ctx),
-            KeyBinding::new(&format!("{m}-shift-up"), JumpSelectUp, ctx),
-            KeyBinding::new(&format!("{m}-shift-down"), JumpSelectDown, ctx),
-            KeyBinding::new(&format!("{m}-shift-left"), JumpSelectLeft, ctx),
-            KeyBinding::new(&format!("{m}-shift-right"), JumpSelectRight, ctx),
-            KeyBinding::new(&format!("{m}-home"), GoToStart, ctx),
-            KeyBinding::new(&format!("{m}-a"), SelectAll, ctx),
-            KeyBinding::new(&format!("{m}-z"), Undo, ctx),
-            KeyBinding::new(&format!("{m}-shift-z"), Redo, ctx),
-            KeyBinding::new(&format!("{m}-c"), Copy, ctx),
-            KeyBinding::new(&format!("{m}-x"), Cut, ctx),
-            KeyBinding::new(&format!("{m}-v"), Paste, ctx),
-            KeyBinding::new(&format!("{m}-d"), FillDown, ctx),
-            KeyBinding::new(&format!("{m}-r"), FillRight, ctx),
-            KeyBinding::new(&format!("{m}-n"), NewWindow, ctx),
-            KeyBinding::new(&format!("{m}-o"), Open, ctx),
-            KeyBinding::new(&format!("{m}-s"), Save, ctx),
-            KeyBinding::new(&format!("{m}-shift-s"), SaveAs, ctx),
-            KeyBinding::new(&format!("{m}-w"), CloseWindow, ctx),
-            // Shift+= is reported as either key depending on the platform.
-            KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
-            KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
-            KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
-            // Shift+9 and Shift+0 are reported as either key depending on
-            // the platform.
-            KeyBinding::new(&format!("{m}-9"), HideRows, ctx),
-            KeyBinding::new(&format!("{m}-shift-9"), UnhideRows, ctx),
-            KeyBinding::new(&format!("{m}-("), UnhideRows, ctx),
-            KeyBinding::new(&format!("{m}-0"), HideColumns, ctx),
-            KeyBinding::new(&format!("{m}-shift-0"), UnhideColumns, ctx),
-            KeyBinding::new(&format!("{m}-)"), UnhideColumns, ctx),
-            KeyBinding::new(&format!("{m}-f"), Find, ctx),
-            KeyBinding::new(&format!("{m}-g"), FindNext, ctx),
-            KeyBinding::new(&format!("{m}-shift-g"), FindPrevious, ctx),
-            KeyBinding::new(&format!("{m}-shift-l"), ToggleFilter, ctx),
-        ]);
+    bindings.extend([
+        KeyBinding::new("shift-pageup", SelectPageUp, ctx),
+        KeyBinding::new("shift-pagedown", SelectPageDown, ctx),
+        KeyBinding::new("shift-space", SelectRow, ctx),
+    ]);
+    let m = PRIMARY;
+    bindings.extend([
+        KeyBinding::new(&format!("{m}-up"), JumpUp, ctx),
+        KeyBinding::new(&format!("{m}-down"), JumpDown, ctx),
+        KeyBinding::new(&format!("{m}-left"), JumpLeft, ctx),
+        KeyBinding::new(&format!("{m}-right"), JumpRight, ctx),
+        KeyBinding::new(&format!("{m}-shift-up"), JumpSelectUp, ctx),
+        KeyBinding::new(&format!("{m}-shift-down"), JumpSelectDown, ctx),
+        KeyBinding::new(&format!("{m}-shift-left"), JumpSelectLeft, ctx),
+        KeyBinding::new(&format!("{m}-shift-right"), JumpSelectRight, ctx),
+        KeyBinding::new(&format!("{m}-home"), GoToStart, ctx),
+        KeyBinding::new(&format!("{m}-end"), GoToEnd, ctx),
+        KeyBinding::new(&format!("{m}-shift-home"), SelectToStart, ctx),
+        KeyBinding::new(&format!("{m}-shift-end"), SelectToEnd, ctx),
+        KeyBinding::new(&format!("{m}-space"), SelectColumn, ctx),
+        KeyBinding::new(&format!("{m}-enter"), FillSelection, ctx),
+        KeyBinding::new(&format!("{m}-;"), InsertDate, ctx),
+        // Shift+; is reported as either key depending on the platform.
+        KeyBinding::new(&format!("{m}-shift-;"), InsertTime, ctx),
+        KeyBinding::new(&format!("{m}-:"), InsertTime, ctx),
+        KeyBinding::new(&format!("{m}-a"), SelectAll, ctx),
+        KeyBinding::new(&format!("{m}-z"), Undo, ctx),
+        KeyBinding::new(&format!("{m}-shift-z"), Redo, ctx),
+        KeyBinding::new(&format!("{m}-y"), Redo, ctx),
+        KeyBinding::new(&format!("{m}-c"), Copy, ctx),
+        KeyBinding::new(&format!("{m}-x"), Cut, ctx),
+        KeyBinding::new(&format!("{m}-v"), Paste, ctx),
+        KeyBinding::new(&format!("{m}-d"), FillDown, ctx),
+        KeyBinding::new(&format!("{m}-r"), FillRight, ctx),
+        KeyBinding::new(&format!("{m}-n"), NewWindow, ctx),
+        KeyBinding::new(&format!("{m}-o"), Open, ctx),
+        KeyBinding::new(&format!("{m}-s"), Save, ctx),
+        KeyBinding::new(&format!("{m}-shift-s"), SaveAs, ctx),
+        KeyBinding::new(&format!("{m}-w"), CloseWindow, ctx),
+        // Shift+= is reported as either key depending on the platform.
+        KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
+        KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
+        KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
+        // Shift+9 and Shift+0 are reported as either key depending on
+        // the platform.
+        KeyBinding::new(&format!("{m}-9"), HideRows, ctx),
+        KeyBinding::new(&format!("{m}-shift-9"), UnhideRows, ctx),
+        KeyBinding::new(&format!("{m}-("), UnhideRows, ctx),
+        KeyBinding::new(&format!("{m}-0"), HideColumns, ctx),
+        KeyBinding::new(&format!("{m}-shift-0"), UnhideColumns, ctx),
+        KeyBinding::new(&format!("{m}-)"), UnhideColumns, ctx),
+        KeyBinding::new(&format!("{m}-f"), Find, ctx),
+        KeyBinding::new(&format!("{m}-g"), FindNext, ctx),
+        KeyBinding::new(&format!("{m}-shift-g"), FindPrevious, ctx),
+        KeyBinding::new(&format!("{m}-shift-l"), ToggleFilter, ctx),
+        KeyBinding::new(&format!("{m}-q"), Quit, None),
+    ]);
+    // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other
+    // spreadsheets. Shift+digit is reported as either key depending on
+    // the platform.
+    macro_rules! format_keys {
+        ($($digit:literal, $shifted:literal => $action:expr),* $(,)?) => {
+            $(
+                bindings.push(KeyBinding::new(&format!("{m}-shift-{}", $digit), $action, ctx));
+                bindings.push(KeyBinding::new(&format!("{m}-{}", $shifted), $action, ctx));
+            )*
+        };
     }
+    format_keys!(
+        "`", "~" => FormatGeneral,
+        "1", "!" => FormatNumber,
+        "2", "@" => FormatTime,
+        "3", "#" => FormatDate,
+        "4", "$" => FormatCurrency,
+        "5", "%" => FormatPercent,
+        "6", "^" => FormatScientific,
+    );
     bindings.extend(styling::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
-    bindings.push(KeyBinding::new("ctrl-y", Redo, ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
-    // Not Cmd+H on macOS, which hides the app.
-    bindings.push(KeyBinding::new("cmd-alt-f", Replace, ctx));
-    bindings.push(KeyBinding::new("ctrl-h", Replace, ctx));
+    // Replace is Ctrl+H elsewhere, but Cmd+H on macOS hides the app.
+    if cfg!(target_os = "macos") {
+        bindings.push(KeyBinding::new("cmd-alt-f", Replace, ctx));
+    } else {
+        bindings.push(KeyBinding::new("ctrl-h", Replace, ctx));
+    }
     bindings.push(KeyBinding::new("ctrl-`", ToggleFormulas, ctx));
-    bindings.push(KeyBinding::new("cmd-q", Quit, None));
     bindings
 }
 
@@ -1768,6 +1866,15 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Paste", Paste),
                 MenuItem::action("Fill Down", FillDown),
                 MenuItem::action("Fill Right", FillRight),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Clear".into(),
+                    items: vec![
+                        MenuItem::action("All", ClearAll),
+                        MenuItem::action("Contents", ClearContents),
+                        MenuItem::action("Formats", styling::ClearFormatting),
+                    ],
+                }),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
                 MenuItem::separator(),
