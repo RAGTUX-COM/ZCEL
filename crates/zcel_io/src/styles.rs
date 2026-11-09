@@ -93,6 +93,8 @@ struct Xf {
     v_align: VAlign,
     wrap: bool,
     shrink: bool,
+    unlocked: bool,
+    formula_hidden: bool,
     indent: u8,
     rotation: Rotation,
 }
@@ -291,6 +293,12 @@ fn parse(xml: &str) -> Sheet {
                     border: id("borderId"),
                     ..Xf::default()
                 });
+            }
+            ("cellXfs", "protection") => {
+                if let Some(xf) = sheet.xfs.last_mut() {
+                    xf.unlocked = a.get("locked").is_some_and(|v| !flag_value(v));
+                    xf.formula_hidden = a.get("hidden").is_some_and(|v| flag_value(v));
+                }
             }
             ("cellXfs", "alignment") => {
                 let Some(xf) = sheet.xfs.last_mut() else {
@@ -535,6 +543,8 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                 v_align: xf.v_align,
                 wrap: xf.wrap,
                 shrink: xf.shrink,
+                unlocked: xf.unlocked,
+                formula_hidden: xf.formula_hidden,
                 indent: xf.indent,
                 rotation: xf.rotation,
                 borders,
@@ -804,6 +814,12 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
     }
     if style.shrink {
         f = f.set_shrink();
+    }
+    if style.unlocked {
+        f = f.set_unlocked();
+    }
+    if style.formula_hidden {
+        f = f.set_hidden();
     }
     if style.indent > 0 {
         f = f.set_indent(style.indent);

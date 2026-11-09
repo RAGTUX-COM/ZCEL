@@ -310,13 +310,20 @@ a part-level diff of the two packages shows only the parts zcel edited.
   hover tooltip; no Hyperlink cell style (visited colour).
 - **M** Cell notes (legacy comments with VML) and threaded comments read and
   written, shown on hover, editable from a context menu.
-- **M** Print settings as a preserved blob first (`pageSetup`, `pageMargins`,
-  `headerFooter`, breaks, `printOptions`, print area and titles names), then
-  edited through a Page Setup dialog in M6.
+- **M** ~~Print settings as a preserved blob first (`pageSetup`, `pageMargins`,
+  `headerFooter`, breaks, `printOptions`, print area and titles names)~~,
+  then edited through a Page Setup dialog in M6. The blob half is done
+  2026-11-09 by package pass-through: the worksheet elements are kept as
+  written and the `_xlnm.Print_Area` and `_xlnm.Print_Titles` names are
+  kept with their sheet index remapped. The dialog remains for M6.
 - **S** Sheet tab colours, selection and active cell, active tab, zoom,
   right-to-left flag, split (unfrozen) panes read and written.
-- **S** Sheet and workbook protection flags preserved; cell `locked` and
-  `hidden` flags in `CellStyle`.
+- **S** ~~Sheet and workbook protection flags preserved; cell `locked` and
+  `hidden` flags in `CellStyle`.~~ Done 2026-11-09. `sheetProtection`,
+  `protectedRanges` and `workbookProtection` come through package
+  pass-through as written; `CellStyle` has `unlocked` and `formula_hidden`
+  (`<protection locked="0" hidden="1"/>`), read, written and patchable.
+  Nothing enforces protection in the window yet (M6).
 - **M** x14 conditional formatting: negative data bars, axis and gradient
   options, custom icon sets, and rules referencing other sheets. Preserve
   unknown rule types. `zcel_io/src/conditional.rs:107-160`
@@ -328,8 +335,11 @@ a part-level diff of the two packages shows only the parts zcel edited.
   index and tint so saving does not convert every themed colour to a literal.
 - **S** Row and column default styles (`<col style>`, `<row s>`), and
   `cellStyleXfs` named styles preserved.
-- **S** Workbook properties (`docProps/core.xml`, `app.xml`) and `calcPr`
-  preserved.
+- **S** ~~Workbook properties (`docProps/core.xml`, `app.xml`) and `calcPr`
+  preserved.~~ Done 2026-11-09 by package pass-through: `docProps` is copied
+  through and `calcPr` keeps its attributes (with `fullCalcOnLoad` set).
+  Gap: `app.xml`'s `TitlesOfParts` and `core.xml`'s modified date are not
+  updated.
 - **M** CSV: delimiter detection (comma, semicolon, tab), `.tsv` and `.txt`,
   UTF-16 and Windows-1252 detection, an import prompt for locale decimals and
   day-first dates, keep leading zeros as text, write a UTF-8 BOM option, and

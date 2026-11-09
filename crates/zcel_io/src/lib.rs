@@ -904,6 +904,8 @@ mod tests {
             fill_background: Some(Some(Color::rgb(0xFFFF00))),
             underline: Some(Underline::Double),
             h_align: Some(HAlign::Justify),
+            unlocked: Some(true),
+            formula_hidden: Some(true),
             diagonal: Some(Some(Diagonal {
                 border: Border {
                     style: BorderStyle::Thin,
@@ -941,6 +943,7 @@ mod tests {
             r#"horizontal="distributed""#,
             r#"diagonalUp="1""#,
             r#"diagonalDown="1""#,
+            r#"<protection locked="0" hidden="1"/>"#,
         ] {
             assert!(xml.contains(needle), "{needle} in {xml}");
         }
