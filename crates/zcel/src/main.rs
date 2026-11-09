@@ -51,6 +51,8 @@ fn main() {
         for path in files {
             workbook::open_path_in_new_window(cx, path);
         }
+        // Changes a crash left unsaved come back in windows of their own.
+        workbook::restore_all(cx);
         cx.activate(true);
     });
 }

@@ -195,6 +195,7 @@ mod names;
 mod notes;
 mod panes;
 mod recent;
+mod recovery;
 mod sort;
 mod styling;
 mod tabs;
@@ -208,6 +209,7 @@ use text_input::Surface;
 use theme::colors;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use recovery::restore_all;
 
 pub const CONTEXT: &str = "Workbook";
 
@@ -392,6 +394,15 @@ pub struct Workbook {
     reload_prompt_open: bool,
     /// Whether the window last showed itself as edited.
     shown_edited: bool,
+    /// Names this window's recovery copy.
+    recovery_id: u64,
+    /// The revision the recovery copy holds.
+    autosaved_revision: u64,
+    /// The task that writes the recovery copy.
+    autosave: Option<gpui::Task<()>>,
+    /// A recovery copy being read: the file its changes belong to, and
+    /// the copy to remove once read.
+    restoring: Option<(Option<PathBuf>, PathBuf)>,
     notice: Option<Notice>,
     /// A save-changes prompt is open.
     closing: bool,
@@ -470,6 +481,10 @@ impl Workbook {
             watcher: None,
             reload_prompt_open: false,
             shown_edited: false,
+            recovery_id: recovery::new_recovery_id(),
+            autosaved_revision: 0,
+            autosave: None,
+            restoring: None,
             notice,
             closing: false,
             title: String::new(),
