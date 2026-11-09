@@ -13,17 +13,17 @@ use std::fs::File;
 use std::path::Path;
 
 use quick_xml::Reader;
-use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{ConditionalFormat, ConditionalFormatFormula, Format, Worksheet, XlsxError};
 use zcel_core::{
-    Book, CellRange, Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle,
+    BarAxis, Book, CellRange, Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle,
     IconThreshold, Rule, ScalePoint, SheetId, StylePatch, TextMatch, Threshold, ThresholdKind,
     TimePeriod, formula,
 };
 use zip::ZipArchive;
 
 use crate::layout::{attributes, read_entry};
+use crate::package::{Child, Doc, Tag, children, inner_text, local, split_element};
 use crate::report::{LoadReport, NotUnderstood};
 use crate::styles::{Palette, dxf_format, dxf_styles};
 
@@ -91,139 +91,236 @@ fn elements(xml: &str, tag: &str) -> Vec<Attrs> {
     }
 }
 
-/// A `<cfRule>` as the file has it.
+/// A `<cfRule>` (or `<x14:cfRule>`) as the file has it.
 #[derive(Debug, Default)]
 struct FileRule {
+    /// The element's attributes, by local name.
     attrs: Attrs,
     formulas: Vec<String>,
-    /// `<cfvo>` attributes, in order.
+    /// `<cfvo>` attributes, in order; an x14 `<xm:f>` value is `val`.
     thresholds: Vec<Attrs>,
     colors: Vec<Option<Color>>,
-    /// Attributes of the `<dataBar>` or `<iconSet>` inside.
+    /// Attributes of the `<dataBar>`, `<iconSet>` or `<colorScale>` inside.
     options: Attrs,
+    /// The custom icons of an x14 icon set, `(iconSet, iconId)` per
+    /// threshold.
+    icons: Vec<(String, u8)>,
+    /// Colours an x14 data bar names, by element name (`borderColor`,
+    /// `negativeFillColor`, `negativeBorderColor`, `axisColor`).
+    named_colors: HashMap<String, Option<Color>>,
+    /// The id the rule's x14 extension carries.
+    x14_id: Option<String>,
+    /// A format given inline, as x14 rules carry it.
+    inline_format: Option<StylePatch>,
+    /// An `<x14:cfRule>` rather than a `<cfRule>`.
+    x14: bool,
+    /// The element's content and the whole element, as written, for kinds
+    /// zcel does not know.
+    body: String,
+    raw: String,
 }
 
-/// The conditional formats of a worksheet, highest priority first, and
-/// how many rules were left out as not understood.
+/// The rules of one worksheet part and how many were malformed: the
+/// Excel 2007 ones, then the Excel 2010 extension, which adds options to
+/// data bars (matched by id) and holds whole rules of its own.
 fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> (Vec<ConditionalRule>, usize) {
-    let mut reader = Reader::from_str(xml);
+    let Some(doc) = Doc::parse(xml) else {
+        return (Vec::new(), 0);
+    };
     let mut found: Vec<(u32, ConditionalRule)> = Vec::new();
     let mut skipped = 0;
-    let mut ranges: Option<Vec<CellRange>> = None;
-    let mut rule: Option<FileRule> = None;
-    let mut text: Option<String> = None;
-    // How deep inside `<extLst>` we are: Excel 2010 rules there repeat or
-    // extend the ones outside.
-    let mut ext = 0;
-    loop {
-        let (e, empty) = match reader.read_event() {
-            Ok(Event::Start(e)) => (e, false),
-            Ok(Event::Empty(e)) => (e, true),
-            Ok(Event::Text(t)) => {
-                if let Some(text) = &mut text {
-                    text.push_str(&t.xml10_content());
-                }
-                continue;
-            }
-            Ok(Event::GeneralRef(r)) => {
-                if let Some(text) = &mut text {
-                    if let Ok(Some(c)) = r.resolve_char_ref() {
-                        text.push(c);
-                    } else if let Some(s) = resolve_predefined_entity(&r.xml10_content()) {
-                        text.push_str(s);
-                    }
-                }
-                continue;
-            }
-            Ok(Event::End(e)) => {
-                match e.local_name().as_ref() {
-                    "extLst" => ext -= 1,
-                    _ if ext > 0 => {}
-                    "formula" => {
-                        if let (Some(rule), Some(t)) = (&mut rule, text.take()) {
-                            rule.formulas.push(t);
-                        }
-                    }
-                    "cfRule" => {
-                        if let (Some(r), Some(ranges)) = (rule.take(), &ranges) {
-                            match convert(r, ranges.clone(), dxfs) {
-                                Some(rule) => found.push(rule),
-                                None => skipped += 1,
-                            }
-                        }
-                    }
-                    "conditionalFormatting" => ranges = None,
-                    _ => {}
-                }
-                continue;
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            _ => continue,
-        };
-        let name = e.local_name();
-        let name = name.as_ref();
-        if name == "extLst" {
-            ext += i32::from(!empty);
+    // Where each rule with an x14 extension ended up, by its id.
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    for cf in doc.children_named("conditionalFormatting") {
+        let ranges = Tag::parse(&cf.xml)
+            .and_then(|t| t.get("sqref"))
+            .map(|s| parse_sqref(&s))
+            .unwrap_or_default();
+        if ranges.is_empty() {
             continue;
         }
-        if ext > 0 {
-            continue;
+        for rule in children(&cf.xml)
+            .iter()
+            .filter(|c| local(&c.name) == "cfRule")
+        {
+            let file = file_rule(&rule.xml, palette);
+            let id = file.x14_id.clone();
+            match convert(file, ranges.clone(), dxfs) {
+                Some(rule) => {
+                    if let Some(id) = id {
+                        by_id.insert(id, found.len());
+                    }
+                    found.push(rule);
+                }
+                None => skipped += 1,
+            }
         }
-        let a = attributes(&e);
-        match name {
-            "conditionalFormatting" => {
-                ranges = a.get("sqref").map(|s| parse_sqref(s));
-                if empty {
-                    ranges = None;
+    }
+    for cf in x14_formattings(&doc) {
+        let kids = children(&cf.xml);
+        let ranges = kids
+            .iter()
+            .find(|k| local(&k.name) == "sqref")
+            .map(|s| parse_sqref(&inner_text(&s.xml)))
+            .unwrap_or_default();
+        for rule in kids.iter().filter(|k| local(&k.name) == "cfRule") {
+            let file = file_rule(&rule.xml, palette);
+            let is_bar = file.attrs.get("type").is_some_and(|t| t == "dataBar");
+            let extends = file.attrs.get("id").and_then(|id| by_id.get(id)).copied();
+            if let (true, Some(i)) = (is_bar, extends) {
+                if let Rule::DataBar(bar) = &mut found[i].1.rule {
+                    extend_bar(bar, &file);
                 }
+                continue;
             }
-            "cfRule" => {
-                let r = FileRule {
-                    attrs: a,
-                    ..FileRule::default()
-                };
-                if empty {
-                    if let Some(ranges) = &ranges {
-                        match convert(r, ranges.clone(), dxfs) {
-                            Some(rule) => found.push(rule),
-                            None => skipped += 1,
-                        }
-                    }
-                } else {
-                    rule = Some(r);
-                }
+            if ranges.is_empty() {
+                continue;
             }
-            "formula" => {
-                if empty {
-                    if let Some(rule) = &mut rule {
-                        rule.formulas.push(String::new());
-                    }
-                } else {
-                    text = Some(String::new());
-                }
+            match convert(file, ranges.clone(), dxfs) {
+                Some(rule) => found.push(rule),
+                None => skipped += 1,
             }
-            "cfvo" => {
-                if let Some(rule) = &mut rule {
-                    rule.thresholds.push(a);
-                }
-            }
-            "color" => {
-                if let Some(rule) = &mut rule {
-                    rule.colors.push(palette.color(&a));
-                }
-            }
-            "dataBar" | "iconSet" => {
-                if let Some(rule) = &mut rule {
-                    rule.options = a;
-                }
-            }
-            _ => {}
         }
     }
     // Lower numbers come first; rules with the same priority keep their
     // order in the file.
     found.sort_by_key(|(priority, _)| *priority);
     (found.into_iter().map(|(_, rule)| rule).collect(), skipped)
+}
+
+/// The `<x14:conditionalFormatting>` elements of a worksheet's extensions.
+fn x14_formattings(doc: &Doc) -> Vec<Child> {
+    doc.children_named("extLst")
+        .flat_map(|e| children(&e.xml))
+        .flat_map(|ext| children(&ext.xml))
+        .filter(|c| local(&c.name) == "conditionalFormattings")
+        .flat_map(|c| children(&c.xml))
+        .filter(|c| local(&c.name) == "conditionalFormatting")
+        .collect()
+}
+
+/// A tag's attributes by local name.
+fn local_attrs(tag: &Tag) -> Attrs {
+    tag.attrs
+        .iter()
+        .map(|(k, _)| (local(k).to_owned(), tag.get(k).unwrap_or_default()))
+        .collect()
+}
+
+/// Everything a rule element says, in either form.
+fn file_rule(xml: &str, palette: &Palette) -> FileRule {
+    let Some((tag, inner)) = split_element(xml) else {
+        return FileRule::default();
+    };
+    let mut file = FileRule {
+        attrs: local_attrs(&tag),
+        x14: tag.name.contains(':'),
+        body: inner.to_owned(),
+        raw: xml.to_owned(),
+        ..FileRule::default()
+    };
+    for child in children(xml) {
+        match local(&child.name) {
+            "formula" | "f" => file.formulas.push(inner_text(&child.xml)),
+            container @ ("dataBar" | "iconSet" | "colorScale") => {
+                if container != "colorScale"
+                    && let Some(t) = Tag::parse(&child.xml)
+                {
+                    file.options = local_attrs(&t);
+                }
+                for k in children(&child.xml) {
+                    let Some(t) = Tag::parse(&k.xml) else {
+                        continue;
+                    };
+                    let a = local_attrs(&t);
+                    match local(&k.name) {
+                        "cfvo" => {
+                            let mut a = a;
+                            if let Some(f) = children(&k.xml).iter().find(|c| local(&c.name) == "f")
+                            {
+                                a.insert("val".to_owned(), inner_text(&f.xml));
+                            }
+                            file.thresholds.push(a);
+                        }
+                        "color" => file.colors.push(palette.color(&a)),
+                        "cfIcon" => {
+                            if let (Some(set), Some(id)) = (
+                                a.get("iconSet"),
+                                a.get("iconId").and_then(|i| i.parse().ok()),
+                            ) {
+                                file.icons.push((set.clone(), id));
+                            }
+                        }
+                        name @ ("borderColor"
+                        | "negativeFillColor"
+                        | "negativeBorderColor"
+                        | "axisColor") => {
+                            file.named_colors.insert(name.to_owned(), palette.color(&a));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "extLst" => {
+                for ext in children(&child.xml) {
+                    for e in children(&ext.xml) {
+                        if local(&e.name) == "id" {
+                            file.x14_id = Some(inner_text(&e.xml));
+                        }
+                    }
+                }
+            }
+            "dxf" => {
+                let wrapped = format!("<dxfs>{}</dxfs>", child.xml);
+                file.inline_format = dxf_styles(&wrapped, palette).into_iter().next();
+            }
+            _ => {}
+        }
+    }
+    file
+}
+
+/// Puts the Excel 2010 options of an x14 data bar on the bar its id
+/// matched.
+fn extend_bar(bar: &mut DataBar, file: &FileRule) {
+    let o = &file.options;
+    if let Some(n) = number(o, "minLength") {
+        bar.min_length = n;
+    }
+    if let Some(n) = number(o, "maxLength") {
+        bar.max_length = n;
+    }
+    bar.gradient = flag(o, "gradient", true);
+    bar.axis = match o.get("axisPosition").map(String::as_str) {
+        Some("middle") => BarAxis::Midpoint,
+        Some("none") => BarAxis::None,
+        _ => BarAxis::Automatic,
+    };
+    let named = |name: &str| file.named_colors.get(name).copied().flatten();
+    let border = flag(o, "border", false);
+    if border {
+        bar.border_color = named("borderColor").or(Some(bar.color));
+    }
+    if !flag(o, "negativeBarColorSameAsPositive", false) {
+        bar.negative_color = named("negativeFillColor");
+    }
+    if border && !flag(o, "negativeBarBorderColorSameAsPositive", true) {
+        bar.negative_border_color = named("negativeBorderColor");
+    }
+    bar.axis_color = named("axisColor");
+}
+
+/// The attributes of a rule other than its type, format and priority, each
+/// with a leading space, in a fixed order.
+fn other_attrs(a: &Attrs) -> String {
+    let mut keys: Vec<&String> = a
+        .keys()
+        .filter(|k| !matches!(k.as_str(), "type" | "dxfId" | "priority"))
+        .collect();
+    keys.sort();
+    keys.iter()
+        .map(|k| format!(" {k}=\"{}\"", escape(&a[*k])))
+        .collect()
 }
 
 /// `A1:B5 D2`, as `sqref` attributes list ranges.
@@ -351,12 +448,20 @@ fn convert(
                 return None;
             };
             let color = file.colors.first().copied().flatten()?;
-            Rule::DataBar(DataBar {
-                min: threshold(min),
-                max: threshold(max),
-                color,
-                show_value: flag(&file.options, "showValue", true),
-            })
+            let mut bar = DataBar::new(color);
+            bar.min = threshold(min);
+            bar.max = threshold(max);
+            bar.show_value = flag(&file.options, "showValue", true);
+            if let Some(n) = number(&file.options, "minLength") {
+                bar.min_length = n;
+            }
+            if let Some(n) = number(&file.options, "maxLength") {
+                bar.max_length = n;
+            }
+            if file.x14 {
+                extend_bar(&mut bar, &file);
+            }
+            Rule::DataBar(bar)
         }
         "iconSet" => {
             let style = file
@@ -366,6 +471,17 @@ fn convert(
             if file.thresholds.len() != style.count() {
                 return None;
             }
+            let custom = (flag(&file.options, "custom", false)
+                && file.icons.len() == style.count())
+            .then(|| {
+                file.icons
+                    .iter()
+                    .map(|(set, id)| match set.as_str() {
+                        "NoIcons" => None,
+                        name => IconStyle::from_name(name).map(|s| (s, *id)),
+                    })
+                    .collect()
+            });
             Rule::IconSet(IconSet {
                 style,
                 thresholds: file
@@ -378,17 +494,26 @@ fn convert(
                     .collect(),
                 reverse: flag(&file.options, "reverse", false),
                 show_value: flag(&file.options, "showValue", true),
+                custom,
             })
         }
-        _ => return None,
+        // Kinds zcel does not know are kept as written.
+        _ if file.x14 => Rule::ForeignX14(file.raw.clone()),
+        _ => Rule::Foreign {
+            kind: kind.to_owned(),
+            attrs: other_attrs(a),
+            body: file.body.clone(),
+        },
     };
-    let format = if rule.has_format() {
+    let format = if !rule.has_format() {
+        StylePatch::default()
+    } else if let Some(inline) = file.inline_format {
+        inline
+    } else {
         number::<usize>(a, "dxfId")
             .and_then(|i| dxfs.get(i))
             .copied()
             .unwrap_or_default()
-    } else {
-        StylePatch::default()
     };
     let priority = number(a, "priority").unwrap_or(u32::MAX);
     let mut out = ConditionalRule::new(ranges, rule, format);
@@ -403,35 +528,53 @@ fn convert(
 /// carries the format so the writer lists it among the `<dxf>` entries.
 #[derive(Clone)]
 struct FileFormat {
-    kind: &'static str,
+    kind: String,
     /// Attributes after `type`, `dxfId` and `priority`, each with a
     /// leading space.
     attrs: String,
     body: String,
     sqref: String,
     carrier: ConditionalFormatFormula,
+    /// The rule's Excel 2010 form (an `x14:cfRule` element) with `{GUID}`
+    /// and `{PRIORITY}` to fill in, for rules that have one.
+    x14: Option<String>,
+    /// The rule exists only in its Excel 2010 form.
+    x14_only: bool,
 }
+
+const X14_EXT_URI: &str = "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}";
+const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 
 impl ConditionalFormat for FileFormat {
     fn validate(&self) -> Result<(), XlsxError> {
         Ok(())
     }
 
-    fn rule(&self, dxf_index: Option<u32>, priority: u32, _range: &str, _guid: &str) -> String {
+    fn rule(&self, dxf_index: Option<u32>, priority: u32, _range: &str, guid: &str) -> String {
         let dxf = dxf_index.map_or_else(String::new, |i| format!(" dxfId=\"{i}\""));
         let head = format!(
             "<cfRule type=\"{}\"{dxf} priority=\"{priority}\"{}",
             self.kind, self.attrs
         );
-        if self.body.is_empty() {
+        let mut body = self.body.clone();
+        if self.x14.is_some() {
+            // The id that ties the rule to its Excel 2010 extension.
+            body.push_str(&format!(
+                "<extLst><ext xmlns:x14=\"{X14_NS}\" uri=\"{X14_EXT_URI}\"><x14:id>{guid}</x14:id></ext></extLst>"
+            ));
+        }
+        if body.is_empty() {
             format!("{head}/>")
         } else {
-            format!("{head}>{}</cfRule>", self.body)
+            format!("{head}>{body}</cfRule>")
         }
     }
 
-    fn x14_rule(&self, _priority: u32, _guid: &str) -> String {
-        String::new()
+    fn x14_rule(&self, priority: u32, guid: &str) -> String {
+        self.x14.as_deref().map_or_else(String::new, |x| {
+            x.replace("{GUID}", guid)
+                .replace("{PRIORITY}", &priority.to_string())
+        })
     }
 
     fn format_as_mut(&mut self) -> Option<&mut Format> {
@@ -447,11 +590,11 @@ impl ConditionalFormat for FileFormat {
     }
 
     fn has_x14_extensions(&self) -> bool {
-        false
+        self.x14.is_some()
     }
 
     fn has_x14_only(&self) -> bool {
-        false
+        self.x14_only
     }
 
     fn box_clone(&self) -> Box<dyn ConditionalFormat + Sync + Send> {
@@ -519,6 +662,124 @@ fn cfvo(t: &Threshold, gte: Option<bool>) -> String {
     out
 }
 
+/// A threshold as the Excel 2010 extension writes it: the value in an
+/// `<xm:f>` child, and `autoMin`/`autoMax` for a data bar's ends.
+fn x14_cfvo(t: &Threshold, bar: bool) -> String {
+    let kind = match (t.kind, bar) {
+        (ThresholdKind::Min, true) => "autoMin",
+        (ThresholdKind::Max, true) => "autoMax",
+        (kind, _) => kind.name(),
+    };
+    if matches!(t.kind, ThresholdKind::Min | ThresholdKind::Max) {
+        format!("<x14:cfvo type=\"{kind}\"/>")
+    } else {
+        format!(
+            "<x14:cfvo type=\"{kind}\"><xm:f>{}</xm:f></x14:cfvo>",
+            escape(&formula::canonical(&t.value))
+        )
+    }
+}
+
+fn x14_color(tag: &str, c: Color) -> String {
+    format!("<x14:{tag} rgb=\"FF{:06X}\"/>", c.to_rgb())
+}
+
+/// The Excel 2010 form of a data bar with options Excel 2007 lacks.
+fn x14_data_bar(bar: &DataBar) -> String {
+    let mut attrs = format!(
+        " minLength=\"{}\" maxLength=\"{}\"",
+        bar.min_length, bar.max_length
+    );
+    if bar.border_color.is_some() {
+        attrs.push_str(" border=\"1\"");
+    }
+    if !bar.gradient {
+        attrs.push_str(" gradient=\"0\"");
+    }
+    if bar.negative_color.is_none() {
+        attrs.push_str(" negativeBarColorSameAsPositive=\"1\"");
+    }
+    if bar.border_color.is_some() && bar.negative_border_color.is_some() {
+        attrs.push_str(" negativeBarBorderColorSameAsPositive=\"0\"");
+    }
+    match bar.axis {
+        BarAxis::Automatic => {}
+        BarAxis::Midpoint => attrs.push_str(" axisPosition=\"middle\""),
+        BarAxis::None => attrs.push_str(" axisPosition=\"none\""),
+    }
+    let mut body = x14_cfvo(&bar.min, true);
+    body.push_str(&x14_cfvo(&bar.max, true));
+    if let Some(c) = bar.border_color {
+        body.push_str(&x14_color("borderColor", c));
+    }
+    if let Some(c) = bar.negative_color {
+        body.push_str(&x14_color("negativeFillColor", c));
+    }
+    if let Some(c) = bar.negative_border_color {
+        body.push_str(&x14_color("negativeBorderColor", c));
+    }
+    if bar.axis != BarAxis::None {
+        body.push_str(&x14_color(
+            "axisColor",
+            bar.axis_color.unwrap_or(Color::rgb(0)),
+        ));
+    }
+    format!(
+        "<x14:cfRule type=\"dataBar\" id=\"{{GUID}}\"><x14:dataBar{attrs}>{body}</x14:dataBar></x14:cfRule>"
+    )
+}
+
+/// The Excel 2010 form of an icon set with a style or icons Excel 2007
+/// lacks.
+fn x14_icon_set(set: &IconSet) -> String {
+    let mut attrs = String::new();
+    if set.style != IconStyle::TrafficLights3 {
+        attrs.push_str(&format!(" iconSet=\"{}\"", set.style.name()));
+    }
+    if !set.show_value {
+        attrs.push_str(" showValue=\"0\"");
+    }
+    if set.reverse {
+        attrs.push_str(" reverse=\"1\"");
+    }
+    if set.custom.is_some() {
+        attrs.push_str(" custom=\"1\"");
+    }
+    let mut body = String::new();
+    for t in &set.thresholds {
+        let mut cfvo = x14_cfvo(&t.threshold, false);
+        if !t.inclusive {
+            cfvo = cfvo.replacen("<x14:cfvo ", "<x14:cfvo gte=\"0\" ", 1);
+        }
+        body.push_str(&cfvo);
+    }
+    if let Some(custom) = &set.custom {
+        for icon in custom {
+            body.push_str(&match icon {
+                Some((style, i)) => {
+                    format!("<x14:cfIcon iconSet=\"{}\" iconId=\"{i}\"/>", style.name())
+                }
+                None => "<x14:cfIcon iconSet=\"NoIcons\" iconId=\"0\"/>".to_owned(),
+            });
+        }
+    }
+    format!(
+        "<x14:cfRule type=\"iconSet\" priority=\"{{PRIORITY}}\" id=\"{{GUID}}\"><x14:iconSet{attrs}>{body}</x14:iconSet></x14:cfRule>"
+    )
+}
+
+/// A kept `<x14:cfRule>` with its priority and id given afresh.
+fn x14_foreign(xml: &str) -> String {
+    match split_element(xml) {
+        Some((mut tag, inner)) => {
+            tag.set("priority", "{PRIORITY}");
+            tag.set("id", "{GUID}");
+            tag.to_xml(inner)
+        }
+        None => xml.to_owned(),
+    }
+}
+
 fn color_xml(c: Color) -> String {
     format!("<color rgb=\"FF{:06X}\"/>", c.to_rgb())
 }
@@ -558,6 +819,8 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
         attrs.push_str(" stopIfTrue=\"1\"");
     }
     let mut body = String::new();
+    let mut x14: Option<String> = None;
+    let mut x14_only = false;
     let kind = match &rule.rule {
         Rule::CellIs { op, value, second } => {
             attrs.push_str(&format!(" operator=\"{}\"", op.name()));
@@ -654,6 +917,9 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
             body.push_str(&cfvo(&bar.max, None));
             body.push_str(&color_xml(bar.color));
             body.push_str("</dataBar>");
+            if bar.has_x14_options() {
+                x14 = Some(x14_data_bar(bar));
+            }
             "dataBar"
         }
         Rule::IconSet(set) => {
@@ -672,7 +938,25 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
                 body.push_str(&cfvo(&t.threshold, Some(t.inclusive)));
             }
             body.push_str("</iconSet>");
+            if set.is_x14() {
+                x14 = Some(x14_icon_set(set));
+                x14_only = true;
+            }
             "iconSet"
+        }
+        Rule::Foreign {
+            kind,
+            attrs: more,
+            body: inner,
+        } => {
+            attrs.push_str(more);
+            body.push_str(inner);
+            kind.as_str()
+        }
+        Rule::ForeignX14(xml) => {
+            x14 = Some(x14_foreign(xml));
+            x14_only = true;
+            "expression"
         }
     };
     let mut carrier = ConditionalFormatFormula::new().set_rule("TRUE");
@@ -680,11 +964,13 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
         carrier = carrier.set_format(dxf_format(&rule.format));
     }
     FileFormat {
-        kind,
+        kind: kind.to_owned(),
         attrs,
         body,
         sqref: rule.ranges_text(),
         carrier,
+        x14,
+        x14_only,
     }
 }
 
@@ -719,7 +1005,7 @@ mod tests {
         };
         let palette = Palette::new("", None);
         let (rules, skipped) = sheet_rules(SHEET, &[red, bold], &palette);
-        assert_eq!(skipped, 1, "the mystery rule");
+        assert_eq!(skipped, 0, "the mystery rule is kept, not skipped");
         let kinds: Vec<String> = rules.iter().map(|r| r.rule.to_string()).collect();
         assert_eq!(
             kinds,
@@ -731,11 +1017,20 @@ mod tests {
                 "Values equal to or below average",
                 "Dates: last7Days",
                 "Unique values",
+                "Rule zcel cannot show (mystery)",
                 "3-color scale",
                 "Data bar",
                 "Icon set (3Arrows)",
             ],
-            "by priority; unknown kinds and Excel 2010 copies are skipped"
+            "by priority; the Excel 2010 copy of the bar extends it"
+        );
+        assert_eq!(
+            rules[7].rule,
+            Rule::Foreign {
+                kind: "mystery".into(),
+                attrs: String::new(),
+                body: String::new(),
+            }
         );
         assert_eq!(rules[0].ranges, [range("B2:B10"), range("D2:D10")]);
         assert_eq!(rules[0].format, red);
@@ -743,20 +1038,23 @@ mod tests {
         assert_eq!(rules[2].format, bold);
         assert!(rules[2].stop_if_true);
 
-        let Rule::ColorScale(points) = &rules[7].rule else {
-            panic!("{:?}", rules[7].rule);
+        let Rule::ColorScale(points) = &rules[8].rule else {
+            panic!("{:?}", rules[8].rule);
         };
         assert_eq!(points[1].threshold, Threshold::percentile(50.));
         assert_eq!(points[2].color, Color::rgb(0x70AD47), "theme accent 6");
-        assert!(rules[7].format.is_empty());
+        assert!(rules[8].format.is_empty());
 
-        let Rule::DataBar(bar) = &rules[8].rule else {
+        let Rule::DataBar(bar) = &rules[9].rule else {
             panic!();
         };
         assert_eq!(bar.max, Threshold::new(ThresholdKind::Formula, "$G$1"));
         assert!(!bar.show_value);
+        // The Excel 2010 copy gave it full-width lengths.
+        assert_eq!((bar.min_length, bar.max_length), (0, 100));
+        assert!(bar.has_x14_options() && bar.negative_color.is_none());
 
-        let Rule::IconSet(set) = &rules[9].rule else {
+        let Rule::IconSet(set) = &rules[10].rule else {
             panic!();
         };
         assert!(set.reverse && set.show_value);
@@ -804,6 +1102,21 @@ mod tests {
         let mut bar = DataBar::new(Color::rgb(0x63BE7B));
         bar.min = Threshold::new(ThresholdKind::Number, "0");
         bar.max = Threshold::percentile(90.);
+        let mut bar_2010 = DataBar::new(Color::rgb(0x638EC6));
+        bar_2010.min_length = 0;
+        bar_2010.max_length = 100;
+        bar_2010.negative_color = Some(Color::rgb(0xFF0000));
+        bar_2010.border_color = Some(Color::rgb(0x638EC6));
+        bar_2010.negative_border_color = Some(Color::rgb(0xFF0000));
+        bar_2010.axis_color = Some(Color::rgb(0x000000));
+        bar_2010.axis = zcel_core::BarAxis::Midpoint;
+        bar_2010.gradient = false;
+        let mut custom = IconSet::new(IconStyle::Triangles3);
+        custom.custom = Some(vec![
+            Some((IconStyle::Arrows3, 0)),
+            None,
+            Some((IconStyle::Stars3, 2)),
+        ]);
         vec![
             stop,
             r(
@@ -878,6 +1191,24 @@ mod tests {
             ),
             r("H1:H9", Rule::DataBar(bar), StylePatch::default()),
             r("I1:I9", Rule::IconSet(icons), StylePatch::default()),
+            r("J1:J9", Rule::DataBar(bar_2010), StylePatch::default()),
+            r("K1:K9", Rule::IconSet(custom), StylePatch::default()),
+            r(
+                "L1:L9",
+                Rule::Foreign {
+                    kind: "mystery".into(),
+                    attrs: " operator=\"odd\"".into(),
+                    body: "<formula>1</formula>".into(),
+                },
+                red,
+            ),
+            r(
+                "M1:M9",
+                Rule::ForeignX14(
+                    r#"<x14:cfRule type="futureKind" priority="1" id="{OLD}"><x14:dxf/></x14:cfRule>"#.into(),
+                ),
+                StylePatch::default(),
+            ),
         ]
     }
 
@@ -902,7 +1233,18 @@ mod tests {
         crate::save(&book, sheet, &path).unwrap();
 
         let loaded = crate::load(&path).unwrap().book;
-        assert_eq!(loaded.conditional_rules(loaded.first_sheet()), every_rule());
+        let expected = every_rule();
+        let got = loaded.conditional_rules(loaded.first_sheet());
+        let n = expected.len() - 1;
+        assert_eq!(&got[..n], &expected[..n]);
+        // A kept Excel 2010 rule comes back with the priority and id it was
+        // written with.
+        assert_eq!(got[n].ranges, expected[n].ranges);
+        assert!(
+            matches!(&got[n].rule, Rule::ForeignX14(xml) if xml.contains("futureKind") && !xml.contains("{OLD}")),
+            "{:?}",
+            got[n].rule
+        );
         let other = loaded.sheet_by_name("Other").unwrap();
         assert_eq!(loaded.conditional_rules(other), [on_other]);
 
@@ -916,6 +1258,11 @@ mod tests {
             r#"<cfRule type="timePeriod" dxfId="1" priority="11" timePeriod="nextMonth"><formula>AND(MONTH(F1)=MONTH(TODAY())+1"#,
             r#"<cfRule type="colorScale" priority="12"><colorScale><cfvo type="formula" val="$H$1"/><cfvo type="max"/><color rgb="FFFFFFFF"/><color rgb="FF5A8AC6"/></colorScale></cfRule>"#,
             r#"<iconSet iconSet="4Rating" showValue="0" reverse="1"><cfvo type="percent" val="0"/><cfvo type="percent" val="25"/><cfvo type="percent" val="50" gte="0"/><cfvo type="num" val="100"/></iconSet>"#,
+            r#"<x14:dataBar minLength="0" maxLength="100" border="1" gradient="0" negativeBarBorderColorSameAsPositive="0" axisPosition="middle"><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/><x14:borderColor rgb="FF638EC6"/><x14:negativeFillColor rgb="FFFF0000"/><x14:negativeBorderColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/></x14:dataBar>"#,
+            r#"<x14:iconSet iconSet="3Triangles" custom="1"><x14:cfvo type="percent"><xm:f>0</xm:f></x14:cfvo>"#,
+            r#"<x14:cfIcon iconSet="3Arrows" iconId="0"/><x14:cfIcon iconSet="NoIcons" iconId="0"/><x14:cfIcon iconSet="3Stars" iconId="2"/>"#,
+            r#"<cfRule type="mystery" dxfId="1" priority="17" operator="odd"><formula>1</formula></cfRule>"#,
+            r#"<x14:cfRule type="futureKind" priority="18" id="#,
         ] {
             assert!(xml.contains(part), "{part}\nin\n{xml}");
         }

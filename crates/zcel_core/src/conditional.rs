@@ -241,6 +241,32 @@ pub struct DataBar {
     pub color: Color,
     /// Show the cell's value over the bar.
     pub show_value: bool,
+    /// Shortest and longest bars, as percentages of the cell's width.
+    pub min_length: u8,
+    pub max_length: u8,
+    /// Excel 2010 options. The colour of bars for negative numbers
+    /// (`None`: the same as positive ones), the bar's border (`None`: no
+    /// border) and the border of negative bars, the axis colour (`None`:
+    /// black) and where the axis goes.
+    pub negative_color: Option<Color>,
+    pub border_color: Option<Color>,
+    pub negative_border_color: Option<Color>,
+    pub axis_color: Option<Color>,
+    pub axis: BarAxis,
+    /// A gradient fill rather than a solid one.
+    pub gradient: bool,
+}
+
+/// Where a data bar's axis sits when there are negative numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BarAxis {
+    /// Where the numbers put it.
+    #[default]
+    Automatic,
+    /// In the middle of the cell.
+    Midpoint,
+    /// No axis: negative bars run the same way as positive ones.
+    None,
 }
 
 impl DataBar {
@@ -248,14 +274,37 @@ impl DataBar {
     pub const MIN_LENGTH: f32 = 0.1;
     pub const MAX_LENGTH: f32 = 0.9;
 
-    /// A bar from the lowest number to the highest.
+    /// A bar from the lowest number to the highest, as Excel 2007 draws
+    /// one: from a tenth of the cell to nine tenths, a gradient, no
+    /// border, negative bars the same colour.
     pub fn new(color: Color) -> Self {
         Self {
             min: Threshold::min(),
             max: Threshold::max(),
             color,
             show_value: true,
+            min_length: 10,
+            max_length: 90,
+            negative_color: None,
+            border_color: None,
+            negative_border_color: None,
+            axis_color: None,
+            axis: BarAxis::Automatic,
+            gradient: true,
         }
+    }
+
+    /// Whether the bar uses what only Excel 2010 files can say: lengths
+    /// other than Excel 2007's, a border, a solid fill, negative colours
+    /// or an axis setting.
+    pub fn has_x14_options(&self) -> bool {
+        (self.min_length, self.max_length) != (10, 90)
+            || self.negative_color.is_some()
+            || self.border_color.is_some()
+            || self.negative_border_color.is_some()
+            || self.axis_color.is_some()
+            || self.axis != BarAxis::Automatic
+            || !self.gradient
     }
 }
 
@@ -279,10 +328,14 @@ pub enum IconStyle {
     ArrowsGray5,
     Rating5,
     Quarters5,
+    /// Excel 2010 styles, which files keep in the x14 extension.
+    Triangles3,
+    Stars3,
+    Boxes5,
 }
 
 impl IconStyle {
-    pub const ALL: [(Self, &'static str); 17] = [
+    pub const ALL: [(Self, &'static str); 20] = [
         (Self::Arrows3, "3Arrows"),
         (Self::ArrowsGray3, "3ArrowsGray"),
         (Self::Flags3, "3Flags"),
@@ -300,7 +353,15 @@ impl IconStyle {
         (Self::ArrowsGray5, "5ArrowsGray"),
         (Self::Rating5, "5Rating"),
         (Self::Quarters5, "5Quarters"),
+        (Self::Triangles3, "3Triangles"),
+        (Self::Stars3, "3Stars"),
+        (Self::Boxes5, "5Boxes"),
     ];
+
+    /// Whether only Excel 2010 files can hold the style.
+    pub fn is_x14(self) -> bool {
+        matches!(self, Self::Triangles3 | Self::Stars3 | Self::Boxes5)
+    }
 
     /// The style as xlsx files name it (`3TrafficLights1`, …).
     pub fn name(self) -> &'static str {
@@ -344,6 +405,10 @@ pub struct IconSet {
     pub reverse: bool,
     /// Show the cell's value beside the icon.
     pub show_value: bool,
+    /// Icons picked one by one (an Excel 2010 custom set): for each
+    /// threshold, lowest first, the style and the icon in it, or `None`
+    /// for no icon. `None` as a whole uses the style's own icons.
+    pub custom: Option<Vec<Option<(IconStyle, u8)>>>,
 }
 
 impl IconSet {
@@ -361,6 +426,24 @@ impl IconSet {
             thresholds,
             reverse: false,
             show_value: true,
+            custom: None,
+        }
+    }
+
+    /// Whether only Excel 2010 files can hold the set.
+    pub fn is_x14(&self) -> bool {
+        self.style.is_x14() || self.custom.is_some()
+    }
+
+    /// The icon drawn for the `index`-th threshold, or `None` for none.
+    pub fn icon(&self, index: usize) -> Option<(IconStyle, usize)> {
+        match &self.custom {
+            Some(custom) => custom
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|(style, i)| (style, usize::from(i))),
+            None => Some((self.style, index)),
         }
     }
 }
@@ -415,6 +498,17 @@ pub enum Rule {
     ColorScale(Vec<ScalePoint>),
     DataBar(DataBar),
     IconSet(IconSet),
+    /// A rule of a kind zcel does not know, kept as the file had it: the
+    /// `type`, the other attributes (each with a leading space) and the
+    /// element's content. Its format is kept with it. It never matches.
+    Foreign {
+        kind: String,
+        attrs: String,
+        body: String,
+    },
+    /// A rule only the Excel 2010 extension holds, of a kind zcel does
+    /// not know, as the file had it (an `x14:cfRule` element).
+    ForeignX14(String),
 }
 
 impl Rule {
@@ -423,7 +517,7 @@ impl Rule {
     pub fn has_format(&self) -> bool {
         !matches!(
             self,
-            Self::ColorScale(_) | Self::DataBar(_) | Self::IconSet(_)
+            Self::ColorScale(_) | Self::DataBar(_) | Self::IconSet(_) | Self::ForeignX14(_)
         )
     }
 
@@ -571,7 +665,10 @@ impl fmt::Display for Rule {
             Self::TimePeriod(p) => write!(f, "Dates: {}", p.name()),
             Self::ColorScale(points) => write!(f, "{}-color scale", points.len()),
             Self::DataBar(_) => f.write_str("Data bar"),
+            Self::IconSet(set) if set.custom.is_some() => f.write_str("Icon set (custom)"),
             Self::IconSet(set) => write!(f, "Icon set ({})", set.style.name()),
+            Self::Foreign { kind, .. } => write!(f, "Rule zcel cannot show ({kind})"),
+            Self::ForeignX14(_) => f.write_str("Rule zcel cannot show (Excel 2010)"),
         }
     }
 }

@@ -427,6 +427,12 @@ fn icon_glyph(style: IconStyle, index: usize) -> (&'static str, u32) {
             &["\u{2581}", "\u{2582}", "\u{2584}", "\u{2586}", "\u{2588}"],
             &[BLUE],
         ),
+        IconStyle::Triangles3 => pick(&["\u{25bc}", "\u{25ac}", "\u{25b2}"], &[RED, YELLOW, GREEN]),
+        IconStyle::Stars3 => pick(&["\u{2606}", "\u{2bea}", "\u{2605}"], &[YELLOW]),
+        IconStyle::Boxes5 => pick(
+            &["\u{25a1}", "\u{25a3}", "\u{25a3}", "\u{25a3}", "\u{25a0}"],
+            &[BLUE],
+        ),
         IconStyle::Quarters5 => pick(
             &["\u{25cb}", "\u{25d4}", "\u{25d1}", "\u{25d5}", "\u{25cf}"],
             &[BLACK],

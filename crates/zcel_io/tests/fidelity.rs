@@ -417,9 +417,13 @@ fn loading_reports_what_is_not_kept_or_understood() {
     let loaded = zcel_io::load(&path).unwrap();
     let report = &loaded.report;
     let budget = loaded.book.first_sheet();
-    // What could be read was: the known rule, the hidden rows' filter range
-    // and the name that refers to this file.
-    assert_eq!(loaded.book.conditional_rules(budget).len(), 1);
+    // What could be read was: the known rule, the unknown one kept as
+    // written, the hidden rows' filter range and the names.
+    let rules = loaded.book.conditional_rules(budget);
+    assert_eq!(rules.len(), 2);
+    assert!(
+        matches!(&rules[1].rule, zcel_core::Rule::Foreign { kind, .. } if kind == "someFutureKind")
+    );
     assert!(loaded.book.auto_filter(budget).is_some());
     // The name that refers to another workbook is kept as text.
     assert_eq!(loaded.book.names().len(), 2);
@@ -459,10 +463,6 @@ fn loading_reports_what_is_not_kept_or_understood() {
         })
     };
     assert_eq!(
-        not_understood(NotUnderstood::ConditionalRules),
-        Some((Some("Budget".to_owned()), 1))
-    );
-    assert_eq!(
         not_understood(NotUnderstood::Filters),
         Some((Some("Budget".to_owned()), 1))
     );
@@ -470,8 +470,7 @@ fn loading_reports_what_is_not_kept_or_understood() {
         report.summary().as_deref(),
         Some(
             "1 chart is kept in the file but not shown. \
-             1 filter condition and 1 conditional formatting rule \
-             were not understood and left out."
+             1 filter condition was not understood and left out."
         )
     );
 

@@ -346,9 +346,22 @@ a part-level diff of the two packages shows only the parts zcel edited.
   pass-through as written; `CellStyle` has `unlocked` and `formula_hidden`
   (`<protection locked="0" hidden="1"/>`), read, written and patchable.
   Nothing enforces protection in the window yet (M6).
-- **M** x14 conditional formatting: negative data bars, axis and gradient
+- **M** ~~x14 conditional formatting: negative data bars, axis and gradient
   options, custom icon sets, and rules referencing other sheets. Preserve
-  unknown rule types. `zcel_io/src/conditional.rs:107-160`
+  unknown rule types.~~ Done 2026-11-09. `DataBar` carries the Excel 2010
+  options (lengths, border, solid fill, negative and axis colours, axis
+  position; `BarAxis`), `IconStyle` has the 2010 styles (triangles, stars,
+  boxes) and `IconSet::custom` picks icons one by one. The reader works on
+  a parsed sheet (the package module's XML tooling), matches `x14:cfRule`
+  data bars to their 2007 rule by id and reads x14-only rules (icon sets,
+  rules with `xm:f` formulas and inline `x14:dxf` formats, so rules that
+  refer to other sheets load). The writer emits the x14 form through the
+  writer's extension hooks. Rules of kinds zcel does not know are kept as
+  `Rule::Foreign` (2007) or `Rule::ForeignX14` with their format and
+  written back as they were; the load report no longer counts them.
+  Negative bars take the negative colour; the axis itself is not drawn
+  (bars still start at the cell's left edge). Excel opens a resaved
+  corpus file with the x14 bar without repair.
 - **M** AutoFilter custom, top-10, dynamic date, colour and icon filters, and
   `sortState`. `zcel_io/src/layout.rs:261-308`
 - **S** ~~Defined names: keep `hidden` and `comment`, keep the `_xlnm` built-ins,

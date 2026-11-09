@@ -9,8 +9,9 @@ use std::fmt;
 
 use super::Book;
 use crate::conditional::{
-    BarLook, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet, Rule, ScalePoint,
-    Threshold, ThresholdKind, TimePeriod, anchor_of, blend, fill_missing, percentile, subtract,
+    BarAxis, BarLook, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet, Rule,
+    ScalePoint, Threshold, ThresholdKind, TimePeriod, anchor_of, blend, fill_missing, percentile,
+    subtract,
 };
 use crate::format::{serial_to_datetime, weekday};
 use crate::formula::{self, BinaryOp, Expr};
@@ -661,18 +662,20 @@ impl Book {
                 Some(Effect::Fill(scale_color(points, at_points, number?)))
             }
             (Rule::DataBar(bar), Stats::Points(Some(ends))) => {
-                let fraction = bar_fraction(number?, ends[0], ends[1]);
+                let n = number?;
+                let fraction = bar_fraction(bar, n, ends[0], ends[1]);
                 let look = BarLook {
                     fraction,
-                    color: bar.color,
+                    color: match bar.negative_color {
+                        Some(negative) if n < 0. && bar.axis != BarAxis::None => negative,
+                        _ => bar.color,
+                    },
                 };
                 Some(Effect::Bar(look, bar.show_value))
             }
             (Rule::IconSet(set), Stats::Points(Some(starts))) => {
-                let icon = IconLook {
-                    style: set.style,
-                    index: icon_index(set, starts, number?),
-                };
+                let (style, index) = set.icon(icon_index(set, starts, number?))?;
+                let icon = IconLook { style, index };
                 Some(Effect::Icon(icon, set.show_value))
             }
             _ => None,
@@ -802,7 +805,7 @@ fn scale_color(points: &[ScalePoint], at: &[f64], n: f64) -> crate::Color {
 }
 
 /// How much of a cell a data bar for `n` covers.
-fn bar_fraction(n: f64, lo: f64, hi: f64) -> f32 {
+fn bar_fraction(bar: &DataBar, n: f64, lo: f64, hi: f64) -> f32 {
     let t = if hi > lo {
         ((n - lo) / (hi - lo)).clamp(0., 1.)
     } else if n >= hi {
@@ -810,7 +813,11 @@ fn bar_fraction(n: f64, lo: f64, hi: f64) -> f32 {
     } else {
         0.
     };
-    DataBar::MIN_LENGTH + (DataBar::MAX_LENGTH - DataBar::MIN_LENGTH) * t as f32
+    let (lo, hi) = (
+        f32::from(bar.min_length) / 100.,
+        f32::from(bar.max_length) / 100.,
+    );
+    lo + (hi - lo) * t as f32
 }
 
 /// Which icon `n` gets: the last whose threshold it reaches.
