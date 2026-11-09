@@ -486,11 +486,27 @@ clipboard, on all three platforms.
 
 **The editor:**
 
-- **M** Text selection in the editor (Shift+arrows, word movement, mouse
+- **M** ~~Text selection in the editor (Shift+arrows, word movement, mouse
   placement and drag, select all), Alt+Enter line breaks, a multi-line formula
-  bar with accept and cancel buttons. `zcel_core/src/editor.rs`
-- **M** IME and dead-key input through GPUI's `InputHandler`. CJK input is
-  likely broken today. `zcel/src/workbook.rs:331-344`
+  bar with accept and cancel buttons.~~ Done 2026-11-09. `TextBuffer` has a
+  selection anchor, word and line moves and UTF-16 offsets; Shift+arrows,
+  Shift+Home/End, Alt (Ctrl) +arrows by word, Cmd+arrows to the line ends on
+  macOS, Cmd/Ctrl+A, Alt/Ctrl+Backspace, and Up/Down between the lines of a
+  multi-line entry (past its edges they commit, as in Excel). Clicks place
+  the caret, drags select, double-clicks select a word and triple-clicks
+  everything, in the cell, the formula bar and every text field. Alt+Enter
+  breaks the line and turns on Wrap Text on commit. The entry is drawn over
+  the cell and grows right and down past it; the formula bar grows to five
+  lines and shows × and ✓ while editing. All text fields (name box, tab
+  rename, find, link, note, validation and rule bars) share one
+  implementation in `zcel/src/workbook/text_input.rs`.
+- **M** ~~IME and dead-key input through GPUI's `InputHandler`. CJK input is
+  likely broken today.~~ Done 2026-11-09. `Workbook` implements
+  `EntityInputHandler` and registers it from the grid and from the focused
+  field, so every platform's text input, dead keys and input methods arrive
+  through `replace_text_in_range`; composing text is underlined, and the
+  candidate window is placed at the caret. Typing into the grid starts an
+  entry through the same path (the per-field key-down handlers are gone).
 - **M** Colour-coded reference highlighting while editing a formula, and
   pointing at ranges on other sheets without committing the edit.
   `zcel/src/state.rs:349-350`

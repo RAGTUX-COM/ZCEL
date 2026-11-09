@@ -3,16 +3,14 @@
 //! elsewhere) or Open Hyperlink.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyBinding, KeyDownEvent, MenuItem, MouseButton,
-    MouseDownEvent, SharedString, Window, actions, div, prelude::*, px,
+    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Window, actions, div,
+    prelude::*, px,
 };
 use zcel_core::{CellRef, CellStyle, Color, TextBuffer, Underline};
 
 use super::document::Notice;
-use super::{
-    Backspace, CONTEXT, Cancel, Confirm, Copy, Cut, Delete, End, Home, JumpLeft, JumpRight,
-    MoveLeft, MoveRight, Paste, SelectAll, TabNext, TabPrev, Workbook, colors, with_caret,
-};
+use super::text_input::{Surface, TextTarget};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
 use crate::state::{Followed, GridState};
 
 actions!(zcel, [InsertHyperlink, OpenHyperlink, RemoveHyperlink]);
@@ -25,8 +23,8 @@ const FIELD_CONTEXT: &str = "LinkField";
 const LINK_COLOR: u32 = 0x0563C1;
 
 /// One of the link bar's text fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Field {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Field {
     Address,
     Text,
 }
@@ -57,14 +55,21 @@ impl LinkBar {
         if self.open { ROW_H } else { 0. }
     }
 
-    fn buffer(&mut self, field: Field) -> &mut TextBuffer {
+    pub(super) fn buffer(&mut self, field: Field) -> &mut TextBuffer {
         match field {
             Field::Address => &mut self.address,
             Field::Text => &mut self.text,
         }
     }
 
-    fn focus_handle(&self, field: Field) -> &FocusHandle {
+    pub(super) fn buffer_ref(&self, field: Field) -> &TextBuffer {
+        match field {
+            Field::Address => &self.address,
+            Field::Text => &self.text,
+        }
+    }
+
+    pub(super) fn focus_handle(&self, field: Field) -> &FocusHandle {
         match field {
             Field::Address => &self.address_focus,
             Field::Text => &self.text_focus,
@@ -275,7 +280,7 @@ impl Workbook {
             Field::Text => &self.links.text,
         };
         let content = if focused {
-            with_caret(buffer.split_at_cursor())
+            self.text_view(Surface::Field(TextTarget::Link(field)), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
             div().text_color(colors::muted()).child(match field {
                 Field::Address => "Web address, mail address or Sheet2!A1",
@@ -304,88 +309,15 @@ impl Workbook {
             })
             .cursor_text()
             .child(content)
-            .on_action(Self::link_edit_listener::<Backspace>(
-                field,
-                TextBuffer::backspace,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<Delete>(
-                field,
-                TextBuffer::delete,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<MoveLeft>(
-                field,
-                TextBuffer::move_left,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<MoveRight>(
-                field,
-                TextBuffer::move_right,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<Home>(
-                field,
-                TextBuffer::move_home,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<JumpLeft>(
-                field,
-                TextBuffer::move_home,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<End>(
-                field,
-                TextBuffer::move_end,
-                cx,
-            ))
-            .on_action(Self::link_edit_listener::<JumpRight>(
-                field,
-                TextBuffer::move_end,
-                cx,
-            ));
-        el.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                window.focus(this.links.focus_handle(field));
-                cx.notify();
-            }),
-        )
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            this.link_field_key_down(field, event, cx)
-        }))
-        .on_action(cx.listener(|this, _: &Confirm, window, cx| this.insert_link(window, cx)))
-        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_link_bar(window, cx)))
-        .on_action(cx.listener(move |this, _: &TabNext, window, cx| {
-            this.switch_link_field(field, window, cx)
-        }))
-        .on_action(cx.listener(move |this, _: &TabPrev, window, cx| {
-            this.switch_link_field(field, window, cx)
-        }))
-        .on_action(cx.listener(move |this, _: &Paste, _, cx| {
-            let text = cx.read_from_clipboard().and_then(|item| item.text());
-            if let Some(line) = text.as_deref().and_then(|t| t.lines().next()) {
-                this.links.buffer(field).insert(line.trim());
-                cx.notify();
-            }
-        }))
-        // Keep these from reaching the grid while typing here.
-        .on_action(cx.listener(|_, _: &Copy, _, _| {}))
-        .on_action(cx.listener(|_, _: &Cut, _, _| {}))
-        .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
-    }
-
-    /// A listener that edits `field` with `f` when action `A` fires.
-    fn link_edit_listener<A: gpui::Action>(
-        field: Field,
-        f: fn(&mut TextBuffer),
-        cx: &Context<Self>,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, _: &A, _, cx| {
-            f(this.links.buffer(field));
-            cx.notify();
-        })
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.insert_link(window, cx)))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_link_bar(window, cx)))
+            .on_action(cx.listener(move |this, _: &TabNext, window, cx| {
+                this.switch_link_field(field, window, cx)
+            }))
+            .on_action(cx.listener(move |this, _: &TabPrev, window, cx| {
+                this.switch_link_field(field, window, cx)
+            }));
+        self.text_field(el, TextTarget::Link(field), cx)
     }
 
     /// Tab moves between the two fields.
@@ -395,22 +327,6 @@ impl Workbook {
             Field::Text => Field::Address,
         };
         window.focus(self.links.focus_handle(to));
-        cx.notify();
-    }
-
-    fn link_field_key_down(&mut self, field: Field, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            return;
-        }
-        let Some(text) = keystroke.key_char.as_deref() else {
-            return;
-        };
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return;
-        }
-        self.links.buffer(field).insert(text);
-        cx.stop_propagation();
         cx.notify();
     }
 }

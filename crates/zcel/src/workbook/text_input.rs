@@ -1,0 +1,716 @@
+//! Text input shared by the cell editor and every text field: drawing
+//! text with its caret and selection, placing the caret with the mouse,
+//! the editing keys, and the platform's input method through GPUI's
+//! input handler, which is also how ordinary typing arrives.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use gpui::{
+    Bounds, ClipboardItem, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle,
+    MouseButton, MouseDownEvent, Pixels, Point, SharedString, TextStyle, UTF16Selection, Window,
+    canvas, div, prelude::*, px, size,
+};
+use zcel_core::{Direction, TextBuffer};
+
+use super::{
+    Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
+    JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, SelectAll, SelectEnd,
+    SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
+    Workbook, colors, conditional, find, links,
+};
+use crate::state::GridState;
+
+/// A piece of text the user can type into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum TextTarget {
+    /// The active cell's entry, shown in the cell and the formula bar.
+    Cell,
+    NameBox,
+    /// A sheet tab being renamed.
+    Rename,
+    Find(find::Field),
+    Link(links::Field),
+    Note,
+    /// The Data Validation dialog's current field.
+    Validation,
+    Conditional(conditional::Field),
+}
+
+/// One drawing of a target's text. The cell's entry is drawn twice, in
+/// the cell and in the formula bar; the grid itself is where its text
+/// input is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Surface {
+    Grid,
+    Cell,
+    FormulaBar,
+    Field(TextTarget),
+}
+
+impl Surface {
+    fn target(self) -> TextTarget {
+        match self {
+            Self::Grid | Self::Cell | Self::FormulaBar => TextTarget::Cell,
+            Self::Field(target) => target,
+        }
+    }
+}
+
+/// Where a surface's text was last drawn and the style it was drawn
+/// with, for turning mouse positions into offsets and back.
+#[derive(Clone)]
+pub(super) struct TextLayout {
+    bounds: Bounds<Pixels>,
+    style: TextStyle,
+    line_height: Pixels,
+}
+
+/// The layouts of the surfaces drawn in the last frame.
+#[derive(Default)]
+pub(super) struct TextLayouts(HashMap<Surface, TextLayout>);
+
+/// Whether Cmd+Left/Right go to the ends of the line (macOS) rather than
+/// by a word (Ctrl+Left/Right elsewhere).
+const LINE_JUMPS: bool = cfg!(target_os = "macos");
+
+/// Cmd/Ctrl+Left/Right in a text buffer, as the platform has them.
+fn jump_in(b: &mut TextBuffer, forward: bool, extend: bool) {
+    match (LINE_JUMPS, forward, extend) {
+        (true, false, false) => b.move_home(),
+        (true, true, false) => b.move_end(),
+        (true, false, true) => b.select_home(),
+        (true, true, true) => b.select_end(),
+        (false, _, _) => b.move_word(forward, extend),
+    }
+}
+
+/// Cmd/Ctrl+arrow on the grid: a jump to the edge of the data, or while
+/// editing in place a move in the entry's text as the platform has it.
+pub(super) fn jump(s: &mut GridState, dir: Direction, extend: bool) {
+    if s.is_editing_in_place() {
+        match dir {
+            Direction::Left | Direction::Right => {
+                let forward = dir == Direction::Right;
+                if LINE_JUMPS {
+                    s.line_edge(forward, extend);
+                } else {
+                    s.word_step(forward, extend);
+                }
+            }
+            Direction::Up | Direction::Down => s.edit_text(|b| {
+                b.move_to_edge(dir == Direction::Down, extend);
+            }),
+        }
+    } else {
+        s.jump(dir, extend);
+    }
+}
+
+impl Workbook {
+    /// The target whose text has keyboard focus.
+    pub(super) fn focused_text(&self, window: &Window) -> Option<TextTarget> {
+        [
+            TextTarget::Cell,
+            TextTarget::NameBox,
+            TextTarget::Rename,
+            TextTarget::Find(find::Field::Query),
+            TextTarget::Find(find::Field::Replacement),
+            TextTarget::Link(links::Field::Address),
+            TextTarget::Link(links::Field::Text),
+            TextTarget::Note,
+            TextTarget::Validation,
+            TextTarget::Conditional(conditional::Field::First),
+            TextTarget::Conditional(conditional::Field::Second),
+        ]
+        .into_iter()
+        .find(|t| self.focus_of(*t).is_focused(window))
+    }
+
+    /// The focus handle that gives `target` the keyboard.
+    pub(super) fn focus_of(&self, target: TextTarget) -> &FocusHandle {
+        match target {
+            TextTarget::Cell => &self.focus,
+            TextTarget::NameBox => &self.name_box_focus,
+            TextTarget::Rename => &self.rename_focus,
+            TextTarget::Find(field) => self.find.focus_handle(field),
+            TextTarget::Link(field) => self.links.focus_handle(field),
+            TextTarget::Note => &self.notes.focus,
+            TextTarget::Validation => &self.validation.dialog_focus,
+            TextTarget::Conditional(field) => self.conditional.focus_handle(field),
+        }
+    }
+
+    /// The text of `target`, if it is open. The cell's is `None` outside
+    /// an entry.
+    pub(super) fn text_of(&self, target: TextTarget) -> Option<&TextBuffer> {
+        match target {
+            TextTarget::Cell => self.state.editor().map(|e| &e.buffer),
+            TextTarget::NameBox => self.name_box.as_ref(),
+            TextTarget::Rename => self.renaming.as_ref(),
+            TextTarget::Find(field) => Some(self.find.buffer_ref(field)),
+            TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
+            TextTarget::Note => Some(&self.notes.text),
+            TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
+        }
+    }
+
+    /// Edits the text of `target` with `f`, if it is open. The cell's
+    /// entry goes through the grid, so a reference being pointed at is
+    /// dropped as any typing drops it.
+    pub(super) fn edit_text_of(
+        &mut self,
+        target: TextTarget,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut TextBuffer),
+    ) {
+        match target {
+            TextTarget::Cell => self.update(cx, |s| s.edit_text(f)),
+            TextTarget::NameBox => {
+                if let Some(b) = &mut self.name_box {
+                    f(b);
+                }
+            }
+            TextTarget::Rename => {
+                if let Some(b) = &mut self.renaming {
+                    f(b);
+                }
+            }
+            TextTarget::Find(field) => f(self.find.buffer(field)),
+            TextTarget::Link(field) => f(self.links.buffer(field)),
+            TextTarget::Note => f(&mut self.notes.text),
+            TextTarget::Validation => {
+                if let Some(d) = &mut self.validation.dialog {
+                    f(d.buffer());
+                }
+            }
+            TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
+        }
+        cx.notify();
+    }
+
+    /// Types `text` into `target`, in place of `range` (bytes) when given,
+    /// else of the selection. Typing into the grid starts an entry.
+    fn type_into(
+        &mut self,
+        target: TextTarget,
+        range: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if target == TextTarget::Cell && self.state.editor().is_none() {
+            let text = text.to_owned();
+            self.edit_active(move |s| s.type_text(&text), window, cx);
+            return;
+        }
+        if target == TextTarget::Validation
+            && let Some(d) = &mut self.validation.dialog
+        {
+            d.error = None;
+        }
+        self.edit_text_of(target, cx, |b| match range {
+            Some(range) => b.replace(range, text),
+            None => b.insert(text),
+        });
+    }
+
+    /// The text drawn on `surface`: its target's entry, or for the cell
+    /// outside an entry the active cell's input as the formula bar shows
+    /// it.
+    fn surface_text(&self, surface: Surface) -> Option<String> {
+        match self.text_of(surface.target()) {
+            Some(b) => Some(b.text().to_owned()),
+            None if surface.target() == TextTarget::Cell => {
+                Some(self.state.formula_text().to_owned())
+            }
+            None => None,
+        }
+    }
+
+    /// The byte offset in the text drawn on `surface` nearest to `point`
+    /// on screen.
+    pub(super) fn text_offset_at(
+        &self,
+        surface: Surface,
+        point: Point<Pixels>,
+        window: &Window,
+    ) -> Option<usize> {
+        let layout = self.text_layouts.0.get(&surface)?;
+        let text = self.surface_text(surface)?;
+        let lines: Vec<&str> = text.split('\n').collect();
+        let line_ix = (f32::from(point.y - layout.bounds.origin.y) / f32::from(layout.line_height))
+            .floor()
+            .clamp(0., (lines.len() - 1) as f32) as usize;
+        let line_start: usize = lines[..line_ix].iter().map(|l| l.len() + 1).sum();
+        let line = lines[line_ix];
+        let shaped = shape(window, layout, line);
+        let x = point.x - layout.bounds.origin.x;
+        Some(line_start + shaped.closest_index_for_x(x).min(line.len()))
+    }
+
+    /// Where byte `offset` of the text drawn on `surface` is on screen:
+    /// the top-left of a caret there.
+    fn text_position_of(
+        &self,
+        surface: Surface,
+        offset: usize,
+        window: &Window,
+    ) -> Option<(Point<Pixels>, Pixels)> {
+        let layout = self.text_layouts.0.get(&surface)?;
+        let text = self.surface_text(surface)?;
+        let offset = offset.min(text.len());
+        let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let line_ix = text[..line_start].matches('\n').count();
+        let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+        let shaped = shape(window, layout, &text[line_start..line_end]);
+        let x = shaped.x_for_index(offset - line_start);
+        let y = layout.line_height * line_ix as f32;
+        Some((layout.bounds.origin + gpui::point(x, y), layout.line_height))
+    }
+
+    /// A mouse press on the text of `surface`: puts the caret where it
+    /// landed, or with Shift extends the selection to there; a double
+    /// click selects the word, a triple click everything. Dragging on
+    /// extends the selection.
+    pub(super) fn text_mouse_down(
+        &mut self,
+        surface: Surface,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = surface.target();
+        let Some(pos) = self
+            .text_offset_at(surface, event.position, window)
+            .or_else(|| self.text_of(target).map(|b| b.text().len()))
+        else {
+            return;
+        };
+        let extend = event.modifiers.shift;
+        match event.click_count {
+            1 => match target {
+                TextTarget::Cell => self.update(cx, |s| s.place_caret(pos, extend)),
+                _ => self.edit_text_of(target, cx, |b| b.move_to(pos, extend)),
+            },
+            2 => match target {
+                TextTarget::Cell => self.update(cx, |s| s.select_word_at(pos)),
+                _ => self.edit_text_of(target, cx, |b| b.select_word_at(pos)),
+            },
+            _ => match target {
+                TextTarget::Cell => self.update(cx, |s| s.edit_text(TextBuffer::select_all)),
+                _ => self.edit_text_of(target, cx, TextBuffer::select_all),
+            },
+        }
+        if event.click_count == 1 {
+            self.drag = Drag::Text(surface);
+        }
+        cx.notify();
+    }
+
+    /// The pointer dragging over the text of `surface` with the button
+    /// down: extends the selection to under it.
+    pub(super) fn text_drag_to(
+        &mut self,
+        surface: Surface,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pos) = self.text_offset_at(surface, position, window) else {
+            return;
+        };
+        let target = surface.target();
+        let unchanged = self.text_of(target).is_some_and(|b| b.cursor() == pos);
+        if unchanged {
+            return;
+        }
+        match target {
+            TextTarget::Cell => self.update(cx, |s| s.place_caret(pos, true)),
+            _ => self.edit_text_of(target, cx, |b| b.move_to(pos, true)),
+        }
+    }
+
+    /// The text of `surface` drawn with its selection highlighted, its
+    /// caret when the target has focus, and the text an input method is
+    /// composing underlined; a line per line. Outside an entry the cell's
+    /// surfaces show the active cell's input without a caret. Where the
+    /// text lands is remembered for the mouse.
+    pub(super) fn text_view(
+        &self,
+        surface: Surface,
+        line_h: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let target = surface.target();
+        let focused = self.focus_of(target).is_focused(window);
+        let (text, cursor, selection) = match self.text_of(target) {
+            Some(b) => (b.text().to_owned(), Some(b.cursor()), b.selection()),
+            None => (self.surface_text(surface).unwrap_or_default(), None, None),
+        };
+        let cursor = cursor.filter(|_| focused);
+        let marked = self.marked.clone().filter(|m| {
+            focused
+                && m.end <= text.len()
+                && text.is_char_boundary(m.start)
+                && text.is_char_boundary(m.end)
+        });
+
+        let mut lines = div().flex().flex_col().items_start();
+        let mut start = 0;
+        for line in text.split('\n') {
+            let end = start + line.len();
+            let mut cuts: Vec<usize> = vec![start, end];
+            for r in selection.iter().chain(marked.iter()) {
+                cuts.extend([r.start, r.end]);
+            }
+            cuts.extend(cursor);
+            cuts.retain(|c| (start..=end).contains(c));
+            cuts.sort_unstable();
+            cuts.dedup();
+            let mut row = div()
+                .flex()
+                .items_center()
+                .h(px(line_h))
+                .whitespace_nowrap();
+            for pair in cuts.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if cursor == Some(a) {
+                    row = row.child(caret(line_h));
+                }
+                let selected = selection
+                    .as_ref()
+                    .is_some_and(|s| s.start <= a && b <= s.end);
+                let composing = marked.as_ref().is_some_and(|m| m.start <= a && b <= m.end);
+                let span = div()
+                    .when(selected, |d| d.bg(colors::text_selection()))
+                    .when(composing, |d| d.text_decoration_1())
+                    .child(SharedString::from(text[a..b].to_owned()));
+                row = row.child(span);
+            }
+            if cursor == Some(end) {
+                row = row.child(caret(line_h));
+            }
+            lines = lines.child(row);
+            start = end + 1;
+        }
+        lines.relative().child(self.text_layer(surface, cx))
+    }
+
+    /// An invisible layer over a surface's text that remembers where it
+    /// was drawn and the font it was drawn with. On the grid, and on a
+    /// field with focus, it also takes the window's text input.
+    pub(super) fn text_layer(&self, surface: Surface, cx: &mut Context<Self>) -> impl IntoElement {
+        let entity = cx.entity();
+        let takes_input = match surface {
+            Surface::Grid | Surface::Field(_) => Some(self.focus_of(surface.target()).clone()),
+            Surface::Cell | Surface::FormulaBar => None,
+        };
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, cx| {
+                let layout = TextLayout {
+                    bounds,
+                    style: window.text_style(),
+                    line_height: window.line_height(),
+                };
+                if let Some(focus) = takes_input
+                    && focus.is_focused(window)
+                {
+                    window.handle_input(
+                        &focus,
+                        ElementInputHandler::new(bounds, entity.clone()),
+                        cx,
+                    );
+                }
+                entity.update(cx, |wb, _| {
+                    wb.text_layouts.0.insert(surface, layout);
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// The editing keys and mouse of a text field that holds `target`:
+    /// moving and selecting, deleting, the clipboard, and clicks that
+    /// focus the field and place the caret. The field's own keys (Enter,
+    /// Escape, Tab) stay with it.
+    pub(super) fn text_field(&self, el: Div, target: TextTarget, cx: &mut Context<Self>) -> Div {
+        let focus = self.focus_of(target).clone();
+        self.text_keys(el, target, cx).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.focus(&focus);
+                this.text_mouse_down(Surface::Field(target), event, window, cx);
+            }),
+        )
+    }
+
+    /// The editing keys of a text field that holds `target`.
+    pub(super) fn text_keys(&self, el: Div, target: TextTarget, cx: &mut Context<Self>) -> Div {
+        macro_rules! edits {
+            ($el:expr, { $($action:ty => $f:expr),* $(,)? }) => {
+                $el$(.on_action(cx.listener(move |this, _: &$action, _, cx| {
+                    let f: fn(&mut TextBuffer) = $f;
+                    this.edit_text_of(target, cx, f);
+                })))*
+            };
+        }
+        let el = edits!(el, {
+            Backspace => TextBuffer::backspace,
+            Delete => TextBuffer::delete,
+            DeleteWordBack => TextBuffer::delete_word_back,
+            MoveLeft => TextBuffer::move_left,
+            MoveRight => TextBuffer::move_right,
+            SelectLeft => TextBuffer::select_left,
+            SelectRight => TextBuffer::select_right,
+            Home => TextBuffer::move_home,
+            End => TextBuffer::move_end,
+            SelectHome => TextBuffer::select_home,
+            SelectEnd => TextBuffer::select_end,
+            JumpLeft => |b| jump_in(b, false, false),
+            JumpRight => |b| jump_in(b, true, false),
+            JumpSelectLeft => |b| jump_in(b, false, true),
+            JumpSelectRight => |b| jump_in(b, true, true),
+            WordLeft => |b| b.move_word(false, false),
+            WordRight => |b| b.move_word(true, false),
+            SelectWordLeft => |b| b.move_word(false, true),
+            SelectWordRight => |b| b.move_word(true, true),
+            SelectAll => TextBuffer::select_all,
+        });
+        el.on_action(cx.listener(move |this, _: &Copy, _, cx| {
+            this.copy_field_text(target, false, cx);
+        }))
+        .on_action(cx.listener(move |this, _: &Cut, _, cx| {
+            this.copy_field_text(target, true, cx);
+        }))
+        .on_action(cx.listener(move |this, _: &Paste, _, cx| {
+            let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+                return;
+            };
+            // Fields hold one line; a note keeps its line breaks.
+            let text = match target {
+                TextTarget::Note => text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"),
+                _ => text.lines().next().unwrap_or_default().to_owned(),
+            };
+            this.edit_text_of(target, cx, |b| b.insert(&text));
+        }))
+        // A line break has no place in a field; keep it from the grid.
+        .on_action(cx.listener(|_, _: &NewLine, _, _| {}))
+    }
+
+    /// Copies the selected text of `target` to the clipboard, and with
+    /// `cut` takes it out.
+    fn copy_field_text(&mut self, target: TextTarget, cut: bool, cx: &mut Context<Self>) {
+        let Some(text) = self
+            .text_of(target)
+            .map(|b| b.selected_text().to_owned())
+            .filter(|t| !t.is_empty())
+        else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        if cut {
+            self.edit_text_of(target, cx, |b| b.insert(""));
+        }
+    }
+
+    /// The bounds of the active cell on screen, for an input method's
+    /// candidate window when the entry has not been drawn.
+    fn active_cell_bounds(&self) -> Option<Bounds<Pixels>> {
+        let grid = &self.text_layouts.0.get(&Surface::Grid)?.bounds;
+        let active = self.state.active();
+        let origin =
+            grid.origin + gpui::point(px(self.col_x(active.col)), px(self.row_y(active.row)));
+        Some(Bounds::new(
+            origin,
+            size(
+                px(self.state.col_width(active.col)),
+                px(self.state.row_height(active.row)),
+            ),
+        ))
+    }
+}
+
+/// `line` shaped in the font `layout` was drawn with.
+fn shape(window: &Window, layout: &TextLayout, line: &str) -> gpui::ShapedLine {
+    let font_size = layout.style.font_size.to_pixels(window.rem_size());
+    window.text_system().shape_line(
+        SharedString::from(line.to_owned()),
+        font_size,
+        &[layout.style.to_run(line.len())],
+        None,
+    )
+}
+
+/// The caret: a thin bar as tall as a line of text.
+fn caret(line_h: f32) -> Div {
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h(px(line_h - 4.))
+        .bg(colors::text())
+}
+
+impl EntityInputHandler for Workbook {
+    fn text_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        adjusted_range: &mut Option<Range<usize>>,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let b = self.text_of(self.focused_text(window)?)?;
+        let start = b.byte_of_utf16(range_utf16.start);
+        let end = b.byte_of_utf16(range_utf16.end).max(start);
+        *adjusted_range = Some(b.utf16_of_byte(start)..b.utf16_of_byte(end));
+        Some(b.text()[start..end].to_owned())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let b = self.text_of(self.focused_text(window)?)?;
+        let (anchor, cursor) = (b.anchor(), b.cursor());
+        Some(UTF16Selection {
+            range: b.utf16_of_byte(anchor.min(cursor))..b.utf16_of_byte(anchor.max(cursor)),
+            reversed: cursor < anchor,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        let b = self.text_of(self.focused_text(window)?)?;
+        let m = self.marked.clone()?;
+        if m.end > b.text().len() {
+            return None;
+        }
+        Some(b.utf16_of_byte(m.start)..b.utf16_of_byte(m.end))
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.focused_text(window) else {
+            return;
+        };
+        let marked = self.marked.take();
+        let range = match (range_utf16, self.text_of(target)) {
+            (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
+            (None, Some(b)) => marked.filter(|m| m.end <= b.text().len()),
+            (_, None) => None,
+        };
+        self.type_into(target, range, text, window, cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range_utf16: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.focused_text(window) else {
+            return;
+        };
+        let marked = self.marked.take();
+        let range = match (range_utf16, self.text_of(target)) {
+            (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
+            (None, Some(b)) => marked
+                .filter(|m| m.end <= b.text().len())
+                .or_else(|| b.selection().or(Some(b.cursor()..b.cursor()))),
+            (_, None) => None,
+        };
+        let start = range.as_ref().map_or(0, |r| r.start);
+        self.type_into(target, range, new_text, window, cx);
+        if self.text_of(target).is_none() {
+            // The entry waits on a prompt; the composition lands when it
+            // is answered.
+            return;
+        }
+        self.marked = Some(start..start + new_text.len());
+        if let Some(sel) = new_selected_range_utf16 {
+            let (a, b) = (
+                utf16_len_bytes(new_text, sel.start),
+                utf16_len_bytes(new_text, sel.end),
+            );
+            self.edit_text_of(target, cx, |buf| buf.select(start + a..start + b));
+        }
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let target = self.focused_text(window)?;
+        let surface = match target {
+            TextTarget::Cell => Surface::Cell,
+            t => Surface::Field(t),
+        };
+        let start = self
+            .text_of(target)
+            .map(|b| b.byte_of_utf16(range_utf16.start));
+        if let Some(start) = start
+            && let Some((origin, height)) = self.text_position_of(surface, start, window)
+        {
+            return Some(Bounds::new(origin, size(px(1.), height)));
+        }
+        match target {
+            TextTarget::Cell => self.active_cell_bounds().or(Some(element_bounds)),
+            _ => Some(element_bounds),
+        }
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        window: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        let target = self.focused_text(window)?;
+        let surface = match target {
+            TextTarget::Cell => Surface::Cell,
+            t => Surface::Field(t),
+        };
+        let offset = self.text_offset_at(surface, point, window)?;
+        Some(self.text_of(target)?.utf16_of_byte(offset))
+    }
+}
+
+/// The byte length of the first `units` UTF-16 units of `s`.
+fn utf16_len_bytes(s: &str, units: usize) -> usize {
+    let mut count = 0;
+    for (i, c) in s.char_indices() {
+        if count >= units {
+            return i;
+        }
+        count += c.len_utf16();
+    }
+    s.len()
+}

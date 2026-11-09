@@ -1,16 +1,13 @@
 //! The sheet tab bar: switching, adding, renaming in place and deleting.
 
 use gpui::{
-    Context, KeyDownEvent, MouseButton, MouseDownEvent, PromptLevel, SharedString, Window, div,
-    prelude::*, px,
+    Context, MouseButton, MouseDownEvent, PromptLevel, SharedString, Window, div, prelude::*, px,
 };
 use zcel_core::{SheetId, TextBuffer};
 
 use super::document::Notice;
-use super::{
-    Backspace, Cancel, Confirm, Delete, End, Home, MoveLeft, MoveRight, Workbook, colors,
-    with_caret,
-};
+use super::text_input::{Surface, TextTarget};
+use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
 
 pub(super) const TAB_BAR_H: f32 = 28.;
 const TAB_CONTEXT: &str = "SheetTab";
@@ -31,7 +28,7 @@ impl Workbook {
             .book
             .visible_sheet_ids()
             .into_iter()
-            .map(|sheet| self.render_tab(sheet, sheet == current, cx))
+            .map(|sheet| self.render_tab(sheet, sheet == current, window, cx))
             .collect();
         let add = div()
             .id("add-sheet")
@@ -61,7 +58,13 @@ impl Workbook {
             .child(add)
     }
 
-    fn render_tab(&self, sheet: SheetId, active: bool, cx: &mut Context<Self>) -> gpui::Div {
+    fn render_tab(
+        &self,
+        sheet: SheetId,
+        active: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let tab = div()
             .px_3()
             .flex()
@@ -90,41 +93,21 @@ impl Workbook {
                 },
             );
 
-        if active && let Some(buffer) = &self.renaming {
-            return tab
-                .key_context(TAB_CONTEXT)
-                .track_focus(&self.rename_focus)
-                .min_w(px(60.))
-                .child(with_caret(buffer.split_at_cursor()))
-                .on_key_down(cx.listener(Self::rename_key_down))
-                .on_action(
-                    cx.listener(|this, _: &Confirm, window, cx| {
+        if active && self.renaming.is_some() {
+            let tab =
+                tab.key_context(TAB_CONTEXT)
+                    .track_focus(&self.rename_focus)
+                    .min_w(px(60.))
+                    .child(self.text_view(Surface::Field(TextTarget::Rename), LINE_H, window, cx))
+                    .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                         this.finish_rename(true, window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &Cancel, window, cx| {
+                    }))
+                    .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                         this.finish_rename(false, window, cx)
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &Backspace, _, cx| {
-                    this.edit_name(cx, TextBuffer::backspace)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &Delete, _, cx| this.edit_name(cx, TextBuffer::delete)),
-                )
-                .on_action(cx.listener(|this, _: &MoveLeft, _, cx| {
-                    this.edit_name(cx, TextBuffer::move_left)
-                }))
-                .on_action(cx.listener(|this, _: &MoveRight, _, cx| {
-                    this.edit_name(cx, TextBuffer::move_right)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &Home, _, cx| this.edit_name(cx, TextBuffer::move_home)),
-                )
-                .on_action(
-                    cx.listener(|this, _: &End, _, cx| this.edit_name(cx, TextBuffer::move_end)),
-                );
+                    }))
+                    .on_action(cx.listener(|_, _: &TabNext, _, _| {}))
+                    .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
+            return self.text_field(tab, TextTarget::Rename, cx);
         }
 
         let name = SharedString::from(self.state.book.sheet_name(sheet).to_owned());
@@ -151,7 +134,9 @@ impl Workbook {
             return;
         }
         let name = self.state.book.sheet_name(self.state.sheet()).to_owned();
-        self.renaming = Some(TextBuffer::new(name));
+        let mut buffer = TextBuffer::new(name);
+        buffer.select_all();
+        self.renaming = Some(buffer);
         window.focus(&self.rename_focus);
         cx.notify();
     }
@@ -173,31 +158,6 @@ impl Workbook {
             self.notice = None;
         }
         window.focus(&self.focus);
-        cx.notify();
-    }
-
-    fn edit_name(&mut self, cx: &mut Context<Self>, edit: fn(&mut TextBuffer)) {
-        if let Some(buffer) = &mut self.renaming {
-            edit(buffer);
-            cx.notify();
-        }
-    }
-
-    fn rename_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            return;
-        }
-        let Some(text) = keystroke.key_char.as_deref() else {
-            return;
-        };
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return;
-        }
-        if let Some(buffer) = &mut self.renaming {
-            buffer.insert(text);
-        }
-        cx.stop_propagation();
         cx.notify();
     }
 

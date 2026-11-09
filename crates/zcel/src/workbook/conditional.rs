@@ -4,8 +4,8 @@
 //! bars and icons cells draw.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyDownEvent, Menu, MenuItem, MouseButton, MouseDownEvent,
-    SharedString, Window, actions, div, prelude::*, px, rgb,
+    App, Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString,
+    Window, actions, div, prelude::*, px, rgb,
 };
 use zcel_core::{
     Border, BorderStyle, CellRef, CellStyle, CellValue, Color, Comparison, ConditionalRule,
@@ -15,10 +15,8 @@ use zcel_core::{
 
 use super::document::Notice;
 use super::styling::{color, styled_text};
-use super::{
-    BAR_H, Backspace, Cancel, Confirm, Copy, Cut, Delete, End, Home, JumpLeft, JumpRight, MoveLeft,
-    MoveRight, Paste, SelectAll, TabNext, TabPrev, Workbook, colors, with_caret,
-};
+use super::text_input::{Surface, TextTarget};
+use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
 
 actions!(
     zcel,
@@ -231,8 +229,8 @@ fn comparand(typed: &str) -> Result<String, String> {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Field {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Field {
     First,
     Second,
 }
@@ -271,14 +269,21 @@ impl ConditionalUi {
         if self.pending.is_some() { ROW_H } else { 0. }
     }
 
-    fn buffer(&mut self, field: Field) -> &mut TextBuffer {
+    pub(super) fn buffer(&mut self, field: Field) -> &mut TextBuffer {
         match field {
             Field::First => &mut self.first,
             Field::Second => &mut self.second,
         }
     }
 
-    fn focus_handle(&self, field: Field) -> &FocusHandle {
+    pub(super) fn buffer_ref(&self, field: Field) -> &TextBuffer {
+        match field {
+            Field::First => &self.first,
+            Field::Second => &self.second,
+        }
+    }
+
+    pub(super) fn focus_handle(&self, field: Field) -> &FocusHandle {
         match field {
             Field::First => &self.first_focus,
             Field::Second => &self.second_focus,
@@ -738,21 +743,17 @@ impl Workbook {
             Field::Second => &self.conditional.second,
         };
         let content = if focused {
-            with_caret(buffer.split_at_cursor())
+            self.text_view(
+                Surface::Field(TextTarget::Conditional(field)),
+                LINE_H,
+                window,
+                cx,
+            )
         } else {
             div()
                 .whitespace_nowrap()
                 .child(SharedString::from(buffer.text().to_owned()))
         };
-        macro_rules! edits {
-            ($el:expr, { $($action:ty => $f:expr),* $(,)? }) => {
-                $el$(.on_action(cx.listener(move |this, _: &$action, _, cx| {
-                    let f: fn(&mut TextBuffer) = $f;
-                    f(this.conditional.buffer(field));
-                    cx.notify();
-                })))*
-            };
-        }
         let el = div()
             .key_context(FIELD_CONTEXT)
             .track_focus(&focus)
@@ -770,55 +771,16 @@ impl Workbook {
                 colors::header_border()
             })
             .cursor_text()
-            .child(content);
-        let el = edits!(el, {
-            Backspace => TextBuffer::backspace,
-            Delete => TextBuffer::delete,
-            MoveLeft => TextBuffer::move_left,
-            MoveRight => TextBuffer::move_right,
-            Home => TextBuffer::move_home,
-            JumpLeft => TextBuffer::move_home,
-            End => TextBuffer::move_end,
-            JumpRight => TextBuffer::move_end,
-        });
-        el.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                window.focus(this.conditional.focus_handle(field));
-                cx.notify();
-            }),
-        )
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            let keystroke = &event.keystroke;
-            if keystroke.modifiers.control || keystroke.modifiers.platform {
-                return;
-            }
-            let Some(text) = keystroke.key_char.as_deref() else {
-                return;
-            };
-            if text.is_empty() || text.chars().any(char::is_control) {
-                return;
-            }
-            this.conditional.buffer(field).insert(text);
-            cx.stop_propagation();
-            cx.notify();
-        }))
-        .on_action(cx.listener(|this, _: &Confirm, window, cx| this.apply_rule_bar(window, cx)))
-        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_rule_bar(window, cx)))
-        .on_action(cx.listener(|this, _: &TabNext, window, cx| this.switch_rule_field(window, cx)))
-        .on_action(cx.listener(|this, _: &TabPrev, window, cx| this.switch_rule_field(window, cx)))
-        .on_action(cx.listener(move |this, _: &Paste, _, cx| {
-            let text = cx.read_from_clipboard().and_then(|item| item.text());
-            if let Some(line) = text.as_deref().and_then(|t| t.lines().next()) {
-                this.conditional.buffer(field).insert(line);
-                cx.notify();
-            }
-        }))
-        // Keep these from reaching the grid while typing here.
-        .on_action(cx.listener(|_, _: &Copy, _, _| {}))
-        .on_action(cx.listener(|_, _: &Cut, _, _| {}))
-        .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
+            .child(content)
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.apply_rule_bar(window, cx)))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_rule_bar(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &TabNext, window, cx| this.switch_rule_field(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &TabPrev, window, cx| this.switch_rule_field(window, cx)),
+            );
+        self.text_field(el, TextTarget::Conditional(field), cx)
     }
 
     fn switch_rule_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -992,7 +954,7 @@ impl Workbook {
         };
         let panel = div()
             .absolute()
-            .top(px(BAR_H + 8.))
+            .top(px(self.bar_height() + 8.))
             .right(px(16.))
             .w(px(PANEL_W))
             .flex()

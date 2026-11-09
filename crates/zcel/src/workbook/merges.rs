@@ -10,9 +10,7 @@ use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px, rgb};
 use zcel_core::{Border, CellRange, CellRef, CellValue, MergeError, Side};
 
 use super::document::Notice;
-use super::{
-    CELL_PAD, FillDown, FillRight, HEADER_H, HEADER_W, Workbook, colors, fit_number, with_caret,
-};
+use super::{CELL_PAD, FillDown, FillRight, HEADER_H, HEADER_W, Workbook, colors, fit_number};
 use crate::state::MergeKind;
 
 actions!(
@@ -320,16 +318,8 @@ impl Workbook {
 
         let shown = self.shown_value(anchor);
         let content = match (self.state.editor(), shown.as_deref()) {
-            (Some(editor), _) if is_active => Some(
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .px_1()
-                    .overflow_hidden()
-                    .bg(rgb(0xffffff))
-                    .child(with_caret(editor.buffer.split_at_cursor())),
-            ),
+            // The entry is drawn over the cell (see `editor_overlay`).
+            (Some(_), _) if is_active => Some(div().size_full().bg(rgb(0xffffff))),
             (_, Some(value)) => {
                 let room = w - 2. * CELL_PAD;
                 let system = self.state.book.date_system();

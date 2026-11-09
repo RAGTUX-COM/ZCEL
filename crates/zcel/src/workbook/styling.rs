@@ -347,12 +347,20 @@ fn text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
 /// Width of `text` in the cell's font, bold or italic as `style` says.
 pub(super) fn styled_text_width(window: &Window, text: &str, style: &CellStyle) -> f32 {
     let text_style = text_style(window, style);
-    let run = text_style.to_run(text.len());
-    let line =
-        window
-            .text_system()
-            .shape_line(text.to_owned().into(), px(font_px(style)), &[run], None);
-    f32::from(line.width)
+    // Shaping takes one line at a time: a multi-line entry is as wide as
+    // its widest line.
+    text.split('\n')
+        .map(|line| {
+            let run = text_style.to_run(line.len());
+            let shaped = window.text_system().shape_line(
+                line.to_owned().into(),
+                px(font_px(style)),
+                &[run],
+                None,
+            );
+            f32::from(shaped.width)
+        })
+        .fold(0., f32::max)
 }
 
 /// Height that `text` takes wrapped in a cell `width` pixels wide, in
