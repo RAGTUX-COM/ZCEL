@@ -25,6 +25,17 @@ With [just](https://github.com/casey/just) installed, `just` lists shortcuts
 for these and more: `just run book.xlsx`, `just test`, `just lint`, and
 `just ci` to run everything CI checks.
 
+## Testing against Excel
+
+Excel is the oracle for file compatibility. `crates/zcel_io/tests/fixtures/corpus/`
+holds workbooks saved by Excel for Mac, one per feature; the tests load
+each, compare every value zcel computes with the value Excel saved, and
+save and load it again. On a Mac with Excel, `tools/oracle/oracle` (or
+`just oracle`) opens a file and reports whether Excel wanted to repair it,
+dumps Excel's recalculated values as JSON, or saves a file through Excel;
+`just fixtures` rebuilds the corpus that way, and `just compare book.xlsx`
+lists where zcel and Excel disagree. See [tools/oracle/README.md](tools/oracle/README.md).
+
 xlsx files keep every sheet, formulas (including references between
 sheets, and dynamic arrays: formulas that spill, such as `=SORT(A1:A9)`, and
 spill references such as `=SUM(B1#)`, in the form Excel reads and writes),
@@ -36,7 +47,10 @@ formats, and colour scales, data bars and icon sets), data validation
 rules (whole numbers, decimals, lists, dates, times, text lengths and custom
 formulas, with their input messages and error alerts, including the
 extension form Excel uses for lists read from other sheets), column widths,
-frozen panes, hidden sheets and merged cells. Saving an .xlsm file keeps its VBA project.
+frozen panes, hidden sheets, merged cells and the 1904 date system. Saving
+an .xlsm file keeps its VBA project. Opening a file reports what zcel does
+not keep (charts, pictures, comments, tables and so on) and what it did
+not understand, so nothing is lost in silence.
 Column widths are kept in the file's unit (characters),
 so a column holds the same number of digits in zcel as in other
 spreadsheets.

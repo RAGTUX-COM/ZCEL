@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::NumberFormat;
+use crate::format::DateSystem;
 
 /// A spreadsheet error value, shown in the cell in place of a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,10 +24,22 @@ pub enum CellError {
     Spill,
     /// `#CALC!`: an array came out empty, as FILTER with no matches.
     Calc,
+    /// `#NULL!`: two ranges that do not intersect.
+    Null,
+    /// `#GETTING_DATA`: a value still being fetched from a data source.
+    GettingData,
+    /// `#CONNECT!`: a data source could not be reached.
+    Connect,
+    /// `#BLOCKED!`: a data type or function the workbook may not use.
+    Blocked,
+    /// `#UNKNOWN!`: a data type this version does not know.
+    Unknown,
+    /// `#FIELD!`: a field a linked data type does not have.
+    Field,
 }
 
 impl CellError {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 15] = [
         Self::Div0,
         Self::Value,
         Self::Ref,
@@ -36,6 +49,12 @@ impl CellError {
         Self::Circular,
         Self::Spill,
         Self::Calc,
+        Self::Null,
+        Self::GettingData,
+        Self::Connect,
+        Self::Blocked,
+        Self::Unknown,
+        Self::Field,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -49,6 +68,12 @@ impl CellError {
             Self::Circular => "#CIRC!",
             Self::Spill => "#SPILL!",
             Self::Calc => "#CALC!",
+            Self::Null => "#NULL!",
+            Self::GettingData => "#GETTING_DATA",
+            Self::Connect => "#CONNECT!",
+            Self::Blocked => "#BLOCKED!",
+            Self::Unknown => "#UNKNOWN!",
+            Self::Field => "#FIELD!",
         }
     }
 
@@ -85,7 +110,14 @@ impl CellValue {
 
     /// Like [`CellValue::parse_input`], also returning the number format
     /// implied by how a number was typed: `12%`, `$5`, `1,000`, `2026-11-07`.
+    /// Dates become serials in the 1900 date system.
     pub fn parse_input_with_format(input: &str) -> Option<(Self, Option<NumberFormat>)> {
+        Self::parse_input_in(input, DateSystem::From1900)
+    }
+
+    /// Like [`CellValue::parse_input_with_format`], with typed dates as
+    /// serials in `system`.
+    pub fn parse_input_in(input: &str, system: DateSystem) -> Option<(Self, Option<NumberFormat>)> {
         if let Some(text) = input.strip_prefix('\'') {
             return Some((Self::Text(text.to_owned()), None));
         }
@@ -96,7 +128,7 @@ impl CellValue {
         if let Some(n) = parse_number(trimmed) {
             return Some((Self::Number(n), None));
         }
-        if let Some((n, format)) = crate::format::parse_formatted(trimmed) {
+        if let Some((n, format)) = crate::format::parse_formatted_in(trimmed, system) {
             return Some((Self::Number(n), Some(format)));
         }
         Some((Self::parse_plain(input, trimmed), None))
@@ -186,6 +218,14 @@ mod tests {
             CellValue::parse_input("#n/a"),
             Some(CellValue::Error(CellError::NA))
         );
+        for e in CellError::ALL {
+            assert_eq!(
+                CellValue::parse_input(e.as_str()),
+                Some(CellValue::Error(e))
+            );
+            assert_eq!(CellError::parse(&e.as_str().to_lowercase()), Some(e));
+        }
+        assert_eq!(CellError::parse("#NULL"), None);
         assert_eq!(
             CellValue::parse_input("'123"),
             Some(CellValue::Text("123".into()))

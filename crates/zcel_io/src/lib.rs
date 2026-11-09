@@ -8,6 +8,7 @@
 
 mod arrays;
 mod cells;
+mod compare;
 mod conditional;
 mod layout;
 mod macros;
@@ -26,10 +27,11 @@ use calamine::{Data, Reader};
 use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::{HashMap, HashSet};
 
+pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
-    Book, CellError, CellInput, CellRef, CellStyle, CellValue, KeptFormula, MAX_COLS, MAX_ROWS,
-    NumberFormat, SheetId, SheetVisibility, delimited, formula,
+    Book, CellError, CellInput, CellRef, CellStyle, CellValue, DateSystem, KeptFormula, MAX_COLS,
+    MAX_ROWS, NumberFormat, SheetId, SheetVisibility, delimited, formula,
 };
 
 #[derive(Debug)]
@@ -278,6 +280,8 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
     for (&sheet, visibility) in sheets.iter().zip(visibility) {
         let _ = book.set_sheet_visibility(sheet, visibility);
     }
+    // Before any value or formula, so dates are read in the file's system.
+    book.set_date_system(names::read_date_system(path));
     // The file's sheet names, which may differ from the book's where one
     // was renamed, paired with the book's ids.
     let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
@@ -550,7 +554,40 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
         };
         workbook.define_name(full, &format!("={}", formula::canonical(name.formula())))?;
     }
-    Ok(workbook.save_to_buffer()?)
+    let bytes = workbook.save_to_buffer()?;
+    match book.date_system() {
+        DateSystem::From1900 => Ok(bytes),
+        DateSystem::From1904 => with_1904_dates(&bytes),
+    }
+}
+
+/// The package with `date1904="1"` on its `<workbookPr>`, which the writer
+/// cannot set itself. Every other entry is copied as it is.
+fn with_1904_dates(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let zip_error = |e: zip::result::ZipError| Error::Xlsx(e.to_string());
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(zip_error)?;
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(zip_error)?;
+        let name = entry.name().map_err(zip_error)?.into_owned();
+        if name == "xl/workbook.xml" {
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut xml)?;
+            let xml = match xml.find("<workbookPr") {
+                Some(i) => {
+                    let (head, tail) = xml.split_at(i + "<workbookPr".len());
+                    format!("{head} date1904=\"1\"{tail}")
+                }
+                None => xml.replacen("<sheets>", "<workbookPr date1904=\"1\"/><sheets>", 1),
+            };
+            out.start_file(name, zip::write::SimpleFileOptions::default())
+                .map_err(zip_error)?;
+            out.write_all(xml.as_bytes())?;
+        } else {
+            out.raw_copy_file(entry).map_err(zip_error)?;
+        }
+    }
+    Ok(out.finish().map_err(zip_error)?.into_inner())
 }
 
 /// The sheet's AutoFilter and hidden rows. Rows are hidden as the book
@@ -607,16 +644,9 @@ fn data_to_input(data: &Data) -> Option<String> {
         Data::Int(n) => n.to_string(),
         Data::Float(n) => n.to_string(),
         Data::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
-        // Dates come back as input that implies a date or time format.
-        Data::DateTime(d) if d.is_datetime() => {
-            let serial = d.as_f64();
-            let code = match (serial >= 1., serial.fract() != 0.) {
-                (true, false) => "yyyy-mm-dd",
-                (true, true) => "yyyy-mm-dd h:mm:ss",
-                (false, _) => "h:mm:ss",
-            };
-            NumberFormat::new(code).format(serial)
-        }
+        // A date is its serial; the cell's format, read with the layout,
+        // shows it as a date. Going through text would lose fractions of
+        // a second and the 1900 leap day.
         Data::DateTime(d) => d.as_f64().to_string(),
         Data::Error(e) => error_name(e).to_string(),
         Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => text_input(s),
@@ -642,7 +672,9 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
         E::Num => CellError::Num,
         E::Ref => CellError::Ref,
         E::Value => CellError::Value,
-        E::NA | E::Null | E::GettingData => CellError::NA,
+        E::NA => CellError::NA,
+        E::Null => CellError::Null,
+        E::GettingData => CellError::GettingData,
     }
 }
 

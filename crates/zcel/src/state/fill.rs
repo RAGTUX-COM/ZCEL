@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use zcel_core::fill::{Filled, Seed, Series, number_input};
 use zcel_core::formula::shift_references;
 use zcel_core::{
-    CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch,
+    CellRange, CellRef, CellStyle, CellValue, DateSystem, MAX_COLS, MAX_ROWS, NumberFormat,
+    SheetId, StylePatch,
 };
 
 use super::styling::FormatLayers;
@@ -69,9 +70,9 @@ impl Fill {
 /// `n` typed the way `format` shows it, when that reads back as the same
 /// number with the same implied format, so a filled `2026-11-08` looks like
 /// the typed `2026-11-07` above it.
-fn typed_as(format: &NumberFormat, n: f64) -> Option<String> {
-    let text = format.format(n);
-    match CellValue::parse_input_with_format(&text)? {
+fn typed_as(format: &NumberFormat, n: f64, system: DateSystem) -> Option<String> {
+    let text = format.format_in(n, system);
+    match CellValue::parse_input_in(&text, system)? {
         (CellValue::Number(m), Some(implied))
             if implied == *format && (m - n).abs() <= 1e-9 * n.abs().max(1.) =>
         {
@@ -306,7 +307,7 @@ impl GridState {
         let mut style_runs: Vec<(u32, u32, u32, CellStyle)> = Vec::new();
         for (across, cells, seeds) in lanes {
             let series = if fill.series {
-                Series::new(seeds)
+                Series::new_in(seeds, book.date_system())
             } else {
                 Series::repeat(seeds)
             };
@@ -345,10 +346,11 @@ impl GridState {
                     Filled::Text(text) => Some(text),
                     Filled::Number(n) => Some(match (&format, book.format_at(sheet, from)) {
                         // A format implied by typing: type the new number the same way.
-                        (None, Some(implied)) => typed_as(implied, n).unwrap_or_else(|| {
-                            format = Some(implied.clone());
-                            number_input(n)
-                        }),
+                        (None, Some(implied)) => typed_as(implied, n, book.date_system())
+                            .unwrap_or_else(|| {
+                                format = Some(implied.clone());
+                                number_input(n)
+                            }),
                         _ => number_input(n),
                     }),
                 };

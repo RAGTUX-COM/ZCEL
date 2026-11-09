@@ -81,40 +81,62 @@ the test suite compares zcel's results against values computed by Excel.
   sheet, inserting or deleting rows and columns, and the fill handle do not
   rewrite references inside kept text, and copying a kept cell pastes its
   text as text.
-- **M** A load report. Every reader currently stops silently on the first
-  malformed element and returns `None`, which is swallowed. Collect warnings
-  ("3 conditional formatting rules were not understood") and show them once
-  per open. `zcel_io/src/lib.rs:188-269`
+- **M** ~~A load report.~~ Done 2026-11-08. `zcel_io::load` returns the
+  book with a `LoadReport`: content the book does not model (charts,
+  pictures, shapes, notes and comments, tables, pivot tables, hyperlinks,
+  sparklines, external links, embedded objects, form controls, rich text,
+  print settings, protection; `zcel_io/src/survey.rs`), what the readers
+  left out (conditional formatting rules, validation rules, defined names,
+  merges, filter conditions), kept formulas, renamed sheets and unreadable
+  parts. The status bar shows its summary once per open. `just load-report
+  file.xlsx` prints it.
 
 **Excel as oracle** (see "Compatibility testing" below for tooling):
 
-- **M** `tools/oracle/`: scripts that drive Excel for Mac through AppleScript
-  or JXA to (a) open a file and report whether Excel repaired it, (b) force a
-  full recalculation and dump every cell's value and formula as JSON, (c) save
-  a file through Excel to produce a reference package. Verified on this
-  machine with Excel 16.114: launching, writing a formula and reading back the
-  result works from `osascript`.
-- **M** Cached-value comparison. The loader currently recalculates every
-  formula and throws away the value Excel stored. Add a test mode that keeps
-  the cached values and diffs them against zcel's results across the corpus.
-  That gives thousands of Excel-computed assertions for free.
-  `zcel_io/src/lib.rs:206-238`
-- **M** A fixture corpus under `crates/zcel_io/tests/fixtures/` with files
-  saved by Excel for Mac covering every feature we write: styles, wrap text,
-  row heights, merges, CF (2007 and x14), validation, names, spills, CSE
-  arrays, 1904 dates, hidden sheets, tables, comments, hyperlinks, charts,
-  images, an `.xlsm`. Generate them with the oracle scripts so they can be
-  regenerated when Excel updates. Add Windows Excel, LibreOffice and Google
-  Sheets exports as they become available.
-- **S** `just oracle` and `just fixtures` recipes.
+- **M** ~~`tools/oracle/`~~ Done 2026-11-08. `tools/oracle/oracle` drives
+  Excel for Mac through JXA: `open` reports whether Excel opens a file
+  without a repair prompt, `dump` recalculates and writes every cell's
+  value, text, formula and error as JSON, `resave` saves a file through
+  Excel, `quit`. `tools/oracle/README.md` records the JXA quirks (read
+  ranges through the specifier form; `value2` for serials; error cells
+  read back as text through `stringValue`; dialogs found through System
+  Events).
+- **M** ~~Cached-value comparison.~~ Done 2026-11-08. `zcel_io::compare_cached`
+  loads a file and diffs every cell against the value saved in it
+  (`zcel_io/src/compare.rs`); `just compare` prints the mismatches and the
+  corpus test fails on any that is not on its known list (empty today, 577
+  cells and 96 formulas compared). Found and fixed on the way: dates were
+  loaded through text and lost fractions of a second and the 1900 leap
+  day; HYPERLINK was unimplemented (its value is now, the link itself is
+  M2). Learned: Excel saves `#SPILL!` and `#CALC!` as `#VALUE!` in the cell
+  with the real kind in value metadata (`vm`), which is not read yet, so a
+  kept formula with one of those shows `#VALUE!`.
+- **M** ~~A fixture corpus~~ Done 2026-11-08, under
+  `crates/zcel_io/tests/fixtures/corpus/`: 19 files seeded by
+  `crates/zcel_io/examples/make_fixtures.rs` and saved by Excel for Mac
+  16.114 through the oracle (`just fixtures` regenerates them): values and
+  errors, formulas over 50 functions, styles with wrap, rotation, row
+  heights and hidden lines, merges, CF (2007 and x14), validation, names,
+  spills and CSE arrays, 1904 dates, hidden sheets, filters, a table,
+  notes, hyperlinks, charts, images, print settings and protection, rich
+  text, an `.xlsm`. `tests/corpus.rs` loads each, compares cached values
+  and round-trips it. Still to add: wrap text and row heights are in the
+  files but not yet read (M1); Windows Excel, LibreOffice and Google Sheets
+  exports as they become available.
+- **S** ~~`just oracle` and `just fixtures` recipes.~~ Done, plus `just
+  compare` and `just load-report`.
 
 **Dates and errors:**
 
-- **M** The 1904 date system. Read `workbookPr date1904`, carry it on `Book`,
-  offset serials in formatting and parsing, and write it back. Mac-made files
-  using it currently show dates four years off.
-- **S** `#NULL!` and the newer error values as first-class `Value` variants;
-  stop mapping them to `#N/A` on load.
+- **M** ~~The 1904 date system.~~ Done 2026-11-08. `DateSystem` is read
+  from `workbookPr date1904`, carried on `Book`, used by display, typed
+  input, every date function, TEXT, autofill and conditional time periods,
+  and written back. Checked against Excel's values in
+  `corpus/dates-1904.xlsx`.
+- **S** ~~`#NULL!` and the newer error values~~ Done 2026-11-08: `#NULL!`,
+  `#GETTING_DATA`, `#CONNECT!`, `#BLOCKED!`, `#UNKNOWN!` and `#FIELD!` are
+  `CellError` variants, parsed in formulas and files, with ERROR.TYPE
+  numbers. Nothing computes `#NULL!` yet: the intersection operator is M4.
 
 ### M1. Look right: rows, text and the grid
 
@@ -289,7 +311,13 @@ lost; see M0):
 - **M** Union `(A1,B1)` and intersection `A1:B5 B3:C9`; `Sheet1!Name` syntax;
   range operator with computed ends `A1:INDEX(...)`.
 - **S** `@` implicit intersection as an operator (SINGLE exists but is
-  unreachable), and show CSE arrays as `{=...}` with fixed ranges.
+  unreachable), and show CSE arrays as `{=...}` with fixed ranges. A plain
+  (non-dynamic) formula calling an array function, such as `=SEQUENCE(3)`
+  written without the dynamic marker, gives `#VALUE!` in Excel and spills
+  in zcel today.
+- **S** Read value metadata (`vm`, `xl/metadata.xml`, `richData`) so a
+  cached `#VALUE!` standing in for `#SPILL!`, `#CALC!` or a newer error
+  shows as the error it is.
 - **L** External workbook references kept as opaque text with cached values.
 - **L** Tables and structured references `Table1[Col]`, `[@Col]`, including
   the table model, header row, totals row, banding and the `table*.xml` parts.
@@ -492,14 +520,16 @@ contain user-submitted files of unclear provenance):
 
 **The test pyramid we are building toward:**
 
-1. Unit tests inside each crate (today: 319).
+1. Unit tests inside each crate (today: 348).
 2. Snapshot tests of written XML (insta).
-3. Round-trip tests: load, save, load, compare the model; plus a part-level
-   diff of the two packages once pass-through exists.
+3. Round-trip tests: load, save, load, compare the model (today:
+   `tests/corpus.rs` over every corpus file); plus a part-level diff of the
+   two packages once pass-through exists.
 4. Cached-value comparison: zcel's results versus the values Excel stored in
-   every fixture.
+   every fixture (today: 577 cells, 96 formulas, no mismatches).
 5. Oracle tests, run locally or on a self-hosted macOS runner: Excel opens
-   zcel's output without repair, and Excel's recalculated values match zcel's.
+   zcel's output without repair, and Excel's recalculated values match
+   zcel's (today: by hand, with `just oracle open` and `just oracle dump`).
 6. Property tests for the parser, addressing and reference adjustment; fuzzing
    for every reader.
 7. Benchmarks with regression thresholds.

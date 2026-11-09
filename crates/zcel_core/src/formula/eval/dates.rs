@@ -190,8 +190,9 @@ impl Eval<'_> {
             if matches!(arg, Arg::Value(Value::Blank)) {
                 return Ok(out);
             }
+            let system = self.cells.date_system();
             self.numbers(std::slice::from_ref(arg), |n| {
-                out.insert(n.trunc() as i64);
+                out.insert(system.to_1900(n).trunc() as i64);
             })?;
         }
         Ok(out)
@@ -199,8 +200,9 @@ impl Eval<'_> {
 
     pub(super) fn dates(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
+        // Dates are worked on as 1900 serials, whatever the book's system.
         let serial = |i: usize| {
-            let n = num(i)?.trunc();
+            let n = self.to_1900(num(i)?.trunc());
             if (0. ..=MAX_DATE).contains(&n) {
                 Ok(n)
             } else {
@@ -249,7 +251,7 @@ impl Eval<'_> {
                         left -= 1.;
                     }
                 }
-                day
+                self.to_book_serial(day)
             }
             "YEARFRAC" => {
                 let (a, b) = (serial(0)?, serial(1)?);
@@ -278,7 +280,7 @@ impl Eval<'_> {
                 if !(1. ..MAX_DATE + 1.).contains(&n) {
                     return Err(CellError::Value);
                 }
-                n.floor()
+                self.to_book_serial(n.floor())
             }
             "TIMEVALUE" => {
                 let s = text(0)?;

@@ -44,6 +44,24 @@ fix:
 # Everything CI checks: formatting, lints, build and tests
 ci: lint build test
 
+# Drive Excel for Mac as the oracle: `just oracle open book.xlsx`, `dump`, `resave`, `quit`
+oracle *args:
+    tools/oracle/oracle "$@"
+
+# Rebuild the fixture corpus: seed it with rust_xlsxwriter, then save every seed through Excel
+fixtures dir="crates/zcel_io/tests/fixtures/corpus":
+    cargo run -q -p zcel_io --example make_fixtures -- "{{dir}}"
+    for f in "{{dir}}"/*.xlsx "{{dir}}"/*.xlsm; do tools/oracle/oracle resave "$f" > /dev/null && echo "resaved $f"; done
+    tools/oracle/oracle quit
+
+# Compare zcel's results with the values Excel saved: `just compare file.xlsx...` (default: the corpus)
+compare *args="crates/zcel_io/tests/fixtures/corpus/*.xls*":
+    cargo run -q -p zcel_io --example compare_cached -- {{args}}
+
+# Load files and print what zcel could not keep or understand: `just load-report file.xlsx...`
+load-report *args="crates/zcel_io/tests/fixtures/corpus/*.xls*":
+    cargo run -q -p zcel_io --example load_report -- {{args}}
+
 # Build the API docs and open them
 doc:
     cargo doc --workspace --no-deps --open

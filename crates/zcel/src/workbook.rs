@@ -9,8 +9,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, CellStyle, CellValue, Direction, MAX_COLS, MAX_ROWS,
-    NumberFormat, column_name, format_general,
+    Axis, Book, CellRange, CellRef, CellStyle, CellValue, DateSystem, Direction, MAX_COLS,
+    MAX_ROWS, NumberFormat, column_name, format_general,
 };
 
 use crate::state::GridState;
@@ -57,13 +57,14 @@ enum Line {
 fn fit_number(
     n: f64,
     format: Option<&NumberFormat>,
+    system: DateSystem,
     style: &CellStyle,
     room: f32,
     window: &Window,
 ) -> String {
     let fits = |text: &str| styling::styled_text_width(window, text, style) <= room;
     let text = match format {
-        Some(format) => format.format(n),
+        Some(format) => format.format_in(n, system),
         None => format_general(n),
     };
     if fits(&text) {
@@ -761,7 +762,14 @@ impl Workbook {
         let text = match value {
             CellValue::Number(n) => {
                 let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
-                fit_number(*n, self.state.format_at(cell), &style, room, window)
+                fit_number(
+                    *n,
+                    self.state.format_at(cell),
+                    self.state.book.date_system(),
+                    &style,
+                    room,
+                    window,
+                )
             }
             other => other.to_string(),
         };

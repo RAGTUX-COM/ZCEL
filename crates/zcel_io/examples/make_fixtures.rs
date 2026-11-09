@@ -1,0 +1,999 @@
+//! Seeds the fixture corpus: one small workbook per feature zcel reads or
+//! writes, built with rust_xlsxwriter. The seeds are then saved through
+//! Excel (`tools/oracle/oracle resave`, or `just fixtures`) so the files
+//! under `tests/fixtures/corpus/` are Excel's own output, with the values
+//! Excel computed cached in them.
+//!
+//!     cargo run -p zcel_io --example make_fixtures -- crates/zcel_io/tests/fixtures/corpus
+//!
+//! Every file is self-describing: cell A1 of its first sheet says what the
+//! file is for.
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+
+use rust_xlsxwriter::{
+    Chart, ChartType, ConditionalFormat2ColorScale, ConditionalFormat3ColorScale,
+    ConditionalFormatAverage, ConditionalFormatBlank, ConditionalFormatCell,
+    ConditionalFormatCellRule, ConditionalFormatDataBar, ConditionalFormatDate,
+    ConditionalFormatDateRule, ConditionalFormatDuplicate, ConditionalFormatError,
+    ConditionalFormatFormula, ConditionalFormatIconSet, ConditionalFormatIconType,
+    ConditionalFormatText, ConditionalFormatTextRule, ConditionalFormatTop,
+    ConditionalFormatTopRule, DataValidation, DataValidationErrorStyle, DataValidationRule,
+    ExcelDateTime, FilterCondition, FilterCriteria, Format, FormatAlign, FormatBorder,
+    FormatUnderline, Image, Note, Table, TableColumn, TableFunction, Url, Workbook, Worksheet,
+    XlsxError,
+};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// Builds one fixture's workbook.
+type Build = fn(&mut Workbook) -> std::result::Result<(), XlsxError>;
+
+fn main() -> Result<()> {
+    let dir = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("crates/zcel_io/tests/fixtures/corpus"));
+    std::fs::create_dir_all(&dir)?;
+    let fixtures: &[(&str, Build)] = &[
+        ("values.xlsx", values),
+        ("formulas.xlsx", formulas),
+        ("styles.xlsx", styles),
+        ("merges.xlsx", merges),
+        ("conditional.xlsx", conditional),
+        ("validation.xlsx", validation),
+        ("names.xlsx", names),
+        ("arrays.xlsx", arrays),
+        ("dates-1904.xlsx", dates_1904),
+        ("hidden-sheets.xlsx", hidden_sheets),
+        ("filters.xlsx", filters),
+        ("tables.xlsx", tables),
+        ("notes.xlsx", notes),
+        ("hyperlinks.xlsx", hyperlinks),
+        ("charts.xlsx", charts),
+        ("images.xlsx", images),
+        ("print.xlsx", print),
+        ("rich-text.xlsx", rich_text),
+        ("macros.xlsm", macros),
+    ];
+    for (name, build) in fixtures {
+        let mut workbook = Workbook::new();
+        build(&mut workbook)?;
+        let mut bytes = workbook.save_to_buffer()?;
+        if *name == "dates-1904.xlsx" {
+            bytes = with_1904_dates(&bytes)?;
+        }
+        let path = dir.join(name);
+        std::fs::write(&path, bytes)?;
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+fn title(sheet: &mut Worksheet, text: &str) -> std::result::Result<(), XlsxError> {
+    sheet.write(0, 0, text)?;
+    Ok(())
+}
+
+/// Every kind of value a cell can hold, typed and computed.
+fn values(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Values")?;
+    title(
+        sheet,
+        "Every kind of cell value, as typed (column B) and as computed (column C)",
+    )?;
+    let rows: &[(&str, &str)] = &[
+        ("integer", "42"),
+        ("negative", "-17"),
+        ("decimal", "3.14159"),
+        ("large", "123456789012"),
+        ("small", "0.000001234"),
+        ("exponent", "1.5E+20"),
+        ("text", "hello"),
+        ("unicode", "héllo wörld ✓"),
+        ("number as text", "'007"),
+        ("true", "TRUE"),
+        ("false", "FALSE"),
+        ("empty string", ""),
+    ];
+    let mut row = 1;
+    for (label, input) in rows {
+        sheet.write(row, 0, *label)?;
+        match *input {
+            "TRUE" => sheet.write(row, 1, true)?,
+            "FALSE" => sheet.write(row, 1, false)?,
+            "" => sheet.write_formula(row, 1, "=\"\"")?,
+            s if s.starts_with('\'') => sheet.write_string(row, 1, &s[1..])?,
+            s => match s.parse::<f64>() {
+                Ok(n) => sheet.write(row, 1, n)?,
+                Err(_) => sheet.write(row, 1, s)?,
+            },
+        };
+        row += 1;
+    }
+    // Errors come from formulas; Excel writes their cached values as `e`.
+    for (label, formula) in [
+        ("#DIV/0!", "=1/0"),
+        ("#N/A", "=NA()"),
+        ("#VALUE!", "=1+\"a\""),
+        ("#REF!", "=#REF!"),
+        ("#NAME?", "=NOSUCHFUNCTION()"),
+        ("#NUM!", "=SQRT(-1)"),
+        ("#NULL!", "=SUM(A1:A2 C1:C2)"),
+        ("#SPILL!", "=SEQUENCE(3)"),
+        ("#CALC!", "=FILTER(A1:A3,A1:A3=\"nothing\")"),
+    ] {
+        sheet.write(row, 0, label)?;
+        // The array functions go in as dynamic formulas; as plain ones
+        // Excel would read them with implicit intersection (`@`).
+        if matches!(label, "#SPILL!" | "#CALC!") {
+            sheet.write_dynamic_formula(row, 2, formula)?;
+        } else {
+            sheet.write_formula(row, 2, formula)?;
+        }
+        // Something below the spill blocks it.
+        if label == "#SPILL!" {
+            sheet.write(row + 1, 2, "blocker")?;
+        }
+        row += 1;
+    }
+    row += 1;
+    // Dates and times with formats.
+    let dated = |code: &str| Format::new().set_num_format(code);
+    for (label, serial, code) in [
+        ("date", 46333.0, "yyyy-mm-dd"),
+        ("date and time", 46333.75, "yyyy-mm-dd h:mm:ss"),
+        ("time", 0.5, "h:mm:ss"),
+        ("early date", 1.0, "yyyy-mm-dd"),
+        ("leap day 1900", 60.0, "yyyy-mm-dd"),
+        ("percent", 0.125, "0.00%"),
+        ("currency", 1234.5, "$#,##0.00"),
+        ("thousands", 1234567.891, "#,##0.00"),
+        ("scientific", 123456.0, "0.00E+00"),
+        ("fraction", 0.75, "# ?/?"),
+    ] {
+        sheet.write(row, 0, label)?;
+        sheet.write_number_with_format(row, 1, serial, &dated(code))?;
+        row += 1;
+    }
+    sheet.set_column_width(0, 18)?;
+    sheet.set_column_width(1, 22)?;
+    Ok(())
+}
+
+/// A spread of formulas across functions and sheets.
+fn formulas(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let data = wb.add_worksheet();
+    data.set_name("Data")?;
+    title(data, "Formulas over this data, on the Calc sheet")?;
+    for (i, (item, qty, price, date)) in [
+        ("apple", 3.0, 0.5, 46330.0),
+        ("pear", 7.0, 0.75, 46331.0),
+        ("fig", 1.0, 2.25, 46332.0),
+        ("kiwi", 12.0, 0.4, 46333.0),
+        ("plum", 5.0, 1.1, 46334.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let row = i as u32 + 1;
+        data.write(row, 0, *item)?;
+        data.write(row, 1, *qty)?;
+        data.write(row, 2, *price)?;
+        data.write_number_with_format(row, 3, *date, &Format::new().set_num_format("yyyy-mm-dd"))?;
+    }
+    let calc = wb.add_worksheet();
+    calc.set_name("Calc")?;
+    title(
+        calc,
+        "Formulas; column A names them, column B computes them",
+    )?;
+    let formulas = [
+        ("sum", "=SUM(Data!B2:B6)"),
+        ("product", "=SUMPRODUCT(Data!B2:B6,Data!C2:C6)"),
+        ("average", "=AVERAGE(Data!C2:C6)"),
+        ("if", "=IF(B2>20,\"many\",\"few\")"),
+        ("vlookup", "=VLOOKUP(\"fig\",Data!A2:C6,3,FALSE)"),
+        ("xlookup", "=XLOOKUP(\"kiwi\",Data!A2:A6,Data!B2:B6)"),
+        (
+            "index match",
+            "=INDEX(Data!C2:C6,MATCH(\"plum\",Data!A2:A6,0))",
+        ),
+        ("countif", "=COUNTIF(Data!B2:B6,\">4\")"),
+        ("sumif", "=SUMIF(Data!B2:B6,\">4\",Data!C2:C6)"),
+        ("text", "=TEXT(Data!D2,\"mmm d\")"),
+        ("concat", "=CONCAT(Data!A2,\"-\",Data!A3)"),
+        ("ampersand", "=Data!A2&\" and \"&Data!A3"),
+        ("left upper", "=UPPER(LEFT(Data!A4,2))"),
+        ("len trim", "=LEN(TRIM(\"  spaced  \"))"),
+        ("round", "=ROUND(Data!C3*7,1)"),
+        ("mod int", "=MOD(17,5)+INT(2.7)"),
+        ("power", "=2^10"),
+        ("date", "=DATE(2026,11,7)"),
+        (
+            "year month day",
+            "=YEAR(Data!D2)*10000+MONTH(Data!D2)*100+DAY(Data!D2)",
+        ),
+        ("edate", "=EDATE(Data!D2,3)"),
+        ("eomonth", "=EOMONTH(Data!D2,0)"),
+        ("weekday", "=WEEKDAY(Data!D2)"),
+        ("datedif", "=DATEDIF(Data!D2,Data!D6,\"d\")"),
+        ("iferror", "=IFERROR(1/0,\"div\")"),
+        ("and or not", "=AND(TRUE,NOT(FALSE),OR(FALSE,TRUE))"),
+        (
+            "nested if",
+            "=IF(Data!B2>Data!B3,\"a\",IF(Data!B2=Data!B3,\"b\",\"c\"))",
+        ),
+        ("max min", "=MAX(Data!B2:B6)-MIN(Data!B2:B6)"),
+        ("count counta", "=COUNT(Data!A2:D6)+COUNTA(Data!A2:A6)"),
+        ("abs sign", "=ABS(-3)*SIGN(-2)"),
+        ("pi", "=ROUND(PI(),4)"),
+        ("percent", "=Data!B2/SUM(Data!B2:B6)"),
+        ("comparison", "=Data!B2<Data!B3"),
+        ("mixed", "=Data!B2+Data!C2*2-1/4"),
+        ("text number", "=\"5\"+5"),
+        ("value", "=VALUE(\"1,234.5\")"),
+        ("rept", "=REPT(\"ab\",3)"),
+        ("substitute", "=SUBSTITUTE(\"a-b-c\",\"-\",\"+\")"),
+        ("find mid", "=MID(\"hello\",FIND(\"l\",\"hello\"),2)"),
+        ("choose", "=CHOOSE(2,\"x\",\"y\",\"z\")"),
+        ("rank", "=RANK(Data!B3,Data!B2:B6)"),
+        ("large small", "=LARGE(Data!B2:B6,2)+SMALL(Data!B2:B6,2)"),
+        ("stdev", "=STDEV(Data!B2:B6)"),
+        ("median", "=MEDIAN(Data!B2:B6)"),
+        ("floor ceiling", "=FLOOR(Data!C3,0.5)+CEILING(Data!C3,0.5)"),
+        ("trunc", "=TRUNC(-2.7)"),
+        ("pmt", "=PMT(0.05/12,60,-10000)"),
+        ("fv", "=FV(0.04,10,-100)"),
+        ("npv", "=NPV(0.1,100,200,300)"),
+        ("hyperlink", "=HYPERLINK(\"https://example.com\",\"site\")"),
+        (
+            "isblank isnumber",
+            "=IF(ISBLANK(Data!E2),ISNUMBER(Data!B2),FALSE)",
+        ),
+    ];
+    for (i, (label, formula)) in formulas.iter().enumerate() {
+        let row = i as u32 + 1;
+        calc.write(row, 0, *label)?;
+        calc.write_formula(row, 1, *formula)?;
+    }
+    calc.set_column_width(0, 18)?;
+    calc.set_column_width(1, 22)?;
+    Ok(())
+}
+
+/// Cell styles, fonts, number formats, row heights, widths and hiding.
+fn styles(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Styles")?;
+    title(
+        sheet,
+        "Cell styles; each row's label says what its B cell has",
+    )?;
+    let styled: Vec<(&str, Format)> = vec![
+        ("bold", Format::new().set_bold()),
+        ("italic", Format::new().set_italic()),
+        (
+            "underline",
+            Format::new().set_underline(FormatUnderline::Single),
+        ),
+        (
+            "double underline",
+            Format::new().set_underline(FormatUnderline::Double),
+        ),
+        ("strikethrough", Format::new().set_font_strikethrough()),
+        ("red text", Format::new().set_font_color("#C00000")),
+        ("yellow fill", Format::new().set_background_color("#FFFF00")),
+        (
+            "theme-ish fill",
+            Format::new().set_background_color("#DDEBF7"),
+        ),
+        ("centered", Format::new().set_align(FormatAlign::Center)),
+        ("right", Format::new().set_align(FormatAlign::Right)),
+        ("top", Format::new().set_align(FormatAlign::Top)),
+        (
+            "middle",
+            Format::new().set_align(FormatAlign::VerticalCenter),
+        ),
+        ("thin border", Format::new().set_border(FormatBorder::Thin)),
+        (
+            "thick red bottom",
+            Format::new()
+                .set_border_bottom(FormatBorder::Thick)
+                .set_border_bottom_color("#FF0000"),
+        ),
+        ("dashed", Format::new().set_border(FormatBorder::Dashed)),
+        ("double", Format::new().set_border(FormatBorder::Double)),
+        ("wrap text", Format::new().set_text_wrap()),
+        ("indent 2", Format::new().set_indent(2)),
+        ("rotated 45", Format::new().set_rotation(45)),
+        ("vertical text", Format::new().set_rotation(270)),
+        ("shrink", Format::new().set_shrink()),
+        (
+            "Arial 14",
+            Format::new().set_font_name("Arial").set_font_size(14),
+        ),
+        (
+            "Courier 9",
+            Format::new().set_font_name("Courier New").set_font_size(9),
+        ),
+        ("percent", Format::new().set_num_format("0.0%")),
+        (
+            "accounting",
+            Format::new().set_num_format("_($* #,##0.00_)"),
+        ),
+        ("text format", Format::new().set_num_format("@")),
+        (
+            "everything",
+            Format::new()
+                .set_bold()
+                .set_italic()
+                .set_font_color("#FFFFFF")
+                .set_background_color("#2F6FDE")
+                .set_align(FormatAlign::Center)
+                .set_border(FormatBorder::Medium)
+                .set_num_format("#,##0.00"),
+        ),
+    ];
+    for (i, (label, format)) in styled.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 0, *label)?;
+        let text = if *label == "wrap text" {
+            "a long line of text that wraps inside its cell"
+        } else {
+            "sample"
+        };
+        if matches!(*label, "percent" | "accounting" | "everything") {
+            sheet.write_number_with_format(row, 1, 1234.5, format)?;
+        } else {
+            sheet.write_string_with_format(row, 1, text, format)?;
+        }
+    }
+    // Styled empty cells, row heights, widths, hidden lines.
+    sheet.write_blank(30, 1, &Format::new().set_background_color("#C6EFCE"))?;
+    sheet.write(30, 0, "styled blank")?;
+    sheet.set_row_height(17, 40)?; // the wrap text row
+    sheet.set_row_height(31, 30)?;
+    sheet.write(31, 0, "tall row")?;
+    sheet.set_row_hidden(32)?;
+    sheet.write(32, 0, "hidden row")?;
+    sheet.set_column_width(0, 20)?;
+    sheet.set_column_width(1, 30)?;
+    sheet.set_column_width(3, 4)?;
+    sheet.write(0, 3, "narrow")?;
+    sheet.set_column_hidden(4)?;
+    sheet.write(0, 4, "hidden column")?;
+    sheet.set_default_row_height(18);
+    sheet.set_freeze_panes(1, 1)?;
+    Ok(())
+}
+
+fn merges(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Merges")?;
+    let centered = Format::new()
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_bold();
+    sheet.merge_range(0, 0, 0, 3, "Merged title across A1:D1", &centered)?;
+    sheet.merge_range(2, 0, 4, 1, "Block A3:B5", &centered)?;
+    sheet.merge_range(
+        2,
+        2,
+        2,
+        3,
+        "",
+        &Format::new().set_background_color("#FFF2CC"),
+    )?;
+    sheet.write_formula_with_format(6, 0, "=1+1", &centered)?;
+    sheet.merge_range(6, 1, 7, 3, "Beside a formula", &centered)?;
+    sheet.write(9, 0, "A merged cell holding a formula:")?;
+    sheet.merge_range(10, 0, 10, 2, "", &Format::new())?;
+    sheet.write_formula(10, 0, "=SUM(1,2,3)")?;
+    Ok(())
+}
+
+fn conditional(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("CF")?;
+    title(sheet, "Conditional formatting; each block is one rule kind")?;
+    for row in 1..=10u32 {
+        sheet.write(row, 0, f64::from(row) * 7. % 11. - 3.)?;
+        sheet.write(row, 1, f64::from(row * row))?;
+        sheet.write(
+            row,
+            2,
+            ["red", "green", "blue", "red", "x"][row as usize % 5],
+        )?;
+        sheet.write(row, 3, 46320. + f64::from(row) * 3.)?;
+        if row % 4 == 0 {
+            sheet.write_formula(row, 4, "=1/0")?;
+        } else if row % 3 != 0 {
+            sheet.write(row, 4, f64::from(row))?;
+        }
+    }
+    sheet.set_column_width(3, 12)?;
+    let date = Format::new().set_num_format("yyyy-mm-dd");
+    sheet.set_column_format(3, &date)?;
+    let red = Format::new()
+        .set_font_color("#9C0006")
+        .set_background_color("#FFC7CE");
+    let green = Format::new()
+        .set_font_color("#006100")
+        .set_background_color("#C6EFCE");
+    let bold = Format::new().set_bold().set_italic();
+    sheet.add_conditional_format(
+        1,
+        0,
+        10,
+        0,
+        &ConditionalFormatCell::new()
+            .set_rule(ConditionalFormatCellRule::GreaterThan(3))
+            .set_format(&red),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        0,
+        10,
+        0,
+        &ConditionalFormatCell::new()
+            .set_rule(ConditionalFormatCellRule::Between(0, 2))
+            .set_format(&green),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        1,
+        10,
+        1,
+        &ConditionalFormatTop::new()
+            .set_rule(ConditionalFormatTopRule::Top(3))
+            .set_format(&bold),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        1,
+        10,
+        1,
+        &ConditionalFormatAverage::new().set_format(&green),
+    )?;
+    sheet.add_conditional_format(1, 1, 10, 1, &ConditionalFormat2ColorScale::new())?;
+    sheet.add_conditional_format(
+        1,
+        2,
+        10,
+        2,
+        &ConditionalFormatText::new()
+            .set_rule(ConditionalFormatTextRule::Contains("red".to_string()))
+            .set_format(&red),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        2,
+        10,
+        2,
+        &ConditionalFormatDuplicate::new().set_format(&bold),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        3,
+        10,
+        3,
+        &ConditionalFormatDate::new()
+            .set_rule(ConditionalFormatDateRule::Last7Days)
+            .set_format(&green),
+    )?;
+    sheet.add_conditional_format(1, 3, 10, 3, &ConditionalFormat3ColorScale::new())?;
+    sheet.add_conditional_format(1, 4, 10, 4, &ConditionalFormatError::new().set_format(&red))?;
+    sheet.add_conditional_format(
+        1,
+        4,
+        10,
+        4,
+        &ConditionalFormatBlank::new().set_format(&green),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        0,
+        10,
+        4,
+        &ConditionalFormatFormula::new()
+            .set_rule("=$B2>50")
+            .set_format(&bold),
+    )?;
+    // Excel 2010 forms: a data bar with a negative colour, and icon sets.
+    sheet.add_conditional_format(
+        1,
+        5,
+        10,
+        5,
+        &ConditionalFormatDataBar::new()
+            .set_fill_color("#63C384")
+            .set_negative_fill_color("#FF0000"),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        6,
+        10,
+        6,
+        &ConditionalFormatIconSet::new()
+            .set_icon_type(ConditionalFormatIconType::ThreeTrafficLights),
+    )?;
+    sheet.add_conditional_format(
+        1,
+        7,
+        10,
+        7,
+        &ConditionalFormatIconSet::new()
+            .set_icon_type(ConditionalFormatIconType::FiveHistograms)
+            .reverse_icons(true),
+    )?;
+    for row in 1..=10u32 {
+        sheet.write(row, 5, f64::from(row) - 5.)?;
+        sheet.write(row, 6, f64::from(row))?;
+        sheet.write(row, 7, f64::from(row * 10))?;
+    }
+    Ok(())
+}
+
+fn validation(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Validation")?;
+    title(sheet, "Data validation; column A says what column B allows")?;
+    let lists = wb.add_worksheet();
+    lists.set_name("Lists")?;
+    for (i, item) in ["north", "south", "east", "west"].iter().enumerate() {
+        lists.write(i as u32, 0, *item)?;
+    }
+    let sheet = wb.worksheet_from_index(0)?;
+    let rules: Vec<(&str, DataValidation)> = vec![
+        (
+            "whole number 1-10",
+            DataValidation::new()
+                .allow_whole_number(DataValidationRule::Between(1, 10))
+                .set_input_title("Whole")?
+                .set_input_message("1 to 10")?
+                .set_error_title("Nope")?
+                .set_error_message("Whole numbers from 1 to 10 only.")?,
+        ),
+        (
+            "decimal > 0",
+            DataValidation::new()
+                .allow_decimal_number(DataValidationRule::GreaterThan(0.0))
+                .set_error_style(DataValidationErrorStyle::Warning),
+        ),
+        (
+            "typed list",
+            DataValidation::new().allow_list_strings(&["yes", "no", "maybe"])?,
+        ),
+        (
+            "list from other sheet",
+            DataValidation::new().allow_list_formula("=Lists!$A$1:$A$4".into()),
+        ),
+        (
+            "date in 2026",
+            DataValidation::new().allow_date(DataValidationRule::Between(
+                ExcelDateTime::from_ymd(2026, 1, 1)?,
+                ExcelDateTime::from_ymd(2026, 12, 31)?,
+            )),
+        ),
+        (
+            "time before noon",
+            DataValidation::new().allow_time(DataValidationRule::LessThan(
+                ExcelDateTime::from_hms(12, 0, 0)?,
+            )),
+        ),
+        (
+            "text length <= 5",
+            DataValidation::new().allow_text_length(DataValidationRule::LessThanOrEqualTo(5)),
+        ),
+        (
+            "custom: even",
+            DataValidation::new().allow_custom("=MOD(B9,2)=0".into()),
+        ),
+        (
+            "any, with message only",
+            DataValidation::new()
+                .allow_any_value()
+                .set_input_title("Note")?
+                .set_input_message("Anything goes here")?,
+        ),
+    ];
+    for (i, (label, rule)) in rules.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 0, *label)?;
+        sheet.add_data_validation(row, 1, row, 1, rule)?;
+    }
+    sheet.write(1, 1, 5)?;
+    sheet.write(2, 1, 0.5)?;
+    sheet.write(3, 1, "yes")?;
+    sheet.write(4, 1, "east")?;
+    sheet.write_number_with_format(5, 1, 46333., &Format::new().set_num_format("yyyy-mm-dd"))?;
+    sheet.write_number_with_format(6, 1, 0.25, &Format::new().set_num_format("h:mm"))?;
+    sheet.write(7, 1, "abc")?;
+    sheet.write(8, 1, 4)?;
+    sheet.set_column_width(0, 22)?;
+    Ok(())
+}
+
+fn names(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Names")?;
+    title(
+        sheet,
+        "Defined names: Rate (book), Local (this sheet), Items (a range), Pi (a constant)",
+    )?;
+    sheet.write(1, 0, "rate")?;
+    sheet.write(1, 1, 0.07)?;
+    sheet.write(2, 0, "local")?;
+    sheet.write(2, 1, 100)?;
+    for (i, n) in [3., 1., 4., 1., 5.].iter().enumerate() {
+        sheet.write(4 + i as u32, 0, *n)?;
+    }
+    sheet.write(10, 0, "=Rate*Local")?;
+    sheet.write_formula(10, 1, "=Rate*Local")?;
+    sheet.write(11, 0, "=SUM(Items)")?;
+    sheet.write_formula(11, 1, "=SUM(Items)")?;
+    sheet.write(12, 0, "=Pi*2")?;
+    sheet.write_formula(12, 1, "=Pi*2")?;
+    sheet.write(13, 0, "=MAX(Items)+Local")?;
+    sheet.write_formula(13, 1, "=MAX(Items)+Local")?;
+    let other = wb.add_worksheet();
+    other.set_name("Other")?;
+    other.write(0, 0, "Local here is the other sheet's Local")?;
+    other.write(1, 0, 5)?;
+    other.write_formula(2, 0, "=Local*2")?;
+    wb.define_name("Rate", "=Names!$B$2")?;
+    wb.define_name("Names!Local", "=Names!$B$3")?;
+    wb.define_name("Other!Local", "=Other!$A$2")?;
+    wb.define_name("Items", "=Names!$A$5:$A$9")?;
+    wb.define_name("Pi", "=3.14159")?;
+    Ok(())
+}
+
+fn arrays(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Arrays")?;
+    title(
+        sheet,
+        "Dynamic arrays (spilling), CSE arrays and spill references",
+    )?;
+    for (i, n) in [5., 3., 8., 3., 1., 9.].iter().enumerate() {
+        sheet.write(1 + i as u32, 0, *n)?;
+        sheet.write(1 + i as u32, 1, ["e", "c", "h", "c", "a", "i"][i])?;
+    }
+    sheet.write(8, 0, "SORT")?;
+    sheet.write_dynamic_array_formula(9, 0, 14, 0, "=SORT(A2:A7)")?;
+    sheet.write(8, 2, "UNIQUE")?;
+    sheet.write_dynamic_array_formula(9, 2, 13, 2, "=UNIQUE(A2:A7)")?;
+    sheet.write(8, 4, "FILTER")?;
+    sheet.write_dynamic_array_formula(9, 4, 11, 5, "=FILTER(A2:B7,A2:A7>4)")?;
+    sheet.write(8, 7, "SEQUENCE")?;
+    sheet.write_dynamic_array_formula(9, 7, 10, 9, "=SEQUENCE(2,3)")?;
+    sheet.write(16, 0, "spill ref")?;
+    sheet.write_dynamic_formula(17, 0, "=SUM(_xlfn.ANCHORARRAY(A10))")?;
+    sheet.write(16, 2, "COUNT(C10#)")?;
+    sheet.write_dynamic_formula(17, 2, "=COUNT(_xlfn.ANCHORARRAY(C10))")?;
+    sheet.write(19, 0, "CSE array")?;
+    sheet.write_array_formula(20, 0, 22, 0, "{=A2:A4*2}")?;
+    sheet.write(19, 2, "CSE single")?;
+    sheet.write_array_formula(20, 2, 20, 2, "{=SUM(A2:A7*A2:A7)}")?;
+    sheet.write(19, 4, "TRANSPOSE")?;
+    sheet.write_dynamic_array_formula(20, 4, 20, 9, "=TRANSPOSE(A2:A7)")?;
+    sheet.write(24, 0, "array constant")?;
+    // A bare array constant must be parenthesised, or the writer takes its
+    // braces for CSE braces and drops them.
+    sheet.write_dynamic_array_formula(25, 0, 25, 2, "=({1,2,3})")?;
+    sheet.write(24, 4, "SUMPRODUCT")?;
+    sheet.write_formula(25, 4, "=SUMPRODUCT((A2:A7>3)*A2:A7)")?;
+    Ok(())
+}
+
+/// A workbook on the 1904 date system, which Mac Excel offered as the
+/// default for years. Its serials are 1462 lower than 1900 ones.
+fn dates_1904(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Dates1904")?;
+    title(
+        sheet,
+        "1904 date system: B2 shows 2026-11-07 as serial 44871",
+    )?;
+    let date = Format::new().set_num_format("yyyy-mm-dd");
+    let datetime = Format::new().set_num_format("yyyy-mm-dd h:mm");
+    sheet.write(1, 0, "typed date")?;
+    sheet.write_number_with_format(1, 1, 44871., &date)?;
+    sheet.write(2, 0, "epoch")?;
+    sheet.write_number_with_format(2, 1, 0., &date)?;
+    sheet.write(3, 0, "DATE()")?;
+    sheet.write_formula_with_format(3, 1, "=DATE(2026,11,7)", &date)?;
+    sheet.write(4, 0, "YEAR of B2")?;
+    sheet.write_formula(4, 1, "=YEAR(B2)")?;
+    sheet.write(5, 0, "B2+1 day")?;
+    sheet.write_formula_with_format(5, 1, "=B2+1", &date)?;
+    sheet.write(6, 0, "with time")?;
+    sheet.write_number_with_format(6, 1, 44871.5, &datetime)?;
+    sheet.write(7, 0, "WEEKDAY of B2")?;
+    sheet.write_formula(7, 1, "=WEEKDAY(B2)")?;
+    sheet.write(8, 0, "EDATE +1")?;
+    sheet.write_formula_with_format(8, 1, "=EDATE(B2,1)", &date)?;
+    sheet.write(9, 0, "TEXT")?;
+    sheet.write_formula(9, 1, "=TEXT(B2,\"dddd d mmmm yyyy\")")?;
+    sheet.set_column_width(0, 16)?;
+    sheet.set_column_width(1, 20)?;
+    Ok(())
+}
+
+fn hidden_sheets(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let first = wb.add_worksheet();
+    first.set_name("Visible")?;
+    title(
+        first,
+        "Hidden and very hidden sheets, read through formulas",
+    )?;
+    first.write_formula(1, 0, "=Hidden!A1+VeryHidden!A1")?;
+    first.set_tab_color("#FF9900");
+    let hidden = wb.add_worksheet();
+    hidden.set_name("Hidden")?;
+    hidden.write(0, 0, 10)?;
+    hidden.set_hidden(true);
+    let very = wb.add_worksheet();
+    very.set_name("VeryHidden")?;
+    very.write(0, 0, 32)?;
+    very.set_very_hidden(true);
+    let last = wb.add_worksheet();
+    last.set_name("Also visible")?;
+    last.write(0, 0, "the second visible sheet")?;
+    last.set_tab_color("#00B050");
+    Ok(())
+}
+
+fn filters(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Filters")?;
+    sheet.write(0, 0, "Region")?;
+    sheet.write(0, 1, "Amount")?;
+    sheet.write(0, 2, "Note")?;
+    let rows = [
+        ("East", 100., "a"),
+        ("West", 250., "b"),
+        ("East", 75., "c"),
+        ("North", 300., "d"),
+        ("West", 50., "e"),
+        ("South", 125., "f"),
+    ];
+    for (i, (region, amount, note)) in rows.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 0, *region)?;
+        sheet.write(row, 1, *amount)?;
+        sheet.write(row, 2, *note)?;
+    }
+    sheet.autofilter(0, 0, 6, 2)?;
+    sheet.filter_column(
+        0,
+        &FilterCondition::new()
+            .add_list_filter("East")
+            .add_list_filter("West"),
+    )?;
+    sheet.filter_column(
+        1,
+        &FilterCondition::new().add_custom_filter(FilterCriteria::GreaterThan, 60),
+    )?;
+    Ok(())
+}
+
+fn tables(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Tables")?;
+    title(
+        sheet,
+        "A table named Sales with a totals row, and a structured reference",
+    )?;
+    for (i, (item, q1, q2)) in [("apples", 10., 12.), ("pears", 7., 9.), ("figs", 3., 4.)]
+        .iter()
+        .enumerate()
+    {
+        let row = i as u32 + 3;
+        sheet.write(row, 0, *item)?;
+        sheet.write(row, 1, *q1)?;
+        sheet.write(row, 2, *q2)?;
+    }
+    let table = Table::new()
+        .set_name("Sales")
+        .set_total_row(true)
+        .set_columns(&[
+            TableColumn::new()
+                .set_header("Item")
+                .set_total_label("Total"),
+            TableColumn::new()
+                .set_header("Q1")
+                .set_total_function(TableFunction::Sum),
+            TableColumn::new()
+                .set_header("Q2")
+                .set_total_function(TableFunction::Sum),
+            TableColumn::new()
+                .set_header("Both")
+                .set_formula("=[@Q1]+[@Q2]")
+                .set_total_function(TableFunction::Sum),
+        ]);
+    sheet.add_table(2, 0, 6, 3, &table)?;
+    sheet.write(8, 0, "=SUM(Sales[Q1])")?;
+    sheet.write_formula(8, 1, "=SUM(Sales[Q1])")?;
+    Ok(())
+}
+
+fn notes(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Notes")?;
+    title(sheet, "Cell notes (legacy comments) on B2 and C4")?;
+    sheet.write(1, 1, 42)?;
+    sheet.insert_note(1, 1, &Note::new("The answer.").set_author("zcel"))?;
+    sheet.write(3, 2, "text")?;
+    sheet.insert_note(
+        3,
+        2,
+        &Note::new("A longer note\nover two lines.").set_author("zcel"),
+    )?;
+    Ok(())
+}
+
+fn hyperlinks(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Links")?;
+    title(
+        sheet,
+        "Hyperlinks: web, mail, internal, and the HYPERLINK function",
+    )?;
+    sheet.write_url(1, 0, Url::new("https://example.com").set_text("Example"))?;
+    sheet.write_url(2, 0, Url::new("mailto:nobody@example.com"))?;
+    sheet.write_url(
+        3,
+        0,
+        Url::new("internal:Links!A1").set_text("Back to the top"),
+    )?;
+    sheet.write_formula(4, 0, "=HYPERLINK(\"https://example.org\",\"function\")")?;
+    Ok(())
+}
+
+fn charts(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Charts")?;
+    title(sheet, "A column chart and a line chart over B2:C6")?;
+    for (i, (label, a, b)) in [
+        ("Jan", 10., 4.),
+        ("Feb", 40., 8.),
+        ("Mar", 50., 15.),
+        ("Apr", 20., 16.),
+        ("May", 10., 23.),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let row = i as u32 + 1;
+        sheet.write(row, 0, *label)?;
+        sheet.write(row, 1, *a)?;
+        sheet.write(row, 2, *b)?;
+    }
+    let mut column = Chart::new(ChartType::Column);
+    column
+        .add_series()
+        .set_categories(("Charts", 1, 0, 5, 0))
+        .set_values(("Charts", 1, 1, 5, 1))
+        .set_name("A");
+    column.title().set_name("Columns");
+    sheet.insert_chart(1, 4, &column)?;
+    let mut line = Chart::new(ChartType::Line);
+    line.add_series()
+        .set_categories(("Charts", 1, 0, 5, 0))
+        .set_values(("Charts", 1, 2, 5, 2))
+        .set_name("B");
+    sheet.insert_chart(17, 4, &line)?;
+    Ok(())
+}
+
+fn images(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Images")?;
+    title(sheet, "A small picture at B3 and another, scaled, at E3")?;
+    let image = Image::new_from_buffer(include_bytes!("data/dot.png"))?;
+    sheet.insert_image(2, 1, &image)?;
+    let scaled = Image::new_from_buffer(include_bytes!("data/dot.png"))?
+        .set_scale_width(3.)
+        .set_scale_height(2.)
+        .set_alt_text("a blue square");
+    sheet.insert_image(2, 4, &scaled)?;
+    Ok(())
+}
+
+fn print(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Print")?;
+    title(
+        sheet,
+        "Landscape, a header and footer, a print area, and sheet protection",
+    )?;
+    for row in 1..=20u32 {
+        sheet.write(row, 0, f64::from(row))?;
+        sheet.write(row, 1, f64::from(row * row))?;
+    }
+    sheet.set_landscape();
+    sheet.set_header("&CReport &P of &N");
+    sheet.set_footer("&L&D&RConfidential");
+    sheet.set_print_area(0, 0, 20, 1)?;
+    sheet.set_repeat_rows(0, 0)?;
+    sheet.protect();
+    let unlocked = Format::new().set_unlocked();
+    sheet.write_with_format(22, 0, "unlocked", &unlocked)?;
+    Ok(())
+}
+
+fn rich_text(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Rich")?;
+    title(sheet, "Rich text: formatting runs inside one cell")?;
+    let bold = Format::new().set_bold();
+    let red = Format::new().set_font_color("#FF0000").set_italic();
+    let plain = Format::new();
+    sheet.write_rich_string(
+        1,
+        0,
+        &[(&bold, "Bold"), (&plain, " then "), (&red, "red italic")],
+    )?;
+    sheet.write_rich_string(2, 0, &[(&plain, "Plain "), (&bold, "end")])?;
+    sheet.write(3, 0, "plain text")?;
+    Ok(())
+}
+
+fn macros(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Macros")?;
+    title(
+        sheet,
+        "An .xlsm with a VBA project (the rust_xlsxwriter sample)",
+    )?;
+    sheet.write(1, 0, 1)?;
+    sheet.write_formula(2, 0, "=A2+1")?;
+    let dir = tempfile_dir();
+    let project = dir.join("vbaProject.bin");
+    std::fs::write(&project, include_bytes!("data/vbaProject.bin")).map_err(XlsxError::IoError)?;
+    wb.add_vba_project(&project)?;
+    wb.set_vba_name("ThisWorkbook")?;
+    let sheet = wb.worksheet_from_index(0)?;
+    sheet.set_vba_name("Sheet1")?;
+    Ok(())
+}
+
+fn tempfile_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join("zcel-make-fixtures");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// `bytes` with `date1904="1"` on `<workbookPr>`, which the writer cannot
+/// set itself.
+fn with_1904_dates(bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i)?;
+        let name = entry.name()?.into_owned();
+        if name == "xl/workbook.xml" {
+            let mut xml = String::new();
+            entry.read_to_string(&mut xml)?;
+            let xml = if xml.contains("<workbookPr/>") {
+                xml.replace("<workbookPr/>", "<workbookPr date1904=\"1\"/>")
+            } else {
+                xml.replacen("<workbookPr", "<workbookPr date1904=\"1\"", 1)
+            };
+            assert!(
+                xml.contains("date1904"),
+                "workbook.xml has a workbookPr element"
+            );
+            out.start_file(name, zip::write::SimpleFileOptions::default())?;
+            out.write_all(xml.as_bytes())?;
+        } else {
+            out.raw_copy_file(entry)?;
+        }
+    }
+    Ok(out.finish()?.into_inner())
+}

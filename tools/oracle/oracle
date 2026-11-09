@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Runs Excel for Mac as zcel's compatibility oracle. See oracle.js for the
+# commands; this wrapper makes paths absolute and bounds the run, since a
+# dialog nobody dismisses would otherwise hang it.
+#
+#   tools/oracle/oracle open book.xlsx
+#   tools/oracle/oracle dump book.xlsx out.json
+#   tools/oracle/oracle resave book.xlsx [copy.xlsx]
+#   tools/oracle/oracle quit
+#
+# ORACLE_TIMEOUT (seconds, default 120) bounds each run.
+
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+command=${1:-}
+shift || true
+
+if [[ -z $command ]]; then
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+fi
+
+absolute() {
+    case $1 in
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s/%s\n' "$PWD" "$1" ;;
+    esac
+}
+
+args=()
+for arg in "$@"; do
+    args+=("$(absolute "$arg")")
+done
+
+timeout=${ORACLE_TIMEOUT:-120}
+# There is no `timeout` on a stock Mac; perl's alarm does the same job.
+exec perl -e 'alarm shift; exec @ARGV' "$timeout" \
+    osascript -l JavaScript "$here/oracle.js" "$command" "${args[@]}"
