@@ -904,6 +904,74 @@ pub fn implicit_from_file(src: &str) -> String {
     out
 }
 
+/// Formula text with the parameter names of LET and LAMBDA calls written
+/// as files store them, with an `_xlpm.` prefix: `LET(x,1,x*2)` becomes
+/// `LET(_xlpm.x,1,_xlpm.x*2)`. Text that does not tokenize is returned
+/// unchanged.
+pub fn params_to_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    // Every parameter name with the span of the call it belongs to.
+    let mut params: Vec<(String, usize, usize)> = Vec::new();
+    for (i, (token, _, _)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        let binds = name.eq_ignore_ascii_case("LET") || name.eq_ignore_ascii_case("LAMBDA");
+        if !binds || tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) {
+            continue;
+        }
+        // Walk the arguments at depth one: for LET every even one but the
+        // last, for LAMBDA every one but the last, is a name.
+        let mut depth = 0usize;
+        let mut arg_starts = vec![i + 2];
+        let mut end = tokens.len();
+        for (j, (t, _, _)) in tokens.iter().enumerate().skip(i + 1) {
+            match t {
+                Token::LParen => depth += 1,
+                Token::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = j;
+                        break;
+                    }
+                }
+                Token::Comma if depth == 1 => arg_starts.push(j + 1),
+                _ => {}
+            }
+        }
+        let last = arg_starts.len() - 1;
+        for (k, &start) in arg_starts.iter().enumerate() {
+            let is_name = k < last && (name.eq_ignore_ascii_case("LAMBDA") || k % 2 == 0);
+            if is_name && let Some((Token::Ident(p), _, _)) = tokens.get(start) {
+                params.push((p.clone(), i, end));
+            }
+        }
+    }
+    if params.is_empty() {
+        return src.to_owned();
+    }
+    let mut out = String::with_capacity(src.len() + 8 * params.len());
+    let mut copied = 0;
+    for (i, (token, start, _)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        let is_call = tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
+        let in_scope = params
+            .iter()
+            .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to);
+        if in_scope && !is_call && RefText::parse(name).is_none() {
+            out.push_str(&src[copied..*start]);
+            out.push_str("_xlpm.");
+            copied = *start;
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Formula text with function names, references and booleans upper-cased,
 /// as file formats store them. Defined names keep the case they were typed
 /// in, and string literals and spacing are untouched; text that does not
@@ -1945,6 +2013,15 @@ mod tests {
             implicit_to_file("@{1,2;3,4}+@(A1:B5 B3:C9)"),
             "SINGLE({1,2;3,4})+SINGLE((A1:B5 B3:C9))"
         );
+        assert_eq!(
+            params_to_file("LET(x,2,y,x+1,x*y)+x"),
+            "LET(_xlpm.x,2,_xlpm.y,_xlpm.x+1,_xlpm.x*_xlpm.y)+x"
+        );
+        assert_eq!(
+            params_to_file("SUM(LET(a,A1:A3,SUM(a)))*LET(b,1,b)"),
+            "SUM(LET(_xlpm.a,A1:A3,SUM(_xlpm.a)))*LET(_xlpm.b,1,_xlpm.b)"
+        );
+        assert_eq!(params_to_file("SUM(A1:A3)"), "SUM(A1:A3)");
     }
 
     #[test]

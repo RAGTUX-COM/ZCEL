@@ -577,3 +577,23 @@ fn calculation_options_round_trip() {
     assert!(!workbook.contains("calcMode"), "{workbook}");
     assert!(!workbook.contains("iterate"), "{workbook}");
 }
+
+#[test]
+fn let_parameters_carry_their_file_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_core::Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, at("A1"), "3").unwrap();
+    book.set_input(s, at("B1"), "=LET(x,A1,y,x+1,x*y)").unwrap();
+    assert_eq!(book.get(s, at("B1")), Some(&CellValue::Number(12.)));
+    let saved = dir.path().join("let.xlsx");
+    zcel_io::save(&book, s, &saved).unwrap();
+    let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
+    assert!(
+        sheet.contains("_xlfn.LET(_xlpm.x,A1,_xlpm.y,_xlpm.x+1,_xlpm.x*_xlpm.y)</f>"),
+        "{sheet}"
+    );
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(again.input(s, at("B1")), Some("=LET(x,A1,y,x+1,x*y)"));
+    assert_eq!(again.get(s, at("B1")), Some(&CellValue::Number(12.)));
+}

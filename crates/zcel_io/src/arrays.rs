@@ -24,7 +24,9 @@ use crate::layout::{attributes, read_entry};
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
 /// before functions newer than Excel 2007.
 pub(crate) fn strip_prefixes(text: &str) -> String {
-    text.replace("_xlfn._xlws.", "").replace("_xlfn.", "")
+    text.replace("_xlfn._xlws.", "")
+        .replace("_xlfn.", "")
+        .replace("_xlpm.", "")
 }
 
 /// Formula text as zcel writes it, from the text in a file.
@@ -42,6 +44,7 @@ pub(crate) fn from_file(text: &str) -> String {
 /// function prefixes.
 pub(crate) fn to_file(src: &str) -> String {
     let src = formula::implicit_to_file(&formula::spill_refs_to_file(&formula::canonical(src)));
+    let src = formula::params_to_file(&src);
     // The writer takes a formula ending in `}` for an old-style array
     // formula and drops its braces.
     if src.trim_end().ends_with('}') {
