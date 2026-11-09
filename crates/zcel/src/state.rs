@@ -34,6 +34,7 @@ mod names;
 
 use names::NameStep;
 
+mod hidden;
 mod merges;
 mod validation;
 
@@ -82,18 +83,20 @@ struct Change {
     names: Option<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
-    /// A row or column size, to put back.
+    /// A row or column size, or lines hidden or shown, to put back.
     size: Option<SizeStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
 
-/// Reversing a change to one row's height or one column's width: the
-/// setting it had before, in the book's units.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Reversing a change to one row's height or one column's width (the
+/// setting it had before, in the book's units), or to which lines are
+/// hidden (each line and whether it was hidden before).
+#[derive(Debug, Clone, PartialEq)]
 enum SizeStep {
     Row(u32, Option<RowHeight>),
     Col(u32, Option<f32>),
+    Hidden(Axis, Vec<(u32, bool)>),
 }
 
 /// The rows zcel fitted to their wrapped text on a sheet, and the state
@@ -550,11 +553,18 @@ impl GridState {
     }
 
     /// Resizes a column to `width` pixels. The book keeps the width in
-    /// characters, so it means the same in other spreadsheets. This changes
-    /// the document without recording an undo step, for the steps of a
-    /// drag; [`GridState::record_col_resize`] records the whole drag.
+    /// characters, so it means the same in other spreadsheets. Dragged
+    /// below the minimum width, the column hides instead, keeping its
+    /// width; dragged back out, it shows again. This changes the document
+    /// without recording an undo step, for the steps of a drag;
+    /// [`GridState::record_col_resize`] records the whole drag.
     pub fn set_col_width(&mut self, col: u32, width: f32) {
-        let width = width.max(MIN_COL_WIDTH).round();
+        if width < MIN_COL_WIDTH {
+            self.drag_shut(Axis::Cols, col, true);
+            return;
+        }
+        self.drag_shut(Axis::Cols, col, false);
+        let width = width.round();
         if width == self.col_width(col) {
             return;
         }
@@ -570,10 +580,23 @@ impl GridState {
     }
 
     /// Records a finished column resize from `before` (see
-    /// [`GridState::col_width_setting`]) as one undoable step.
+    /// [`GridState::col_width_setting`]) as one undoable step. A drag
+    /// that shut the column hid it, with the width it had before.
     pub fn record_col_resize(&mut self, col: u32, before: Option<f32>) {
-        if self.col_width_setting(col) != before {
+        if self.is_col_hidden(col) {
+            self.book.set_col_width(self.sheet, col, before);
+            self.record_size(SizeStep::Hidden(Axis::Cols, vec![(col, false)]));
+        } else if self.col_width_setting(col) != before {
             self.record_size(SizeStep::Col(col, before));
+        }
+    }
+
+    /// Hides or shows a line being dragged shut or back out.
+    fn drag_shut(&mut self, axis: Axis, line: u32, shut: bool) {
+        if self.book.is_line_hidden(self.sheet, axis, line) != shut {
+            self.book.set_line_hidden(self.sheet, axis, line, shut);
+            self.revision += 1;
+            self.origin = self.clamp_origin(self.origin);
         }
     }
 
@@ -585,6 +608,11 @@ impl GridState {
     }
 
     fn record_size(&mut self, size: SizeStep) {
+        self.record_size_from(size, self.view());
+    }
+
+    /// Records a size or hidden-lines step made from `view`.
+    fn record_size_from(&mut self, size: SizeStep, view: View) {
         self.undo.push(Change {
             edits: Vec::new(),
             formats: None,
@@ -593,7 +621,7 @@ impl GridState {
             names: None,
             validation: None,
             size: Some(size),
-            view: self.view(),
+            view,
         });
         self.redo.clear();
     }
@@ -611,6 +639,7 @@ impl GridState {
                 self.book.set_col_width(sheet, col, before);
                 SizeStep::Col(col, now)
             }
+            SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
         }
     }
 
@@ -654,11 +683,18 @@ impl GridState {
 
     /// Resizes a row to `height` pixels, as someone dragging its edge
     /// does: the height is kept even when its text changes. The book
-    /// keeps the height in points. This changes the document without
-    /// recording an undo step, for the steps of a drag;
-    /// [`GridState::record_row_resize`] records the whole drag.
+    /// keeps the height in points. Dragged below the minimum height, the
+    /// row hides instead, keeping its height; dragged back out, it shows
+    /// again. This changes the document without recording an undo step,
+    /// for the steps of a drag; [`GridState::record_row_resize`] records
+    /// the whole drag.
     pub fn set_row_height(&mut self, row: u32, height: f32) {
-        let height = height.max(MIN_ROW_H).round();
+        if height < MIN_ROW_H {
+            self.drag_shut(Axis::Rows, row, true);
+            return;
+        }
+        self.drag_shut(Axis::Rows, row, false);
+        let height = height.round();
         let setting = Some(RowHeight::custom(Self::pixels_to_points(height)));
         if self.row_height_setting(row) == setting {
             return;
@@ -669,9 +705,13 @@ impl GridState {
     }
 
     /// Records a finished row resize from `before` (see
-    /// [`GridState::row_height_setting`]) as one undoable step.
+    /// [`GridState::row_height_setting`]) as one undoable step. A drag
+    /// that shut the row hid it, with the height it had before.
     pub fn record_row_resize(&mut self, row: u32, before: Option<RowHeight>) {
-        if self.row_height_setting(row) != before {
+        if self.is_row_hidden(row) {
+            self.book.set_row_height(self.sheet, row, before);
+            self.record_size(SizeStep::Hidden(Axis::Rows, vec![(row, false)]));
+        } else if self.row_height_setting(row) != before {
             self.record_size(SizeStep::Row(row, before));
         }
     }
@@ -837,8 +877,13 @@ impl GridState {
         }
     }
 
+    /// Right edge of `col` on screen, relative to the cell area.
+    pub fn col_right(&self, col: u32) -> f32 {
+        self.col_offset(col) + self.shown_col_width(col)
+    }
+
     /// Width of the columns from `from` up to `to`, in pixels (negative
-    /// when `to` is left of `from`).
+    /// when `to` is left of `from`). Hidden columns take no space.
     pub fn col_span(&self, from: u32, to: u32) -> f32 {
         let (lo, hi, sign) = if to >= from {
             (from, to, 1.)
@@ -846,27 +891,34 @@ impl GridState {
             (to, from, -1.)
         };
         let default = self.default_col_width();
+        let shown = hi - lo - self.book.hidden_cols_in(self.sheet, lo..hi);
         let custom: f32 = self
             .book
             .col_widths(self.sheet)
-            .filter(|(c, _)| (lo..hi).contains(c))
+            .filter(|(c, _)| (lo..hi).contains(c) && !self.is_col_hidden(*c))
             .map(|(c, _)| self.col_width(c) - default)
             .sum();
-        sign * ((hi - lo) as f32 * default + custom)
+        sign * (shown as f32 * default + custom)
     }
 
     /// Scrolling columns from the origin that fit fully beside the frozen
-    /// ones (at least one).
+    /// ones (at least one), hidden columns skipped.
     pub fn visible_cols(&self) -> u32 {
         let room = self.scroll_width();
         let mut width = 0.;
         let mut count = 0;
-        for col in self.origin.col..MAX_COLS {
+        let mut col = self.book.step_visible_cols(self.sheet, self.origin.col, 0);
+        loop {
             width += self.col_width(col);
             if width > room {
                 break;
             }
             count += 1;
+            let next = self.book.step_visible_cols(self.sheet, col, 1);
+            if next == col {
+                break;
+            }
+            col = next;
         }
         count.max(1)
     }
@@ -874,10 +926,14 @@ impl GridState {
     /// The leftmost scrolling origin column that still shows `col` fully.
     fn leftmost_origin_showing(&self, col: u32) -> u32 {
         let (first, room) = (self.frozen().cols, self.scroll_width());
-        let mut start = col;
-        let mut width = self.col_width(col);
-        while start > first && width + self.col_width(start - 1) <= room {
-            start -= 1;
+        let mut start = self.book.step_visible_cols(self.sheet, col, 0);
+        let mut width = self.col_width(start);
+        while start > first {
+            let before = self.book.step_visible_cols(self.sheet, start, -1);
+            if before == start || before < first || width + self.col_width(before) > room {
+                break;
+            }
+            start = before;
             width += self.col_width(start);
         }
         start
@@ -1041,14 +1097,28 @@ impl GridState {
         self.select(to, extend);
     }
 
-    /// `from` moved by `rows` rows, skipping hidden ones, and `cols` columns.
-    fn step(&self, from: CellRef, rows: i64, cols: i64) -> CellRef {
-        let to = from.offset(0, cols);
-        if rows == 0 {
-            return to;
+    /// `line` itself when visible, otherwise the nearest visible line
+    /// after it, or before it when `back` (or whichever exists).
+    fn nearest_visible(&self, axis: Axis, line: u32, back: bool) -> u32 {
+        let on = self.book.step_visible(self.sheet, axis, line, 0);
+        if back && on > line {
+            self.book.step_visible(self.sheet, axis, on, -1)
+        } else {
+            on
         }
-        let row = self.book.step_visible_rows(self.sheet, from.row, rows);
-        CellRef::new(row, to.col)
+    }
+
+    /// `from` moved by `rows` rows and `cols` columns, skipping hidden
+    /// ones (a move of zero stays put, hidden or not).
+    fn step(&self, from: CellRef, rows: i64, cols: i64) -> CellRef {
+        let mut to = from;
+        if rows != 0 {
+            to.row = self.book.step_visible_rows(self.sheet, from.row, rows);
+        }
+        if cols != 0 {
+            to.col = self.book.step_visible_cols(self.sheet, from.col, cols);
+        }
+        to
     }
 
     /// Cmd/Ctrl + arrow: jump to the edge of the current data region.
@@ -1058,7 +1128,11 @@ impl GridState {
         }
         let from = if extend { self.extent } else { self.active };
         let mut to = self.book.jump(self.sheet, from, dir);
-        to.row = self.book.step_visible_rows(self.sheet, to.row, 0);
+        // Landing on a hidden line, settle on the nearest visible one in
+        // the direction of travel.
+        let back = matches!(dir, Direction::Up | Direction::Left);
+        to.row = self.nearest_visible(Axis::Rows, to.row, back);
+        to.col = self.nearest_visible(Axis::Cols, to.col, back);
         self.select(to, extend);
     }
 
@@ -1748,7 +1822,7 @@ impl GridState {
         if let Some(col) = col.filter(|c| *c >= frozen.cols) {
             if col < origin.col {
                 origin.col = col;
-            } else if self.col_offset(col + 1) > self.viewport_width {
+            } else if self.col_right(col) > self.viewport_width {
                 origin.col = self.leftmost_origin_showing(col);
             }
         }
@@ -1761,13 +1835,16 @@ impl GridState {
             .row
             .min(self.topmost_origin_showing(MAX_ROWS - 1))
             .max(frozen.rows);
+        let col = origin
+            .col
+            .min(self.leftmost_origin_showing(MAX_COLS - 1))
+            .max(frozen.cols);
         CellRef::new(
             self.book
                 .step_visible_rows(self.sheet, row, 0)
                 .max(frozen.rows),
-            origin
-                .col
-                .min(self.leftmost_origin_showing(MAX_COLS - 1))
+            self.book
+                .step_visible_cols(self.sheet, col, 0)
                 .max(frozen.cols),
         )
     }
@@ -2188,10 +2265,14 @@ mod tests {
         assert_eq!(s.origin(), at("C1"));
         s.select(at("A1"), false);
         assert_eq!(s.origin(), at("A1"));
-        // Widths snap to whole pixels, have a minimum, and reset to default.
-        s.set_col_width(1, 2.4);
+        // Widths snap to whole pixels, hide below the minimum, and reset to
+        // default.
+        s.set_col_width(1, MIN_COL_WIDTH + 0.4);
         assert_eq!(s.col_width(1), MIN_COL_WIDTH);
+        s.set_col_width(1, 2.4);
+        assert!(s.is_col_hidden(1));
         s.set_col_width(1, s.default_col_width());
+        assert!(!s.is_col_hidden(1));
         assert_eq!(s.book.col_widths(s.sheet()).count(), 0);
         // The last columns stay reachable but the view cannot pass them.
         s.scroll_by(0, i64::from(MAX_COLS));
@@ -2237,11 +2318,12 @@ mod tests {
         assert_eq!(s.visible_rows(), 10);
         s.book.set_row_hidden(s.sheet(), 1, false);
 
-        // Heights snap to whole pixels, have a minimum, and dragging to the
-        // default height still counts as set.
+        // Heights snap to whole pixels, hide below the minimum, and dragging
+        // to the default height still counts as set.
         s.set_row_height(1, 0.4);
-        assert_eq!(s.row_height(1), MIN_ROW_H);
+        assert!(s.is_row_hidden(1));
         s.set_row_height(1, DEFAULT_ROW_H);
+        assert!(!s.is_row_hidden(1));
         assert_eq!(s.row_height_setting(1), Some(RowHeight::custom(15.)));
         // Fitting to nothing clears it, and is undoable.
         s.fit_row_height(1, None);

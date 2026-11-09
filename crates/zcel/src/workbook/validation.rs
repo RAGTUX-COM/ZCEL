@@ -966,7 +966,7 @@ impl Workbook {
         let (origin, frozen) = (self.state.origin(), self.state.frozen());
         let under = (cell.row >= frozen.rows && cell.row < origin.row)
             || (cell.col >= frozen.cols && cell.col < origin.col);
-        !under && !self.state.is_row_hidden(cell.row)
+        !under && !self.state.is_row_hidden(cell.row) && !self.state.is_col_hidden(cell.col)
     }
 
     /// Circles around invalid data, the active cell's dropdown button and

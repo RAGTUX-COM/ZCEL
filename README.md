@@ -47,7 +47,8 @@ formats, and colour scales, data bars and icon sets), data validation
 rules (whole numbers, decimals, lists, dates, times, text lengths and custom
 formulas, with their input messages and error alerts, including the
 extension form Excel uses for lists read from other sheets), column widths,
-frozen panes, hidden sheets, merged cells and the 1904 date system. Saving
+row heights, hidden rows and columns, frozen panes, hidden sheets, merged
+cells and the 1904 date system. Saving
 an .xlsm file keeps its VBA project. Opening a file reports what zcel does
 not keep (charts, pictures, comments, tables and so on) and what it did
 not understand, so nothing is lost in silence.

@@ -69,100 +69,6 @@ pub struct FilterSnapshot {
 }
 
 impl Book {
-    // ---- Hidden rows -----------------------------------------------------
-
-    pub fn is_row_hidden(&self, sheet: SheetId, row: u32) -> bool {
-        self.grid(sheet)
-            .is_some_and(|g| g.hidden_rows.contains(&row))
-    }
-
-    /// Hides or shows a row, as files record them; filters hide rows too.
-    pub fn set_row_hidden(&mut self, sheet: SheetId, row: u32, hidden: bool) {
-        if let Some(grid) = self.grid_mut(sheet) {
-            if hidden {
-                grid.hidden_rows.insert(row);
-            } else {
-                grid.hidden_rows.remove(&row);
-            }
-        }
-    }
-
-    /// Every hidden row, in order.
-    pub fn hidden_rows(&self, sheet: SheetId) -> impl Iterator<Item = u32> + '_ {
-        self.grid(sheet)
-            .into_iter()
-            .flat_map(|g| g.hidden_rows.iter().copied())
-    }
-
-    /// How many rows of `rows` are hidden.
-    pub fn hidden_rows_in(&self, sheet: SheetId, rows: std::ops::Range<u32>) -> u32 {
-        self.grid(sheet).map_or(0, |g| {
-            // At most MAX_ROWS of them, which fits in a u32.
-            g.hidden_rows.range(rows).count() as u32
-        })
-    }
-
-    /// The row `count` visible rows down (or up, for a negative count) from
-    /// `row`, stopping at the last visible row in that direction. From a
-    /// hidden row, a count of zero finds the next visible row down, or else
-    /// the one above.
-    pub fn step_visible_rows(&self, sheet: SheetId, row: u32, count: i64) -> u32 {
-        let hidden = |r: u32| self.is_row_hidden(sheet, r);
-        let next = |r: u32, down: bool| -> Option<u32> {
-            let mut r = r;
-            loop {
-                r = if down {
-                    Some(r + 1).filter(|r| *r < MAX_ROWS)?
-                } else {
-                    r.checked_sub(1)?
-                };
-                if !hidden(r) {
-                    return Some(r);
-                }
-            }
-        };
-        let mut at = row;
-        if hidden(at) {
-            match next(at, true).or_else(|| next(at, false)) {
-                Some(r) => at = r,
-                None => return row,
-            }
-        }
-        // Skipping a long hidden run row by row is still quick, but a
-        // count of millions should not walk visible rows one at a time
-        // when there are no hidden rows in the way.
-        let down = count > 0;
-        let mut left = count.unsigned_abs();
-        while left > 0 {
-            let plain = if down {
-                let end = self
-                    .grid(sheet)
-                    .and_then(|g| g.hidden_rows.range(at + 1..).next().copied());
-                u64::from(end.unwrap_or(MAX_ROWS) - at - 1)
-            } else {
-                let start = self
-                    .grid(sheet)
-                    .and_then(|g| g.hidden_rows.range(..at).next_back().copied());
-                u64::from(at - start.map_or(0, |s| s + 1))
-            };
-            if plain > 0 {
-                // `plain` is a row distance, so it fits in a u32.
-                let step = plain.min(left) as u32;
-                at = if down { at + step } else { at - step };
-                left -= u64::from(step);
-                continue;
-            }
-            match next(at, down) {
-                Some(r) => {
-                    at = r;
-                    left -= 1;
-                }
-                None => break,
-            }
-        }
-        at
-    }
-
     // ---- AutoFilter ------------------------------------------------------
 
     pub fn auto_filter(&self, sheet: SheetId) -> Option<&AutoFilter> {
@@ -316,15 +222,10 @@ fn data_end(grid: &Grid, range: CellRange) -> u32 {
     end
 }
 
-/// Moves hidden rows and the filter for rows or columns inserted or
-/// deleted. A filter whose cells are all deleted goes, showing its rows.
+/// Moves the filter for rows or columns inserted or deleted (hidden rows
+/// move in `hidden.rs`). A filter whose cells are all deleted goes,
+/// showing its rows.
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
-    if edit.axis == Axis::Rows {
-        grid.hidden_rows = std::mem::take(&mut grid.hidden_rows)
-            .into_iter()
-            .filter_map(|row| edit.map_line(row))
-            .collect();
-    }
     let Some(filter) = grid.filter.take() else {
         return;
     };
@@ -526,27 +427,5 @@ mod tests {
         assert_eq!(col("A"), ["Fruit", "Fig", "pear", "Apple", "", "apple"]);
         assert_eq!(col("B"), ["Qty", "4", "5", "3", "2", "1"]);
         assert_eq!(hidden(&book), [3, 5]);
-    }
-
-    #[test]
-    fn stepping_skips_hidden_rows() {
-        let mut book = Book::new();
-        for row in [1, 2, 3, 7] {
-            book.set_row_hidden(S, row, true);
-        }
-        assert_eq!(book.step_visible_rows(S, 0, 1), 4);
-        assert_eq!(book.step_visible_rows(S, 4, -1), 0);
-        assert_eq!(book.step_visible_rows(S, 4, 3), 8);
-        assert_eq!(book.step_visible_rows(S, 8, -4), 0);
-        assert_eq!(book.step_visible_rows(S, 0, -1), 0, "stops at the top");
-        assert_eq!(book.step_visible_rows(S, 2, 0), 4, "off a hidden row");
-        assert_eq!(
-            book.step_visible_rows(S, 0, i64::from(MAX_ROWS)),
-            MAX_ROWS - 1
-        );
-        assert_eq!(book.step_visible_rows(S, 10, 100), 110);
-        assert_eq!(book.hidden_rows_in(S, 0..7), 3);
-        book.set_row_hidden(S, MAX_ROWS - 1, true);
-        assert_eq!(book.step_visible_rows(S, MAX_ROWS - 1, 0), MAX_ROWS - 2);
     }
 }

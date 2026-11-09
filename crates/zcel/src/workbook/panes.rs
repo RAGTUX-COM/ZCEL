@@ -160,7 +160,7 @@ impl Workbook {
                     cols,
                     (left, right),
                     |col| self.col_x(col),
-                    |col| self.state.col_width(col),
+                    |col| self.state.shown_col_width(col),
                 ) else {
                     continue;
                 };

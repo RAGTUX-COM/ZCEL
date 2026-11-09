@@ -24,10 +24,6 @@ impl GridState {
         self.book.auto_filter(self.sheet)
     }
 
-    pub fn is_row_hidden(&self, row: u32) -> bool {
-        self.book.is_row_hidden(self.sheet, row)
-    }
-
     /// Sorts by the active cell's column, as one undoable step. Inside a
     /// filter this sorts the filter's rows. A single selected cell sorts
     /// the block of data around it, leaving out a first row that looks

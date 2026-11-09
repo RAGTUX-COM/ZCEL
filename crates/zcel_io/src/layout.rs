@@ -1,6 +1,6 @@
 //! Column widths, row heights, cell number formats and styles, hidden
-//! rows, the AutoFilter and frozen panes from an xlsx package, which
-//! calamine does not expose.
+//! rows and columns, the AutoFilter and frozen panes from an xlsx
+//! package, which calamine does not expose.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -9,7 +9,9 @@ use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
-use zcel_core::{AutoFilter, CellRange, CellRef, CellStyle, ColumnFilter, Frozen, RowHeight};
+use zcel_core::{
+    AutoFilter, CellRange, CellRef, CellStyle, ColumnFilter, Frozen, MAX_COLS, RowHeight,
+};
 use zip::ZipArchive;
 
 /// Column ranges wider than this are styling for "every other column", not
@@ -29,6 +31,8 @@ pub struct SheetLayout {
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
     pub hidden_rows: Vec<u32>,
+    /// Zero-based columns marked hidden.
+    pub hidden_cols: Vec<u32>,
     /// The worksheet's AutoFilter, with the columns filtered by a list of
     /// values. Other kinds of criteria are left out; the rows they hid
     /// are still in `hidden_rows`.
@@ -248,7 +252,11 @@ fn sheet_layout(
                         .and_then(|h| h.parse::<f32>().ok())
                         .filter(|h| *h > 0.);
                 }
-                "col" => layout.widths.extend(col_widths(&attributes(&e))),
+                "col" => {
+                    let attrs = attributes(&e);
+                    layout.widths.extend(col_widths(&attrs));
+                    layout.hidden_cols.extend(hidden_cols(&attrs));
+                }
                 "row" => {
                     let attrs = attributes(&e);
                     let on = |key: &str| {
@@ -384,23 +392,41 @@ fn frozen_pane(pane: &HashMap<String, String>, top_left: CellRef) -> Frozen {
     )
 }
 
-/// The zero-based columns and width (in characters) a `<col>` element sets.
-fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, f32)> {
-    let custom = matches!(
-        col.get("customWidth").map(String::as_str),
-        Some("1" | "true")
-    );
+/// Whether a `<col>` element's attribute is on.
+fn col_flag(col: &HashMap<String, String>, key: &str) -> bool {
+    matches!(col.get(key).map(String::as_str), Some("1" | "true"))
+}
+
+/// The zero-based columns a `<col>` element covers, `min` to `max`
+/// inclusive as the file counts them from 1.
+fn col_span(col: &HashMap<String, String>) -> Option<std::ops::Range<u32>> {
     let number = |key: &str| col.get(key).and_then(|v| v.parse::<f64>().ok());
-    let (Some(min), Some(max), Some(width), true) =
-        (number("min"), number("max"), number("width"), custom)
+    let (min, max) = (number("min")? as u32, number("max")? as u32);
+    (min != 0 && max >= min).then(|| min - 1..max.min(MAX_COLS))
+}
+
+/// The zero-based columns and width (in characters) a `<col>` element
+/// sets. A hidden column saved with a width of zero has no width of its
+/// own: shown again, it takes the default.
+fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, f32)> {
+    let width = col.get("width").and_then(|v| v.parse::<f64>().ok());
+    let (Some(span), Some(width), true) = (col_span(col), width, col_flag(col, "customWidth"))
     else {
         return Vec::new();
     };
-    let (min, max) = (min as u32, max as u32);
-    if min == 0 || max < min || max - min >= MAX_SPAN {
+    if span.len() >= MAX_SPAN as usize || (width <= 0. && col_flag(col, "hidden")) {
         return Vec::new();
     }
-    (min - 1..max).map(|col| (col, width as f32)).collect()
+    span.map(|col| (col, width as f32)).collect()
+}
+
+/// The zero-based columns a `<col>` element hides. Hiding every column
+/// from one to the last is common, so the span is not capped.
+fn hidden_cols(col: &HashMap<String, String>) -> Vec<u32> {
+    if !col_flag(col, "hidden") {
+        return Vec::new();
+    }
+    col_span(col).into_iter().flatten().collect()
 }
 
 #[cfg(test)]
@@ -434,6 +460,9 @@ mod tests {
             <col min="3" max="4" width="9.140625" customWidth="1"/>
             <col min="5" max="5" width="30" style="2"/>
             <col min="6" max="16384" width="12" customWidth="1"/>
+            <col min="7" max="7" width="0" hidden="1" customWidth="1"/>
+            <col min="8" max="8" width="13.5" hidden="1" customWidth="1"/>
+            <col min="20" max="16384" width="0" hidden="1" customWidth="1"/>
             </cols><sheetData>
             <row r="1"><c r="A1" s="1"><v>5</v></c><c r="B1"><v>1</v></c><c r="C1" s="3"/></row>
             <row r="2"><c r="B2" s="2"/></row>
@@ -443,8 +472,13 @@ mod tests {
         let layout = sheet_layout(xml.as_bytes(), &styles, &[]);
         assert_eq!(
             layout.widths,
-            [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625)]
+            [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625), (7, 13.5)],
+            "a hidden column keeps a width it has; a zero width is none"
         );
+        let mut hidden = layout.hidden_cols.clone();
+        assert_eq!(hidden.drain(..2).collect::<Vec<_>>(), [6, 7]);
+        assert_eq!(hidden.len(), (MAX_COLS - 19) as usize, "T to the end");
+        assert_eq!((hidden[0], hidden[hidden.len() - 1]), (19, MAX_COLS - 1));
         let a1: CellRef = "A1".parse().unwrap();
         let b2: CellRef = "B2".parse().unwrap();
         assert_eq!(
