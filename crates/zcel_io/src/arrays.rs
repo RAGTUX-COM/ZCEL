@@ -32,6 +32,35 @@ pub(crate) fn strip_prefixes(text: &str) -> String {
     formula::optional_params_from_file(&text)
 }
 
+/// Functions newer than the writer's own list of ones to prefix, which
+/// Excel does not recognise without `_xlfn.` in the file.
+const WRITER_LACKS: &[&str] = &["REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE"];
+
+/// Formula text with `_xlfn.` before the calls of the functions in
+/// [`WRITER_LACKS`].
+fn future_prefixes(src: &str) -> String {
+    let mut out = src.to_owned();
+    for name in WRITER_LACKS {
+        let call = format!("{name}(");
+        let mut from = 0;
+        while let Some(i) = out[from..].find(&call) {
+            let at = from + i;
+            let starts_word = at == 0
+                || !out[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+            if starts_word {
+                out.insert_str(at, "_xlfn.");
+                from = at + "_xlfn.".len() + call.len();
+            } else {
+                from = at + call.len();
+            }
+        }
+    }
+    out
+}
+
 /// Formula text as zcel writes it, from the text in a file.
 pub(crate) fn from_file(text: &str) -> String {
     let src = strip_prefixes(text);
@@ -48,6 +77,7 @@ pub(crate) fn from_file(text: &str) -> String {
 pub(crate) fn to_file(src: &str) -> String {
     let src = formula::implicit_to_file(&formula::spill_refs_to_file(&formula::canonical(src)));
     let src = formula::params_to_file(&formula::eta_to_file(&src));
+    let src = future_prefixes(&src);
     // The writer takes a formula ending in `}` for an old-style array
     // formula and drops its braces.
     if src.trim_end().ends_with('}') {
@@ -304,6 +334,7 @@ mod tests {
                 "LAMBDA(_xlpm.x,_xlop.y,IF(ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(5)",
             ),
             ("MAP(A1:A3,SQRT)", "MAP(A1:A3,_xleta.SQRT)"),
+            ("REGEXTEST(A1,\"x\")", "_xlfn.REGEXTEST(A1,\"x\")"),
             ("Apply(SQRT,16)", "Apply(_xleta.SQRT,16)"),
             ("SUM(MAP(A1:A3,AddOne))", "SUM(MAP(A1:A3,AddOne))"),
             (

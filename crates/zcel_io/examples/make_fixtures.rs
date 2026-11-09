@@ -57,6 +57,7 @@ fn main() -> Result<()> {
         ("functions3.xlsx", functions3),
         ("functions4.xlsx", functions4),
         ("functions5.xlsx", functions5),
+        ("functions6.xlsx", functions6),
         ("dates-1904.xlsx", dates_1904),
         ("hidden-sheets.xlsx", hidden_sheets),
         ("filters.xlsx", filters),
@@ -1634,6 +1635,106 @@ fn functions5(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
         sheet.write_formula(row, 4, *formula)?;
     }
     sheet.set_column_width(3, 60)?;
+    Ok(())
+}
+
+/// The sixth batch of M4 functions: regular expressions, and CELL and INFO
+/// over cells with number formats, alignment, protection and a set width.
+fn functions6(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Info")?;
+    // A1:A12: numbers in the built-in formats CELL("format") codes; B1 a
+    // right-aligned text, B2 an unlocked cell, column C 20 wide.
+    let formats = [
+        "0",
+        "#,##0",
+        "0.00",
+        "#,##0.00",
+        "$#,##0_);($#,##0)",
+        "$#,##0_);[Red]($#,##0)",
+        "0%",
+        "0.00E+00",
+        "m/d/yy",
+        "d-mmm-yy",
+        "h:mm AM/PM",
+        "h:mm:ss",
+    ];
+    for (i, code) in formats.iter().enumerate() {
+        let format = Format::new().set_num_format(*code);
+        sheet.write_with_format(i as u32, 0, 1234.5, &format)?;
+    }
+    sheet.write_with_format(0, 1, "right", &Format::new().set_align(FormatAlign::Right))?;
+    sheet.write_with_format(1, 1, 7, &Format::new().set_unlocked())?;
+    sheet.write(2, 1, "left")?;
+    sheet.set_column_width(2, 20)?;
+    let formulas = [
+        "=_xlfn.REGEXTEST(\"Hello World\",\"o W\")",
+        "=_xlfn.REGEXTEST(\"Hello World\",\"^hello\")",
+        "=_xlfn.REGEXTEST(\"Hello World\",\"^hello\",1)",
+        "=_xlfn.REGEXTEST(\"abc123\",\"\\d+\")",
+        "=_xlfn.REGEXTEST(\"abc\",\"[\")",
+        "=_xlfn.REGEXTEST(123,\"2\")",
+        "=_xlfn.REGEXEXTRACT(\"Phone: 555-1234 and 555-9876\",\"\\d{3}-\\d{4}\")",
+        "=TEXTJOIN(\"|\",,_xlfn.REGEXEXTRACT(\"Phone: 555-1234 and 555-9876\",\"\\d{3}-\\d{4}\",1))",
+        "=TEXTJOIN(\"|\",,_xlfn.REGEXEXTRACT(\"Phone: 555-1234 and 555-9876\",\"(\\d{3})-(\\d{4})\",2))",
+        "=_xlfn.REGEXEXTRACT(\"abc\",\"\\d\")",
+        "=_xlfn.REGEXEXTRACT(\"abc\",\"(x)?b\",2)",
+        "=SUM(--_xlfn.REGEXEXTRACT(\"a1b22c333\",\"\\d+\",1))",
+        "=_xlfn.REGEXEXTRACT(\"Hello World\",\"(?<first>\\w+)\")",
+        "=_xlfn.REGEXREPLACE(\"Hello World\",\"o\",\"0\")",
+        "=_xlfn.REGEXREPLACE(\"Hello World\",\"o\",\"0\",2)",
+        "=_xlfn.REGEXREPLACE(\"Hello World\",\"(\\w+) (\\w+)\",\"$2 $1\")",
+        "=_xlfn.REGEXREPLACE(\"Hello World\",\"o\",\"0\",-1)",
+        "=_xlfn.REGEXREPLACE(\"Hello World\",\"o\",\"0\",5)",
+        "=_xlfn.REGEXREPLACE(\"aaa\",\"a*\",\"-\")",
+        "=_xlfn.REGEXREPLACE(\"Hello\",\"l\",\"$0$0\")",
+        "=_xlfn.REGEXREPLACE(\"abc\",\"(a)(b)(c)\",\"$3$2$1\")",
+        "=_xlfn.REGEXREPLACE(\"abc\",\"b\",\"$$\")",
+        "=_xlfn.REGEXREPLACE(\"abc\",\"\",\"-\")",
+        "=CELL(\"address\",B2)",
+        "=CELL(\"col\",B2)",
+        "=CELL(\"row\",B2)",
+        "=CELL(\"contents\",A1)",
+        "=CELL(\"contents\",D1:D3)",
+        "=CELL(\"type\",A1)",
+        "=CELL(\"type\",B1)",
+        "=CELL(\"type\",D1)",
+        "=CELL(\"format\",A1)",
+        "=CELL(\"format\",A2)",
+        "=CELL(\"format\",A3)",
+        "=CELL(\"format\",A4)",
+        "=CELL(\"format\",A5)",
+        "=CELL(\"format\",A6)",
+        "=CELL(\"format\",A7)",
+        "=CELL(\"format\",A8)",
+        "=CELL(\"format\",A9)",
+        "=CELL(\"format\",A10)",
+        "=CELL(\"format\",A11)",
+        "=CELL(\"format\",A12)",
+        "=CELL(\"format\",B1)",
+        "=CELL(\"prefix\",B1)",
+        "=CELL(\"prefix\",B3)",
+        "=CELL(\"prefix\",A1)",
+        "=CELL(\"protect\",A1)",
+        "=CELL(\"protect\",B2)",
+        "=INDEX(CELL(\"width\",A1),1)",
+        "=INDEX(CELL(\"width\",A1),2)",
+        "=INDEX(CELL(\"width\",C1),1)",
+        "=INDEX(CELL(\"width\",C1),2)",
+        "=CELL(\"color\",A5)",
+        "=CELL(\"color\",A6)",
+        "=CELL(\"parentheses\",A5)",
+        "=CELL(\"nothing\",A1)",
+        "=INFO(\"numfile\")",
+        "=INFO(\"recalc\")",
+        "=INFO(\"nothing\")",
+    ];
+    for (i, formula) in formulas.iter().enumerate() {
+        let row = i as u32;
+        sheet.write(row, 4, *formula)?;
+        sheet.write_formula(row, 5, *formula)?;
+    }
+    sheet.set_column_width(4, 70)?;
     Ok(())
 }
 

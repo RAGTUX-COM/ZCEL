@@ -139,6 +139,7 @@ fn modern_array_function(name: &str) -> bool {
             | "MAKEARRAY"
             | "GROUPBY"
             | "PIVOTBY"
+            | "REGEXEXTRACT"
     )
 }
 

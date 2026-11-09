@@ -1248,6 +1248,7 @@ impl Book {
                 None => grid.cell_formats.remove(&at),
             };
         }
+        self.appearance_changed();
     }
 
     /// What a cell shows: its value, with numbers in the cell's format.
@@ -1271,6 +1272,7 @@ impl Book {
                 .retain(|(r, _)| !(range.contains(r.start) && range.contains(r.end)));
             grid.formats.push((range, format));
         }
+        self.appearance_changed();
     }
 
     /// All applied format layers of a sheet, for saving or undo.
@@ -1292,6 +1294,14 @@ impl Book {
     }
 
     /// Sets (or with `None`, resets) a column's width, in characters.
+    /// Recomputes the formulas that read how cells look (CELL), after a
+    /// format, style or width changed.
+    pub(crate) fn appearance_changed(&mut self) {
+        if self.calc.volatile().next().is_some() {
+            self.recalculate(&[]);
+        }
+    }
+
     pub fn set_col_width(&mut self, sheet: SheetId, col: u32, width: Option<f32>) {
         if let Some(grid) = self.grid_mut(sheet) {
             match width {
@@ -1299,6 +1309,7 @@ impl Book {
                 None => grid.col_widths.remove(&col),
             };
         }
+        self.appearance_changed();
     }
 
     /// Every column with a width set, in characters.
@@ -1811,6 +1822,31 @@ impl CellSource for Book {
 
     fn is_row_hidden(&self, sheet: SheetId, row: u32) -> bool {
         Book::is_row_hidden(self, sheet, row)
+    }
+
+    fn number_format_code(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        self.format_at(sheet, at).map(|f| f.code().to_owned())
+    }
+
+    fn h_align(&self, sheet: SheetId, at: CellRef) -> crate::style::HAlign {
+        self.style_at(sheet, at).h_align
+    }
+
+    fn is_unlocked(&self, sheet: SheetId, at: CellRef) -> bool {
+        self.style_at(sheet, at).unlocked
+    }
+
+    fn col_width(&self, sheet: SheetId, col: u32) -> Option<f32> {
+        Book::col_width(self, sheet, col)
+    }
+
+    fn sheet_name(&self, sheet: SheetId) -> Option<String> {
+        self.contains_sheet(sheet)
+            .then(|| Book::sheet_name(self, sheet).to_owned())
+    }
+
+    fn calc_automatic(&self) -> bool {
+        self.settings.automatic
     }
 }
 

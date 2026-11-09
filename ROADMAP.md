@@ -876,8 +876,19 @@ lost; see M0):
   metric and binary prefixes, complex numbers written with 15
   significant digits as Excel writes them. `functions4.xlsx` (156
   formulas saved by Excel) checks this batch.
-- **M** REGEXTEST, REGEXEXTRACT, REGEXREPLACE.
-- **M** CELL and INFO.
+- **M** ~~REGEXTEST, REGEXEXTRACT, REGEXREPLACE.~~ Done 2026-11-09
+  (`eval/regex.rs`, on the `regex` crate): Excel's return modes, `$n`
+  replacements, nth and negative occurrences, Perl's rule for an empty
+  match after a match; look-around and back-references are `#VALUE!`.
+  Files get the `_xlfn.` prefix rust_xlsxwriter does not know yet.
+- **M** ~~CELL and INFO.~~ Done 2026-11-09 (`eval/info.rs`): every CELL
+  info type, with Excel's format codes as 16.114 reports them (currency
+  formats come back as `,0`, fractions as `G`); INFO's numfile, recalc,
+  origin, release, system, osversion and directory. Both are volatile,
+  and formats, styles and widths trigger a recalculation of volatile
+  formulas, as does the end of a load. `CELL("row")` without a reference
+  is the formula's own cell, where Excel means the last changed one.
+  `functions6.xlsx` (60 formulas) checks the batch.
 
 **Number formats** (`zcel_core/src/format.rs`):
 

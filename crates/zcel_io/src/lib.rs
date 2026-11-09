@@ -787,6 +787,8 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
+                // CELL reads formats, styles and widths, applied just now.
+                book.calculate_now();
             }
         }
         None => report.unreadable(

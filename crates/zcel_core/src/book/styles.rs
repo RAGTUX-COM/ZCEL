@@ -142,6 +142,7 @@ impl Book {
             grid.styles.push((range, patch));
             edit.pushed = true;
         }
+        self.appearance_changed();
         edit
     }
 

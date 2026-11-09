@@ -1116,3 +1116,79 @@ fn lambdas_and_the_functions_over_them() {
         ),
     ]);
 }
+
+/// Excel 16.114's results for the regular expression functions and for
+/// CELL and INFO on an unformatted sheet (A1 is 1, A3 "x", A5 empty).
+#[test]
+fn regular_expressions_cell_and_info() {
+    check(&[
+        ("REGEXTEST(\"Hello World\",\"o W\")", "TRUE"),
+        ("REGEXTEST(\"Hello World\",\"^hello\")", "FALSE"),
+        ("REGEXTEST(\"Hello World\",\"^hello\",1)", "TRUE"),
+        ("REGEXTEST(\"abc123\",\"\\d+\")", "TRUE"),
+        ("REGEXTEST(\"abc\",\"[\")", "#VALUE!"),
+        ("REGEXTEST(123,\"2\")", "TRUE"),
+        ("REGEXTEST(\"Hello\",\"HELLO\",0)", "FALSE"),
+        ("REGEXTEST(\"Hello\",\"HELLO\",1)", "TRUE"),
+        (
+            "REGEXEXTRACT(\"Phone: 555-1234 and 555-9876\",\"\\d{3}-\\d{4}\")",
+            "555-1234",
+        ),
+        (
+            "REGEXEXTRACT(\"Phone: 555-1234 and 555-9876\",\"\\d{3}-\\d{4}\",1)",
+            "{555-1234,555-9876}",
+        ),
+        (
+            "REGEXEXTRACT(\"Phone: 555-1234 and 555-9876\",\"(\\d{3})-(\\d{4})\",2)",
+            "{555,1234}",
+        ),
+        ("REGEXEXTRACT(\"abc\",\"\\d\")", "#N/A"),
+        ("REGEXEXTRACT(\"abc\",\"(x)?b\",2)", "#N/A"),
+        ("REGEXEXTRACT(\"a1b22c333\",\"\\d+\",1)", "{1,22,333}"),
+        ("SUM(--REGEXEXTRACT(\"a1b22c333\",\"\\d+\",1))", "356"),
+        ("REGEXEXTRACT(\"abc\",\"(a)(b)(c)\",2)", "{a,b,c}"),
+        ("REGEXEXTRACT(\"Hello World\",\"(?<first>\\w+)\")", "Hello"),
+        ("REGEXEXTRACT(\"x\",\"(a)|(x)\",2)", "{#N/A,x}"),
+        ("REGEXEXTRACT(\"abc\",\"\")", ""),
+        ("REGEXREPLACE(\"Hello World\",\"o\",\"0\")", "Hell0 W0rld"),
+        ("REGEXREPLACE(\"Hello World\",\"o\",\"0\",2)", "Hello W0rld"),
+        (
+            "REGEXREPLACE(\"Hello World\",\"(\\w+) (\\w+)\",\"$2 $1\")",
+            "World Hello",
+        ),
+        (
+            "REGEXREPLACE(\"Hello World\",\"o\",\"0\",-1)",
+            "Hello W0rld",
+        ),
+        ("REGEXREPLACE(\"Hello World\",\"o\",\"0\",5)", "Hello World"),
+        ("REGEXREPLACE(\"Hello World\",\"x\",\"0\")", "Hello World"),
+        ("REGEXREPLACE(\"aaa\",\"a*\",\"-\")", "--"),
+        ("REGEXREPLACE(\"Hello\",\"l\",\"$0$0\")", "Hellllo"),
+        ("REGEXREPLACE(\"Hello\",\"(?i)H\",\"j\")", "jello"),
+        ("REGEXREPLACE(\"abc\",\"(a)(b)(c)\",\"$3$2$1\")", "cba"),
+        ("REGEXREPLACE(\"abc\",\"b\",\"$$\")", "a$c"),
+        ("REGEXREPLACE(\"a.b.c\",\"\\.\",\"-\")", "a-b-c"),
+        ("REGEXREPLACE(\"abc\",\"\",\"-\")", "-a-b-c-"),
+        ("CELL(\"address\",B2)", "$B$2"),
+        ("CELL(\"address\",A1:B2)", "$A$1"),
+        ("CELL(\"col\",B2)", "2"),
+        ("CELL(\"row\",B2)", "2"),
+        ("CELL(\"contents\",A1)", "1"),
+        ("CELL(\"contents\",A5)", "0"),
+        ("CELL(\"type\",A1)", "v"),
+        ("CELL(\"type\",A3)", "l"),
+        ("CELL(\"type\",A5)", "b"),
+        ("CELL(\"format\",A1)", "G"),
+        ("CELL(\"prefix\",A3)", "'"),
+        ("CELL(\"prefix\",A1)", ""),
+        ("CELL(\"protect\",A1)", "1"),
+        ("CELL(\"width\",A1)", "{8,TRUE}"),
+        ("CELL(\"color\",A1)", "0"),
+        ("CELL(\"parentheses\",A1)", "0"),
+        ("CELL(\"filename\",A1)", ""),
+        ("CELL(\"nothing\",A1)", "#VALUE!"),
+        ("INFO(\"recalc\")", "Automatic"),
+        ("INFO(\"origin\")", "$A:$A$1"),
+        ("INFO(\"nothing\")", "#VALUE!"),
+    ]);
+}
