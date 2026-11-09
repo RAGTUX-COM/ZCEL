@@ -105,10 +105,20 @@ pub(super) enum Field {
     Hex,
 }
 
+/// What the dialog's OK does with the result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Purpose {
+    /// Format the selection.
+    Selection,
+    /// Hand the attributes set back as a conditional format's style.
+    Conditional,
+}
+
 /// The dialog, open on the selection.
 pub(super) struct FormatDialog {
     sheet: SheetId,
     selection: CellRange,
+    purpose: Purpose,
     tab: Tab,
     /// The style as it was when the dialog opened.
     original: CellStyle,
@@ -133,6 +143,7 @@ impl FormatDialog {
         Self {
             sheet,
             selection,
+            purpose: Purpose::Selection,
             tab: Tab::Number,
             original: style,
             style,
@@ -325,6 +336,26 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Opens the dialog to build a conditional format's style, starting
+    /// from `initial`; OK hands the attributes set to
+    /// [`Workbook::take_conditional_format`].
+    pub(super) fn open_format_for_rule(
+        &mut self,
+        initial: &StylePatch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut style = CellStyle::default();
+        initial.apply(&mut style);
+        let mut d = FormatDialog::new(self.state.sheet(), self.state.selection(), style, "");
+        d.original = CellStyle::default();
+        d.purpose = Purpose::Conditional;
+        d.tab = Tab::Font;
+        self.format_cells.dialog = Some(d);
+        window.focus(&self.format_cells.focus);
+        cx.notify();
+    }
+
     fn close_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.format_cells.dialog = None;
         window.focus(&self.focus);
@@ -346,6 +377,11 @@ impl Workbook {
             }
         }
         let patch = d.patch();
+        if d.purpose == Purpose::Conditional {
+            self.close_format_cells(window, cx);
+            self.take_conditional_format(patch, window, cx);
+            return;
+        }
         let code = d.code.text().trim().to_owned();
         let format = if code != d.original_code {
             Some(if code.is_empty() || code.eq_ignore_ascii_case("general") {
@@ -828,18 +864,26 @@ impl Workbook {
             return None;
         }
         let d = self.format_cells.dialog.as_ref()?;
-        let tabs = Tab::ALL.map(|tab| {
-            dialog::choice(tab.label(), tab == d.tab, cx, move |this, _, cx| {
-                this.edit_format_cells(cx, |d| {
-                    d.tab = tab;
-                    d.error = None;
-                    d.hex = TextBuffer::new(
-                        d.tab_color()
-                            .map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())),
-                    );
-                });
+        let shown: &[Tab] = match d.purpose {
+            Purpose::Selection => &Tab::ALL,
+            Purpose::Conditional => &[Tab::Font, Tab::Border, Tab::Fill],
+        };
+        let tabs: Vec<Div> = shown
+            .iter()
+            .copied()
+            .map(|tab| {
+                dialog::choice(tab.label(), tab == d.tab, cx, move |this, _, cx| {
+                    this.edit_format_cells(cx, |d| {
+                        d.tab = tab;
+                        d.error = None;
+                        d.hex = TextBuffer::new(
+                            d.tab_color()
+                                .map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())),
+                        );
+                    })
+                })
             })
-        });
+            .collect();
         let body = match d.tab {
             Tab::Number => self.fc_number_tab(d, window, cx),
             Tab::Alignment => self.fc_alignment_tab(d, cx),
@@ -855,11 +899,15 @@ impl Workbook {
             .gap_2()
             .child(dialog::button("Cancel", cx, Self::close_format_cells))
             .child(dialog::button("OK", cx, Self::apply_format_cells));
+        let title = match d.purpose {
+            Purpose::Selection => "Format Cells",
+            Purpose::Conditional => "Format for the Rule",
+        };
         let panel = self.text_keys(
             dialog::panel(DIALOG_W, self.bar_height() + 24., window)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.format_cells.focus)
-                .child(dialog::title("Format Cells"))
+                .child(dialog::title(title))
                 .child(div().mt_2().flex().gap_1().children(tabs))
                 .child(div().mt_3().min_h(px(260.)).child(body))
                 .children(d.error.clone().map(|e| {

@@ -621,7 +621,14 @@ clipboard, on all three platforms.
   `Workbook::apply`, which the modal guard does not block (the Name
   Manager's Save and Delete were silently blocked before). The filter
   menu's search box and conditions are still to do.
-- **M** Edit an existing conditional formatting rule and pick a custom format.
+- **M** ~~Edit an existing conditional formatting rule and pick a custom format.~~
+  Done 2026-11-09. Manage Rules gains Edit per rule: the rule bar reopens
+  with the rule's kind, values, period, format and Stop if true, and Save
+  replaces it in place (`GridState::replace_conditional_rule`). Format…
+  on the bar opens the Format Cells dialog in a rule mode (Font, Border
+  and Fill tabs) whose OK becomes the rule's custom format; the swatch
+  cycles the presets and the custom format. Colour scales, data bars and
+  icon sets are not editable in the bar (delete and add one instead).
 
 **App shell:**
 

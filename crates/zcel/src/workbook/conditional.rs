@@ -152,6 +152,68 @@ impl Pending {
         }
     }
 
+    /// The bar's view of an existing rule: what kind it is, the texts of
+    /// its values and its period, or `None` for rules the bar cannot
+    /// edit (scales, bars, icon sets, blanks and errors).
+    fn of(rule: &Rule) -> Option<(Self, String, String, usize)> {
+        let typed = |formula: &str| -> String {
+            // A quoted string reads back as the text; anything else as a
+            // formula, unless it is a plain number or boolean.
+            if let Some(inner) = formula.strip_prefix('"').and_then(|f| f.strip_suffix('"')) {
+                return inner.replace("\"\"", "\"");
+            }
+            match CellValue::parse_input(formula) {
+                Some(CellValue::Number(_) | CellValue::Bool(_)) => formula.to_owned(),
+                _ => format!("={formula}"),
+            }
+        };
+        Some(match rule {
+            Rule::CellIs { op, value, second } => (
+                Self::Compare(*op),
+                typed(value),
+                second.as_deref().map(typed).unwrap_or_default(),
+                0,
+            ),
+            Rule::Text { op, text } => (Self::Text(*op), text.clone(), String::new(), 0),
+            Rule::Expression(f) => (Self::Formula, format!("={f}"), String::new(), 0),
+            Rule::Top {
+                bottom,
+                percent,
+                rank,
+            } => (
+                Self::Top {
+                    bottom: *bottom,
+                    percent: *percent,
+                },
+                rank.to_string(),
+                String::new(),
+                0,
+            ),
+            Rule::Average { below, .. } => (
+                Self::Average { below: *below },
+                String::new(),
+                String::new(),
+                0,
+            ),
+            Rule::Duplicates { unique } => (
+                Self::Duplicates { unique: *unique },
+                String::new(),
+                String::new(),
+                0,
+            ),
+            Rule::TimePeriod(period) => (
+                Self::Dates,
+                String::new(),
+                String::new(),
+                TimePeriod::ALL
+                    .iter()
+                    .position(|(p, _)| p == period)
+                    .unwrap_or(0),
+            ),
+            _ => return None,
+        })
+    }
+
     /// How many values the bar asks for.
     fn fields(self) -> usize {
         match self {
@@ -242,11 +304,16 @@ pub(super) struct ConditionalUi {
     second: TextBuffer,
     first_focus: FocusHandle,
     second_focus: FocusHandle,
+    /// The format chosen: a preset by index, or [`PRESETS.len()`] for
+    /// `custom_format`.
     preset: usize,
+    custom_format: Option<StylePatch>,
     period: usize,
     stop_if_true: bool,
     /// The rules panel is open.
     panel: bool,
+    /// The rule being edited in the bar, by index, rather than a new one.
+    editing: Option<usize>,
 }
 
 impl ConditionalUi {
@@ -258,9 +325,19 @@ impl ConditionalUi {
             first_focus: cx.focus_handle(),
             second_focus: cx.focus_handle(),
             preset: 0,
+            custom_format: None,
             period: 1,
             stop_if_true: false,
             panel: false,
+            editing: None,
+        }
+    }
+
+    /// The format the bar would give a rule.
+    fn format(&self) -> StylePatch {
+        match &self.custom_format {
+            Some(custom) if self.preset == PRESETS.len() => *custom,
+            _ => preset(self.preset),
         }
     }
 
@@ -575,10 +652,77 @@ impl Workbook {
         }
         let ui = &mut self.conditional;
         ui.pending = Some(pending);
+        ui.editing = None;
         ui.first = TextBuffer::new(pending.initial());
         ui.second = TextBuffer::default();
         ui.stop_if_true = false;
+        if ui.preset == PRESETS.len() && ui.custom_format.is_none() {
+            ui.preset = 0;
+        }
         if pending.fields() > 0 {
+            window.focus(&ui.first_focus);
+        } else {
+            window.focus(&self.focus);
+        }
+        cx.notify();
+    }
+
+    /// Opens the bar on the rule at `index`, with its values and format,
+    /// so Save changes it in place.
+    fn edit_rule(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let Some(rule) = self.state.conditional_rules().get(index).cloned() else {
+            return;
+        };
+        let Some((pending, first, second, period)) = Pending::of(&rule.rule) else {
+            self.notice = Some(Notice::info(
+                "Scales, bars and icon sets are set from the menu; delete and add one to change it",
+            ));
+            cx.notify();
+            return;
+        };
+        let ui = &mut self.conditional;
+        ui.pending = Some(pending);
+        ui.editing = Some(index);
+        ui.first = TextBuffer::new(first);
+        ui.second = TextBuffer::new(second);
+        ui.period = period;
+        ui.stop_if_true = rule.stop_if_true;
+        // The rule's own format is the custom one unless it is a preset.
+        ui.preset = (0..PRESETS.len())
+            .find(|i| preset(*i) == rule.format)
+            .unwrap_or(PRESETS.len());
+        ui.custom_format = Some(rule.format);
+        ui.panel = false;
+        if pending.fields() > 0 {
+            window.focus(&ui.first_focus);
+        } else {
+            window.focus(&self.focus);
+        }
+        cx.notify();
+    }
+
+    /// Format… on the bar: builds the rule's format in the Format Cells
+    /// dialog, starting from the format chosen so far.
+    fn choose_rule_format(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let initial = self.conditional.format();
+        self.open_format_for_rule(&initial, window, cx);
+    }
+
+    /// The format the Format Cells dialog built for the rule.
+    pub(super) fn take_conditional_format(
+        &mut self,
+        format: StylePatch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ui = &mut self.conditional;
+        ui.custom_format = Some(format);
+        ui.preset = PRESETS.len();
+        if ui.pending.is_some_and(|p| p.fields() > 0) {
             window.focus(&ui.first_focus);
         } else {
             window.focus(&self.focus);
@@ -588,6 +732,7 @@ impl Workbook {
 
     fn close_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.conditional.pending = None;
+        self.conditional.editing = None;
         window.focus(&self.focus);
         cx.notify();
     }
@@ -607,9 +752,14 @@ impl Workbook {
                 return;
             }
         };
-        let (format, stop) = (preset(ui.preset), ui.stop_if_true);
+        let (format, stop, editing) = (ui.format(), ui.stop_if_true, ui.editing);
         let mut result = Ok(());
-        self.update(cx, |s| result = s.add_conditional_rule(rule, format, stop));
+        self.update(cx, |s| {
+            result = match editing {
+                Some(index) => s.replace_conditional_rule(index, rule, format, stop),
+                None => s.add_conditional_rule(rule, format, stop),
+            };
+        });
         match result {
             Ok(()) => self.close_rule_bar(window, cx),
             Err(e) => {
@@ -658,7 +808,8 @@ impl Workbook {
                 cx.notify();
             }));
         }
-        let format = preset(self.conditional.preset);
+        let format = self.conditional.format();
+        let custom = self.conditional.preset == PRESETS.len();
         let mut sample = CellStyle::default();
         format.apply(&mut sample);
         let swatch = styled_text(div(), &sample)
@@ -676,13 +827,19 @@ impl Workbook {
             .bg(sample.fill.map_or(colors::surface(), color))
             .text_xs()
             .whitespace_nowrap()
-            .child(PRESETS[self.conditional.preset % PRESETS.len()].0)
+            .child(if custom {
+                "Custom format"
+            } else {
+                PRESETS[self.conditional.preset % PRESETS.len()].0
+            })
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.conditional.preset = (this.conditional.preset + 1) % PRESETS.len();
+                    // Cycle the presets, and the custom format when there is one.
+                    let n = PRESETS.len() + usize::from(this.conditional.custom_format.is_some());
+                    this.conditional.preset = (this.conditional.preset + 1) % n;
                     cx.notify();
                 }),
             );
@@ -701,8 +858,17 @@ impl Workbook {
                             .text_color(colors::accent())
                     }),
                 )
+                .child(self.bar_button("Format\u{2026}", cx, Self::choose_rule_format))
                 .child(div().flex_1())
-                .child(self.bar_button("Add Rule", cx, Self::apply_rule_bar))
+                .child(self.bar_button(
+                    if self.conditional.editing.is_some() {
+                        "Save"
+                    } else {
+                        "Add Rule"
+                    },
+                    cx,
+                    Self::apply_rule_bar,
+                ))
                 .child(self.bar_button("\u{d7}", cx, Self::close_rule_bar)),
         )
     }
@@ -922,6 +1088,18 @@ impl Workbook {
                         )
                     }),
                 )
+                .child(small("Edit", Pending::of(&rule.rule).is_some()).when(
+                    Pending::of(&rule.rule).is_some(),
+                    |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.edit_rule(i, window, cx);
+                            }),
+                        )
+                    },
+                ))
                 .child(small("Delete", true).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {

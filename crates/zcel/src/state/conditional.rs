@@ -76,6 +76,34 @@ impl GridState {
         result
     }
 
+    /// Changes the rule at `index`, keeping its ranges, as one undoable
+    /// step.
+    pub fn replace_conditional_rule(
+        &mut self,
+        index: usize,
+        rule: Rule,
+        format: StylePatch,
+        stop_if_true: bool,
+    ) -> Result<(), String> {
+        let mut result = Ok(());
+        self.restyle_if(|book, sheet, _| {
+            let Some(existing) = book.conditional_rules(sheet).get(index).cloned() else {
+                result = Err("That rule is gone".to_owned());
+                return false;
+            };
+            let mut replaced = ConditionalRule::new(existing.ranges, rule, format);
+            replaced.stop_if_true = stop_if_true && replaced.rule.has_format();
+            match book.replace_conditional_rule(sheet, index, replaced) {
+                Ok(()) => true,
+                Err(e) => {
+                    result = Err(e.to_string());
+                    false
+                }
+            }
+        });
+        result
+    }
+
     /// Removes the rule at `index`, as one undoable step.
     pub fn remove_conditional_rule(&mut self, index: usize) {
         self.restyle_if(|book, sheet, _| book.remove_conditional_rule(sheet, index).is_some());
