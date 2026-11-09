@@ -597,10 +597,18 @@ impl Legacy<'_> {
             // What a computed function returns is not known here.
             Expr::Apply(..) => false,
             Expr::External(e) => e.range.is_single(),
-            // A structured reference is a range unless it names one cell
-            // of the formula's own row.
+            // A structured reference is a range unless it names one
+            // column's cell in a single row: the formula's own row, the
+            // header row or the totals row.
             Expr::Structured(s) => {
-                s.items.this_row && s.columns.as_ref().is_some_and(|(_, to)| to.is_none())
+                let i = s.items;
+                let one_row = match (i.this_row, i.headers, i.totals) {
+                    (true, false, false) | (false, true, false) | (false, false, true) => {
+                        !i.all && !i.data
+                    }
+                    _ => false,
+                };
+                one_row && s.columns.as_ref().is_some_and(|(_, to)| to.is_none())
             }
             Expr::Unary(_, e) => self.scalar(e),
             Expr::Binary(_, l, r) => self.scalar(l) && self.scalar(r),

@@ -892,9 +892,13 @@ fn operand_end(tokens: &[Spanned], i: usize) -> Option<usize> {
             let last = RangeText::at(tokens, i).map_or(i, |(_, last)| last);
             Some(match tokens.get(last + 1) {
                 Some((Token::Hash, _, _)) => last + 1,
+                // A table's name with what it brackets, `Sales[Q1]`.
+                Some((Token::Bracket(_), _, _)) => last + 1,
                 _ => last,
             })
         }
+        // A structured reference without its table's name, `[Q1]`.
+        (Token::Bracket(_), _, _) => Some(i),
         (Token::Number(_), _, _) => RangeText::at(tokens, i).map(|(_, last)| last),
         _ => None,
     }
@@ -2283,6 +2287,15 @@ mod tests {
         assert_eq!(
             implicit_to_file("@A1:A3+@Sheet2!B1#*@INDEX(A1:A3,2)+@Total"),
             "SINGLE(A1:A3)+SINGLE(Sheet2!B1#)*SINGLE(INDEX(A1:A3,2))+SINGLE(Total)"
+        );
+        // The whole of a structured reference, not only its table's name.
+        assert_eq!(
+            implicit_to_file("@Sales[Q1]+@[Q2]"),
+            "SINGLE(Sales[Q1])+SINGLE([Q2])"
+        );
+        assert_eq!(
+            implicit_from_file("SINGLE(Sales[Q1])+SINGLE([Q2])"),
+            "@Sales[Q1]+@[Q2]"
         );
         assert_eq!(
             implicit_from_file("SINGLE(A1:A3)+SINGLE(INDEX(A1:A3,2))+SINGLE(1+2)"),

@@ -295,3 +295,25 @@ fn the_1904_file_is_on_the_1904_date_system() {
     assert_eq!(book.display(sheet, at("B4")).as_deref(), Some("2026-11-07"));
     assert_eq!(book.display(sheet, at("B5")).as_deref(), Some("2026"));
 }
+
+/// A reference to one cell of a table's header row reads one cell, so a
+/// file written before dynamic arrays needs no `@` on it: one put there
+/// was saved as a formula Excel had to repair.
+#[test]
+fn a_table_header_cell_gets_no_implicit_intersection() {
+    let path = corpus()
+        .into_iter()
+        .find(|p| name(p) == "structured.xlsx")
+        .unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    let headers: Vec<&str> = book
+        .used_range(sheet)
+        .map(|used| book.inputs_in(sheet, used))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, input)| input)
+        .filter(|input| input.contains("[[#Headers],[Q1]]"))
+        .collect();
+    assert_eq!(headers, ["=Sales[[#Headers],[Q1]]"]);
+}
