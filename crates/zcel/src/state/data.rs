@@ -151,7 +151,7 @@ impl GridState {
         self.revision += 1;
         // Keep the top of the view on a row that shows.
         self.origin = self.clamp_origin(self.origin);
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
             formats: None,
             lines: None,
@@ -159,9 +159,9 @@ impl GridState {
             names: None,
             validation: None,
             size: None,
+            sheet: None,
             view,
         });
-        self.redo.clear();
     }
 
     /// Applies a step and returns the one that reverses it.

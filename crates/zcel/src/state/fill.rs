@@ -418,17 +418,17 @@ impl GridState {
         let inverse = self.book.apply(&edits);
         self.revision += 1;
         self.clip = None;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: inverse,
-            formats,
+            formats: formats.map(super::FormatStep::Layers),
             lines: None,
             data: None,
             names: None,
             validation: None,
             size: None,
+            sheet: None,
             view,
         });
-        self.redo.clear();
     }
 }
 

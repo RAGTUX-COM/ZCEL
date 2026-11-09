@@ -10,8 +10,9 @@ use std::collections::HashMap;
 use zcel_core::formula::shift_references;
 use zcel_core::{
     Axis, Book, CellInput, CellRange, CellRef, CellStyle, CellValue, DEFAULT_ROW_POINTS, Direction,
-    KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, MergeError, NumberFormat,
-    RowHeight, SheetError, SheetId, TextBuffer, delimited,
+    Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, MergeError,
+    NumberFormat, RemovedSheet, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
+    delimited,
 };
 
 mod find;
@@ -79,7 +80,7 @@ struct Change {
     edits: Vec<(SheetId, CellRef, CellInput)>,
     /// Number format and style layers to restore on the step's sheet, for
     /// format changes.
-    formats: Option<FormatLayers>,
+    formats: Option<FormatStep>,
     /// Rows or columns inserted or deleted, to reverse.
     lines: Option<LinesStep>,
     /// A sort or filter change, to reverse.
@@ -88,11 +89,45 @@ struct Change {
     names: Option<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
-    /// A row or column size, or lines hidden or shown, to put back.
+    /// A row or column size, lines hidden or shown, or frozen panes, to
+    /// put back.
     size: Option<SizeStep>,
+    /// A sheet added, taken out or renamed, to reverse.
+    sheet: Option<SheetStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
+
+/// Reversing a change to a sheet's formatting: either all of its layers
+/// as they were, or just what one style edit did (the common case, which
+/// keeps undo from copying every layer per step).
+#[derive(Debug, Clone)]
+enum FormatStep {
+    Layers(FormatLayers),
+    Style(StyleStep),
+}
+
+#[derive(Debug, Clone)]
+enum StyleStep {
+    /// Reverse this edit.
+    Undo(StyleEdit),
+    /// Apply this patch to this range again.
+    Redo(CellRange, StylePatch),
+}
+
+/// Reversing a change to the book's sheets.
+#[derive(Debug, Clone)]
+enum SheetStep {
+    /// A sheet was added: take it out (keeping it, to put back).
+    Added(SheetId),
+    /// A sheet was taken out by undo: put it back.
+    Removed(Box<RemovedSheet>),
+    /// A sheet was renamed from this name: name it so again.
+    Renamed(SheetId, String),
+}
+
+/// How many steps undo keeps, as other spreadsheets do.
+const MAX_UNDO: usize = 100;
 
 /// Reversing a change to one row's height or one column's width (the
 /// setting it had before, in the book's units), or to which lines are
@@ -102,6 +137,8 @@ enum SizeStep {
     Row(u32, Option<RowHeight>),
     Col(u32, Option<f32>),
     Hidden(Axis, Vec<(u32, bool)>),
+    /// The panes frozen before.
+    Frozen(Frozen),
 }
 
 /// The rows zcel fitted to their wrapped text on a sheet, and the state
@@ -416,53 +453,118 @@ impl GridState {
         self.switch_sheet(ids[next]);
     }
 
-    /// Adds a sheet after the current one and shows it.
+    /// Adds a sheet after the current one and shows it, as one undoable
+    /// step (undo takes the sheet out; redo brings the same sheet back).
     pub fn add_sheet(&mut self) {
         if !self.commit() {
             return;
         }
+        let view = self.view();
         if let Ok(sheet) = self.book.add_sheet(None, Some(self.sheet)) {
             self.revision += 1;
+            self.push_change(Change {
+                edits: Vec::new(),
+                formats: None,
+                lines: None,
+                data: None,
+                names: None,
+                validation: None,
+                size: None,
+                sheet: Some(SheetStep::Added(sheet)),
+                view,
+            });
             self.switch_sheet(sheet);
         }
     }
 
-    /// Renames the current sheet. Formulas naming it are rewritten, which
-    /// would make older undo steps refer to the old name, so history is
-    /// cleared.
+    /// Renames the current sheet, as one undoable step. Formulas naming it
+    /// are rewritten; older steps keep the old name, which is the name
+    /// again by the time they are undone.
     pub fn rename_sheet(&mut self, name: &str) -> Result<(), SheetError> {
-        if self.book.sheet_name(self.sheet) == name {
+        let old = self.book.sheet_name(self.sheet).to_owned();
+        if old == name {
             return Ok(());
         }
         self.book.rename_sheet(self.sheet, name)?;
-        self.forget_history();
+        self.revision += 1;
+        self.push_change(Change {
+            edits: Vec::new(),
+            formats: None,
+            lines: None,
+            data: None,
+            names: None,
+            validation: None,
+            size: None,
+            sheet: Some(SheetStep::Renamed(self.sheet, old)),
+            view: self.view(),
+        });
         Ok(())
     }
 
-    /// Deletes the current sheet and shows its neighbour. History is
-    /// cleared, as edits to the deleted sheet can no longer be undone.
+    /// Deletes the current sheet and shows its neighbour. This cannot be
+    /// undone; the steps that touched the sheet leave the history and the
+    /// rest stay.
     pub fn remove_sheet(&mut self) -> Result<(), SheetError> {
         let gone = self.sheet;
-        let tabs = self.book.visible_sheet_ids();
-        let index = tabs.iter().position(|&s| s == gone).unwrap_or(0);
+        let next = self.neighbour_tab(gone);
         self.editor = None;
         self.error = None;
         self.book.remove_sheet(gone)?;
-        self.views.remove(&gone);
-        // Removing the last visible sheet is refused, so a tab remains.
-        let ids = self.book.visible_sheet_ids();
-        let next = ids[index.min(ids.len() - 1)];
-        self.sheet = gone; // switch_sheet ignores a switch to the same id
-        self.switch_sheet(next);
-        self.forget_history();
+        self.leave_sheet(gone, next);
+        self.forget_sheet_history(gone);
         Ok(())
     }
 
-    fn forget_history(&mut self) {
-        self.undo.clear();
-        self.redo.clear();
+    /// The tab shown when `sheet` goes: the one after it, or the last, or
+    /// `None` when no other sheet has a tab (and the book refuses to lose
+    /// this one).
+    fn neighbour_tab(&self, sheet: SheetId) -> Option<SheetId> {
+        let tabs = self.book.visible_sheet_ids();
+        let index = tabs.iter().position(|&s| s == sheet).unwrap_or(0);
+        let others: Vec<SheetId> = tabs.into_iter().filter(|&s| s != sheet).collect();
+        others
+            .get(index.min(others.len().saturating_sub(1)))
+            .copied()
+    }
+
+    /// Shows `next` after `gone` left the book.
+    fn leave_sheet(&mut self, gone: SheetId, next: Option<SheetId>) {
+        self.views.remove(&gone);
+        self.fitted.remove(&gone);
+        if self.sheet == gone
+            && let Some(next) = next
+        {
+            self.sheet = gone; // switch_sheet ignores a switch to the same id
+            self.switch_sheet(next);
+        }
+    }
+
+    /// Drops the steps that touched `gone`, which no longer exists.
+    fn forget_sheet_history(&mut self, gone: SheetId) {
+        let touches = |c: &Change| {
+            c.view.sheet == gone
+                || c.edits.iter().any(|(s, _, _)| *s == gone)
+                || match &c.sheet {
+                    Some(SheetStep::Added(s) | SheetStep::Renamed(s, _)) => *s == gone,
+                    Some(SheetStep::Removed(r)) => r.id() == gone,
+                    None => false,
+                }
+        };
+        self.undo.retain(|c| !touches(c));
+        self.redo.retain(|c| !touches(c));
         self.clip = None;
         self.revision += 1;
+    }
+
+    /// Records a step, keeping the last [`MAX_UNDO`]; a new step makes the
+    /// undone ones unreachable.
+    fn push_change(&mut self, change: Change) {
+        self.undo.push(change);
+        if self.undo.len() > MAX_UNDO {
+            let excess = self.undo.len() - MAX_UNDO;
+            self.undo.drain(..excess);
+        }
+        self.redo.clear();
     }
 
     pub fn active(&self) -> CellRef {
@@ -618,7 +720,7 @@ impl GridState {
 
     /// Records a size or hidden-lines step made from `view`.
     fn record_size_from(&mut self, size: SizeStep, view: View) {
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
             formats: None,
             lines: None,
@@ -626,9 +728,9 @@ impl GridState {
             names: None,
             validation: None,
             size: Some(size),
+            sheet: None,
             view,
         });
-        self.redo.clear();
     }
 
     /// Puts a size back and returns the step that puts it back again.
@@ -645,6 +747,11 @@ impl GridState {
                 SizeStep::Col(col, now)
             }
             SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
+            SizeStep::Frozen(before) => {
+                let now = self.book.frozen(sheet);
+                self.book.set_frozen(sheet, before);
+                SizeStep::Frozen(now)
+            }
         }
     }
 
@@ -1386,17 +1493,17 @@ impl GridState {
         let view = self.view();
         let inverse = self.book.apply(&edits);
         self.revision += 1;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: inverse,
-            formats,
+            formats: formats.map(FormatStep::Layers),
             lines: None,
             data: None,
             names: None,
             validation: None,
             size: None,
+            sheet: None,
             view,
         });
-        self.redo.clear();
     }
 
     /// Applies a number format to the selection, as one undoable step.
@@ -1407,17 +1514,17 @@ impl GridState {
         let previous = FormatLayers::capture(&self.book, self.sheet);
         self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
-            formats: Some(previous),
+            formats: Some(FormatStep::Layers(previous)),
             lines: None,
             data: None,
             names: None,
             validation: None,
             size: None,
+            sheet: None,
             view: self.view(),
         });
-        self.redo.clear();
     }
 
     /// Shows one more (or fewer) decimal place in the selection, starting
@@ -1483,7 +1590,7 @@ impl GridState {
         self.active = self.merge_anchor(self.active);
         // The marked cells may have moved or gone.
         self.clip = None;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
             formats: None,
             lines: Some(LinesStep::Undo(Box::new(undo))),
@@ -1491,9 +1598,9 @@ impl GridState {
             names: None,
             validation: None,
             size: None,
+            sheet: None,
             view,
         });
-        self.redo.clear();
         Ok(())
     }
 
@@ -1551,19 +1658,37 @@ impl GridState {
         let data = change.data.and_then(|step| self.revert_data(step));
         let names = change.names.map(|step| self.revert_name(step));
         let edits = self.book.apply_inputs(&change.edits);
-        let formats = change
-            .formats
-            .map(|layers| layers.restore(&mut self.book, sheet));
+        let formats = change.formats.map(|step| match step {
+            FormatStep::Layers(layers) => FormatStep::Layers(layers.restore(&mut self.book, sheet)),
+            FormatStep::Style(StyleStep::Undo(edit)) => {
+                let (range, patch) = (edit.range(), edit.patch());
+                self.book.undo_style(edit);
+                FormatStep::Style(StyleStep::Redo(range, patch))
+            }
+            FormatStep::Style(StyleStep::Redo(range, patch)) => {
+                FormatStep::Style(StyleStep::Undo(self.book.set_style(sheet, range, patch)))
+            }
+        });
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let size = change.size.map(|step| self.revert_size(step, sheet));
+        let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
-        // Show the change where it happened.
-        if sheet != self.sheet {
+        // Show the change where it happened (or stay, if that sheet went).
+        let view = if self.book.contains_sheet(change.view.sheet) {
+            change.view
+        } else {
+            self.view()
+        };
+        if view.sheet != self.sheet {
             self.views.insert(self.sheet, self.view());
         }
-        self.restore(change.view);
+        self.restore(view);
         self.clip = None;
-        self.scroll_into_view(change.view.active);
+        self.scroll_into_view(view.active);
+        // A sheet just put back is shown.
+        if let Some(SheetStep::Added(id)) = &sheet_step {
+            self.switch_sheet(*id);
+        }
         Change {
             edits,
             formats,
@@ -1572,7 +1697,31 @@ impl GridState {
             names,
             validation,
             size,
-            view: change.view,
+            sheet: sheet_step,
+            view,
+        }
+    }
+
+    /// Reverses a sheet step and returns the step that reverses that.
+    fn revert_sheet(&mut self, step: SheetStep) -> Option<SheetStep> {
+        match step {
+            SheetStep::Added(id) => {
+                // Leave the sheet first, as deleting it does.
+                let next = self.neighbour_tab(id);
+                let removed = self.book.take_sheet(id).ok()?;
+                self.leave_sheet(id, next);
+                Some(SheetStep::Removed(Box::new(removed)))
+            }
+            SheetStep::Removed(removed) => {
+                let id = removed.id();
+                self.book.restore_sheet(*removed);
+                Some(SheetStep::Added(id))
+            }
+            SheetStep::Renamed(id, old) => {
+                let now = self.book.sheet_name(id).to_owned();
+                self.book.rename_sheet(id, &old).ok()?;
+                Some(SheetStep::Renamed(id, now))
+            }
         }
     }
 
@@ -2532,11 +2681,106 @@ mod tests {
         s.type_text("1");
         s.confirm(true);
         s.add_sheet();
-        s.undo();
+        s.undo(); // the sheet
+        s.undo(); // the typing
         assert_eq!(s.sheet(), first);
         assert_eq!(s.input(at("A1")), None);
         s.redo();
         assert_eq!(s.input(at("A1")), Some("1"));
+    }
+
+    #[test]
+    fn adding_a_sheet_is_undoable_and_redo_brings_the_same_sheet_back() {
+        let mut s = state();
+        let first = s.sheet();
+        s.add_sheet();
+        let second = s.sheet();
+        s.type_text("5");
+        s.confirm(true);
+        s.undo(); // the typing
+        assert_eq!(s.sheet(), second);
+        s.undo(); // the sheet
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.book.sheet_ids(), vec![first]);
+        s.redo();
+        assert_eq!(
+            s.book.sheet_ids(),
+            vec![first, second],
+            "the same sheet, same id"
+        );
+        assert_eq!(s.sheet(), second, "and it is shown");
+        s.redo();
+        assert_eq!(s.input(at("A1")), Some("5"));
+    }
+
+    #[test]
+    fn renaming_a_sheet_is_undoable_and_keeps_older_steps() {
+        let mut s = state();
+        let first = s.sheet();
+        s.type_text("5");
+        s.confirm(true);
+        s.add_sheet();
+        let second = s.sheet();
+        s.type_text("=Sheet1!A1*2");
+        s.confirm(true);
+        s.switch_sheet(first);
+        s.rename_sheet("Data").unwrap();
+        assert_eq!(s.book.sheet_name(first), "Data");
+        assert_eq!(s.book.input(second, at("A1")), Some("=Data!A1*2"));
+        s.undo();
+        assert_eq!(s.book.sheet_name(first), "Sheet1");
+        assert_eq!(s.book.input(second, at("A1")), Some("=Sheet1!A1*2"));
+        s.undo();
+        assert_eq!(
+            s.book.input(second, at("A1")),
+            None,
+            "the older step still undoes"
+        );
+        s.redo();
+        s.redo();
+        assert_eq!(s.book.sheet_name(first), "Data");
+        assert_eq!(s.book.input(second, at("A1")), Some("=Data!A1*2"));
+    }
+
+    #[test]
+    fn deleting_a_sheet_keeps_the_history_of_the_others() {
+        let mut s = state();
+        let first = s.sheet();
+        s.type_text("1");
+        s.confirm(true);
+        s.add_sheet();
+        s.type_text("2");
+        s.confirm(true);
+        s.remove_sheet().unwrap();
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.input(at("A1")), Some("1"));
+        s.undo();
+        assert_eq!(
+            s.input(at("A1")),
+            None,
+            "the step on the first sheet is still there"
+        );
+        assert!(!s.can_undo(), "the steps on the deleted sheet are not");
+    }
+
+    #[test]
+    fn undo_keeps_the_last_hundred_steps() {
+        let mut s = state();
+        for i in 0..120 {
+            s.type_text(&i.to_string());
+            s.confirm(true);
+        }
+        assert_eq!(s.undo.len(), 100);
+        for _ in 0..100 {
+            s.undo();
+        }
+        assert!(!s.can_undo());
+        assert_eq!(
+            s.input(at("A1")),
+            Some("0"),
+            "the oldest steps are kept as done"
+        );
+        assert_eq!(s.input(at("A21")), None);
     }
 
     #[test]
@@ -2568,7 +2812,7 @@ mod tests {
             Err(SheetError::InvalidCharacter('/'))
         );
         s.rename_sheet("Data").unwrap();
-        assert!(!s.can_undo(), "renaming clears history");
+        assert!(s.can_undo(), "renaming is a step; history stays");
 
         s.switch_sheet(first);
         s.type_text("=Data!A1*2");

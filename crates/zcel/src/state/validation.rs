@@ -245,7 +245,7 @@ impl GridState {
             return;
         }
         self.revision += 1;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
             formats: None,
             lines: None,
@@ -253,9 +253,9 @@ impl GridState {
             names: None,
             validation: Some(before),
             size: None,
+            sheet: None,
             view: self.view(),
         });
-        self.redo.clear();
     }
 
     /// Turns a dialog entry into a rule formula (see

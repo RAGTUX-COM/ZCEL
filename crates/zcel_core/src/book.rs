@@ -13,6 +13,7 @@ use crate::{
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
 mod styles;
+pub use styles::StyleEdit;
 
 mod calc;
 mod conditional;
@@ -221,6 +222,27 @@ struct SheetData {
     name: String,
     grid: Grid,
     visibility: SheetVisibility,
+}
+
+/// A sheet taken out of a book by [`Book::take_sheet`], with everything
+/// [`Book::restore_sheet`] needs to put it back.
+#[derive(Debug, Clone)]
+pub struct RemovedSheet {
+    /// Where it was in tab order.
+    index: usize,
+    data: SheetData,
+    /// Formulas on other sheets that read it, as they were.
+    readers: Vec<(Addr, String)>,
+}
+
+impl RemovedSheet {
+    pub fn id(&self) -> SheetId {
+        self.data.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.data.name
+    }
 }
 
 /// Whether a sheet has a tab. Hidden sheets stay in the book, and formulas
@@ -489,31 +511,51 @@ impl Book {
     /// Deletes a sheet, and the names that belong to it. Formulas and names
     /// elsewhere that read it get `#REF!` in place of those references.
     pub fn remove_sheet(&mut self, sheet: SheetId) -> Result<(), SheetError> {
+        self.take_sheet(sheet).map(drop)
+    }
+
+    /// Deletes a sheet like [`Book::remove_sheet`], but hands it back with
+    /// its cells and the formulas that read it as they were, so
+    /// [`Book::restore_sheet`] can put it back.
+    pub fn take_sheet(&mut self, sheet: SheetId) -> Result<RemovedSheet, SheetError> {
         let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let visible = self.sheets[index].visibility == SheetVisibility::Visible;
         if self.sheets.len() == 1 || (visible && self.visible_sheet_ids().len() == 1) {
             return Err(SheetError::LastSheet);
         }
         let old = self.sheets[index].name.clone();
-        let readers: Vec<Addr> = self
+        let reader_addrs: Vec<Addr> = self
             .formulas_reading(sheet)
             .into_iter()
             .filter(|a| a.sheet != sheet)
             .collect();
-        let cells: Vec<CellRef> = self.sheets[index].grid.cells.keys().copied().collect();
-        for at in cells {
-            self.remove(Addr { sheet, at });
+        let readers = reader_addrs
+            .iter()
+            .map(|a| {
+                (
+                    *a,
+                    self.cell(*a).expect("formula cells exist").input.clone(),
+                )
+            })
+            .collect();
+        let at_list: Vec<CellRef> = self.sheets[index].grid.cells.keys().copied().collect();
+        let mut cells = Vec::with_capacity(at_list.len());
+        for at in at_list {
+            if let Some(cell) = self.take(Addr { sheet, at }) {
+                cells.push((at, cell));
+            }
         }
         self.dependents.retain(|addr, _| addr.sheet != sheet);
         self.wide.retain(|(s, _, _)| *s != sheet);
         self.calc.forget_sheet(sheet);
-        self.sheets.remove(index);
+        let mut data = self.sheets.remove(index);
+        data.grid.cells.extend(cells);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
         self.rename_sheet_in_validations(&old, None);
         self.rename_sheet_in_conditional(&old, None);
 
-        for addr in &readers {
+        for addr in &reader_addrs {
             let input = self.cell(*addr).expect("formula cells exist").input.clone();
             let src = input.strip_prefix('=').unwrap_or(&input);
             let rewritten = format!("={}", formula::rename_sheet_references(src, &old, None));
@@ -521,11 +563,54 @@ impl Book {
             self.write(*addr, &rewritten, content);
         }
         if had_names {
-            self.names_changed(readers);
+            self.names_changed(reader_addrs);
         } else {
-            self.recalculate(&readers);
+            self.recalculate(&reader_addrs);
         }
-        Ok(())
+        Ok(RemovedSheet {
+            index,
+            data,
+            readers,
+        })
+    }
+
+    /// Puts a sheet taken out with [`Book::take_sheet`] back where it was,
+    /// with the same id and its cells, and gives the formulas that read it
+    /// their references back. Names, validation rules and conditional
+    /// formats elsewhere that referred to it stay as its removal left
+    /// them. Does nothing if the sheet is already in the book; a sheet
+    /// whose name was taken meanwhile gets the next free `SheetN`.
+    pub fn restore_sheet(&mut self, removed: RemovedSheet) {
+        let RemovedSheet {
+            index,
+            mut data,
+            readers,
+        } = removed;
+        let sheet = data.id;
+        if self.sheet_index(sheet).is_some() {
+            return;
+        }
+        if self.validate_name(&data.name, None).is_err() {
+            data.name = (self.sheets.len() + 1..)
+                .map(|n| format!("Sheet{n}"))
+                .find(|n| self.sheet_by_name(n).is_none())
+                .expect("some number is free");
+        }
+        let cells: Vec<(CellRef, Cell)> =
+            std::mem::take(&mut data.grid.cells).into_iter().collect();
+        self.sheets.insert(index.min(self.sheets.len()), data);
+        let mut touched = Vec::with_capacity(cells.len() + readers.len());
+        for (at, cell) in cells {
+            let addr = Addr { sheet, at };
+            self.put(addr, cell);
+            touched.push(addr);
+        }
+        for (addr, input) in readers {
+            let content = self.lenient_content(&input);
+            self.write(addr, &input, content);
+            touched.push(addr);
+        }
+        self.recalculate(&touched);
     }
 
     /// Moves a sheet to position `index` in tab order.
@@ -2083,6 +2168,38 @@ mod tests {
         assert_eq!(show(&book, "A1"), "#REF!");
         book.remove_sheet(middle).unwrap();
         assert_eq!(book.remove_sheet(S), Err(SheetError::LastSheet));
+    }
+
+    #[test]
+    fn a_taken_sheet_goes_back_with_its_cells_and_readers() {
+        let mut book = Book::new();
+        let data = book.add_sheet(Some("Data"), None).unwrap();
+        let last = book.add_sheet(None, None).unwrap();
+        book.set_input(data, at("A1"), "7").unwrap();
+        book.set_input(data, at("A2"), "=A1*2").unwrap();
+        book.set_input(S, at("A1"), "=Data!A2+1").unwrap();
+        assert_eq!(show(&book, "A1"), "15");
+
+        let removed = book.take_sheet(data).unwrap();
+        assert_eq!((removed.id(), removed.name()), (data, "Data"));
+        assert_eq!(book.sheet_ids(), [S, last]);
+        assert_eq!(book.input(S, at("A1")), Some("=#REF!+1"));
+
+        book.restore_sheet(removed);
+        assert_eq!(
+            book.sheet_ids(),
+            [S, data, last],
+            "back in its place, with its id"
+        );
+        assert_eq!(book.input(data, at("A2")), Some("=A1*2"));
+        assert_eq!(book.input(S, at("A1")), Some("=Data!A2+1"));
+        assert_eq!(
+            show(&book, "A1"),
+            "15",
+            "recalculated through the restored sheet"
+        );
+        book.set_input(data, at("A1"), "10").unwrap();
+        assert_eq!(show(&book, "A1"), "21", "dependencies link again");
     }
 
     #[test]

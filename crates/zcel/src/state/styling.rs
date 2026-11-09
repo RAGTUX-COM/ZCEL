@@ -97,23 +97,40 @@ impl GridState {
             return false;
         }
         self.revision += 1;
-        self.undo.push(Change {
+        self.push_change(Change {
             edits: Vec::new(),
-            formats: Some(previous),
+            formats: Some(super::FormatStep::Layers(previous)),
             lines: None,
             data: None,
             names: None,
             validation: None,
             size: None,
+            sheet: None,
             view: self.view(),
         });
-        self.redo.clear();
         true
     }
 
-    /// Applies `patch` to the selection, as one undoable step.
+    /// Applies `patch` to the selection, as one undoable step that keeps
+    /// only what the edit changed, not a copy of every layer.
     pub fn set_style(&mut self, patch: StylePatch) {
-        self.restyle(|book, sheet, range| book.set_style(sheet, range, patch));
+        if patch.is_empty() || !self.commit() {
+            return;
+        }
+        let view = self.view();
+        let edit = self.book.set_style(self.sheet, self.selection(), patch);
+        self.revision += 1;
+        self.push_change(Change {
+            edits: Vec::new(),
+            formats: Some(super::FormatStep::Style(super::StyleStep::Undo(edit))),
+            lines: None,
+            data: None,
+            names: None,
+            validation: None,
+            size: None,
+            sheet: None,
+            view,
+        });
     }
 
     /// Switches a font attribute for the whole selection: off when the
