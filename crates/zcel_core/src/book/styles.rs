@@ -1,8 +1,10 @@
 //! Cell styles: layers applied to ranges over styles stored per cell,
 //! kept the same way as number formats.
 
-use super::{Book, area, cells_of};
-use crate::{CellRange, CellRef, CellStyle, MAX_COLS, MAX_ROWS, SheetId, StylePatch};
+use super::{Book, Grid, area, cells_of};
+use crate::{
+    Axis, CellRange, CellRef, CellStyle, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
+};
 
 /// Layers up to this many cells, short of whole rows or columns, count
 /// towards the block of cells [`Book::styled_cells`] lists; larger ones are
@@ -41,13 +43,64 @@ impl Book {
         let Some(grid) = self.grid(sheet) else {
             return CellStyle::default();
         };
-        let mut style = grid.cell_styles.get(&at).copied().unwrap_or_default();
+        // A cell's own style, else its row's, else its column's, as files
+        // have it; then the layers applied since.
+        let mut style = grid
+            .cell_styles
+            .get(&at)
+            .or_else(|| grid.row_styles.get(&at.row))
+            .or_else(|| grid.col_styles.get(&at.col))
+            .copied()
+            .unwrap_or_default();
         for (range, patch) in &grid.styles {
             if range.contains(at) {
                 patch.apply(&mut style);
             }
         }
         style
+    }
+
+    /// The style every cell of column `col` has unless it or its row says
+    /// otherwise, as files record a column's format.
+    pub fn col_style(&self, sheet: SheetId, col: u32) -> Option<CellStyle> {
+        self.grid(sheet)?.col_styles.get(&col).copied()
+    }
+
+    pub fn set_col_style(&mut self, sheet: SheetId, col: u32, style: Option<CellStyle>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            match style.filter(|s| !s.is_default()) {
+                Some(s) => grid.col_styles.insert(col, s),
+                None => grid.col_styles.remove(&col),
+            };
+        }
+    }
+
+    /// Columns with a style of their own, in order.
+    pub fn col_styles(&self, sheet: SheetId) -> impl Iterator<Item = (u32, CellStyle)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.col_styles.iter().map(|(c, s)| (*c, *s)))
+    }
+
+    /// The style every cell of row `row` has unless it says otherwise.
+    pub fn row_style(&self, sheet: SheetId, row: u32) -> Option<CellStyle> {
+        self.grid(sheet)?.row_styles.get(&row).copied()
+    }
+
+    pub fn set_row_style(&mut self, sheet: SheetId, row: u32, style: Option<CellStyle>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            match style.filter(|s| !s.is_default()) {
+                Some(s) => grid.row_styles.insert(row, s),
+                None => grid.row_styles.remove(&row),
+            };
+        }
+    }
+
+    /// Rows with a style of their own, in order.
+    pub fn row_styles(&self, sheet: SheetId) -> impl Iterator<Item = (u32, CellStyle)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.row_styles.iter().map(|(r, s)| (*r, *s)))
     }
 
     /// Stores a style for one cell, as files record them. Unlike
@@ -187,12 +240,80 @@ fn intersect(a: &CellRange, b: &CellRange) -> Option<CellRange> {
     (start.row <= end.row && start.col <= end.col).then_some(CellRange { start, end })
 }
 
+/// Moves a sheet's row and column styles with their lines.
+pub(super) fn shift_line_styles(grid: &mut Grid, edit: &LineEdit) {
+    let styles = match edit.axis {
+        Axis::Rows => &mut grid.row_styles,
+        Axis::Cols => &mut grid.col_styles,
+    };
+    *styles = std::mem::take(styles)
+        .into_iter()
+        .filter_map(|(line, style)| Some((edit.map_line(line)?, style)))
+        .collect();
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{
         Axis, Book, Border, CellRange, CellRef, CellStyle, Color, HAlign, LineEdit, MAX_ROWS,
         SheetId, StylePatch,
     };
+
+    #[test]
+    fn rows_and_columns_lend_their_styles_to_empty_cells() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let blue = CellStyle {
+            fill: Some(Color::rgb(0x0000FF)),
+            ..CellStyle::default()
+        };
+        let bold = CellStyle {
+            bold: true,
+            ..CellStyle::default()
+        };
+        book.set_col_style(s, 2, Some(blue));
+        book.set_row_style(s, 1, Some(bold));
+        let at = |r, c| CellRef::new(r, c);
+        assert_eq!(
+            book.style_at(s, at(5, 2)),
+            blue,
+            "an empty cell takes its column's style"
+        );
+        assert_eq!(
+            book.style_at(s, at(1, 2)),
+            bold,
+            "its row's wins over its column's"
+        );
+        assert_eq!(book.style_at(s, at(5, 3)), CellStyle::default());
+        // The cell's own style wins, and layers apply over all of them.
+        book.set_cell_style(s, at(5, 2), Some(bold));
+        assert_eq!(book.style_at(s, at(5, 2)), bold);
+        book.set_style(
+            s,
+            CellRange::new(at(6, 2), at(6, 2)),
+            StylePatch {
+                italic: Some(true),
+                ..StylePatch::default()
+            },
+        );
+        assert!(book.style_at(s, at(6, 2)).italic && book.style_at(s, at(6, 2)).fill.is_some());
+        assert_eq!(book.col_styles(s).collect::<Vec<_>>(), [(2, blue)]);
+        assert_eq!(book.row_styles(s).collect::<Vec<_>>(), [(1, bold)]);
+
+        // They move with their lines and come back on undo.
+        let undo = book
+            .edit_lines(s, LineEdit::insert(Axis::Cols, 0, 1))
+            .unwrap();
+        assert_eq!(book.col_style(s, 3), Some(blue));
+        assert_eq!(book.col_style(s, 2), None);
+        book.undo_lines(undo);
+        assert_eq!(book.col_style(s, 2), Some(blue));
+        book.edit_lines(s, LineEdit::delete(Axis::Rows, 1, 1))
+            .unwrap();
+        assert_eq!(book.row_style(s, 1), None);
+        book.set_col_style(s, 2, None);
+        assert_eq!(book.col_styles(s).count(), 0);
+    }
 
     const S: SheetId = SheetId(0);
 

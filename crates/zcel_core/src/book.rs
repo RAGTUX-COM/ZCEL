@@ -197,6 +197,10 @@ struct Grid {
     styles: Vec<(CellRange, StylePatch)>,
     /// Styles of single cells, as read from files. Applied layers win.
     cell_styles: HashMap<CellRef, CellStyle>,
+    /// Styles whole columns and rows have, as files record them; a
+    /// cell's own style wins over its row's, which wins over its column's.
+    col_styles: BTreeMap<u32, CellStyle>,
+    row_styles: BTreeMap<u32, CellStyle>,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, f32>,
     /// Rows with a height set, in points (see [`Book::row_height`]).
@@ -340,6 +344,8 @@ struct Layout {
     cell_formats: HashMap<CellRef, NumberFormat>,
     styles: Vec<(CellRange, StylePatch)>,
     cell_styles: HashMap<CellRef, CellStyle>,
+    col_styles: BTreeMap<u32, CellStyle>,
+    row_styles: BTreeMap<u32, CellStyle>,
     col_widths: BTreeMap<u32, f32>,
     row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: BTreeSet<u32>,
@@ -1260,6 +1266,8 @@ impl Book {
             cell_formats: grid.cell_formats.clone(),
             styles: grid.styles.clone(),
             cell_styles: grid.cell_styles.clone(),
+            col_styles: grid.col_styles.clone(),
+            row_styles: grid.row_styles.clone(),
             col_widths: grid.col_widths.clone(),
             row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
@@ -1309,6 +1317,8 @@ impl Book {
             grid.cell_formats = layout.cell_formats;
             grid.styles = layout.styles;
             grid.cell_styles = layout.cell_styles;
+            grid.col_styles = layout.col_styles;
+            grid.row_styles = layout.row_styles;
             grid.col_widths = layout.col_widths;
             grid.row_heights = layout.row_heights;
             grid.hidden_rows = layout.hidden_rows;
@@ -1388,6 +1398,7 @@ impl Book {
             merges::shift_lines(grid, &edit);
             links::shift_lines(grid, &edit);
             notes::shift_lines(grid, &edit);
+            styles::shift_line_styles(grid, &edit);
         }
 
         let mut affected: Vec<Addr> = self

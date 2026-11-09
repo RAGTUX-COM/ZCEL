@@ -521,6 +521,25 @@ impl Rule {
         )
     }
 
+    /// Every colour the rule draws with: a scale's points, a bar's fill
+    /// and its Excel 2010 colours.
+    pub fn colors(&self) -> Vec<Color> {
+        match self {
+            Self::ColorScale(points) => points.iter().map(|p| p.color).collect(),
+            Self::DataBar(bar) => [
+                Some(bar.color),
+                bar.negative_color,
+                bar.border_color,
+                bar.negative_border_color,
+                bar.axis_color,
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Every formula the rule holds, for checking and moving them.
     pub fn formulas(&self) -> Vec<&String> {
         let mut out = Vec::new();

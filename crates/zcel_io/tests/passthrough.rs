@@ -535,3 +535,70 @@ fn threaded_comments_are_shown_and_kept_while_notes_are_rewritten() {
         Some("Plain note")
     );
 }
+
+/// Named cell styles the file defines survive a save into it, with the
+/// fonts and formats they refer to.
+#[test]
+fn named_cell_styles_are_kept_with_what_they_refer_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(excel_made(), dir.path(), "named.xlsx", &[], |name, xml| {
+        if name == "xl/styles.xml" {
+            // A second font, a custom number format, and a "Heading 1" style
+            // using both.
+            *xml = xml.replace("<fonts count=\"1\"", "<fonts count=\"2\"");
+            *xml = xml.replacen(
+                "</fonts>",
+                "<font><b/><sz val=\"15\"/><color theme=\"3\"/><name val=\"Calibri\"/></font></fonts>",
+                1,
+            );
+            if xml.contains("<numFmts") {
+                *xml = xml.replacen(
+                    "</numFmts>",
+                    "<numFmt numFmtId=\"190\" formatCode=\"0.0&quot; kg&quot;\"/></numFmts>",
+                    1,
+                );
+            } else {
+                *xml = xml.replacen("<fonts", "<numFmts count=\"1\"><numFmt numFmtId=\"190\" formatCode=\"0.0&quot; kg&quot;\"/></numFmts><fonts", 1);
+            }
+            let start = xml.find("<cellStyleXfs").unwrap();
+            let end = xml.find("</cellStyleXfs>").unwrap() + "</cellStyleXfs>".len();
+            xml.replace_range(start..end, "<cellStyleXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/><xf numFmtId=\"190\" fontId=\"1\" fillId=\"0\" borderId=\"0\" applyNumberFormat=\"0\"/></cellStyleXfs>");
+            let start = xml.find("<cellStyles").unwrap();
+            let end = xml
+                .find("</cellStyles>")
+                .map(|e| e + "</cellStyles>".len())
+                .unwrap_or_else(|| xml[start..].find("/>").unwrap() + start + 2);
+            xml.replace_range(start..end, "<cellStyles count=\"2\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/><cellStyle name=\"Heading 1\" xfId=\"1\" builtinId=\"16\"/></cellStyles>");
+        }
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let saved = dir.path().join("named-again.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &saved, Some(&path)).unwrap();
+    let styles = xml(&entries(&saved), "xl/styles.xml");
+    assert!(
+        styles.contains(r#"<cellStyle name="Heading 1" xfId="1" builtinId="16"/>"#),
+        "{styles}"
+    );
+    assert!(styles.contains(r#"<cellStyleXfs count="2">"#), "{styles}");
+    // The heading's font was appended after the generated ones and the
+    // style points at it; its number format came along.
+    let fonts = children(&styles)
+        .into_iter()
+        .find(|(n, _)| n == "fonts")
+        .unwrap()
+        .1;
+    let font_count: usize = children(&fonts).len();
+    assert!(
+        styles.contains(&format!(
+            r#"<xf numFmtId="190" fontId="{}""#,
+            font_count - 1
+        )),
+        "{styles}"
+    );
+    assert!(fonts.contains(r#"<sz val="15"/>"#), "{fonts}");
+    assert!(
+        styles.contains(r#"<numFmt numFmtId="190" formatCode="0.0&quot; kg&quot;"/>"#),
+        "{styles}"
+    );
+    assert!(zcel_io::load(&saved).is_ok());
+}

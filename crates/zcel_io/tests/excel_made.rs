@@ -210,9 +210,8 @@ fn with_conditional_formats(dir: &Path) -> std::path::PathBuf {
 fn reads_and_keeps_excel_conditional_formatting() {
     use zcel_core::{Color, Comparison, Rule};
     let dir = tempfile::tempdir().unwrap();
-    let book = zcel_io::load(&with_conditional_formats(dir.path()))
-        .unwrap()
-        .book;
+    let source = with_conditional_formats(dir.path());
+    let book = zcel_io::load(&source).unwrap().book;
     let budget = book.first_sheet();
     let rules = book.conditional_rules(budget);
     let kinds: Vec<String> = rules.iter().map(|r| r.rule.to_string()).collect();
@@ -236,15 +235,19 @@ fn reads_and_keeps_excel_conditional_formatting() {
     );
 
     let look = |cell: &str| book.conditional_at(budget, at(cell));
-    let red = Some(Some(Color::rgb(0xFFC7CE)));
+    let rgb = |c: Option<Option<Color>>| c.flatten().map(|c| c.to_rgb());
+    let red = Some(0xFFC7CE);
     // B4 is the top value and over 1000: bold and italic from the first
     // rule, the fill of the second, which beats the colour scale.
     let b4 = look("B4").unwrap().style;
-    assert_eq!((b4.bold, b4.italic, b4.fill), (Some(true), Some(true), red));
-    assert_eq!(look("B2").unwrap().style.fill, red);
     assert_eq!(
-        look("B3").unwrap().style.fill,
-        Some(Some(Color::rgb(0xFFFFFF))),
+        (b4.bold, b4.italic, rgb(b4.fill)),
+        (Some(true), Some(true), red)
+    );
+    assert_eq!(rgb(look("B2").unwrap().style.fill), red);
+    assert_eq!(
+        rgb(look("B3").unwrap().style.fill),
+        Some(0xFFFFFF),
         "the lowest value gets the scale's first colour"
     );
     // The formula reads each row's B against the other sheet.
@@ -255,9 +258,10 @@ fn reads_and_keeps_excel_conditional_formatting() {
     );
     assert!(look("C2").unwrap().bar.is_some(), "a date is a number too");
 
-    // Saving keeps the rules, and Excel's formats for them.
+    // Saving keeps the rules, Excel's formats for them and, with the file
+    // it came from, the theme its colours are named by.
     let path = dir.path().join("resaved.xlsx");
-    zcel_io::save(&book, budget, &path).unwrap();
+    zcel_io::save_as(&book, budget, &path, Some(&source)).unwrap();
     let again = zcel_io::load(&path).unwrap().book;
     assert_eq!(again.conditional_rules(again.first_sheet()), rules);
 }
