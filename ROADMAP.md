@@ -1042,8 +1042,20 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   clear error.
 - **M** Multi-threaded recalculation of independent dependency-graph levels,
   once the engine moves from `Rc`/`RefCell` to `Arc` or an arena.
-- **M** Render path: cache shaped text per cell and revision; consider a
-  canvas-style paint for the grid body instead of one element per cell.
+- **M** ~~Render path: cache shaped text per cell and revision; consider a
+  canvas-style paint for the grid body instead of one element per cell.~~
+  Done 2026-11-09 with the canvas (`zcel/src/workbook/plain.rs`): a cell
+  that is one line of text with nothing laid over it is painted straight
+  onto a canvas under the rows, placed to the device pixel where its
+  element drew it (screenshots of the two are identical), and a run of
+  such cells in a row is one blank element that takes their clicks. The
+  active cell, merged cells, wrapped or shrunk text, data bars, icons,
+  links and fill characters keep elements of their own. Scrolling the
+  million-cell workbook in a window filling a 1920 by 1080 screen (about
+  830 cells) took 9.8 ms a frame with an element per cell, missing a
+  144 Hz display's 6.9 ms, and holds 6.95 ms, every refresh, with the
+  canvas. Shaped text is not cached by zcel: GPUI's line cache already
+  carries it from frame to frame.
 
 ### M6. Beyond the grid: tables, charts, print
 

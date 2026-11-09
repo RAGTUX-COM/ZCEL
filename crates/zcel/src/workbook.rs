@@ -202,6 +202,7 @@ mod name_box;
 mod names;
 mod notes;
 mod panes;
+mod plain;
 mod recent;
 mod recovery;
 mod sort;
@@ -1526,6 +1527,7 @@ impl Workbook {
         let column_headers = div().flex().child(corner).children(column_headers);
 
         let mut body = Vec::with_capacity(rows.len());
+        let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
         for row in rows {
             let header = self.line_header(Line::Row(row), selection.contains_row(row), cx);
             let layout: Vec<_> = col_runs
@@ -1571,12 +1573,33 @@ impl Workbook {
                         ))
                 })
                 .collect();
-            let cells: Vec<_> = cols
-                .iter()
-                .copied()
-                .zip(layout)
-                .map(|(col, layout)| self.render_cell(CellRef::new(row, col), layout, window, cx))
-                .collect();
+            // Plain cells are painted by the canvas under the rows; a
+            // run of them is one blank element here (see `plain.rs`).
+            let mut cells: Vec<gpui::AnyElement> = Vec::new();
+            let mut run = plain::Run::new();
+            for (col, layout) in cols.iter().copied().zip(layout) {
+                let cell = CellRef::new(row, col);
+                match self.plain_cell(cell, &layout, window) {
+                    Some(plain) => {
+                        let (left, right) = plain.span();
+                        run.push((col, left, right));
+                        painted.push(plain);
+                    }
+                    None => {
+                        if !run.is_empty() {
+                            let run = std::mem::take(&mut run);
+                            cells.push(self.plain_run(row, run, cx).into_any_element());
+                        }
+                        cells.push(
+                            self.render_cell(cell, layout, window, cx)
+                                .into_any_element(),
+                        );
+                    }
+                }
+            }
+            if !run.is_empty() {
+                cells.push(self.plain_run(row, run, cx).into_any_element());
+            }
             body.push(
                 div()
                     .relative()
@@ -1622,6 +1645,7 @@ impl Workbook {
             .flex_col()
             .overflow_hidden()
             .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .child(plain::plain_layer(painted))
             .child(column_headers)
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
