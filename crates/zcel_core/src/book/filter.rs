@@ -550,7 +550,7 @@ impl Book {
                 }
             }
             Criteria::Dynamic(_) => {
-                let today = Expr::Call("TODAY".into(), Vec::new());
+                let today = Expr::Call("TODAY".into(), Box::default());
                 if let CellValue::Number(n) = formula::evaluate(&today, self, sheet) {
                     stats.today = self.date_system().to_1900(n);
                 }

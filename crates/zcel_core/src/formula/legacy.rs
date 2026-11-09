@@ -596,7 +596,7 @@ impl Legacy<'_> {
             Expr::Optional(_) => true,
             // What a computed function returns is not known here.
             Expr::Apply(..) => false,
-            Expr::External { range, .. } => range.is_single(),
+            Expr::External(e) => e.range.is_single(),
             // A structured reference is a range unless it names one cell
             // of the formula's own row.
             Expr::Structured(s) => {

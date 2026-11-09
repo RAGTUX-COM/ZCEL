@@ -85,10 +85,10 @@ pub enum Expr {
     SheetSpan(SheetId, SheetId, CellRange),
     /// A defined name looked up on a named sheet, `Sheet1!Total`: the
     /// sheet's own name, or else the book's.
-    SheetName(SheetId, String),
+    SheetName(SheetId, Box<str>),
     /// References joined with `,` inside parentheses, `(A1:B2,D4)`: a
     /// reference to several areas at once.
-    Union(Vec<Expr>),
+    Union(Box<[Expr]>),
     /// The cells two references share, written with a space between them,
     /// `A1:B5 B3:C9`; `#NULL!` when there are none.
     Intersect(Box<Expr>, Box<Expr>),
@@ -107,7 +107,7 @@ pub enum Expr {
     Unary(UnaryOp, Box<Expr>),
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     /// A function call; the name is upper-cased.
-    Call(String, Vec<Expr>),
+    Call(FnName, Box<[Expr]>),
     /// A call of the function an expression computes: a LAMBDA written in
     /// place, `LAMBDA(x, x+1)(2)`, or the result of another call.
     Apply(Box<Expr>, Vec<Expr>),
@@ -115,14 +115,95 @@ pub enum Expr {
     Optional(String),
     /// Cells of another workbook, `[1]Sheet1!A1` or `'[Budget.xlsx]Sheet1'!A1`,
     /// read from the values the file cached for them.
-    External {
-        book: String,
-        sheet: String,
-        range: CellRange,
-    },
+    External(Box<ExternalRef>),
     /// A structured reference into a table, `Sales[Q1]`, `Sales[[#Totals],[Q1]]`
     /// or `[@Q1]`, resolved against the book's tables when evaluated.
     Structured(Box<StructuredRef>),
+}
+
+/// Cells of another workbook: which book, which of its sheets, which cells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalRef {
+    pub book: String,
+    pub sheet: String,
+    pub range: CellRange,
+}
+
+/// The name of a called function. A formula's tree is kept for as long
+/// as its cell is, by the tens of thousands, and the same few hundred
+/// names are called over and over: each distinct name is stored once,
+/// for good, and a call holds a pointer to it.
+#[derive(Clone, Copy)]
+pub struct FnName(&'static String);
+
+impl FnName {
+    pub fn new(name: &str) -> Self {
+        static NAMES: std::sync::Mutex<Option<std::collections::HashMap<&'static str, FnName>>> =
+            std::sync::Mutex::new(None);
+        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        let names = names.get_or_insert_with(Default::default);
+        if let Some(known) = names.get(name) {
+            return *known;
+        }
+        let kept: &'static String = Box::leak(Box::new(name.to_owned()));
+        names.insert(kept.as_str(), Self(kept));
+        Self(kept)
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        self.0.as_str()
+    }
+}
+
+impl std::ops::Deref for FnName {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.0
+    }
+}
+
+impl PartialEq for FnName {
+    fn eq(&self, other: &Self) -> bool {
+        // One allocation per name, so the same name is the same pointer.
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl PartialEq<str> for FnName {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for FnName {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl std::fmt::Debug for FnName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.0, f)
+    }
+}
+
+impl std::fmt::Display for FnName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl From<&str> for FnName {
+    fn from(name: &str) -> Self {
+        Self::new(name)
+    }
+}
+
+impl From<String> for FnName {
+    fn from(name: String) -> Self {
+        Self::new(&name)
+    }
 }
 
 /// A structured reference: a table (or the one around the formula), which
