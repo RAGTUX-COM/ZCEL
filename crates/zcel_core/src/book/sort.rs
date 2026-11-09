@@ -250,7 +250,12 @@ impl Book {
         moved.sort_unstable();
 
         let in_moved = |at: &CellRef| range.contains_col(at.col) && dest.contains_key(&at.row);
-        let mut cells: Vec<CellRef> = grid.cells.keys().copied().filter(in_moved).collect();
+        let mut cells: Vec<CellRef> = grid
+            .cells
+            .range(range)
+            .map(|(at, _)| at)
+            .filter(in_moved)
+            .collect();
         cells.sort_unstable();
         let formats = grid.formats.to_vec();
         let mut cell_formats: Vec<(CellRef, NumberFormat)> = grid
@@ -371,8 +376,8 @@ impl Book {
         let current: Vec<CellRef> = self
             .grid(sheet)
             .into_iter()
-            .flat_map(|g| g.cells.keys())
-            .copied()
+            .flat_map(|g| g.cells.range(range))
+            .map(|(at, _)| at)
             .filter(in_rows)
             .collect();
         let mut touched: Vec<Addr> = current.iter().map(|at| Addr { sheet, at: *at }).collect();

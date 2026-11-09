@@ -79,22 +79,36 @@ impl Spills {
         })
     }
 
-    /// Covered cells of `sheet` inside `range`, with their values.
-    pub fn covered_in(
-        &self,
-        sheet: SheetId,
-        range: CellRange,
-    ) -> impl Iterator<Item = (CellRef, &CellValue)> {
-        self.covered
-            .iter()
-            .filter(move |(cell, _)| cell.sheet == sheet && range.contains(cell.at))
-            .filter_map(|(cell, (anchor, i))| {
-                Some((cell.at, self.by_anchor.get(anchor)?.values.get(*i)?))
-            })
+    /// Covered cells of `sheet` inside `range`, with their values, in no
+    /// particular order. Takes time in the arrays and the cells found
+    /// rather than in every covered cell of the book.
+    pub fn covered_in(&self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, &CellValue)> {
+        let mut out = Vec::new();
+        for (anchor, spill) in &self.by_anchor {
+            if anchor.sheet != sheet || spill.blocked {
+                continue;
+            }
+            let Some(hit) = intersection(spill.area, range) else {
+                continue;
+            };
+            for at in cells_of(&hit) {
+                let cell = Addr { sheet, at };
+                // Arrays entered over a block may overlap; the cell shows
+                // whichever was placed last.
+                if let Some((owner, i)) = self.covered.get(&cell)
+                    && owner == anchor
+                    && let Some(v) = spill.values.get(*i)
+                {
+                    out.push((at, v));
+                }
+            }
+        }
+        out
     }
 
-    pub fn covered_count(&self) -> usize {
-        self.covered.len()
+    /// How many arrays the book holds, blocked or not.
+    pub fn anchor_count(&self) -> usize {
+        self.by_anchor.len()
     }
 
     /// The anchors of every array on `sheet`, blocked or not.
@@ -291,13 +305,7 @@ impl Book {
         let Some(grid) = self.grid(anchor.sheet) else {
             return false;
         };
-        if super::area(&area) <= grid.cells.len() as u64 {
-            cells_of(&area).any(|at| at != anchor.at && grid.cells.contains_key(&at))
-        } else {
-            grid.cells
-                .keys()
-                .any(|at| *at != anchor.at && area.contains(*at))
-        }
+        grid.cells.range(area).any(|(at, _)| at != anchor.at)
     }
 
     /// Whether the formula in `anchor` reads cells of `area` other than
@@ -354,9 +362,16 @@ impl Book {
             return;
         };
         let spills = &self.calc.spills;
-        let stored = grid.cells.len() + spills.covered_count();
-        // Probe each coordinate for small ranges; filter stored cells for big ones.
-        if area(&range) <= stored as u64 {
+        let anchors = spills.anchor_count();
+        if anchors == 0 {
+            for (at, cell) in grid.cells.range(range) {
+                f(at, cell.value());
+            }
+            return;
+        }
+        // With arrays about, probe each coordinate of a range smaller than
+        // their number; otherwise go through the arrays that reach it.
+        if area(&range) <= anchors as u64 {
             for at in cells_of(&range) {
                 let cell = Addr { sheet, at };
                 if let Some(v) = grid
@@ -368,19 +383,25 @@ impl Book {
                     f(at, v);
                 }
             }
-        } else {
-            let mut hits: Vec<(CellRef, &CellValue)> = grid
-                .cells
-                .iter()
-                .filter(|(at, _)| range.contains(**at))
-                .map(|(at, cell)| (*at, cell.value()))
-                .chain(spills.covered_in(sheet, range))
-                .collect();
-            // A cell just typed into a spill shows what it holds.
-            hits.sort_by_key(|(at, _)| *at);
-            hits.dedup_by_key(|(at, _)| *at);
-            hits.into_iter().for_each(|(at, v)| f(at, v));
+            return;
         }
+        let covered = spills.covered_in(sheet, range);
+        if covered.is_empty() {
+            for (at, cell) in grid.cells.range(range) {
+                f(at, cell.value());
+            }
+            return;
+        }
+        let mut hits: Vec<(CellRef, &CellValue)> = grid
+            .cells
+            .range(range)
+            .map(|(at, cell)| (at, cell.value()))
+            .chain(covered)
+            .collect();
+        // A cell just typed into a spill shows what it holds.
+        hits.sort_by_key(|(at, _)| *at);
+        hits.dedup_by_key(|(at, _)| *at);
+        hits.into_iter().for_each(|(at, v)| f(at, v));
     }
 }
 
