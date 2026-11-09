@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, DateSystem, Direction, MAX_COLS,
-    MAX_ROWS, NumberFormat, column_name, format_general,
+    MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
 };
 
 use crate::state::GridState;
@@ -27,12 +27,23 @@ enum Drag {
     Fill {
         target: CellRange,
     },
-    /// Dragging a column's right edge.
+    /// Dragging a column's right edge or a row's bottom edge.
     Resize {
-        col: u32,
-        start_x: f32,
-        start_width: f32,
+        line: Line,
+        /// Where the drag started, along the axis being resized.
+        start: f32,
+        /// The line's size in pixels when the drag started.
+        start_size: f32,
+        /// The line's size setting when the drag started, for undo.
+        before: SizeBefore,
     },
+}
+
+/// A row's or column's size as the book stored it before a drag.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SizeBefore {
+    Col(Option<f32>),
+    Row(Option<RowHeight>),
 }
 
 /// Per-cell drawing decisions made for a whole row.
@@ -45,7 +56,7 @@ struct CellLayout {
 }
 
 /// A row or column, as named by its header.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Line {
     Row(u32),
     Column(u32),
@@ -118,11 +129,15 @@ pub const CONTEXT: &str = "Workbook";
 const NAME_BOX_W: f32 = 96.;
 /// Horizontal padding inside a cell (`px_1`).
 const CELL_PAD: f32 = 4.;
-/// Width of the grab area for resizing a column, centred on its right edge.
+/// Width of the grab area for resizing a column or row, centred on its
+/// right or bottom edge.
 const RESIZE_HANDLE_W: f32 = 6.;
 /// Side of the fill handle at the selection's bottom-right corner.
 const FILL_HANDLE: f32 = 7.;
-const CELL_H: f32 = 24.;
+/// Height of the column headers: that of a default row.
+const HEADER_H: f32 = crate::state::DEFAULT_ROW_H;
+/// Height of a line of text in the grid's font (`text_sm`).
+const LINE_H: f32 = 20.;
 const HEADER_W: f32 = 52.;
 const BAR_H: f32 = 32.;
 const STATUS_H: f32 = 24.;
@@ -393,18 +408,18 @@ impl Workbook {
     }
 
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (col_w, row_h) = (
+            self.state.default_col_width(),
+            self.state.default_row_height(),
+        );
         let (dx, dy) = match event.delta {
-            ScrollDelta::Lines(p) => (
-                p.x * ROWS_PER_LINE * self.state.default_col_width(),
-                p.y * ROWS_PER_LINE * CELL_H,
-            ),
+            ScrollDelta::Lines(p) => (p.x * ROWS_PER_LINE * col_w, p.y * ROWS_PER_LINE * row_h),
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
         };
         // Positive deltas reveal content above/left, so scroll the origin back.
         let (rx, ry) = (self.scroll_remainder.0 - dx, self.scroll_remainder.1 - dy);
-        let col_w = self.state.default_col_width();
-        let (cols, rows) = ((rx / col_w).trunc(), (ry / CELL_H).trunc());
-        self.scroll_remainder = (rx - cols * col_w, ry - rows * CELL_H);
+        let (cols, rows) = ((rx / col_w).trunc(), (ry / row_h).trunc());
+        self.scroll_remainder = (rx - cols * col_w, ry - rows * row_h);
         if rows != 0. || cols != 0. {
             self.update(cx, |s| s.scroll_by(rows as i64, cols as i64));
         }
@@ -471,10 +486,17 @@ impl Workbook {
         }
     }
 
-    /// Mouse release: a fill-handle drag fills; other drags just end.
+    /// Mouse release: a fill-handle drag fills, a resize becomes one undo
+    /// step; other drags just end.
     fn end_drag(&mut self, cx: &mut Context<Self>) {
-        if let Drag::Fill { target } = std::mem::replace(&mut self.drag, Drag::None) {
-            self.refusable(cx, |s| s.try_fill_to(target));
+        match std::mem::replace(&mut self.drag, Drag::None) {
+            Drag::Fill { target } => self.refusable(cx, |s| s.try_fill_to(target)),
+            Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
+                (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
+                (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
+                _ => {}
+            }),
+            _ => {}
         }
     }
 
@@ -504,23 +526,43 @@ impl Workbook {
         });
     }
 
+    /// Mouse down on a column's right edge or a row's bottom edge: a
+    /// double-click fits the line to its contents, otherwise a drag
+    /// resizes it.
     fn resize_mouse_down(
         &mut self,
-        col: u32,
+        line: Line,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
         if event.click_count >= 2 {
-            let width = self.fitted_width(col, window);
-            self.update(cx, |s| s.set_col_width(col, width));
+            match line {
+                Line::Column(col) => {
+                    let width = self.fitted_width(col, window);
+                    self.update(cx, |s| s.fit_col_width(col, width));
+                }
+                Line::Row(row) => {
+                    let height = self.fitted_height(row, window);
+                    self.update(cx, |s| s.fit_row_height(row, height));
+                }
+            }
             return;
         }
-        self.drag = Drag::Resize {
-            col,
-            start_x: f32::from(event.position.x),
-            start_width: self.state.col_width(col),
+        self.drag = match line {
+            Line::Column(col) => Drag::Resize {
+                line,
+                start: f32::from(event.position.x),
+                start_size: self.state.col_width(col),
+                before: SizeBefore::Col(self.state.col_width_setting(col)),
+            },
+            Line::Row(row) => Drag::Resize {
+                line,
+                start: f32::from(event.position.y),
+                start_size: self.state.row_height(row),
+                before: SizeBefore::Row(self.state.row_height_setting(row)),
+            },
         };
     }
 
@@ -533,15 +575,47 @@ impl Workbook {
             return;
         }
         if let Drag::Resize {
-            col,
-            start_x,
-            start_width,
+            line,
+            start,
+            start_size,
+            ..
         } = self.drag
         {
-            let width = start_width + f32::from(event.position.x) - start_x;
-            self.state.set_col_width(col, width);
+            match line {
+                Line::Column(col) => {
+                    let width = start_size + f32::from(event.position.x) - start;
+                    self.state.set_col_width(col, width);
+                }
+                Line::Row(row) => {
+                    let height = start_size + f32::from(event.position.y) - start;
+                    self.state.set_row_height(row, height);
+                }
+            }
             cx.notify();
         }
+    }
+
+    /// Height that the wrapped text in `row` needs (auto-fit), or `None`
+    /// when nothing in it wraps.
+    fn fitted_height(&self, row: u32, window: &Window) -> Option<f32> {
+        let line = CellRange::new(CellRef::new(row, 0), CellRef::new(row, MAX_COLS - 1));
+        self.state
+            .values_in(line)
+            .filter_map(|(at, value)| match value {
+                CellValue::Text(text) => Some((at, text)),
+                _ => None,
+            })
+            .filter(|(at, _)| self.state.merge_at(*at).is_none())
+            .filter_map(|(at, text)| {
+                let style = self.state.style_at(at);
+                let width = self.state.col_width(at.col) - crate::state::CELL_CHROME;
+                style
+                    .wrap
+                    .then(|| styling::wrapped_height(window, text, &style, width))
+            })
+            .fold(None, |max: Option<f32>, h| {
+                Some(max.map_or(h, |m| m.max(h)))
+            })
     }
 
     /// Width that fits the widest displayed value in `col` (auto-fit).
@@ -629,10 +703,10 @@ impl Workbook {
             )
     }
 
-    fn header(label: impl Into<SharedString>, width: f32, active: bool) -> gpui::Div {
+    fn header(label: impl Into<SharedString>, (width, height): (f32, f32), active: bool) -> Div {
         div()
             .w(px(width))
-            .h(px(CELL_H))
+            .h(px(height))
             .flex_none()
             .flex()
             .items_center()
@@ -653,13 +727,18 @@ impl Workbook {
             .child(label.into())
     }
 
-    /// A row or column header that selects its line when clicked.
-    fn line_header(&self, line: Line, active: bool, cx: &mut Context<Self>) -> gpui::Div {
-        let (label, width) = match line {
-            Line::Column(col) => (column_name(col), self.state.col_width(col)),
-            Line::Row(row) => ((row + 1).to_string(), HEADER_W),
+    /// A row or column header that selects its line when clicked, with a
+    /// grab area on its far edge for resizing the line.
+    fn line_header(&self, line: Line, active: bool, cx: &mut Context<Self>) -> Div {
+        let (label, size) = match line {
+            Line::Column(col) => (column_name(col), (self.state.col_width(col), HEADER_H)),
+            Line::Row(row) => (
+                (row + 1).to_string(),
+                (HEADER_W, self.state.row_height(row)),
+            ),
         };
-        let header = Self::header(label, width, active)
+        let header = Self::header(label, size, active)
+            .overflow_hidden()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
@@ -669,24 +748,28 @@ impl Workbook {
             .on_mouse_move(
                 cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
             );
-        let Line::Column(col) = line else {
-            return header;
-        };
-        header.relative().child(
-            div()
-                .absolute()
+        let handle = div().absolute().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event, window, cx| {
+                this.resize_mouse_down(line, event, window, cx)
+            }),
+        );
+        let handle = match line {
+            Line::Column(_) => handle
                 .top_0()
                 .right(px(-RESIZE_HANDLE_W / 2.))
                 .w(px(RESIZE_HANDLE_W))
                 .h_full()
-                .cursor(CursorStyle::ResizeColumn)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event, window, cx| {
-                        this.resize_mouse_down(col, event, window, cx)
-                    }),
-                ),
-        )
+                .cursor(CursorStyle::ResizeColumn),
+            Line::Row(_) => handle
+                .left_0()
+                .bottom(px(-RESIZE_HANDLE_W / 2.))
+                .h(px(RESIZE_HANDLE_W))
+                .w_full()
+                .cursor(CursorStyle::ResizeRow),
+        };
+        // The handle hangs over the next header, so clipping is off.
+        header.relative().child(handle)
     }
 
     fn render_cell(
@@ -710,12 +793,12 @@ impl Workbook {
             true => (Vec::new(), false),
         };
 
+        let row_h = self.state.row_height(cell.row);
         let base = div()
             .w(px(self.state.col_width(cell.col)))
-            .h(px(CELL_H))
+            .h(px(row_h))
             .flex_none()
             .flex()
-            .items_center()
             .border_b_1()
             .border_color(colors::grid_line())
             // A fill covers the cell's gridlines.
@@ -746,6 +829,7 @@ impl Workbook {
 
         if let Some(editor) = self.state.editor().filter(|_| is_active) {
             return base
+                .items_center()
                 .overflow_hidden()
                 .px_1()
                 .bg(rgb(0xffffff))
@@ -759,26 +843,33 @@ impl Workbook {
             // Drawn by the row on top of its neighbours; see `render_grid`.
             return base;
         }
+        let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
+        let system = self.state.book.date_system();
         let text = match value {
-            CellValue::Number(n) => {
-                let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
-                fit_number(
-                    *n,
-                    self.state.format_at(cell),
-                    self.state.book.date_system(),
-                    &style,
-                    room,
-                    window,
-                )
+            // A number that does not fit shows as `###`, unless the cell
+            // shrinks its text to fit instead.
+            CellValue::Number(n) if !style.shrink => {
+                fit_number(*n, self.state.format_at(cell), system, &style, room, window)
             }
+            CellValue::Number(n) => match self.state.format_at(cell) {
+                Some(format) => format.format_in(*n, system),
+                None => format_general(*n),
+            },
             other => other.to_string(),
         };
+        let wraps = style.wrap && matches!(value, CellValue::Text(_));
+        let shrunk = (style.shrink && !wraps)
+            .then(|| styling::shrunk_font_size(window, &text, &style, room))
+            .flatten();
         let text = SharedString::from(text);
-        styling::styled_text(styling::aligned(base, &style, value), &style)
+        let cell = styling::styled_text(styling::aligned(base, &style, value), &style)
             .overflow_hidden()
-            .px_1()
-            .whitespace_nowrap()
-            .child(text)
+            .when_some(shrunk, |d, size| d.text_size(px(size)));
+        if wraps {
+            cell.child(styling::wrapped_block(&style, value).child(text))
+        } else {
+            cell.whitespace_nowrap().child(text)
+        }
     }
 
     /// How each visible cell of `row` draws: long text spills right across
@@ -828,26 +919,29 @@ impl Workbook {
         let grid_h = f32::from(viewport.height)
             - BAR_H
             - STATUS_H
-            - CELL_H
+            - HEADER_H
             - tabs::TAB_BAR_H
             - self.find.height()
             - self.conditional.height();
-        // Whole rows drive scrolling; one extra partial row/column fills the edge.
-        let full_rows = (grid_h / CELL_H).floor();
-        self.state.set_viewport(full_rows.max(1.) as u32, grid_w);
+        self.state.set_viewport(grid_h, grid_w);
+        // Rows whose text wraps take the height that text needs.
+        self.state.fit_wrapped_rows(|text, style, width| {
+            styling::wrapped_height(window, text, style, width)
+        });
 
         let origin = self.state.origin();
         let frozen = self.state.frozen();
         // Frozen rows first, as many as fit, then the scrolling ones from
-        // the origin. Hidden rows take no space; headers keep the real row
-        // numbers.
-        let shown_rows = full_rows as u32 + 1;
+        // the origin, the last one partly. Hidden rows take no space;
+        // headers keep the real row numbers.
         let mut rows: Vec<u32> = (0..frozen.rows)
             .filter(|row| !self.state.is_row_hidden(*row))
-            .take(shown_rows as usize)
+            .take_while(|row| self.state.row_offset(*row) < grid_h)
             .collect();
-        let scrolling = shown_rows.saturating_sub(rows.len() as u32);
-        rows.extend(self.state.rows_on_screen(scrolling));
+        rows.extend(
+            self.state
+                .rows_on_screen(grid_h - self.state.frozen_height()),
+        );
         let frozen_cols = (0..frozen.cols)
             .find(|col| self.state.col_offset(*col) >= grid_w)
             .unwrap_or(frozen.cols);
@@ -859,7 +953,7 @@ impl Workbook {
         let cols: Vec<u32> = col_runs.iter().flat_map(Clone::clone).collect();
         let selection = self.state.selection();
 
-        let corner = Self::header("", HEADER_W, false).on_mouse_down(
+        let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
                 window.focus(&this.focus);
@@ -887,24 +981,24 @@ impl Workbook {
                 .zip(&layout)
                 .filter_map(|(col, l)| Some((col, l.spill?)))
                 .map(|(col, width)| {
-                    let text = self
+                    let value = self
                         .state
                         .value(CellRef::new(row, col))
-                        .map(ToString::to_string)
-                        .unwrap_or_default();
+                        .cloned()
+                        .unwrap_or(CellValue::Text(String::new()));
+
                     let style = self.state.style_at(CellRef::new(row, col));
-                    styling::styled_text(div(), &style)
+                    let el = div()
                         .absolute()
                         .top_0()
                         .left(px(HEADER_W + self.state.col_offset(col)))
                         .w(px(width))
-                        .h(px(CELL_H))
-                        .px_1()
+                        .h(px(self.state.row_height(row)))
                         .flex()
-                        .items_center()
                         .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(SharedString::from(text))
+                        .whitespace_nowrap();
+                    styling::styled_text(styling::aligned(el, &style, &value), &style)
+                        .child(SharedString::from(value.to_string()))
                 })
                 .collect();
             let cells: Vec<_> = cols
@@ -951,12 +1045,12 @@ impl Workbook {
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(column_headers)
             .children(body)
-            .children(self.merge_layer((grid_w, grid_h + CELL_H), window))
+            .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
             .child(
                 div()
                     .absolute()
-                    .top(px(CELL_H))
+                    .top(px(HEADER_H))
                     .left(px(HEADER_W))
                     .size_full()
                     .overflow_hidden()
@@ -1012,9 +1106,10 @@ impl Workbook {
     }
 
     /// Top edge of `row` on screen, relative to the cell area: frozen rows
-    /// first, then the scrolling ones from the origin.
+    /// first, then the scrolling ones from the origin (see
+    /// [`GridState::row_offset`]).
     fn row_y(&self, row: u32) -> f32 {
-        self.state.rows_above_on_screen(row) as f32 * CELL_H
+        self.state.row_offset(row)
     }
 
     fn render_status_bar(&self) -> impl IntoElement {

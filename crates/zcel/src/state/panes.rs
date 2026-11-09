@@ -10,7 +10,7 @@ use std::fmt;
 
 use zcel_core::{CellRef, Frozen};
 
-use super::{GridState, MIN_COL_WIDTH};
+use super::{GridState, MIN_COL_WIDTH, MIN_ROW_H};
 
 /// Why panes could not be frozen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,27 +37,20 @@ impl GridState {
 
     /// The frozen rows that are not hidden, which are the ones that take
     /// space at the top of the view.
+    #[cfg(test)]
     pub fn frozen_rows_shown(&self) -> u32 {
         let rows = self.frozen().rows;
         rows - self.book.hidden_rows_in(self.sheet, 0..rows)
     }
 
-    /// How many shown rows sit above `row` on screen: the frozen ones
-    /// first, then the scrolling ones from the origin. Hidden rows take no
-    /// space, and a hidden row counts as where the next row starts.
-    pub fn rows_above_on_screen(&self, row: u32) -> i64 {
-        let frozen = self.frozen().rows;
-        if row < frozen {
-            return i64::from(row - self.book.hidden_rows_in(self.sheet, 0..row));
-        }
-        i64::from(self.frozen_rows_shown()) + self.rows_below_origin(row)
+    /// Height of the frozen rows, in pixels.
+    pub fn frozen_height(&self) -> f32 {
+        self.row_span(0, self.frozen().rows)
     }
 
-    /// Whole rows that fit below the frozen ones (at least one).
-    pub(super) fn scroll_rows(&self) -> u32 {
-        self.visible_rows
-            .saturating_sub(self.frozen_rows_shown())
-            .max(1)
+    /// Height left for the scrolling rows, in pixels.
+    pub(super) fn scroll_height(&self) -> f32 {
+        (self.viewport_height - self.frozen_height()).max(MIN_ROW_H)
     }
 
     /// Width left for the scrolling columns, in pixels.
@@ -113,9 +106,9 @@ impl GridState {
             return Ok(());
         }
         let width = self.col_span(0, frozen.cols);
-        let room = self.viewport_width - MIN_COL_WIDTH;
-        if (frozen.rows > 0 && frozen.rows >= self.visible_rows)
-            || (frozen.cols > 0 && width > room)
+        let height = self.row_span(0, frozen.rows);
+        if (frozen.rows > 0 && height > self.viewport_height - MIN_ROW_H)
+            || (frozen.cols > 0 && width > self.viewport_width - MIN_COL_WIDTH)
         {
             return Err(FreezeError);
         }
@@ -132,7 +125,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CELL_CHROME, DEFAULT_COL_CHARS, STORED_PADDING_CHARS};
+    use super::super::{CELL_CHROME, DEFAULT_COL_CHARS, DEFAULT_ROW_H, STORED_PADDING_CHARS};
     use super::*;
     use zcel_core::{Axis, Book, Direction, MAX_COLS, MAX_ROWS};
 
@@ -144,7 +137,7 @@ mod tests {
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
         s.set_digit_width((96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS));
-        s.set_viewport(10, 5. * 96.);
+        s.set_viewport(10. * DEFAULT_ROW_H, 5. * 96.);
         s
     }
 
@@ -188,11 +181,13 @@ mod tests {
         s.book.set_row_hidden(sheet, 1, true); // row 2, frozen
         s.book.set_row_hidden(sheet, 5, true); // row 6, scrolling
         assert_eq!(s.frozen_rows_shown(), 2);
-        assert_eq!(s.scroll_rows(), 8, "the hidden frozen row frees a line");
-        assert_eq!(s.rows_above_on_screen(0), 0);
-        assert_eq!(s.rows_above_on_screen(2), 1, "row 3 sits under row 1");
-        assert_eq!(s.rows_above_on_screen(3), 2, "scrolling starts below");
-        assert_eq!(s.rows_above_on_screen(6), 4, "row 7 is just past row 5");
+        assert_eq!(s.frozen_height(), 48.);
+        assert_eq!(s.visible_rows(), 8, "the hidden frozen row frees a line");
+        assert_eq!(s.row_offset(0), 0.);
+        assert_eq!(s.row_offset(2), 24., "row 3 sits under row 1");
+        assert_eq!(s.row_offset(3), 48., "scrolling starts below");
+        assert_eq!(s.row_offset(6), 96., "row 7 is just past row 5");
+        assert_eq!(s.row_bottom(5), 96., "a hidden row has no height");
 
         // Eight visible scrolling rows from row 4 end at row 12 (6 hidden).
         s.select(at("A12"), false);

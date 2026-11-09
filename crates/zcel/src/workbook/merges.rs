@@ -7,11 +7,11 @@
 //! and follows column widths the way the cells under it do.
 
 use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px, rgb};
-use zcel_core::{Border, CellRange, CellRef, CellValue, MergeError, Side, VAlign};
+use zcel_core::{Border, CellRange, CellRef, CellValue, MergeError, Side};
 
 use super::document::Notice;
 use super::{
-    CELL_H, CELL_PAD, FillDown, FillRight, HEADER_W, Workbook, colors, fit_number, with_caret,
+    CELL_PAD, FillDown, FillRight, HEADER_H, HEADER_W, Workbook, colors, fit_number, with_caret,
 };
 use crate::state::MergeKind;
 
@@ -127,13 +127,11 @@ impl Workbook {
     /// Top edge of `row` in a pane, relative to the cell area. Hidden rows
     /// take no space.
     fn pane_y(&self, row: u32, scrolls: bool) -> f32 {
-        let rows = if scrolls {
-            i64::from(self.state.frozen_rows_shown()) + self.state.rows_below_origin(row)
+        if scrolls {
+            self.state.frozen_height() + self.state.row_span(self.state.origin().row, row)
         } else {
-            let hidden = self.state.book.hidden_rows_in(self.state.sheet(), 0..row);
-            i64::from(row - hidden)
-        };
-        rows as f32 * CELL_H
+            self.state.row_span(0, row)
+        }
     }
 
     /// The merged cells on screen, each drawn once per pane it shows in,
@@ -145,7 +143,7 @@ impl Workbook {
         }
         let frozen = self.state.frozen();
         let fw = self.state.frozen_width().min(w);
-        let fh = (self.state.frozen_rows_shown() as f32 * CELL_H).min(h);
+        let fh = self.state.frozen_height().min(h);
         let row_panes = [
             Pane {
                 scrolls: false,
@@ -226,7 +224,7 @@ impl Workbook {
         Some(
             div()
                 .absolute()
-                .top(px(CELL_H))
+                .top(px(HEADER_H))
                 .left(px(HEADER_W))
                 .size_full()
                 .overflow_hidden()
@@ -332,37 +330,39 @@ impl Workbook {
                     .child(with_caret(editor.buffer.split_at_cursor())),
             ),
             (_, Some(value)) => {
+                let room = w - 2. * CELL_PAD;
+                let system = self.state.book.date_system();
                 let text = match value {
-                    CellValue::Number(n) => {
-                        let room = w - 2. * CELL_PAD;
-                        fit_number(
-                            *n,
-                            self.state.format_at(anchor),
-                            self.state.book.date_system(),
-                            &style,
-                            room,
-                            window,
-                        )
-                    }
+                    CellValue::Number(n) if !style.shrink => fit_number(
+                        *n,
+                        self.state.format_at(anchor),
+                        system,
+                        &style,
+                        room,
+                        window,
+                    ),
+                    CellValue::Number(n) => match self.state.format_at(anchor) {
+                        Some(format) => format.format_in(*n, system),
+                        None => zcel_core::format_general(*n),
+                    },
                     other => other.to_string(),
                 };
-                // Rows are one line high, so a merged cell one row tall
-                // centres its text as single cells do.
-                let placed = match style.v_align {
-                    _ if m.rows() == 1 => div().items_center(),
-                    VAlign::Center => div().items_center(),
-                    VAlign::Bottom => div().items_end().pb(px(2.)),
-                    VAlign::Top => div(),
-                };
-                let placed = super::styling::aligned(placed.size_full().flex(), &style, value);
-                Some(
-                    super::styling::styled_text(placed, &style)
-                        .px_1()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(gpui::SharedString::from(text)),
-                )
+                let wraps = style.wrap && matches!(value, CellValue::Text(_));
+                let shrunk = (style.shrink && !wraps)
+                    .then(|| super::styling::shrunk_font_size(window, &text, &style, room))
+                    .flatten();
+                let placed = super::styling::aligned(div().size_full().flex(), &style, value);
+                let text = gpui::SharedString::from(text);
+                let cell = super::styling::styled_text(placed, &style)
+                    .overflow_hidden()
+                    .when_some(shrunk, |d, size| d.text_size(px(size)));
+                Some(if wraps {
+                    cell.child(super::styling::wrapped_block(&style, value).child(text))
+                } else {
+                    cell.whitespace_nowrap().child(text)
+                })
             }
+
             _ => None,
         };
         cell.children(content).children(lines).children(outline)

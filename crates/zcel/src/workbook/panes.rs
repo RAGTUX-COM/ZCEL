@@ -6,7 +6,7 @@ use zcel_core::{CellRange, MAX_COLS, MAX_ROWS};
 
 use super::document::Notice;
 use super::{
-    CELL_H, FreezeFirstColumn, FreezePanes, FreezeTopRow, HEADER_W, UnfreezePanes, Workbook,
+    FreezeFirstColumn, FreezePanes, FreezeTopRow, HEADER_H, HEADER_W, UnfreezePanes, Workbook,
 };
 use crate::state::{FreezeError, GridState};
 
@@ -102,17 +102,17 @@ impl Workbook {
                     .top_0()
                     .left(px(HEADER_W + x - SPLIT_W / 2.))
                     .w(px(SPLIT_W))
-                    .h(px(CELL_H + h))
+                    .h(px(HEADER_H + h))
                     .bg(split_color()),
             );
         }
-        let y = frozen.rows as f32 * CELL_H;
+        let y = self.state.frozen_height();
         if frozen.rows > 0 && y < h {
             lines.push(
                 div()
                     .absolute()
                     .left_0()
-                    .top(px(CELL_H + y - SPLIT_W / 2.))
+                    .top(px(HEADER_H + y - SPLIT_W / 2.))
                     .h(px(SPLIT_W))
                     .w(px(HEADER_W + w))
                     .bg(split_color()),
@@ -133,7 +133,7 @@ impl Workbook {
         let frozen = self.state.frozen();
         let (fw, fh) = (
             self.state.frozen_width().min(w),
-            (frozen.rows as f32 * CELL_H).min(h),
+            self.state.frozen_height().min(h),
         );
         let col_panes = [
             ((0, frozen.cols), (0., fw)),
@@ -150,7 +150,7 @@ impl Workbook {
                 rows,
                 (top, bottom),
                 |row| self.row_y(row),
-                |_| CELL_H,
+                |row| self.state.shown_row_height(row),
             ) else {
                 continue;
             };

@@ -11,13 +11,13 @@ use gpui::{
 };
 use zcel_core::validation::entry_from_formula;
 use zcel_core::{
-    CellRange, CellRef, DataValidation, ErrorStyle, MAX_COLS, MAX_ROWS, SheetId, TextBuffer,
-    ValidationKind, ValidationOp,
+    CellRange, CellRef, DataValidation, ErrorStyle, MAX_COLS, SheetId, TextBuffer, ValidationKind,
+    ValidationOp,
 };
 
 use super::document::Notice;
 use super::{
-    BAR_H, Backspace, CELL_H, CONTEXT, Cancel, Confirm, Copy, Cut, Delete, End, HEADER_W, Home,
+    BAR_H, Backspace, CONTEXT, Cancel, Confirm, Copy, Cut, Delete, End, HEADER_H, HEADER_W, Home,
     JumpLeft, JumpRight, MoveDown, MoveLeft, MoveRight, MoveUp, Paste, SelectAll, TabNext, TabPrev,
     Workbook, colors, with_caret,
 };
@@ -854,7 +854,7 @@ impl Workbook {
         let top = BAR_H
             + self.find.height()
             + self.conditional.height()
-            + CELL_H
+            + HEADER_H
             + self.row_y(at.row + 1);
         let width = self.state.col_width(at.col).max(LIST_MIN_W);
         let list = uniform_list(
@@ -975,11 +975,16 @@ impl Workbook {
         let mut out = Vec::new();
         if self.state.circles_shown() {
             let origin = self.state.origin();
-            let rows = (h / CELL_H).ceil() as u32 + 1;
+            let last_row = self
+                .state
+                .rows_on_screen(h)
+                .last()
+                .copied()
+                .unwrap_or(origin.row);
             let shown = CellRange::new(
                 CellRef::new(0, 0),
                 CellRef::new(
-                    (origin.row + rows).min(MAX_ROWS - 1),
+                    last_row,
                     (origin.col + self.state.visible_cols() + 1).min(MAX_COLS - 1),
                 ),
             );
@@ -997,7 +1002,7 @@ impl Workbook {
                         .left(px(x - 3.))
                         .top(px(y - 2.))
                         .w(px(self.state.col_width(cell.col) + 6.))
-                        .h(px(CELL_H + 4.))
+                        .h(px(self.state.row_height(cell.row) + 4.))
                         .rounded_full()
                         .border_2()
                         .border_color(colors::error()),
@@ -1011,12 +1016,13 @@ impl Workbook {
         }
         let (x, y) = (self.col_x(active.col), self.row_y(active.row));
         let right = x + self.state.col_width(active.col);
+        let row_h = self.state.row_height(active.row);
         if self.state.has_list_dropdown() {
             out.push(
                 div()
                     .absolute()
                     .left(px(right + 1.))
-                    .top(px(y + (CELL_H - ARROW_W) / 2.))
+                    .top(px(y + (row_h - ARROW_W) / 2.))
                     .size(px(ARROW_W))
                     .flex()
                     .items_center()
@@ -1045,7 +1051,7 @@ impl Workbook {
                 div()
                     .absolute()
                     .left(px(x + 8.))
-                    .top(px(y + CELL_H + 4.))
+                    .top(px(y + row_h + 4.))
                     .max_w(px(MESSAGE_W))
                     .p_2()
                     .flex()

@@ -9,9 +9,9 @@ use std::collections::HashMap;
 
 use zcel_core::formula::shift_references;
 use zcel_core::{
-    Axis, Book, CellInput, CellRange, CellRef, CellValue, Direction, KeptFormula, LineEdit,
-    LinesError, LinesUndo, MAX_COLS, MAX_ROWS, MergeError, NumberFormat, SheetError, SheetId,
-    TextBuffer, delimited,
+    Axis, Book, CellInput, CellRange, CellRef, CellStyle, CellValue, DEFAULT_ROW_POINTS, Direction,
+    KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, MergeError, NumberFormat,
+    RowHeight, SheetError, SheetId, TextBuffer, delimited,
 };
 
 mod find;
@@ -55,6 +55,13 @@ const STORED_PADDING_CHARS: f32 = 5. / 7.;
 pub const CELL_CHROME: f32 = 9.;
 /// Columns cannot be narrower than this.
 pub const MIN_COL_WIDTH: f32 = 8.;
+/// Height of a row nobody has resized, in pixels: what a [`DEFAULT_ROW_POINTS`]
+/// row takes at the grid's scale, a line of text plus padding.
+pub const DEFAULT_ROW_H: f32 = 24.;
+/// Rows cannot be shorter than this.
+pub const MIN_ROW_H: f32 = 2.;
+/// What a cell spends on padding above and below wrapped text, in pixels.
+pub const ROW_CHROME: f32 = 4.;
 
 /// Pastes that would write more cells than this paste once instead of tiling.
 const MAX_TILED_EDITS: u64 = 1_000_000;
@@ -75,8 +82,27 @@ struct Change {
     names: Option<NameStep>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
+    /// A row or column size, to put back.
+    size: Option<SizeStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
+}
+
+/// Reversing a change to one row's height or one column's width: the
+/// setting it had before, in the book's units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SizeStep {
+    Row(u32, Option<RowHeight>),
+    Col(u32, Option<f32>),
+}
+
+/// The rows zcel fitted to their wrapped text on a sheet, and the state
+/// of the sheet they fit.
+#[derive(Debug, Clone, Default)]
+struct Fitted {
+    /// The revision and digit width the heights were computed for.
+    key: (u64, u32),
+    rows: Vec<u32>,
 }
 
 /// Reversing an insertion or deletion of rows or columns.
@@ -248,10 +274,13 @@ pub struct GridState {
     /// Top-left cell of the scrolling part of the view: below and right
     /// of any frozen rows and columns, which are always shown.
     origin: CellRef,
-    /// Rows that fit fully in the viewport, frozen ones included.
-    visible_rows: u32,
+    /// Height of the cell area, in pixels, frozen rows included.
+    viewport_height: f32,
     /// Width of the cell area, in pixels.
     viewport_width: f32,
+    /// Rows fitted to wrapped text, per sheet (see
+    /// [`GridState::fit_wrapped_rows`]).
+    fitted: HashMap<SheetId, Fitted>,
     /// Width of a digit in the grid's font, in pixels: converts column
     /// widths, which files store in characters, to pixels.
     digit_width: f32,
@@ -280,8 +309,9 @@ impl GridState {
             clip: None,
             revision: 0,
             origin: a1,
-            visible_rows: 1,
+            viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
+            fitted: HashMap::new(),
             digit_width: 7.,
             validating: validation::Validating::default(),
             conditional: Default::default(),
@@ -477,10 +507,10 @@ impl GridState {
         self.book.spill_range(self.sheet, self.active)
     }
 
-    /// Tells the state how many whole rows fit and how wide the cell area
-    /// is, frozen rows and columns included.
-    pub fn set_viewport(&mut self, rows: u32, width: f32) {
-        self.visible_rows = rows.max(1);
+    /// Tells the state how tall and wide the cell area is, in pixels,
+    /// frozen rows and columns included.
+    pub fn set_viewport(&mut self, height: f32, width: f32) {
+        self.viewport_height = height.max(MIN_ROW_H);
         self.viewport_width = width.max(MIN_COL_WIDTH);
         self.origin = self.clamp_origin(self.origin);
     }
@@ -521,7 +551,8 @@ impl GridState {
 
     /// Resizes a column to `width` pixels. The book keeps the width in
     /// characters, so it means the same in other spreadsheets. This changes
-    /// the document but is not undoable.
+    /// the document without recording an undo step, for the steps of a
+    /// drag; [`GridState::record_col_resize`] records the whole drag.
     pub fn set_col_width(&mut self, col: u32, width: f32) {
         let width = width.max(MIN_COL_WIDTH).round();
         if width == self.col_width(col) {
@@ -531,6 +562,267 @@ impl GridState {
         self.book.set_col_width(self.sheet, col, chars);
         self.revision += 1;
         self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// The column's width as the book stores it, to record before a drag.
+    pub fn col_width_setting(&self, col: u32) -> Option<f32> {
+        self.book.col_width(self.sheet, col)
+    }
+
+    /// Records a finished column resize from `before` (see
+    /// [`GridState::col_width_setting`]) as one undoable step.
+    pub fn record_col_resize(&mut self, col: u32, before: Option<f32>) {
+        if self.col_width_setting(col) != before {
+            self.record_size(SizeStep::Col(col, before));
+        }
+    }
+
+    /// Sets a column to `width` pixels as one undoable step: auto-fit.
+    pub fn fit_col_width(&mut self, col: u32, width: f32) {
+        let before = self.col_width_setting(col);
+        self.set_col_width(col, width);
+        self.record_col_resize(col, before);
+    }
+
+    fn record_size(&mut self, size: SizeStep) {
+        self.undo.push(Change {
+            edits: Vec::new(),
+            formats: None,
+            lines: None,
+            data: None,
+            names: None,
+            validation: None,
+            size: Some(size),
+            view: self.view(),
+        });
+        self.redo.clear();
+    }
+
+    /// Puts a size back and returns the step that puts it back again.
+    fn revert_size(&mut self, size: SizeStep, sheet: SheetId) -> SizeStep {
+        match size {
+            SizeStep::Row(row, before) => {
+                let now = self.book.row_height(sheet, row);
+                self.book.set_row_height(sheet, row, before);
+                SizeStep::Row(row, now)
+            }
+            SizeStep::Col(col, before) => {
+                let now = self.book.col_width(sheet, col);
+                self.book.set_col_width(sheet, col, before);
+                SizeStep::Col(col, now)
+            }
+        }
+    }
+
+    // ---- Rows ------------------------------------------------------------
+
+    /// Pixels for a height in points: the row's share of the default
+    /// height, which is [`DEFAULT_ROW_H`] for [`DEFAULT_ROW_POINTS`].
+    fn points_to_pixels(points: f32) -> f32 {
+        (points * DEFAULT_ROW_H / DEFAULT_ROW_POINTS)
+            .round()
+            .max(MIN_ROW_H)
+    }
+
+    fn pixels_to_points(pixels: f32) -> f32 {
+        pixels * DEFAULT_ROW_POINTS / DEFAULT_ROW_H
+    }
+
+    /// Height of a row nobody has resized on the current sheet, in pixels.
+    pub fn default_row_height(&self) -> f32 {
+        Self::points_to_pixels(self.book.default_row_height(self.sheet))
+    }
+
+    /// A row's height in pixels, hidden or not.
+    pub fn row_height(&self, row: u32) -> f32 {
+        Self::points_to_pixels(self.book.row_points(self.sheet, row))
+    }
+
+    /// The space a row takes on screen: its height, or none when hidden.
+    pub fn shown_row_height(&self, row: u32) -> f32 {
+        if self.is_row_hidden(row) {
+            0.
+        } else {
+            self.row_height(row)
+        }
+    }
+
+    /// The row's height as the book stores it, to record before a drag.
+    pub fn row_height_setting(&self, row: u32) -> Option<RowHeight> {
+        self.book.row_height(self.sheet, row)
+    }
+
+    /// Resizes a row to `height` pixels, as someone dragging its edge
+    /// does: the height is kept even when its text changes. The book
+    /// keeps the height in points. This changes the document without
+    /// recording an undo step, for the steps of a drag;
+    /// [`GridState::record_row_resize`] records the whole drag.
+    pub fn set_row_height(&mut self, row: u32, height: f32) {
+        let height = height.max(MIN_ROW_H).round();
+        let setting = Some(RowHeight::custom(Self::pixels_to_points(height)));
+        if self.row_height_setting(row) == setting {
+            return;
+        }
+        self.book.set_row_height(self.sheet, row, setting);
+        self.revision += 1;
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// Records a finished row resize from `before` (see
+    /// [`GridState::row_height_setting`]) as one undoable step.
+    pub fn record_row_resize(&mut self, row: u32, before: Option<RowHeight>) {
+        if self.row_height_setting(row) != before {
+            self.record_size(SizeStep::Row(row, before));
+        }
+    }
+
+    /// Fits a row to its contents as one undoable step: `content` is the
+    /// height its wrapped text needs, in pixels, if any. The row takes
+    /// the default height otherwise, and is fitted again as its text
+    /// changes.
+    pub fn fit_row_height(&mut self, row: u32, content: Option<f32>) {
+        let before = self.row_height_setting(row);
+        let setting = Self::fitted_setting(self.default_row_height(), content);
+        if before == setting {
+            return;
+        }
+        self.book.set_row_height(self.sheet, row, setting);
+        self.revision += 1;
+        self.origin = self.clamp_origin(self.origin);
+        self.record_size(SizeStep::Row(row, before));
+    }
+
+    /// The height to store for a row whose wrapped text needs `content`
+    /// pixels: none when the default height holds it.
+    fn fitted_setting(default: f32, content: Option<f32>) -> Option<RowHeight> {
+        let height = content?.round();
+        (height > default).then(|| RowHeight::fitted(Self::pixels_to_points(height)))
+    }
+
+    /// Fits the rows of the current sheet whose text wraps to that text,
+    /// unless someone set their height. `measure` gives the height in
+    /// pixels that a cell's text takes wrapped in a cell of the given
+    /// style and width. Rows fitted earlier whose text no longer wraps go
+    /// back to the default height. Nothing happens when the sheet has not
+    /// changed since the last fit, so this is cheap to call every frame.
+    /// Fitting does not change the document as far as undo and saving
+    /// are concerned: it is how the sheet is shown.
+    pub fn fit_wrapped_rows(&mut self, mut measure: impl FnMut(&str, &CellStyle, f32) -> f32) {
+        let key = (self.revision, self.digit_width.to_bits());
+        if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
+            return;
+        }
+        let mut needed: HashMap<u32, f32> = HashMap::new();
+        if let Some(used) = self.book.used_range(self.sheet) {
+            for (at, value) in self.book.values_in(self.sheet, used) {
+                let CellValue::Text(text) = value else {
+                    continue;
+                };
+                let custom = self.row_height_setting(at.row).is_some_and(|h| h.custom);
+                if custom || self.merge_at(at).is_some() {
+                    continue;
+                }
+                let style = self.style_at(at);
+                if !style.wrap {
+                    continue;
+                }
+                let width = self.col_width(at.col) - CELL_CHROME;
+                let height = measure(text, &style, width);
+                let row = needed.entry(at.row).or_insert(0.);
+                *row = row.max(height);
+            }
+        }
+        let default = self.default_row_height();
+        let previous = self.fitted.remove(&self.sheet).unwrap_or_default();
+        for row in previous.rows {
+            if !needed.contains_key(&row) && self.row_height_setting(row).is_some_and(|h| !h.custom)
+            {
+                self.book.set_row_height(self.sheet, row, None);
+            }
+        }
+        let mut rows: Vec<u32> = needed.keys().copied().collect();
+        rows.sort_unstable();
+        for &row in &rows {
+            let setting = Self::fitted_setting(default, needed.get(&row).copied());
+            if self.row_height_setting(row) != setting {
+                self.book.set_row_height(self.sheet, row, setting);
+            }
+        }
+        self.fitted.insert(self.sheet, Fitted { key, rows });
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// Top edge of `row` on screen, relative to the cell area, in pixels.
+    /// Frozen rows come first, then the scrolling ones from the origin;
+    /// scrolling rows above the origin are hidden behind the frozen ones.
+    pub fn row_offset(&self, row: u32) -> f32 {
+        if row < self.frozen().rows {
+            self.row_span(0, row)
+        } else {
+            self.frozen_height() + self.row_span(self.origin.row, row)
+        }
+    }
+
+    /// Bottom edge of `row` on screen, relative to the cell area.
+    pub fn row_bottom(&self, row: u32) -> f32 {
+        self.row_offset(row) + self.shown_row_height(row)
+    }
+
+    /// Height of the rows from `from` up to `to` on screen, in pixels
+    /// (negative when `to` is above `from`). Hidden rows take no space.
+    pub fn row_span(&self, from: u32, to: u32) -> f32 {
+        let (lo, hi, sign) = if to >= from {
+            (from, to, 1.)
+        } else {
+            (to, from, -1.)
+        };
+        let default = self.default_row_height();
+        let shown = hi - lo - self.book.hidden_rows_in(self.sheet, lo..hi);
+        let custom: f32 = self
+            .book
+            .row_heights_in(self.sheet, lo..hi)
+            .filter(|(row, _)| !self.is_row_hidden(*row))
+            .map(|(_, h)| Self::points_to_pixels(h.points) - default)
+            .sum();
+        sign * (shown as f32 * default + custom)
+    }
+
+    /// Scrolling rows from the origin that fit fully below the frozen
+    /// ones (at least one), hidden rows skipped.
+    pub fn visible_rows(&self) -> u32 {
+        let room = self.scroll_height();
+        let mut height = 0.;
+        let mut count = 0;
+        let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
+        loop {
+            height += self.row_height(row);
+            if height > room {
+                break;
+            }
+            count += 1;
+            let next = self.book.step_visible_rows(self.sheet, row, 1);
+            if next == row {
+                break;
+            }
+            row = next;
+        }
+        count.max(1)
+    }
+
+    /// The topmost scrolling origin row that still shows `row` fully.
+    fn topmost_origin_showing(&self, row: u32) -> u32 {
+        let (first, room) = (self.frozen().rows, self.scroll_height());
+        let mut start = self.book.step_visible_rows(self.sheet, row, 0);
+        let mut height = self.row_height(start);
+        while start > first {
+            let above = self.book.step_visible_rows(self.sheet, start, -1);
+            if above == start || above < first || height + self.row_height(above) > room {
+                break;
+            }
+            start = above;
+            height += self.row_height(start);
+        }
+        start
     }
 
     /// Left edge of `col` on screen, relative to the cell area, in pixels.
@@ -775,7 +1067,7 @@ impl GridState {
         if self.is_editing_in_place() {
             return;
         }
-        let rows = i64::from(self.scroll_rows()) * if down { 1 } else { -1 };
+        let rows = i64::from(self.visible_rows()) * if down { 1 } else { -1 };
         self.origin = self.clamp_origin(self.step(self.origin, rows, 0));
         let from = if extend { self.extent } else { self.active };
         self.select(self.step(from, rows, 0), extend);
@@ -1004,6 +1296,7 @@ impl GridState {
             data: None,
             names: None,
             validation: None,
+            size: None,
             view,
         });
         self.redo.clear();
@@ -1024,6 +1317,7 @@ impl GridState {
             data: None,
             names: None,
             validation: None,
+            size: None,
             view: self.view(),
         });
         self.redo.clear();
@@ -1099,6 +1393,7 @@ impl GridState {
             data: None,
             names: None,
             validation: None,
+            size: None,
             view,
         });
         self.redo.clear();
@@ -1163,6 +1458,7 @@ impl GridState {
             .formats
             .map(|layers| layers.restore(&mut self.book, sheet));
         let validation = change.validation.map(|step| step.restore(&mut self.book));
+        let size = change.size.map(|step| self.revert_size(step, sheet));
         self.revision += 1;
         // Show the change where it happened.
         if sheet != self.sheet {
@@ -1178,6 +1474,7 @@ impl GridState {
             data,
             names,
             validation,
+            size,
             view: change.view,
         }
     }
@@ -1412,14 +1709,17 @@ impl GridState {
         self.origin = self.clamp_origin(self.step(self.origin, rows, cols));
     }
 
-    /// The rows drawn from the top of the view down, hidden ones skipped:
-    /// at most `count`, fewer at the end of the sheet.
-    pub fn rows_on_screen(&self, count: u32) -> Vec<u32> {
-        let mut rows = Vec::with_capacity(count as usize);
+    /// The scrolling rows drawn from the origin down, hidden ones skipped:
+    /// as many as fill `height` pixels, the last one partly, fewer at the
+    /// end of the sheet.
+    pub fn rows_on_screen(&self, height: f32) -> Vec<u32> {
+        let mut rows = Vec::new();
+        let mut filled = 0.;
         // The top row may have been hidden since the view last moved.
         let mut row = self.book.step_visible_rows(self.sheet, self.origin.row, 0);
-        while rows.len() < count as usize {
+        while filled < height {
             rows.push(row);
+            filled += self.row_height(row);
             let next = self.book.step_visible_rows(self.sheet, row, 1);
             if next == row {
                 break;
@@ -1427,18 +1727,6 @@ impl GridState {
             row = next;
         }
         rows
-    }
-
-    /// How many visible rows `row` is below the top of the view (negative
-    /// above it). A hidden row counts as where the next row starts.
-    pub fn rows_below_origin(&self, row: u32) -> i64 {
-        let (lo, hi) = (row.min(self.origin.row), row.max(self.origin.row));
-        let shown = i64::from(hi - lo - self.book.hidden_rows_in(self.sheet, lo..hi));
-        if row >= self.origin.row {
-            shown
-        } else {
-            -shown
-        }
     }
 
     fn scroll_into_view(&mut self, cell: CellRef) {
@@ -1451,12 +1739,10 @@ impl GridState {
         let mut origin = self.origin;
         let frozen = self.frozen();
         if let Some(row) = row.filter(|r| *r >= frozen.rows) {
-            let rows = self.scroll_rows();
             if row < origin.row {
                 origin.row = row;
-            } else if self.rows_below_origin(row) >= i64::from(rows) {
-                let back = 1 - i64::from(rows);
-                origin.row = self.book.step_visible_rows(self.sheet, row, back);
+            } else if self.row_bottom(row) > self.viewport_height {
+                origin.row = self.topmost_origin_showing(row);
             }
         }
         if let Some(col) = col.filter(|c| *c >= frozen.cols) {
@@ -1473,7 +1759,7 @@ impl GridState {
         let frozen = self.frozen();
         let row = origin
             .row
-            .min(MAX_ROWS.saturating_sub(self.scroll_rows()))
+            .min(self.topmost_origin_showing(MAX_ROWS - 1))
             .max(frozen.rows);
         CellRef::new(
             self.book
@@ -1505,7 +1791,7 @@ mod tests {
     pub(super) fn state() -> GridState {
         let mut s = GridState::new(Book::new());
         s.set_digit_width(digit_for_96px_columns());
-        s.set_viewport(10, 5. * s.default_col_width());
+        s.set_viewport(10. * DEFAULT_ROW_H, 5. * s.default_col_width());
         s
     }
 
@@ -1910,6 +2196,141 @@ mod tests {
         // The last columns stay reachable but the view cannot pass them.
         s.scroll_by(0, i64::from(MAX_COLS));
         assert_eq!(s.origin().col, MAX_COLS - 5);
+    }
+
+    #[test]
+    fn row_heights_drive_vertical_scrolling_and_undo() {
+        let mut s = state(); // 10 default rows of 24px
+        assert_eq!(s.visible_rows(), 10);
+        assert_eq!(s.row_height(3), DEFAULT_ROW_H);
+        let before = s.row_height_setting(1);
+        s.set_row_height(1, 120.);
+        s.record_row_resize(1, before);
+        assert_eq!(s.row_height(1), 120.);
+        assert_eq!(
+            s.row_height_setting(1),
+            Some(RowHeight::custom(75.)),
+            "stored in points"
+        );
+        assert_eq!(s.visible_rows(), 6); // 24 + 120 + 4 * 24 = 240
+        assert_eq!(s.row_offset(2), 144.);
+        assert_eq!(s.row_span(0, 3), 168.);
+        assert_eq!(s.rows_on_screen(240.), (0..6).collect::<Vec<_>>());
+        assert_eq!(s.rows_on_screen(250.), (0..7).collect::<Vec<_>>());
+        s.select(at("A7"), false);
+        // Rows 2 to 7 are 240px: row 1 must scroll off to show row 7.
+        assert_eq!(s.origin(), at("A2"));
+        s.select(at("A1"), false);
+        assert_eq!(s.origin(), at("A1"));
+        s.scroll_by(1, 0);
+        assert_eq!(s.row_offset(0), -24.);
+        assert_eq!(s.row_offset(2), 120., "the tall row is above");
+
+        // The resize is one undo step, and hidden rows take no space.
+        s.undo();
+        assert_eq!(s.row_height(1), DEFAULT_ROW_H);
+        s.redo();
+        assert_eq!(s.row_height(1), 120.);
+        s.book.set_row_hidden(s.sheet(), 1, true);
+        assert_eq!(s.shown_row_height(1), 0.);
+        assert_eq!(s.row_span(0, 3), 48.);
+        assert_eq!(s.visible_rows(), 10);
+        s.book.set_row_hidden(s.sheet(), 1, false);
+
+        // Heights snap to whole pixels, have a minimum, and dragging to the
+        // default height still counts as set.
+        s.set_row_height(1, 0.4);
+        assert_eq!(s.row_height(1), MIN_ROW_H);
+        s.set_row_height(1, DEFAULT_ROW_H);
+        assert_eq!(s.row_height_setting(1), Some(RowHeight::custom(15.)));
+        // Fitting to nothing clears it, and is undoable.
+        s.fit_row_height(1, None);
+        assert_eq!(s.row_height_setting(1), None);
+        s.fit_row_height(1, Some(44.));
+        assert_eq!(s.row_height_setting(1), Some(RowHeight::fitted(27.5)));
+        assert_eq!(s.row_height(1), 44.);
+        s.undo();
+        assert_eq!(s.row_height_setting(1), None);
+        // The last rows stay reachable but the view cannot pass them.
+        s.scroll_by(i64::from(MAX_ROWS), 0);
+        assert_eq!(s.origin().row, MAX_ROWS - 10);
+        // A sheet default applies to rows without a height of their own.
+        s.book.set_default_row_height(s.sheet(), Some(30.));
+        assert_eq!(s.default_row_height(), 48.);
+        assert_eq!(s.row_height(5), 48.);
+        assert_eq!(s.visible_rows(), 5);
+    }
+
+    #[test]
+    fn column_resizes_are_undoable_as_one_step() {
+        let mut s = state();
+        let before = s.col_width_setting(1);
+        s.set_col_width(1, 150.);
+        s.set_col_width(1, 200.);
+        s.record_col_resize(1, before);
+        assert_eq!(s.col_width(1), 200.);
+        s.undo();
+        assert_eq!(s.col_width(1), 96.);
+        s.redo();
+        assert_eq!(s.col_width(1), 200.);
+        s.fit_col_width(1, 50.);
+        assert_eq!(s.col_width(1), 50.);
+        s.undo();
+        assert_eq!(s.col_width(1), 200.);
+        // Nothing to record when nothing changed.
+        let depth = s.undo.len();
+        s.record_col_resize(1, s.col_width_setting(1));
+        assert_eq!(s.undo.len(), depth);
+    }
+
+    #[test]
+    fn wrapped_text_fits_its_rows_until_someone_sets_them() {
+        use zcel_core::StylePatch;
+        let mut s = state();
+        s.set_cell(at("A1"), "a long line of text").unwrap();
+        s.set_cell(at("A2"), "short").unwrap();
+        s.set_cell(at("B2"), "wrapped too").unwrap();
+        s.select(at("A1"), false);
+        s.select(at("B2"), true);
+        s.set_style(StylePatch {
+            wrap: Some(true),
+            ..StylePatch::default()
+        });
+        // Two lines for A1, three for B2, as a measurer might say.
+        let lines = |text: &str| {
+            if text.len() > 10 {
+                if text.len() > 15 { 2. } else { 3. }
+            } else {
+                1.
+            }
+        };
+        let measure = |text: &str, _: &CellStyle, _: f32| lines(text) * 20. + ROW_CHROME;
+        let (revision, depth) = (s.revision(), s.undo.len());
+        s.fit_wrapped_rows(measure);
+        assert_eq!(s.row_height(0), 44.);
+        assert_eq!(s.row_height(1), 64.);
+        assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(27.5)));
+        assert_eq!(s.revision(), revision, "fitting is not a change");
+        assert_eq!(s.undo.len(), depth, "nor an undo step");
+
+        // Unwrapping lets the rows go back; a row someone resized stays.
+        s.select(at("A2"), false);
+        s.select(at("B2"), true);
+        s.set_style(StylePatch {
+            wrap: Some(false),
+            ..StylePatch::default()
+        });
+        s.fit_wrapped_rows(measure);
+        assert_eq!(s.row_height(1), DEFAULT_ROW_H);
+        assert_eq!(s.row_height(0), 44.);
+        let before = s.row_height_setting(0);
+        s.set_row_height(0, 30.);
+        s.record_row_resize(0, before);
+        s.fit_wrapped_rows(measure);
+        assert_eq!(s.row_height(0), 30., "custom heights are kept");
+        s.undo();
+        s.fit_wrapped_rows(measure);
+        assert_eq!(s.row_height(0), 44.);
     }
 
     #[test]

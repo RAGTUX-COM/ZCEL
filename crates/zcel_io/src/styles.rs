@@ -1,12 +1,15 @@
-//! Cell styles (font emphasis and colour, fill, alignment, borders) read
-//! from an xlsx `styles.xml`, and turned back into writer formats.
+//! Cell styles (font emphasis and colour, fill, alignment with wrapping,
+//! indent, rotation and shrinking, borders) read from an xlsx
+//! `styles.xml`, and turned back into writer formats.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{
     Color as XlsxColor, Format as XlsxFormat, FormatAlign, FormatBorder, FormatUnderline,
 };
-use zcel_core::{Border, BorderStyle, CellStyle, Color, HAlign, Side, StylePatch, VAlign};
+use zcel_core::{
+    Border, BorderStyle, CellStyle, Color, HAlign, Rotation, Side, StylePatch, VAlign,
+};
 
 use crate::layout::attributes;
 
@@ -76,6 +79,10 @@ struct Xf {
     border: usize,
     h_align: HAlign,
     v_align: VAlign,
+    wrap: bool,
+    shrink: bool,
+    indent: u8,
+    rotation: Rotation,
 }
 
 /// Borders as written: a style and colour per side.
@@ -93,10 +100,12 @@ struct Sheet {
 
 /// Whether a flag element such as `<b/>` or `<b val="0"/>` is on.
 fn flag(a: &std::collections::HashMap<String, String>) -> bool {
-    !matches!(
-        a.get("val").map(String::as_str),
-        Some("0" | "false" | "none")
-    )
+    a.get("val").is_none_or(|v| flag_value(v))
+}
+
+/// Whether a boolean attribute value is on.
+fn flag_value(value: &str) -> bool {
+    !matches!(value, "0" | "false" | "none")
 }
 
 fn side_of(name: &str) -> Option<Side> {
@@ -221,6 +230,16 @@ fn parse(xml: &str) -> Sheet {
                     Some("center" | "justify" | "distributed") => VAlign::Center,
                     _ => VAlign::Bottom,
                 };
+                xf.wrap = a.get("wrapText").is_some_and(|v| flag_value(v));
+                xf.shrink = a.get("shrinkToFit").is_some_and(|v| flag_value(v));
+                xf.indent = a
+                    .get("indent")
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .map_or(0, |i| i.min(250) as u8);
+                xf.rotation = a
+                    .get("textRotation")
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .map_or(Rotation::None, Rotation::from_file);
             }
             ("indexedColors", "rgbColor") => {
                 if let Some(c) = a.get("rgb").and_then(|c| Color::from_hex(c)) {
@@ -408,6 +427,10 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
                     .and_then(resolve),
                 h_align: xf.h_align,
                 v_align: xf.v_align,
+                wrap: xf.wrap,
+                shrink: xf.shrink,
+                indent: xf.indent,
+                rotation: xf.rotation,
                 borders,
             }
         })
@@ -622,6 +645,18 @@ pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
         VAlign::Center => f.set_align(FormatAlign::VerticalCenter),
         VAlign::Top => f.set_align(FormatAlign::Top),
     };
+    if style.wrap {
+        f = f.set_text_wrap();
+    }
+    if style.shrink {
+        f = f.set_shrink();
+    }
+    if style.indent > 0 {
+        f = f.set_indent(style.indent);
+    }
+    if style.rotation != Rotation::None {
+        f = f.set_rotation(style.rotation.degrees());
+    }
     let b = &style.borders;
     if let Some(border) = b.left {
         f = f.set_border_left(border_kind(border.style));
@@ -678,6 +713,8 @@ mod tests {
           <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
           <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
           <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" indent="2" shrinkToFit="true" textRotation="135"/></xf>
+          <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment textRotation="255" wrapText="0"/></xf>
         </cellXfs>
         <dxfs count="1"><dxf><font><b/><color rgb="FF00FF00"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs>
         </styleSheet>"#;
@@ -685,7 +722,7 @@ mod tests {
     #[test]
     fn reads_fonts_fills_borders_and_alignment() {
         let styles = cell_styles(STYLES, None);
-        assert_eq!(styles.len(), 4);
+        assert_eq!(styles.len(), 6);
         assert!(styles[0].is_default());
 
         let red_bold = styles[1];
@@ -721,6 +758,15 @@ mod tests {
             (styles[3].h_align, styles[3].v_align),
             (HAlign::Right, VAlign::Center)
         );
+        assert!(styles[3].wrap && !styles[3].shrink);
+        assert_eq!(styles[3].indent, 0);
+
+        let indented = styles[4];
+        assert!(indented.shrink && !indented.wrap);
+        assert_eq!(indented.indent, 2);
+        assert_eq!(indented.rotation, Rotation::Degrees(-45));
+        assert_eq!(styles[5].rotation, Rotation::Stacked);
+        assert!(!styles[5].wrap);
     }
 
     #[test]

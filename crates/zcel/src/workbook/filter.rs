@@ -10,7 +10,7 @@ use gpui::{
 use zcel_core::{ColumnFilter, SheetId};
 
 use super::document::Notice;
-use super::{BAR_H, CELL_H, HEADER_W, Workbook, colors};
+use super::{BAR_H, HEADER_H, HEADER_W, Workbook, colors};
 
 const BUTTON_W: f32 = 16.;
 const MENU_W: f32 = 220.;
@@ -89,6 +89,7 @@ impl Workbook {
             return Vec::new();
         };
         let (first, last) = (filter.range.start.col, filter.range.end.col);
+        let row_h = self.state.row_height(row);
         cols.iter()
             .copied()
             .filter(|col| (first..=last).contains(col))
@@ -97,7 +98,7 @@ impl Workbook {
                 let right = self.state.col_offset(col) + self.state.col_width(col);
                 div()
                     .absolute()
-                    .top(px((CELL_H - BUTTON_W) / 2.))
+                    .top(px((row_h - BUTTON_W) / 2.))
                     .left(px(HEADER_W + right - BUTTON_W - 3.))
                     .size(px(BUTTON_W))
                     .flex()
@@ -196,7 +197,7 @@ impl Workbook {
         let top = BAR_H
             + self.find.height()
             + self.conditional.height()
-            + CELL_H
+            + HEADER_H
             + self.row_y(header + 1);
 
         let action = |label: &'static str, descending: bool, cx: &mut Context<Self>| {

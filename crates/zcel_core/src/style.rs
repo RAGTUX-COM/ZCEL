@@ -1,5 +1,53 @@
 //! How a cell looks besides its number format: font emphasis and colour,
-//! fill, alignment and borders.
+//! fill, alignment (including wrapping, indent, rotation and shrinking)
+//! and borders.
+
+/// Text rotation of a cell. Files store angles from -90 to 90 degrees
+/// (counter-clockwise positive), or letters stacked one above the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Rotation {
+    #[default]
+    None,
+    /// Text rotated by this many degrees, -90 to 90, never 0.
+    Degrees(i16),
+    /// Each letter upright, one above the other.
+    Stacked,
+}
+
+impl Rotation {
+    /// A rotation from the number an xlsx file stores: 0 to 90 for
+    /// counter-clockwise angles, 91 to 180 for clockwise ones (as 90 plus
+    /// the angle), 255 for stacked letters.
+    pub fn from_file(value: u32) -> Self {
+        match value {
+            0 => Self::None,
+            1..=90 => Self::Degrees(value as i16),
+            91..=180 => Self::Degrees(90 - value as i16),
+            255 => Self::Stacked,
+            _ => Self::None,
+        }
+    }
+
+    /// The number an xlsx file stores for this rotation.
+    pub fn to_file(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::Degrees(d) if d >= 0 => d.clamp(0, 90) as u32,
+            Self::Degrees(d) => (90 - d.max(-90)) as u32,
+            Self::Stacked => 255,
+        }
+    }
+
+    /// The angle, -90 to 90, with stacked letters as 270: the way
+    /// spreadsheet libraries take rotations.
+    pub fn degrees(self) -> i16 {
+        match self {
+            Self::None => 0,
+            Self::Degrees(d) => d,
+            Self::Stacked => 270,
+        }
+    }
+}
 
 /// An opaque colour, `0xRRGGBB`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -188,6 +236,14 @@ pub struct CellStyle {
     pub fill: Option<Color>,
     pub h_align: HAlign,
     pub v_align: VAlign,
+    /// Long text wraps onto more lines inside the cell instead of running
+    /// on over its neighbours.
+    pub wrap: bool,
+    /// Text is shrunk to fit the cell's width.
+    pub shrink: bool,
+    /// How many steps the text is indented from the side it is aligned to.
+    pub indent: u8,
+    pub rotation: Rotation,
     pub borders: Borders,
 }
 
@@ -209,6 +265,10 @@ pub struct StylePatch {
     pub fill: Option<Option<Color>>,
     pub h_align: Option<HAlign>,
     pub v_align: Option<VAlign>,
+    pub wrap: Option<bool>,
+    pub shrink: Option<bool>,
+    pub indent: Option<u8>,
+    pub rotation: Option<Rotation>,
     pub left: Option<Option<Border>>,
     pub right: Option<Option<Border>>,
     pub top: Option<Option<Border>>,
@@ -227,6 +287,10 @@ impl StylePatch {
             fill: Some(style.fill),
             h_align: Some(style.h_align),
             v_align: Some(style.v_align),
+            wrap: Some(style.wrap),
+            shrink: Some(style.shrink),
+            indent: Some(style.indent),
+            rotation: Some(style.rotation),
             left: Some(style.borders.left),
             right: Some(style.borders.right),
             top: Some(style.borders.top),
@@ -280,6 +344,10 @@ impl StylePatch {
         set(&mut style.fill, self.fill);
         set(&mut style.h_align, self.h_align);
         set(&mut style.v_align, self.v_align);
+        set(&mut style.wrap, self.wrap);
+        set(&mut style.shrink, self.shrink);
+        set(&mut style.indent, self.indent);
+        set(&mut style.rotation, self.rotation);
         set(&mut style.borders.left, self.left);
         set(&mut style.borders.right, self.right);
         set(&mut style.borders.top, self.top);
@@ -301,6 +369,10 @@ impl StylePatch {
         unset(&mut self.fill, &newer.fill);
         unset(&mut self.h_align, &newer.h_align);
         unset(&mut self.v_align, &newer.v_align);
+        unset(&mut self.wrap, &newer.wrap);
+        unset(&mut self.shrink, &newer.shrink);
+        unset(&mut self.indent, &newer.indent);
+        unset(&mut self.rotation, &newer.rotation);
         unset(&mut self.left, &newer.left);
         unset(&mut self.right, &newer.right);
         unset(&mut self.top, &newer.top);
@@ -364,5 +436,34 @@ mod tests {
         );
         older.hide(&StylePatch::clear());
         assert!(older.is_empty());
+
+        let mut style = CellStyle::default();
+        StylePatch {
+            wrap: Some(true),
+            indent: Some(2),
+            rotation: Some(Rotation::Degrees(-45)),
+            ..StylePatch::default()
+        }
+        .apply(&mut style);
+        assert!(style.wrap && !style.shrink);
+        assert_eq!((style.indent, style.rotation), (2, Rotation::Degrees(-45)));
+    }
+
+    #[test]
+    fn rotations_round_trip_through_the_file_numbers() {
+        for (value, rotation) in [
+            (0, Rotation::None),
+            (45, Rotation::Degrees(45)),
+            (90, Rotation::Degrees(90)),
+            (135, Rotation::Degrees(-45)),
+            (180, Rotation::Degrees(-90)),
+            (255, Rotation::Stacked),
+        ] {
+            assert_eq!(Rotation::from_file(value), rotation, "{value}");
+            assert_eq!(rotation.to_file(), value, "{rotation:?}");
+        }
+        assert_eq!(Rotation::from_file(200), Rotation::None, "out of range");
+        assert_eq!(Rotation::Degrees(-45).degrees(), -45);
+        assert_eq!(Rotation::Stacked.degrees(), 270);
     }
 }

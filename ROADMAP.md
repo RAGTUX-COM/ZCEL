@@ -30,10 +30,9 @@ and date serials, cell styles, merges, freeze panes, sort and AutoFilter,
 find and replace, fill handle, defined names, conditional formatting (2007
 form), data validation (including the x14 cross-sheet list form), undo/redo,
 xlsx read and write for all of the above, CSV, native macOS menus, and CI on
-three platforms. 319 tests pass.
+three platforms. 355 tests pass.
 
-Not done: anything about rows other than hiding them (no heights, no wrap
-text), hidden columns, hyperlinks, comments, tables, charts, images, pivots,
+Not done: hidden columns, hyperlinks, comments, tables, charts, images, pivots,
 print settings, protection, package pass-through on save, scrollbars, menus
 on Linux and Windows, rich clipboard, packaging and releases.
 
@@ -120,9 +119,8 @@ the test suite compares zcel's results against values computed by Excel.
   spills and CSE arrays, 1904 dates, hidden sheets, filters, a table,
   notes, hyperlinks, charts, images, print settings and protection, rich
   text, an `.xlsm`. `tests/corpus.rs` loads each, compares cached values
-  and round-trips it. Still to add: wrap text and row heights are in the
-  files but not yet read (M1); Windows Excel, LibreOffice and Google Sheets
-  exports as they become available.
+  and round-trips it. Still to add: Windows Excel, LibreOffice and Google
+  Sheets exports as they become available.
 - **S** ~~`just oracle` and `just fixtures` recipes.~~ Done, plus `just
   compare` and `just load-report`.
 
@@ -143,16 +141,27 @@ the test suite compares zcel's results against values computed by Excel.
 Exit: a typical report workbook saved by Excel renders in zcel with the same
 row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
 
-- **L** Row heights. Replace the fixed `CELL_H` with per-row heights in the
-  model, read `<row ht customHeight>` and `sheetFormatPr defaultRowHeight`,
-  write them back, resize rows by dragging the header edge, autofit on
-  double-click, make all of it undoable. Every overlay (merges, outlines,
-  frozen panes, filter buttons, fill handle) depends on row geometry, so do
-  this before wrap text. `zcel/src/workbook.rs:124`
-- **M** Wrap text, indent, rotation and shrink-to-fit in `CellStyle`,
-  `styles.xml` read and write, and a Format menu entry for wrap. Wrapped text
-  autofits the row height when the height is not custom.
-  `zcel_core/src/style.rs:180-192`
+- **L** ~~Row heights.~~ Done 2026-11-09. `Book` keeps per-row heights in
+  points with a custom flag (`RowHeight`) and a per-sheet default; the
+  reader takes `<row ht customHeight>` and `sheetFormatPr
+  defaultRowHeight`, the writer puts them back (rust_xlsxwriter stores
+  heights in whole pixels and marks every one custom, so a fitted height
+  comes back custom). `GridState` works in pixels at 1.6 px/pt
+  (`DEFAULT_ROW_H` for `DEFAULT_ROW_POINTS`): `row_height`, `row_offset`,
+  `row_span`, `visible_rows`, `rows_on_screen(height)`; every overlay was
+  moved onto them. Rows resize by dragging the header's bottom edge and
+  autofit on double-click; row and column resizes (and autofit) are one
+  undo step each. Still to do: a Row Height dialog, dragging a row to zero
+  should hide it.
+- **M** ~~Wrap text, indent, rotation and shrink-to-fit~~ Done 2026-11-09:
+  all four in `CellStyle` and `StylePatch`, read from and written to
+  `styles.xml`, Format > Wrap Text. Wrap, indent and shrink draw; rotation
+  is only preserved (GPUI draws no rotated text yet). Rows whose text
+  wraps are fitted to it on every change (`GridState::fit_wrapped_rows`,
+  not an undo step and not a document change) unless their height is
+  custom. Remaining: `justify` and `distributed` still read as left and
+  centre, and the editor does not wrap while editing.
+
 - **M** Hidden columns, and Hide/Unhide commands for rows and columns with a
   visual marker in the headers. Rows are only hidden today by filters or by
   files. `zcel_io/src/layout.rs:345-361`
