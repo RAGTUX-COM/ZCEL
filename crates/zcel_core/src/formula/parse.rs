@@ -596,6 +596,93 @@ pub fn adjust_references(
     out
 }
 
+/// Rewrites formula text (without its `=`) after cells were cut from
+/// `source` and pasted `delta` rows and columns away, as Excel does:
+/// references to the moved cells follow them. `on_source_sheet` says
+/// whether a sheet prefix (`None`: unqualified) names the cut's source
+/// sheet from this formula's point of view. A reference that moves is
+/// written with `dest_prefix` (`None`: unqualified, the destination being
+/// this formula's own sheet). When the formula itself is one of the moved
+/// cells landing on another sheet, `stay_prefix` names its old sheet, so
+/// unqualified references to cells that did not move keep pointing at
+/// them. A range moves only when all of it was cut. Text that does not
+/// tokenize is returned unchanged.
+pub fn move_references(
+    src: &str,
+    on_source_sheet: &dyn Fn(Option<&str>) -> bool,
+    source: CellRange,
+    delta: (i64, i64),
+    dest_prefix: Option<&str>,
+    stay_prefix: Option<&str>,
+) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let reference = |i: usize| match tokens.get(i) {
+        Some((Token::Ident(name), _, _))
+            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
+        {
+            RefText::parse(name)
+        }
+        _ => None,
+    };
+    let prefixed = |prefix: Option<&str>, text: String| match prefix {
+        Some(name) => format!("{}!{text}", quote_sheet_name(name)),
+        None => text,
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let (sheet, first_at) = match &tokens[i].0 {
+            Token::Sheet(name) => (Some(name.as_str()), i + 1),
+            _ => (None, i),
+        };
+        let Some(first) = reference(first_at) else {
+            i += 1;
+            continue;
+        };
+        let second = match tokens.get(first_at + 1) {
+            Some((Token::Colon, _, _)) => reference(first_at + 2),
+            _ => None,
+        };
+        let last = if second.is_some() {
+            first_at + 2
+        } else {
+            first_at
+        };
+        let (start, end) = (tokens[i].1, tokens[last].2);
+        let inside = |r: RefText| source.contains(r.at);
+        let moved = on_source_sheet(sheet) && inside(first) && second.is_none_or(inside);
+        let text = if moved {
+            let shift = |r: RefText| RefText {
+                at: r.at.offset(delta.0, delta.1),
+                ..r
+            };
+            let body = match second {
+                Some(second) => format!("{}:{}", shift(first), shift(second)),
+                None => shift(first).to_string(),
+            };
+            Some(prefixed(dest_prefix, body))
+        } else if sheet.is_none() && stay_prefix.is_some() {
+            Some(prefixed(
+                stay_prefix,
+                src[tokens[first_at].1..end].to_owned(),
+            ))
+        } else {
+            None
+        };
+        if let Some(text) = text {
+            out.push_str(&src[copied..start]);
+            out.push_str(&text);
+            copied = end;
+        }
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Looks up a sheet by name (case-insensitively) while parsing.
 pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
 
@@ -883,6 +970,53 @@ pub fn parse_with(src: &str, sheets: SheetLookup<'_>) -> Result<Expr, FormulaErr
         return parser.unexpected();
     }
     Ok(expr)
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    fn range(a: &str, b: &str) -> CellRange {
+        CellRange::new(a.parse().unwrap(), b.parse().unwrap())
+    }
+
+    #[test]
+    fn references_to_cut_cells_follow_them() {
+        let same_sheet = |p: Option<&str>| p.is_none();
+        let src = range("A1", "A2");
+        let moved = |text: &str| move_references(text, &same_sheet, src, (0, 2), None, None);
+        assert_eq!(moved("A1+A2*B1"), "C1+C2*B1");
+        assert_eq!(moved("SUM(A1:A2)+SUM(A1:A3)"), "SUM(C1:C2)+SUM(A1:A3)");
+        assert_eq!(moved("$A$1"), "$C$1", "absolute references move too");
+        assert_eq!(
+            moved("Sheet2!A1"),
+            "Sheet2!A1",
+            "other sheets are left alone"
+        );
+        // Moved across sheets, the reference takes the new sheet's name.
+        let text = move_references("A1", &same_sheet, src, (0, 0), Some("Data 2"), None);
+        assert_eq!(text, "'Data 2'!A1");
+        // From the other sheet's point of view, only prefixed refs move,
+        // and they lose the prefix when they land on this sheet.
+        let from_other = |p: Option<&str>| p == Some("Sheet1");
+        let text = move_references("Sheet1!A1+A1", &from_other, src, (1, 0), None, None);
+        assert_eq!(text, "A2+A1");
+    }
+
+    #[test]
+    fn a_moved_formula_keeps_pointing_at_cells_that_stayed() {
+        let same_sheet = |p: Option<&str>| p.is_none();
+        let src = range("A1", "A1");
+        let text = move_references(
+            "A1+B1+Other!C1",
+            &same_sheet,
+            src,
+            (0, 0),
+            None,
+            Some("Sheet1"),
+        );
+        assert_eq!(text, "A1+Sheet1!B1+Other!C1");
+    }
 }
 
 #[cfg(test)]

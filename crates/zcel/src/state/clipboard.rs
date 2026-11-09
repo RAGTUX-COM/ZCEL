@@ -1,0 +1,1000 @@
+//! Copy, cut and paste: what a copy remembers (inputs, values, styles,
+//! number formats, merges, validation and column widths), pasting it
+//! whole or in part (Paste Special), tiling it over a larger selection,
+//! and moving the references of a cut along with its cells.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use zcel_core::formula::{move_references, shift_references};
+use zcel_core::{
+    CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, NumberFormat,
+    SheetId, StylePatch, ValidationRule, delimited,
+};
+
+use super::styling::FormatLayers;
+use super::validation::ValidationStep;
+use super::{GridState, MAX_TILED_EDITS, SizeStep};
+
+/// Copied or cut cells, kept so pastes can carry formulas, styles and
+/// the rest, not just text.
+#[derive(Debug, Clone)]
+pub struct Clip {
+    /// Tells one copy from another, across windows.
+    pub id: u64,
+    /// The sheet copied from; `None` for text from other apps or another
+    /// window, whose sheets are not this book's.
+    pub(super) sheet: Option<SheetId>,
+    pub(super) source: CellRange,
+    /// Occupied cells and their raw inputs, at their source positions.
+    pub(super) cells: Vec<(CellRef, String)>,
+    /// The cells' computed values typed back as inputs, for Paste Values.
+    pub(super) values: Vec<(CellRef, String)>,
+    /// Cells with a style of their own, and that style.
+    pub(super) styles: Vec<(CellRef, CellStyle)>,
+    /// Cells with a number format of their own, and that format.
+    pub(super) formats: Vec<(CellRef, NumberFormat)>,
+    /// The source columns' widths, as set.
+    pub(super) col_widths: Vec<(u32, Option<f32>)>,
+    /// Merged ranges inside the source.
+    pub(super) merges: Vec<CellRange>,
+    /// Paste inputs as-is: true for cuts (which move) and external text.
+    pub(super) verbatim: bool,
+    pub(super) cut: bool,
+    /// The text put on the system clipboard, to recognise our own copy.
+    pub(super) text: String,
+    /// The validation rules of the copied cells, which pasting brings.
+    pub(super) validations: Vec<ValidationRule>,
+}
+
+static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
+
+impl Clip {
+    /// Cells from tab-separated clipboard text written by another app.
+    pub fn from_text(text: &str) -> Self {
+        let rows = delimited::parse(text, '\t');
+        let width = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+        let cells: Vec<(CellRef, String)> = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| {
+                row.iter()
+                    .enumerate()
+                    .filter(|(_, v)| !v.is_empty())
+                    .map(move |(c, v)| {
+                        // Row/column counts come from clipboard text, far below u32::MAX.
+                        (CellRef::new(r as u32, c as u32), v.clone())
+                    })
+            })
+            .collect();
+        let end = CellRef::new(rows.len().max(1) as u32 - 1, width as u32 - 1);
+        Self {
+            id: NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed),
+            sheet: None,
+            source: CellRange::new(CellRef::new(0, 0), end),
+            values: cells.clone(),
+            cells,
+            styles: Vec::new(),
+            formats: Vec::new(),
+            col_widths: Vec::new(),
+            merges: Vec::new(),
+            verbatim: true,
+            cut: false,
+            text: text.to_owned(),
+            validations: Vec::new(),
+        }
+    }
+
+    /// The text this copy put on the system clipboard.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// This copy as another window sees it: its sheet and cut mean
+    /// nothing there, so it pastes as a copy of cells from elsewhere.
+    pub fn foreign(mut self) -> Self {
+        self.sheet = None;
+        self.cut = false;
+        self.verbatim = false;
+        self.merges.clear();
+        self
+    }
+
+    /// The copy with rows and columns swapped.
+    fn transposed(&self) -> Self {
+        let origin = self.source.start;
+        let flip = |at: CellRef| {
+            CellRef::new(
+                origin.row + (at.col - origin.col),
+                origin.col + (at.row - origin.row),
+            )
+        };
+        let flip_all = |v: &[(CellRef, String)]| -> Vec<(CellRef, String)> {
+            v.iter().map(|(at, s)| (flip(*at), s.clone())).collect()
+        };
+        Self {
+            id: self.id,
+            sheet: self.sheet,
+            source: CellRange::new(origin, flip(self.source.end)),
+            cells: flip_all(&self.cells),
+            values: flip_all(&self.values),
+            styles: self.styles.iter().map(|(at, s)| (flip(*at), *s)).collect(),
+            formats: self
+                .formats
+                .iter()
+                .map(|(at, f)| (flip(*at), f.clone()))
+                .collect(),
+            col_widths: Vec::new(),
+            merges: self
+                .merges
+                .iter()
+                .map(|m| CellRange::new(flip(m.start), flip(m.end)))
+                .collect(),
+            verbatim: self.verbatim,
+            cut: false,
+            text: self.text.clone(),
+            // Rules do not turn with the cells.
+            validations: Vec::new(),
+        }
+    }
+}
+
+/// What Paste Special pastes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PasteWhat {
+    #[default]
+    All,
+    Formulas,
+    Values,
+    Formats,
+    FormulasAndFormats,
+    ValuesAndFormats,
+    Validation,
+    ColumnWidths,
+}
+
+impl PasteWhat {
+    pub const ALL: [Self; 8] = [
+        Self::All,
+        Self::Formulas,
+        Self::Values,
+        Self::Formats,
+        Self::FormulasAndFormats,
+        Self::ValuesAndFormats,
+        Self::Validation,
+        Self::ColumnWidths,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Formulas => "Formulas",
+            Self::Values => "Values",
+            Self::Formats => "Formats",
+            Self::FormulasAndFormats => "Formulas and number formats",
+            Self::ValuesAndFormats => "Values and number formats",
+            Self::Validation => "Validation",
+            Self::ColumnWidths => "Column widths",
+        }
+    }
+
+    fn inputs(self) -> bool {
+        matches!(
+            self,
+            Self::All
+                | Self::Formulas
+                | Self::Values
+                | Self::FormulasAndFormats
+                | Self::ValuesAndFormats
+        )
+    }
+
+    fn values(self) -> bool {
+        matches!(self, Self::Values | Self::ValuesAndFormats)
+    }
+
+    fn styles(self) -> bool {
+        matches!(self, Self::All | Self::Formats)
+    }
+
+    fn number_formats(self) -> bool {
+        matches!(
+            self,
+            Self::All | Self::Formats | Self::FormulasAndFormats | Self::ValuesAndFormats
+        )
+    }
+
+    fn validation(self) -> bool {
+        matches!(self, Self::All | Self::Validation)
+    }
+
+    fn merges(self) -> bool {
+        matches!(self, Self::All)
+    }
+}
+
+/// Arithmetic Paste Special does between the pasted values and what the
+/// cells hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Operation {
+    #[default]
+    None,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+impl Operation {
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::Add,
+        Self::Subtract,
+        Self::Multiply,
+        Self::Divide,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Add => "Add",
+            Self::Subtract => "Subtract",
+            Self::Multiply => "Multiply",
+            Self::Divide => "Divide",
+        }
+    }
+
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Add => "+",
+            Self::Subtract => "-",
+            Self::Multiply => "*",
+            Self::Divide => "/",
+        }
+    }
+
+    fn apply(self, a: f64, b: f64) -> f64 {
+        match self {
+            Self::None => b,
+            Self::Add => a + b,
+            Self::Subtract => a - b,
+            Self::Multiply => a * b,
+            Self::Divide => a / b,
+        }
+    }
+}
+
+/// The choices of the Paste Special dialog. The default pastes
+/// everything, as Paste does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PasteSpecial {
+    pub what: PasteWhat,
+    pub operation: Operation,
+    pub skip_blanks: bool,
+    pub transpose: bool,
+}
+
+impl PasteSpecial {
+    pub fn values() -> Self {
+        Self {
+            what: PasteWhat::Values,
+            ..Self::default()
+        }
+    }
+
+    pub fn formats() -> Self {
+        Self {
+            what: PasteWhat::Formats,
+            ..Self::default()
+        }
+    }
+
+    pub fn transposed() -> Self {
+        Self {
+            transpose: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// A computed value typed back as an input that gives it again.
+fn value_as_input(value: &CellValue) -> String {
+    match value {
+        CellValue::Number(n) => zcel_core::fill::number_input(*n),
+        CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
+        CellValue::Error(e) => e.to_string(),
+        CellValue::Text(t) => {
+            // Text that would read as something else keeps its quote.
+            match CellValue::parse_input(t) {
+                Some(CellValue::Text(_)) if !t.starts_with('\'') => t.clone(),
+                _ => format!("'{t}"),
+            }
+        }
+    }
+}
+
+/// Runs of cells along a row that share a value, as ranges: pasted
+/// styles are laid down a run at a time rather than a cell at a time.
+fn runs<T: PartialEq + Clone>(cells: &[(CellRef, T)]) -> Vec<(CellRange, T)> {
+    let mut out: Vec<(CellRange, T)> = Vec::new();
+    let mut sorted: Vec<&(CellRef, T)> = cells.iter().collect();
+    sorted.sort_by_key(|(at, _)| (at.row, at.col));
+    for (at, value) in sorted {
+        if let Some((range, last)) = out.last_mut()
+            && range.end.row == at.row
+            && range.end.col + 1 == at.col
+            && last == value
+        {
+            range.end = *at;
+            continue;
+        }
+        out.push((CellRange::single(*at), value.clone()));
+    }
+    out
+}
+
+impl GridState {
+    /// The copied cells on this sheet, outlined with a marquee.
+    pub fn clip_range(&self) -> Option<CellRange> {
+        self.clip
+            .as_ref()
+            .filter(|c| c.sheet == Some(self.sheet))
+            .map(|c| c.source)
+    }
+
+    /// The last copy or cut made in this window.
+    pub fn clip(&self) -> Option<&Clip> {
+        self.clip.as_ref()
+    }
+
+    /// Copies (or cuts) the selection. Returns the tab-separated displayed
+    /// values for the system clipboard. While editing it is the selected
+    /// text that is copied (and cut out), or nothing without a selection.
+    pub fn copy(&mut self, cut: bool) -> Option<String> {
+        if let Some(e) = &mut self.editor {
+            let text = e.buffer.selected_text().to_owned();
+            if text.is_empty() {
+                return None;
+            }
+            if cut {
+                e.buffer.insert("");
+                e.point = None;
+            }
+            return Some(text);
+        }
+        let source = self.selection();
+        let (book, sheet) = (&self.book, self.sheet);
+        let cells: Vec<(CellRef, String)> = book
+            .inputs_in(sheet, source)
+            .into_iter()
+            .map(|(at, input)| (at, input.to_owned()))
+            .collect();
+        // Text covers the selection up to its last occupied row and column,
+        // so copying whole columns does not produce a million empty lines.
+        let last_row = cells
+            .iter()
+            .map(|(at, _)| at.row)
+            .max()
+            .unwrap_or(source.start.row);
+        let last_col = cells
+            .iter()
+            .map(|(at, _)| at.col)
+            .max()
+            .unwrap_or(source.start.col);
+        let text = delimited::write(
+            (source.start.row..=last_row).map(|row| {
+                (source.start.col..=last_col).map(move |col| {
+                    book.display(sheet, CellRef::new(row, col))
+                        .unwrap_or_default()
+                })
+            }),
+            '\t',
+            "\n",
+        );
+        let values = cells
+            .iter()
+            .map(|(at, input)| {
+                let value = book
+                    .get(sheet, *at)
+                    .map_or_else(|| input.clone(), value_as_input);
+                (*at, value)
+            })
+            .collect();
+        // Styles and formats within the same bounds as the text, so a
+        // whole styled column copies in reasonable time.
+        let styled = CellRange::new(source.start, CellRef::new(last_row, last_col));
+        let (mut styles, mut formats) = (Vec::new(), Vec::new());
+        if u64::from(styled.rows()) * u64::from(styled.cols()) <= MAX_TILED_EDITS {
+            for row in styled.start.row..=styled.end.row {
+                for col in styled.start.col..=styled.end.col {
+                    let at = CellRef::new(row, col);
+                    let style = book.style_at(sheet, at);
+                    if !style.is_default() {
+                        styles.push((at, style));
+                    }
+                    if let Some(format) = book.format_at(sheet, at) {
+                        formats.push((at, format.clone()));
+                    }
+                }
+            }
+        }
+        let col_widths = (source.start.col..=last_col)
+            .map(|col| (col, book.col_width(sheet, col)))
+            .collect();
+        let merges = self.merges_inside(source);
+        self.clip = Some(Clip {
+            id: NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed),
+            sheet: Some(sheet),
+            source,
+            cells,
+            values,
+            styles,
+            formats,
+            col_widths,
+            merges,
+            verbatim: cut,
+            cut,
+            text: text.clone(),
+            validations: book.validations_in(sheet, source),
+        });
+        Some(text)
+    }
+
+    /// [`GridState::try_paste`], ignoring a refusal.
+    #[cfg(test)]
+    pub fn paste(&mut self, clipboard: Option<&str>) {
+        let _ = self.try_paste(clipboard);
+    }
+
+    /// Pastes at the selection: this window's own copy when `clipboard`
+    /// still holds its text, else `clipboard` as typed input.
+    #[cfg(test)]
+    pub fn try_paste(&mut self, clipboard: Option<&str>) -> Result<(), MergeError> {
+        let own = match (&self.clip, clipboard) {
+            (Some(clip), Some(text)) if clip.text == text => Some(clip.clone()),
+            (Some(clip), None) => Some(clip.clone()),
+            _ => None,
+        };
+        self.try_paste_from(own, clipboard, &PasteSpecial::default())
+    }
+
+    /// Pastes `clip` (a copy made in this or another window), or else
+    /// `text` from another app, as `special` says. Our own copies keep
+    /// formulas, shifting their relative references, and bring styles,
+    /// number formats, merges and validation; a selection that is a whole
+    /// multiple of the copied block is filled by tiling it. While editing,
+    /// `text` is inserted at the caret, line breaks and all but a trailing
+    /// one.
+    ///
+    /// Merged cells in what was copied are merged where it is pasted, in
+    /// place of those there; a paste that would break a merged cell is
+    /// refused. Cutting moves: the cut cells are emptied and formulas
+    /// anywhere in the book that pointed at them follow.
+    pub fn try_paste_from(
+        &mut self,
+        clip: Option<Clip>,
+        text: Option<&str>,
+        special: &PasteSpecial,
+    ) -> Result<(), MergeError> {
+        if let Some(editor) = &mut self.editor {
+            if let Some(text) = text {
+                let text = text.strip_suffix('\n').unwrap_or(text);
+                let text = text.strip_suffix('\r').unwrap_or(text);
+                editor.buffer.insert(&text.replace("\r\n", "\n"));
+                editor.point = None;
+            }
+            return Ok(());
+        }
+        let clip = match (clip, text) {
+            (Some(clip), _) => clip,
+            (None, Some(text)) => Clip::from_text(text),
+            (None, None) => return Ok(()),
+        };
+        let clip = if special.transpose {
+            clip.transposed()
+        } else {
+            clip
+        };
+        if special.what == PasteWhat::ColumnWidths {
+            self.paste_col_widths(&clip);
+            return Ok(());
+        }
+
+        let (rows, cols) = (clip.source.rows(), clip.source.cols());
+        // A merged cell is one cell to paste into, not a block to tile.
+        let target = match self.selection() {
+            s if self.selection_is_cell() => CellRange::single(s.start),
+            s => s,
+        };
+        let tiles = (
+            u64::from(target.rows() / rows),
+            u64::from(target.cols() / cols),
+        );
+        let fits = target.rows().is_multiple_of(rows) && target.cols().is_multiple_of(cols);
+        let small = tiles.0 * tiles.1 * (clip.cells.len() as u64).max(1) <= MAX_TILED_EDITS;
+        let (tile_rows, tile_cols) = if fits && small && !clip.cut {
+            (tiles.0 as u32, tiles.1 as u32)
+        } else {
+            (1, 1)
+        };
+
+        let start = target.start;
+        let dest = CellRange::new(
+            start,
+            start.offset(
+                i64::from(rows * tile_rows) - 1,
+                i64::from(cols * tile_cols) - 1,
+            ),
+        );
+        let merges = if special.what.merges() {
+            self.pasted_merges(&clip, dest, (tile_rows, tile_cols))?
+        } else {
+            None
+        };
+        let sheet = self.sheet;
+        let mut origins = Vec::new();
+        for tile_row in 0..tile_rows {
+            for tile_col in 0..tile_cols {
+                origins.push(start.offset(i64::from(tile_row * rows), i64::from(tile_col * cols)));
+            }
+        }
+
+        // Order matters: later edits to the same cell win.
+        let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+        let moving = clip.cut && clip.sheet.is_some();
+        if moving && special.what.inputs() {
+            edits.extend(self.moved_reference_edits(&clip, dest));
+            edits.extend(
+                clip.cells
+                    .iter()
+                    .map(|(at, _)| (clip.sheet.expect("moving"), *at, String::new())),
+            );
+        }
+        if special.what.inputs() {
+            edits.extend(self.pasted_inputs(&clip, &origins, dest, special));
+        }
+
+        let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
+        let wants_layers = merges.is_some()
+            || (special.what.styles() || special.what.number_formats())
+                && (!clip.styles.is_empty()
+                    || !clip.formats.is_empty()
+                    || special.what == PasteWhat::Formats
+                    || special.what == PasteWhat::All);
+        let layers = wants_layers.then(|| FormatLayers::capture(&self.book, sheet));
+        if let Some(merges) = merges {
+            self.book.set_merges(sheet, merges);
+        }
+        if special.what.styles() || special.what.number_formats() {
+            self.paste_formats(&clip, &origins, dest, special);
+        }
+        self.apply_with(edits, layers);
+        if special.what.validation() {
+            self.paste_validations(&clip, dest, &origins, before, undo_len);
+        }
+        self.anchor = dest.start;
+        self.active = dest.start;
+        self.extent = dest.end;
+        self.tab_origin = None;
+        if clip.cut {
+            self.clip = None;
+        }
+        self.scroll_into_view(dest.start);
+        Ok(())
+    }
+
+    /// The inputs a paste writes: each tile's cells placed from its
+    /// origin, formulas shifted, values instead of formulas or combined
+    /// with what is there as `special` says, and the rest of the pasted
+    /// area cleared unless blanks are skipped.
+    fn pasted_inputs(
+        &self,
+        clip: &Clip,
+        origins: &[CellRef],
+        dest: CellRange,
+        special: &PasteSpecial,
+    ) -> Vec<(SheetId, CellRef, String)> {
+        let sheet = self.sheet;
+        let source_cells: Vec<&(CellRef, String)> = if special.what.values() {
+            clip.values.iter().collect()
+        } else {
+            clip.cells.iter().collect()
+        };
+        let by_cell: HashMap<CellRef, &str> = source_cells
+            .iter()
+            .map(|(at, s)| (*at, s.as_str()))
+            .collect();
+        let mut edits = Vec::new();
+        for origin in origins {
+            for from_row in clip.source.start.row..=clip.source.end.row {
+                for from_col in clip.source.start.col..=clip.source.end.col {
+                    let from = CellRef::new(from_row, from_col);
+                    let row = i64::from(origin.row) + i64::from(from.row - clip.source.start.row);
+                    let col = i64::from(origin.col) + i64::from(from.col - clip.source.start.col);
+                    let (Ok(row), Ok(col)) = (u32::try_from(row), u32::try_from(col)) else {
+                        continue;
+                    };
+                    if row >= MAX_ROWS || col >= MAX_COLS {
+                        continue;
+                    }
+                    let to = CellRef::new(row, col);
+                    let Some(input) = by_cell.get(&from) else {
+                        if !special.skip_blanks && self.book.is_occupied(sheet, to) {
+                            edits.push((sheet, to, String::new()));
+                        }
+                        continue;
+                    };
+                    let input = match input.strip_prefix('=') {
+                        Some(src) if !clip.verbatim && !special.what.values() => {
+                            let (dr, dc) = (
+                                i64::from(to.row) - i64::from(from.row),
+                                i64::from(to.col) - i64::from(from.col),
+                            );
+                            format!("={}", shift_references(src, dr, dc))
+                        }
+                        Some(_) if clip.cut && clip.sheet.is_some() => {
+                            self.moved_formula(clip, input, dest)
+                        }
+                        _ => (*input).to_owned(),
+                    };
+                    let input = match special.operation {
+                        Operation::None => input,
+                        op => self.combined(to, &input, op),
+                    };
+                    edits.push((sheet, to, input));
+                }
+            }
+        }
+        edits
+    }
+
+    /// A pasted value combined with what the cell holds by `op`: numbers
+    /// compute, a formula there grows by the operation, anything else is
+    /// left as it was.
+    fn combined(&self, at: CellRef, pasted: &str, op: Operation) -> String {
+        let Some(CellValue::Number(b)) = CellValue::parse_input(pasted) else {
+            return self.input(at).unwrap_or_default().to_owned();
+        };
+        let here = self.input(at).unwrap_or_default();
+        if let Some(body) = here.strip_prefix('=') {
+            return format!(
+                "=({body}){}{}",
+                op.symbol(),
+                zcel_core::fill::number_input(b)
+            );
+        }
+        match CellValue::parse_input(here) {
+            None => zcel_core::fill::number_input(op.apply(0., b)),
+            Some(CellValue::Number(a)) => zcel_core::fill::number_input(op.apply(a, b)),
+            Some(_) => here.to_owned(),
+        }
+    }
+
+    /// Styles and number formats of the copy laid over the pasted area:
+    /// the area's own formatting goes first (when styles are pasted), then
+    /// each tile's, a run of alike cells at a time.
+    fn paste_formats(
+        &mut self,
+        clip: &Clip,
+        origins: &[CellRef],
+        dest: CellRange,
+        special: &PasteSpecial,
+    ) {
+        let sheet = self.sheet;
+        if special.what.styles() {
+            self.book.set_style(sheet, dest, StylePatch::clear());
+        }
+        if special.what.number_formats() {
+            self.book.set_format(sheet, dest, NumberFormat::general());
+        }
+        for origin in origins {
+            let (dr, dc) = (
+                i64::from(origin.row) - i64::from(clip.source.start.row),
+                i64::from(origin.col) - i64::from(clip.source.start.col),
+            );
+            let moved = |range: CellRange| {
+                let start = range.start.offset(dr, dc);
+                let end = range.end.offset(dr, dc);
+                (start.offset(-dr, -dc) == range.start && end.offset(-dr, -dc) == range.end)
+                    .then(|| CellRange::new(start, end))
+            };
+            if special.what.styles() {
+                for (range, style) in runs(&clip.styles) {
+                    if let Some(range) = moved(range) {
+                        self.book
+                            .set_style(sheet, range, StylePatch::from_style(style));
+                    }
+                }
+            }
+            if special.what.number_formats() {
+                for (range, format) in runs(&clip.formats) {
+                    if let Some(range) = moved(range) {
+                        self.book.set_format(sheet, range, format);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Paste Special > Column widths: the copied columns' widths on the
+    /// selection's columns, repeating along it, as one undoable step.
+    fn paste_col_widths(&mut self, clip: &Clip) {
+        if clip.col_widths.is_empty() {
+            return;
+        }
+        let selection = self.selection();
+        let n = clip.col_widths.len() as u32;
+        let span = if self.selection_is_cell() {
+            n
+        } else {
+            selection.cols()
+        };
+        let mut before = Vec::new();
+        for i in 0..span {
+            let col = selection.start.col + i;
+            if col >= MAX_COLS {
+                break;
+            }
+            let (_, width) = clip.col_widths[(i % n) as usize];
+            before.push((col, self.book.col_width(self.sheet, col)));
+            self.book.set_col_width(self.sheet, col, width);
+        }
+        self.record_size(SizeStep::Cols(before));
+    }
+
+    /// The formulas elsewhere in the book that pointed at cells being cut,
+    /// rewritten to point at where the cells land.
+    fn moved_reference_edits(
+        &self,
+        clip: &Clip,
+        dest: CellRange,
+    ) -> Vec<(SheetId, CellRef, String)> {
+        let Some(source_sheet) = clip.sheet else {
+            return Vec::new();
+        };
+        let delta = (
+            i64::from(dest.start.row) - i64::from(clip.source.start.row),
+            i64::from(dest.start.col) - i64::from(clip.source.start.col),
+        );
+        let dest_sheet = self.sheet;
+        let mut edits = Vec::new();
+        for sheet in self.book.sheet_ids() {
+            let Some(used) = self.book.used_range(sheet) else {
+                continue;
+            };
+            let on_source = |prefix: Option<&str>| match prefix {
+                None => sheet == source_sheet,
+                Some(name) => self.book.sheet_by_name(name) == Some(source_sheet),
+            };
+            let dest_prefix = (dest_sheet != sheet).then(|| self.book.sheet_name(dest_sheet));
+            for (at, input) in self.book.inputs_in(sheet, used) {
+                // The cut cells move on their own; the landing area is
+                // overwritten anyway.
+                if (sheet == source_sheet && clip.source.contains(at))
+                    || (sheet == dest_sheet && dest.contains(at))
+                {
+                    continue;
+                }
+                let Some(body) = input.strip_prefix('=') else {
+                    continue;
+                };
+                let moved =
+                    move_references(body, &on_source, clip.source, delta, dest_prefix, None);
+                if moved != body {
+                    edits.push((sheet, at, format!("={moved}")));
+                }
+            }
+        }
+        edits
+    }
+
+    /// A cut formula as it lands: references to other cut cells follow
+    /// them, and on another sheet its references to cells that stayed
+    /// keep naming the old sheet.
+    fn moved_formula(&self, clip: &Clip, input: &str, dest: CellRange) -> String {
+        let Some(source_sheet) = clip.sheet else {
+            return input.to_owned();
+        };
+        let Some(body) = input.strip_prefix('=') else {
+            return input.to_owned();
+        };
+        let delta = (
+            i64::from(dest.start.row) - i64::from(clip.source.start.row),
+            i64::from(dest.start.col) - i64::from(clip.source.start.col),
+        );
+        let on_source = |prefix: Option<&str>| match prefix {
+            None => true,
+            Some(name) => self.book.sheet_by_name(name) == Some(source_sheet),
+        };
+        let stay = (self.sheet != source_sheet).then(|| self.book.sheet_name(source_sheet));
+        format!(
+            "={}",
+            move_references(body, &on_source, clip.source, delta, None, stay)
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::FontToggle;
+    use zcel_core::Book;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state() -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(10. * crate::state::DEFAULT_ROW_H, 500.);
+        s
+    }
+
+    fn select(s: &mut GridState, from: &str, to: &str) {
+        s.select(at(from), false);
+        s.select(at(to), true);
+    }
+
+    #[test]
+    fn a_copy_carries_styles_formats_and_pastes_them() {
+        let mut s = state();
+        s.set_cell(at("A1"), "1").unwrap();
+        s.set_cell(at("A2"), "=A1*2").unwrap();
+        s.select(at("A1"), false);
+        s.toggle_font(FontToggle::Bold);
+        s.set_number_format(NumberFormat::new("0.00"));
+        select(&mut s, "A1", "A2");
+        s.copy(false).unwrap();
+        s.select(at("C1"), false);
+        s.paste(None);
+        assert_eq!(s.input(at("C2")), Some("=C1*2"));
+        assert!(s.style_at(at("C1")).bold);
+        assert!(!s.style_at(at("C2")).bold);
+        assert_eq!(s.format_at(at("C1")).unwrap().code(), "0.00");
+        assert_eq!(s.format_at(at("C2")), None);
+        s.undo();
+        assert_eq!(s.input(at("C1")), None);
+        assert!(!s.style_at(at("C1")).bold);
+    }
+
+    #[test]
+    fn paste_special_values_formats_and_transpose() {
+        let mut s = state();
+        s.set_cell(at("A1"), "2").unwrap();
+        s.set_cell(at("A2"), "=A1*3").unwrap();
+        s.set_cell(at("B1"), "x").unwrap();
+        s.select(at("A2"), false);
+        s.toggle_font(FontToggle::Italic);
+        select(&mut s, "A1", "B2");
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+
+        s.select(at("D1"), false);
+        s.try_paste_from(clip.clone(), None, &PasteSpecial::values())
+            .unwrap();
+        assert_eq!(s.input(at("D2")), Some("6"));
+        assert_eq!(s.input(at("E1")), Some("x"));
+        assert!(!s.style_at(at("D2")).italic, "values only");
+
+        s.select(at("D5"), false);
+        s.try_paste_from(clip.clone(), None, &PasteSpecial::formats())
+            .unwrap();
+        assert_eq!(s.input(at("D6")), None);
+        assert!(s.style_at(at("D6")).italic);
+
+        s.select(at("G1"), false);
+        s.try_paste_from(clip, None, &PasteSpecial::transposed())
+            .unwrap();
+        assert_eq!(s.input(at("H1")), Some("=G1*3"), "A2 lands at H1");
+        assert_eq!(s.input(at("G2")), Some("x"));
+        assert!(s.style_at(at("H1")).italic);
+    }
+
+    #[test]
+    fn paste_special_operations_and_skip_blanks() {
+        let mut s = state();
+        s.set_cell(at("A1"), "10").unwrap();
+        s.set_cell(at("A3"), "5").unwrap();
+        select(&mut s, "A1", "A3");
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+        s.set_cell(at("C1"), "1").unwrap();
+        s.set_cell(at("C2"), "keep").unwrap();
+        s.set_cell(at("C3"), "=1+1").unwrap();
+        s.select(at("C1"), false);
+        let special = PasteSpecial {
+            operation: Operation::Add,
+            skip_blanks: true,
+            ..PasteSpecial::default()
+        };
+        s.try_paste_from(clip, None, &special).unwrap();
+        assert_eq!(s.input(at("C1")), Some("11"));
+        assert_eq!(s.input(at("C2")), Some("keep"), "blank source skipped");
+        assert_eq!(s.input(at("C3")), Some("=(1+1)+5"));
+    }
+
+    #[test]
+    fn column_widths_paste_onto_the_selection() {
+        let mut s = state();
+        s.set_col_width(0, 200.);
+        s.record_col_resize(0, None);
+        s.select(at("A1"), false);
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+        select(&mut s, "C1", "D1");
+        let special = PasteSpecial {
+            what: PasteWhat::ColumnWidths,
+            ..PasteSpecial::default()
+        };
+        s.try_paste_from(clip, None, &special).unwrap();
+        assert_eq!(s.col_width_setting(2), s.col_width_setting(0));
+        assert_eq!(s.col_width_setting(3), s.col_width_setting(0));
+        s.undo();
+        assert_eq!(s.col_width_setting(2), None);
+    }
+
+    #[test]
+    fn cutting_moves_the_references_that_pointed_at_the_cells() {
+        let mut s = state();
+        s.set_cell(at("A1"), "1").unwrap();
+        s.set_cell(at("A2"), "=A1+1").unwrap();
+        s.set_cell(at("B1"), "=SUM(A1:A2)").unwrap();
+        s.set_cell(at("B2"), "=A3").unwrap();
+        select(&mut s, "A1", "A2");
+        s.copy(true).unwrap();
+        s.select(at("D5"), false);
+        s.paste(None);
+        assert_eq!(s.input(at("A1")), None);
+        assert_eq!(s.input(at("D5")), Some("1"));
+        assert_eq!(
+            s.input(at("D6")),
+            Some("=D5+1"),
+            "a moved formula follows its moved neighbour"
+        );
+        assert_eq!(s.input(at("B1")), Some("=SUM(D5:D6)"));
+        assert_eq!(s.input(at("B2")), Some("=A3"), "untouched");
+        assert_eq!(s.value(at("B1")), Some(&CellValue::Number(3.)));
+        s.undo();
+        assert_eq!(s.input(at("B1")), Some("=SUM(A1:A2)"));
+        assert_eq!(s.input(at("A2")), Some("=A1+1"));
+    }
+
+    #[test]
+    fn cutting_to_another_sheet_requalifies_references() {
+        let mut s = state();
+        let first = s.sheet();
+        s.set_cell(at("A1"), "7").unwrap();
+        s.set_cell(at("A2"), "=A1*2").unwrap();
+        s.set_cell(at("C1"), "=A2").unwrap();
+        s.select(at("A2"), false);
+        s.copy(true).unwrap();
+        s.add_sheet();
+        let second = s.sheet();
+        s.select(at("B3"), false);
+        s.paste(None);
+        assert_eq!(s.input(at("B3")), Some("=Sheet1!A1*2"));
+        assert_eq!(s.value(at("B3")), Some(&CellValue::Number(14.)));
+        s.switch_sheet(first);
+        assert_eq!(s.input(at("C1")), Some("=Sheet2!B3"));
+        assert_eq!(s.input(at("A2")), None);
+        let _ = second;
+    }
+
+    #[test]
+    fn a_copy_from_another_window_pastes_as_plain_cells() {
+        let mut s = state();
+        s.set_cell(at("A1"), "=1+1").unwrap();
+        s.select(at("A1"), false);
+        s.copy(true).unwrap();
+        let foreign = s.clip().cloned().unwrap().foreign();
+        let mut other = state();
+        other.select(at("B2"), false);
+        other
+            .try_paste_from(Some(foreign), None, &PasteSpecial::default())
+            .unwrap();
+        assert_eq!(other.input(at("B2")), Some("=1+1"));
+        // The cut did not take place in the window that pasted.
+        assert_eq!(s.input(at("A1")), Some("=1+1"));
+    }
+}

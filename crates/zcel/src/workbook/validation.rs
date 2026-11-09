@@ -15,6 +15,7 @@ use zcel_core::{
     ValidationOp,
 };
 
+use super::dialog;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
@@ -517,24 +518,11 @@ impl Workbook {
         Some(Self::dv_backdrop(cx, |_, _, _| {}).child(panel))
     }
 
-    /// A full-window layer that swallows clicks, running `on_click`.
     fn dv_backdrop(
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Div {
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    on_click(this, window, cx);
-                }),
-            )
+        dialog::backdrop(cx, on_click)
     }
 
     fn dv_row(label: &'static str) -> Div {
@@ -611,31 +599,9 @@ impl Workbook {
         cx: &mut Context<Self>,
         pick: impl Fn(&mut Dialog) + 'static,
     ) -> Div {
-        div()
-            .px_2()
-            .py(px(2.))
-            .rounded_sm()
-            .border_1()
-            .border_color(if chosen {
-                colors::accent()
-            } else {
-                colors::header_border()
-            })
-            .when(chosen, |d| {
-                d.bg(colors::header_active_bg())
-                    .text_color(colors::accent())
-            })
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
-            .child(label)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.edit_validation_dialog(cx, &pick);
-                }),
-            )
+        dialog::choice(label, chosen, cx, move |this, _, cx| {
+            this.edit_validation_dialog(cx, &pick);
+        })
     }
 
     fn dv_checkbox(
@@ -644,38 +610,9 @@ impl Workbook {
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut Dialog) + 'static,
     ) -> Div {
-        let tick = div()
-            .size(px(12.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_sm()
-            .border_1()
-            .border_color(if checked {
-                colors::accent()
-            } else {
-                colors::muted()
-            })
-            .when(checked, |d| {
-                d.bg(colors::accent())
-                    .text_color(gpui::white())
-                    .child("\u{2713}")
-            });
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .cursor_pointer()
-            .child(tick)
-            .child(label)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.edit_validation_dialog(cx, &toggle);
-                }),
-            )
+        dialog::checkbox(label, checked, cx, move |this, _, cx| {
+            this.edit_validation_dialog(cx, &toggle);
+        })
     }
 
     fn dv_button(
@@ -683,22 +620,7 @@ impl Workbook {
         cx: &mut Context<Self>,
         press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Div {
-        div()
-            .px_3()
-            .py(px(2.))
-            .rounded_sm()
-            .border_1()
-            .border_color(colors::header_border())
-            .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
-            .child(label)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    press(this, window, cx);
-                }),
-            )
+        dialog::button(label, cx, press)
     }
 
     // ---- The alert -----------------------------------------------------------

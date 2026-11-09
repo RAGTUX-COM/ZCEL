@@ -1,9 +1,9 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, MouseButton,
-    MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString,
-    Window, actions, div, prelude::*, px, rgb,
+    App, Context, CursorStyle, Div, FocusHandle, Focusable, MouseButton, MouseDownEvent,
+    MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString, Window, actions, div,
+    prelude::*, px, rgb,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -168,7 +168,9 @@ fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
+mod clipboard;
 mod conditional;
+mod dialog;
 mod document;
 mod filter;
 mod find;
@@ -425,6 +427,8 @@ pub struct Workbook {
     marked: Option<Range<usize>>,
     /// The function names offered while a formula is typed.
     completion: formula_aids::CompletionUi,
+    /// The Paste Special dialog.
+    paste_special: clipboard::PasteSpecialUi,
     find: find::FindBar,
     /// The link bar.
     links: links::LinkBar,
@@ -472,6 +476,7 @@ impl Workbook {
             text_layouts: text_input::TextLayouts::default(),
             marked: None,
             completion: formula_aids::CompletionUi::default(),
+            paste_special: clipboard::PasteSpecialUi::new(cx),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
             notes: notes::NoteBar::new(cx),
@@ -495,7 +500,7 @@ impl Workbook {
     /// Runs `f` on the grid state and re-renders.
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
         // The grid waits while a dialog is open over it.
-        if self.validation.is_modal() {
+        if self.validation.is_modal() || self.paste_special.dialog.is_some() {
             return;
         }
         let revision = self.state.revision();
@@ -850,13 +855,6 @@ impl Workbook {
         });
         if let Err(e) = result {
             self.notice = Some(Notice::error(e.to_string()));
-        }
-    }
-
-    fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
-        if let Some(text) = self.state.copy(cut) {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-            cx.notify();
         }
     }
 
@@ -1786,9 +1784,22 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
             .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
-                let text = cx.read_from_clipboard().and_then(|item| item.text());
-                this.refusable(cx, |s| s.try_paste(text.as_deref()));
+                this.paste_with(crate::state::PasteSpecial::default(), cx);
             }))
+            .on_action(cx.listener(|this, _: &clipboard::PasteValues, _, cx| {
+                this.paste_with(crate::state::PasteSpecial::values(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &clipboard::PasteFormats, _, cx| {
+                this.paste_with(crate::state::PasteSpecial::formats(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &clipboard::PasteTranspose, _, cx| {
+                this.paste_with(crate::state::PasteSpecial::transposed(), cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &clipboard::PasteSpecialDialog, window, cx| {
+                    this.open_paste_special(window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
@@ -1862,6 +1873,7 @@ impl Render for Workbook {
         let filter_menu = self.render_filter_menu(window, cx);
         let validation_popups = self.render_validation_popups(window, cx);
         let formula_popups = self.render_formula_popups(cx);
+        let paste_special = self.render_paste_special(window, cx);
         root.child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
@@ -1873,6 +1885,7 @@ impl Render for Workbook {
             .children(filter_menu)
             .children(formula_popups)
             .children(validation_popups)
+            .children(paste_special)
             .children(rules_panel)
     }
 }
@@ -1998,6 +2011,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     );
     bindings.extend(styling::key_bindings());
     bindings.extend(formula_aids::key_bindings());
+    bindings.extend(clipboard::key_bindings());
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
@@ -2043,6 +2057,10 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Cut", Cut),
                 MenuItem::action("Copy", Copy),
                 MenuItem::action("Paste", Paste),
+            ]
+            .into_iter()
+            .chain(clipboard::menu_items())
+            .chain(vec![
                 MenuItem::action("Fill Down", FillDown),
                 MenuItem::action("Fill Right", FillRight),
                 MenuItem::separator(),
@@ -2062,8 +2080,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Find Next", FindNext),
                 MenuItem::action("Find Previous", FindPrevious),
                 MenuItem::action("Go To…", GoTo),
-            ]
-            .into_iter()
+            ])
             .chain(links::menu_items())
             .chain(notes::menu_items())
             .collect(),
