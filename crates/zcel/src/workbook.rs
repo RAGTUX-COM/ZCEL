@@ -194,6 +194,7 @@ mod name_box;
 mod names;
 mod notes;
 mod panes;
+mod sort;
 mod styling;
 mod tabs;
 mod text_input;
@@ -399,6 +400,8 @@ pub struct Workbook {
     format_cells: format_cells::FormatCellsUi,
     /// The Name Manager and the name box's dropdown.
     names: names::NamesUi,
+    /// The Sort dialog.
+    sort_ui: sort::SortUi,
     /// A popup menu that is open (a context menu or one of the bar's).
     menu: Option<menu::OpenMenu>,
     /// The toolbar is shown.
@@ -458,6 +461,7 @@ impl Workbook {
             paste_special: clipboard::PasteSpecialUi::new(cx),
             format_cells: format_cells::FormatCellsUi::new(cx),
             names: names::NamesUi::new(cx),
+            sort_ui: sort::SortUi::new(cx),
             menu: None,
             show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
@@ -481,16 +485,27 @@ impl Workbook {
         })
     }
 
-    /// Runs `f` on the grid state and re-renders.
-    fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        // The grid waits while a dialog is open over it.
-        if self.validation.is_modal()
+    /// Whether a dialog is open over the grid, which then waits.
+    fn is_modal(&self) -> bool {
+        self.validation.is_modal()
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
             || self.names.dialog.is_some()
-        {
+            || self.sort_ui.dialog.is_some()
+    }
+
+    /// Runs `f` on the grid state and re-renders, unless a dialog is open
+    /// over the grid: the grid's own commands wait then. Dialogs apply
+    /// their work with [`Workbook::apply`].
+    fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
+        if self.is_modal() {
             return;
         }
+        self.apply(cx, f);
+    }
+
+    /// Runs `f` on the grid state and re-renders, dialog or no dialog.
+    fn apply(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
         let revision = self.state.revision();
         f(&mut self.state);
         if self.state.revision() != revision {
@@ -2077,6 +2092,9 @@ impl Render for Workbook {
             .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
                 this.open_name_manager(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &sort::SortDialog, window, cx| {
+                this.open_sort_dialog(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
@@ -2166,6 +2184,7 @@ impl Render for Workbook {
         let format_cells = self.render_format_cells(window, cx);
         let name_dropdown = self.render_name_dropdown(cx);
         let name_manager = self.render_name_manager(window, cx);
+        let sort_dialog = self.render_sort_dialog(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2186,6 +2205,7 @@ impl Render for Workbook {
             .children(format_cells)
             .children(name_dropdown)
             .children(name_manager)
+            .children(sort_dialog)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2453,10 +2473,13 @@ pub fn menus() -> Vec<gpui::Menu> {
             items: vec![
                 MenuItem::action("Sort Ascending", SortAscending),
                 MenuItem::action("Sort Descending", SortDescending),
-                MenuItem::separator(),
-                MenuItem::action("Filter", ToggleFilter),
             ]
             .into_iter()
+            .chain(sort::menu_items())
+            .chain(vec![
+                MenuItem::separator(),
+                MenuItem::action("Filter", ToggleFilter),
+            ])
             .chain(validation::menu_items())
             .collect(),
         },

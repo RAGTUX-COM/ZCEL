@@ -1,8 +1,8 @@
 //! Sorting and filtering the current sheet, each as one undoable step.
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, ColumnFilter, FilterSnapshot, SheetId, SortError, SortKey,
-    SortUndo,
+    AutoFilter, CellRange, CellRef, Color, ColumnFilter, FilterSnapshot, SheetId, SortError,
+    SortKey, SortUndo, column_name,
 };
 
 use super::{Change, GridState};
@@ -58,6 +58,85 @@ impl GridState {
                 .ok_or("There is nothing to sort there")?,
         };
         self.sort_range(range, vec![sort_key(col, descending)])
+    }
+
+    /// What the Sort dialog works on: the block of data around the active
+    /// cell (the filter's block inside a filter, the selection's used part
+    /// when more than a cell is selected), and whether its first row looks
+    /// like headings.
+    pub fn sort_scope(&self) -> Option<(CellRange, bool)> {
+        let (selection, single) = (self.selection(), self.selection_is_cell());
+        if let Some(filter) = self
+            .auto_filter()
+            .filter(|f| single && f.range.contains(self.active))
+        {
+            return Some((filter.range, true));
+        }
+        let range = if single {
+            self.data_region()?
+        } else {
+            self.used_part(selection)?
+        };
+        let header = self.book.has_header_row(self.sheet, range, self.active.col);
+        Some((range, header))
+    }
+
+    /// What the Sort dialog calls a column of `range`: its heading when
+    /// `header`, else its letter.
+    pub fn sort_column_label(&self, range: CellRange, col: u32, header: bool) -> String {
+        let heading = header
+            .then(|| self.display(CellRef::new(range.start.row, col)))
+            .flatten()
+            .filter(|t| !t.is_empty());
+        match heading {
+            Some(h) => format!("{h} ({})", column_name(col)),
+            None => format!("Column {}", column_name(col)),
+        }
+    }
+
+    /// The fill colours used in `col` of `range`'s data rows, for sorting
+    /// by colour.
+    pub fn sort_colors(&self, range: CellRange, col: u32, header: bool) -> Vec<Color> {
+        let first = if header {
+            range.start.row + 1
+        } else {
+            range.start.row
+        };
+        let mut out: Vec<Color> = Vec::new();
+        for row in first..=range.end.row.min(first + 10_000) {
+            let style = self.style_at(CellRef::new(row, col));
+            if let Some(fill) = style.shown_fill()
+                && !out.iter().any(|c| c.to_rgb() == fill.to_rgb())
+            {
+                out.push(fill);
+            }
+        }
+        out
+    }
+
+    /// Sorts `range` by `keys` (the first deciding first), leaving out
+    /// its first row when `header`, as one undoable step.
+    pub fn sort_with_keys(
+        &mut self,
+        range: CellRange,
+        header: bool,
+        keys: Vec<SortKey>,
+    ) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let range = if header {
+            if range.rows() < 2 {
+                return Err("There are no rows under the headings to sort");
+            }
+            CellRange::new(
+                CellRef::new(range.start.row + 1, range.start.col),
+                range.end,
+            )
+        } else {
+            range
+        };
+        self.sort_range(range, keys)
     }
 
     /// Sorts the filter's rows by `col`, from its heading's menu.
@@ -270,6 +349,33 @@ mod tests {
 
         s.select(at("H20"), false);
         assert!(s.sort_by_active(false).is_err(), "no data there");
+    }
+
+    #[test]
+    fn the_sort_dialog_sorts_by_several_keys_case_and_colour() {
+        let mut s = list();
+        s.set_cell(at("C4"), "7").unwrap(); // Ant 7, cat 7, bee 8
+        s.set_cell(at("B6"), "ant").unwrap();
+        s.set_cell(at("C6"), "7").unwrap();
+        s.select(at("B3"), false);
+        let (range, header) = s.sort_scope().unwrap();
+        assert_eq!((range.to_string().as_str(), header), ("B2:C6", true));
+        assert_eq!(s.sort_column_label(range, 1, true), "Name (B)");
+        assert_eq!(s.sort_column_label(range, 1, false), "Column B");
+        // By score, then by name, case-sensitive: lower case first.
+        let keys = vec![SortKey::ascending(2), SortKey::ascending(1).with_case(true)];
+        s.sort_with_keys(range, header, keys).unwrap();
+        assert_eq!(column(&s, "B", 2..=6), ["Name", "ant", "Ant", "cat", "bee"]);
+        s.undo();
+        assert_eq!(column(&s, "B", 2..=6), ["Name", "cat", "Ant", "bee", "ant"]);
+        // By colour: the filled rows first.
+        s.select(at("B5"), false);
+        s.set_fill(Some(Color::rgb(0xFFFF00)));
+        s.select(at("B3"), false);
+        assert_eq!(s.sort_colors(range, 1, true), [Color::rgb(0xFFFF00)]);
+        let keys = vec![SortKey::ascending(1).by_color(Color::rgb(0xFFFF00))];
+        s.sort_with_keys(range, header, keys).unwrap();
+        assert_eq!(column(&s, "B", 2..=6), ["Name", "bee", "cat", "Ant", "ant"]);
     }
 
     #[test]
