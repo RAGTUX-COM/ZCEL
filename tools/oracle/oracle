@@ -6,6 +6,7 @@
 #   tools/oracle/oracle open book.xlsx
 #   tools/oracle/oracle dump book.xlsx out.json
 #   tools/oracle/oracle resave book.xlsx [copy.xlsx]
+#   tools/oracle/oracle convert book.xlsx out.xls
 #   tools/oracle/oracle quit
 #
 # ORACLE_TIMEOUT (seconds, default 120) bounds each run.
@@ -17,7 +18,7 @@ command=${1:-}
 shift || true
 
 if [[ -z $command ]]; then
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 fi
 

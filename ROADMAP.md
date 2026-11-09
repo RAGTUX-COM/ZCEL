@@ -404,12 +404,25 @@ a part-level diff of the two packages shows only the parts zcel edited.
   through and `calcPr` keeps its attributes (with `fullCalcOnLoad` set).
   Gap: `app.xml`'s `TitlesOfParts` and `core.xml`'s modified date are not
   updated.
-- **M** CSV: delimiter detection (comma, semicolon, tab), `.tsv` and `.txt`,
-  UTF-16 and Windows-1252 detection, an import prompt for locale decimals and
-  day-first dates, keep leading zeros as text, write a UTF-8 BOM option, and
-  neutralise `=` `+` `-` `@` prefixes on export to prevent formula injection.
-- **S** Read `.xls`, `.xlsb` and `.ods` through calamine (read-only, with a
-  Save As to xlsx prompt).
+- **M** ~~CSV: delimiter detection (comma, semicolon, tab), `.tsv` and `.txt`,
+  UTF-16 and Windows-1252 detection,~~ an import prompt for locale decimals and
+  day-first dates, ~~keep leading zeros as text,~~ write a UTF-8 BOM option, ~~and
+  neutralise `=` `+` `-` `@` prefixes on export to prevent formula injection.~~
+  Mostly done 2026-11-09: `detect_delimiter` picks comma, semicolon, tab
+  or pipe from the first lines; `.tsv` and `.txt` load (and `.tsv` saves
+  with tabs); `decode_text` handles UTF-8 and UTF-16 byte order marks and
+  falls back to Windows-1252; fields like `007` stay text; text that
+  could be taken for a formula is written with a quote in front. Left: the
+  locale import prompt and the BOM option need UI (M3).
+- **S** ~~Read `.xls`, `.xlsb` and `.ods` through calamine (read-only, with a
+  Save As to xlsx prompt).~~ Done 2026-11-09. `Format::Xls`, `Xlsb` and
+  `Ods` load through calamine as cells, formulas, merges and names (the
+  package readers do not apply); OpenDocument formulas are turned into
+  Excel's form; formulas a binary file cannot decode leave their values.
+  The load report says the format is read only, saving in it is refused
+  (`Error::ReadOnlyFormat`) and Save in the window offers a `.xlsx` name.
+  `tools/oracle/oracle convert` makes the `.xls` and `.xlsb` fixtures
+  under `tests/fixtures/other/` (Excel for Mac cannot write `.ods`).
 
 ### M3. Feel native: editing and the app shell
 

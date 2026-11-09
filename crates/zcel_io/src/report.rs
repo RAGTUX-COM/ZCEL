@@ -117,6 +117,9 @@ pub enum Warning {
     /// A part of the file could not be read at all, so what it holds is
     /// missing.
     Unreadable(&'static str),
+    /// A format zcel reads but does not write, by extension: cells and
+    /// formulas were read, nothing else.
+    ReadOnly(String),
 }
 
 impl fmt::Display for Warning {
@@ -167,6 +170,10 @@ impl fmt::Display for Warning {
                 )
             }
             Self::Unreadable(what) => write!(f, "{what} could not be read"),
+            Self::ReadOnly(ext) => write!(
+                f,
+                "the .{ext} format is read only in zcel: cells and formulas were read; save as .xlsx to keep changes"
+            ),
         }
     }
 }
@@ -267,6 +274,10 @@ impl LoadReport {
         });
     }
 
+    pub(crate) fn read_only(&mut self, extension: &str) {
+        self.warnings.push(Warning::ReadOnly(extension.to_owned()));
+    }
+
     pub(crate) fn unreadable(&mut self, what: &'static str) {
         let warning = Warning::Unreadable(what);
         if !self.warnings.contains(&warning) {
@@ -283,6 +294,7 @@ impl LoadReport {
             Warning::KeptFormulas { .. } => 2,
             Warning::SheetRenamed { .. } => 3,
             Warning::Unreadable(_) => 4,
+            Warning::ReadOnly(_) => 5,
         });
     }
 

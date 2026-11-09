@@ -48,6 +48,8 @@ pub enum Error {
     /// An .xlsm file was asked for, but there is no VBA project to put in
     /// it; Excel does not open a macro-enabled file without one.
     NoMacros,
+    /// A format zcel reads but does not write (.xls, .xlsb, .ods).
+    ReadOnlyFormat(String),
 }
 
 impl fmt::Display for Error {
@@ -64,6 +66,12 @@ impl fmt::Display for Error {
             Self::NoMacros => f.write_str(
                 "there are no macros to keep in an .xlsm file; save it as .xlsx instead",
             ),
+            Self::ReadOnlyFormat(ext) => {
+                write!(
+                    f,
+                    "zcel reads .{ext} files but cannot write them; save as .xlsx instead"
+                )
+            }
         }
     }
 }
@@ -90,28 +98,56 @@ impl From<rust_xlsxwriter::XlsxError> for Error {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
+    /// Delimited text (.csv, .tsv, .txt): one sheet of values.
     Csv,
     Xlsx,
     /// xlsx with a VBA project, which the book does not model but a save
     /// carries over from the file it was loaded from, like every other
     /// part the book does not hold.
     Xlsm,
+    /// Excel 97-2003, read only.
+    Xls,
+    /// Excel binary, read only.
+    Xlsb,
+    /// OpenDocument spreadsheet, read only.
+    Ods,
 }
 
 impl Format {
     /// The format implied by a file's extension.
     pub fn from_path(path: &Path) -> Result<Self, Error> {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
+        let ext = extension_of(path);
         match ext.as_str() {
-            "csv" => Ok(Self::Csv),
+            "csv" | "tsv" | "txt" => Ok(Self::Csv),
             "xlsx" => Ok(Self::Xlsx),
             "xlsm" => Ok(Self::Xlsm),
+            "xls" => Ok(Self::Xls),
+            "xlsb" => Ok(Self::Xlsb),
+            "ods" => Ok(Self::Ods),
             _ => Err(Error::UnsupportedFormat(ext)),
         }
+    }
+
+    /// Whether zcel reads the format but cannot write it.
+    pub fn is_read_only(self) -> bool {
+        matches!(self, Self::Xls | Self::Xlsb | Self::Ods)
+    }
+}
+
+fn extension_of(path: &Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// The delimiter a text file's extension implies: tabs for .tsv, else
+/// commas.
+fn delimiter_for(path: &Path) -> char {
+    if extension_of(path) == "tsv" {
+        '\t'
+    } else {
+        ','
     }
 }
 
@@ -130,7 +166,7 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
     match Format::from_path(path)? {
         Format::Csv => {
             let bytes = std::fs::read(path)?;
-            let mut book = read_csv(&String::from_utf8_lossy(&bytes))?;
+            let mut book = read_csv(&decode_text(&bytes))?;
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
                 // Names other spreadsheets reject just keep the default.
                 let _ = book.rename_sheet(book.first_sheet(), stem);
@@ -140,7 +176,14 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
                 report: LoadReport::new(),
             })
         }
-        Format::Xlsx | Format::Xlsm => read_xlsx(path),
+        Format::Xlsx | Format::Xlsm => read_xlsx(path, true),
+        // calamine reads these, as cells and formulas only; the package
+        // readers for layout and the rest do not apply.
+        Format::Xls | Format::Xlsb | Format::Ods => {
+            let mut loaded = read_xlsx(path, false)?;
+            loaded.report.read_only(&extension_of(path));
+            Ok(loaded)
+        }
     }
 }
 
@@ -168,8 +211,14 @@ pub fn save_as(
     source: Option<&Path>,
 ) -> Result<(), Error> {
     let format = Format::from_path(path)?;
+    if format.is_read_only() {
+        return Err(Error::ReadOnlyFormat(extension_of(path)));
+    }
     let bytes = match format {
-        Format::Csv => write_csv(book, sheet).into_bytes(),
+        Format::Csv => write_delimited(book, sheet, delimiter_for(path)).into_bytes(),
+        Format::Xls | Format::Xlsb | Format::Ods => {
+            unreachable!("read-only formats are refused above")
+        }
         Format::Xlsx | Format::Xlsm => {
             let generated = write_xlsx(book)?;
             let file_ids: Vec<Option<u32>> = book
@@ -221,13 +270,21 @@ fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Parses CSV text into a one-sheet book, treating every field as data.
+/// Parses delimited text into a one-sheet book, treating every field as
+/// data. The delimiter is whichever of comma, semicolon, tab and pipe the
+/// text uses most on its first lines.
 pub fn read_csv(text: &str) -> Result<Book, Error> {
+    read_delimited(text, detect_delimiter(text))
+}
+
+/// Parses text split by `delimiter` into a one-sheet book, treating every
+/// field as data.
+pub fn read_delimited(text: &str, delimiter: char) -> Result<Book, Error> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut book = Book::new();
     let sheet = book.first_sheet();
     let mut edits = Vec::new();
-    for (row, fields) in delimited::parse(text, ',').into_iter().enumerate() {
+    for (row, fields) in delimited::parse(text, delimiter).into_iter().enumerate() {
         for (col, field) in fields.into_iter().enumerate() {
             if field.is_empty() {
                 continue;
@@ -240,27 +297,176 @@ pub fn read_csv(text: &str) -> Result<Book, Error> {
     Ok(book)
 }
 
+/// The delimiter the text's first lines use most, outside quotes; a comma
+/// when none appears.
+pub fn detect_delimiter(text: &str) -> char {
+    let mut counts = [(',', 0usize), (';', 0), ('\t', 0), ('|', 0)];
+    let mut quoted = false;
+    for (lines, c) in text.chars().scan(0usize, |lines, c| {
+        if c == '\n' {
+            *lines += 1;
+        }
+        Some((*lines, c))
+    }) {
+        if lines >= 20 {
+            break;
+        }
+        if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && let Some(count) = counts.iter_mut().find(|(d, _)| *d == c) {
+            count.1 += 1;
+        }
+    }
+    counts
+        .iter()
+        .max_by_key(|(_, n)| *n)
+        .filter(|(_, n)| *n > 0)
+        .map_or(',', |(d, _)| *d)
+}
+
+/// The text of a file that may be UTF-8 (with or without a byte order
+/// mark), UTF-16 with one, or Windows-1252.
+pub fn decode_text(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return String::from_utf8_lossy(rest).into_owned();
+    }
+    let utf16 = |rest: &[u8], big_endian: bool| -> String {
+        let units = rest.chunks(2).map(|pair| {
+            let (a, b) = (pair[0], pair.get(1).copied().unwrap_or(0));
+            if big_endian {
+                u16::from_be_bytes([a, b])
+            } else {
+                u16::from_le_bytes([a, b])
+            }
+        });
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    };
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return utf16(rest, false);
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return utf16(rest, true);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => bytes.iter().map(|&b| windows_1252(b)).collect(),
+    }
+}
+
+/// The character a Windows-1252 byte stands for.
+fn windows_1252(byte: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20AC}', '\u{FFFD}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{FFFD}',
+        '\u{017D}', '\u{FFFD}', '\u{FFFD}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
+        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
+        '\u{0153}', '\u{FFFD}', '\u{017E}', '\u{0178}',
+    ];
+    match byte {
+        0x80..=0x9F => HIGH[usize::from(byte - 0x80)],
+        other => char::from(other),
+    }
+}
+
 /// The displayed values of a sheet's used range, as CSV with CRLF line
 /// endings.
 pub fn write_csv(book: &Book, sheet: SheetId) -> String {
+    write_delimited(book, sheet, ',')
+}
+
+/// The displayed values of a sheet's used range, split by `delimiter`,
+/// with CRLF line endings. Text that another program could take for a
+/// formula (`=`, `+`, `-`, `@`, or a leading tab or return) gets a
+/// quote in front, so a file zcel writes cannot carry a formula in.
+pub fn write_delimited(book: &Book, sheet: SheetId, delimiter: char) -> String {
     let Some(used) = book.used_range(sheet) else {
         return String::new();
     };
     let mut text = delimited::write(
         (used.start.row..=used.end.row).map(|row| {
             (used.start.col..=used.end.col).map(move |col| {
-                book.display(sheet, CellRef::new(row, col))
-                    .unwrap_or_default()
+                let at = CellRef::new(row, col);
+                let shown = book.display(sheet, at).unwrap_or_default();
+                let is_text = matches!(book.get(sheet, at), Some(CellValue::Text(_)));
+                if is_text && shown.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+                    format!("'{shown}")
+                } else {
+                    shown
+                }
             })
         }),
-        ',',
+        delimiter,
         "\r\n",
     );
     text.push_str("\r\n");
     text
 }
 
-fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
+/// A formula as an OpenDocument file writes it (`of:=[.B1]*2`,
+/// `[Sheet2.A1:.B3]`, arguments split by `;`) in Excel's form.
+pub(crate) fn odf_formula(text: &str) -> String {
+    let src = text
+        .strip_prefix("of:")
+        .or_else(|| text.strip_prefix("oooc:"))
+        .unwrap_or(text);
+    let src = src.strip_prefix('=').unwrap_or(src);
+    let mut out = String::with_capacity(src.len());
+    let mut chars = src.chars().peekable();
+    let mut in_string = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_string = !in_string;
+                out.push(c);
+            }
+            _ if in_string => out.push(c),
+            ';' => out.push(','),
+            '[' => {
+                let mut inner = String::new();
+                for c in chars.by_ref() {
+                    if c == ']' {
+                        break;
+                    }
+                    inner.push(c);
+                }
+                out.push_str(&odf_reference(&inner));
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// `Sheet.A1:.B3` or `.A1` as `Sheet!A1:B3` or `A1`.
+fn odf_reference(inner: &str) -> String {
+    let mut sheet: Option<String> = None;
+    let mut cells = Vec::new();
+    for part in inner.split(':') {
+        let (s, cell) = match part.rsplit_once('.') {
+            Some((s, cell)) => (s.trim_start_matches('$'), cell),
+            None => ("", part),
+        };
+        if !s.is_empty() {
+            sheet = Some(s.to_owned());
+        }
+        cells.push(cell.to_owned());
+    }
+    let range = cells.join(":");
+    match sheet {
+        Some(s) => format!(
+            "{}!{range}",
+            formula::quote_sheet_name(&s.replace('\'', ""))
+        ),
+        None => range,
+    }
+}
+
+/// Reads a spreadsheet through calamine, and for an xlsx package (`package`)
+/// everything else zcel reads from the parts: layout, styles, names,
+/// validation, conditional formats, links, notes and the rest.
+fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
     let mut report = LoadReport::new();
     let mut workbook = calamine::open_workbook_auto(path)?;
     let names = workbook.sheet_names();
@@ -307,7 +513,9 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
         let _ = book.set_sheet_visibility(sheet, visibility);
     }
     // Before any value or formula, so dates are read in the file's system.
-    book.set_date_system(names::read_date_system(path));
+    if package {
+        book.set_date_system(names::read_date_system(path));
+    }
     // The file's sheet names, which may differ from the book's where one
     // was renamed, paired with the book's ids.
     let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
@@ -318,7 +526,12 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
             .map(|(_, sheet)| *sheet)
     };
     // The ids the file gave its sheets, by which a save finds their parts.
-    for (name, id) in package::sheet_file_ids(path) {
+    let file_ids = if package {
+        package::sheet_file_ids(path)
+    } else {
+        Vec::new()
+    };
+    for (name, id) in file_ids {
         if let Some(sheet) = sheet_named(&name) {
             book.set_file_sheet_id(sheet, Some(id));
         }
@@ -326,7 +539,23 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
 
     // Names before formulas, so formulas link to what they name.
     let mut names_skipped = 0;
-    for def in names::read_defined_names(path).unwrap_or_default() {
+    // Other formats give their names through calamine, without a scope.
+    let defined: Vec<names::FileName> = if package {
+        names::read_defined_names(path).unwrap_or_default()
+    } else {
+        workbook
+            .defined_names()
+            .iter()
+            .map(|(name, formula)| names::FileName {
+                name: name.clone(),
+                sheet: None,
+                formula: formula.strip_prefix('=').unwrap_or(formula).to_owned(),
+                hidden: false,
+                comment: None,
+            })
+            .collect()
+    };
+    for def in defined {
         // Built-in names (print areas, the filter range) are not ours to
         // keep; the writer adds the filter range itself.
         if def.name.starts_with("_xlnm.") {
@@ -364,7 +593,11 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
     // an array formula spills into are left for it to spill into again.
     // A formula zcel cannot evaluate is kept as the file had it, with its
     // cached value, and so are the cells it spilled into.
-    let array_ranges = arrays::read_array_ranges(path);
+    let array_ranges = if package {
+        arrays::read_array_ranges(path)
+    } else {
+        HashMap::new()
+    };
     let mut values = Vec::new();
     let mut formulas = Vec::new();
     let mut kept_count = 0;
@@ -387,13 +620,26 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
             // calamine refuses a sheet whose cached values include an error
             // it does not know, such as `#SPILL!`; its cells are then read
             // from the sheet part directly.
-            Err(e) => cells::read_inputs(path, name).ok_or(e)?,
+            Err(e) if package => cells::read_inputs(path, name).ok_or(e)?,
+            Err(e) => return Err(e.into()),
         };
         let mut kept_anchors: HashSet<CellRef> = HashSet::new();
-        let range = workbook.worksheet_formula(name)?;
+        // Formulas the reader cannot decode (some binary files) leave their
+        // cells as values, which were read above.
+        let range = match workbook.worksheet_formula(name) {
+            Ok(range) => range,
+            Err(_) => {
+                report.unreadable("some formulas");
+                calamine::Range::empty()
+            }
+        };
         if let Some((row0, col0)) = range.start() {
             for (r, c, text) in range.used_cells() {
-                let src = arrays::from_file(text);
+                let src = if text.starts_with("of:") || text.starts_with("oooc:") {
+                    odf_formula(text)
+                } else {
+                    arrays::from_file(text)
+                };
                 if src.is_empty() {
                     continue;
                 }
@@ -435,6 +681,10 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
     book.apply_inputs(&values);
     report.kept_formulas(kept_count);
     merges::read_merges(&mut workbook, &names, &sheets, &mut book, &mut report);
+    if !package {
+        report.finish();
+        return Ok(Loaded { book, report });
+    }
     validation::load(path, &mut book, &named, &mut report);
     match package::read_hyperlinks(path) {
         Some(links) => {
@@ -862,10 +1112,16 @@ fn cell_at(row: usize, col: usize) -> Option<CellRef> {
 }
 
 /// Input that stores `text` as data: numbers, booleans and error names stay
-/// as they would be typed, while anything that would turn into a formula or
-/// lose a leading `'` is forced to text.
+/// as they would be typed, while anything that would turn into a formula,
+/// lose a leading `'` or lose leading zeros (`007`, `0123`) is forced to
+/// text.
 fn data_input(text: &str) -> String {
-    if text.starts_with(['=', '\'']) {
+    let leading_zero = text.len() > 1
+        && text.starts_with('0')
+        && !text.starts_with("0.")
+        && !text.starts_with("0,")
+        && matches!(CellValue::parse_input(text), Some(CellValue::Number(_)));
+    if text.starts_with(['=', '\'']) || leading_zero {
         format!("'{text}")
     } else {
         text.to_owned()
@@ -1949,10 +2205,69 @@ mod tests {
     }
 
     #[test]
+    fn delimited_text_detects_its_delimiter_and_encoding() {
+        assert_eq!(detect_delimiter("a,b\n1,2\n"), ',');
+        assert_eq!(detect_delimiter("a;b;c\n1;2;3\n"), ';');
+        assert_eq!(detect_delimiter("a\tb\n1\t2\n"), '\t');
+        assert_eq!(
+            detect_delimiter("\"a,b;c\";d\n"),
+            ';',
+            "quotes hide delimiters"
+        );
+        assert_eq!(detect_delimiter("just text\n"), ',');
+        let book = read_csv("x;y\n007;0.5\n").unwrap();
+        let s = book.first_sheet();
+        assert_eq!(book.get(s, at("A2")), Some(&CellValue::Text("007".into())));
+        assert_eq!(book.input(s, at("A2")), Some("'007"), "leading zeros stay");
+        assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(0.5)));
+
+        assert_eq!(decode_text(b"\xEF\xBB\xBFa,b"), "a,b");
+        assert_eq!(decode_text(b"\xFF\xFEa\0,\0\xE9\0"), "a,\u{e9}");
+        assert_eq!(decode_text(b"\xFE\xFF\0a\0,\0\xE9"), "a,\u{e9}");
+        assert_eq!(
+            decode_text(b"caf\xE9,\x80"),
+            "caf\u{e9},\u{20AC}",
+            "Windows-1252"
+        );
+        assert_eq!(decode_text("caf\u{e9}".as_bytes()), "caf\u{e9}");
+    }
+
+    #[test]
+    fn delimited_text_saves_and_loads_by_extension_without_carrying_formulas() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "'=cmd|' /C calc'!A0").unwrap();
+        book.set_input(s, at("B1"), "'+1").unwrap();
+        book.set_input(s, at("C1"), "-5").unwrap();
+        book.set_input(s, at("D1"), "'@tag").unwrap();
+        book.set_input(s, at("A2"), "a\tb").unwrap();
+        let tsv = dir.path().join("out.tsv");
+        save(&book, s, &tsv).unwrap();
+        let text = std::fs::read_to_string(&tsv).unwrap();
+        assert_eq!(
+            text, "'=cmd|' /C calc'!A0\t'+1\t-5\t'@tag\r\n\"a\tb\"\t\t\t\r\n",
+            "text that could be a formula is quoted; the number is not"
+        );
+        let loaded = load(&tsv).unwrap().book;
+        let t = loaded.first_sheet();
+        assert_eq!(loaded.get(t, at("C1")), Some(&CellValue::Number(-5.)));
+        assert_eq!(
+            loaded.get(t, at("A2")),
+            Some(&CellValue::Text("a\tb".into()))
+        );
+        assert!(!loaded.is_formula(t, at("A1")));
+        assert!(matches!(
+            Format::from_path(Path::new("x.txt")),
+            Ok(Format::Csv)
+        ));
+    }
+
+    #[test]
     fn unknown_extensions_are_rejected() {
         assert!(matches!(
-            load(Path::new("notes.txt")),
-            Err(Error::UnsupportedFormat(ext)) if ext == "txt"
+            load(Path::new("notes.doc")),
+            Err(Error::UnsupportedFormat(ext)) if ext == "doc"
         ));
     }
 }
