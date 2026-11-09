@@ -160,7 +160,7 @@ fn style_formats(xml: &str) -> Vec<Option<String>> {
                     .get(&id)
                     .cloned()
                     .or_else(|| builtin_format(id).map(str::to_owned));
-                out.push(code.filter(|c| !c.eq_ignore_ascii_case("General") && c != "@"));
+                out.push(code.filter(|c| !c.eq_ignore_ascii_case("General")));
             }
             Ok(Event::Eof) | Err(_) => return out,
             _ => {}
@@ -169,33 +169,50 @@ fn style_formats(xml: &str) -> Vec<Option<String>> {
 }
 
 /// Format codes for the built-in format ids files refer to without
-/// spelling them out (dates as shown in US English).
+/// spelling them out, as Excel for Mac 16.114 in US English shows them
+/// (checked with the oracle on every id up to 81). The ids from 23 up
+/// depend on the locale Excel runs in: 27-36 and 50-58 are East Asian
+/// date formats there, and 59-81 Thai ones, but in English they show as
+/// the plain dates, times and numbers below.
 fn builtin_format(id: u32) -> Option<&'static str> {
     Some(match id {
-        1 => "0",
-        2 => "0.00",
-        3 => "#,##0",
-        4 => "#,##0.00",
-        9 => "0%",
-        10 => "0.00%",
+        1 | 59 => "0",
+        2 | 60 => "0.00",
+        3 | 61 => "#,##0",
+        4 | 62 => "#,##0.00",
+        5 | 63 => "\"$\"#,##0_);(\"$\"#,##0)",
+        6 | 64 => "\"$\"#,##0_);[Red](\"$\"#,##0)",
+        7 | 65 => "\"$\"#,##0.00_);(\"$\"#,##0.00)",
+        8 | 66 => "\"$\"#,##0.00_);[Red](\"$\"#,##0.00)",
+        9 | 67 => "0%",
+        10 | 68 => "0.00%",
         11 => "0.00E+00",
         14 => "m/d/yyyy",
-        15 => "d-mmm-yy",
-        16 => "d-mmm",
-        17 => "mmm-yy",
+        15 | 73 => "d-mmm-yy",
+        16 | 74 => "d-mmm",
+        17 | 75 => "mmm-yy",
         18 => "h:mm AM/PM",
         19 => "h:mm:ss AM/PM",
-        20 => "h:mm",
-        21 => "h:mm:ss",
+        20 | 76 => "h:mm",
+        21 | 32..=35 | 77 => "h:mm:ss",
         22 => "m/d/yyyy h:mm",
+        27..=31 | 36 | 50..=58 | 71 | 72 => "m/d/yy",
         37 => "#,##0 ;(#,##0)",
         38 => "#,##0 ;[Red](#,##0)",
         39 => "#,##0.00;(#,##0.00)",
         40 => "#,##0.00;[Red](#,##0.00)",
-        45 => "mm:ss",
-        46 => "[h]:mm:ss",
+        41 => "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
+        42 => "_(\"$\"* #,##0_);_(\"$\"* (#,##0);_(\"$\"* \"-\"_);_(@_)",
+        43 => "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+        44 => "_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00);_(\"$\"* \"-\"??_);_(@_)",
+        45 | 79 => "mm:ss",
+        46 | 80 => "[h]:mm:ss",
+        47 | 81 => "mm:ss.0",
         48 => "##0.0E+0",
-        // 0 is General, 49 is text; fractions (12, 13) are not supported.
+        49 => "@",
+        78 => "m/d/yy h:mm",
+        // 0 and 23-26 are General; fractions (12, 13, 69, 70) are not
+        // supported, so they show as General too.
         _ => return None,
     })
 }
@@ -458,9 +475,32 @@ mod tests {
                 Some("\"$\"#,##0.00".into()),
                 Some("m/d/yyyy".into()),
                 None,
-                None
+                Some("@".into())
             ]
         );
+    }
+
+    #[test]
+    fn builtin_ids_show_as_excel_shows_them() {
+        // What Excel 16.114 (US English) displayed for 1234.567, 0 and
+        // the serial 45000.6 in cells with these ids.
+        let shows =
+            |id: u32, n: f64| zcel_core::NumberFormat::new(builtin_format(id).unwrap()).format(n);
+        assert_eq!(shows(5, 1234.567), "$1,235 ");
+        assert_eq!(shows(5, -1234.567), "($1,235)");
+        assert_eq!(shows(8, 0.), "$0.00 ");
+        assert_eq!(shows(27, 45000.6), "3/15/23");
+        assert_eq!(shows(27, 0.), "1/0/00");
+        assert_eq!(shows(33, 1234.567), "13:36:29");
+        assert_eq!(shows(41, 0.).trim(), "-");
+        assert_eq!(shows(42, 1234.567).trim(), "$1,235");
+        assert_eq!(shows(44, 0.).trim(), "$-");
+        assert_eq!(shows(47, 1234.567), "36:28.8");
+        assert_eq!(shows(49, 1234.567), "1234.567");
+        assert_eq!(shows(62, 45000.6), "45,000.60");
+        assert_eq!(shows(78, 1234.567), "5/18/03 13:36");
+        assert_eq!(builtin_format(23), None, "general");
+        assert_eq!(builtin_format(12), None, "fractions are not supported");
     }
 
     #[test]

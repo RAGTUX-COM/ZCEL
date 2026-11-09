@@ -99,6 +99,18 @@ impl Section {
     fn is_general(&self) -> bool {
         self.tokens.iter().any(|t| matches!(t, Token::General))
     }
+
+    /// A section that shows values as text (`@` with literals, nothing
+    /// numeric).
+    fn is_text(&self) -> bool {
+        self.tokens.iter().any(|t| matches!(t, Token::Text))
+            && !self.tokens.iter().any(|t| {
+                matches!(
+                    t,
+                    Token::Digit(_) | Token::General | Token::Date(_) | Token::Exponent { .. }
+                )
+            })
+    }
 }
 
 const MONTHS: [&str; 12] = [
@@ -154,6 +166,12 @@ impl NumberFormat {
         self.sections.first().is_some_and(Section::is_date)
     }
 
+    /// Whether this is the Text format (`@`), which shows a number as
+    /// typed and, in other spreadsheets, on the left like text.
+    pub fn is_text(&self) -> bool {
+        self.sections.first().is_some_and(Section::is_text)
+    }
+
     /// Formats a number for display, dates in the 1900 date system.
     pub fn format(&self, n: f64) -> String {
         self.format_in(n, DateSystem::From1900)
@@ -167,7 +185,7 @@ impl NumberFormat {
             (len, n) if n == 0. && len >= 3 => (&self.sections[2], n, false),
             _ => (&self.sections[0], n, true),
         };
-        if section.is_general() {
+        if section.is_general() || section.is_text() {
             let text = format_general(if signed { value } else { value.abs() });
             return with_literals(section, &text);
         }
@@ -397,7 +415,7 @@ fn with_literals(section: &Section, text: &str) -> String {
     let mut out = String::new();
     for token in &section.tokens {
         match token {
-            Token::General => out.push_str(text),
+            Token::General | Token::Text => out.push_str(text),
             Token::Literal(s) => out.push_str(s),
             _ => {}
         }
@@ -757,9 +775,38 @@ pub(crate) fn weekday(serial: f64) -> usize {
 /// they read the serial as it is.
 fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
     let day = system.to_1900(serial);
-    let Some(dt) = serial_to_datetime(day) else {
+    let Some(mut dt) = serial_to_datetime(day) else {
         return "#####".to_owned();
     };
+    // `ss.0`: fractions of a second after the seconds, which are then
+    // rounded to that many places rather than to whole seconds.
+    let tokens = &section.tokens;
+    let frac_at = tokens.windows(2).position(|pair| {
+        matches!(
+            pair,
+            [
+                Token::Date(DatePart::Second | DatePart::Second2),
+                Token::Point
+            ]
+        )
+    });
+    let frac_digits = frac_at.map_or(0, |i| {
+        tokens[i + 2..]
+            .iter()
+            .take_while(|t| matches!(t, Token::Digit('0')))
+            .count()
+    });
+    let mut fraction = String::new();
+    if frac_digits > 0 {
+        let scale = 10f64.powi(frac_digits as i32);
+        let seconds = (day.fract() * 86_400. * scale).round() / scale;
+        let whole = seconds.floor();
+        dt.hour = (whole as u32 / 3600) % 24;
+        dt.minute = (whole as u32 / 60) % 60;
+        dt.second = whole as u32 % 60;
+        let tenths = ((seconds - whole) * scale).round() as u64;
+        fraction = format!(".{tenths:0frac_digits$}");
+    }
     let twelve_hour = section
         .tokens
         .iter()
@@ -773,7 +820,12 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
         dt.hour
     };
     let mut out = String::new();
-    for token in &section.tokens {
+    // The `.0` tokens of a fraction of a second, drawn with the seconds.
+    let frac_tokens = frac_at.map(|i| i + 1..i + 2 + frac_digits);
+    for (i, token) in section.tokens.iter().enumerate() {
+        if frac_tokens.as_ref().is_some_and(|r| r.contains(&i)) {
+            continue;
+        }
         match token {
             Token::Literal(s) => out.push_str(s),
             Token::Date(part) => {
@@ -793,8 +845,8 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
                     DatePart::Hour2 => format!("{hour:02}"),
                     DatePart::Minute => dt.minute.to_string(),
                     DatePart::Minute2 => format!("{:02}", dt.minute),
-                    DatePart::Second => dt.second.to_string(),
-                    DatePart::Second2 => format!("{:02}", dt.second),
+                    DatePart::Second => format!("{}{fraction}", dt.second),
+                    DatePart::Second2 => format!("{:02}{fraction}", dt.second),
                     DatePart::ElapsedHours => ((serial * 24.).floor() as i64).to_string(),
                     DatePart::ElapsedMinutes => ((serial * 1440.).floor() as i64).to_string(),
                     DatePart::ElapsedSeconds => ((serial * 86_400.).round() as i64).to_string(),
@@ -1005,6 +1057,35 @@ mod tests {
 
     fn f(code: &str, n: f64) -> String {
         NumberFormat::new(code).format(n)
+    }
+
+    #[test]
+    fn text_format_shows_numbers_as_typed() {
+        // As Excel 16.114 shows them (checked with the oracle).
+        assert_eq!(f("@", 1234.567), "1234.567");
+        assert_eq!(f("@", -1234.567), "-1234.567");
+        assert_eq!(f("@", 0.), "0");
+        assert_eq!(f("\"ID \"@", 42.), "ID 42");
+        assert!(NumberFormat::new("@").is_text());
+        assert!(NumberFormat::new("\"ID \"@").is_text());
+        assert!(
+            !NumberFormat::new("0;-0;0;@").is_text(),
+            "a text section alone is not"
+        );
+        assert!(!NumberFormat::new("General").is_text());
+    }
+
+    #[test]
+    fn fractions_of_a_second() {
+        // Excel: 1234.567 is 13:36:28.8, not :29.0.
+        assert_eq!(f("mm:ss.0", 1234.567), "36:28.8");
+        assert_eq!(f("mm:ss", 1234.567), "36:29");
+        assert_eq!(f("mm:ss.0", 0.), "00:00.0");
+        assert_eq!(f("mm:ss.0", 45000.6), "24:00.0");
+        assert_eq!(f("h:mm:ss.00", 45000.6), "14:24:00.00");
+        assert_eq!(f("s.000", 0.5 + 1.2346 / 86_400.), "1.235");
+        // Rounding the fraction up carries into the seconds.
+        assert_eq!(f("ss.0", 59.96 / 86_400.), "00.0");
     }
 
     #[test]

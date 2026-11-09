@@ -215,8 +215,17 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   Formulas every cell shows what was typed, as left-aligned text with
   no number format, dates as serials. Excel also widens columns in
   that mode, which zcel does not.
-- **S** Remaining built-in number format ids (5-8, 41-44, 47 and the locale
-  ids) and the `@` text format on read. `zcel_io/src/layout.rs:147-175`
+- **S** ~~Remaining built-in number format ids (5-8, 41-44, 47 and the locale
+  ids) and the `@` text format on read.~~ Done 2026-11-09. Every id up to
+  81 was run through Excel 16.114 (US English) with the oracle and
+  `builtin_format` in `zcel_io/src/layout.rs` now maps what it showed:
+  the currency and accounting ids, `mm:ss.0` (the core formats
+  fractions of a second now), the locale-dependent ids 27-36, 50-58 and
+  59-81 as the plain dates, times and numbers English Excel shows for
+  them, and 49 as `@`, which is kept on read. `NumberFormat::is_text`
+  names the Text format; a number in such a cell shows as typed, on the
+  left, like text. Gaps: fraction formats (12, 13, 69, 70) still show as
+  General, and typing into a Text-format cell does not store text.
 - **S** Pattern fills (read as their foreground colour at least), diagonal
   borders, double underline, justify and distributed alignment.
 - **M** Column resize, freeze panes and sheet insertion undoable; sheet

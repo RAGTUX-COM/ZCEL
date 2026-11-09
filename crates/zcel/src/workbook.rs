@@ -966,13 +966,19 @@ impl Workbook {
 
     /// A cell's value as the sheet shows it: in Show Formulas mode, what
     /// was typed into the cell, as text (so General alignment puts it on
-    /// the left and no number format applies, as in Excel).
+    /// the left and no number format applies, as in Excel). A number in
+    /// a cell with the Text format is text too, shown as typed.
     pub(crate) fn shown_value(&self, cell: CellRef) -> Option<Cow<'_, CellValue>> {
         if self.state.show_formulas() {
             let input = self.state.input(cell)?;
-            Some(Cow::Owned(CellValue::Text(input.to_owned())))
-        } else {
-            self.state.value(cell).map(Cow::Borrowed)
+            return Some(Cow::Owned(CellValue::Text(input.to_owned())));
+        }
+        let value = self.state.value(cell)?;
+        match value {
+            CellValue::Number(n) if self.state.format_at(cell).is_some_and(|f| f.is_text()) => {
+                Some(Cow::Owned(CellValue::Text(format_general(*n))))
+            }
+            _ => Some(Cow::Borrowed(value)),
         }
     }
 
