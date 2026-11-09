@@ -834,20 +834,39 @@ lost; see M0):
   (`eval/matrix.rs`), LINEST/LOGEST with several x variables and the
   statistics rows; `functions3.xlsx` (97 formulas saved by Excel) checks
   this batch.
-- **L** Distributions: NORM.*, T.*, CHISQ.*, F.*, BINOM.*, POISSON, EXPON,
+- **L** ~~Distributions: NORM.*, T.*, CHISQ.*, F.*, BINOM.*, POISSON, EXPON,
   GAMMA*, BETA*, LOGNORM, WEIBULL, HYPGEOM, CONFIDENCE.*, Z.TEST. Needs
-  special-function numerics (erf, incomplete gamma and beta).
+  special-function numerics (erf, incomplete gamma and beta).~~ Done
+  2026-11-09 (`eval/distributions.rs`): Lanczos ln Γ, series and
+  continued fractions for the incomplete gamma and beta functions,
+  AS241 for the inverse normal, bisection for the other inverses; the
+  old names (NORMDIST, TDIST, CHIDIST, FDIST, BINOMDIST, CRITBINOM,
+  GAMMADIST, BETADIST, LOGNORMDIST, WEIBULL, HYPGEOMDIST, CONFIDENCE,
+  ZTEST, TTEST, …) alongside, plus T.TEST, CHISQ.TEST, F.TEST, PROB,
+  PHI, GAUSS, STANDARDIZE, FISHER and FISHERINV. `functions5.xlsx` (120
+  formulas saved by Excel) checks them.
 - **M** ~~MMULT, MINVERSE, MDETERM, MUNIT; COMBIN, PERMUT, ROMAN, ARABIC, BASE,
   DECIMAL, SUMX2MY2 family, SERIESSUM.~~ Done 2026-11-09, with COMBINA,
   PERMUTATIONA and ROMAN's four concise forms.
-- **M** Database functions DSUM, DAVERAGE, DCOUNT, DCOUNTA, DGET, DMAX, DMIN,
-  DPRODUCT, DSTDEV(P), DVAR(P).
-- **M** Financial: EFFECT, NOMINAL, CUMIPMT, CUMPRINC, MIRR, SYD, VDB, ISPMT,
+- **M** ~~Database functions DSUM, DAVERAGE, DCOUNT, DCOUNTA, DGET, DMAX, DMIN,
+  DPRODUCT, DSTDEV(P), DVAR(P).~~ Done 2026-11-09 (`eval/database.rs`):
+  criteria rows OR together, cells AND, bare text matches the start of a
+  value, as Excel does.
+- **M** ~~Financial: EFFECT, NOMINAL, CUMIPMT, CUMPRINC, MIRR, SYD, VDB, ISPMT,
   PDURATION, RRI, FVSCHEDULE, DOLLARDE, DOLLARFR. Bonds and securities (PRICE,
   YIELD, DURATION, ACCRINT, COUP*, TBILL*) are **L** because of day-count
-  conventions.
-- **M** Engineering: DEC2BIN family, BIT*, DELTA, GESTEP, ERF, ERFC, CONVERT,
-  COMPLEX and IM*.
+  conventions.~~ Done 2026-11-09 (`eval/securities.rs`), the securities
+  included: PRICE, YIELD, DURATION, MDURATION, ACCRINT, ACCRINTM, the six
+  COUP* functions, TBILLEQ/PRICE/YIELD, PRICEDISC, YIELDDISC, PRICEMAT,
+  YIELDMAT, DISC, INTRATE and RECEIVED, on coupon schedules counted back
+  from maturity and the five day-count bases. The odd-period ODDF*/ODDL*
+  functions remain.
+- **M** ~~Engineering: DEC2BIN family, BIT*, DELTA, GESTEP, ERF, ERFC, CONVERT,
+  COMPLEX and IM*.~~ Done 2026-11-09 (`eval/engineering.rs`): ERF to
+  double precision after fdlibm, CONVERT with every unit group and the
+  metric and binary prefixes, complex numbers written with 15
+  significant digits as Excel writes them. `functions4.xlsx` (156
+  formulas saved by Excel) checks this batch.
 - **M** REGEXTEST, REGEXEXTRACT, REGEXREPLACE.
 - **M** CELL and INFO.
 

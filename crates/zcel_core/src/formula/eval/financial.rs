@@ -27,7 +27,7 @@ fn growth(rate: f64, n: f64) -> (f64, f64) {
 }
 
 /// The payment that turns `pv` into `fv` over `n` periods.
-fn pmt(rate: f64, n: f64, pv: f64, fv: f64, due: bool) -> f64 {
+pub(super) fn pmt(rate: f64, n: f64, pv: f64, fv: f64, due: bool) -> f64 {
     if rate == 0. {
         return -(pv + fv) / n;
     }
@@ -37,7 +37,7 @@ fn pmt(rate: f64, n: f64, pv: f64, fv: f64, due: bool) -> f64 {
 }
 
 /// The interest part of payment `per`.
-fn ipmt(rate: f64, per: f64, n: f64, pv: f64, fv_: f64, due: bool) -> f64 {
+pub(super) fn ipmt(rate: f64, per: f64, n: f64, pv: f64, fv_: f64, due: bool) -> f64 {
     let payment = pmt(rate, n, pv, fv_, due);
     let interest = if per == 1. {
         if due { 0. } else { -pv }
