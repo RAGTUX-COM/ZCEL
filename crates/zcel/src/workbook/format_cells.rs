@@ -1,0 +1,910 @@
+//! The Format Cells dialog (Cmd/Ctrl+1): number format with a custom code
+//! and a preview, alignment, font, borders per side, fill and protection,
+//! with a colour palette and a hex field. Changes wait here until OK
+//! applies the ones that differ from the active cell's style, as one
+//! undoable step.
+
+use gpui::{
+    Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
+    Window, actions, div, prelude::*, px,
+};
+use zcel_core::{
+    Border, BorderStyle, CellRange, CellStyle, CellValue, Color, FillPattern, FontFamily, FontSize,
+    HAlign, NumberFormat, SheetId, Side, StylePatch, TextBuffer, Underline, VAlign,
+};
+
+use super::text_input::{Surface, TextTarget};
+use super::{
+    CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, primary,
+};
+use crate::state::DEFAULT_FONT_POINTS;
+
+actions!(zcel, [FormatCells]);
+
+const DIALOG_W: f32 = 560.;
+const DIALOG_CONTEXT: &str = "FormatCells";
+const FIELD_H: f32 = 24.;
+const SWATCH: f32 = 18.;
+
+/// The families the Font tab offers, besides the default.
+const FAMILIES: [&str; 7] = [
+    "Arial",
+    "Calibri",
+    "Courier New",
+    "Georgia",
+    "Helvetica",
+    "Times New Roman",
+    "Verdana",
+];
+const SIZES: [f32; 12] = [8., 9., 10., 11., 12., 14., 16., 18., 20., 24., 28., 36.];
+
+/// The palette: ten base colours, each in five shades, then ten standard
+/// colours, as other spreadsheets lay them out.
+const BASES: [u32; 10] = [
+    0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5,
+    0x70AD47,
+];
+const STANDARD: [u32; 10] = [
+    0xC00000, 0xFF0000, 0xFFC000, 0xFFFF00, 0x92D050, 0x00B050, 0x00B0F0, 0x0070C0, 0x002060,
+    0x7030A0,
+];
+
+/// Number format presets, as the Number tab's categories.
+const CATEGORIES: [(&str, &str); 8] = [
+    ("General", ""),
+    ("Number", "#,##0.00"),
+    ("Currency", "$#,##0.00"),
+    ("Percent", "0.00%"),
+    ("Scientific", "0.00E+00"),
+    ("Date", "yyyy-mm-dd"),
+    ("Time", "h:mm:ss"),
+    ("Text", "@"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tab {
+    Number,
+    Alignment,
+    Font,
+    Border,
+    Fill,
+    Protection,
+}
+
+impl Tab {
+    const ALL: [Self; 6] = [
+        Self::Number,
+        Self::Alignment,
+        Self::Font,
+        Self::Border,
+        Self::Fill,
+        Self::Protection,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Number => "Number",
+            Self::Alignment => "Alignment",
+            Self::Font => "Font",
+            Self::Border => "Border",
+            Self::Fill => "Fill",
+            Self::Protection => "Protection",
+        }
+    }
+}
+
+/// A text field of the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Field {
+    /// The number format code.
+    Code,
+    /// A colour as `RRGGBB`, for the tab's colour.
+    Hex,
+}
+
+/// The dialog, open on the selection.
+pub(super) struct FormatDialog {
+    sheet: SheetId,
+    selection: CellRange,
+    tab: Tab,
+    /// The style as it was when the dialog opened.
+    original: CellStyle,
+    /// The style being built.
+    style: CellStyle,
+    original_code: String,
+    code: TextBuffer,
+    hex: TextBuffer,
+    field: Field,
+    /// The line drawn by the Border tab's side buttons.
+    border_style: BorderStyle,
+    border_color: Option<Color>,
+    error: Option<String>,
+}
+
+impl FormatDialog {
+    fn new(sheet: SheetId, selection: CellRange, style: CellStyle, code: &str) -> Self {
+        let border_style = Side::ALL
+            .iter()
+            .find_map(|s| style.borders.get(*s))
+            .map_or(BorderStyle::Thin, |b| b.style);
+        Self {
+            sheet,
+            selection,
+            tab: Tab::Number,
+            original: style,
+            style,
+            original_code: code.to_owned(),
+            code: TextBuffer::new(code),
+            hex: TextBuffer::default(),
+            field: Field::Code,
+            border_style,
+            border_color: None,
+            error: None,
+        }
+    }
+
+    pub(super) fn buffer(&mut self) -> &mut TextBuffer {
+        match self.field {
+            Field::Code => &mut self.code,
+            Field::Hex => &mut self.hex,
+        }
+    }
+
+    pub(super) fn buffer_ref(&self) -> &TextBuffer {
+        match self.field {
+            Field::Code => &self.code,
+            Field::Hex => &self.hex,
+        }
+    }
+
+    /// The colour the current tab's palette edits.
+    fn tab_color(&self) -> Option<Color> {
+        match self.tab {
+            Tab::Font => self.style.font_color,
+            Tab::Fill => self.style.fill,
+            Tab::Border => self.border_color,
+            _ => None,
+        }
+    }
+
+    fn set_tab_color(&mut self, color: Option<Color>) {
+        match self.tab {
+            Tab::Font => self.style.font_color = color,
+            Tab::Fill => {
+                self.style.fill = color;
+                if color.is_some() && self.style.fill_pattern != FillPattern::Solid {
+                    self.style.fill_pattern = FillPattern::Solid;
+                    self.style.fill_background = None;
+                }
+            }
+            Tab::Border => {
+                self.border_color = color;
+                // Sides already drawn take the new colour.
+                for side in Side::ALL {
+                    if let Some(mut b) = self.style.borders.get(side) {
+                        b.color = color;
+                        self.style.borders.set(side, Some(b));
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.hex =
+            TextBuffer::new(color.map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())));
+        self.error = None;
+    }
+
+    /// Reads the hex field into the tab's colour.
+    fn apply_hex(&mut self) {
+        let text = self.hex.text().trim().trim_start_matches('#').to_owned();
+        if text.is_empty() {
+            self.set_tab_color(None);
+            return;
+        }
+        match Color::from_hex(&text) {
+            Some(c) => self.set_tab_color(Some(c)),
+            None => {
+                self.error = Some(format!(
+                    "\u{201c}{text}\u{201d} is not a colour: type six hex digits, as in 1F75FE"
+                ))
+            }
+        }
+    }
+
+    /// Toggles the border on `side`: off if it has the current line, else
+    /// the current line.
+    fn toggle_side(&mut self, side: Side) {
+        let line = Border {
+            style: self.border_style,
+            color: self.border_color,
+        };
+        let now = self.style.borders.get(side);
+        self.style
+            .borders
+            .set(side, if now == Some(line) { None } else { Some(line) });
+    }
+
+    /// The style attributes that changed, as a patch.
+    fn patch(&self) -> StylePatch {
+        let (from, to) = (&self.original, &self.style);
+        let mut p = StylePatch::default();
+        macro_rules! diff {
+            ($($f:ident),* $(,)?) => {
+                $(if from.$f != to.$f { p.$f = Some(to.$f); })*
+            };
+        }
+        diff!(
+            font_family,
+            font_size,
+            bold,
+            italic,
+            underline,
+            strikethrough,
+            font_color,
+            h_align,
+            v_align,
+            wrap,
+            shrink,
+            unlocked,
+            formula_hidden,
+            indent,
+            rotation,
+        );
+        if from.fill != to.fill
+            || from.fill_pattern != to.fill_pattern
+            || from.fill_background != to.fill_background
+        {
+            p.fill = Some(to.fill);
+            p.fill_pattern = Some(to.fill_pattern);
+            p.fill_background = Some(to.fill_background);
+        }
+        if from.borders.left != to.borders.left {
+            p.left = Some(to.borders.left);
+        }
+        if from.borders.right != to.borders.right {
+            p.right = Some(to.borders.right);
+        }
+        if from.borders.top != to.borders.top {
+            p.top = Some(to.borders.top);
+        }
+        if from.borders.bottom != to.borders.bottom {
+            p.bottom = Some(to.borders.bottom);
+        }
+        if from.borders.diagonal != to.borders.diagonal {
+            p.diagonal = Some(to.borders.diagonal);
+        }
+        p
+    }
+}
+
+pub(super) struct FormatCellsUi {
+    pub(super) dialog: Option<FormatDialog>,
+    pub(super) focus: FocusHandle,
+}
+
+impl FormatCellsUi {
+    pub(super) fn new(cx: &gpui::App) -> Self {
+        Self {
+            dialog: None,
+            focus: cx.focus_handle(),
+        }
+    }
+}
+
+pub(super) fn key_bindings() -> Vec<KeyBinding> {
+    vec![KeyBinding::new(&primary("1"), FormatCells, Some(CONTEXT))]
+}
+
+pub(super) fn menu_item() -> MenuItem {
+    MenuItem::action("Format Cells…", FormatCells)
+}
+
+impl Workbook {
+    pub(super) fn open_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let active = self.state.active();
+        let style = self.state.style_at(active);
+        let code = self
+            .state
+            .format_at(active)
+            .map_or("", NumberFormat::code)
+            .to_owned();
+        self.format_cells.dialog = Some(FormatDialog::new(
+            self.state.sheet(),
+            self.state.selection(),
+            style,
+            &code,
+        ));
+        window.focus(&self.format_cells.focus);
+        cx.notify();
+    }
+
+    fn close_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_cells.dialog = None;
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    /// OK: applies what changed, style and number format together as
+    /// one undo step.
+    fn apply_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut d) = self.format_cells.dialog.take() else {
+            return;
+        };
+        if d.field == Field::Hex {
+            d.apply_hex();
+            if d.error.is_some() {
+                self.format_cells.dialog = Some(d);
+                cx.notify();
+                return;
+            }
+        }
+        let patch = d.patch();
+        let code = d.code.text().trim().to_owned();
+        let format = if code != d.original_code {
+            Some(if code.is_empty() || code.eq_ignore_ascii_case("general") {
+                NumberFormat::general()
+            } else {
+                NumberFormat::new(code)
+            })
+        } else {
+            None
+        };
+        self.close_format_cells(window, cx);
+        self.update(cx, |s| {
+            let undo_len = s.undo_len();
+            if !patch.is_empty() {
+                s.set_style(patch);
+            }
+            if let Some(format) = format {
+                s.set_number_format(format);
+            }
+            s.merge_changes_since(undo_len);
+        });
+    }
+
+    fn edit_format_cells(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut FormatDialog)) {
+        if let Some(d) = &mut self.format_cells.dialog {
+            f(d);
+            cx.notify();
+        }
+    }
+
+    fn fc_choice<T: PartialEq + Copy + 'static>(
+        label: &'static str,
+        value: T,
+        current: T,
+        cx: &mut Context<Self>,
+        set: impl Fn(&mut FormatDialog, T) + 'static,
+    ) -> Div {
+        dialog::choice(label, value == current, cx, move |this, _, cx| {
+            this.edit_format_cells(cx, |d| set(d, value));
+        })
+    }
+
+    fn fc_check(
+        label: &'static str,
+        checked: bool,
+        cx: &mut Context<Self>,
+        toggle: impl Fn(&mut FormatDialog) + 'static,
+    ) -> Div {
+        dialog::checkbox(label, checked, cx, move |this, _, cx| {
+            this.edit_format_cells(cx, &toggle);
+        })
+    }
+
+    fn fc_row(label: &'static str) -> Div {
+        div()
+            .min_h(px(FIELD_H))
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .w(px(80.))
+                    .flex_none()
+                    .text_color(colors::muted())
+                    .child(label),
+            )
+    }
+
+    /// A text field of the dialog.
+    fn fc_field(
+        &self,
+        field: Field,
+        d: &FormatDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let active = d.field == field && self.format_cells.focus.is_focused(window);
+        let buffer = match field {
+            Field::Code => &d.code,
+            Field::Hex => &d.hex,
+        };
+        let content = if active {
+            self.text_view(Surface::Field(TextTarget::FormatCells), LINE_H, window, cx)
+        } else {
+            div()
+                .whitespace_nowrap()
+                .child(SharedString::from(buffer.text().to_owned()))
+        };
+        div()
+            .flex_1()
+            .h(px(FIELD_H - 4.))
+            .px_1()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .bg(colors::surface())
+            .border_1()
+            .border_color(if active {
+                colors::accent()
+            } else {
+                colors::header_border()
+            })
+            .cursor_text()
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.format_cells.focus);
+                    let same = this
+                        .format_cells
+                        .dialog
+                        .as_ref()
+                        .is_some_and(|d| d.field == field);
+                    if same {
+                        this.text_mouse_down(
+                            Surface::Field(TextTarget::FormatCells),
+                            event,
+                            window,
+                            cx,
+                        );
+                    } else {
+                        this.edit_format_cells(cx, |d| d.field = field);
+                    }
+                }),
+            )
+    }
+
+    /// The colour palette for the tab's colour, with a "none" button and
+    /// the hex field.
+    fn fc_palette(
+        &self,
+        d: &FormatDialog,
+        none_label: &'static str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let current = d.tab_color();
+        let swatch = |rgb: u32, cx: &mut Context<Self>| {
+            let chosen = current.is_some_and(|c| c.to_rgb() == rgb);
+            div()
+                .size(px(SWATCH))
+                .rounded_sm()
+                .bg(gpui::rgb(rgb))
+                .border_2()
+                .border_color(if chosen {
+                    colors::accent()
+                } else {
+                    colors::header_border()
+                })
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.edit_format_cells(cx, |d| d.set_tab_color(Some(Color::rgb(rgb))));
+                    }),
+                )
+        };
+        let shade = |base: u32, step: usize| -> u32 {
+            // Light bases darken, dark ones lighten, in five steps.
+            let luminance = {
+                let (r, g, b) = ((base >> 16) & 0xff, (base >> 8) & 0xff, base & 0xff);
+                (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.
+            };
+            let toward = if luminance > 0.5 {
+                Color::BLACK
+            } else {
+                Color::rgb(0xFFFFFF)
+            };
+            let amount = 1. - 0.18 * step as f32;
+            Color::rgb(base).blend(toward, amount).to_rgb()
+        };
+        let mut grid = div().flex().flex_col().gap_1();
+        for step in 0..5 {
+            let mut row = div().flex().gap_1();
+            for base in BASES {
+                row = row.child(swatch(shade(base, step), cx));
+            }
+            grid = grid.child(row);
+        }
+        let mut standard = div().flex().gap_1().mt_1();
+        for rgb in STANDARD {
+            standard = standard.child(swatch(rgb, cx));
+        }
+        let none = dialog::choice(none_label, current.is_none(), cx, |this, _, cx| {
+            this.edit_format_cells(cx, |d| d.set_tab_color(None));
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(grid)
+            .child(standard)
+            .child(
+                Self::fc_row("Hex")
+                    .child(self.fc_field(Field::Hex, d, window, cx))
+                    .child(dialog::button("Apply", cx, |this, _, cx| {
+                        this.edit_format_cells(cx, FormatDialog::apply_hex);
+                    }))
+                    .child(none),
+            )
+    }
+
+    fn fc_number_tab(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let code = d.code.text().trim().to_owned();
+        let current = CATEGORIES
+            .iter()
+            .find(|(_, c)| *c == code)
+            .map_or("Custom", |(name, _)| *name);
+        let categories = CATEGORIES.map(|(name, preset)| {
+            dialog::choice(name, name == current, cx, move |this, _, cx| {
+                this.edit_format_cells(cx, |d| {
+                    d.code = TextBuffer::new(preset);
+                    d.field = Field::Code;
+                });
+            })
+        });
+        let format = if code.is_empty() {
+            NumberFormat::general()
+        } else {
+            NumberFormat::new(code.clone())
+        };
+        let system = self.state.book.date_system();
+        let sample = match self.state.value(self.state.active()) {
+            Some(CellValue::Number(n)) => format.format_in(*n, system),
+            Some(CellValue::Text(t)) => t.clone(),
+            _ => format.format_in(1234.5, system),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().flex().flex_wrap().gap_1().children(categories))
+            .child(Self::fc_row("Format code").child(self.fc_field(Field::Code, d, window, cx)))
+            .child(
+                Self::fc_row("Sample").child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .border_1()
+                        .border_color(colors::header_border())
+                        .child(SharedString::from(sample)),
+                ),
+            )
+    }
+
+    fn fc_alignment_tab(&self, d: &FormatDialog, cx: &mut Context<Self>) -> Div {
+        let h = [
+            ("General", HAlign::General),
+            ("Left", HAlign::Left),
+            ("Center", HAlign::Center),
+            ("Right", HAlign::Right),
+            ("Justify", HAlign::Justify),
+            ("Distributed", HAlign::Distributed),
+        ]
+        .map(|(l, v)| Self::fc_choice(l, v, d.style.h_align, cx, |d, v| d.style.h_align = v));
+        let v = [
+            ("Top", VAlign::Top),
+            ("Center", VAlign::Center),
+            ("Bottom", VAlign::Bottom),
+        ]
+        .map(|(l, v)| Self::fc_choice(l, v, d.style.v_align, cx, |d, v| d.style.v_align = v));
+        let indent = format!("{}", d.style.indent);
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Self::fc_row("Horizontal").child(div().flex().flex_wrap().gap_1().children(h)))
+            .child(Self::fc_row("Vertical").child(div().flex().gap_1().children(v)))
+            .child(
+                Self::fc_row("Indent")
+                    .child(dialog::button("\u{2212}", cx, |this, _, cx| {
+                        this.edit_format_cells(cx, |d| {
+                            d.style.indent = d.style.indent.saturating_sub(1)
+                        });
+                    }))
+                    .child(SharedString::from(indent))
+                    .child(dialog::button("+", cx, |this, _, cx| {
+                        this.edit_format_cells(cx, |d| {
+                            d.style.indent = (d.style.indent + 1).min(15)
+                        });
+                    })),
+            )
+            .child(
+                Self::fc_row("").child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(Self::fc_check("Wrap text", d.style.wrap, cx, |d| {
+                            d.style.wrap ^= true
+                        }))
+                        .child(Self::fc_check("Shrink to fit", d.style.shrink, cx, |d| {
+                            d.style.shrink ^= true
+                        })),
+                ),
+            )
+    }
+
+    fn fc_font_tab(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let family_choices: Vec<Div> = std::iter::once(("Default", None))
+            .chain(FAMILIES.iter().map(|f| (*f, Some(FontFamily::named(f)))))
+            .map(|(label, v)| {
+                Self::fc_choice(label, v, d.style.font_family, cx, |d, v| {
+                    d.style.font_family = v
+                })
+            })
+            .collect();
+        let size_choices = SIZES.map(|s| {
+            let v = (s != DEFAULT_FONT_POINTS).then(|| FontSize::from_points(s));
+            let label: &'static str = Box::leak(format!("{s}").into_boxed_str());
+            Self::fc_choice(label, v, d.style.font_size, cx, |d, v| {
+                d.style.font_size = v
+            })
+        });
+        let underline = [
+            ("None", Underline::None),
+            ("Single", Underline::Single),
+            ("Double", Underline::Double),
+        ]
+        .map(|(l, v)| Self::fc_choice(l, v, d.style.underline, cx, |d, v| d.style.underline = v));
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                Self::fc_row("Font")
+                    .child(div().flex().flex_wrap().gap_1().children(family_choices)),
+            )
+            .child(
+                Self::fc_row("Size").child(div().flex().flex_wrap().gap_1().children(size_choices)),
+            )
+            .child(
+                Self::fc_row("Style").child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(Self::fc_check("Bold", d.style.bold, cx, |d| {
+                            d.style.bold ^= true
+                        }))
+                        .child(Self::fc_check("Italic", d.style.italic, cx, |d| {
+                            d.style.italic ^= true
+                        }))
+                        .child(Self::fc_check(
+                            "Strikethrough",
+                            d.style.strikethrough,
+                            cx,
+                            |d| d.style.strikethrough ^= true,
+                        )),
+                ),
+            )
+            .child(Self::fc_row("Underline").child(div().flex().gap_1().children(underline)))
+            .child(Self::fc_row("Color").child(self.fc_palette(d, "Automatic", window, cx)))
+    }
+
+    fn fc_border_tab(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let sides = [
+            ("Left", Side::Left),
+            ("Right", Side::Right),
+            ("Top", Side::Top),
+            ("Bottom", Side::Bottom),
+        ]
+        .map(|(label, side)| {
+            let on = d.style.borders.get(side).is_some();
+            dialog::choice(label, on, cx, move |this, _, cx| {
+                this.edit_format_cells(cx, |d| d.toggle_side(side));
+            })
+        });
+        let line = Border {
+            style: d.border_style,
+            color: d.border_color,
+        };
+        let presets = div()
+            .flex()
+            .gap_1()
+            .child(dialog::button("None", cx, |this, _, cx| {
+                this.edit_format_cells(cx, |d| {
+                    for side in Side::ALL {
+                        d.style.borders.set(side, None);
+                    }
+                });
+            }))
+            .child(dialog::button("Outline", cx, move |this, _, cx| {
+                this.edit_format_cells(cx, |d| {
+                    for side in Side::ALL {
+                        d.style.borders.set(side, Some(line));
+                    }
+                });
+            }));
+        let styles: Vec<Div> = [
+            ("Thin", BorderStyle::Thin),
+            ("Medium", BorderStyle::Medium),
+            ("Thick", BorderStyle::Thick),
+            ("Double", BorderStyle::Double),
+            ("Hair", BorderStyle::Hair),
+            ("Dotted", BorderStyle::Dotted),
+            ("Dashed", BorderStyle::Dashed),
+            ("Dash-dot", BorderStyle::DashDot),
+            ("Dash-dot-dot", BorderStyle::DashDotDot),
+            ("Medium dashed", BorderStyle::MediumDashed),
+        ]
+        .into_iter()
+        .map(|(l, v)| {
+            Self::fc_choice(l, v, d.border_style, cx, |d, v| {
+                d.border_style = v;
+                // Sides already drawn take the new line.
+                for side in Side::ALL {
+                    if let Some(mut b) = d.style.borders.get(side) {
+                        b.style = v;
+                        d.style.borders.set(side, Some(b));
+                    }
+                }
+            })
+        })
+        .collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                Self::fc_row("Sides")
+                    .child(div().flex().gap_1().children(sides))
+                    .child(presets),
+            )
+            .child(Self::fc_row("Line").child(div().flex().flex_wrap().gap_1().children(styles)))
+            .child(Self::fc_row("Color").child(self.fc_palette(d, "Automatic", window, cx)))
+    }
+
+    fn fc_fill_tab(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let preview = div()
+            .w(px(120.))
+            .h(px(FIELD_H))
+            .border_1()
+            .border_color(colors::header_border())
+            .when_some(d.style.shown_fill(), |el, c| {
+                el.bg(super::styling::color(c))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Self::fc_row("Background").child(self.fc_palette(d, "No Fill", window, cx)))
+            .child(Self::fc_row("Sample").child(preview))
+    }
+
+    fn fc_protection_tab(&self, d: &FormatDialog, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                Self::fc_row("").child(Self::fc_check("Locked", !d.style.unlocked, cx, |d| {
+                    d.style.unlocked ^= true
+                })),
+            )
+            .child(Self::fc_row("").child(Self::fc_check(
+                "Hidden (formula)",
+                d.style.formula_hidden,
+                cx,
+                |d| d.style.formula_hidden ^= true,
+            )))
+            .child(div().text_color(colors::muted()).child(
+                "Locking cells and hiding formulas take effect when the sheet is protected.",
+            ))
+    }
+
+    pub(super) fn render_format_cells(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let still_open = self.format_cells.dialog.as_ref().is_some_and(|d| {
+            d.sheet == self.state.sheet() && d.selection == self.state.selection()
+        });
+        if !still_open {
+            self.format_cells.dialog = None;
+            return None;
+        }
+        let d = self.format_cells.dialog.as_ref()?;
+        let tabs = Tab::ALL.map(|tab| {
+            dialog::choice(tab.label(), tab == d.tab, cx, move |this, _, cx| {
+                this.edit_format_cells(cx, |d| {
+                    d.tab = tab;
+                    d.error = None;
+                    d.hex = TextBuffer::new(
+                        d.tab_color()
+                            .map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())),
+                    );
+                });
+            })
+        });
+        let body = match d.tab {
+            Tab::Number => self.fc_number_tab(d, window, cx),
+            Tab::Alignment => self.fc_alignment_tab(d, cx),
+            Tab::Font => self.fc_font_tab(d, window, cx),
+            Tab::Border => self.fc_border_tab(d, window, cx),
+            Tab::Fill => self.fc_fill_tab(d, window, cx),
+            Tab::Protection => self.fc_protection_tab(d, cx),
+        };
+        let buttons = div()
+            .mt_3()
+            .flex()
+            .justify_end()
+            .gap_2()
+            .child(dialog::button("Cancel", cx, Self::close_format_cells))
+            .child(dialog::button("OK", cx, Self::apply_format_cells));
+        let panel = self.text_keys(
+            dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+                .key_context(DIALOG_CONTEXT)
+                .track_focus(&self.format_cells.focus)
+                .child(dialog::title("Format Cells"))
+                .child(div().mt_2().flex().gap_1().children(tabs))
+                .child(div().mt_3().min_h(px(260.)).child(body))
+                .children(d.error.clone().map(|e| {
+                    div()
+                        .mt_1()
+                        .text_color(colors::error())
+                        .child(SharedString::from(e))
+                }))
+                .child(buttons)
+                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                    let on_hex = this
+                        .format_cells
+                        .dialog
+                        .as_ref()
+                        .is_some_and(|d| d.field == Field::Hex);
+                    if on_hex {
+                        this.edit_format_cells(cx, FormatDialog::apply_hex);
+                    } else {
+                        this.apply_format_cells(window, cx);
+                    }
+                }))
+                .on_action(
+                    cx.listener(|this, _: &Cancel, window, cx| this.close_format_cells(window, cx)),
+                )
+                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
+                    this.edit_format_cells(cx, |d| {
+                        d.field = match d.field {
+                            Field::Code => Field::Hex,
+                            Field::Hex => Field::Code,
+                        }
+                    });
+                }))
+                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
+                    this.edit_format_cells(cx, |d| {
+                        d.field = match d.field {
+                            Field::Code => Field::Hex,
+                            Field::Hex => Field::Code,
+                        }
+                    });
+                })),
+            TextTarget::FormatCells,
+            cx,
+        );
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_format_cells))
+                .child(panel),
+        )
+    }
+}

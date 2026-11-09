@@ -34,6 +34,8 @@ pub(super) enum TextTarget {
     Note,
     /// The Data Validation dialog's current field.
     Validation,
+    /// The Format Cells dialog's current field.
+    FormatCells,
     Conditional(conditional::Field),
 }
 
@@ -120,6 +122,7 @@ impl Workbook {
             TextTarget::Link(links::Field::Text),
             TextTarget::Note,
             TextTarget::Validation,
+            TextTarget::FormatCells,
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
         ]
@@ -137,6 +140,7 @@ impl Workbook {
             TextTarget::Link(field) => self.links.focus_handle(field),
             TextTarget::Note => &self.notes.focus,
             TextTarget::Validation => &self.validation.dialog_focus,
+            TextTarget::FormatCells => &self.format_cells.focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
         }
     }
@@ -152,6 +156,7 @@ impl Workbook {
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
             TextTarget::Note => Some(&self.notes.text),
             TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::FormatCells => self.format_cells.dialog.as_ref().map(|d| d.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
         }
     }
@@ -182,6 +187,11 @@ impl Workbook {
             TextTarget::Note => f(&mut self.notes.text),
             TextTarget::Validation => {
                 if let Some(d) = &mut self.validation.dialog {
+                    f(d.buffer());
+                }
+            }
+            TextTarget::FormatCells => {
+                if let Some(d) = &mut self.format_cells.dialog {
                     f(d.buffer());
                 }
             }
