@@ -18,6 +18,7 @@ pub use styles::StyleEdit;
 
 mod calc;
 mod conditional;
+mod derived;
 mod filter;
 mod hidden;
 mod links;
@@ -221,7 +222,7 @@ struct Grid {
     /// Style changes applied to ranges, later layers on top.
     styles: Indexed<(CellRange, StylePatch)>,
     /// Styles of single cells, as read from files. Applied layers win.
-    cell_styles: HashMap<CellRef, CellStyle>,
+    cell_styles: styles::CellStyles,
     /// Styles whole columns and rows have, as files record them; a
     /// cell's own style wins over its row's, which wins over its column's.
     col_styles: BTreeMap<u32, CellStyle>,
@@ -370,7 +371,7 @@ struct Layout {
     formats: Indexed<(CellRange, NumberFormat)>,
     cell_formats: HashMap<CellRef, NumberFormat>,
     styles: Indexed<(CellRange, StylePatch)>,
-    cell_styles: HashMap<CellRef, CellStyle>,
+    cell_styles: styles::CellStyles,
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
     col_widths: BTreeMap<u32, f32>,
@@ -1596,10 +1597,11 @@ impl Book {
                 .into_iter()
                 .filter_map(|(range, p)| Some((edit.map_range(range)?, p)))
                 .collect();
-            grid.cell_styles = std::mem::take(&mut grid.cell_styles)
+            grid.cell_styles = std::mem::take(&mut *grid.cell_styles)
                 .into_iter()
                 .filter_map(|(at, s)| Some((edit.map_cell(at)?, s)))
-                .collect();
+                .collect::<HashMap<_, _>>()
+                .into();
             match edit.axis {
                 Axis::Cols => {
                     grid.col_widths = std::mem::take(&mut grid.col_widths)

@@ -1,10 +1,18 @@
 //! Cell styles: layers applied to ranges over styles stored per cell,
 //! kept the same way as number formats.
 
+use std::collections::HashMap;
+
+use super::derived::Derived;
 use super::{Book, Grid, area, cells_of};
 use crate::{
-    Axis, CellRange, CellRef, CellStyle, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
+    Axis, CellRange, CellRef, CellStyle, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
 };
+
+/// The styles stored for single cells, with the cells among them whose
+/// style may make a row taller (see [`Book::tall_style_ranges`]), in
+/// order, worked out when asked for.
+pub(super) type CellStyles = Derived<HashMap<CellRef, CellStyle>, Vec<CellRef>>;
 
 /// Layers up to this many cells, short of whole rows or columns, count
 /// towards the block of cells [`Book::styled_cells`] lists; larger ones are
@@ -56,6 +64,56 @@ impl Book {
             grid.styles[i as usize].1.apply(&mut style);
         }
         style
+    }
+
+    /// Ranges that between them hold every cell of the sheet whose style
+    /// may ask for more than a line of the default font: text that wraps,
+    /// or a font size of its own. Some of their cells may not, where a
+    /// later layer undid it, so each cell's style still decides. On most
+    /// sheets this is a handful of ranges, which is what lets a view fit
+    /// rows to their text without reading every cell.
+    pub fn tall_style_ranges(&self, sheet: SheetId) -> Vec<CellRange> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        let tall = |style: &CellStyle| style.wraps() || style.font_size.is_some();
+        let cells = grid.cell_styles.derived(|styles| {
+            let mut cells: Vec<CellRef> = styles
+                .iter()
+                .filter(|(_, style)| tall(style))
+                .map(|(at, _)| *at)
+                .collect();
+            cells.sort_unstable();
+            cells
+        });
+        let mut ranges: Vec<CellRange> = grid
+            .styles
+            .iter()
+            .filter(|(_, patch)| {
+                patch.wrap == Some(true)
+                    || matches!(patch.h_align, Some(HAlign::Justify | HAlign::Distributed))
+                    || matches!(patch.font_size, Some(Some(_)))
+            })
+            .map(|(range, _)| *range)
+            .collect();
+        ranges.extend(
+            grid.row_styles
+                .iter()
+                .filter(|(_, s)| tall(s))
+                .map(|(row, _)| {
+                    CellRange::new(CellRef::new(*row, 0), CellRef::new(*row, MAX_COLS - 1))
+                }),
+        );
+        ranges.extend(
+            grid.col_styles
+                .iter()
+                .filter(|(_, s)| tall(s))
+                .map(|(col, _)| {
+                    CellRange::new(CellRef::new(0, *col), CellRef::new(MAX_ROWS - 1, *col))
+                }),
+        );
+        ranges.extend(cells.iter().map(|at| CellRange::single(*at)));
+        ranges
     }
 
     /// The style every cell of column `col` has unless it or its row says
@@ -348,6 +406,38 @@ mod tests {
             .into_iter()
             .map(|at| (at, book.style_at(S, at)))
             .collect()
+    }
+
+    #[test]
+    fn tall_style_ranges_cover_what_wraps_or_has_a_font_size() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        assert!(book.tall_style_ranges(s).is_empty());
+        book.set_style(s, range("A1:B2"), bold(true));
+        assert!(book.tall_style_ranges(s).is_empty(), "bold fits a line");
+        let wrap = StylePatch {
+            wrap: Some(true),
+            ..Default::default()
+        };
+        book.set_style(s, range("C3:C9"), wrap);
+        let wrapped = CellStyle {
+            wrap: true,
+            ..Default::default()
+        };
+        book.set_cell_style(s, at("E5"), Some(wrapped));
+        book.set_cell_style(s, at("E6"), Some(CellStyle::default()));
+        book.set_row_style(s, 11, Some(wrapped));
+        let ranges = book.tall_style_ranges(s);
+        let covers = |cell: &str| ranges.iter().any(|r| r.contains(at(cell)));
+        assert!(covers("C3") && covers("C9") && covers("E5") && covers("Z12"));
+        assert!(!covers("A1") && !covers("E6") && !covers("C10"));
+
+        book.set_cell_style(s, at("E5"), None);
+        let ranges = book.tall_style_ranges(s);
+        assert!(
+            !ranges.iter().any(|r| r.contains(at("E5"))),
+            "follows writes"
+        );
     }
 
     #[test]
