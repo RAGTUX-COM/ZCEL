@@ -746,13 +746,28 @@ lost; see M0):
 
 **Semantics:**
 
-- **S** 15-significant-digit equality and near-zero snapping so `0.1+0.2=0.3`
-  is TRUE; truncate typed input to 15 digits; `DATE(1900,2,29)` should be 60.
-- **S** Text-to-number coercion in arithmetic accepting `"10%"`, `"$1,000"`
-  and dates as VALUE does. `zcel_core/src/formula/eval.rs:162`
-- **S** COUNTIF numeric criteria matching numeric text; binary search in
+- **S** ~~15-significant-digit equality and near-zero snapping so `0.1+0.2=0.3`
+  is TRUE; truncate typed input to 15 digits; `DATE(1900,2,29)` should be 60.~~
+  Done 2026-11-09. Comparisons (operators, criteria, lookups) are equal to
+  15 significant digits (`nearly_equal`); a formula whose last operation
+  is `+` or `-` snaps a result within rounding of zero to 0, and only
+  then (`0.5-0.4-0.1` is 0, `1*(0.5-0.4-0.1)` is -2.8E-17, as in Excel);
+  numbers in input and formula text are cut, not rounded, to 15 digits;
+  DATE counts days on from the first of the month through the fake leap
+  day, so `DATE(1900,2,29)` and `DATE(1900,1,60)` are both 60.
+- **S** ~~Text-to-number coercion in arithmetic accepting `"10%"`, `"$1,000"`
+  and dates as VALUE does.~~ Done 2026-11-09: text operands read as typed
+  input (`"3:30 PM"+0`, `"1e3"+0`, `-"5"`); `"TRUE"+1` stays `#VALUE!`.
+- **S** ~~COUNTIF numeric criteria matching numeric text; binary search in
   approximate MATCH, VLOOKUP, LOOKUP and XLOOKUP modes 2 and -2; array
-  `if_not_found` in XLOOKUP.
+  `if_not_found` in XLOOKUP.~~ Done 2026-11-09. Excel's rule turned out
+  narrower than the item: numeric text equals a numeric criterion
+  (`COUNTIF(r,5)` counts `"5"`) but is neither unequal to it (`"<>5"`
+  skips it) nor ordered against it (`">4"` skips it). Approximate lookups
+  run Excel's halving search (`binary_seek` in `eval/ranges.rs`), so
+  unsorted data gives Excel's answers too; ties go right ascending and
+  left descending. All checked by `semantics.xlsx`, 76 formulas saved by
+  Excel with 0 mismatches.
 - **M** Circular references: compute downstream cells using 0 with a warning
   as Excel does, plus iterative calculation with max iterations and max
   change from `calcPr`. Rename `#CIRC!` to Excel's behaviour.

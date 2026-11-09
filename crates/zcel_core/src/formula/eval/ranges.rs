@@ -4,6 +4,8 @@
 
 use super::array::{Area, Array};
 use super::criteria::{Criterion, has_wildcards, wildcard_match};
+use std::cmp::Ordering;
+
 use super::{Arg, Eval, Result, Value, compare};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
@@ -13,9 +15,20 @@ enum Seek {
     /// The first equal value (the last when searching backwards). Text
     /// lookups may use wildcards when `wildcards` is set.
     Exact { wildcards: bool },
-    /// An equal value, or else the closest smaller (`below`) or larger one.
-    /// Of several equally close values the last wins if `last_of_ties`.
+    /// An equal value, or else the closest smaller (`below`) or larger one,
+    /// scanning every value. Of several equally close values the last
+    /// wins if `last_of_ties`.
     Nearest { below: bool, last_of_ties: bool },
+}
+
+/// What a binary search over a sorted line looks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Want {
+    Exact,
+    /// An equal value, or else the closest smaller one.
+    AtMost,
+    /// An equal value, or else the closest larger one.
+    AtLeast,
 }
 
 /// Lookups only match numbers with numbers, text with text and booleans
@@ -97,6 +110,86 @@ impl Eval<'_> {
         best.map(|(i, _)| i)
     }
 
+    /// Where a binary search over `line`, taken to be sorted ascending (or
+    /// descending), lands for `target`: the 0-based position, or `None`
+    /// for `#N/A`. This is the search Excel runs for approximate lookups
+    /// and XLOOKUP's binary modes, halving the line each step, so it
+    /// gives Excel's answers on unsorted data too. Ascending, equal
+    /// values send it right (the last of a run matches); descending,
+    /// they keep it left (the first does).
+    fn binary_seek(&self, line: &Area, target: &Value, ascending: bool, want: Want) -> Option<u32> {
+        let n = line.line_len()?;
+        if n == 0 {
+            return None;
+        }
+        let rank = |v: &Value| match v {
+            Value::Blank => 0u8,
+            Value::Number(_) => 1,
+            Value::Text(_) => 2,
+            Value::Bool(_) => 3,
+            Value::Error(_) | Value::Array(_) => 4,
+        };
+        // Blanks sort first, then numbers, text and booleans, as Excel
+        // orders mixed data.
+        let cmp = |v: &Value| -> Ordering {
+            let (rv, rt) = (rank(v), rank(target));
+            if rv != rt {
+                rv.cmp(&rt)
+            } else {
+                compare(v, target)
+            }
+        };
+        let get = |i: u32| {
+            let (r, c) = line.line_pos(i);
+            self.area_get(line, r, c)
+        };
+        let (mut lo, mut hi) = (0u32, n - 1);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let ord = cmp(&get(mid));
+            let go_right = if ascending {
+                ord != Ordering::Greater
+            } else {
+                ord == Ordering::Greater
+            };
+            if go_right {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let same_kind = |i: u32| rank(&get(i)) == rank(target);
+        let at = cmp(&get(lo));
+        let previous = lo.checked_sub(1);
+        if ascending {
+            // `lo` is the first value above the target, or the last value.
+            match want {
+                Want::Exact => match at {
+                    Ordering::Equal => Some(lo),
+                    _ => previous.filter(|p| cmp(&get(*p)).is_eq()),
+                },
+                Want::AtMost => match at {
+                    Ordering::Greater => previous.filter(|p| same_kind(*p)),
+                    _ => Some(lo).filter(|l| same_kind(*l)),
+                },
+                Want::AtLeast => match previous.filter(|p| cmp(&get(*p)).is_eq()) {
+                    Some(p) => Some(p),
+                    None => (at != Ordering::Less && same_kind(lo)).then_some(lo),
+                },
+            }
+        } else {
+            // `lo` is the first value at or below the target, or the last.
+            match want {
+                Want::Exact => (at == Ordering::Equal).then_some(lo),
+                Want::AtMost => (at != Ordering::Greater && same_kind(lo)).then_some(lo),
+                Want::AtLeast => match at {
+                    Ordering::Less => previous.filter(|p| same_kind(*p)),
+                    _ => same_kind(lo).then_some(lo),
+                },
+            }
+        }
+    }
+
     /// VLOOKUP, HLOOKUP, XLOOKUP, MATCH and LOOKUP.
     pub(super) fn lookup(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
@@ -104,10 +197,6 @@ impl Eval<'_> {
         match name {
             "LOOKUP" => {
                 let area = self.area(&args[1])?;
-                let nearest = Seek::Nearest {
-                    below: true,
-                    last_of_ties: true,
-                };
                 let (rows, cols) = (area.rows(), area.cols());
                 let Some(result) = args.get(2) else {
                     // The array form searches the first row of a wide block,
@@ -119,7 +208,7 @@ impl Eval<'_> {
                         area.part(0, 0, rows, 1)
                     };
                     let i = self
-                        .seek(&line, &target, nearest, false)
+                        .binary_seek(&line, &target, true, Want::AtMost)
                         .ok_or(CellError::NA)?;
                     let (r, c) = if wide { (rows - 1, i) } else { (i, cols - 1) };
                     return Ok(self.area_get(&area, r, c));
@@ -128,7 +217,7 @@ impl Eval<'_> {
                 let ret = self.area(result)?;
                 ret.line_len().ok_or(CellError::NA)?;
                 let i = self
-                    .seek(&area, &target, nearest, false)
+                    .binary_seek(&area, &target, true, Want::AtMost)
                     .ok_or(CellError::NA)?;
                 let (r, c) = ret.line_pos(i);
                 match ret {
@@ -165,17 +254,12 @@ impl Eval<'_> {
                 } else {
                     table.part(0, 0, 1, table.cols())
                 };
-                let seek = if approximate {
-                    Seek::Nearest {
-                        below: true,
-                        last_of_ties: true,
-                    }
+                let found = if approximate {
+                    self.binary_seek(&line, &target, true, Want::AtMost)
                 } else {
-                    Seek::Exact { wildcards: true }
+                    self.seek(&line, &target, Seek::Exact { wildcards: true }, false)
                 };
-                let i = self
-                    .seek(&line, &target, seek, false)
-                    .ok_or(CellError::NA)?;
+                let i = found.ok_or(CellError::NA)?;
                 let k = index as u32 - 1;
                 let (r, c) = if vertical { (i, k) } else { (k, i) };
                 Ok(self.area_get(&table, r, c))
@@ -189,17 +273,14 @@ impl Eval<'_> {
                     Some(a) => self.arg_scalar(a).to_number()?,
                     None => 1.,
                 };
-                let seek = if kind == 0. {
-                    Seek::Exact { wildcards: true }
+                let found = if kind == 0. {
+                    self.seek(&line, &target, Seek::Exact { wildcards: true }, false)
+                } else if kind > 0. {
+                    self.binary_seek(&line, &target, true, Want::AtMost)
                 } else {
-                    Seek::Nearest {
-                        below: kind > 0.,
-                        last_of_ties: true,
-                    }
+                    self.binary_seek(&line, &target, false, Want::AtLeast)
                 };
-                let i = self
-                    .seek(&line, &target, seek, false)
-                    .ok_or(CellError::NA)?;
+                let i = found.ok_or(CellError::NA)?;
                 Ok(Value::Number(f64::from(i) + 1.))
             }
             "XLOOKUP" => {
@@ -216,27 +297,41 @@ impl Eval<'_> {
                     Some(Arg::Value(Value::Blank)) | None => Ok(default),
                     Some(a) => self.arg_scalar(a).to_number(),
                 };
-                // Binary search modes (2, -2) search the same way, just slower.
-                let reverse = match mode(5, 1.)?.trunc() as i64 {
-                    1 | 2 => false,
-                    -1 | -2 => true,
+                let search = mode(5, 1.)?.trunc() as i64;
+                let matching = mode(4, 0.)?.trunc() as i64;
+                let found = match search {
+                    // Binary searches take the data as sorted, up or down.
+                    2 | -2 => {
+                        let want = match matching {
+                            0 => Want::Exact,
+                            -1 => Want::AtMost,
+                            1 => Want::AtLeast,
+                            _ => return Err(CellError::Value),
+                        };
+                        self.binary_seek(&lookup, &target, search > 0, want)
+                    }
+                    1 | -1 => {
+                        let reverse = search < 0;
+                        let seek = match matching {
+                            0 => Seek::Exact { wildcards: false },
+                            2 => Seek::Exact { wildcards: true },
+                            m @ (-1 | 1) => Seek::Nearest {
+                                below: m < 0,
+                                last_of_ties: reverse,
+                            },
+                            _ => return Err(CellError::Value),
+                        };
+                        self.seek(&lookup, &target, seek, reverse)
+                    }
                     _ => return Err(CellError::Value),
                 };
-                let seek = match mode(4, 0.)?.trunc() as i64 {
-                    0 => Seek::Exact { wildcards: false },
-                    2 => Seek::Exact { wildcards: true },
-                    m @ (-1 | 1) => Seek::Nearest {
-                        below: m < 0,
-                        last_of_ties: reverse,
-                    },
-                    _ => return Err(CellError::Value),
-                };
-                match self.seek(&lookup, &target, seek, reverse) {
+                match found {
                     Some(i) if down => Ok(self.part_value(&ret, i, 0, 1, ret.cols())),
                     Some(i) => Ok(self.part_value(&ret, 0, i, ret.rows(), 1)),
+                    // `if_not_found` may be an array, which spills.
                     None => match args.get(3) {
                         Some(Arg::Value(Value::Blank)) | None => Err(CellError::NA),
-                        Some(a) => Ok(self.arg_scalar(a)),
+                        Some(a) => Ok(self.deref(a.clone())),
                     },
                 }
             }

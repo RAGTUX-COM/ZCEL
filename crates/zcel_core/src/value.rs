@@ -166,7 +166,47 @@ pub fn parse_number(s: &str) -> Option<f64> {
     if !ok {
         return None;
     }
-    s.parse::<f64>().ok().filter(|n| n.is_finite())
+    s.parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .map(truncate_to_15_digits)
+}
+
+/// `n` with any digits past the fifteenth significant one dropped, the
+/// precision spreadsheets keep for numbers as entered: `123456789012345678`
+/// becomes `123456789012345000`.
+pub fn truncate_to_15_digits(n: f64) -> f64 {
+    if n == 0. || !n.is_finite() {
+        return n;
+    }
+    // The shortest text that reads back as `n`, cut after 15 digits.
+    let text = format!("{n:e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(m) => ("-", m),
+        None => ("", mantissa),
+    };
+    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if frac.len() <= 14 {
+        return n;
+    }
+    format!("{sign}{int}.{}e{exponent}", &frac[..14])
+        .parse()
+        .unwrap_or(n)
+}
+
+/// Whether two numbers are equal to the 15 significant digits a
+/// spreadsheet compares, so that `0.1 + 0.2 = 0.3` and `4.35 * 100 = 435`.
+pub fn nearly_equal(a: f64, b: f64) -> bool {
+    if a == b {
+        return true;
+    }
+    let scale = a.abs().max(b.abs());
+    if (a - b).abs() > scale * 1e-14 {
+        return false;
+    }
+    let round = |x: f64| -> f64 { format!("{x:.14e}").parse().unwrap_or(x) };
+    round(a) == round(b)
 }
 
 /// Formats a number like a spreadsheet's General format: at most 15
@@ -246,6 +286,28 @@ mod tests {
             );
         }
         assert_eq!(CellValue::parse_input("   "), None);
+    }
+
+    #[test]
+    fn fifteen_significant_digits() {
+        assert_eq!(
+            parse_number("123456789012345678"),
+            Some(123_456_789_012_345_000.)
+        );
+        assert_eq!(parse_number("1.0000000000000005"), Some(1.));
+        assert_eq!(
+            parse_number("-0.1234567890123456789"),
+            Some(-0.123_456_789_012_345)
+        );
+        assert_eq!(parse_number("0.1"), Some(0.1));
+        assert_eq!(parse_number("1e300"), Some(1e300));
+        assert!(nearly_equal(0.1 + 0.2, 0.3));
+        assert!(nearly_equal(4.35 * 100., 435.));
+        assert!(nearly_equal(1. / 3. * 3., 1.));
+        assert!(!nearly_equal(1.000_000_000_000_06, 1.));
+        assert!(nearly_equal(1.000_000_000_000_004, 1.));
+        assert!(!nearly_equal(1., 1.1));
+        assert!(!nearly_equal(0., 1e-20));
     }
 
     #[test]
