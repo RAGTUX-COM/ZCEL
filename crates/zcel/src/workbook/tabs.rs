@@ -1,13 +1,17 @@
 //! The sheet tab bar: switching, adding, renaming in place and deleting.
 
 use gpui::{
-    Context, MouseButton, MouseDownEvent, PromptLevel, SharedString, Window, div, prelude::*, px,
+    Context, MenuItem, MouseButton, MouseDownEvent, PromptLevel, SharedString, Window, div,
+    prelude::*, px,
 };
 use zcel_core::{SheetId, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
+use super::{
+    Cancel, Confirm, DeleteSheet, InsertSheet, LINE_H, RenameSheet, TabNext, TabPrev, Workbook,
+    colors,
+};
 
 pub(super) const TAB_BAR_H: f32 = 28.;
 const TAB_CONTEXT: &str = "SheetTab";
@@ -114,6 +118,23 @@ impl Workbook {
         tab.cursor_pointer()
             .hover(|d| d.bg(colors::header_active_bg()))
             .child(name)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.focus);
+                    this.update(cx, |s| s.switch_sheet(sheet));
+                    this.open_menu(
+                        vec![
+                            MenuItem::action("Insert Sheet", InsertSheet),
+                            MenuItem::action("Rename Sheet", RenameSheet),
+                            MenuItem::action("Delete Sheet", DeleteSheet),
+                        ],
+                        event.position,
+                        cx,
+                    );
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
