@@ -234,6 +234,8 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
             | Expr::SheetName(..)
             | Expr::Array(_)
             | Expr::Optional(_)
+            | Expr::External { .. }
+            | Expr::Structured(_)
             | Expr::Empty,
             _,
         ) if base == probe => base.clone(),

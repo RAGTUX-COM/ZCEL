@@ -349,6 +349,12 @@ impl Book {
                     .map(|s| (s, range)),
             );
         }
+        // Structured references read the cells their tables cover now.
+        expr.for_each_structured(&mut |s| {
+            if let Ok((on, range)) = self.resolve_structured(s, sheet, origin) {
+                out.push((on, range));
+            }
+        });
         let mut used = Vec::new();
         expr.for_each_name(&mut |on, name| used.push((on.unwrap_or(sheet), name)));
         for (on, name) in used {

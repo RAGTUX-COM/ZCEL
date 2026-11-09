@@ -125,6 +125,25 @@ pub trait CellSource {
         true
     }
 
+    /// A cell of another workbook as the file cached it: `None` when the
+    /// book or sheet is not known (`#REF!`), `Some(None)` when empty.
+    fn external_value(&self, book: &str, sheet: &str, at: CellRef) -> Option<Option<&CellValue>> {
+        let _ = (book, sheet, at);
+        None
+    }
+
+    /// The cells a structured reference covers, for a formula on `sheet`
+    /// in `origin`.
+    fn table_range(
+        &self,
+        sref: &super::StructuredRef,
+        sheet: SheetId,
+        origin: Option<CellRef>,
+    ) -> std::result::Result<(SheetId, CellRange), CellError> {
+        let _ = (sref, sheet, origin);
+        Err(CellError::Ref)
+    }
+
     /// Whether a row is hidden, which SUBTOTAL and AGGREGATE skip.
     fn is_row_hidden(&self, sheet: SheetId, row: u32) -> bool {
         let _ = (sheet, row);
@@ -542,6 +561,8 @@ impl Eval<'_> {
             },
             Expr::Apply(callee, args) => self.deref(self.apply_expr(callee, args)),
             Expr::Optional(_) => Value::Error(CellError::Value),
+            Expr::External { book, sheet, range } => self.external(book, sheet, *range),
+            Expr::Structured(_) => self.deref(self.arg(expr)),
             Expr::Unary(op, e) => {
                 let op = *op;
                 zip(&[&self.value(e)], |v| self.unary(op, &v[0]).into())
@@ -557,6 +578,22 @@ impl Eval<'_> {
             self.arrays.set(true);
         }
         v
+    }
+
+    /// The cached values of another workbook's cells: one value, or an
+    /// array for a range; `#REF!` when the file has no such book or sheet.
+    fn external(&self, book: &str, sheet: &str, range: CellRange) -> Value {
+        let cell = |at: CellRef| match self.cells.external_value(book, sheet, at) {
+            None => Value::Error(CellError::Ref),
+            Some(v) => Value::from(v),
+        };
+        if range.is_single() {
+            return cell(range.start);
+        }
+        Array::build(range.rows(), range.cols(), |r, c| {
+            cell(CellRef::new(range.start.row + r, range.start.col + c))
+        })
+        .map_or_else(Value::Error, Array::into_value)
     }
 
     /// The values of a range: one value for a single cell, else an array.
@@ -652,6 +689,12 @@ impl Eval<'_> {
                 this.named(name, |e| this.arg(e), |e| Arg::Value(Value::Error(e)))
             }),
             Expr::Apply(callee, args) => self.apply_expr(callee, args),
+            Expr::Structured(sref) => {
+                match self.cells.table_range(sref, self.sheet.get(), self.origin) {
+                    Ok((sheet, range)) => Arg::Range(sheet, range),
+                    Err(e) => Arg::Value(Value::Error(e)),
+                }
+            }
             Expr::Union(parts) => {
                 let mut areas = Vec::with_capacity(parts.len());
                 for part in parts {

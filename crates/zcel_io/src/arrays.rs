@@ -195,7 +195,15 @@ pub(crate) fn write_formula(
     worksheet: &mut Worksheet,
     format_of: &mut dyn FnMut(CellRef) -> XlsxFormat,
 ) -> Result<(), Error> {
-    let mut f = Formula::new(format!("={}", to_file(src)));
+    // Files number the other workbooks a formula reads.
+    let books = book.external_books();
+    let src = formula::map_external_books(src, &|name| {
+        books
+            .iter()
+            .position(|b| b.name.eq_ignore_ascii_case(name))
+            .map(|i| (i + 1).to_string())
+    });
+    let mut f = Formula::new(format!("={}", to_file(&src)));
     if let Some(v) = book.get(sheet, at) {
         f = f.set_result(v.to_string());
     }
@@ -235,7 +243,7 @@ pub(crate) fn write_formula(
         // Marked dynamic when it computed arrays, and when read as a legacy
         // formula it would mean something else (as Excel marks them), so
         // it reads back as written.
-        None if book.is_array_formula(sheet, at) || book.legacy_formula(sheet, src).is_some() => {
+        None if book.is_array_formula(sheet, at) || book.legacy_formula(sheet, &src).is_some() => {
             worksheet.write_dynamic_formula_with_format(row, col, f, &format)?;
         }
         None => {

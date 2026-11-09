@@ -154,7 +154,7 @@ pub(crate) fn attributes(e: &BytesStart<'_>) -> HashMap<String, String> {
 }
 
 /// Attributes of every element named `tag` in `xml`.
-fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
+pub(crate) fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
     let mut reader = Reader::from_str(xml);
     let mut out = Vec::new();
     loop {

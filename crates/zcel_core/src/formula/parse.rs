@@ -8,7 +8,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use super::{BinaryOp, Expr, UnaryOp, functions};
+use super::{BinaryOp, Expr, StructuredRef, UnaryOp, functions};
 use crate::address::parse_column_name;
 use crate::value::parse_number;
 use crate::{CellError, CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId, column_name};
@@ -50,9 +50,10 @@ pub(super) enum Token {
     Hash,
     /// The implicit intersection operator, `@` before a reference.
     At,
-    /// `[` and `]` around an optional LAMBDA parameter, `[y]`.
-    LBracket,
-    RBracket,
+    /// Text in brackets: a structured reference's part (`Q1`, `@Q1`,
+    /// `[#Totals],[Q1]`) after a table name, or an optional LAMBDA
+    /// parameter `[y]`. Nested brackets are kept inside.
+    Bracket(String),
 }
 
 impl Token {
@@ -73,9 +74,16 @@ impl Token {
             Self::Semicolon => "\";\"".to_owned(),
             Self::Hash => "\"#\"".to_owned(),
             Self::At => "\"@\"".to_owned(),
-            Self::LBracket => "\"[\"".to_owned(),
-            Self::RBracket => "\"]\"".to_owned(),
+            Self::Bracket(_) => "\"[\"".to_owned(),
         }
+    }
+}
+
+/// An error at `at` with `message`, for checks made after parsing.
+pub fn formula_error(message: impl Into<String>, at: usize) -> FormulaError {
+    FormulaError {
+        message: message.into(),
+        at,
     }
 }
 
@@ -112,8 +120,51 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
             '}' => Token::RBrace,
             ';' => Token::Semicolon,
             '@' => Token::At,
-            '[' => Token::LBracket,
-            ']' => Token::RBracket,
+            '[' => {
+                // The bracket group, nested brackets and `'` escapes included.
+                let mut depth = 0i32;
+                let mut end = None;
+                let mut escaped = false;
+                for (k, ch) in src[i..].char_indices() {
+                    let j = i + k + ch.len_utf8();
+                    if escaped {
+                        escaped = false;
+                        continue;
+                    }
+                    match ch {
+                        '\'' => escaped = true,
+                        '[' => depth += 1,
+                        ']' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                end = Some(j);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let Some(end) = end else {
+                    return err("Missing closing bracket", start);
+                };
+                // `[1]Sheet1!A1`: another workbook's sheet.
+                let after = &src[end..];
+                let ident_len = after
+                    .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '.')))
+                    .unwrap_or(after.len());
+                if ident_len > 0 && after[ident_len..].starts_with('!') {
+                    i = end + ident_len + 1;
+                    tokens.push((
+                        Token::Sheet(src[start..end + ident_len].to_owned()),
+                        start,
+                        i,
+                    ));
+                    continue;
+                }
+                i = end;
+                tokens.push((Token::Bracket(src[start + 1..end - 1].to_owned()), start, i));
+                continue;
+            }
             // `#` right after a reference, and not starting an error value.
             '#' if matches!(tokens.last(), Some((Token::Ident(_), _, end)) if *end == i)
                 && !CellError::ALL
@@ -956,18 +1007,10 @@ pub fn params_to_file(src: &str) -> String {
             if !is_name {
                 continue;
             }
-            match (
-                tokens.get(start),
-                tokens.get(start + 1),
-                tokens.get(start + 2),
-            ) {
-                (Some((Token::Ident(p), _, _)), _, _) => params.push((p.clone(), i, end)),
+            match tokens.get(start) {
+                Some((Token::Ident(p), _, _)) => params.push((p.clone(), i, end)),
                 // `[y]`: an optional parameter, stored as `_xlop.y`.
-                (
-                    Some((Token::LBracket, _, _)),
-                    Some((Token::Ident(p), _, _)),
-                    Some((Token::RBracket, _, _)),
-                ) => {
+                Some((Token::Bracket(p), _, _)) => {
                     params.push((p.clone(), i, end));
                     optional.push(start);
                 }
@@ -982,13 +1025,13 @@ pub fn params_to_file(src: &str) -> String {
     let mut copied = 0;
     for (i, (token, start, _)) in tokens.iter().enumerate() {
         if optional.contains(&i) {
-            let (Token::Ident(p), _, _) = &tokens[i + 1] else {
+            let (Token::Bracket(p), _, end) = &tokens[i] else {
                 unreachable!("optional parameters were checked");
             };
             out.push_str(&src[copied..*start]);
             out.push_str("_xlop.");
             out.push_str(p);
-            copied = tokens[i + 2].2;
+            copied = *end;
             continue;
         }
         let Token::Ident(name) = token else {
@@ -1035,6 +1078,44 @@ pub fn eta_to_file(src: &str) -> String {
             out.push_str("_xleta.");
             copied = *start;
         }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with the books of its external references renamed:
+/// `f` maps what stands in the brackets (`1`, or `Budget.xlsx`) to its
+/// replacement, or `None` to leave it. Files number the books; zcel
+/// shows their names.
+pub fn map_external_books(src: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (token, start, end) in &tokens {
+        let Token::Sheet(name) = token else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix('[') else {
+            continue;
+        };
+        let Some((book, _)) = rest.split_once(']') else {
+            continue;
+        };
+        let Some(new_book) = f(book) else {
+            continue;
+        };
+        let text = &src[*start..*end];
+        let Some(open) = text.find('[') else {
+            continue;
+        };
+        let Some(close) = text[open..].find(']').map(|c| open + c) else {
+            continue;
+        };
+        out.push_str(&src[copied..start + open + 1]);
+        out.push_str(&new_book);
+        copied = start + close;
     }
     out.push_str(&src[copied..]);
     out
@@ -1519,6 +1600,14 @@ impl Parser<'_> {
             Token::Ident(name) => self.identifier(name, at),
             Token::Sheet(name) => self.sheet_reference(&name, at),
             Token::LBrace => self.array(at),
+            // `[@Q1]`: a structured reference into the table around the cell.
+            Token::Bracket(inner) => {
+                let Some(sref) = StructuredRef::parse(None, &inner) else {
+                    return err("Invalid structured reference", at);
+                };
+                let expr = self.node(Expr::Structured(Box::new(sref)), at);
+                self.range_to(expr, at)
+            }
             _ => {
                 self.pos -= 1;
                 self.unexpected()
@@ -1586,6 +1675,31 @@ impl Parser<'_> {
     /// `Sheet2!A1`, `'My Sheet'!A1:B2`, `Sheet1:Sheet3!A1` or `Sheet2!Name`,
     /// after the sheet prefix.
     fn sheet_reference(&mut self, name: &str, at: usize) -> Result<Expr, FormulaError> {
+        // `[1]Sheet1` or `[Budget.xlsx]Sheet1`: another workbook.
+        if let Some(rest) = name.strip_prefix('[')
+            && let Some((book, sheet)) = rest.split_once(']')
+        {
+            let ref_at = self.offset();
+            let Some(Token::Ident(text)) = self.peek().cloned() else {
+                return err(
+                    format!("Expected a cell reference after \"{name}!\""),
+                    ref_at,
+                );
+            };
+            let Some(start) = parse_cell_ref(&text) else {
+                return err(format!("Invalid reference \"{text}\""), ref_at);
+            };
+            self.pos += 1;
+            let range = self.range_from(start)?;
+            return Ok(self.node(
+                Expr::External {
+                    book: book.to_owned(),
+                    sheet: sheet.to_owned(),
+                    range,
+                },
+                at,
+            ));
+        }
         let (first, last) = match (self.sheets)(name) {
             Some(sheet) => (sheet, sheet),
             None => {
@@ -1675,8 +1789,15 @@ impl Parser<'_> {
             }
             return self.range_to(expr, at);
         }
-        if self.peek() == Some(&Token::LBracket) {
-            return err("Structured references are not supported yet", self.offset());
+        if let Some(Token::Bracket(inner)) = self.peek().cloned() {
+            // `Sales[Q1]`: a structured reference into a table.
+            let bracket_at = self.offset();
+            self.pos += 1;
+            let Some(sref) = StructuredRef::parse(Some(name), &inner) else {
+                return err("Invalid structured reference", bracket_at);
+            };
+            let expr = self.node(Expr::Structured(Box::new(sref)), at);
+            return self.range_to(expr, at);
         }
         if let Some(start) = parse_cell_ref(&name) {
             if self.peek() == Some(&Token::Hash) {
@@ -1752,14 +1873,18 @@ impl Parser<'_> {
                     let here = self.offset();
                     self.node(Expr::Empty, here)
                 }
-                Some(Token::LBracket) if lambda => {
+                Some(Token::Bracket(param)) if lambda => {
                     let here = self.offset();
+                    let param = param.clone();
                     self.pos += 1;
-                    let (Some(Token::Ident(param)), Some(Token::RBracket)) =
-                        (self.next(), self.next())
-                    else {
+                    let is_name = !param.is_empty()
+                        && param
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+                        && parse_cell_ref(&param).is_none();
+                    if !is_name {
                         return err("Expected a parameter name in brackets", here);
-                    };
+                    }
                     self.node(Expr::Optional(param), here)
                 }
                 _ => self.expr()?,
