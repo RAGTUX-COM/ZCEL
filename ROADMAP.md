@@ -606,9 +606,14 @@ clipboard, on all three platforms.
   (workbook or a sheet) or definition as one undo step, Delete removes it.
   The ▾ on the name box lists the names to go to. Undo steps now hold a
   list of name changes, so a rename and redefinition undo together.
-- **M** Multi-key sort dialog with header detection, case option and sort by
-  colour; filter menu search box and number, text and date conditions.
-  Sort dialog done 2026-11-09 (`zcel/src/workbook/sort.rs`, Data > Sort…):
+- **M** ~~Multi-key sort dialog with header detection, case option and sort by
+  colour; filter menu search box and number, text and date conditions.~~
+  Filter menu done 2026-11-09: a search box narrows the value list (Select
+  All works on what it shows); a Number, Text or Date Filters row (by what
+  the column mostly holds) offers comparisons, Between, Top 10, Above and
+  Below Average, Begins With, Ends With, Contains and the relative date
+  periods, with a pane to type one or two conditions joined by And or Or;
+  Alt+Down on a heading opens the menu. Sort dialog done 2026-11-09 (`zcel/src/workbook/sort.rs`, Data > Sort…):
   up to five levels, each a column by values or by one of the fill colours
   found in it, ascending or descending; "My data has headers" preset from
   the data's first row; case sensitive puts `a` before `A`. `SortKey` grew

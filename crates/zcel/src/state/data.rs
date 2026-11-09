@@ -1,9 +1,18 @@
 //! Sorting and filtering the current sheet, each as one undoable step.
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, Color, ColumnFilter, FilterSnapshot, SheetId, SortError,
-    SortKey, SortUndo, column_name,
+    AutoFilter, CellRange, CellRef, CellValue, Color, ColumnFilter, FilterSnapshot, NumberFormat,
+    SheetId, SortError, SortKey, SortUndo, column_name,
 };
+
+/// What a filtered column mostly holds, which decides the conditions its
+/// menu offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterKind {
+    Number,
+    Text,
+    Date,
+}
 
 use super::{Change, GridState};
 
@@ -206,6 +215,37 @@ impl GridState {
     /// The values a filter column can show, and whether it has blanks.
     pub fn filter_values(&self, col: u32) -> (Vec<String>, bool) {
         self.book.filter_values(self.sheet, col)
+    }
+
+    /// What `col` of the filter mostly holds: dates when most of its
+    /// numbers show as dates, numbers, or text.
+    pub fn filter_column_kind(&self, col: u32) -> FilterKind {
+        let Some(data) = self.auto_filter().and_then(AutoFilter::data) else {
+            return FilterKind::Text;
+        };
+        let (mut numbers, mut dates, mut texts) = (0usize, 0usize, 0usize);
+        for row in data.start.row..=data.end.row.min(data.start.row + 10_000) {
+            let at = CellRef::new(row, col);
+            match self.value(at) {
+                Some(CellValue::Number(_)) => {
+                    numbers += 1;
+                    if self.format_at(at).is_some_and(NumberFormat::is_date) {
+                        dates += 1;
+                    }
+                }
+                Some(CellValue::Text(_)) => texts += 1,
+                _ => {}
+            }
+        }
+        if numbers > texts {
+            if dates * 2 > numbers {
+                FilterKind::Date
+            } else {
+                FilterKind::Number
+            }
+        } else {
+            FilterKind::Text
+        }
     }
 
     /// Filters a column of the AutoFilter (or with `None` shows all its
@@ -439,6 +479,19 @@ mod tests {
         assert_eq!(s.auto_filter(), Some(&filter));
         s.redo();
         assert_eq!(s.auto_filter(), None, "redo turns it off again");
+    }
+
+    #[test]
+    fn a_filter_column_knows_what_it_holds() {
+        let mut s = list();
+        s.select(at("B3"), false);
+        s.toggle_filter().unwrap();
+        assert_eq!(s.filter_column_kind(1), FilterKind::Text);
+        assert_eq!(s.filter_column_kind(2), FilterKind::Number);
+        s.select(at("C3"), false);
+        s.select(at("C5"), true);
+        s.set_number_format(zcel_core::NumberFormat::new("yyyy-mm-dd"));
+        assert_eq!(s.filter_column_kind(2), FilterKind::Date);
     }
 
     #[test]

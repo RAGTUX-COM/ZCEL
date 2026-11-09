@@ -417,6 +417,9 @@ pub struct Workbook {
     hover: Option<CellRef>,
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
+    filter_focus: FocusHandle,
+    /// The popup of condition presets off the filter menu, while open.
+    filter_presets: Option<filter::Presets>,
     /// The Data Validation dialog and list dropdown.
     validation: validation::ValidationUi,
     /// The conditional formatting rule bar and rules panel.
@@ -470,6 +473,8 @@ impl Workbook {
             notes: notes::NoteBar::new(cx),
             hover: None,
             filter_menu: None,
+            filter_focus: cx.focus_handle(),
+            filter_presets: None,
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
         }
@@ -2178,6 +2183,7 @@ impl Render for Workbook {
         let rules_panel = self.render_rules_panel(cx);
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
+        let filter_presets = self.render_filter_presets(cx);
         let validation_popups = self.render_validation_popups(window, cx);
         let formula_popups = self.render_formula_popups(cx);
         let paste_special = self.render_paste_special(window, cx);
@@ -2199,6 +2205,7 @@ impl Render for Workbook {
             .child(tabs)
             .child(self.render_status_bar())
             .children(filter_menu)
+            .children(filter_presets)
             .children(formula_popups)
             .children(validation_popups)
             .children(paste_special)
