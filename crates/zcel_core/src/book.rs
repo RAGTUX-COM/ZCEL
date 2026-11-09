@@ -22,6 +22,7 @@ mod hidden;
 mod links;
 mod merges;
 mod names;
+mod notes;
 mod sort;
 mod spill;
 mod validation;
@@ -32,6 +33,7 @@ pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
+pub use notes::{Note, NoteSnapshot, Reply};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
@@ -216,6 +218,8 @@ struct Grid {
     merges: Vec<CellRange>,
     /// Hyperlinks and the cells each covers, which never overlap.
     links: Vec<(CellRange, Hyperlink)>,
+    /// Notes, by the cell they sit on.
+    notes: BTreeMap<CellRef, Note>,
     /// Data validation rules, whose cells never overlap.
     validations: Vec<ValidationRule>,
     /// Conditional formats, highest priority first.
@@ -342,6 +346,7 @@ struct Layout {
     frozen: Frozen,
     merges: Vec<CellRange>,
     links: Vec<(CellRange, Hyperlink)>,
+    notes: BTreeMap<CellRef, Note>,
     conditional: Vec<ConditionalRule>,
 }
 
@@ -1261,6 +1266,7 @@ impl Book {
             frozen: grid.frozen,
             merges: grid.merges.clone(),
             links: grid.links.clone(),
+            notes: grid.notes.clone(),
             conditional: grid.conditional.clone(),
         };
         let names = self.names.clone();
@@ -1309,6 +1315,7 @@ impl Book {
             grid.frozen = layout.frozen;
             grid.merges = layout.merges;
             grid.links = layout.links;
+            grid.notes = layout.notes;
             grid.conditional = layout.conditional;
         }
         for (addr, cell) in before {
@@ -1378,6 +1385,7 @@ impl Book {
             grid.frozen = grid.frozen.after(&edit);
             merges::shift_lines(grid, &edit);
             links::shift_lines(grid, &edit);
+            notes::shift_lines(grid, &edit);
         }
 
         let mut affected: Vec<Addr> = self

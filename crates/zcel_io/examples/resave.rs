@@ -4,7 +4,7 @@
 //!     cargo run -p zcel_io --example resave -- in.xlsx out.xlsx [edit...]
 //!
 //! Edits, applied in order: `rename=Old:New`, `add=Name`, `delete=Name`,
-//! `set=Sheet!A1:text`.
+//! `set=Sheet!A1:text`, `note=Sheet!A1:text`.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -48,6 +48,13 @@ fn main() -> ExitCode {
                 let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
                 let cell = cell.parse().map_err(|_| "bad cell")?;
                 book.set_input(sheet, cell, text).map_err(|e| e.to_string())
+            }),
+            "note" => rest.split_once(':').map_or(Ok(()), |(at, text)| {
+                let (sheet, cell) = at.split_once('!').ok_or("Sheet!A1 expected")?;
+                let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
+                let cell = cell.parse().map_err(|_| "bad cell")?;
+                book.set_note(sheet, cell, Some(zcel_core::Note::new(text, Some("zcel"))));
+                Ok(())
             }),
             _ => Err(format!("unknown edit {kind}")),
         };

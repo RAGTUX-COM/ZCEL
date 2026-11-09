@@ -12,10 +12,6 @@ pub enum Unsupported {
     Charts,
     Pictures,
     Shapes,
-    /// Legacy cell comments, which Excel now calls notes.
-    Notes,
-    /// Threaded comments.
-    Comments,
     Tables,
     PivotTables,
     Sparklines,
@@ -55,8 +51,6 @@ impl Unsupported {
             Self::Charts => noun("chart", "charts"),
             Self::Pictures => noun("picture", "pictures"),
             Self::Shapes => noun("shape", "shapes"),
-            Self::Notes => noun("note", "notes"),
-            Self::Comments => noun("comment", "comments"),
             Self::Tables => noun("table", "tables"),
             Self::PivotTables => noun("pivot table", "pivot tables"),
             Self::Sparklines => noun("sparkline group", "sparkline groups"),
@@ -400,8 +394,8 @@ mod tests {
         report.not_understood(NotUnderstood::ConditionalRules, Some("Data"), 1);
         report.not_understood(NotUnderstood::Names, None, 1);
         report.unsupported(Unsupported::Charts, 2);
-        report.unsupported(Unsupported::Notes, 0);
-        report.unsupported(Unsupported::Notes, 1);
+        report.unsupported(Unsupported::Shapes, 0);
+        report.unsupported(Unsupported::Shapes, 1);
         report.unsupported(Unsupported::PrintSettings, 1);
         report.unreadable("column widths and styles");
         report.unreadable("column widths and styles");
@@ -409,7 +403,7 @@ mod tests {
         assert_eq!(
             report.summary().as_deref(),
             Some(
-                "2 charts, 1 note and print settings on 1 sheet are kept in the file but not shown. \
+                "2 charts, 1 shape and print settings on 1 sheet are kept in the file but not shown. \
                  4 conditional formatting rules and 1 defined name were not understood and left out. \
                  12 formulas zcel cannot calculate show the values saved in the file. \
                  Column widths and styles could not be read."
@@ -420,7 +414,7 @@ mod tests {
             texts,
             [
                 "2 charts are kept in the file but not shown",
-                "1 note is kept in the file but not shown",
+                "1 shape is kept in the file but not shown",
                 "print settings on 1 sheet are kept in the file but not shown",
                 "3 conditional formatting rules on \u{201c}Budget\u{201d} were not understood and left out",
                 "1 conditional formatting rule on \u{201c}Data\u{201d} was not understood and left out",

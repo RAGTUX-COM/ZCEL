@@ -308,8 +308,22 @@ a part-level diff of the two packages shows only the parts zcel edited.
   outside it; the status bar shows the active cell's address and
   tooltip. Gaps: links do not copy, fill or sort with their cells; no
   hover tooltip; no Hyperlink cell style (visited colour).
-- **M** Cell notes (legacy comments with VML) and threaded comments read and
-  written, shown on hover, editable from a context menu.
+- **M** ~~Cell notes (legacy comments with VML) and threaded comments read and
+  written, shown on hover, editable from a context menu.~~ Done
+  2026-11-09. `Book` keeps a `Note` per cell (`book/notes.rs`: author,
+  text, replies, threaded flag); notes move with rows and columns and are
+  undoable. Legacy comments are read with Excel's "Author:" prefix taken
+  off and written through rust_xlsxwriter (comments part, VML and
+  `legacyDrawing`), which the package merge now owns for a sheet, bringing
+  the generated parts in under fresh names beside anything kept. Threaded
+  comments are read with their replies from `threadedComments` and
+  `persons` and shown, but their parts are carried through untouched and
+  they cannot be edited. In the window: a red (purple for threaded) mark
+  in the cell corner, the note shown while the pointer rests on the cell,
+  Edit > Note… (Shift+F2) opening a one-line note bar, Delete Note. Gaps:
+  no right-click menu yet (M3), no multi-line editing in the bar, notes
+  do not copy or sort with cells, note boxes are placed by the writer
+  rather than where the file had them.
 - **M** ~~Print settings as a preserved blob first (`pageSetup`, `pageMargins`,
   `headerFooter`, breaks, `printOptions`, print area and titles names)~~,
   then edited through a Page Setup dialog in M6. The blob half is done

@@ -439,7 +439,6 @@ fn loading_reports_what_is_not_kept_or_understood() {
         })
     };
     assert_eq!(unsupported(Unsupported::Charts), Some(1));
-    assert_eq!(unsupported(Unsupported::Notes), Some(2));
     // The hyperlink is read, not merely counted.
     assert_eq!(
         loaded
@@ -470,7 +469,7 @@ fn loading_reports_what_is_not_kept_or_understood() {
     assert_eq!(
         report.summary().as_deref(),
         Some(
-            "1 chart and 2 notes are kept in the file but not shown. \
+            "1 chart is kept in the file but not shown. \
              1 filter condition and 1 conditional formatting rule \
              were not understood and left out."
         )

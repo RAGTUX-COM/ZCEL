@@ -70,6 +70,6 @@ doc:
 clean:
     cargo clean
 
-# Save a file through zcel, with optional edits, to check it in Excel: `just resave in.xlsx out.xlsx rename=Old:New add=Name delete=Name set=Sheet!A1:text`
+# Save a file through zcel, with optional edits, to check it in Excel: `just resave in.xlsx out.xlsx rename=Old:New add=Name delete=Name set=Sheet!A1:text note=Sheet!A1:text`
 resave *args:
     cargo run -q -p zcel_io --example resave -- "$@"

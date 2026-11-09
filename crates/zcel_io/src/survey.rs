@@ -53,8 +53,6 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
         count(&["spreadsheetml.externalLink+xml"]),
     );
 
-    // Comments: threaded ones come with legacy notes as their fallback, so
-    // a file with any threaded comments is counted by those alone.
     let names: Vec<String> = zip
         .file_names()
         .filter_map(|n| n.ok().map(|n| n.into_owned()))
@@ -66,25 +64,6 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
             .cloned()
             .collect()
     };
-    let threaded = part_names("xl/threadedComments/");
-    if threaded.is_empty() {
-        let notes = part_names("xl/")
-            .into_iter()
-            .filter(|n| {
-                n.rsplit('/')
-                    .next()
-                    .is_some_and(|f| f.starts_with("comments"))
-            })
-            .map(|n| count_elements(&mut zip, &n, &["comment"]))
-            .sum();
-        report.unsupported(Unsupported::Notes, notes);
-    } else {
-        let comments = threaded
-            .iter()
-            .map(|n| count_elements(&mut zip, n, &["threadedComment"]))
-            .sum();
-        report.unsupported(Unsupported::Comments, comments);
-    }
 
     // Shapes and pictures sit in drawings; charts are their own parts.
     let (mut shapes, mut pictures) = (0, 0);

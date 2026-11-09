@@ -27,7 +27,7 @@ use quick_xml::events::{BytesStart, Event};
 use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
-use zcel_core::{CellRange, Hyperlink, LinkTarget, SheetView};
+use zcel_core::{CellRange, CellRef, Hyperlink, LinkTarget, Note, Reply, SheetView};
 
 use crate::{Error, Format};
 
@@ -370,9 +370,49 @@ pub(crate) fn merge(
                 // the elements the generated sheet brings, plus its own.
                 let rels_name = rels_part(&p.part);
                 let orig_rels = text(&mut orig, &rels_name);
-                let gen_rels = text(&mut built, &rels_part(&gen_sheet.part));
-                let (gen_xml, rels_xml) =
-                    merge_sheet_rels(orig_rels.as_deref(), gen_rels.as_deref(), &gen_xml)?;
+                let mut gen_rels = match text(&mut built, &rels_part(&gen_sheet.part)) {
+                    Some(xml) => Some(Rels::parse(&xml).ok_or_else(|| malformed(&rels_name))?),
+                    None => None,
+                };
+                // Notes: the sheet's comments and their drawing are the book's
+                // to write, unless it has threaded comments, which stay as
+                // they were.
+                let has_rel = |suffix: &str| {
+                    orig_rels
+                        .as_deref()
+                        .is_some_and(|xml| xml.contains(&format!("{suffix}\"")))
+                };
+                let owns_notes = !has_rel("/threadedComment")
+                    && (gen_xml.contains("<legacyDrawing ") || has_rel("/comments"));
+                let mut owned_types = vec!["/hyperlink"];
+                let mut also_owned: Vec<&str> = Vec::new();
+                if owns_notes {
+                    owned_types.extend(["/comments", "/vmlDrawing"]);
+                    also_owned.push("legacyDrawing");
+                }
+                if let Some(xml) = orig_rels.as_deref().and_then(Rels::parse) {
+                    for rel in xml.all() {
+                        if owned_types.iter().any(|t| rel.kind.ends_with(t))
+                            && rel.target_mode_internal()
+                        {
+                            let part = rel.part("xl/worksheets");
+                            types.remove_part(&part);
+                            removed.insert(part);
+                        }
+                    }
+                }
+                if let Some(gen_rels) = &mut gen_rels {
+                    bring_sheet_parts(
+                        gen_rels, &mut built, &gen_types, &mut taken, &removed, &mut types,
+                        &mut added,
+                    )?;
+                }
+                let (gen_xml, rels_xml, _) = merge_sheet_rels(
+                    orig_rels.as_deref(),
+                    gen_rels.as_ref(),
+                    &gen_xml,
+                    &owned_types,
+                )?;
                 match (rels_xml, orig_rels.is_some()) {
                     (Some(xml), true) => {
                         replaced.insert(rels_name, xml.into_bytes());
@@ -383,15 +423,25 @@ pub(crate) fn merge(
                     }
                     (None, false) => {}
                 }
-                let merged = merge_sheet(&orig_doc, &gen_xml, &renumber)?;
+                let merged = merge_sheet(&orig_doc, &gen_xml, &also_owned, &renumber)?;
                 replaced.insert(p.part.clone(), merged.into_bytes());
             }
             // A chartsheet or dialog sheet has no cells; it stays as it is.
             Some(_) => {}
             None => {
                 added.push((p.part.clone(), gen_xml.into_bytes()));
-                if let Some(rels) = text(&mut built, &rels_part(&gen_sheet.part)) {
-                    added.push((rels_part(&p.part), rels.into_bytes()));
+                if let Some(xml) = text(&mut built, &rels_part(&gen_sheet.part)) {
+                    let mut gen_rels = Rels::parse(&xml).ok_or_else(|| malformed(&p.part))?;
+                    bring_sheet_parts(
+                        &mut gen_rels,
+                        &mut built,
+                        &gen_types,
+                        &mut taken,
+                        &removed,
+                        &mut types,
+                        &mut added,
+                    )?;
+                    added.push((rels_part(&p.part), gen_rels.to_xml().into_bytes()));
                 }
             }
         }
@@ -662,13 +712,14 @@ fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
 fn merge_sheet(
     orig: &Doc,
     gen_xml: &str,
+    also_owned: &[&str],
     renumber: &dyn Fn(&str) -> String,
 ) -> Result<String, Error> {
     let built = Doc::parse(gen_xml).ok_or_else(|| malformed("a generated worksheet"))?;
     let mut root = orig.root.clone();
     add_namespaces(&mut root, &built.root);
     let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for name in OWNED_SHEET_ELEMENTS {
+    for name in OWNED_SHEET_ELEMENTS.iter().chain(also_owned) {
         replace.insert(
             name,
             built.children_named(name).map(|c| c.xml.clone()).collect(),
@@ -974,12 +1025,18 @@ struct Rel {
     id: String,
     kind: String,
     target: String,
+    /// The target is outside the package (`TargetMode="External"`).
+    external: bool,
 }
 
 impl Rel {
     /// The part the relationship points at, from a part in `base`.
     fn part(&self, base: &str) -> String {
         resolve(base, &self.target)
+    }
+
+    fn target_mode_internal(&self) -> bool {
+        !self.external
     }
 }
 
@@ -1016,6 +1073,7 @@ impl Rels {
                     id: tag.get("Id")?,
                     kind: tag.get("Type")?,
                     target: tag.get("Target")?,
+                    external: tag.get("TargetMode").as_deref() == Some("External"),
                 })
             })
             .collect()
@@ -1069,6 +1127,7 @@ impl Rels {
                 id: tag.get("Id").unwrap_or_default(),
                 kind: tag.get("Type").unwrap_or_default(),
                 target: tag.get("Target").unwrap_or_default(),
+                external: tag.get("TargetMode").as_deref() == Some("External"),
             };
             !drop(&rel)
         });
@@ -1111,6 +1170,38 @@ impl Types {
                         .is_some_and(|e| e.eq_ignore_ascii_case(extension))
             })
             .and_then(|t| t.get("ContentType"))
+    }
+
+    /// The content type an `Override` gives `part`, if one does.
+    fn override_of(&self, part: &str) -> Option<String> {
+        let name = format!("/{part}");
+        self.doc
+            .children
+            .iter()
+            .filter_map(|c| Tag::parse(&c.xml))
+            .find(|t| local(&t.name) == "Override" && t.get("PartName").as_deref() == Some(&name))
+            .and_then(|t| t.get("ContentType"))
+    }
+
+    fn add_default(&mut self, extension: &str, content_type: &str) {
+        // Defaults come before overrides in the parts Excel writes.
+        let at = self
+            .doc
+            .children
+            .iter()
+            .position(|c| local(&c.name) == "Override")
+            .unwrap_or(self.doc.children.len());
+        self.doc.children.insert(
+            at,
+            Child {
+                name: "Default".to_owned(),
+                xml: format!(
+                    r#"<Default Extension="{}" ContentType="{}"/>"#,
+                    escape(extension),
+                    escape(content_type)
+                ),
+            },
+        );
     }
 
     fn remove_part(&mut self, part: &str) {
@@ -1405,6 +1496,248 @@ fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
     Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
 }
 
+// ---- Notes -------------------------------------------------------------
+
+/// The notes of every worksheet in the file at `path`, by sheet name:
+/// legacy comments as notes, threaded comments with their replies. `None`
+/// if the package cannot be read.
+pub(crate) fn read_notes(path: &Path) -> Option<HashMap<String, Vec<(CellRef, Note)>>> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).ok()?;
+    let workbook = Doc::parse(&text(&mut zip, WORKBOOK)?)?;
+    let rels = Rels::parse(&text(&mut zip, WORKBOOK_RELS)?)?;
+    // Who wrote each threaded comment, by person id.
+    let persons: HashMap<String, String> = rels
+        .all()
+        .into_iter()
+        .filter(|r| r.kind.ends_with("/person"))
+        .filter_map(|r| text(&mut zip, &r.part("xl")))
+        .flat_map(|xml| children(&xml))
+        .filter_map(|p| {
+            let tag = Tag::parse(&p.xml)?;
+            Some((tag.get("id")?, tag.get("displayName")?))
+        })
+        .collect();
+    let mut out = HashMap::new();
+    for sheet in sheet_entries(&workbook, &rels) {
+        let Some(sheet_rels) =
+            text(&mut zip, &rels_part(&sheet.part)).and_then(|x| Rels::parse(&x))
+        else {
+            continue;
+        };
+        let part_of = |suffix: &str| {
+            sheet_rels
+                .all()
+                .into_iter()
+                .find(|r| r.kind.ends_with(suffix))
+                .map(|r| r.part("xl/worksheets"))
+        };
+        let notes = if let Some(part) = part_of("/threadedComment") {
+            text(&mut zip, &part).map_or_else(Vec::new, |xml| threaded_notes(&xml, &persons))
+        } else if let Some(part) = part_of("/comments") {
+            text(&mut zip, &part).map_or_else(Vec::new, |xml| legacy_notes(&xml))
+        } else {
+            Vec::new()
+        };
+        if !notes.is_empty() {
+            out.insert(sheet.name, notes);
+        }
+    }
+    Some(out)
+}
+
+/// Notes from a comments part. Excel writes the author in bold as the
+/// first run, "Author:" and a line break; that prefix is taken off.
+fn legacy_notes(xml: &str) -> Vec<(CellRef, Note)> {
+    let Some(doc) = Doc::parse(xml) else {
+        return Vec::new();
+    };
+    let authors: Vec<String> = doc
+        .child("authors")
+        .map(|a| children(&a.xml))
+        .unwrap_or_default()
+        .iter()
+        .map(|a| inner_text(&a.xml))
+        .collect();
+    doc.child("commentList")
+        .map(|l| children(&l.xml))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|c| {
+            let tag = Tag::parse(&c.xml)?;
+            let at: CellRef = tag.get("ref")?.parse().ok()?;
+            let author = tag
+                .get("authorId")
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| authors.get(i))
+                .filter(|a| !a.is_empty())
+                .cloned();
+            // Excel breaks lines with CR LF; the book keeps LF.
+            let mut text = children(&c.xml)
+                .iter()
+                .find(|t| local(&t.name) == "text")
+                .map(|t| runs_text(&t.xml).replace("\r\n", "\n"))
+                .unwrap_or_default();
+            if let Some(a) = &author
+                && let Some(rest) = text.strip_prefix(&format!("{a}:"))
+            {
+                text = rest.strip_prefix('\n').unwrap_or(rest).to_owned();
+            }
+            Some((
+                at,
+                Note {
+                    author,
+                    text,
+                    replies: Vec::new(),
+                    threaded: false,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Notes from a threaded comments part: each conversation's first comment
+/// with its replies in order.
+fn threaded_notes(xml: &str, persons: &HashMap<String, String>) -> Vec<(CellRef, Note)> {
+    struct Comment {
+        id: String,
+        parent: Option<String>,
+        at: Option<CellRef>,
+        author: Option<String>,
+        date: Option<String>,
+        text: String,
+    }
+    let Some(doc) = Doc::parse(xml) else {
+        return Vec::new();
+    };
+    let comments: Vec<Comment> = doc
+        .children_named("threadedComment")
+        .filter_map(|c| {
+            let tag = Tag::parse(&c.xml)?;
+            Some(Comment {
+                id: tag.get("id").unwrap_or_default(),
+                parent: tag.get("parentId"),
+                at: tag.get("ref").and_then(|r| r.parse().ok()),
+                author: tag.get("personId").and_then(|p| persons.get(&p)).cloned(),
+                date: tag.get("dT"),
+                text: children(&c.xml)
+                    .iter()
+                    .find(|t| local(&t.name) == "text")
+                    .map(|t| inner_text(&t.xml).replace("\r\n", "\n"))
+                    .unwrap_or_default(),
+            })
+        })
+        .collect();
+    comments
+        .iter()
+        .filter(|c| c.parent.is_none())
+        .filter_map(|root| {
+            let mut replies: Vec<&Comment> = comments
+                .iter()
+                .filter(|c| c.parent.as_deref() == Some(&root.id))
+                .collect();
+            replies.sort_by(|a, b| a.date.cmp(&b.date));
+            Some((
+                root.at?,
+                Note {
+                    author: root.author.clone(),
+                    text: root.text.clone(),
+                    replies: replies
+                        .into_iter()
+                        .map(|r| Reply {
+                            author: r.author.clone(),
+                            text: r.text.clone(),
+                            date: r.date.clone(),
+                        })
+                        .collect(),
+                    threaded: true,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The text of every `<t>` in a rich text element, run after run.
+fn runs_text(xml: &str) -> String {
+    let mut out = String::new();
+    for child in children(xml) {
+        if local(&child.name) == "t" {
+            out.push_str(&inner_text(&child.xml));
+        } else {
+            out.push_str(&runs_text(&child.xml));
+        }
+    }
+    out
+}
+
+/// The text content of an element with no child elements.
+fn inner_text(xml: &str) -> String {
+    split_element(xml).map_or_else(String::new, |(_, inner)| unescape(inner))
+}
+
+/// Brings the parts a generated sheet's relationships point at into the
+/// output under names that collide with nothing kept, rewriting the
+/// relationship targets to match, with their content types.
+#[allow(clippy::too_many_arguments)]
+fn bring_sheet_parts(
+    gen_rels: &mut Rels,
+    built: &mut Zip<'_>,
+    gen_types: &Types,
+    taken: &mut HashSet<String>,
+    removed: &HashSet<String>,
+    types: &mut Types,
+    added: &mut Vec<(String, Vec<u8>)>,
+) -> Result<(), Error> {
+    for child in &mut gen_rels.doc.children {
+        let Some((mut tag, inner)) = split_element(&child.xml) else {
+            continue;
+        };
+        if tag.get("TargetMode").as_deref() == Some("External") {
+            continue;
+        }
+        let Some(target) = tag.get("Target") else {
+            continue;
+        };
+        let part = resolve("xl/worksheets", &target);
+        let name = if taken.contains(&part) && !removed.contains(&part) {
+            fresh_part(&part, taken)
+        } else {
+            part.clone()
+        };
+        taken.insert(name.clone());
+        added.push((name.clone(), bytes_of(built, &part)?));
+        if name != part {
+            let relative = format!("../{}", name.strip_prefix("xl/").unwrap_or(&name));
+            tag.set("Target", escape(&relative));
+            child.xml = tag.to_xml(inner);
+        }
+        match gen_types.override_of(&part) {
+            Some(content_type) => types.add_override(&name, &content_type),
+            None => {
+                if let Some(extension) = name.rsplit('.').next()
+                    && types.type_of(&name).is_none()
+                    && let Some(content_type) = gen_types.type_of(&part)
+                {
+                    types.add_default(extension, &content_type);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A part name like `part` not in `taken`: the number before its extension
+/// (added if there is none) counted up.
+fn fresh_part(part: &str, taken: &HashSet<String>) -> String {
+    let (stem, extension) = part.rsplit_once('.').unwrap_or((part, ""));
+    let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let base = &stem[..stem.len() - digits];
+    (1..)
+        .map(|n| format!("{base}{n}.{extension}"))
+        .find(|name| !taken.contains(name))
+        .expect("some number is free")
+}
+
 // ---- Defined names -----------------------------------------------------
 
 /// What the writer cannot put on a `<definedName>`: whether it is hidden
@@ -1669,18 +2002,23 @@ pub(crate) fn with_hyperlinks(
 /// generated ones. `None` when nothing is left to relate.
 fn merge_sheet_rels(
     original: Option<&str>,
-    generated: Option<&str>,
+    generated: Option<&Rels>,
     sheet_xml: &str,
-) -> Result<(String, Option<String>), Error> {
+    owned_types: &[&str],
+) -> Result<(String, Option<String>, Vec<String>), Error> {
     let mut rels = match original {
         Some(xml) => Rels::parse(xml).ok_or_else(|| malformed("a worksheet's relationships"))?,
         None => Rels::empty(),
     };
-    rels.remove(|r| r.kind.ends_with("/hyperlink"));
+    let dropped: Vec<String> = rels
+        .all()
+        .into_iter()
+        .filter(|r| owned_types.iter().any(|t| r.kind.ends_with(t)))
+        .map(|r| r.part("xl/worksheets"))
+        .collect();
+    rels.remove(|r| owned_types.iter().any(|t| r.kind.ends_with(t)));
     let mut sheet_xml = sheet_xml.to_owned();
     if let Some(generated) = generated {
-        let generated = Rels::parse(generated)
-            .ok_or_else(|| malformed("a generated worksheet's relationships"))?;
         let mut renamed: Vec<(String, String)> = Vec::new();
         for child in &generated.doc.children {
             let Some((mut tag, inner)) = split_element(&child.xml) else {
@@ -1713,7 +2051,7 @@ fn merge_sheet_rels(
         }
     }
     let rels_xml = (!rels.doc.children.is_empty()).then(|| rels.to_xml());
-    Ok((sheet_xml, rels_xml))
+    Ok((sheet_xml, rels_xml, dropped))
 }
 
 /// The archive with `replaced` entries rewritten, `removed` left out and
@@ -1806,7 +2144,7 @@ mod tests {
     fn a_merged_sheet_takes_cells_from_the_book_and_the_rest_from_the_file() {
         let orig = Doc::parse(SHEET).unwrap();
         let renumber = |xml: &str| for_each_dxf_id(xml, |n| (n == 3).then_some(0));
-        let merged = merge_sheet(&orig, GENERATED, &renumber).unwrap();
+        let merged = merge_sheet(&orig, GENERATED, &[], &renumber).unwrap();
         let doc = Doc::parse(&merged).unwrap();
         let names: Vec<&str> = doc.children.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(
@@ -1889,7 +2227,7 @@ mod tests {
             r#"<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/>"#,
             "",
         );
-        let merged = merge_sheet(&orig, &built, &|xml: &str| xml.to_owned()).unwrap();
+        let merged = merge_sheet(&orig, &built, &[], &|xml: &str| xml.to_owned()).unwrap();
         let doc = Doc::parse(&merged).unwrap();
         assert_eq!(
             doc.child("sheetViews").unwrap().xml,
