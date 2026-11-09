@@ -37,6 +37,52 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "SERIESSUM" => (4, Some(4)),
         "FORECAST" | "FORECAST.LINEAR" => (3, Some(3)),
         "TREND" | "GROWTH" | "LINEST" | "LOGEST" => (1, Some(4)),
+        "DSUM" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
+        | "DSTDEV" | "DSTDEVP" | "DVAR" | "DVARP" => (3, Some(3)),
+        "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "BIN2OCT" | "BIN2HEX" | "OCT2BIN" | "OCT2HEX"
+        | "HEX2BIN" | "HEX2OCT" | "GESTEP" | "ERF" => (1, Some(2)),
+        "BIN2DEC" | "OCT2DEC" | "HEX2DEC" | "ERFC" | "ERF.PRECISE" | "ERFC.PRECISE" | "IMABS"
+        | "IMAGINARY" | "IMREAL" | "IMARGUMENT" | "IMCONJUGATE" | "IMSQRT" | "IMEXP" | "IMLN"
+        | "IMLOG10" | "IMLOG2" | "IMSIN" | "IMCOS" | "IMTAN" | "IMSINH" | "IMCOSH" | "IMSEC"
+        | "IMCSC" | "IMCOT" | "IMSECH" | "IMCSCH" => (1, Some(1)),
+        "BITAND" | "BITOR" | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "DELTA" | "IMSUB" | "IMDIV"
+        | "IMPOWER" | "EFFECT" | "NOMINAL" | "FVSCHEDULE" | "DOLLARDE" | "DOLLARFR" => (2, Some(2)),
+        "CONVERT" | "MIRR" | "PDURATION" | "RRI" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" => {
+            (3, Some(3))
+        }
+        "COMPLEX" => (2, Some(3)),
+        "IMSUM" | "IMPRODUCT" => (1, None),
+        "CUMIPMT" | "CUMPRINC" => (6, Some(6)),
+        "SYD" => (4, Some(4)),
+        "VDB" => (5, Some(7)),
+        "ISPMT" => (4, Some(4)),
+        "PRICE" | "YIELD" => (6, Some(7)),
+        "DURATION" | "MDURATION" => (5, Some(6)),
+        "ACCRINT" => (6, Some(8)),
+        "ACCRINTM" => (4, Some(5)),
+        "COUPDAYBS" | "COUPDAYS" | "COUPDAYSNC" | "COUPNCD" | "COUPNUM" | "COUPPCD" => (3, Some(4)),
+        "PRICEDISC" | "YIELDDISC" | "DISC" | "INTRATE" | "RECEIVED" => (4, Some(5)),
+        "PRICEMAT" | "YIELDMAT" => (5, Some(6)),
+        "NORM.DIST" | "NORMDIST" | "F.DIST" | "BINOM.DIST" | "BINOMDIST" | "NEGBINOM.DIST"
+        | "GAMMA.DIST" | "GAMMADIST" | "WEIBULL.DIST" | "WEIBULL" | "T.TEST" | "TTEST" => {
+            (4, Some(4))
+        }
+        "NORM.S.DIST" | "T.DIST.2T" | "T.DIST.RT" | "T.INV" | "T.INV.2T" | "TINV"
+        | "CHISQ.DIST.RT" | "CHIDIST" | "CHISQ.INV" | "CHISQ.INV.RT" | "CHIINV" | "CHISQ.TEST"
+        | "CHITEST" | "F.TEST" | "FTEST" | "EXPON.DIST" | "EXPONDIST" | "POISSON.DIST"
+        | "POISSON" => (2, Some(3)),
+        "NORMSDIST" | "PHI" | "GAUSS" | "NORM.S.INV" | "NORMSINV" | "GAMMA" | "GAMMALN"
+        | "GAMMALN.PRECISE" | "FISHER" | "FISHERINV" => (1, Some(1)),
+        "NORM.INV" | "NORMINV" | "STANDARDIZE" | "T.DIST" | "TDIST" | "CHISQ.DIST"
+        | "F.DIST.RT" | "FDIST" | "F.INV" | "F.INV.RT" | "FINV" | "NEGBINOMDIST" | "GAMMA.INV"
+        | "GAMMAINV" | "LOGNORM.INV" | "LOGINV" | "LOGNORMDIST" | "CONFIDENCE.NORM"
+        | "CONFIDENCE" | "CONFIDENCE.T" | "BINOM.INV" | "CRITBINOM" => (3, Some(3)),
+        "BINOM.DIST.RANGE" | "LOGNORM.DIST" | "PROB" => (3, Some(4)),
+        "Z.TEST" | "ZTEST" => (2, Some(3)),
+        "BETA.DIST" => (4, Some(6)),
+        "BETADIST" | "BETA.INV" | "BETAINV" => (3, Some(5)),
+        "HYPGEOM.DIST" => (4, Some(5)),
+        "HYPGEOMDIST" => (4, Some(4)),
         "TEXTBEFORE" | "TEXTAFTER" => (2, Some(6)),
         "XMATCH" => (2, Some(4)),
         "VALUETOTEXT" | "ARRAYTOTEXT" => (1, Some(2)),

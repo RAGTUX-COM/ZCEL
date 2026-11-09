@@ -67,17 +67,17 @@ fn weekend_of(v: &Value) -> Result<Weekend> {
     Ok(days)
 }
 
-fn is_leap(year: i64) -> bool {
+pub(super) fn is_leap(year: i64) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn last_of_february(d: &DateTime) -> bool {
+pub(super) fn last_of_february(d: &DateTime) -> bool {
     d.month == 2 && d.day == if is_leap(d.year) { 29 } else { 28 }
 }
 
 /// The fraction of a year between two dates (`from <= to`) under one of
 /// Excel's day-count bases.
-fn year_fraction(from: f64, to: f64, basis: i64) -> Result<f64> {
+pub(super) fn year_fraction(from: f64, to: f64, basis: i64) -> Result<f64> {
     let (a, b) = (
         serial_to_datetime(from).ok_or(CellError::Num)?,
         serial_to_datetime(to).ok_or(CellError::Num)?,

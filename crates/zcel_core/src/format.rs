@@ -690,7 +690,7 @@ impl DateSystem {
 }
 
 /// A calendar date and time of day split out of a serial number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DateTime {
     pub year: i64,
     pub month: u32,

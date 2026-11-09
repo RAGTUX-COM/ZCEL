@@ -14,13 +14,17 @@ use array::{Array, zip};
 mod aggregate;
 mod array;
 mod criteria;
+mod database;
 mod dates;
+mod distributions;
 mod dynamic;
+mod engineering;
 mod financial;
 mod math;
 mod matrix;
 mod ranges;
 mod reference;
+mod securities;
 mod stats;
 mod text;
 
@@ -962,6 +966,38 @@ impl Eval<'_> {
                 return self.conditional(name, args);
             }
             "SUMPRODUCT" => return self.sum_product(args),
+            "DSUM" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
+            | "DSTDEV" | "DSTDEVP" | "DVAR" | "DVARP" => return self.database(name, args),
+            "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "BIN2DEC" | "BIN2OCT" | "BIN2HEX" | "OCT2DEC"
+            | "OCT2BIN" | "OCT2HEX" | "HEX2DEC" | "HEX2BIN" | "HEX2OCT" | "BITAND" | "BITOR"
+            | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "DELTA" | "GESTEP" | "ERF" | "ERFC"
+            | "ERF.PRECISE" | "ERFC.PRECISE" | "CONVERT" | "COMPLEX" | "IMABS" | "IMAGINARY"
+            | "IMREAL" | "IMARGUMENT" | "IMCONJUGATE" | "IMSUM" | "IMSUB" | "IMPRODUCT"
+            | "IMDIV" | "IMPOWER" | "IMSQRT" | "IMEXP" | "IMLN" | "IMLOG10" | "IMLOG2"
+            | "IMSIN" | "IMCOS" | "IMTAN" | "IMSINH" | "IMCOSH" | "IMSEC" | "IMCSC" | "IMCOT"
+            | "IMSECH" | "IMCSCH" => {
+                return self.engineering(name, args);
+            }
+            "EFFECT" | "NOMINAL" | "CUMIPMT" | "CUMPRINC" | "MIRR" | "SYD" | "VDB" | "ISPMT"
+            | "PDURATION" | "RRI" | "FVSCHEDULE" | "DOLLARDE" | "DOLLARFR" | "PRICE" | "YIELD"
+            | "DURATION" | "MDURATION" | "ACCRINT" | "ACCRINTM" | "COUPDAYBS" | "COUPDAYS"
+            | "COUPDAYSNC" | "COUPNCD" | "COUPNUM" | "COUPPCD" | "TBILLEQ" | "TBILLPRICE"
+            | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC" | "PRICEMAT" | "YIELDMAT" | "DISC"
+            | "INTRATE" | "RECEIVED" => return self.securities(name, args),
+            "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS"
+            | "NORM.INV" | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST"
+            | "T.DIST.2T" | "T.DIST.RT" | "TDIST" | "T.INV" | "T.INV.2T" | "TINV"
+            | "CHISQ.DIST" | "CHISQ.DIST.RT" | "CHIDIST" | "CHISQ.INV" | "CHISQ.INV.RT"
+            | "CHIINV" | "CHISQ.TEST" | "CHITEST" | "F.DIST" | "F.DIST.RT" | "FDIST" | "F.INV"
+            | "F.INV.RT" | "FINV" | "F.TEST" | "FTEST" | "BINOM.DIST" | "BINOMDIST"
+            | "BINOM.DIST.RANGE" | "BINOM.INV" | "CRITBINOM" | "NEGBINOM.DIST" | "NEGBINOMDIST"
+            | "POISSON.DIST" | "POISSON" | "EXPON.DIST" | "EXPONDIST" | "GAMMA.DIST"
+            | "GAMMADIST" | "GAMMA.INV" | "GAMMAINV" | "GAMMA" | "GAMMALN" | "GAMMALN.PRECISE"
+            | "BETA.DIST" | "BETADIST" | "BETA.INV" | "BETAINV" | "LOGNORM.DIST"
+            | "LOGNORMDIST" | "LOGNORM.INV" | "LOGINV" | "WEIBULL.DIST" | "WEIBULL"
+            | "HYPGEOM.DIST" | "HYPGEOMDIST" | "CONFIDENCE.NORM" | "CONFIDENCE"
+            | "CONFIDENCE.T" | "Z.TEST" | "ZTEST" | "T.TEST" | "TTEST" | "PROB" | "FISHER"
+            | "FISHERINV" => return self.distribution(name, args),
             "SUBTOTAL" => return self.subtotal(args),
             "AGGREGATE" => return self.aggregate(args),
             "MMULT" | "MDETERM" | "MINVERSE" | "MUNIT" => return self.matrix(name, args),
@@ -1515,8 +1551,30 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC"
         | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "ISNONTEXT"
         | "DAYS360" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "ROMAN" | "ARABIC"
-        | "BASE" | "DECIMAL" => true,
+        | "BASE" | "DECIMAL" | "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "BIN2DEC" | "BIN2OCT"
+        | "BIN2HEX" | "OCT2DEC" | "OCT2BIN" | "OCT2HEX" | "HEX2DEC" | "HEX2BIN" | "HEX2OCT"
+        | "BITAND" | "BITOR" | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "DELTA" | "GESTEP"
+        | "ERF" | "ERFC" | "ERF.PRECISE" | "ERFC.PRECISE" | "CONVERT" | "COMPLEX" | "IMABS"
+        | "IMAGINARY" | "IMREAL" | "IMARGUMENT" | "IMCONJUGATE" | "IMSUB" | "IMDIV" | "IMPOWER"
+        | "IMSQRT" | "IMEXP" | "IMLN" | "IMLOG10" | "IMLOG2" | "IMSIN" | "IMCOS" | "IMTAN"
+        | "IMSINH" | "IMCOSH" | "IMSEC" | "IMCSC" | "IMCOT" | "IMSECH" | "IMCSCH" | "EFFECT"
+        | "NOMINAL" | "CUMIPMT" | "CUMPRINC" | "SYD" | "VDB" | "ISPMT" | "PDURATION" | "RRI"
+        | "DOLLARDE" | "DOLLARFR" | "PRICE" | "YIELD" | "DURATION" | "MDURATION" | "ACCRINT"
+        | "ACCRINTM" | "COUPDAYBS" | "COUPDAYS" | "COUPDAYSNC" | "COUPNCD" | "COUPNUM"
+        | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
+        | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" => true,
         "FORECAST" | "FORECAST.LINEAR" => i == 0,
+        "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
+        | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"
+        | "T.DIST.RT" | "TDIST" | "T.INV" | "T.INV.2T" | "TINV" | "CHISQ.DIST"
+        | "CHISQ.DIST.RT" | "CHIDIST" | "CHISQ.INV" | "CHISQ.INV.RT" | "CHIINV" | "F.DIST"
+        | "F.DIST.RT" | "FDIST" | "F.INV" | "F.INV.RT" | "FINV" | "BINOM.DIST" | "BINOMDIST"
+        | "BINOM.DIST.RANGE" | "BINOM.INV" | "CRITBINOM" | "NEGBINOM.DIST" | "NEGBINOMDIST"
+        | "POISSON.DIST" | "POISSON" | "EXPON.DIST" | "EXPONDIST" | "GAMMA.DIST" | "GAMMADIST"
+        | "GAMMA.INV" | "GAMMAINV" | "GAMMA" | "GAMMALN" | "GAMMALN.PRECISE" | "BETA.DIST"
+        | "BETADIST" | "BETA.INV" | "BETAINV" | "LOGNORM.DIST" | "LOGNORMDIST" | "LOGNORM.INV"
+        | "LOGINV" | "WEIBULL.DIST" | "WEIBULL" | "HYPGEOM.DIST" | "HYPGEOMDIST"
+        | "CONFIDENCE.NORM" | "CONFIDENCE" | "CONFIDENCE.T" | "FISHER" | "FISHERINV" => true,
         "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT" => i == 0,
         "XMATCH" => i == 0,
         "VLOOKUP" | "HLOOKUP" | "MATCH" | "XLOOKUP" | "LOOKUP" | "RANK" | "RANK.EQ"
