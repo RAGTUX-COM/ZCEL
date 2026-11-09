@@ -33,6 +33,9 @@ pub struct SheetLayout {
     pub frozen: Frozen,
     /// Styles of cells that have one other than the default.
     pub styles: Vec<(CellRef, CellStyle)>,
+    /// Filter columns with criteria other than a list of values (custom,
+    /// top 10, colour, icon and date filters), which are left out.
+    pub skipped_filters: usize,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -294,6 +297,11 @@ fn read_filter(
                 *is_list = true;
                 filter.blanks =
                     matches!(attrs.get("blank").map(String::as_str), Some("1" | "true"));
+            }
+        }
+        "customFilters" | "top10" | "colorFilter" | "iconFilter" | "dynamicFilter" => {
+            if column.is_some() {
+                layout.skipped_filters += 1;
             }
         }
         "filter" => {

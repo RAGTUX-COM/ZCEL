@@ -13,7 +13,9 @@ mod layout;
 mod macros;
 mod merges;
 mod names;
+mod report;
 mod styles;
+mod survey;
 mod validation;
 
 use std::fmt;
@@ -24,6 +26,7 @@ use calamine::{Data, Reader};
 use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::{HashMap, HashSet};
 
+pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRef, CellStyle, CellValue, KeptFormula, MAX_COLS, MAX_ROWS,
     NumberFormat, SheetId, SheetVisibility, delimited, formula,
@@ -109,9 +112,18 @@ impl Format {
     }
 }
 
+/// A loaded book, with what loading it had to leave out.
+#[derive(Debug)]
+pub struct Loaded {
+    pub book: Book,
+    pub report: LoadReport,
+}
+
 /// Reads a CSV or xlsx file, chosen by extension. A CSV file becomes a
-/// one-sheet book whose sheet is named after the file.
-pub fn load(path: &Path) -> Result<Book, Error> {
+/// one-sheet book whose sheet is named after the file. The report says
+/// what the file holds that the book does not, and what was not
+/// understood; it is empty for a file zcel holds in full.
+pub fn load(path: &Path) -> Result<Loaded, Error> {
     match Format::from_path(path)? {
         Format::Csv => {
             let bytes = std::fs::read(path)?;
@@ -120,7 +132,10 @@ pub fn load(path: &Path) -> Result<Book, Error> {
                 // Names other spreadsheets reject just keep the default.
                 let _ = book.rename_sheet(book.first_sheet(), stem);
             }
-            Ok(book)
+            Ok(Loaded {
+                book,
+                report: LoadReport::new(),
+            })
         }
         Format::Xlsx | Format::Xlsm => read_xlsx(path),
     }
@@ -217,7 +232,8 @@ pub fn write_csv(book: &Book, sheet: SheetId) -> String {
     text
 }
 
-fn read_xlsx(path: &Path) -> Result<Book, Error> {
+fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
+    let mut report = LoadReport::new();
     let mut workbook = calamine::open_workbook_auto(path)?;
     let names = workbook.sheet_names();
     if names.is_empty() {
@@ -230,12 +246,21 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     for (i, name) in names.iter().enumerate() {
         let sheet = if i == 0 {
             let first = book.first_sheet();
-            let _ = book.rename_sheet(first, name);
+            if book.rename_sheet(first, name).is_err() {
+                report.sheet_renamed(name, book.sheet_name(first));
+            }
             first
         } else {
-            book.add_sheet(Some(name), None)
-                .or_else(|_| book.add_sheet(None, None))
-                .map_err(|e| Error::Xlsx(e.to_string()))?
+            match book.add_sheet(Some(name), None) {
+                Ok(sheet) => sheet,
+                Err(_) => {
+                    let sheet = book
+                        .add_sheet(None, None)
+                        .map_err(|e| Error::Xlsx(e.to_string()))?;
+                    report.sheet_renamed(name, book.sheet_name(sheet));
+                    sheet
+                }
+            }
         };
         sheets.push(sheet);
     }
@@ -253,8 +278,18 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     for (&sheet, visibility) in sheets.iter().zip(visibility) {
         let _ = book.set_sheet_visibility(sheet, visibility);
     }
+    // The file's sheet names, which may differ from the book's where one
+    // was renamed, paired with the book's ids.
+    let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
+    let sheet_named = |name: &str| {
+        named
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, sheet)| *sheet)
+    };
 
     // Names before formulas, so formulas link to what they name.
+    let mut names_skipped = 0;
     for def in names::read_defined_names(path).unwrap_or_default() {
         // Built-in names (print areas, the filter range) are not ours to
         // keep; the writer adds the filter range itself.
@@ -262,16 +297,25 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
             continue;
         }
         let scope = match &def.sheet {
-            Some(name) => match book.sheet_by_name(name) {
+            Some(name) => match sheet_named(name) {
                 Some(sheet) => Some(sheet),
-                None => continue,
+                None => {
+                    names_skipped += 1;
+                    continue;
+                }
             },
             None => None,
         };
         // Definitions we cannot read, such as references to other files,
         // are left out.
-        let _ = book.define_name(&def.name, scope, &arrays::from_file(&def.formula));
+        if book
+            .define_name(&def.name, scope, &arrays::from_file(&def.formula))
+            .is_err()
+        {
+            names_skipped += 1;
+        }
     }
+    report.not_understood(NotUnderstood::Names, None, names_skipped);
 
     // Cached values first; formulas we can parse then replace them. Cells
     // an array formula spills into are left for it to spill into again.
@@ -280,6 +324,7 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     let array_ranges = arrays::read_array_ranges(path);
     let mut values = Vec::new();
     let mut formulas = Vec::new();
+    let mut kept_count = 0;
     for (name, &sheet) in names.iter().zip(&sheets) {
         let arrays = array_ranges.get(name).map_or(&[][..], Vec::as_slice);
         let inputs = match workbook.worksheet_range(name) {
@@ -321,6 +366,7 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
                     .unwrap_or_else(|| CellValue::Text(String::new()));
                 let array = arrays.iter().find(|a| a.range.start == at);
                 kept_anchors.insert(at);
+                kept_count += 1;
                 let kept = KeptFormula {
                     formula: src,
                     value,
@@ -344,42 +390,53 @@ fn read_xlsx(path: &Path) -> Result<Book, Error> {
     }
     values.extend(formulas);
     book.apply_inputs(&values);
-    merges::read_merges(&mut workbook, &names, &sheets, &mut book);
-    let named: Vec<(String, SheetId)> = names.iter().cloned().zip(sheets.iter().copied()).collect();
-    validation::load(path, &mut book, &named);
+    report.kept_formulas(kept_count);
+    merges::read_merges(&mut workbook, &names, &sheets, &mut book, &mut report);
+    validation::load(path, &mut book, &named, &mut report);
 
-    if let Some(layouts) = layout::read_layout(path) {
-        let mut parsed: HashMap<String, NumberFormat> = HashMap::new();
-        for (name, &sheet) in names.iter().zip(&sheets) {
-            let Some(layout) = layouts.get(name) else {
-                continue;
-            };
-            for &(col, width) in &layout.widths {
-                book.set_col_width(sheet, col, Some(width));
-            }
-            book.set_frozen(sheet, layout.frozen);
-            for (at, code) in &layout.formats {
-                let format = parsed
-                    .entry(code.clone())
-                    .or_insert_with(|| NumberFormat::new(code.as_str()))
-                    .clone();
-                book.set_cell_format(sheet, *at, Some(format));
-            }
-            for &row in &layout.hidden_rows {
-                book.set_row_hidden(sheet, row, true);
-            }
-            book.set_auto_filter(sheet, layout.auto_filter.clone());
-            for (at, style) in &layout.styles {
-                book.set_cell_style(sheet, *at, Some(*style));
+    match layout::read_layout(path) {
+        Some(layouts) => {
+            let mut parsed: HashMap<String, NumberFormat> = HashMap::new();
+            for (name, &sheet) in names.iter().zip(&sheets) {
+                let Some(layout) = layouts.get(name) else {
+                    continue;
+                };
+                for &(col, width) in &layout.widths {
+                    book.set_col_width(sheet, col, Some(width));
+                }
+                book.set_frozen(sheet, layout.frozen);
+                for (at, code) in &layout.formats {
+                    let format = parsed
+                        .entry(code.clone())
+                        .or_insert_with(|| NumberFormat::new(code.as_str()))
+                        .clone();
+                    book.set_cell_format(sheet, *at, Some(format));
+                }
+                for &row in &layout.hidden_rows {
+                    book.set_row_hidden(sheet, row, true);
+                }
+                book.set_auto_filter(sheet, layout.auto_filter.clone());
+                report.not_understood(NotUnderstood::Filters, Some(name), layout.skipped_filters);
+                for (at, style) in &layout.styles {
+                    book.set_cell_style(sheet, *at, Some(*style));
+                }
             }
         }
+        None => report.unreadable("column widths, number formats, styles, hidden rows and filters"),
     }
-    for (name, rules) in conditional::read_conditional_formats(path).unwrap_or_default() {
-        if let Some(sheet) = book.sheet_by_name(&name) {
-            book.set_conditional_rules(sheet, rules);
+    match conditional::read_conditional_formats(path, &mut report) {
+        Some(rules) => {
+            for (name, rules) in rules {
+                if let Some(sheet) = sheet_named(&name) {
+                    book.set_conditional_rules(sheet, rules);
+                }
+            }
         }
+        None => report.unreadable("conditional formatting"),
     }
-    Ok(book)
+    survey::survey(path, &mut report);
+    report.finish();
+    Ok(Loaded { book, report })
 }
 
 fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, Error> {
@@ -661,7 +718,7 @@ mod tests {
         let path = dir.path().join("book.xlsx");
         let (original, sheet) = sample();
         save(&original, sheet, &path).unwrap();
-        let book = load(&path).unwrap();
+        let book = load(&path).unwrap().book;
         let s = book.first_sheet();
 
         assert_eq!(book.input(s, at("A2")), Some("Apples, red"));
@@ -733,7 +790,7 @@ mod tests {
         book.set_style(sheet, range("F2", "F2"), StylePatch::clear());
         save(&book, sheet, &path).unwrap();
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         let styled = book.styled_cells(sheet);
         assert_eq!(loaded.styled_cells(s), styled);
@@ -779,7 +836,7 @@ mod tests {
         assert!(!formula(2).contains("_xlfn"), "{}", formula(2));
 
         // Loading takes the prefixes off again.
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         assert_eq!(
             loaded.input(s, at("C1")),
@@ -838,7 +895,7 @@ mod tests {
             "a blocked spill takes one cell"
         );
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let ls = loaded.first_sheet();
         let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
         assert_eq!(loaded.input(ls, at("B1")), Some("=SORT(A1:A3, 1, -1)"));
@@ -927,7 +984,7 @@ mod tests {
             assert!(!formula(row).contains("_xlfn"), "{}", formula(row));
         }
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let ls = loaded.first_sheet();
         for (row, src) in (1..).zip(formulas) {
             let cell = at(&format!("B{row}"));
@@ -951,7 +1008,7 @@ mod tests {
         book.set_col_width(data, 2, Some(150. / 7.));
         save(&book, summary, &path).unwrap();
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let names: Vec<&str> = loaded
             .sheet_ids()
             .iter()
@@ -1006,7 +1063,7 @@ mod tests {
             "{defined:?}"
         );
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let summary = loaded.first_sheet();
         let data = loaded.sheet_by_name("Q1 Data").unwrap();
         // Names keep their case in formulas; functions are upper-cased.
@@ -1059,7 +1116,7 @@ mod tests {
         assert_eq!(hidden, [3, 4, 9]);
         save(&book, s, &path).unwrap();
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         assert_eq!(loaded.hidden_rows(s).collect::<Vec<_>>(), hidden);
         assert_eq!(loaded.auto_filter(s), book.auto_filter(s));
@@ -1067,7 +1124,7 @@ mod tests {
         let mut book = loaded;
         book.set_column_filter(s, 2, Some(only(&[], false)));
         save(&book, s, &path).unwrap();
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let filter = loaded.auto_filter(s).unwrap();
         assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [1]);
         assert_eq!(loaded.hidden_rows(s).count(), 5);
@@ -1101,7 +1158,7 @@ mod tests {
             "{xml}"
         );
 
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let frozen: Vec<_> = loaded
             .sheet_ids()
             .iter()
@@ -1119,7 +1176,7 @@ mod tests {
         let path = dir.path().join("data.CSV");
         let (book, sheet) = sample();
         save(&book, sheet, &path).unwrap();
-        let loaded = load(&path).unwrap();
+        let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         assert_eq!(loaded.sheet_name(s), "data");
         assert_eq!(loaded.get(s, at("C2")), Some(&CellValue::Number(6.0)));

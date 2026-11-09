@@ -20,6 +20,7 @@ use zcel_core::{Book, CellRange, CellRef, DataValidation, MAX_COLS, MAX_ROWS, Sh
 use zip::ZipArchive;
 
 use crate::layout::{attributes, read_entry};
+use crate::report::{LoadReport, NotUnderstood};
 
 /// Longest alert and input titles Excel accepts, in UTF-16 units.
 const MAX_TITLE: usize = 32;
@@ -73,18 +74,25 @@ pub fn read_validations(path: &Path) -> Option<HashMap<String, Vec<FileValidatio
 
 /// Adds the rules read from `path` to the book's sheets (`sheets` pairs
 /// each sheet's name in the file with its id). Rules whose formulas we
-/// cannot parse, such as references to other workbooks, are left out.
-pub fn load(path: &Path, book: &mut Book, sheets: &[(String, SheetId)]) {
+/// cannot parse, such as references to other workbooks, are left out
+/// and reported.
+pub fn load(path: &Path, book: &mut Book, sheets: &[(String, SheetId)], report: &mut LoadReport) {
     let Some(mut rules) = read_validations(path) else {
+        report.unreadable("data validation");
         return;
     };
     for (name, sheet) in sheets {
+        let mut skipped = 0;
         for rule in rules.remove(name).unwrap_or_default() {
-            let Some(first) = rule.ranges.first() else {
-                continue;
-            };
-            let _ = book.set_validation(*sheet, &rule.ranges, first.start, rule.validation);
+            let kept = rule.ranges.first().is_some_and(|first| {
+                book.set_validation(*sheet, &rule.ranges, first.start, rule.validation)
+                    .is_ok()
+            });
+            if !kept {
+                skipped += 1;
+            }
         }
+        report.not_understood(NotUnderstood::Validations, Some(name), skipped);
     }
 }
 
@@ -520,7 +528,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("rules.xlsx");
         crate::save(&book, s, &path).unwrap();
-        let again = crate::load(&path).unwrap();
+        let again = crate::load(&path).unwrap().book;
         let s2 = again.first_sheet();
         assert_eq!(again.validations(s2).len(), rules.len());
         for (ranges, anchor, v) in &rules {

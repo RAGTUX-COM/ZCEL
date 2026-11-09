@@ -65,7 +65,7 @@ fn merges_conditional_formats_and_validation_round_trip_together() {
     assert!(pos("<mergeCells") < pos("<conditionalFormatting"));
     assert!(pos("<conditionalFormatting") < pos("<dataValidations"));
 
-    let again = zcel_io::load(&path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
     let s = again.first_sheet();
     assert_eq!(again.merges(s), [range("A1", "C1")]);
     assert_eq!(again.conditional_rules(s), book.conditional_rules(sheet));

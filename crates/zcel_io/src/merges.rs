@@ -7,15 +7,17 @@ use calamine::Sheets;
 use rust_xlsxwriter::{Format as XlsxFormat, Worksheet};
 use zcel_core::{Book, CellRange, SheetId};
 
+use crate::report::{LoadReport, NotUnderstood};
 use crate::{Error, cell_at};
 
 /// Merges the cells each worksheet merges. Merges that overlap one already
-/// read, or that are too large, are left out.
+/// read, or that are too large, are left out and reported.
 pub(crate) fn read_merges<RS: Read + Seek>(
     workbook: &mut Sheets<RS>,
     names: &[String],
     sheets: &[SheetId],
     book: &mut Book,
+    report: &mut LoadReport,
 ) {
     let Sheets::Xlsx(xlsx) = workbook else {
         return;
@@ -24,12 +26,16 @@ pub(crate) fn read_merges<RS: Read + Seek>(
         let Ok(regions) = xlsx.merge_cells_by_sheet_name(name) else {
             continue;
         };
+        let mut skipped = 0;
         for region in regions {
             let corner = |(row, col): (u32, u32)| cell_at(row as usize, col as usize);
-            if let (Some(start), Some(end)) = (corner(region.start), corner(region.end)) {
-                let _ = book.merge(sheet, CellRange::new(start, end));
+            match (corner(region.start), corner(region.end)) {
+                (Some(start), Some(end))
+                    if book.merge(sheet, CellRange::new(start, end)).is_ok() => {}
+                _ => skipped += 1,
             }
         }
+        report.not_understood(NotUnderstood::Merges, Some(name), skipped);
     }
 }
 
@@ -96,7 +102,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("merged.xlsx");
         crate::save(&book, first, &path).unwrap();
-        let again = crate::load(&path).unwrap();
+        let again = crate::load(&path).unwrap().book;
         let (one, two) = (again.first_sheet(), again.sheet_by_name("Other").unwrap());
         assert_eq!(sorted(&again, one), ["A1:D1", "C3:D6"]);
         assert_eq!(sorted(&again, two), ["B2:B3"]);

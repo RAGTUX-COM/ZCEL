@@ -248,6 +248,9 @@ mod colors {
     pub fn error() -> Rgba {
         rgb(0xc62828)
     }
+    pub fn warning() -> Rgba {
+        rgb(0x9a6700)
+    }
 }
 
 pub struct Workbook {
@@ -1038,6 +1041,7 @@ impl Workbook {
             .child(
                 div()
                     .flex()
+                    .min_w_0()
                     .gap_3()
                     .child(self.state.mode_label())
                     .children(self.kept_hint().map(SharedString::from))
@@ -1048,10 +1052,11 @@ impl Workbook {
                     }))
                     .children(self.notice.as_ref().map(|n| {
                         div()
-                            .text_color(if n.is_error {
-                                colors::error()
-                            } else {
-                                colors::muted()
+                            .truncate()
+                            .text_color(match n.level {
+                                document::Level::Info => colors::muted(),
+                                document::Level::Warning => colors::warning(),
+                                document::Level::Error => colors::error(),
                             })
                             .child(SharedString::from(n.text.clone()))
                     })),

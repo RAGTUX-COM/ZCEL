@@ -24,13 +24,18 @@ use zcel_core::{
 use zip::ZipArchive;
 
 use crate::layout::{attributes, read_entry};
+use crate::report::{LoadReport, NotUnderstood};
 use crate::styles::{Palette, dxf_format, dxf_styles};
 
 type Attrs = HashMap<String, String>;
 
 /// The conditional formats of every worksheet, by sheet name, highest
-/// priority first. Returns `None` if the package cannot be read.
-pub fn read_conditional_formats(path: &Path) -> Option<HashMap<String, Vec<ConditionalRule>>> {
+/// priority first. Rules of kinds we do not know are reported and left
+/// out. Returns `None` if the package cannot be read.
+pub fn read_conditional_formats(
+    path: &Path,
+    report: &mut LoadReport,
+) -> Option<HashMap<String, Vec<ConditionalRule>>> {
     let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
     let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
     let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
@@ -62,7 +67,8 @@ pub fn read_conditional_formats(path: &Path) -> Option<HashMap<String, Vec<Condi
         let Some(xml) = read_entry(&mut zip, &entry) else {
             continue;
         };
-        let rules = sheet_rules(&xml, &dxfs, &palette);
+        let (rules, skipped) = sheet_rules(&xml, &dxfs, &palette);
+        report.not_understood(NotUnderstood::ConditionalRules, Some(&name), skipped);
         if !rules.is_empty() {
             out.insert(name, rules);
         }
@@ -97,10 +103,12 @@ struct FileRule {
     options: Attrs,
 }
 
-/// The conditional formats of a worksheet, highest priority first.
-fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> Vec<ConditionalRule> {
+/// The conditional formats of a worksheet, highest priority first, and
+/// how many rules were left out as not understood.
+fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> (Vec<ConditionalRule>, usize) {
     let mut reader = Reader::from_str(xml);
     let mut found: Vec<(u32, ConditionalRule)> = Vec::new();
+    let mut skipped = 0;
     let mut ranges: Option<Vec<CellRange>> = None;
     let mut rule: Option<FileRule> = None;
     let mut text: Option<String> = None;
@@ -138,7 +146,10 @@ fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> Vec<Conditi
                     }
                     "cfRule" => {
                         if let (Some(r), Some(ranges)) = (rule.take(), &ranges) {
-                            found.extend(convert(r, ranges.clone(), dxfs));
+                            match convert(r, ranges.clone(), dxfs) {
+                                Some(rule) => found.push(rule),
+                                None => skipped += 1,
+                            }
                         }
                     }
                     "conditionalFormatting" => ranges = None,
@@ -173,7 +184,10 @@ fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> Vec<Conditi
                 };
                 if empty {
                     if let Some(ranges) = &ranges {
-                        found.extend(convert(r, ranges.clone(), dxfs));
+                        match convert(r, ranges.clone(), dxfs) {
+                            Some(rule) => found.push(rule),
+                            None => skipped += 1,
+                        }
                     }
                 } else {
                     rule = Some(r);
@@ -209,7 +223,7 @@ fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> Vec<Conditi
     // Lower numbers come first; rules with the same priority keep their
     // order in the file.
     found.sort_by_key(|(priority, _)| *priority);
-    found.into_iter().map(|(_, rule)| rule).collect()
+    (found.into_iter().map(|(_, rule)| rule).collect(), skipped)
 }
 
 /// `A1:B5 D2`, as `sqref` attributes list ranges.
@@ -704,7 +718,8 @@ mod tests {
             ..StylePatch::default()
         };
         let palette = Palette::new("", None);
-        let rules = sheet_rules(SHEET, &[red, bold], &palette);
+        let (rules, skipped) = sheet_rules(SHEET, &[red, bold], &palette);
+        assert_eq!(skipped, 1, "the mystery rule");
         let kinds: Vec<String> = rules.iter().map(|r| r.rule.to_string()).collect();
         assert_eq!(
             kinds,
@@ -886,7 +901,7 @@ mod tests {
         book.set_conditional_rules(other, vec![on_other.clone()]);
         crate::save(&book, sheet, &path).unwrap();
 
-        let loaded = crate::load(&path).unwrap();
+        let loaded = crate::load(&path).unwrap().book;
         assert_eq!(loaded.conditional_rules(loaded.first_sheet()), every_rule());
         let other = loaded.sheet_by_name("Other").unwrap();
         assert_eq!(loaded.conditional_rules(other), [on_other]);
