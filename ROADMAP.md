@@ -451,8 +451,15 @@ clipboard, on all three platforms.
   hyperlink and note; headers: clipboard, insert, delete, hide, unhide, clear;
   tabs: insert, rename, delete. Shift+F10 opens the cell menu from the
   keyboard. Format Cells… joins when its dialog lands.
-- **M** A compact toolbar: font, size, bold/italic/underline, alignment, wrap,
-  merge, number format, fill and font colour, borders, decimal buttons.
+- **M** ~~A compact toolbar: font, size, bold/italic/underline, alignment, wrap,
+  merge, number format, fill and font colour, borders, decimal buttons.~~
+  Done 2026-11-09 (`zcel/src/workbook/toolbar.rs`). Above the formula bar:
+  font and size dropdowns, B/I/U/S, font and fill colour swatches,
+  borders, alignment, wrap, Merge, a number format dropdown and the
+  decimal buttons, each showing the active cell's state; dropdowns open
+  the same popup menus as the menu bar. View > Toolbar hides it. The
+  colour dropdowns offer the menu's few named colours until the Format
+  Cells dialog brings a picker.
 - **S** ~~Stop binding Ctrl on macOS where it clashes with the system (Ctrl+arrows
   are Mission Control); bind Cmd on macOS and Ctrl elsewhere.~~ Done
   2026-11-09. `workbook::PRIMARY` is `cmd` on macOS and `ctrl` elsewhere and
