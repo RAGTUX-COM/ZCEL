@@ -22,7 +22,7 @@ impl Axis {
     }
 
     /// The row or column of `at`.
-    pub(crate) const fn of(self, at: CellRef) -> u32 {
+    pub const fn of(self, at: CellRef) -> u32 {
         match self {
             Self::Rows => at.row,
             Self::Cols => at.col,
@@ -30,7 +30,7 @@ impl Axis {
     }
 
     /// `at` moved to row or column `line`.
-    pub(crate) const fn with(self, at: CellRef, line: u32) -> CellRef {
+    pub const fn with(self, at: CellRef, line: u32) -> CellRef {
         match self {
             Self::Rows => CellRef::new(line, at.col),
             Self::Cols => CellRef::new(at.row, line),

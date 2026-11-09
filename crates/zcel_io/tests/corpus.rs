@@ -192,7 +192,7 @@ fn saving_and_loading_again_keeps_what_the_book_holds() {
 }
 
 /// The styles file as Excel saved it: a wrapped cell, resized rows, a
-/// sheet default and a hidden row, all read.
+/// sheet default, a hidden row and a hidden column, all read.
 #[test]
 fn the_styles_file_has_wrap_text_and_row_heights() {
     use zcel_core::{HAlign, Rotation, RowHeight};
@@ -223,6 +223,9 @@ fn the_styles_file_has_wrap_text_and_row_heights() {
         "rows without one take the default"
     );
     assert!(book.is_row_hidden(sheet, 32));
+    assert_eq!(book.hidden_cols(sheet).collect::<Vec<_>>(), [4], "E");
+    assert_eq!(book.col_width(sheet, 4), None, "saved with width 0");
+    assert_eq!(book.col_width(sheet, 3), Some(4.664_062_5));
 }
 
 /// The 1904 file is what this corpus has for the other date system; the

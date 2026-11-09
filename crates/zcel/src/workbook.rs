@@ -5,7 +5,6 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent,
     SharedString, Window, actions, div, prelude::*, px, rgb,
 };
-use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
@@ -134,6 +133,8 @@ const CELL_PAD: f32 = 4.;
 const RESIZE_HANDLE_W: f32 = 6.;
 /// Side of the fill handle at the selection's bottom-right corner.
 const FILL_HANDLE: f32 = 7.;
+/// Thickness of the bar drawn on a header beside hidden rows or columns.
+const HIDDEN_MARK_W: f32 = 3.;
 /// Height of the column headers: that of a default row.
 const HEADER_H: f32 = crate::state::DEFAULT_ROW_H;
 /// Height of a line of text in the grid's font (`text_sm`).
@@ -194,6 +195,10 @@ actions!(
         DeleteColumns,
         InsertLines,
         DeleteLines,
+        HideRows,
+        UnhideRows,
+        HideColumns,
+        UnhideColumns,
         FreezePanes,
         FreezeTopRow,
         FreezeFirstColumn,
@@ -239,6 +244,10 @@ mod colors {
     }
     pub fn header_border() -> Rgba {
         rgb(0xd0d0d0)
+    }
+    /// The bar on a header beside hidden rows or columns.
+    pub fn hidden_mark() -> Rgba {
+        rgb(0x8c8c8c)
     }
     pub fn accent() -> Rgba {
         rgb(0x2f6fde)
@@ -631,6 +640,21 @@ impl Workbook {
             .unwrap_or_else(|| self.state.default_col_width())
     }
 
+    /// Hides or shows the rows or columns the selection spans.
+    fn hide_lines(&mut self, axis: Axis, hide: bool, cx: &mut Context<Self>) {
+        let mut result = Ok(());
+        self.update(cx, |s| {
+            if hide {
+                result = s.hide_lines(axis);
+            } else {
+                s.unhide_lines(axis);
+            }
+        });
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e.to_string()));
+        }
+    }
+
     /// Inserts or deletes the rows or columns the selection spans. With no
     /// axis given, columns when whole columns are selected, otherwise rows.
     fn edit_lines(&mut self, insert: bool, axis: Option<Axis>, cx: &mut Context<Self>) {
@@ -728,14 +752,32 @@ impl Workbook {
     }
 
     /// A row or column header that selects its line when clicked, with a
-    /// grab area on its far edge for resizing the line.
+    /// grab area on its far edge for resizing the line and a bar on the
+    /// edges beside hidden lines.
     fn line_header(&self, line: Line, active: bool, cx: &mut Context<Self>) -> Div {
-        let (label, size) = match line {
-            Line::Column(col) => (column_name(col), (self.state.col_width(col), HEADER_H)),
+        let (label, size, axis, index) = match line {
+            Line::Column(col) => (
+                column_name(col),
+                (self.state.col_width(col), HEADER_H),
+                Axis::Cols,
+                col,
+            ),
             Line::Row(row) => (
                 (row + 1).to_string(),
                 (HEADER_W, self.state.row_height(row)),
+                Axis::Rows,
+                row,
             ),
+        };
+        let (hidden_before, hidden_after) = self.state.hidden_beside(axis, index);
+        let mark = |before: bool| {
+            let mark = div().absolute().bg(colors::hidden_mark());
+            match (line, before) {
+                (Line::Column(_), true) => mark.top_0().left_0().w(px(HIDDEN_MARK_W)).h_full(),
+                (Line::Column(_), false) => mark.top_0().right_0().w(px(HIDDEN_MARK_W)).h_full(),
+                (Line::Row(_), true) => mark.left_0().top_0().h(px(HIDDEN_MARK_W)).w_full(),
+                (Line::Row(_), false) => mark.left_0().bottom_0().h(px(HIDDEN_MARK_W)).w_full(),
+            }
         };
         let header = Self::header(label, size, active)
             .overflow_hidden()
@@ -769,7 +811,11 @@ impl Workbook {
                 .cursor(CursorStyle::ResizeRow),
         };
         // The handle hangs over the next header, so clipping is off.
-        header.relative().child(handle)
+        header
+            .relative()
+            .children(hidden_before.then(|| mark(true)))
+            .children(hidden_after.then(|| mark(false)))
+            .child(handle)
     }
 
     fn render_cell(
@@ -874,10 +920,10 @@ impl Workbook {
 
     /// How each visible cell of `row` draws: long text spills right across
     /// empty cells, which then hide their gridlines.
-    fn row_layout(&self, row: u32, cols: &Range<u32>, window: &Window) -> Vec<CellLayout> {
+    fn row_layout(&self, row: u32, cols: &[u32], window: &Window) -> Vec<CellLayout> {
         let mut layout = vec![CellLayout::default(); cols.len()];
         let editing = self.state.editor().map(|_| self.state.active());
-        for (i, col) in cols.clone().enumerate() {
+        for (i, &col) in cols.iter().enumerate() {
             let cell = CellRef::new(row, col);
             let Some(CellValue::Text(text)) = self.state.value(cell) else {
                 continue;
@@ -891,7 +937,7 @@ impl Workbook {
             let mut width = self.state.col_width(col);
             let mut end = i;
             while width < needed && end + 1 < layout.len() {
-                let next = CellRef::new(row, cols.start + end as u32 + 1);
+                let next = CellRef::new(row, cols[end + 1]);
                 if self.state.is_occupied(next) || editing == Some(next) || merged(next) {
                     break;
                 }
@@ -929,7 +975,6 @@ impl Workbook {
             styling::wrapped_height(window, text, style, width)
         });
 
-        let origin = self.state.origin();
         let frozen = self.state.frozen();
         // Frozen rows first, as many as fit, then the scrolling ones from
         // the origin, the last one partly. Hidden rows take no space;
@@ -942,15 +987,18 @@ impl Workbook {
             self.state
                 .rows_on_screen(grid_h - self.state.frozen_height()),
         );
-        let frozen_cols = (0..frozen.cols)
-            .find(|col| self.state.col_offset(*col) >= grid_w)
-            .unwrap_or(frozen.cols);
+        // Frozen columns first, then the scrolling ones from the origin;
+        // hidden columns take no space and headers keep the real letters.
         // Text spills over empty cells within its own run of columns.
         let col_runs = [
-            0..frozen_cols,
-            origin.col..(origin.col + self.state.visible_cols() + 1).min(MAX_COLS),
+            (0..frozen.cols)
+                .filter(|col| !self.state.is_col_hidden(*col))
+                .take_while(|col| self.state.col_offset(*col) < grid_w)
+                .collect::<Vec<u32>>(),
+            self.state
+                .cols_on_screen(grid_w - self.state.frozen_width()),
         ];
-        let cols: Vec<u32> = col_runs.iter().flat_map(Clone::clone).collect();
+        let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let selection = self.state.selection();
 
         let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
@@ -1306,6 +1354,18 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
             .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
+            .on_action(cx.listener(|this, _: &HideRows, _, cx| {
+                this.hide_lines(Axis::Rows, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &UnhideRows, _, cx| {
+                this.hide_lines(Axis::Rows, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &HideColumns, _, cx| {
+                this.hide_lines(Axis::Cols, true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
+                this.hide_lines(Axis::Cols, false, cx);
+            }))
             .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
             .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
             .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
@@ -1392,6 +1452,14 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
             KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
             KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
             KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
+            // Shift+9 and Shift+0 are reported as either key depending on
+            // the platform.
+            KeyBinding::new(&format!("{m}-9"), HideRows, ctx),
+            KeyBinding::new(&format!("{m}-shift-9"), UnhideRows, ctx),
+            KeyBinding::new(&format!("{m}-("), UnhideRows, ctx),
+            KeyBinding::new(&format!("{m}-0"), HideColumns, ctx),
+            KeyBinding::new(&format!("{m}-shift-0"), UnhideColumns, ctx),
+            KeyBinding::new(&format!("{m}-)"), UnhideColumns, ctx),
             KeyBinding::new(&format!("{m}-f"), Find, ctx),
             KeyBinding::new(&format!("{m}-g"), FindNext, ctx),
             KeyBinding::new(&format!("{m}-shift-g"), FindPrevious, ctx),
@@ -1482,6 +1550,21 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Increase Decimal", IncreaseDecimal),
                 MenuItem::action("Decrease Decimal", DecreaseDecimal),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Row".into(),
+                    items: vec![
+                        MenuItem::action("Hide", HideRows),
+                        MenuItem::action("Unhide", UnhideRows),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Column".into(),
+                    items: vec![
+                        MenuItem::action("Hide", HideColumns),
+                        MenuItem::action("Unhide", UnhideColumns),
+                    ],
+                }),
             ]
             .into_iter()
             .chain(styling::menu_items())

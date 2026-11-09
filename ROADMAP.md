@@ -32,9 +32,9 @@ form), data validation (including the x14 cross-sheet list form), undo/redo,
 xlsx read and write for all of the above, CSV, native macOS menus, and CI on
 three platforms. 355 tests pass.
 
-Not done: hidden columns, hyperlinks, comments, tables, charts, images, pivots,
-print settings, protection, package pass-through on save, scrollbars, menus
-on Linux and Windows, rich clipboard, packaging and releases.
+Not done: hyperlinks, comments, tables, charts, images, pivots, print
+settings, protection, package pass-through on save, scrollbars, menus on
+Linux and Windows, rich clipboard, packaging and releases.
 
 ## Milestones
 
@@ -151,8 +151,8 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   `row_span`, `visible_rows`, `rows_on_screen(height)`; every overlay was
   moved onto them. Rows resize by dragging the header's bottom edge and
   autofit on double-click; row and column resizes (and autofit) are one
-  undo step each. Still to do: a Row Height dialog, dragging a row to zero
-  should hide it.
+  undo step each. Still to do: a Row Height dialog (dragging a row shut
+  hides it since 2026-11-09).
 - **M** ~~Wrap text, indent, rotation and shrink-to-fit~~ Done 2026-11-09:
   all four in `CellStyle` and `StylePatch`, read from and written to
   `styles.xml`, Format > Wrap Text. Wrap, indent and shrink draw; rotation
@@ -162,9 +162,19 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   custom. Remaining: `justify` and `distributed` still read as left and
   centre, and the editor does not wrap while editing.
 
-- **M** Hidden columns, and Hide/Unhide commands for rows and columns with a
-  visual marker in the headers. Rows are only hidden today by filters or by
-  files. `zcel_io/src/layout.rs:345-361`
+- **M** ~~Hidden columns, and Hide/Unhide commands for rows and columns with
+  a visual marker in the headers.~~ Done 2026-11-09. `Book` keeps hidden
+  rows and columns alike (`book/hidden.rs`: `is_line_hidden`,
+  `set_line_hidden`, `step_visible` and the per-axis names); `<col hidden>`
+  is read, including spans to the last column, and written with the
+  column's width, which Excel keeps for when it is shown again (a width of
+  zero in the file means none). The grid skips hidden columns in layout,
+  navigation, jumps and scrolling; Format > Row / Column > Hide and
+  Unhide (Cmd+9, Cmd+Shift+9, Cmd+0, Cmd+Shift+0) act on the lines the
+  selection spans, each as one undo step, and hiding refuses to hide the
+  last visible line of an axis. Headers beside hidden lines carry a grey
+  bar. Dragging a row or column shut hides it, keeping its size. Checked
+  against `corpus/styles.xlsx`, whose column E Excel hid.
 - **M** Font family and size in `CellStyle`, read and written, with menu
   entries. Rendering uses the window font today.
 - **S** Text overflow for right- and centre-aligned cells (leftward and both

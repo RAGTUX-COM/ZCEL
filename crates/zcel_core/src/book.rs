@@ -17,6 +17,7 @@ mod styles;
 mod calc;
 mod conditional;
 mod filter;
+mod hidden;
 mod merges;
 mod names;
 mod sort;
@@ -194,8 +195,11 @@ struct Grid {
     /// Height of the rows without one of their own, in points, when the
     /// sheet's default is not [`DEFAULT_ROW_POINTS`].
     default_row_height: Option<f32>,
-    /// Rows that take no space on screen: filtered out, or hidden in a file.
+    /// Rows that take no space on screen: filtered out, or hidden by
+    /// someone or a file (see `hidden.rs`).
     hidden_rows: BTreeSet<u32>,
+    /// Columns that take no space on screen.
+    hidden_cols: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
     /// Merged ranges, which never overlap.
@@ -282,7 +286,7 @@ impl LinesUndo {
     }
 }
 
-/// A sheet's formats, styles, column widths, hidden rows, filter, frozen
+/// A sheet's formats, styles, column widths, hidden lines, filter, frozen
 /// panes and merged cells, kept to undo moving them.
 #[derive(Debug, Clone)]
 struct Layout {
@@ -293,6 +297,7 @@ struct Layout {
     col_widths: BTreeMap<u32, f32>,
     row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: BTreeSet<u32>,
+    hidden_cols: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
     merges: Vec<CellRange>,
@@ -1097,6 +1102,7 @@ impl Book {
             col_widths: grid.col_widths.clone(),
             row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
+            hidden_cols: grid.hidden_cols.clone(),
             filter: grid.filter.clone(),
             frozen: grid.frozen,
             merges: grid.merges.clone(),
@@ -1143,6 +1149,7 @@ impl Book {
             grid.col_widths = layout.col_widths;
             grid.row_heights = layout.row_heights;
             grid.hidden_rows = layout.hidden_rows;
+            grid.hidden_cols = layout.hidden_cols;
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
             grid.merges = layout.merges;
@@ -1210,6 +1217,7 @@ impl Book {
                         .collect();
                 }
             }
+            hidden::shift_lines(grid, &edit);
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);
             merges::shift_lines(grid, &edit);

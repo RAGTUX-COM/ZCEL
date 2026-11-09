@@ -423,6 +423,9 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
                 for &row in &layout.hidden_rows {
                     book.set_row_hidden(sheet, row, true);
                 }
+                for &col in &layout.hidden_cols {
+                    book.set_col_hidden(sheet, col, true);
+                }
                 book.set_auto_filter(sheet, layout.auto_filter.clone());
                 report.not_understood(NotUnderstood::Filters, Some(name), layout.skipped_filters);
                 for (at, style) in &layout.styles {
@@ -430,7 +433,9 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
                 }
             }
         }
-        None => report.unreadable("column widths, number formats, styles, hidden rows and filters"),
+        None => report.unreadable(
+            "column widths, number formats, styles, hidden rows and columns, and filters",
+        ),
     }
     match conditional::read_conditional_formats(path, &mut report) {
         Some(rules) => {
@@ -495,6 +500,10 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
             // MAX_COLS is 16 384, so every column fits in a u16.
             let pixels = (f64::from(width) * 7.).round() as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
+        }
+        // Hidden after the widths, which the writer keeps for them.
+        for col in book.hidden_cols(sheet) {
+            worksheet.set_column_hidden(col as u16)?;
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
@@ -606,7 +615,8 @@ fn with_1904_dates(bytes: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 /// The sheet's AutoFilter and hidden rows. Rows are hidden as the book
-/// has them rather than by the writer re-running the filter.
+/// has them rather than by the writer re-running the filter (hidden
+/// columns are written with the widths).
 fn write_filter(book: &Book, sheet: SheetId, worksheet: &mut Worksheet) -> Result<(), Error> {
     if let Some(filter) = book.auto_filter(sheet) {
         let r = filter.range;
@@ -1161,11 +1171,18 @@ mod tests {
         book.set_row_hidden(s, 9, true); // outside the filter
         let hidden: Vec<u32> = book.hidden_rows(s).collect();
         assert_eq!(hidden, [3, 4, 9]);
+        // A hidden column keeps its width for when it is shown again.
+        book.set_col_width(s, 3, Some(20.));
+        book.set_col_hidden(s, 3, true);
+        book.set_col_hidden(s, 5, true);
         save(&book, s, &path).unwrap();
 
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         assert_eq!(loaded.hidden_rows(s).collect::<Vec<_>>(), hidden);
+        assert_eq!(loaded.hidden_cols(s).collect::<Vec<_>>(), [3, 5]);
+        assert_eq!(loaded.col_width(s, 3), Some(20.));
+        assert_eq!(loaded.col_width(s, 5), None);
         assert_eq!(loaded.auto_filter(s), book.auto_filter(s));
         // A column that shows nothing has no list to save.
         let mut book = loaded;
