@@ -954,9 +954,20 @@ Exit: a 1,000,000-cell workbook with 50,000 formulas opens in under two
 seconds, scrolls at the display refresh rate, and recalculates a single edit
 in under 16 ms, with benchmarks in CI guarding against regression.
 
-- **S** Criterion or divan benchmarks for load, save, full recalculation,
+- **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
-  construction; `just bench`; a regression check in CI.
+  construction; `just bench`; a regression check in CI.~~ Done 2026-11-09
+  with divan: `crates/zcel_io/benches/engine.rs` (the engine and the file
+  readers) and `grid.rs` (the app's `GridState`, compiled in by path since
+  the app crate is a binary), both over the workbook the exit criterion
+  names, built by `benches/workload.rs`. `just perf-check` runs
+  `examples/perf_check.rs`, which fails when a budget is missed (open 2 s,
+  one edit 16 ms, a screen of cells 2 ms, full recalculation 500 ms, save
+  5 s); CI runs it with the budgets widened fourfold, since shared runners
+  are slow and noisy. Baseline on the development Mac before any M5 work:
+  open 2.4 s, save 1.1 s, full recalculation 146 ms, one edit 12.5 ms,
+  200 exact lookups over 100k rows 1.9 s, inserting a row 1.06 s, the
+  status bar's sums 3 to 4.5 ms per frame.
 - **M** Status bar aggregates computed incrementally or lazily rather than by
   scanning every occupied cell per frame. `zcel/src/workbook.rs:968-982`
 - **M** Style, format and merge lookup in O(log n) or O(1): compact layers

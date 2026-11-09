@@ -1,0 +1,115 @@
+//! Benchmarks of what the app's grid state does for every frame: which
+//! rows and columns are on screen, where they sit, and what the status
+//! bar says about the selection.
+//!
+//! `GridState` lives in the app crate, which is a binary and needs GPUI
+//! to build; it is free of GPUI itself, so its source is compiled into
+//! this benchmark directly rather than through a dependency.
+
+mod workload;
+
+#[allow(dead_code, unused_imports, clippy::all)]
+#[path = "../../zcel/src"]
+mod app {
+    pub mod state;
+}
+use app::state;
+
+use divan::{Bencher, black_box};
+use state::GridState;
+use zcel_core::{Book, CellRange, CellRef, CellValue};
+
+fn main() {
+    divan::main();
+}
+
+fn big_state() -> GridState {
+    thread_local! {
+        static BOOK: &'static Book = Box::leak(Box::new(workload::big_book()));
+    }
+    let mut state = GridState::new(BOOK.with(|book| (*book).clone()));
+    state.set_digit_width(7.);
+    state.set_viewport(1200., 1900.);
+    state
+}
+
+/// Everything the grid asks before drawing a frame, scrolled deep into
+/// the sheet: the rows and columns on screen, their offsets, and each
+/// cell's value, style, format and merge.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn frame_model(bencher: Bencher) {
+    let mut state = big_state();
+    state.scroll_by(30_000, 0);
+    bencher.bench_local(|| {
+        let rows = state.rows_on_screen(1200.);
+        let cols = state.cols_on_screen(1900.);
+        let mut n = 0usize;
+        for &row in &rows {
+            black_box(state.row_offset(row));
+            for &col in &cols {
+                let at = CellRef::new(row, col);
+                black_box(state.col_offset(col));
+                black_box(state.style_at(at));
+                black_box(state.merge_at(at));
+                n += state.display(at).map_or(0, |s| s.len());
+            }
+        }
+        n
+    });
+}
+
+/// The same with two hundred columns given their own widths, scrolled to
+/// the right of them.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn frame_model_custom_widths(bencher: Bencher) {
+    let mut state = big_state();
+    for col in 0..200 {
+        state.set_col_width(col, 40. + (col % 7) as f32 * 9.);
+    }
+    state.scroll_by(30_000, 150);
+    bencher.bench_local(|| {
+        let rows = state.rows_on_screen(1200.);
+        let cols = state.cols_on_screen(1900.);
+        for _ in &rows {
+            for &col in &cols {
+                black_box(state.col_offset(col));
+            }
+        }
+    });
+}
+
+/// What the status bar adds up when a whole column is selected.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn status_bar_whole_column(bencher: Bencher) {
+    let mut state = big_state();
+    state.select_columns(4, false);
+    bencher.bench_local(|| {
+        let (mut count, mut sum) = (0usize, 0f64);
+        for (_, value) in state.values_in(state.selection()) {
+            count += 1;
+            if let CellValue::Number(n) = value {
+                sum += n;
+            }
+        }
+        (count, sum)
+    });
+}
+
+/// And for a small selection in a big sheet.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn status_bar_small_selection(bencher: Bencher) {
+    let state = big_state();
+    let range = CellRange::new(CellRef::new(100, 2), CellRef::new(120, 5));
+    bencher.bench_local(|| state.values_in(range).count());
+}
+
+/// Dragging a column edge: one width change per mouse move.
+#[divan::bench(sample_count = 20, sample_size = 1)]
+fn resize_a_column(bencher: Bencher) {
+    let mut state = big_state();
+    let mut width = 60.;
+    bencher.bench_local(|| {
+        width += 1.;
+        state.set_col_width(3, width);
+    });
+}
