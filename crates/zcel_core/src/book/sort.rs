@@ -252,7 +252,7 @@ impl Book {
         let in_moved = |at: &CellRef| range.contains_col(at.col) && dest.contains_key(&at.row);
         let mut cells: Vec<CellRef> = grid.cells.keys().copied().filter(in_moved).collect();
         cells.sort_unstable();
-        let formats = grid.formats.clone();
+        let formats = grid.formats.to_vec();
         let mut cell_formats: Vec<(CellRef, NumberFormat)> = grid
             .cell_formats
             .iter()
@@ -260,7 +260,7 @@ impl Book {
             .map(|(at, f)| (*at, f.clone()))
             .collect();
         cell_formats.sort_unstable_by_key(|(at, _)| *at);
-        let styles = grid.styles.clone();
+        let styles = grid.styles.to_vec();
         let mut cell_styles: Vec<(CellRef, CellStyle)> = grid
             .cell_styles
             .iter()
@@ -268,7 +268,7 @@ impl Book {
             .map(|(at, s)| (*at, *s))
             .collect();
         cell_styles.sort_unstable_by_key(|(at, _)| *at);
-        let validations = grid.validations.clone();
+        let validations = grid.validations.to_vec();
 
         let taken: Vec<(CellRef, Cell)> = cells
             .iter()
@@ -385,13 +385,13 @@ impl Book {
             touched.push(addr);
         }
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.formats = formats;
+            grid.formats = formats.into();
             grid.cell_formats.retain(|at, _| !in_rows(at));
             grid.cell_formats.extend(cell_formats);
-            grid.styles = styles;
+            grid.styles = styles.into();
             grid.cell_styles.retain(|at, _| !in_rows(at));
             grid.cell_styles.extend(cell_styles);
-            grid.validations = validations;
+            grid.validations = validations.into();
         }
         touched.sort_unstable();
         touched.dedup();

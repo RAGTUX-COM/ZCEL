@@ -280,7 +280,7 @@ impl Book {
     /// formulas that do not parse just never match.
     pub fn set_conditional_rules(&mut self, sheet: SheetId, rules: Vec<ConditionalRule>) {
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.conditional = rules;
+            grid.conditional = rules.into();
         }
     }
 
@@ -429,10 +429,9 @@ impl Book {
         let sheet = eval.sheet;
         let mut look = ConditionalLook::default();
         let mut any = false;
-        for (i, rule) in self.conditional_rules(sheet).iter().enumerate() {
-            if !rule.contains(at) {
-                continue;
-            }
+        let rules = &self.grid(sheet)?.conditional;
+        for &i in rules.hits(at).iter() {
+            let (i, rule) = (i as usize, &rules[i as usize]);
             let Some(cell) = eval.prepared.get(i) else {
                 continue;
             };

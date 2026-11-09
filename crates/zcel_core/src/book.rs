@@ -25,6 +25,7 @@ mod merges;
 mod names;
 mod notes;
 mod sort;
+mod spatial;
 mod spill;
 mod validation;
 mod views;
@@ -42,6 +43,8 @@ pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
+
+use spatial::Indexed;
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
 /// index; larger ones are kept in a list that is scanned on each change.
@@ -212,11 +215,11 @@ impl Cell {
 struct Grid {
     cells: HashMap<CellRef, Cell>,
     /// Number formats applied to ranges, later layers on top.
-    formats: Vec<(CellRange, NumberFormat)>,
+    formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
     cell_formats: HashMap<CellRef, NumberFormat>,
     /// Style changes applied to ranges, later layers on top.
-    styles: Vec<(CellRange, StylePatch)>,
+    styles: Indexed<(CellRange, StylePatch)>,
     /// Styles of single cells, as read from files. Applied layers win.
     cell_styles: HashMap<CellRef, CellStyle>,
     /// Styles whole columns and rows have, as files record them; a
@@ -243,15 +246,15 @@ struct Grid {
     /// of their values (`showFormulas="1"`).
     show_formulas: bool,
     /// Merged ranges, which never overlap.
-    merges: Vec<CellRange>,
+    merges: Indexed<CellRange>,
     /// Hyperlinks and the cells each covers, which never overlap.
-    links: Vec<(CellRange, Hyperlink)>,
+    links: Indexed<(CellRange, Hyperlink)>,
     /// Notes, by the cell they sit on.
     notes: BTreeMap<CellRef, Note>,
     /// Data validation rules, whose cells never overlap.
-    validations: Vec<ValidationRule>,
+    validations: Indexed<ValidationRule>,
     /// Conditional formats, highest priority first.
-    conditional: Vec<ConditionalRule>,
+    conditional: Indexed<ConditionalRule>,
 }
 
 #[derive(Debug, Clone)]
@@ -364,9 +367,9 @@ impl LinesUndo {
 /// panes and merged cells, kept to undo moving them.
 #[derive(Debug, Clone)]
 struct Layout {
-    formats: Vec<(CellRange, NumberFormat)>,
+    formats: Indexed<(CellRange, NumberFormat)>,
     cell_formats: HashMap<CellRef, NumberFormat>,
-    styles: Vec<(CellRange, StylePatch)>,
+    styles: Indexed<(CellRange, StylePatch)>,
     cell_styles: HashMap<CellRef, CellStyle>,
     col_styles: BTreeMap<u32, CellStyle>,
     row_styles: BTreeMap<u32, CellStyle>,
@@ -376,10 +379,10 @@ struct Layout {
     hidden_cols: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
-    merges: Vec<CellRange>,
-    links: Vec<(CellRange, Hyperlink)>,
+    merges: Indexed<CellRange>,
+    links: Indexed<(CellRange, Hyperlink)>,
     notes: BTreeMap<CellRef, Note>,
-    conditional: Vec<ConditionalRule>,
+    conditional: Indexed<ConditionalRule>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -1247,12 +1250,7 @@ impl Book {
     /// the cell (from a file); then the format its input implied.
     pub fn format_at(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
-        let applied = grid
-            .formats
-            .iter()
-            .rev()
-            .find(|(range, _)| range.contains(at))
-            .map(|(_, f)| f);
+        let applied = grid.formats.last_at(at).map(|(_, f)| f);
         match applied.or_else(|| grid.cell_formats.get(&at)) {
             Some(f) if f.is_general() => None,
             Some(f) => Some(f),
@@ -1265,9 +1263,7 @@ impl Book {
     pub fn applied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         let grid = self.grid(sheet)?;
         grid.formats
-            .iter()
-            .rev()
-            .find(|(range, _)| range.contains(at))
+            .last_at(at)
             .map(|(_, f)| f)
             .or_else(|| grid.cell_formats.get(&at))
     }
@@ -1315,7 +1311,7 @@ impl Book {
 
     pub fn set_format_layers(&mut self, sheet: SheetId, layers: Vec<(CellRange, NumberFormat)>) {
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.formats = layers;
+            grid.formats = layers.into();
         }
     }
 

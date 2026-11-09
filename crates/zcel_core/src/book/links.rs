@@ -87,10 +87,7 @@ impl Book {
     /// The link stored on a cell, if any. See [`Book::link_target`] for
     /// the one a HYPERLINK formula gives.
     pub fn hyperlink_at(&self, sheet: SheetId, at: CellRef) -> Option<&Hyperlink> {
-        self.hyperlinks(sheet)
-            .iter()
-            .find(|(r, _)| r.contains(at))
-            .map(|(_, link)| link)
+        self.grid(sheet)?.links.first_at(at).map(|(_, link)| link)
     }
 
     /// Puts `link` on the cells of `range`, taking them out of any other
@@ -105,6 +102,14 @@ impl Book {
     /// Takes the cells of `range` out of every link.
     pub fn clear_hyperlink(&mut self, sheet: SheetId, range: CellRange) {
         if let Some(grid) = self.grid_mut(sheet) {
+            // Left alone when nothing is cut, so the links' index is kept.
+            if !grid
+                .links
+                .iter()
+                .any(|(r, _)| r.intersection(&range).is_some())
+            {
+                return;
+            }
             grid.links = std::mem::take(&mut grid.links)
                 .into_iter()
                 .flat_map(|(r, link)| {
@@ -144,7 +149,7 @@ impl Book {
         LinkSnapshot(
             self.sheets
                 .iter()
-                .map(|s| (s.id, s.grid.links.clone()))
+                .map(|s| (s.id, s.grid.links.to_vec()))
                 .collect(),
         )
     }
@@ -154,7 +159,7 @@ impl Book {
         let current = self.link_snapshot();
         for (sheet, links) in snapshot.0 {
             if let Some(grid) = self.grid_mut(sheet) {
-                grid.links = links;
+                grid.links = links.into();
             }
         }
         current

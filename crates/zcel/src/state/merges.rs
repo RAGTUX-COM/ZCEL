@@ -51,6 +51,37 @@ impl GridState {
         self.book.merges(self.sheet)
     }
 
+    /// The merged ranges with a cell in the frozen panes or among the
+    /// scrolling lines that fill a cell area `width` by `height` pixels:
+    /// the ones a frame may have to draw, however many the sheet holds.
+    pub fn merges_on_screen(&self, width: f32, height: f32) -> Vec<CellRange> {
+        if self.merges().is_empty() {
+            return Vec::new();
+        }
+        let frozen = self.frozen();
+        let span = |frozen: u32, on_screen: Vec<u32>| {
+            let scrolling = match (on_screen.first(), on_screen.last()) {
+                (Some(first), Some(last)) => Some((*first, *last)),
+                _ => None,
+            };
+            [(frozen > 0).then(|| (0, frozen - 1)), scrolling]
+        };
+        let rows = span(frozen.rows, self.rows_on_screen(height));
+        let cols = span(frozen.cols, self.cols_on_screen(width));
+        let mut merges: Vec<CellRange> = Vec::new();
+        for (r0, r1) in rows.into_iter().flatten() {
+            for (c0, c1) in cols.into_iter().flatten() {
+                let pane = CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1));
+                for merge in self.book.merges_in(self.sheet, pane) {
+                    if !merges.contains(&merge) {
+                        merges.push(merge);
+                    }
+                }
+            }
+        }
+        merges
+    }
+
     /// The merged range `at` is part of, if any.
     pub fn merge_at(&self, at: CellRef) -> Option<CellRange> {
         self.book.merge_at(self.sheet, at)

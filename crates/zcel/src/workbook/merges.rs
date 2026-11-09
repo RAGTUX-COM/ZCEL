@@ -135,7 +135,7 @@ impl Workbook {
     /// The merged cells on screen, each drawn once per pane it shows in,
     /// over a cell area `w` by `h`.
     pub(super) fn merge_layer(&self, (w, h): (f32, f32), window: &Window) -> Option<Div> {
-        let merges = self.state.merges();
+        let merges = self.state.merges_on_screen(w, h);
         if merges.is_empty() {
             return None;
         }

@@ -975,9 +975,19 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   more than 20,000 cells (whole columns, a long drag) is summed once it has
   stayed the same for 120 ms, so dragging never adds up a column per mouse
   move.
-- **M** Style, format and merge lookup in O(log n) or O(1): compact layers
-  into a per-cell style index on write, or keep an interval structure.
-  `zcel_core/src/book/styles.rs:15-26`
+- **M** ~~Style, format and merge lookup in O(log n) or O(1): compact layers
+  into a per-cell style index on write, or keep an interval structure.~~
+  Done 2026-11-09 with an interval structure: `book/spatial.rs` holds
+  `Indexed<T>`, a list with an index built lazily from it (256-row tiles
+  cut into bands and runs, built on first use; ranges taller than four
+  tiles, such as whole columns, kept in one list rather than expanded).
+  Any write through the list drops the index, so no mutation can leave
+  it stale. Style layers, format layers, merges, hyperlinks, validation
+  rules and conditional rules use it. A screen of 1,200 cells with
+  100,000 style layers on the sheet went from 103 ms to 45 µs, with
+  10,000 merges from 4 ms to 6 µs; the app's merge layer asks only for
+  the merges on screen. Left linear: the overlap checks when a file with
+  very many merges, links or rules loads, and `styled_cells`.
 - **S** ~~Column offsets via a prefix-sum over custom widths instead of a scan
   per cell.~~ Done 2026-11-09 without the prefix sum: offsets are measured
   from the scroll origin, so `col_span` only needs the custom widths
