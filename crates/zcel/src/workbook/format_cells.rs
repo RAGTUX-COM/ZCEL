@@ -37,6 +37,9 @@ const FAMILIES: [&str; 7] = [
     "Verdana",
 ];
 const SIZES: [f32; 12] = [8., 9., 10., 11., 12., 14., 16., 18., 20., 24., 28., 36.];
+const SIZE_LABELS: [&str; 12] = [
+    "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36",
+];
 
 /// The palette: ten base colours, each in five shades, then ten standard
 /// colours, as other spreadsheets lay them out.
@@ -651,13 +654,16 @@ impl Workbook {
                 })
             })
             .collect();
-        let size_choices = SIZES.map(|s| {
-            let v = (s != DEFAULT_FONT_POINTS).then(|| FontSize::from_points(s));
-            let label: &'static str = Box::leak(format!("{s}").into_boxed_str());
-            Self::fc_choice(label, v, d.style.font_size, cx, |d, v| {
-                d.style.font_size = v
+        let size_choices: Vec<Div> = SIZES
+            .iter()
+            .zip(SIZE_LABELS)
+            .map(|(s, label)| {
+                let v = (*s != DEFAULT_FONT_POINTS).then(|| FontSize::from_points(*s));
+                Self::fc_choice(label, v, d.style.font_size, cx, |d, v| {
+                    d.style.font_size = v
+                })
             })
-        });
+            .collect();
         let underline = [
             ("None", Underline::None),
             ("Single", Underline::Single),

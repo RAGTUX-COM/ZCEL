@@ -586,9 +586,19 @@ clipboard, on all three platforms.
 
 **Dialogs:**
 
-- **M** Format Cells dialog with a custom number format code field and a
+- **M** ~~Format Cells dialog with a custom number format code field and a
   preview, full colour picker, per-side border styles and colours, vertical
-  alignment, protection flags.
+  alignment, protection flags.~~ Done 2026-11-09
+  (`zcel/src/workbook/format_cells.rs`, Cmd/Ctrl+1, Format menu and the
+  cell menu). Tabs: Number (categories, a code field and a live sample
+  from the active cell), Alignment (horizontal, vertical, indent, wrap,
+  shrink), Font (family, size, style, underline, colour), Border (sides,
+  ten line styles, colour, None and Outline), Fill (solid colour) and
+  Protection (locked, hidden). Colours come from a palette of fifty
+  shades and ten standard colours, "automatic", or a hex field. OK applies
+  only the attributes that changed, so untouched attributes keep varying
+  across the selection, as one undo step. No diagonal borders or fill
+  patterns in the dialog yet.
 - **M** Name Manager (list, edit, delete, scope) and a dropdown of names on the
   name box.
 - **M** Multi-key sort dialog with header detection, case option and sort by
