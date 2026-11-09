@@ -1,7 +1,7 @@
 //! A workbook: named sheets of cells whose formulas are kept up to date,
 //! including formulas that read other sheets.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
@@ -17,7 +17,10 @@ mod tables;
 pub use styles::StyleEdit;
 
 mod calc;
+mod cells;
 mod conditional;
+mod deps;
+use deps::FastMap;
 mod derived;
 mod filter;
 mod hidden;
@@ -46,10 +49,6 @@ pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
 use spatial::Indexed;
-
-/// Ranges up to this many cells are expanded into the per-cell dependency
-/// index; larger ones are kept in a list that is scanned on each change.
-const INDEXED_RANGE_CELLS: u64 = 64;
 
 /// Longest sheet name other spreadsheets accept.
 const MAX_SHEET_NAME: usize = 31;
@@ -214,7 +213,7 @@ impl Cell {
 /// One sheet's contents.
 #[derive(Debug, Clone, Default)]
 struct Grid {
-    cells: HashMap<CellRef, Cell>,
+    cells: cells::Cells,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -393,10 +392,8 @@ pub struct Book {
     /// In tab order.
     sheets: Vec<SheetData>,
     next_id: u32,
-    /// Cell → formulas reading it through a reference or a small range.
-    dependents: HashMap<Addr, HashSet<Addr>>,
-    /// Large ranges read by formulas, as `(sheet, range, formula cell)`.
-    wide: Vec<(SheetId, CellRange, Addr)>,
+    /// The formulas reading each cell through the references they hold.
+    dependents: deps::Readers,
     /// Defined names, in the order they were defined.
     names: Vec<DefinedName>,
     /// Volatile formulas and the references they resolved when they ran.
@@ -436,8 +433,7 @@ impl Book {
             date_system: DateSystem::From1900,
             tables: Vec::new(),
             externals: Vec::new(),
-            dependents: HashMap::new(),
-            wide: Vec::new(),
+            dependents: deps::Readers::default(),
             names: Vec::new(),
             calc: calc::Calc::default(),
             settings: calc::CalcSettings::default(),
@@ -641,15 +637,14 @@ impl Book {
                 )
             })
             .collect();
-        let at_list: Vec<CellRef> = self.sheets[index].grid.cells.keys().copied().collect();
+        let at_list: Vec<CellRef> = self.sheets[index].grid.cells.keys().collect();
         let mut cells = Vec::with_capacity(at_list.len());
         for at in at_list {
             if let Some(cell) = self.take(Addr { sheet, at }) {
                 cells.push((at, cell));
             }
         }
-        self.dependents.retain(|addr, _| addr.sheet != sheet);
-        self.wide.retain(|(s, _, _)| *s != sheet);
+        self.dependents.forget_sheet(sheet);
         self.tables.retain(|t| t.sheet != sheet);
         self.calc.forget_sheet(sheet);
         let mut data = self.sheets.remove(index);
@@ -784,23 +779,9 @@ impl Book {
         }
     }
 
-    /// Formula cells (on any sheet) that read anything on `sheet`.
+    /// Formula cells (on any sheet) that read anything on `sheet`, sorted.
     fn formulas_reading(&self, sheet: SheetId) -> Vec<Addr> {
-        let mut out: Vec<Addr> = self
-            .sheets
-            .iter()
-            .flat_map(|data| {
-                data.grid.cells.iter().filter_map(move |(at, cell)| {
-                    let reads = cell.formula()?.deps.iter().any(|(s, _)| *s == sheet);
-                    reads.then_some(Addr {
-                        sheet: data.id,
-                        at: *at,
-                    })
-                })
-            })
-            .collect();
-        out.sort_unstable();
-        out
+        self.dependents.formulas_reading(sheet)
     }
 
     fn data(&self, sheet: SheetId) -> Option<&SheetData> {
@@ -1072,8 +1053,8 @@ impl Book {
         let cells = &self.grid(sheet)?.cells;
         // Arrays spill from occupied cells, so they only ever add to it.
         let spills = self.spill_areas(sheet);
-        let last_row = cells.keys().map(|at| at.row).max()?;
-        let last_col = cells.keys().map(|at| at.col).max()?;
+        let last_row = cells.last_row()?;
+        let last_col = cells.last_col()?;
         let last_row = spills.clone().map(|r| r.end.row).fold(last_row, u32::max);
         let last_col = spills.map(|r| r.end.col).fold(last_col, u32::max);
         Some(CellRange::new(
@@ -1084,20 +1065,16 @@ impl Book {
 
     /// The raw inputs of occupied cells in `range`, in row-major order.
     pub fn inputs_in(&self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, &str)> {
-        let Some(grid) = self.grid(sheet) else {
-            return Vec::new();
-        };
-        let mut out: Vec<(CellRef, &str)> = grid
-            .cells
-            .iter()
-            .filter(|(at, _)| range.contains(**at))
-            .map(|(at, c)| (*at, c.input.as_str()))
-            .collect();
-        out.sort_unstable_by_key(|(at, _)| *at);
-        out
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.cells.range(range))
+            .map(|(at, c)| (at, c.input.as_str()))
+            .collect()
     }
 
-    /// Occupied cells inside `range`, in no particular order.
+    /// Occupied cells inside `range` (in row-major order, though callers
+    /// should not count on it). Takes time in the rows of the range that
+    /// hold something and the cells found, not in the size of the sheet.
     pub fn values_in(
         &self,
         sheet: SheetId,
@@ -1105,9 +1082,8 @@ impl Book {
     ) -> impl Iterator<Item = (CellRef, &CellValue)> {
         self.grid(sheet)
             .into_iter()
-            .flat_map(|g| g.cells.iter())
-            .filter(move |(at, _)| range.contains(**at))
-            .map(|(at, c)| (*at, c.value()))
+            .flat_map(move |g| g.cells.range(range))
+            .map(|(at, c)| (at, c.value()))
     }
 
     /// Clears every cell in `range`.
@@ -1142,24 +1118,26 @@ impl Book {
 
         // Nearest occupied cell beyond `from` on the same line, without
         // walking up to a million empty cells.
-        let ahead = |at: &CellRef| match dir {
-            Direction::Up => at.col == from.col && at.row < from.row,
-            Direction::Down => at.col == from.col && at.row > from.row,
-            Direction::Left => at.row == from.row && at.col < from.col,
-            Direction::Right => at.row == from.row && at.col > from.col,
-        };
-        let distance = |at: &CellRef| from.row.abs_diff(at.row) + from.col.abs_diff(at.col);
-        self.grid(sheet)
-            .into_iter()
-            .flat_map(|g| g.cells.keys())
-            .filter(|at| ahead(at))
-            .min_by_key(|at| distance(at))
-            .copied()
-            .unwrap_or_else(|| {
-                let (dr, dc) = dir.delta();
-                let far = i64::from(MAX_ROWS.max(MAX_COLS));
-                from.offset(dr * far, dc * far)
-            })
+        let cells = self.grid(sheet).map(|g| &g.cells);
+        let found = cells.and_then(|cells| match dir {
+            Direction::Up => cells
+                .next_in_col(from.col, from.row, false)
+                .map(|row| CellRef::new(row, from.col)),
+            Direction::Down => cells
+                .next_in_col(from.col, from.row, true)
+                .map(|row| CellRef::new(row, from.col)),
+            Direction::Left => cells
+                .next_in_row(from.row, from.col, false)
+                .map(|col| CellRef::new(from.row, col)),
+            Direction::Right => cells
+                .next_in_row(from.row, from.col, true)
+                .map(|col| CellRef::new(from.row, col)),
+        });
+        found.unwrap_or_else(|| {
+            let (dr, dc) = dir.delta();
+            let far = i64::from(MAX_ROWS.max(MAX_COLS));
+            from.offset(dr * far, dc * far)
+        })
     }
 
     fn content_of(
@@ -1234,10 +1212,7 @@ impl Book {
                     .cells
                     .iter()
                     .filter(|(_, c)| c.formula().is_some())
-                    .map(move |(at, _)| Addr {
-                        sheet: s.id,
-                        at: *at,
-                    })
+                    .map(move |(at, _)| Addr { sheet: s.id, at })
             })
             .collect();
         self.recalculate(&formulas);
@@ -1475,7 +1450,11 @@ impl Book {
         let grid = self.grid(sheet).ok_or(LinesError::NoSuchSheet)?;
         if edit.insert {
             let room = edit.axis.size() - edit.count;
-            if grid.cells.keys().any(|at| edit.axis.of(*at) >= room) {
+            let last = match edit.axis {
+                Axis::Rows => grid.cells.last_row(),
+                Axis::Cols => grid.cells.last_col(),
+            };
+            if last.is_some_and(|line| line >= room) {
                 return Err(LinesError::WouldPushOff(edit.axis));
             }
         }
@@ -1569,9 +1548,20 @@ impl Book {
     /// and where they were, and every cell that needs recalculating.
     fn shift_lines(&mut self, sheet: SheetId, edit: LineEdit) -> (Vec<(Addr, Cell)>, Vec<Addr>) {
         let readers = self.formulas_reading(sheet);
-        let mut rewrites: HashMap<Addr, String> = HashMap::new();
+        let mut rewrites: FastMap<Addr, String> = FastMap::default();
         for &addr in &readers {
-            let input = &self.cell(addr).expect("formula cells exist").input;
+            let cell = self.cell(addr).expect("formula cells exist");
+            // References that all end before the edit read the same cells
+            // afterwards, in the same words.
+            let reaches = cell.formula().is_some_and(|f| {
+                f.deps.iter().any(|(s, r)| {
+                    *s == sheet && edit.axis.of(r.start).max(edit.axis.of(r.end)) >= edit.start
+                })
+            });
+            if !reaches {
+                continue;
+            }
+            let input = &cell.input;
             let src = input.strip_prefix('=').unwrap_or(input);
             let on_edited_sheet = |name: Option<&str>| match name {
                 None => addr.sheet == sheet,
@@ -1625,65 +1615,117 @@ impl Book {
             styles::shift_line_styles(grid, &edit);
         }
 
-        let mut affected: Vec<Addr> = self
-            .grid(sheet)
+        // Cells move as they are, whole rows at a time; formulas that move
+        // or whose text changes are unlinked first and relinked where they
+        // land, the latter rewritten in place.
+        let moved = |addr: &Addr| addr.sheet == sheet && edit.axis.of(addr.at) >= edit.start;
+        // A cell moving in or out of a spill's way changes it; without
+        // spills on the sheet, every formula reading a moving cell is among
+        // `readers` already.
+        let spills_here = self.calc.spills.anchors_on(sheet).next().is_some();
+        let mut moving: Vec<(CellRef, Vec<(SheetId, CellRange)>)> = Vec::new();
+        let mut values: Vec<CellRef> = Vec::new();
+        if let Some(grid) = self.grid(sheet) {
+            for (at, cell) in grid.cells.range(lines_from(edit.axis, edit.start)) {
+                match cell.formula() {
+                    Some(f) => moving.push((at, f.deps.clone())),
+                    None if spills_here => values.push(at),
+                    None => {}
+                }
+            }
+        }
+        let mut in_place: Vec<Addr> = rewrites.keys().filter(|a| !moved(a)).copied().collect();
+        in_place.sort_unstable();
+        for &addr in &in_place {
+            let deps = self
+                .cell(addr)
+                .and_then(Cell::formula)
+                .map(|f| f.deps.clone());
+            self.unlink(addr, &deps.unwrap_or_default());
+            self.calc.forget(addr);
+            self.calc.spills.vacated(addr);
+        }
+        for (at, deps) in &moving {
+            let addr = Addr { sheet, at: *at };
+            self.unlink(addr, deps);
+            self.calc.forget(addr);
+        }
+        if spills_here {
+            for at in moving.iter().map(|(at, _)| at).chain(&values) {
+                self.calc.spills.vacated(Addr { sheet, at: *at });
+            }
+        }
+        let deleted = self
+            .grid_mut(sheet)
+            .map(|g| g.cells.shift(&edit))
+            .unwrap_or_default();
+        let mut before: Vec<(Addr, Cell)> = deleted
             .into_iter()
-            .flat_map(|g| g.cells.keys())
-            .filter(|at| edit.axis.of(**at) >= edit.start)
-            .map(|at| Addr { sheet, at: *at })
-            .chain(rewrites.keys().copied())
+            .map(|(at, cell)| (Addr { sheet, at }, cell))
             .collect();
-        affected.sort_unstable();
-        affected.dedup();
+
         // Readers left in place still read cells that moved or went away.
         let mut touched: Vec<Addr> = readers
             .iter()
-            .filter(|a| affected.binary_search(a).is_err())
+            .filter(|a| !moved(a) && !rewrites.contains_key(*a))
             .copied()
             .collect();
-
-        // Take everything out before putting anything back, so cells cannot
-        // land on cells that have yet to move.
-        let taken: Vec<(Addr, Cell)> = affected
-            .iter()
-            .filter_map(|addr| Some((*addr, self.take(*addr)?)))
-            .collect();
-        let mut before = Vec::new();
-        for (addr, cell) in taken {
-            let to = if addr.sheet == sheet {
-                edit.map_cell(addr.at)
-            } else {
-                Some(addr.at)
-            };
-            let Some(at) = to else {
-                before.push((addr, cell));
+        for (at, deps) in moving {
+            let from = Addr { sheet, at };
+            let Some(to) = edit.map_cell(at) else {
                 continue;
             };
-            let to = Addr {
-                sheet: addr.sheet,
-                at,
-            };
-            match rewrites.remove(&addr) {
+            let to = Addr { sheet, at: to };
+            match rewrites.remove(&from) {
                 Some(input) => {
-                    // Its references moved, not what it computes, so it keeps
-                    // the format it had, and the block it fills.
-                    let implicit = cell.implicit.clone();
-                    let fixed = cell.formula().and_then(|f| f.fixed);
-                    before.push((addr, cell));
-                    let mut content = self.lenient_content(&input);
-                    if let Some((Content::Formula(f), _)) = &mut content {
-                        f.fixed = fixed;
-                    }
-                    self.write(to, &input, content);
-                    if let Some(c) = self.cell_mut(to) {
-                        c.implicit = implicit;
+                    if let Some(old) = self.rewrite_formula(to, input) {
+                        before.push((from, old));
                     }
                 }
-                None => self.put(to, cell),
+                None => self.link(to, &deps),
             }
             touched.push(to);
         }
+        for addr in in_place {
+            let input = rewrites.remove(&addr).expect("listed above");
+            if let Some(old) = self.rewrite_formula(addr, input) {
+                before.push((addr, old));
+            }
+            touched.push(addr);
+        }
+        touched.extend(
+            values
+                .into_iter()
+                .filter_map(|at| edit.map_cell(at))
+                .map(|at| Addr { sheet, at }),
+        );
         (before, touched)
+    }
+
+    /// Replaces an unlinked formula with `input` where it is, linking the
+    /// new one, and returns the cell as it was. Its references moved, not
+    /// what it computes, so it keeps the format it had, and the block it
+    /// fills.
+    fn rewrite_formula(&mut self, addr: Addr, input: String) -> Option<Cell> {
+        let old = self.cell(addr)?;
+        let implicit = old.implicit.clone();
+        let fixed = old.formula().and_then(|f| f.fixed);
+        let (mut content, _) = self.lenient_content(&input)?;
+        if let Content::Formula(f) = &mut content {
+            f.fixed = fixed;
+            f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
+            let deps = f.deps.clone();
+            self.link(addr, &deps);
+        }
+        let cell = self.cell_mut(addr)?;
+        Some(std::mem::replace(
+            cell,
+            Cell {
+                input,
+                content,
+                implicit,
+            },
+        ))
     }
 
     /// The format a new formula takes from what it computes: a date from
@@ -1753,54 +1795,20 @@ impl Book {
 
     fn link(&mut self, formula: Addr, deps: &[(SheetId, CellRange)]) {
         for (sheet, range) in deps {
-            if area(range) <= INDEXED_RANGE_CELLS {
-                for at in cells_of(range) {
-                    let read = Addr { sheet: *sheet, at };
-                    self.dependents.entry(read).or_default().insert(formula);
-                }
-            } else {
-                self.wide.push((*sheet, *range, formula));
-            }
+            self.dependents.insert(*sheet, *range, formula);
         }
     }
 
     fn unlink(&mut self, formula: Addr, deps: &[(SheetId, CellRange)]) {
         for (sheet, range) in deps {
-            if area(range) <= INDEXED_RANGE_CELLS {
-                for at in cells_of(range) {
-                    let read = Addr { sheet: *sheet, at };
-                    if let Some(set) = self.dependents.get_mut(&read) {
-                        set.remove(&formula);
-                        if set.is_empty() {
-                            self.dependents.remove(&read);
-                        }
-                    }
-                }
-            } else if let Some(i) = self
-                .wide
-                .iter()
-                .position(|e| *e == (*sheet, *range, formula))
-            {
-                self.wide.swap_remove(i);
-            }
+            self.dependents.remove(*sheet, *range, formula);
         }
     }
 
-    /// Formula cells that read `addr` directly.
+    /// Formula cells that read `addr` directly, sorted.
     fn dependents_of(&self, addr: Addr) -> Vec<Addr> {
-        let mut out: Vec<Addr> = self
-            .dependents
-            .get(&addr)
-            .into_iter()
-            .flatten()
-            .copied()
-            .collect();
-        out.extend(
-            self.wide
-                .iter()
-                .filter(|(sheet, range, _)| *sheet == addr.sheet && range.contains(addr.at))
-                .map(|(_, _, f)| *f),
-        );
+        let mut out = Vec::new();
+        self.dependents.readers_of(addr, &mut out);
         self.calc.readers_of(addr, &mut out);
         out.sort_unstable();
         out.dedup();
@@ -1912,6 +1920,15 @@ impl CellSource for Book {
 
 fn area(range: &CellRange) -> u64 {
     u64::from(range.rows()) * u64::from(range.cols())
+}
+
+/// Every cell from row (or column) `start` of the sheet onwards.
+fn lines_from(axis: Axis, start: u32) -> CellRange {
+    let last = CellRef::new(MAX_ROWS - 1, MAX_COLS - 1);
+    match axis {
+        Axis::Rows => CellRange::new(CellRef::new(start, 0), last),
+        Axis::Cols => CellRange::new(CellRef::new(0, start), last),
+    }
 }
 
 /// Every coordinate of `range`, row by row.
@@ -2148,7 +2165,7 @@ mod tests {
         assert_eq!(both(&book), ("4".into(), "14".into()));
         // Removing the wide formula stops tracking its range.
         book.set_input(S, at("B2"), "").unwrap();
-        assert!(book.wide.is_empty());
+        assert_eq!(book.dependents.len(), 1);
     }
 
     #[test]
@@ -2258,7 +2275,7 @@ mod tests {
         let mut out = Vec::new();
         for sheet in book.sheet_ids() {
             let grid = book.grid(sheet).unwrap();
-            let mut cells: Vec<_> = grid.cells.keys().copied().collect();
+            let mut cells: Vec<_> = grid.cells.keys().collect();
             cells.sort_unstable();
             for at in cells {
                 let (input, shown) = (book.input(sheet, at), book.display(sheet, at));
@@ -2653,5 +2670,104 @@ mod tests {
         assert_eq!(book.input(S, at("B2")), Some("=A:A"));
         assert_eq!(book.get(S, at("B2")), Some(&CellValue::Number(1.)));
         assert!(book.kept_formula(S, at("B2")).is_some());
+    }
+
+    /// Every value shown on every sheet, with each cell's input.
+    fn everything(book: &Book) -> Vec<String> {
+        let mut out = Vec::new();
+        for sheet in book.sheet_ids() {
+            let Some(used) = book.used_range(sheet) else {
+                continue;
+            };
+            for (at, input) in book.inputs_in(sheet, used) {
+                let shown = book.display(sheet, at);
+                out.push(format!("{sheet:?} {at} {input:?} {shown:?}"));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn incremental_recalculation_matches_recalculating_everything() {
+        // A small deterministic generator, so failures repeat.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |below: u32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % u64::from(below)) as u32
+        };
+        let mut book = Book::new();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        let sheets = [S, other];
+        let (rows, cols) = (25, 6);
+        let mut undo: Option<LinesUndo> = None;
+        for step in 0..1_500 {
+            let sheet = sheets[next(2) as usize];
+            match next(20) {
+                0..=13 => {
+                    let at = CellRef::new(next(rows), next(cols));
+                    // Formulas read only columns to their left, so there
+                    // are no cycles, and line edits keep it so.
+                    let left = |n: u32| crate::column_name(n % at.col.max(1));
+                    let row = |n: u32| n % rows + 1;
+                    let input = match (at.col, next(9)) {
+                        (0, _) | (_, 0..=2) => next(100).to_string(),
+                        (_, 3) => format!("={}{}*2", left(next(9)), row(next(99))),
+                        (_, 4) => {
+                            let (a, b) = (row(next(99)), row(next(99)));
+                            let c = left(next(9));
+                            format!("=SUM({c}{}:{c}{})", a.min(b), a.max(b))
+                        }
+                        (_, 5) => format!("=COUNT({0}:{0})+SUM({0}:{0})", left(next(9))),
+                        (_, 6) => format!(
+                            "=SUM(A{0}:{1}{0})",
+                            row(next(99)),
+                            crate::column_name(at.col - 1)
+                        ),
+                        (_, 7) if sheet == S => format!("=Other!A{}+1", row(next(99))),
+                        _ => String::new(),
+                    };
+                    book.set_input(sheet, at, &input).unwrap();
+                    undo = None;
+                }
+                14 => {
+                    let range = CellRange::new(
+                        CellRef::new(next(rows), next(cols)),
+                        CellRef::new(next(rows), next(cols)),
+                    );
+                    book.clear_range(sheet, range);
+                    undo = None;
+                }
+                15..=17 => {
+                    let axis = if next(3) == 0 { Axis::Cols } else { Axis::Rows };
+                    let start = next(if axis == Axis::Rows { rows } else { cols });
+                    let count = 1 + next(3);
+                    let edit = if next(2) == 0 {
+                        LineEdit::insert(axis, start, count)
+                    } else {
+                        LineEdit::delete(axis, start, count)
+                    };
+                    undo = book.edit_lines(sheet, edit).ok();
+                }
+                // Undo only reverses the latest edit exactly.
+                _ => {
+                    if let Some(u) = undo.take() {
+                        book.undo_lines(u);
+                    }
+                }
+            }
+            if step % 10 == 0 {
+                let mut fresh = book.clone();
+                fresh.calculate_all();
+                assert_eq!(everything(&book), everything(&fresh), "step {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_book_stays_send() {
+        fn send<T: Send>(_: &T) {}
+        send(&Book::new());
     }
 }

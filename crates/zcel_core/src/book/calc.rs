@@ -6,8 +6,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+use super::deps::{FastMap, FastSet, Readers};
 use super::spill::{Spills, intersection};
-use super::{Addr, Book, Cell, Content, INDEXED_RANGE_CELLS, area, cells_of};
+use super::{Addr, Book, Cell, Content, cells_of};
 use crate::formula;
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
@@ -107,10 +108,7 @@ impl Book {
                     .cells
                     .iter()
                     .filter(|(_, c)| c.formula().is_some())
-                    .map(move |(at, _)| Addr {
-                        sheet: s.id,
-                        at: *at,
-                    })
+                    .map(move |(at, _)| Addr { sheet: s.id, at })
             })
             .collect();
         self.recalculate_now(&formulas);
@@ -193,9 +191,9 @@ impl Book {
     fn recalculate_once(&mut self, changed: &[Addr]) {
         // Walk the dependents, recording edges and how many affected cells each
         // formula waits on.
-        let mut edges: HashMap<Addr, Vec<Addr>> = HashMap::new();
-        let mut waiting: HashMap<Addr, usize> = HashMap::new();
-        let mut seen: HashSet<Addr> = changed.iter().copied().collect();
+        let mut edges: FastMap<Addr, Vec<Addr>> = FastMap::default();
+        let mut waiting: FastMap<Addr, usize> = FastMap::default();
+        let mut seen: FastSet<Addr> = changed.iter().copied().collect();
         let mut queue: VecDeque<Addr> = seen.iter().copied().collect();
         while let Some(cell) = queue.pop_front() {
             let deps = self.readers_of(cell);
@@ -220,8 +218,9 @@ impl Book {
             .filter(|c| !waiting.contains_key(c))
             .copied()
             .collect();
-        let mut done: HashSet<Addr> = HashSet::with_capacity(seen.len());
-        let mut deferrals: HashMap<Addr, u8> = HashMap::new();
+        let mut done: FastSet<Addr> =
+            FastSet::with_capacity_and_hasher(seen.len(), Default::default());
+        let mut deferrals: FastMap<Addr, u8> = FastMap::default();
         loop {
             while let Some(cell) = ready.pop() {
                 if let Some(f) = self.cell(cell).and_then(Cell::formula) {
@@ -357,6 +356,18 @@ impl Book {
     }
 
     fn set_result(&mut self, addr: Addr, value: CellValue) {
+        // Leaving an unchanged result alone keeps a row shared with a
+        // clone of the book (see `cells.rs`) from being copied.
+        let same = match (self.cell(addr).map(|c| &c.content), &value) {
+            (Some(Content::Formula(f)), CellValue::Number(n)) => {
+                matches!(f.value, CellValue::Number(m) if m.to_bits() == n.to_bits())
+            }
+            (Some(Content::Formula(f)), v) => f.value == *v,
+            _ => false,
+        };
+        if same {
+            return;
+        }
         if let Some(Cell {
             content: Content::Formula(f),
             ..
@@ -372,8 +383,8 @@ impl Book {
 /// formulas reading it. Each group is one strongly connected part of the
 /// graph.
 fn source_cycles(
-    waiting: &HashMap<Addr, usize>,
-    edges: &HashMap<Addr, Vec<Addr>>,
+    waiting: &FastMap<Addr, usize>,
+    edges: &FastMap<Addr, Vec<Addr>>,
 ) -> Vec<Vec<Addr>> {
     // Tarjan's algorithm over the waiting cells, iteratively.
     let nodes: Vec<Addr> = {
@@ -484,11 +495,9 @@ pub(super) struct Calc {
     circular: BTreeSet<Addr>,
     /// Formula → the references it resolved at run time.
     reads: HashMap<Addr, Vec<(SheetId, CellRange)>>,
-    /// Cell → formulas reading it through a resolved reference, counted
-    /// per reference so overlapping ones unlink cleanly.
-    readers: HashMap<Addr, HashMap<Addr, u32>>,
-    /// Large resolved references, as `(sheet, range, formula)`.
-    wide: Vec<(SheetId, CellRange, Addr)>,
+    /// The formulas reading each cell through a resolved reference,
+    /// counted per reference so overlapping ones unlink cleanly.
+    readers: Readers,
     /// Formulas whose last evaluation made arrays.
     arrays: HashSet<Addr>,
     /// Where array results spill.
@@ -524,19 +533,7 @@ impl Calc {
         }
         self.unlink(formula);
         for &(sheet, range) in reads {
-            if area(&range) <= INDEXED_RANGE_CELLS {
-                for at in cells_of(&range) {
-                    let cell = Addr { sheet, at };
-                    *self
-                        .readers
-                        .entry(cell)
-                        .or_default()
-                        .entry(formula)
-                        .or_default() += 1;
-                }
-            } else {
-                self.wide.push((sheet, range, formula));
-            }
+            self.readers.insert(sheet, range, formula);
         }
         if !reads.is_empty() {
             self.reads.insert(formula, reads.clone());
@@ -554,37 +551,13 @@ impl Calc {
             return;
         };
         for (sheet, range) in old {
-            if area(&range) <= INDEXED_RANGE_CELLS {
-                for at in cells_of(&range) {
-                    let cell = Addr { sheet, at };
-                    let Some(counts) = self.readers.get_mut(&cell) else {
-                        continue;
-                    };
-                    if let Some(n) = counts.get_mut(&formula) {
-                        *n -= 1;
-                        if *n == 0 {
-                            counts.remove(&formula);
-                        }
-                    }
-                    if counts.is_empty() {
-                        self.readers.remove(&cell);
-                    }
-                }
-            } else if let Some(i) = self.wide.iter().position(|e| *e == (sheet, range, formula)) {
-                self.wide.swap_remove(i);
-            }
+            self.readers.remove(sheet, range, formula);
         }
     }
 
     /// Formulas that read `cell` through a resolved reference.
     pub fn readers_of(&self, cell: Addr, out: &mut Vec<Addr>) {
-        out.extend(self.readers.get(&cell).into_iter().flat_map(|m| m.keys()));
-        out.extend(
-            self.wide
-                .iter()
-                .filter(|(sheet, range, _)| *sheet == cell.sheet && range.contains(cell.at))
-                .map(|(_, _, f)| *f),
-        );
+        self.readers.readers_of(cell, out);
     }
 
     /// Forgets a formula that was removed or moved.

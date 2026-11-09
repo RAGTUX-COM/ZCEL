@@ -50,6 +50,14 @@ fn save_million_cells(bencher: Bencher) {
     bencher.bench_local(|| zcel_io::save(book, data(book), &out).expect("save"));
 }
 
+/// What autosave and background saves do on the UI thread before handing
+/// the copy to another thread.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn clone_million_cells(bencher: Bencher) {
+    let book = big_book();
+    bencher.bench_local(|| book.clone());
+}
+
 #[divan::bench(sample_count = 5, sample_size = 1)]
 fn recalculate_everything(bencher: Bencher) {
     bencher

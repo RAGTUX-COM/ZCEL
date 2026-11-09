@@ -384,10 +384,7 @@ impl Book {
             .flat_map(|data| {
                 data.grid.cells.iter().filter_map(move |(at, cell)| {
                     let uses = cell.formula()?.expr.uses_names();
-                    uses.then_some(Addr {
-                        sheet: data.id,
-                        at: *at,
-                    })
+                    uses.then_some(Addr { sheet: data.id, at })
                 })
             })
             .collect();
