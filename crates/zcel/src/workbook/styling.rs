@@ -14,8 +14,22 @@ use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook, primary};
 use crate::state::{DEFAULT_FONT_POINTS, FontToggle, ROW_CHROME};
 
 /// The grid's font size in pixels (`text_sm`), which draws text of
-/// [`DEFAULT_FONT_POINTS`].
+/// [`DEFAULT_FONT_POINTS`] at 100% zoom.
 const FONT_SIZE: f32 = 14.;
+
+thread_local! {
+    /// The zoom the cells are drawn at this frame; see [`set_zoom`].
+    static ZOOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
+}
+
+/// Makes `zoom` the factor cell fonts draw at, for the frame being drawn.
+pub(super) fn set_zoom(zoom: f32) {
+    ZOOM.with(|z| z.set(zoom));
+}
+
+fn zoom() -> f32 {
+    ZOOM.with(std::cell::Cell::get)
+}
 /// Shrink-to-fit never goes below this font size.
 const MIN_FONT_SIZE: f32 = 6.;
 /// Pixels per step of indent.
@@ -281,11 +295,19 @@ pub(super) fn font_px(style: &CellStyle) -> f32 {
     style
         .font_size
         .map_or(FONT_SIZE, |s| FONT_SIZE * s.points() / DEFAULT_FONT_POINTS)
+        * zoom()
 }
 
 /// The height of a line of a cell's text, in pixels.
 pub(super) fn line_px(style: &CellStyle) -> f32 {
     LINE_H * font_px(style) / FONT_SIZE
+}
+
+/// The size a cell's text draws at, at 100% zoom: for the toolbar and
+/// dialogs, which do not zoom.
+#[allow(dead_code)]
+pub(super) fn natural_font_px(style: &CellStyle) -> f32 {
+    font_px(style) / zoom()
 }
 
 /// `el` with its text drawn in a cell's font and colour.

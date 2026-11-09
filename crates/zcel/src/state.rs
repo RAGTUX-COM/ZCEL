@@ -75,6 +75,9 @@ pub const MIN_COL_WIDTH: f32 = 8.;
 pub const DEFAULT_ROW_H: f32 = 24.;
 /// Rows cannot be shorter than this.
 pub const MIN_ROW_H: f32 = 2.;
+/// The zoom range, as a factor.
+pub const MIN_ZOOM: f32 = 0.25;
+pub const MAX_ZOOM: f32 = 4.;
 /// What a cell spends on padding above and below wrapped text, in pixels.
 pub const ROW_CHROME: f32 = 4.;
 /// A width no line of text reaches, for measuring text that does not wrap.
@@ -315,6 +318,8 @@ pub struct GridState {
     fitted: HashMap<SheetId, Fitted>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
+    /// How much larger than their natural size the cells are drawn.
+    zoom: f32,
     /// Width of a digit in the grid's font, in pixels: converts column
     /// widths, which files store in characters, to pixels.
     digit_width: f32,
@@ -378,6 +383,7 @@ impl GridState {
             viewport_width: 100.,
             fitted: HashMap::new(),
             custom_lists: zcel_core::fill::default_lists(),
+            zoom: 1.,
             digit_width: 7.,
             validating: validation::Validating::default(),
             conditional: Default::default(),
@@ -813,13 +819,34 @@ impl GridState {
     /// Pixels for a stored width: as many of our digits as the file's width
     /// holds, plus our own cell padding in place of the file's.
     fn chars_to_pixels(&self, chars: f32) -> f32 {
-        ((chars - STORED_PADDING_CHARS) * self.digit_width + CELL_CHROME)
+        (((chars - STORED_PADDING_CHARS) * self.digit_width + CELL_CHROME) * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
-        (pixels - CELL_CHROME) / self.digit_width + STORED_PADDING_CHARS
+        (pixels / self.zoom - CELL_CHROME) / self.digit_width + STORED_PADDING_CHARS
+    }
+
+    /// How much larger than natural the cells are drawn: 1 is 100%.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Draws the cells `zoom` times their natural size, between a quarter
+    /// and four times, keeping the top-left cell where it is.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        let zoom = (zoom.clamp(MIN_ZOOM, MAX_ZOOM) * 100.).round() / 100.;
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            self.fitted.clear();
+            self.origin = self.clamp_origin(self.origin);
+        }
+    }
+
+    /// Zooms in or out by a step of ten percent.
+    pub fn zoom_by(&mut self, steps: i32) {
+        self.set_zoom(self.zoom + 0.1 * steps as f32);
     }
 
     /// Width of a column nobody has resized, in pixels.
@@ -945,24 +972,24 @@ impl GridState {
 
     /// Pixels for a height in points: the row's share of the default
     /// height, which is [`DEFAULT_ROW_H`] for [`DEFAULT_ROW_POINTS`].
-    fn points_to_pixels(points: f32) -> f32 {
-        (points * DEFAULT_ROW_H / DEFAULT_ROW_POINTS)
+    fn points_to_pixels(&self, points: f32) -> f32 {
+        (points * DEFAULT_ROW_H / DEFAULT_ROW_POINTS * self.zoom)
             .round()
             .max(MIN_ROW_H)
     }
 
-    fn pixels_to_points(pixels: f32) -> f32 {
-        pixels * DEFAULT_ROW_POINTS / DEFAULT_ROW_H
+    fn pixels_to_points(&self, pixels: f32) -> f32 {
+        pixels / self.zoom * DEFAULT_ROW_POINTS / DEFAULT_ROW_H
     }
 
     /// Height of a row nobody has resized on the current sheet, in pixels.
     pub fn default_row_height(&self) -> f32 {
-        Self::points_to_pixels(self.book.default_row_height(self.sheet))
+        self.points_to_pixels(self.book.default_row_height(self.sheet))
     }
 
     /// A row's height in pixels, hidden or not.
     pub fn row_height(&self, row: u32) -> f32 {
-        Self::points_to_pixels(self.book.row_points(self.sheet, row))
+        self.points_to_pixels(self.book.row_points(self.sheet, row))
     }
 
     /// The space a row takes on screen: its height, or none when hidden.
@@ -993,7 +1020,7 @@ impl GridState {
         }
         self.drag_shut(Axis::Rows, row, false);
         let height = height.round();
-        let setting = Some(RowHeight::custom(Self::pixels_to_points(height)));
+        let setting = Some(RowHeight::custom(self.pixels_to_points(height)));
         if self.row_height_setting(row) == setting {
             return;
         }
@@ -1020,7 +1047,7 @@ impl GridState {
     /// changes.
     pub fn fit_row_height(&mut self, row: u32, content: Option<f32>) {
         let before = self.row_height_setting(row);
-        let setting = Self::fitted_setting(self.default_row_height(), content);
+        let setting = self.fitted_setting(self.default_row_height(), content);
         if before == setting {
             return;
         }
@@ -1048,9 +1075,9 @@ impl GridState {
 
     /// The height to store for a row whose wrapped text needs `content`
     /// pixels: none when the default height holds it.
-    fn fitted_setting(default: f32, content: Option<f32>) -> Option<RowHeight> {
+    fn fitted_setting(&self, default: f32, content: Option<f32>) -> Option<RowHeight> {
         let height = content?.round();
-        (height > default).then(|| RowHeight::fitted(Self::pixels_to_points(height)))
+        (height > default).then(|| RowHeight::fitted(self.pixels_to_points(height)))
     }
 
     /// Fits the rows of the current sheet to the text that wraps in them
@@ -1099,7 +1126,7 @@ impl GridState {
         let mut rows: Vec<u32> = needed.keys().copied().collect();
         rows.sort_unstable();
         for &row in &rows {
-            let setting = Self::fitted_setting(default, needed.get(&row).copied());
+            let setting = self.fitted_setting(default, needed.get(&row).copied());
             if self.row_height_setting(row) != setting {
                 self.book.set_row_height(self.sheet, row, setting);
             }
@@ -1138,7 +1165,7 @@ impl GridState {
             .book
             .row_heights_in(self.sheet, lo..hi)
             .filter(|(row, _)| !self.is_row_hidden(*row))
-            .map(|(_, h)| Self::points_to_pixels(h.points) - default)
+            .map(|(_, h)| self.points_to_pixels(h.points) - default)
             .sum();
         sign * (shown as f32 * default + custom)
     }
@@ -3233,6 +3260,33 @@ mod tests {
         assert_eq!(s.book.tab_color(copy), None);
         s.undo(); // duplicate
         assert_eq!(s.book.sheet_ids(), [first]);
+    }
+
+    #[test]
+    fn zoom_scales_rows_and_columns_but_not_what_files_store() {
+        let mut s = state();
+        let (row, col) = (s.row_height(0), s.col_width(0));
+        s.set_col_width(2, 150.);
+        s.record_col_resize(2, None);
+        let chars = s.col_width_setting(2).unwrap();
+        s.zoom_by(10); // 200%
+        assert_eq!(s.zoom(), 2.);
+        assert_eq!(s.row_height(0), row * 2.);
+        assert_eq!(s.col_width(0), col * 2.);
+        assert_eq!(s.col_width(2), 300.);
+        assert_eq!(
+            s.col_width_setting(2),
+            Some(chars),
+            "the stored width is unchanged"
+        );
+        // Resizing while zoomed stores the natural size.
+        s.set_col_width(3, 300.);
+        s.record_col_resize(3, None);
+        assert!((s.col_width_setting(3).unwrap() - chars).abs() < 0.01);
+        s.set_zoom(0.1);
+        assert_eq!(s.zoom(), MIN_ZOOM);
+        s.set_zoom(1.);
+        assert_eq!(s.row_height(0), row);
     }
 
     #[test]

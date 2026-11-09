@@ -34,7 +34,10 @@ pub(super) fn view_menu() -> gpui::Menu {
             MenuItem::action("Show Formulas", ToggleFormulas),
             MenuItem::separator(),
             MenuItem::action("Toolbar", super::toolbar::ToggleToolbar),
-        ],
+        ]
+        .into_iter()
+        .chain(super::status::menu_items())
+        .collect(),
     }
 }
 
