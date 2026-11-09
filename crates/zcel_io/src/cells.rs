@@ -149,13 +149,8 @@ fn input(kind: Option<&str>, raw: &str, strings: &[String]) -> Option<String> {
         } else {
             "FALSE".to_owned()
         }),
-        Some("e") => Some(
-            CellError::ALL
-                .iter()
-                .find(|e| e.to_string() == raw)
-                .unwrap_or(&CellError::NA)
-                .to_string(),
-        ),
+        // An error zcel does not know at all is kept as `#N/A`.
+        Some("e") => Some(CellError::parse(raw).unwrap_or(CellError::NA).to_string()),
         _ => raw.parse::<f64>().ok().map(|n| n.to_string()),
     }
 }
@@ -188,6 +183,8 @@ mod tests {
               <c r="J1" s="3"/>
               <c r="K1" t="str"><f>""</f><v></v></c>
               <c r="L1" t="e"><v>#FIELD!</v></c>
+              <c r="L2" t="e"><v>#NULL!</v></c>
+              <c r="L3" t="e"><v>#FUTURE!</v></c>
               <c r="M1" t="d"><v>2026-11-08</v></c>
               <c r="N1"><v>12</v></c>
             </row></sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>"#;
@@ -202,7 +199,9 @@ mod tests {
             ("G1", "#N/A"),
             ("H1", "Item!"),
             ("I1", "in <line>"),
-            ("L1", "#N/A"),
+            ("L1", "#FIELD!"),
+            ("L2", "#NULL!"),
+            ("L3", "#N/A"),
             ("M1", "'2026-11-08"),
             ("N1", "12"),
         ]

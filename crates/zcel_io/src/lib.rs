@@ -642,7 +642,9 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
         E::Num => CellError::Num,
         E::Ref => CellError::Ref,
         E::Value => CellError::Value,
-        E::NA | E::Null | E::GettingData => CellError::NA,
+        E::NA => CellError::NA,
+        E::Null => CellError::Null,
+        E::GettingData => CellError::GettingData,
     }
 }
 
