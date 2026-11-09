@@ -25,15 +25,18 @@ File references point at the code the item touches.
 ## Where we are (November 2026)
 
 Done: sparse sheet storage, incremental recalculation with a dependency graph,
-186 worksheet functions including dynamic arrays and spilling, number formats
-and date serials, cell styles, merges, freeze panes, sort and AutoFilter,
-find and replace, fill handle, defined names, conditional formatting (2007
-form), data validation (including the x14 cross-sheet list form), undo/redo,
-xlsx read and write for all of the above, CSV, native macOS menus, and CI on
-three platforms. 355 tests pass.
+187 worksheet functions including dynamic arrays and spilling, number formats
+and date serials, cell styles with theme colours, merges, freeze panes, sort
+and AutoFilter with every criterion kind, find and replace, fill handle,
+defined names, conditional formatting (2007 and 2010 forms), data validation
+(including the x14 cross-sheet list form), hyperlinks, notes, undo/redo, xlsx
+read and write for all of the above with package pass-through for
+everything else, read-only .xls, .xlsb and .ods, delimited text, native
+macOS menus, and CI on three platforms. 429 tests pass.
 
-Not done: hyperlinks, comments, tables, charts, images, pivots, print
-settings, protection, menus on Linux and Windows, rich clipboard, packaging and releases.
+Not done: editing threaded comments, tables, charts, images, pivots, a page
+setup dialog, protection enforcement, menus on Linux and Windows, rich
+clipboard, packaging and releases.
 
 ## Milestones
 
