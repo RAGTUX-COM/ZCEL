@@ -354,7 +354,7 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
 }
 
 /// Dark or light text for `fill`, by its luminance.
-fn contrast_text(fill: Color) -> Rgba {
+pub(super) fn contrast_text(fill: Color) -> Rgba {
     let v = fill.to_rgb();
     let (r, g, b) = (
         f32::from(((v >> 16) & 0xff) as u8),
@@ -383,6 +383,30 @@ fn text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
     }
     if style.italic {
         text_style.font_style = FontStyle::Italic;
+    }
+    text_style
+}
+
+/// The style a cell's text is painted in directly: [`text_style`] with
+/// the lines [`styled_text`] gives an element's text.
+pub(super) fn paint_text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
+    let mut text_style = text_style(window, style);
+    text_style.underline = match style.underline {
+        Underline::None => None,
+        Underline::Single => Some(UnderlineStyle {
+            thickness: px(1.),
+            ..Default::default()
+        }),
+        Underline::Double => Some(UnderlineStyle {
+            thickness: px(2.),
+            ..Default::default()
+        }),
+    };
+    if style.strikethrough {
+        text_style.strikethrough = Some(gpui::StrikethroughStyle {
+            thickness: px(1.),
+            ..Default::default()
+        });
     }
     text_style
 }
