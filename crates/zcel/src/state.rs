@@ -138,6 +138,12 @@ enum SheetStep {
     Removed(Box<RemovedSheet>),
     /// A sheet was renamed from this name: name it so again.
     Renamed(SheetId, String),
+    /// A sheet was moved from this position in tab order: put it back.
+    Moved(SheetId, usize),
+    /// A sheet was hidden or shown: give it this visibility again.
+    Visibility(SheetId, zcel_core::SheetVisibility),
+    /// A sheet's tab had this colour: colour it so again.
+    TabColor(SheetId, Option<zcel_core::Color>),
 }
 
 /// How many steps undo keeps, as other spreadsheets do.
@@ -523,6 +529,117 @@ impl GridState {
         }
     }
 
+    /// Records a sheet step as one undoable change.
+    fn record_sheet(&mut self, step: SheetStep, view: View) {
+        self.revision += 1;
+        self.push_change(Change {
+            edits: Vec::new(),
+            formats: None,
+            lines: None,
+            data: None,
+            names: Vec::new(),
+            validation: None,
+            links: None,
+            notes: None,
+            size: None,
+            sheet: Some(step),
+            view,
+        });
+    }
+
+    /// Copies the current sheet to a new one after it and shows the copy,
+    /// as one undoable step.
+    pub fn duplicate_sheet(&mut self) -> Result<(), SheetError> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let view = self.view();
+        let copy = self.book.duplicate_sheet(self.sheet)?;
+        self.record_sheet(SheetStep::Added(copy), view);
+        self.switch_sheet(copy);
+        Ok(())
+    }
+
+    /// Moves `sheet` to position `index` in tab order, as one undoable
+    /// step.
+    pub fn move_sheet(&mut self, sheet: SheetId, index: usize) {
+        let ids = self.book.sheet_ids();
+        let Some(from) = ids.iter().position(|s| *s == sheet) else {
+            return;
+        };
+        let index = index.min(ids.len() - 1);
+        if from == index || !self.commit() {
+            return;
+        }
+        let view = self.view();
+        self.book.move_sheet(sheet, index);
+        self.record_sheet(SheetStep::Moved(sheet, from), view);
+    }
+
+    /// Hides the current sheet, showing a neighbour, as one undoable step.
+    pub fn hide_sheet(&mut self) -> Result<(), SheetError> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let gone = self.sheet;
+        let view = self.view();
+        self.book
+            .set_sheet_visibility(gone, zcel_core::SheetVisibility::Hidden)?;
+        let next = self.neighbour_tab(gone);
+        self.views.insert(gone, view);
+        self.leave_sheet(gone, next);
+        self.record_sheet(
+            SheetStep::Visibility(gone, zcel_core::SheetVisibility::Visible),
+            view,
+        );
+        Ok(())
+    }
+
+    /// Shows a hidden sheet again and switches to it, as one undoable step.
+    pub fn unhide_sheet(&mut self, sheet: SheetId) {
+        if !self.commit() {
+            return;
+        }
+        let before = self.book.sheet_visibility(sheet);
+        if before == zcel_core::SheetVisibility::Visible {
+            return;
+        }
+        let view = self.view();
+        if self
+            .book
+            .set_sheet_visibility(sheet, zcel_core::SheetVisibility::Visible)
+            .is_ok()
+        {
+            self.record_sheet(SheetStep::Visibility(sheet, before), view);
+            self.switch_sheet(sheet);
+        }
+    }
+
+    /// The sheets without tabs, in order, with their names.
+    pub fn hidden_sheets(&self) -> Vec<(SheetId, String)> {
+        self.book
+            .sheet_ids()
+            .into_iter()
+            .filter(|s| self.book.sheet_visibility(*s) == zcel_core::SheetVisibility::Hidden)
+            .map(|s| (s, self.book.sheet_name(s).to_owned()))
+            .collect()
+    }
+
+    /// Colours the current sheet's tab (`None` takes the colour off), as
+    /// one undoable step.
+    pub fn set_tab_color(&mut self, color: Option<zcel_core::Color>) {
+        if !self.commit() {
+            return;
+        }
+        let before = self.book.tab_color(self.sheet);
+        if before == color {
+            return;
+        }
+        let view = self.view();
+        self.book.set_tab_color(self.sheet, color);
+        self.record_sheet(SheetStep::TabColor(self.sheet, before), view);
+    }
+
     /// Renames the current sheet, as one undoable step. Formulas naming it
     /// are rewritten; older steps keep the old name, which is the name
     /// again by the time they are undone.
@@ -593,7 +710,13 @@ impl GridState {
             c.view.sheet == gone
                 || c.edits.iter().any(|(s, _, _)| *s == gone)
                 || match &c.sheet {
-                    Some(SheetStep::Added(s) | SheetStep::Renamed(s, _)) => *s == gone,
+                    Some(
+                        SheetStep::Added(s)
+                        | SheetStep::Renamed(s, _)
+                        | SheetStep::Moved(s, _)
+                        | SheetStep::Visibility(s, _)
+                        | SheetStep::TabColor(s, _),
+                    ) => *s == gone,
                     Some(SheetStep::Removed(r)) => r.id() == gone,
                     None => false,
                 }
@@ -1966,6 +2089,25 @@ impl GridState {
                 self.book.rename_sheet(id, &old).ok()?;
                 Some(SheetStep::Renamed(id, now))
             }
+            SheetStep::Moved(id, index) => {
+                let now = self.book.sheet_ids().iter().position(|s| *s == id)?;
+                self.book.move_sheet(id, index);
+                Some(SheetStep::Moved(id, now))
+            }
+            SheetStep::Visibility(id, visibility) => {
+                let now = self.book.sheet_visibility(id);
+                self.book.set_sheet_visibility(id, visibility).ok()?;
+                if visibility != zcel_core::SheetVisibility::Visible && self.sheet == id {
+                    let next = self.neighbour_tab(id);
+                    self.leave_sheet(id, next);
+                }
+                Some(SheetStep::Visibility(id, now))
+            }
+            SheetStep::TabColor(id, color) => {
+                let now = self.book.tab_color(id);
+                self.book.set_tab_color(id, color);
+                Some(SheetStep::TabColor(id, now))
+            }
         }
     }
 
@@ -3048,6 +3190,49 @@ mod tests {
         assert_eq!(s.selection().to_string(), "A3");
         s.jump(Direction::Down, false);
         assert_eq!(s.active(), CellRef::new(MAX_ROWS - 1, 0));
+    }
+
+    #[test]
+    fn sheets_duplicate_move_hide_and_colour_with_undo() {
+        let mut s = state();
+        let first = s.sheet();
+        s.set_cell(at("A1"), "=1+1").unwrap();
+        s.select(at("A1"), false);
+        s.toggle_font(FontToggle::Bold);
+        s.duplicate_sheet().unwrap();
+        let copy = s.sheet();
+        assert_ne!(copy, first);
+        assert_eq!(s.book.sheet_name(copy), "Sheet1 (2)");
+        assert_eq!(s.input(at("A1")), Some("=1+1"));
+        assert_eq!(s.value(at("A1")), Some(&CellValue::Number(2.)));
+        assert!(s.style_at(at("A1")).bold);
+        assert_eq!(s.book.sheet_ids(), [first, copy]);
+        s.move_sheet(copy, 0);
+        assert_eq!(s.book.sheet_ids(), [copy, first]);
+        s.undo();
+        assert_eq!(s.book.sheet_ids(), [first, copy]);
+        s.set_tab_color(Some(zcel_core::Color::rgb(0xFF0000)));
+        assert_eq!(
+            s.book.tab_color(copy),
+            Some(zcel_core::Color::rgb(0xFF0000))
+        );
+        s.hide_sheet().unwrap();
+        assert_eq!(s.sheet(), first);
+        assert_eq!(s.hidden_sheets().len(), 1);
+        assert_eq!(s.book.visible_sheet_ids(), [first]);
+        assert!(s.hide_sheet().is_err(), "the last tab stays");
+        s.undo();
+        assert_eq!(s.book.visible_sheet_ids(), [first, copy]);
+        s.redo();
+        s.unhide_sheet(copy);
+        assert_eq!(s.sheet(), copy);
+        s.undo();
+        assert_eq!(s.hidden_sheets().len(), 1);
+        s.undo(); // hide
+        s.undo(); // colour
+        assert_eq!(s.book.tab_color(copy), None);
+        s.undo(); // duplicate
+        assert_eq!(s.book.sheet_ids(), [first]);
     }
 
     #[test]

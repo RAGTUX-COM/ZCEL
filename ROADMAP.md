@@ -661,8 +661,13 @@ clipboard, on all three platforms.
   window checks its file's modification time every two seconds; a change
   made elsewhere asks to Reload or Keep This Version (warning when there
   are unsaved changes).
-- **S** Sheet tab bar scrolling, drag to reorder tabs, tab context menu, tab
-  colours, duplicate and hide sheet.
+- **S** ~~Sheet tab bar scrolling, drag to reorder tabs, tab context menu, tab
+  colours, duplicate and hide sheet.~~ Done 2026-11-09. Arrows scroll the
+  tabs when they outgrow the bar, keeping the current one in view;
+  dragging a tab drops the sheet where the mark shows; the tab menu and the
+  Sheet menu offer Duplicate, Hide, Unhide (a list of hidden sheets) and a
+  Tab Color submenu, each an undo step (`Book::duplicate_sheet` copies
+  cells, formatting and settings).
 - **S** Status bar Average, Min, Max, Numerical Count with a picker.
 - **M** ~~Dark mode following `window_appearance`, with theme tokens instead of
   the hard-coded colours.~~ Done 2026-11-09. `zcel/src/workbook/theme.rs`
