@@ -191,8 +191,16 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   default font (Normal style) is not kept, so a book whose default is
   not Calibri 11 saves with Calibri 11 and the cells that used it show
   in the window font; a Font dialog and a font name box are not there.
-- **S** Text overflow for right- and centre-aligned cells (leftward and both
-  ways). `zcel/src/workbook.rs:730-764`
+- **S** ~~Text overflow for right- and centre-aligned cells (leftward and both
+  ways).~~ Done 2026-11-09. `spill_span` in `zcel/src/workbook.rs` picks
+  the run of free cells text runs over: right-aligned text runs left,
+  centred text runs both ways by the same amount and stays centred on
+  its cell, so a blocked side clips it there, as Excel does (checked on
+  screen against Excel 16.114 with a fixture of blocked and free
+  neighbours). The row draws the text where its own cell would put it,
+  indent included, clipped to the cells it may cover; a cell already
+  spilled over from the left is not free to text from its right. Shrunk
+  text no longer spills.
 - **M** Scrollbars, horizontal and vertical, with proportional thumbs over
   the used range plus a margin.
 - **S** Gridlines toggle and Show Formulas mode; read `showGridLines` from
