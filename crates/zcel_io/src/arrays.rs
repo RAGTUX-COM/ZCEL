@@ -304,7 +304,7 @@ mod tests {
                 "LAMBDA(_xlpm.x,_xlop.y,IF(ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(5)",
             ),
             ("MAP(A1:A3,SQRT)", "MAP(A1:A3,_xleta.SQRT)"),
-            ("Apply(SQRT,16)", "APPLY(_xleta.SQRT,16)"),
+            ("Apply(SQRT,16)", "Apply(_xleta.SQRT,16)"),
             ("SUM(MAP(A1:A3,AddOne))", "SUM(MAP(A1:A3,AddOne))"),
             (
                 "LET(f,LAMBDA(x,x*2),f(4))",

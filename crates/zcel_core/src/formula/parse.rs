@@ -994,11 +994,11 @@ pub fn params_to_file(src: &str) -> String {
         let Token::Ident(name) = token else {
             continue;
         };
-        let is_call = tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
+        // A parameter called as a function, `f(4)`, is a parameter still.
         let in_scope = params
             .iter()
             .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to);
-        if in_scope && !is_call && RefText::parse(name).is_none() && copied <= *start {
+        if in_scope && RefText::parse(name).is_none() && copied <= *start {
             out.push_str(&src[copied..*start]);
             out.push_str("_xlpm.");
             copied = *start;
@@ -1089,7 +1089,10 @@ pub fn canonical(src: &str) -> String {
         let Token::Ident(name) = token else {
             continue;
         };
-        let call = matches!(tokens.get(i), Some((Token::LParen, _, _)));
+        // A call of a name that is not a function keeps its case, as Excel
+        // keeps `AddOne(41)`.
+        let call = matches!(tokens.get(i), Some((Token::LParen, _, _)))
+            && functions::is_function(&name.to_ascii_uppercase());
         let keyword = name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
         if call || keyword {
             out.push_str(&src[copied..*start]);
