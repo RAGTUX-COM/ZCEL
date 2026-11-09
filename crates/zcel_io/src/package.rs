@@ -1,0 +1,1598 @@
+//! Saving into the package a book was loaded from. The writer builds a
+//! fresh package holding what the book models; this module puts those
+//! parts into the original package in place of the ones they supersede and
+//! carries every other part through byte for byte: drawings, charts,
+//! pictures, comments, tables, pivot caches, the VBA project, document
+//! properties, printer settings and extensions zcel does not know.
+//!
+//! Three kinds of part are involved. Parts zcel owns outright, the shared
+//! strings, styles and cell metadata, are taken from the generated package.
+//! Parts with content from both sides, the workbook and each worksheet, are
+//! merged element by element: the generated side wins for the elements the
+//! book models and the original is kept for the rest. Everything else is
+//! copied as it was, along with the relationships and content types that
+//! bind it in.
+//!
+//! Sheets are matched by the `sheetId` the file gave them, which the book
+//! remembers, so a sheet keeps its drawings and tables through a rename.
+//! A sheet the book no longer has loses its part; a sheet made in zcel gets
+//! a new one.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
+use zip::ZipArchive;
+use zip::write::SimpleFileOptions;
+
+use crate::{Error, Format};
+
+type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
+
+const WORKSHEET_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet";
+const WORKSHEET_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+const XLSX_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+const XLSM_MAIN: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
+const WORKBOOK: &str = "xl/workbook.xml";
+const WORKBOOK_RELS: &str = "xl/_rels/workbook.xml.rels";
+const CONTENT_TYPES: &str = "[Content_Types].xml";
+const STYLES: &str = "xl/styles.xml";
+const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
+const METADATA: &str = "xl/metadata.xml";
+const THEME: &str = "xl/theme/theme1.xml";
+const CALC_CHAIN: &str = "xl/calcChain.xml";
+const VBA_PROJECT: &str = "xl/vbaProject.bin";
+
+/// Worksheet elements the book models, which the generated sheet supplies.
+const OWNED_SHEET_ELEMENTS: &[&str] = &[
+    "dimension",
+    "sheetFormatPr",
+    "cols",
+    "sheetData",
+    "autoFilter",
+    "mergeCells",
+    "conditionalFormatting",
+    "dataValidations",
+];
+
+/// Worksheet extensions the book models: x14 conditional formatting and
+/// x14 data validations, by their `uri`.
+const OWNED_SHEET_EXTENSIONS: &[&str] = &[
+    "{78C0D931-6437-407D-A8EE-F0AAD7539E65}",
+    "{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}",
+];
+
+/// The order the schema gives a worksheet's children.
+const WORKSHEET_ORDER: &[&str] = &[
+    "sheetPr",
+    "dimension",
+    "sheetViews",
+    "sheetFormatPr",
+    "cols",
+    "sheetData",
+    "sheetCalcPr",
+    "sheetProtection",
+    "protectedRanges",
+    "scenarios",
+    "autoFilter",
+    "sortState",
+    "dataConsolidate",
+    "customSheetViews",
+    "mergeCells",
+    "phoneticPr",
+    "conditionalFormatting",
+    "dataValidations",
+    "hyperlinks",
+    "printOptions",
+    "pageMargins",
+    "pageSetup",
+    "headerFooter",
+    "rowBreaks",
+    "colBreaks",
+    "customProperties",
+    "cellWatches",
+    "ignoredErrors",
+    "smartTags",
+    "drawing",
+    "legacyDrawing",
+    "legacyDrawingHF",
+    "drawingHF",
+    "picture",
+    "oleObjects",
+    "controls",
+    "webPublishItems",
+    "tableParts",
+    "extLst",
+];
+
+/// The order the schema gives the workbook's children.
+const WORKBOOK_ORDER: &[&str] = &[
+    "fileVersion",
+    "fileSharing",
+    "workbookPr",
+    "workbookProtection",
+    "bookViews",
+    "sheets",
+    "functionGroups",
+    "externalReferences",
+    "definedNames",
+    "calcPr",
+    "oleSize",
+    "customWorkbookViews",
+    "pivotCaches",
+    "smartTagPr",
+    "smartTagTypes",
+    "webPublishing",
+    "fileRecoveryPr",
+    "webPublishObjects",
+    "extLst",
+];
+
+/// The order the schema gives the stylesheet's children.
+const STYLES_ORDER: &[&str] = &[
+    "numFmts",
+    "fonts",
+    "fills",
+    "borders",
+    "cellStyleXfs",
+    "cellXfs",
+    "cellStyles",
+    "dxfs",
+    "tableStyles",
+    "colors",
+    "extLst",
+];
+
+/// Whether `bytes` are an xlsx package: a zip with a workbook part.
+pub(crate) fn is_package(bytes: &[u8]) -> bool {
+    ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
+}
+
+/// Whether the package holds a VBA project.
+pub(crate) fn has_macros(bytes: &[u8]) -> bool {
+    ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
+}
+
+/// Each sheet's name and `sheetId` as the file at `path` has them, in tab
+/// order. Empty if the file cannot be read.
+pub(crate) fn sheet_file_ids(path: &Path) -> Vec<(String, u32)> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let Ok(mut zip) = ZipArchive::new(Cursor::new(bytes.as_slice())) else {
+        return Vec::new();
+    };
+    let Some(workbook) = text(&mut zip, WORKBOOK).and_then(|xml| Doc::parse(&xml)) else {
+        return Vec::new();
+    };
+    workbook
+        .child("sheets")
+        .map(|sheets| children(&sheets.xml))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|sheet| {
+            let tag = Tag::parse(&sheet.xml)?;
+            Some((tag.get("name")?, tag.get("sheetId")?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// The `original` package with the parts of `generated` the book models
+/// merged in. `file_ids` gives, for each of the book's sheets in tab order
+/// (the order the generated package has them), the `sheetId` the original
+/// gave it, or `None` for a sheet made since. `target` decides whether the
+/// result is macro-enabled; a VBA project the original has is dropped for
+/// a plain `.xlsx`.
+pub(crate) fn merge(
+    original: &[u8],
+    generated: &[u8],
+    file_ids: &[Option<u32>],
+    target: Format,
+) -> Result<Vec<u8>, Error> {
+    let mut orig = ZipArchive::new(Cursor::new(original)).map_err(zip_error)?;
+    let mut built = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let orig_names: Vec<String> = entry_names(&mut orig)?;
+    let has = |names: &[String], part: &str| names.iter().any(|n| n == part);
+
+    let orig_workbook = parse_part(&mut orig, WORKBOOK)?;
+    let gen_workbook = parse_part(&mut built, WORKBOOK)?;
+    let mut rels = Rels::parse(&required(&mut orig, WORKBOOK_RELS)?)
+        .ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let gen_rels = Rels::parse(&required(&mut built, WORKBOOK_RELS)?)
+        .ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let mut types = Types::parse(&required(&mut orig, CONTENT_TYPES)?)
+        .ok_or_else(|| malformed(CONTENT_TYPES))?;
+    let gen_types = Types::parse(&required(&mut built, CONTENT_TYPES)?)
+        .ok_or_else(|| malformed(CONTENT_TYPES))?;
+
+    let orig_sheets = sheet_entries(&orig_workbook, &rels);
+    let gen_sheets = sheet_entries(&gen_workbook, &gen_rels);
+    if gen_sheets.len() != file_ids.len() {
+        return Err(Error::Xlsx(format!(
+            "the writer produced {} sheets for {} in the book",
+            gen_sheets.len(),
+            file_ids.len()
+        )));
+    }
+
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut removed: HashSet<String> = HashSet::new();
+    let mut added: Vec<(String, Vec<u8>)> = Vec::new();
+
+    // Where each of the book's sheets goes: its original part, or a new one.
+    let mut taken: HashSet<String> = orig_names.iter().cloned().collect();
+    let mut matched: HashSet<u32> = HashSet::new();
+    let mut next_sheet_id = orig_sheets.iter().map(|s| s.sheet_id).max().unwrap_or(0) + 1;
+    let mut placed: Vec<Placed> = Vec::new();
+    for (gen_sheet, file_id) in gen_sheets.iter().zip(file_ids) {
+        let original = file_id.and_then(|id| {
+            orig_sheets
+                .iter()
+                .position(|o| o.sheet_id == id && !matched.contains(&id))
+        });
+        match original {
+            Some(index) => {
+                let o = &orig_sheets[index];
+                matched.insert(o.sheet_id);
+                placed.push(Placed {
+                    tag: gen_sheet.tag.clone(),
+                    sheet_id: o.sheet_id,
+                    rid: o.rid.clone(),
+                    part: o.part.clone(),
+                    original: Some(index),
+                });
+            }
+            None => {
+                let part = fresh_sheet_part(&mut taken);
+                let rid = rels.fresh_id();
+                rels.add(
+                    &rid,
+                    WORKSHEET_REL,
+                    part.strip_prefix("xl/").unwrap_or(&part),
+                );
+                types.add_override(
+                    &part,
+                    &gen_types
+                        .type_of(&gen_sheet.part)
+                        .unwrap_or_else(|| WORKSHEET_TYPE.to_owned()),
+                );
+                placed.push(Placed {
+                    tag: gen_sheet.tag.clone(),
+                    sheet_id: next_sheet_id,
+                    rid,
+                    part,
+                    original: None,
+                });
+                next_sheet_id += 1;
+            }
+        }
+    }
+    for (index, o) in orig_sheets.iter().enumerate() {
+        if placed.iter().any(|p| p.original == Some(index)) {
+            continue;
+        }
+        removed.insert(o.part.clone());
+        removed.insert(rels_part(&o.part));
+        rels.remove(|r| r.id == o.rid);
+        types.remove_part(&o.part);
+    }
+
+    // Differential formats: the original's that something kept still refers
+    // to (table and pivot formats, table styles) stay, renumbered to the
+    // front; the generated ones, which conditional formats refer to, follow.
+    let orig_styles = text(&mut orig, STYLES).and_then(|xml| Doc::parse(&xml));
+    let orig_dxfs: Vec<String> = orig_styles
+        .as_ref()
+        .and_then(|s| s.child("dxfs"))
+        .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
+        .unwrap_or_default();
+    let is_sheet_part = |name: &str| orig_sheets.iter().any(|s| s.part == *name);
+    let owned_part = |name: &str| {
+        [WORKBOOK, STYLES, SHARED_STRINGS, METADATA, CALC_CHAIN].contains(&name)
+            || is_sheet_part(name)
+            || name.ends_with(".rels")
+            || !name.ends_with(".xml")
+            || !name.starts_with("xl/")
+    };
+    let mut referenced: Vec<u32> = Vec::new();
+    let mut scan = |xml: &str| {
+        for_each_dxf_id(xml, |n| {
+            referenced.push(n);
+            None
+        });
+    };
+    for name in orig_names.iter().filter(|n| !owned_part(n)) {
+        if let Some(xml) = text(&mut orig, name) {
+            scan(&xml);
+        }
+    }
+    let mut orig_sheet_docs: HashMap<String, Doc> = HashMap::new();
+    for p in placed.iter().filter(|p| p.original.is_some()) {
+        if let Some(doc) = text(&mut orig, &p.part).and_then(|xml| Doc::parse(&xml)) {
+            for child in &doc.children {
+                if !OWNED_SHEET_ELEMENTS.contains(&local(&child.name)) {
+                    scan(&child.xml);
+                }
+            }
+            orig_sheet_docs.insert(p.part.clone(), doc);
+        }
+    }
+    if let Some(styles) = &orig_styles {
+        for name in ["tableStyles", "extLst"] {
+            if let Some(child) = styles.child(name) {
+                scan(&child.xml);
+            }
+        }
+    }
+    referenced.retain(|&n| (n as usize) < orig_dxfs.len());
+    referenced.sort_unstable();
+    referenced.dedup();
+    let kept_dxf: HashMap<u32, u32> = referenced
+        .iter()
+        .enumerate()
+        .map(|(new, &old)| (old, new as u32))
+        .collect();
+    let kept_dxfs: Vec<String> = referenced
+        .iter()
+        .map(|&old| orig_dxfs[old as usize].clone())
+        .collect();
+    let renumber = |xml: &str| for_each_dxf_id(xml, |n| kept_dxf.get(&n).copied());
+    let offset = kept_dxfs.len() as u32;
+    if !kept_dxf.is_empty() {
+        for name in orig_names.iter().filter(|n| !owned_part(n)) {
+            if let Some(xml) = text(&mut orig, name) {
+                let renumbered = renumber(&xml);
+                if renumbered != xml {
+                    replaced.insert(name.clone(), renumbered.into_bytes());
+                }
+            }
+        }
+    }
+
+    // The sheets.
+    for (p, gen_sheet) in placed.iter().zip(&gen_sheets) {
+        let gen_xml = required(&mut built, &gen_sheet.part)?;
+        let gen_xml = for_each_dxf_id(&gen_xml, |n| Some(n + offset));
+        match p.original {
+            Some(index) if orig_sheets[index].kind.ends_with("/worksheet") => {
+                let orig_doc = orig_sheet_docs
+                    .remove(&p.part)
+                    .ok_or_else(|| malformed(&p.part))?;
+                let merged = merge_sheet(&orig_doc, &gen_xml, &renumber)?;
+                replaced.insert(p.part.clone(), merged.into_bytes());
+            }
+            // A chartsheet or dialog sheet has no cells; it stays as it is.
+            Some(_) => {}
+            None => {
+                added.push((p.part.clone(), gen_xml.into_bytes()));
+                if let Some(rels) = text(&mut built, &rels_part(&gen_sheet.part)) {
+                    added.push((rels_part(&p.part), rels.into_bytes()));
+                }
+            }
+        }
+    }
+
+    // The workbook.
+    let rid_key = orig_sheets
+        .first()
+        .and_then(|s| {
+            s.tag
+                .attrs
+                .iter()
+                .map(|(k, _)| k.clone())
+                .find(|k| k.ends_with(":id"))
+        })
+        .unwrap_or_else(|| "r:id".to_owned());
+    let sheets_xml: String = placed
+        .iter()
+        .map(|p| {
+            let mut tag = p.tag.clone();
+            tag.set("sheetId", p.sheet_id.to_string());
+            tag.remove("r:id");
+            tag.set(&rid_key, p.rid.clone());
+            tag.to_xml("")
+        })
+        .collect();
+    let mut names: Vec<String> = gen_workbook
+        .child("definedNames")
+        .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
+        .unwrap_or_default();
+    // Built-in names (print areas and titles) are the original's to keep,
+    // except the filter range, which the writer defines itself.
+    for child in orig_workbook
+        .children_named("definedNames")
+        .flat_map(|d| children(&d.xml))
+    {
+        let Some((mut tag, inner)) = split_element(&child.xml) else {
+            continue;
+        };
+        let name = tag.get("name").unwrap_or_default();
+        if !name.starts_with("_xlnm.") || name == "_xlnm._FilterDatabase" {
+            continue;
+        }
+        match tag.get("localSheetId") {
+            Some(index) => {
+                let Some(index) = index.parse::<usize>().ok() else {
+                    continue;
+                };
+                let Some(now) = placed.iter().position(|p| p.original == Some(index)) else {
+                    continue;
+                };
+                tag.set("localSheetId", now.to_string());
+                names.push(tag.to_xml(inner));
+            }
+            None => names.push(child.xml.clone()),
+        }
+    }
+    let defined_names = if names.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("<definedNames>{}</definedNames>", names.concat())]
+    };
+    let dates_1904 = gen_workbook
+        .child("workbookPr")
+        .and_then(|pr| Tag::parse(&pr.xml))
+        .and_then(|tag| tag.get("date1904"))
+        .is_some_and(|v| v == "1" || v == "true");
+    let workbook_pr = match (
+        orig_workbook.child("workbookPr"),
+        gen_workbook.child("workbookPr"),
+    ) {
+        (Some(o), _) => {
+            let (mut tag, inner) = split_element(&o.xml).ok_or_else(|| malformed(WORKBOOK))?;
+            if dates_1904 {
+                tag.set("date1904", "1");
+            } else {
+                tag.remove("date1904");
+            }
+            vec![tag.to_xml(inner)]
+        }
+        (None, Some(g)) => vec![g.xml.clone()],
+        (None, None) => Vec::new(),
+    };
+    let active_tab = gen_workbook
+        .child("bookViews")
+        .map(|v| children(&v.xml))
+        .and_then(|views| views.first().and_then(|v| Tag::parse(&v.xml)))
+        .and_then(|tag| tag.get_raw("activeTab"));
+    let book_views = match (
+        orig_workbook.child("bookViews"),
+        gen_workbook.child("bookViews"),
+    ) {
+        (Some(o), _) => {
+            let mut views = children(&o.xml);
+            if let Some(first) = views.first_mut()
+                && let Some((mut tag, inner)) = split_element(&first.xml)
+            {
+                match &active_tab {
+                    Some(tab) => tag.set("activeTab", tab.clone()),
+                    None => tag.remove("activeTab"),
+                }
+                let first_sheet = tag.get("firstSheet").and_then(|s| s.parse::<usize>().ok());
+                if first_sheet.is_some_and(|i| i >= placed.len()) {
+                    tag.remove("firstSheet");
+                }
+                first.xml = tag.to_xml(inner);
+            }
+            let xml: String = views.into_iter().map(|v| v.xml).collect();
+            vec![format!("<bookViews>{xml}</bookViews>")]
+        }
+        (None, Some(g)) => vec![g.xml.clone()],
+        (None, None) => Vec::new(),
+    };
+    // Excel recalculates on open, since the values written are zcel's.
+    let calc_pr = match (orig_workbook.child("calcPr"), gen_workbook.child("calcPr")) {
+        (Some(o), _) => {
+            let (mut tag, inner) = split_element(&o.xml).ok_or_else(|| malformed(WORKBOOK))?;
+            tag.set("fullCalcOnLoad", "1");
+            vec![tag.to_xml(inner)]
+        }
+        (None, Some(g)) => vec![g.xml.clone()],
+        (None, None) => Vec::new(),
+    };
+    let mut workbook_replacements: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    workbook_replacements.insert("sheets", vec![format!("<sheets>{sheets_xml}</sheets>")]);
+    workbook_replacements.insert("definedNames", defined_names);
+    workbook_replacements.insert("workbookPr", workbook_pr);
+    workbook_replacements.insert("bookViews", book_views);
+    workbook_replacements.insert("calcPr", calc_pr);
+    let mut root = orig_workbook.root.clone();
+    add_namespaces(&mut root, &gen_workbook.root);
+    let body = merge_children(
+        &orig_workbook.children,
+        &workbook_replacements,
+        WORKBOOK_ORDER,
+    );
+    replaced.insert(
+        WORKBOOK.to_owned(),
+        format!("{}{}", orig_workbook.prolog, root.to_xml(&body.concat())).into_bytes(),
+    );
+
+    // The calculation chain lists formula cells that may no longer be
+    // there; Excel rebuilds it.
+    if has(&orig_names, CALC_CHAIN) {
+        removed.insert(CALC_CHAIN.to_owned());
+        rels.remove(|r| r.kind.ends_with("/calcChain"));
+        types.remove_part(CALC_CHAIN);
+    }
+    if target != Format::Xlsm && has(&orig_names, VBA_PROJECT) {
+        removed.insert(VBA_PROJECT.to_owned());
+        rels.remove(|r| r.kind.ends_with("/vbaProject"));
+        types.remove_part(VBA_PROJECT);
+    }
+    types.set_type(
+        WORKBOOK,
+        if target == Format::Xlsm {
+            XLSM_MAIN
+        } else {
+            XLSX_MAIN
+        },
+    );
+
+    // Parts the book models outright come from the generated package. The
+    // theme stays the original's, as its colours are what the cells meant.
+    let gen_names = entry_names(&mut built)?;
+    for part in [SHARED_STRINGS, STYLES, METADATA, THEME] {
+        let in_orig = has(&orig_names, part);
+        let in_gen = has(&gen_names, part);
+        let bytes = match part {
+            STYLES => {
+                let gen_styles = required(&mut built, STYLES)?;
+                Some(
+                    merge_styles(orig_styles.as_ref(), &gen_styles, &kept_dxfs, &renumber)?
+                        .into_bytes(),
+                )
+            }
+            _ if in_gen => Some(bytes_of(&mut built, part)?),
+            _ => None,
+        };
+        match (bytes, in_orig) {
+            (Some(bytes), true) if part != THEME => {
+                replaced.insert(part.to_owned(), bytes);
+            }
+            (Some(_), true) => {}
+            (Some(bytes), false) => {
+                let relative = part.strip_prefix("xl/").unwrap_or(part);
+                if let Some(rel) = gen_rels.all().into_iter().find(|r| r.part("xl") == part) {
+                    let id = rels.fresh_id();
+                    rels.add(&id, &rel.kind, relative);
+                }
+                if let Some(content_type) = gen_types.type_of(part) {
+                    types.add_override(part, &content_type);
+                }
+                added.push((part.to_owned(), bytes));
+            }
+            // Shared strings the cells no longer refer to go; metadata the
+            // generated package has no need of is left as it was.
+            (None, true) if part == SHARED_STRINGS => {
+                removed.insert(part.to_owned());
+                rels.remove(|r| r.kind.ends_with("/sharedStrings"));
+                types.remove_part(part);
+            }
+            (None, _) => {}
+        }
+    }
+
+    replaced.insert(WORKBOOK_RELS.to_owned(), rels.to_xml().into_bytes());
+    replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
+
+    // The original's entries in their order, then the new ones.
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default();
+    for i in 0..orig.len() {
+        let entry = orig.by_index(i).map_err(zip_error)?;
+        let name = entry.name().map_err(zip_error)?.into_owned();
+        if removed.contains(&name) {
+            continue;
+        }
+        if let Some(bytes) = replaced.remove(&name) {
+            drop(entry);
+            out.start_file(name, options).map_err(zip_error)?;
+            out.write_all(&bytes)?;
+            continue;
+        }
+        out.raw_copy_file(entry).map_err(zip_error)?;
+    }
+    for (name, bytes) in replaced.into_iter().chain(added) {
+        out.start_file(name, options).map_err(zip_error)?;
+        out.write_all(&bytes)?;
+    }
+    Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
+/// Where one of the book's sheets ends up in the merged package.
+struct Placed {
+    /// The generated `<sheet>` element, with the name and state zcel has.
+    tag: Tag,
+    sheet_id: u32,
+    rid: String,
+    part: String,
+    /// Index into the original's sheets, for one the original had.
+    original: Option<usize>,
+}
+
+/// A `<sheet>` of a workbook part, with the part it refers to.
+struct SheetEntry {
+    sheet_id: u32,
+    rid: String,
+    part: String,
+    /// The relationship type: worksheet, chartsheet, dialogsheet.
+    kind: String,
+    tag: Tag,
+}
+
+fn sheet_entries(workbook: &Doc, rels: &Rels) -> Vec<SheetEntry> {
+    workbook
+        .child("sheets")
+        .map(|s| children(&s.xml))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|sheet| {
+            let tag = Tag::parse(&sheet.xml)?;
+            let sheet_id = tag.get("sheetId")?.parse().ok()?;
+            let rid = tag
+                .attrs
+                .iter()
+                .find(|(k, _)| k == "r:id" || k.ends_with(":id"))
+                .map(|(_, v)| unescape(v))?;
+            let rel = rels.by_id(&rid)?;
+            Some(SheetEntry {
+                sheet_id,
+                rid,
+                part: rel.part("xl"),
+                kind: rel.kind,
+                tag,
+            })
+        })
+        .collect()
+}
+
+/// A worksheet part with the generated sheet's cells, layout, filter,
+/// merges, conditional formats and validations in place of the original's,
+/// and everything else as the original had it. `renumber` maps the
+/// differential format ids the kept elements refer to.
+fn merge_sheet(
+    orig: &Doc,
+    gen_xml: &str,
+    renumber: &dyn Fn(&str) -> String,
+) -> Result<String, Error> {
+    let built = Doc::parse(gen_xml).ok_or_else(|| malformed("a generated worksheet"))?;
+    let mut root = orig.root.clone();
+    add_namespaces(&mut root, &built.root);
+    let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for name in OWNED_SHEET_ELEMENTS {
+        replace.insert(
+            name,
+            built.children_named(name).map(|c| c.xml.clone()).collect(),
+        );
+    }
+    replace.insert(
+        "sheetPr",
+        merge_sheet_pr(orig.child("sheetPr"), built.child("sheetPr")),
+    );
+    replace.insert(
+        "sheetViews",
+        merge_sheet_views(orig.child("sheetViews"), built.child("sheetViews")),
+    );
+    replace.insert(
+        "extLst",
+        merge_extensions(orig.child("extLst"), built.child("extLst")),
+    );
+    let kept: Vec<Child> = orig
+        .children
+        .iter()
+        .map(|c| Child {
+            name: c.name.clone(),
+            xml: renumber(&c.xml),
+        })
+        .collect();
+    let body = merge_children(&kept, &replace, WORKSHEET_ORDER);
+    Ok(format!("{}{}", orig.prolog, root.to_xml(&body.concat())))
+}
+
+/// The original's sheet properties (code name, tab colour, outline and
+/// page setup properties) with the generated filter mode.
+fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
+    match (orig, built) {
+        (None, None) => Vec::new(),
+        (None, Some(g)) => vec![g.xml.clone()],
+        (Some(o), built) => {
+            let Some((mut tag, inner)) = split_element(&o.xml) else {
+                return vec![o.xml.clone()];
+            };
+            let filter_mode = built
+                .and_then(|g| Tag::parse(&g.xml))
+                .and_then(|t| t.get_raw("filterMode"));
+            match filter_mode {
+                Some(v) => tag.set("filterMode", v),
+                None => tag.remove("filterMode"),
+            }
+            vec![tag.to_xml(inner)]
+        }
+    }
+}
+
+/// The first view with the original's zoom, direction and other settings
+/// under the generated gridlines, formulas, tab and pane; the original's
+/// selection stays while the panes are as they were.
+fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
+    let gen_views = built.map(|g| children(&g.xml)).unwrap_or_default();
+    let orig_views = orig.map(|o| children(&o.xml)).unwrap_or_default();
+    let Some(first_gen) = gen_views.first() else {
+        return orig.map(|o| vec![o.xml.clone()]).unwrap_or_default();
+    };
+    let Some((gen_tag, _)) = split_element(&first_gen.xml) else {
+        return vec![built.map(|g| g.xml.clone()).unwrap_or_default()];
+    };
+    let gen_children = children(&first_gen.xml);
+    let (mut tag, orig_children) = match orig_views.first().and_then(|o| split_element(&o.xml)) {
+        Some((tag, _)) => (tag, children(&orig_views[0].xml)),
+        None => (gen_tag.clone(), Vec::new()),
+    };
+    for (k, v) in &gen_tag.attrs {
+        tag.set(k, v.clone());
+    }
+    for k in ["showGridLines", "showFormulas", "tabSelected"] {
+        if !gen_tag.has(k) {
+            tag.remove(k);
+        }
+    }
+    let has_pane = |cs: &[Child]| cs.iter().any(|c| local(&c.name) == "pane");
+    let inner = if has_pane(&gen_children) {
+        gen_children
+    } else if has_pane(&orig_children) {
+        // Unfrozen: the selections referred to panes that are gone.
+        Vec::new()
+    } else if !orig_children.is_empty() {
+        orig_children
+    } else {
+        gen_children
+    };
+    let inner: String = inner.into_iter().map(|c| c.xml).collect();
+    let mut views = vec![tag.to_xml(&inner)];
+    views.extend(orig_views.into_iter().skip(1).map(|v| v.xml));
+    vec![format!("<sheetViews>{}</sheetViews>", views.concat())]
+}
+
+/// The original's extensions other than those the book models, then the
+/// generated ones.
+fn merge_extensions(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
+    let mut exts: Vec<String> = orig
+        .map(|o| children(&o.xml))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|ext| {
+            let uri = Tag::parse(&ext.xml)
+                .and_then(|t| t.get("uri"))
+                .unwrap_or_default()
+                .to_uppercase();
+            !OWNED_SHEET_EXTENSIONS.contains(&uri.as_str())
+        })
+        .map(|ext| ext.xml)
+        .collect();
+    exts.extend(
+        built
+            .map(|g| children(&g.xml))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|ext| ext.xml),
+    );
+    if exts.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("<extLst>{}</extLst>", exts.concat())]
+    }
+}
+
+/// The generated stylesheet with the kept differential formats in front of
+/// its own, and the original's table styles, colours and extensions.
+fn merge_styles(
+    orig: Option<&Doc>,
+    gen_xml: &str,
+    kept_dxfs: &[String],
+    renumber: &dyn Fn(&str) -> String,
+) -> Result<String, Error> {
+    let built = Doc::parse(gen_xml).ok_or_else(|| malformed(STYLES))?;
+    let mut dxfs: Vec<String> = kept_dxfs.to_vec();
+    if let Some(d) = built.child("dxfs") {
+        dxfs.extend(children(&d.xml).into_iter().map(|c| c.xml));
+    }
+    let dxfs_xml = if dxfs.is_empty() {
+        r#"<dxfs count="0"/>"#.to_owned()
+    } else {
+        format!(r#"<dxfs count="{}">{}</dxfs>"#, dxfs.len(), dxfs.concat())
+    };
+    let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    replace.insert("dxfs", vec![dxfs_xml]);
+    let mut root = built.root.clone();
+    if let Some(orig) = orig {
+        add_namespaces(&mut root, &orig.root);
+        for name in ["tableStyles", "colors", "extLst"] {
+            if let Some(child) = orig.child(name) {
+                replace.insert(name, vec![renumber(&child.xml)]);
+            }
+        }
+    }
+    let body = merge_children(&built.children, &replace, STYLES_ORDER);
+    Ok(format!("{}{}", built.prolog, root.to_xml(&body.concat())))
+}
+
+/// `original`'s children with those named in `replace` swapped for the
+/// given elements (none to drop them), in place of the first original of
+/// that name or, when there was none, at the place `order` gives the name.
+/// Children `order` does not know stay where they were.
+fn merge_children(
+    original: &[Child],
+    replace: &BTreeMap<&str, Vec<String>>,
+    order: &[&str],
+) -> Vec<String> {
+    let rank = |name: &str| order.iter().position(|n| *n == name);
+    let mut pending: Vec<(usize, &str)> = replace
+        .keys()
+        .filter(|name| !original.iter().any(|c| local(&c.name) == **name))
+        .filter_map(|name| Some((rank(name)?, *name)))
+        .collect();
+    pending.sort_unstable();
+    let mut pending = pending.into_iter().peekable();
+    let mut out = Vec::new();
+    let mut done: HashSet<&str> = HashSet::new();
+    for child in original {
+        let name = local(&child.name);
+        if let Some(r) = rank(name) {
+            while let Some(&(pr, pname)) = pending.peek() {
+                if pr >= r {
+                    break;
+                }
+                out.extend(replace[pname].iter().cloned());
+                pending.next();
+            }
+        }
+        if let Some((key, replacement)) = replace.get_key_value(name) {
+            if done.insert(key) {
+                out.extend(replacement.iter().cloned());
+            }
+            continue;
+        }
+        out.push(child.xml.clone());
+    }
+    for (_, name) in pending {
+        out.extend(replace[name].iter().cloned());
+    }
+    out
+}
+
+/// Adds to `tag` the namespace declarations `from` has that it lacks, and
+/// the ignorable prefixes.
+fn add_namespaces(tag: &mut Tag, from: &Tag) {
+    for (k, v) in &from.attrs {
+        if k.starts_with("xmlns") && !tag.has(k) {
+            tag.attrs.push((k.clone(), v.clone()));
+        }
+    }
+    if let Some(theirs) = from.get_raw("mc:Ignorable") {
+        let mut ours: Vec<String> = tag
+            .get_raw("mc:Ignorable")
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        for prefix in theirs.split_whitespace() {
+            if !ours.iter().any(|p| p == prefix) {
+                ours.push(prefix.to_owned());
+            }
+        }
+        tag.set("mc:Ignorable", ours.join(" "));
+    }
+}
+
+/// `xml` with every `dxfId`-like attribute value (`dxfId`, `dataDxfId`,
+/// `headerRowDxfId` and so on) passed through `map`, replaced where it
+/// returns a new id.
+fn for_each_dxf_id(xml: &str, mut map: impl FnMut(u32) -> Option<u32>) -> String {
+    const NEEDLE: &str = "xfId=\"";
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    loop {
+        let found = rest
+            .match_indices(NEEDLE)
+            .find(|(i, _)| *i > 0 && matches!(rest.as_bytes()[i - 1], b'd' | b'D'));
+        let Some((i, _)) = found else {
+            out.push_str(rest);
+            return out;
+        };
+        let value_start = i + NEEDLE.len();
+        let Some(len) = rest[value_start..].find('"') else {
+            out.push_str(rest);
+            return out;
+        };
+        let digits = &rest[value_start..value_start + len];
+        out.push_str(&rest[..value_start]);
+        match digits.parse::<u32>().ok().and_then(&mut map) {
+            Some(n) => out.push_str(&n.to_string()),
+            None => out.push_str(digits),
+        }
+        rest = &rest[value_start + len..];
+    }
+}
+
+fn fresh_sheet_part(taken: &mut HashSet<String>) -> String {
+    (1..)
+        .map(|n| format!("xl/worksheets/sheet{n}.xml"))
+        .find(|name| taken.insert(name.clone()))
+        .expect("some number is free")
+}
+
+/// The relationships part of `part`: `xl/worksheets/sheet1.xml` has
+/// `xl/worksheets/_rels/sheet1.xml.rels`.
+fn rels_part(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+/// The part a relationship target names, relative to the part in `base`.
+fn resolve(base: &str, target: &str) -> String {
+    if let Some(absolute) = target.strip_prefix('/') {
+        return absolute.to_owned();
+    }
+    let mut segments: Vec<&str> = base.split('/').filter(|s| !s.is_empty()).collect();
+    for segment in target.split('/') {
+        match segment {
+            ".." => {
+                segments.pop();
+            }
+            "" | "." => {}
+            s => segments.push(s),
+        }
+    }
+    segments.join("/")
+}
+
+// ---- Relationships and content types -----------------------------------
+
+struct Rel {
+    id: String,
+    kind: String,
+    target: String,
+}
+
+impl Rel {
+    /// The part the relationship points at, from a part in `base`.
+    fn part(&self, base: &str) -> String {
+        resolve(base, &self.target)
+    }
+}
+
+struct Rels {
+    doc: Doc,
+}
+
+impl Rels {
+    fn parse(xml: &str) -> Option<Self> {
+        Doc::parse(xml).map(|doc| Self { doc })
+    }
+
+    fn all(&self) -> Vec<Rel> {
+        self.doc
+            .children_named("Relationship")
+            .filter_map(|c| {
+                let tag = Tag::parse(&c.xml)?;
+                Some(Rel {
+                    id: tag.get("Id")?,
+                    kind: tag.get("Type")?,
+                    target: tag.get("Target")?,
+                })
+            })
+            .collect()
+    }
+
+    fn by_id(&self, id: &str) -> Option<Rel> {
+        self.all().into_iter().find(|r| r.id == id)
+    }
+
+    fn fresh_id(&self) -> String {
+        let max = self
+            .all()
+            .iter()
+            .filter_map(|r| r.id.strip_prefix("rId")?.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0);
+        format!("rId{}", max + 1)
+    }
+
+    fn add(&mut self, id: &str, kind: &str, target: &str) {
+        self.doc.children.push(Child {
+            name: "Relationship".to_owned(),
+            xml: format!(
+                r#"<Relationship Id="{}" Type="{}" Target="{}"/>"#,
+                escape(id),
+                escape(kind),
+                escape(target)
+            ),
+        });
+    }
+
+    fn remove(&mut self, drop: impl Fn(&Rel) -> bool) {
+        self.doc.children.retain(|c| {
+            let Some(tag) = Tag::parse(&c.xml) else {
+                return true;
+            };
+            let rel = Rel {
+                id: tag.get("Id").unwrap_or_default(),
+                kind: tag.get("Type").unwrap_or_default(),
+                target: tag.get("Target").unwrap_or_default(),
+            };
+            !drop(&rel)
+        });
+    }
+
+    fn to_xml(&self) -> String {
+        self.doc.to_xml()
+    }
+}
+
+struct Types {
+    doc: Doc,
+}
+
+impl Types {
+    fn parse(xml: &str) -> Option<Self> {
+        Doc::parse(xml).map(|doc| Self { doc })
+    }
+
+    /// The content type of `part`, by override or by extension.
+    fn type_of(&self, part: &str) -> Option<String> {
+        let name = format!("/{part}");
+        let tags: Vec<Tag> = self
+            .doc
+            .children
+            .iter()
+            .filter_map(|c| Tag::parse(&c.xml))
+            .collect();
+        if let Some(t) = tags
+            .iter()
+            .find(|t| local(&t.name) == "Override" && t.get("PartName").as_deref() == Some(&name))
+        {
+            return t.get("ContentType");
+        }
+        let extension = part.rsplit('.').next()?;
+        tags.iter()
+            .find(|t| {
+                local(&t.name) == "Default"
+                    && t.get("Extension")
+                        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+            })
+            .and_then(|t| t.get("ContentType"))
+    }
+
+    fn remove_part(&mut self, part: &str) {
+        let name = format!("/{part}");
+        self.doc.children.retain(|c| {
+            Tag::parse(&c.xml)
+                .and_then(|t| t.get("PartName"))
+                .is_none_or(|p| p != name)
+        });
+    }
+
+    fn add_override(&mut self, part: &str, content_type: &str) {
+        self.remove_part(part);
+        self.doc.children.push(Child {
+            name: "Override".to_owned(),
+            xml: format!(
+                r#"<Override PartName="/{}" ContentType="{}"/>"#,
+                escape(part),
+                escape(content_type)
+            ),
+        });
+    }
+
+    fn set_type(&mut self, part: &str, content_type: &str) {
+        let name = format!("/{part}");
+        for child in &mut self.doc.children {
+            if let Some((mut tag, inner)) = split_element(&child.xml)
+                && tag.get("PartName").as_deref() == Some(&name)
+            {
+                tag.set("ContentType", escape(content_type));
+                child.xml = tag.to_xml(inner);
+                return;
+            }
+        }
+        self.add_override(part, content_type);
+    }
+
+    fn to_xml(&self) -> String {
+        self.doc.to_xml()
+    }
+}
+
+// ---- XML ---------------------------------------------------------------
+
+/// A start tag: the element's name and its attributes with their values as
+/// written, escapes and all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Tag {
+    name: String,
+    attrs: Vec<(String, String)>,
+}
+
+impl Tag {
+    fn from_start(e: &BytesStart<'_>) -> Option<Self> {
+        let name = e.name().as_ref().to_owned();
+        let attrs = e
+            .attributes()
+            .flatten()
+            .map(|a| (a.key.as_ref().to_owned(), a.value.into_owned()))
+            .collect();
+        Some(Self { name, attrs })
+    }
+
+    /// The start tag of the element `xml` holds.
+    fn parse(xml: &str) -> Option<Self> {
+        let mut reader = Reader::from_str(xml);
+        loop {
+            match reader.read_event().ok()? {
+                Event::Start(e) | Event::Empty(e) => return Self::from_start(&e),
+                Event::Eof => return None,
+                _ => {}
+            }
+        }
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.attrs.iter().any(|(k, _)| k == key)
+    }
+
+    /// The value as written.
+    fn get_raw(&self, key: &str) -> Option<String> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    }
+
+    /// The value with escapes resolved.
+    fn get(&self, key: &str) -> Option<String> {
+        self.get_raw(key).map(|v| unescape(&v))
+    }
+
+    /// Sets the value as written: already escaped.
+    fn set(&mut self, key: &str, value: impl Into<String>) {
+        let value = value.into();
+        match self.attrs.iter_mut().find(|(k, _)| k == key) {
+            Some((_, v)) => *v = value,
+            None => self.attrs.push((key.to_owned(), value)),
+        }
+    }
+
+    fn remove(&mut self, key: &str) {
+        self.attrs.retain(|(k, _)| k != key);
+    }
+
+    /// The element with `inner` as its content; empty content gives a
+    /// self-closing tag.
+    fn to_xml(&self, inner: &str) -> String {
+        let mut out = format!("<{}", self.name);
+        for (k, v) in &self.attrs {
+            out.push(' ');
+            out.push_str(k);
+            out.push_str("=\"");
+            out.push_str(v);
+            out.push('"');
+        }
+        if inner.is_empty() {
+            out.push_str("/>");
+        } else {
+            out.push('>');
+            out.push_str(inner);
+            out.push_str("</");
+            out.push_str(&self.name);
+            out.push('>');
+        }
+        out
+    }
+}
+
+/// One child element of a parsed element, as written.
+#[derive(Debug, Clone)]
+struct Child {
+    /// The qualified name, prefix included.
+    name: String,
+    xml: String,
+}
+
+/// An XML part split into what comes before the root element, the root's
+/// start tag and the root's children, each as written.
+#[derive(Debug, Clone)]
+struct Doc {
+    prolog: String,
+    root: Tag,
+    children: Vec<Child>,
+}
+
+impl Doc {
+    fn parse(xml: &str) -> Option<Self> {
+        let mut reader = Reader::from_str(xml);
+        let mut depth = 0usize;
+        let mut prolog_end = 0;
+        let mut root = None;
+        let mut children = Vec::new();
+        let mut child_start = 0;
+        let mut child_name = String::new();
+        loop {
+            let start = usize::try_from(reader.buffer_position()).ok()?;
+            let event = reader.read_event().ok()?;
+            let end = usize::try_from(reader.buffer_position()).ok()?;
+            match event {
+                Event::Eof => break,
+                Event::Start(e) => {
+                    if depth == 0 {
+                        prolog_end = start;
+                        root = Some(Tag::from_start(&e)?);
+                    } else if depth == 1 {
+                        child_start = start;
+                        child_name = e.name().as_ref().to_owned();
+                    }
+                    depth += 1;
+                }
+                Event::Empty(e) => {
+                    if depth == 0 {
+                        prolog_end = start;
+                        root = Some(Tag::from_start(&e)?);
+                    } else if depth == 1 {
+                        children.push(Child {
+                            name: e.name().as_ref().to_owned(),
+                            xml: xml[start..end].to_owned(),
+                        });
+                    }
+                }
+                Event::End(_) => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 1 {
+                        children.push(Child {
+                            name: std::mem::take(&mut child_name),
+                            xml: xml[child_start..end].to_owned(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(Self {
+            prolog: xml[..prolog_end].to_owned(),
+            root: root?,
+            children,
+        })
+    }
+
+    /// The first child with the local name `name`.
+    fn child(&self, name: &str) -> Option<&Child> {
+        self.children_named(name).next()
+    }
+
+    fn children_named<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a Child> + 'a {
+        let name = name.to_owned();
+        self.children.iter().filter(move |c| local(&c.name) == name)
+    }
+
+    fn to_xml(&self) -> String {
+        let inner: String = self.children.iter().map(|c| c.xml.as_str()).collect();
+        format!("{}{}", self.prolog, self.root.to_xml(&inner))
+    }
+}
+
+/// The children of the element `xml` holds.
+fn children(xml: &str) -> Vec<Child> {
+    Doc::parse(xml).map(|d| d.children).unwrap_or_default()
+}
+
+/// The start tag of the element `xml` holds, and its content as written.
+fn split_element(xml: &str) -> Option<(Tag, &str)> {
+    let mut reader = Reader::from_str(xml);
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(e) => {
+                let tag = Tag::from_start(&e)?;
+                let start_end = usize::try_from(reader.buffer_position()).ok()?;
+                let end = xml.rfind("</")?;
+                return Some((tag, xml.get(start_end..end)?));
+            }
+            Event::Empty(e) => return Some((Tag::from_start(&e)?, "")),
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
+/// The local part of a qualified name.
+fn local(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+fn unescape(raw: &str) -> String {
+    quick_xml::escape::unescape(raw).map_or_else(|_| raw.to_owned(), |v| v.into_owned())
+}
+
+fn escape(text: &str) -> String {
+    quick_xml::escape::escape(text).into_owned()
+}
+
+// ---- Zip ---------------------------------------------------------------
+
+fn zip_error(e: zip::result::ZipError) -> Error {
+    Error::Xlsx(e.to_string())
+}
+
+fn malformed(part: &str) -> Error {
+    Error::Xlsx(format!("{part} could not be read"))
+}
+
+fn entry_names(zip: &mut Zip<'_>) -> Result<Vec<String>, Error> {
+    (0..zip.len())
+        .map(|i| {
+            let entry = zip.by_index(i).map_err(zip_error)?;
+            Ok(entry.name().map_err(zip_error)?.into_owned())
+        })
+        .collect()
+}
+
+fn bytes_of(zip: &mut Zip<'_>, name: &str) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    zip.by_name(name)
+        .map_err(zip_error)?
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn text(zip: &mut Zip<'_>, name: &str) -> Option<String> {
+    let mut text = String::new();
+    zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+fn required(zip: &mut Zip<'_>, name: &str) -> Result<String, Error> {
+    text(zip, name).ok_or_else(|| Error::Xlsx(format!("the package has no {name}")))
+}
+
+fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
+    Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="xr xr2" xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision"><sheetPr codeName="Budget" filterMode="1"><tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:B2"/><sheetViews><sheetView tabSelected="1" zoomScale="80" zoomScaleNormal="80" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="B5" sqref="B5"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="0"/></customFilters></filterColumn></autoFilter><conditionalFormatting sqref="A1"><cfRule type="cellIs" dxfId="3" priority="1" operator="greaterThan"><formula>0</formula></cfRule></conditionalFormatting><conditionalFormatting sqref="B1"><cfRule type="cellIs" dxfId="0" priority="2" operator="lessThan"><formula>0</formula></cfRule></conditionalFormatting><hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" r:id="rId2"/><drawing r:id="rId3"/><legacyDrawing r:id="rId4"/><tableParts count="1"><tablePart r:id="rId5"/></tableParts><extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings/></ext><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:sparklineGroups/></ext></extLst></worksheet>"#;
+
+    const GENERATED: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac" mc:Ignorable="x14ac"><dimension ref="A1:C3"/><sheetViews><sheetView showGridLines="0" tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/><cols><col min="1" max="1" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1"><v>2</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="B2:C3"/></mergeCells><conditionalFormatting sqref="A1"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>1</formula></cfRule></conditionalFormatting><dataValidations count="1"><dataValidation type="whole" sqref="A2"><formula1>1</formula1></dataValidation></dataValidations><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataValidations/></ext></extLst></worksheet>"#;
+
+    #[test]
+    fn a_document_splits_into_root_and_children_as_written() {
+        let doc = Doc::parse(SHEET).unwrap();
+        assert!(doc.prolog.starts_with("<?xml"));
+        assert_eq!(doc.root.name, "worksheet");
+        assert_eq!(doc.root.get("mc:Ignorable").as_deref(), Some("xr xr2"));
+        let names: Vec<&str> = doc.children.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "sheetPr",
+                "dimension",
+                "sheetViews",
+                "sheetFormatPr",
+                "sheetData",
+                "sheetProtection",
+                "autoFilter",
+                "conditionalFormatting",
+                "conditionalFormatting",
+                "hyperlinks",
+                "pageMargins",
+                "pageSetup",
+                "drawing",
+                "legacyDrawing",
+                "tableParts",
+                "extLst"
+            ]
+        );
+        assert_eq!(
+            doc.child("drawing").unwrap().xml,
+            r#"<drawing r:id="rId3"/>"#
+        );
+        assert_eq!(doc.to_xml(), SHEET, "nothing changes in a round trip");
+
+        let (tag, inner) = split_element(doc.child("sheetPr").unwrap().xml.as_str()).unwrap();
+        assert_eq!(tag.get("codeName").as_deref(), Some("Budget"));
+        assert_eq!(
+            inner,
+            r#"<tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/>"#
+        );
+        let escaped = Tag::parse(r#"<sheet name="R&amp;D" sheetId="1"/>"#).unwrap();
+        assert_eq!(escaped.get("name").as_deref(), Some("R&D"));
+        assert_eq!(escaped.get_raw("name").as_deref(), Some("R&amp;D"));
+    }
+
+    #[test]
+    fn a_merged_sheet_takes_cells_from_the_book_and_the_rest_from_the_file() {
+        let orig = Doc::parse(SHEET).unwrap();
+        let renumber = |xml: &str| for_each_dxf_id(xml, |n| (n == 3).then_some(0));
+        let merged = merge_sheet(&orig, GENERATED, &renumber).unwrap();
+        let doc = Doc::parse(&merged).unwrap();
+        let names: Vec<&str> = doc.children.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "sheetPr",
+                "dimension",
+                "sheetViews",
+                "sheetFormatPr",
+                "cols",
+                "sheetData",
+                "sheetProtection",
+                "mergeCells",
+                "conditionalFormatting",
+                "dataValidations",
+                "hyperlinks",
+                "pageMargins",
+                "pageSetup",
+                "drawing",
+                "legacyDrawing",
+                "tableParts",
+                "extLst"
+            ]
+        );
+        // The file's namespaces plus the generated one it lacked.
+        assert!(doc.root.has("xmlns:xr") && doc.root.has("xmlns:x14ac"));
+        assert_eq!(
+            doc.root.get("mc:Ignorable").as_deref(),
+            Some("xr xr2 x14ac")
+        );
+        // Sheet properties keep the code name and tab colour; the filter
+        // mode goes with the filter.
+        assert_eq!(
+            doc.child("sheetPr").unwrap().xml,
+            r#"<sheetPr codeName="Budget"><tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/></sheetPr>"#
+        );
+        // The view keeps its zoom, takes the generated gridlines and pane.
+        let views = doc.child("sheetViews").unwrap().xml.clone();
+        assert!(views.contains(r#"zoomScale="80""#), "{views}");
+        assert!(views.contains(r#"showGridLines="0""#), "{views}");
+        assert!(
+            views.contains(r#"<selection pane="bottomLeft"/>"#),
+            "{views}"
+        );
+        // Cells, columns, merges and validations are the generated ones.
+        assert!(doc.child("sheetData").unwrap().xml.contains("<v>2</v>"));
+        assert!(doc.child("cols").is_some() && doc.child("autoFilter").is_none());
+        // The generated conditional format's dxf is used as given; the
+        // file's own went with its rules.
+        assert_eq!(doc.children_named("conditionalFormatting").count(), 1);
+        assert!(
+            doc.child("conditionalFormatting")
+                .unwrap()
+                .xml
+                .contains(r#"dxfId="0""#)
+        );
+        // Extensions: the sparklines stay, the old conditional formats go,
+        // the generated validations come.
+        let ext = doc.child("extLst").unwrap().xml.clone();
+        assert!(ext.contains("sparklineGroups"), "{ext}");
+        assert!(ext.contains("x14:dataValidations"), "{ext}");
+        assert!(!ext.contains("x14:conditionalFormattings"), "{ext}");
+        for kept in [
+            r#"<hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks>"#,
+            r#"<pageSetup orientation="landscape" r:id="rId2"/>"#,
+            r#"<drawing r:id="rId3"/>"#,
+            r#"<legacyDrawing r:id="rId4"/>"#,
+            r#"<tableParts count="1"><tablePart r:id="rId5"/></tableParts>"#,
+            r#"<sheetProtection sheet="1"/>"#,
+        ] {
+            assert!(merged.contains(kept), "{kept}");
+        }
+    }
+
+    #[test]
+    fn unfreezing_drops_selections_that_named_panes() {
+        let orig = Doc::parse(SHEET).unwrap();
+        let built = GENERATED.replace(
+            r#"<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/>"#,
+            "",
+        );
+        let merged = merge_sheet(&orig, &built, &|xml: &str| xml.to_owned()).unwrap();
+        let doc = Doc::parse(&merged).unwrap();
+        assert_eq!(
+            doc.child("sheetViews").unwrap().xml,
+            r#"<sheetViews><sheetView tabSelected="1" zoomScale="80" zoomScaleNormal="80" workbookViewId="0" showGridLines="0"/></sheetViews>"#
+        );
+    }
+
+    #[test]
+    fn missing_elements_are_inserted_in_schema_order() {
+        let original = children(
+            r#"<w><fileVersion/><workbookPr/><xr:revisionPtr/><bookViews/><sheets/><calcPr/><extLst/></w>"#,
+        );
+        let mut replace: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        replace.insert("definedNames", vec!["<definedNames/>".to_owned()]);
+        replace.insert("sheets", vec!["<sheets>new</sheets>".to_owned()]);
+        replace.insert("bookViews", Vec::new());
+        let merged = merge_children(&original, &replace, WORKBOOK_ORDER);
+        assert_eq!(
+            merged.concat(),
+            "<fileVersion/><workbookPr/><xr:revisionPtr/><sheets>new</sheets><definedNames/><calcPr/><extLst/>"
+        );
+    }
+
+    #[test]
+    fn dxf_ids_are_found_in_every_attribute_that_holds_one() {
+        let xml = r#"<table dataDxfId="2" headerRowDxfId="7"><tableColumn dxfId="0"/><cfRule dxfId="2"/><xf xfId="0"/></table>"#;
+        let mut seen = Vec::new();
+        for_each_dxf_id(xml, |n| {
+            seen.push(n);
+            None
+        });
+        assert_eq!(seen, [2, 7, 0, 2]);
+        let shifted = for_each_dxf_id(xml, |n| Some(n + 10));
+        assert_eq!(
+            shifted,
+            r#"<table dataDxfId="12" headerRowDxfId="17"><tableColumn dxfId="10"/><cfRule dxfId="12"/><xf xfId="0"/></table>"#
+        );
+    }
+
+    #[test]
+    fn relationship_targets_resolve_against_their_part() {
+        assert_eq!(
+            resolve("xl", "worksheets/sheet1.xml"),
+            "xl/worksheets/sheet1.xml"
+        );
+        assert_eq!(
+            resolve("xl/worksheets", "../drawings/drawing1.xml"),
+            "xl/drawings/drawing1.xml"
+        );
+        assert_eq!(resolve("xl", "/xl/styles.xml"), "xl/styles.xml");
+        assert_eq!(
+            rels_part("xl/worksheets/sheet3.xml"),
+            "xl/worksheets/_rels/sheet3.xml.rels"
+        );
+    }
+
+    #[test]
+    fn relationships_and_content_types_edit_in_place() {
+        let mut rels = Rels::parse(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId3" Type="http://x/styles" Target="styles.xml"/><Relationship Id="rId1" Type="http://x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        )
+        .unwrap();
+        assert_eq!(rels.fresh_id(), "rId4");
+        rels.add("rId4", WORKSHEET_REL, "worksheets/sheet2.xml");
+        rels.remove(|r| r.kind.ends_with("/styles"));
+        let ids: Vec<String> = rels.all().into_iter().map(|r| r.id).collect();
+        assert_eq!(ids, ["rId1", "rId4"]);
+        assert_eq!(
+            rels.by_id("rId1").unwrap().part("xl"),
+            "xl/worksheets/sheet1.xml"
+        );
+
+        let mut types = Types::parse(
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>"#,
+        )
+        .unwrap();
+        types.remove_part(CALC_CHAIN);
+        types.set_type(WORKBOOK, XLSM_MAIN);
+        types.add_override("xl/worksheets/sheet2.xml", WORKSHEET_TYPE);
+        assert_eq!(types.type_of(WORKBOOK).as_deref(), Some(XLSM_MAIN));
+        assert_eq!(
+            types.type_of(CALC_CHAIN).as_deref(),
+            Some("application/xml")
+        );
+        assert_eq!(
+            types.type_of("xl/worksheets/sheet2.xml").as_deref(),
+            Some(WORKSHEET_TYPE)
+        );
+        assert!(!types.to_xml().contains("calcChain"));
+    }
+}

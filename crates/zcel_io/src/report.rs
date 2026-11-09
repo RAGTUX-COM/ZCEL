@@ -3,7 +3,10 @@
 
 use std::fmt;
 
-/// Content zcel does not model. It is read past and left out of a save.
+/// Content zcel does not model. Loading reads past it, and saving into the
+/// file it came from carries it through as it was, though it does not
+/// follow edits (a chart stays where it was when rows are inserted). It
+/// is not shown, and a save as CSV leaves it out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Unsupported {
     Charts,
@@ -31,6 +34,13 @@ pub enum Unsupported {
 }
 
 impl Unsupported {
+    /// Whether saving into the file carries this content through. Most
+    /// lives in parts zcel leaves alone; formatting runs inside strings
+    /// live in the shared strings, which zcel writes afresh.
+    pub fn kept_on_save(self) -> bool {
+        self != Self::RichText
+    }
+
     /// `count` of these, as a noun phrase: "2 charts", "print settings on
     /// 3 sheets".
     fn describe(self, count: usize) -> String {
@@ -120,12 +130,22 @@ pub enum Warning {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Unsupported { what, count } if what.kept_on_save() => write!(
+                f,
+                "{} {} kept in the file but not shown",
+                what.describe(*count),
+                are(*what, *count)
+            ),
             Self::Unsupported { what, count } => write!(
                 f,
                 "{} {} not kept, so saving drops {}",
                 what.describe(*count),
                 are(*what, *count),
-                them(*what, *count)
+                if are(*what, *count) == "is" {
+                    "it"
+                } else {
+                    "them"
+                }
             ),
             Self::NotUnderstood { what, sheet, count } => {
                 write!(f, "{}", what.describe(*count))?;
@@ -167,16 +187,6 @@ fn are(what: Unsupported, count: usize) -> &'static str {
         _ => count == 1,
     };
     if singular { "is" } else { "are" }
-}
-
-/// "it" or "them" for a count of `what`.
-fn them(what: Unsupported, count: usize) -> &'static str {
-    let singular = match what {
-        Unsupported::PrintSettings => false,
-        Unsupported::WorkbookProtection | Unsupported::SheetProtection => true,
-        _ => count == 1,
-    };
-    if singular { "it" } else { "them" }
 }
 
 /// Everything loading a file had to leave out or could not understand.
@@ -293,25 +303,43 @@ impl LoadReport {
         }
         let mut sentences = Vec::new();
 
-        let unsupported: Vec<String> = self
-            .warnings
-            .iter()
-            .filter_map(|w| match w {
-                Warning::Unsupported { what, count } => Some(what.describe(*count)),
-                _ => None,
-            })
-            .collect();
-        if !unsupported.is_empty() {
+        // Content zcel does not model: what a save carries through, then
+        // what it drops.
+        for kept in [true, false] {
+            let unsupported: Vec<String> = self
+                .warnings
+                .iter()
+                .filter_map(|w| match w {
+                    Warning::Unsupported { what, count } if what.kept_on_save() == kept => {
+                        Some(what.describe(*count))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if unsupported.is_empty() {
+                continue;
+            }
             let plural = unsupported.len() > 1
                 || self.warnings.iter().any(|w| {
-                    matches!(w, Warning::Unsupported { what, count } if are(*what, *count) == "are")
+                    matches!(w, Warning::Unsupported { what, count }
+                        if what.kept_on_save() == kept && are(*what, *count) == "are")
                 });
-            sentences.push(format!(
-                "{} {} not kept, so saving drops {}.",
-                join(&unsupported),
-                if plural { "are" } else { "is" },
-                if plural { "them" } else { "it" }
-            ));
+            let (verb, object) = if plural {
+                ("are", "them")
+            } else {
+                ("is", "it")
+            };
+            sentences.push(if kept {
+                format!(
+                    "{} {verb} kept in the file but not shown.",
+                    join(&unsupported)
+                )
+            } else {
+                format!(
+                    "{} {verb} not kept, so saving drops {object}.",
+                    join(&unsupported)
+                )
+            });
         }
 
         // Summed over sheets, in the order kinds first appear.
@@ -383,7 +411,7 @@ mod tests {
         assert_eq!(
             report.summary().as_deref(),
             Some(
-                "2 charts, 1 note and print settings on 1 sheet are not kept, so saving drops them. \
+                "2 charts, 1 note and print settings on 1 sheet are kept in the file but not shown. \
                  4 conditional formatting rules and 1 defined name were not understood and left out. \
                  12 formulas zcel cannot calculate show the values saved in the file. \
                  Column widths and styles could not be read."
@@ -393,9 +421,9 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "2 charts are not kept, so saving drops them",
-                "1 note is not kept, so saving drops it",
-                "print settings on 1 sheet are not kept, so saving drops them",
+                "2 charts are kept in the file but not shown",
+                "1 note is kept in the file but not shown",
+                "print settings on 1 sheet are kept in the file but not shown",
                 "3 conditional formatting rules on \u{201c}Budget\u{201d} were not understood and left out",
                 "1 conditional formatting rule on \u{201c}Data\u{201d} was not understood and left out",
                 "1 defined name was not understood and left out",
@@ -411,7 +439,7 @@ mod tests {
         assert_eq!(
             one.summary().as_deref(),
             Some(
-                "1 table is not kept, so saving drops it. \
+                "1 table is kept in the file but not shown. \
                  1 formula zcel cannot calculate shows the value saved in the file. \
                  The sheet \u{201c}Bad:Name\u{201d} was renamed to \u{201c}Sheet3\u{201d}."
             )

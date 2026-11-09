@@ -1,6 +1,7 @@
 //! A look through an xlsx package for content the book does not model:
-//! charts, pictures, comments, tables and so on. Loading reads past it
-//! and saving leaves it out, so the load report says it is there.
+//! charts, pictures, comments, tables and so on. Loading reads past it,
+//! and saving into the file carries it through unseen, so the load report
+//! says it is there.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -14,7 +15,7 @@ use zip::ZipArchive;
 use crate::layout::{attributes, read_entry, sheet_entries};
 use crate::report::{LoadReport, Unsupported};
 
-/// Adds what the package at `path` holds that zcel does not keep.
+/// Adds what the package at `path` holds that zcel does not model.
 pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
     let Ok(file) = File::open(path) else {
         return;
