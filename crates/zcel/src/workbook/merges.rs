@@ -335,7 +335,14 @@ impl Workbook {
                 let text = match value {
                     CellValue::Number(n) => {
                         let room = w - 2. * CELL_PAD;
-                        fit_number(*n, self.state.format_at(anchor), &style, room, window)
+                        fit_number(
+                            *n,
+                            self.state.format_at(anchor),
+                            self.state.book.date_system(),
+                            &style,
+                            room,
+                            window,
+                        )
                     }
                     other => other.to_string(),
                 };

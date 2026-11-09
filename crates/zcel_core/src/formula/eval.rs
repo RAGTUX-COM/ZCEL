@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use super::{BinaryOp, Expr, UnaryOp};
-use crate::format::{date_serial, serial_to_datetime, weekday};
+use crate::format::{DateSystem, date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, parse_number};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
 use array::{Array, zip};
@@ -65,6 +65,11 @@ pub trait CellSource {
     fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
         let _ = (sheet, at);
         None
+    }
+
+    /// Which day the book's date serials count from.
+    fn date_system(&self) -> DateSystem {
+        DateSystem::From1900
     }
 }
 
@@ -287,6 +292,17 @@ impl<'a> Eval<'a> {
 }
 
 impl Eval<'_> {
+    /// A serial in the book's date system as a 1900 serial, which the date
+    /// arithmetic works in.
+    fn to_1900(&self, serial: f64) -> f64 {
+        self.cells.date_system().to_1900(serial)
+    }
+
+    /// A 1900 serial as a serial in the book's date system.
+    fn to_book_serial(&self, serial: f64) -> f64 {
+        self.cells.date_system().from_1900(serial)
+    }
+
     /// Runs `f` on what `name` stands for. Unqualified references in it read
     /// from the formula's own sheet. A name that does not exist gives
     /// `#NAME?`, and one that refers to itself `#CIRC!`.
@@ -695,7 +711,7 @@ impl Eval<'_> {
             Some(Arg::Value(Value::Blank)) | None => Ok(default),
             Some(a) => self.arg_scalar(a).to_number(),
         };
-        let date = |i: usize| serial_to_datetime(num(i)?).ok_or(CellError::Num);
+        let date = |i: usize| serial_to_datetime(self.to_1900(num(i)?)).ok_or(CellError::Num);
 
         Ok(match name {
             "SUM" => {
@@ -845,8 +861,8 @@ impl Eval<'_> {
                     y @ 0..=1899 => y + 1900,
                     y => y,
                 };
-                match date_serial(year, part(1)?, part(2)?) {
-                    serial if (0. ..=2_958_465.).contains(&serial) => Value::Number(serial),
+                match self.to_book_serial(date_serial(year, part(1)?, part(2)?)) {
+                    serial if (0. ..=MAX_DATE).contains(&serial) => Value::Number(serial),
                     _ => return Err(CellError::Num),
                 }
             }
@@ -859,18 +875,18 @@ impl Eval<'_> {
                 let (year, month) = (start.year, i64::from(start.month) + months as i64);
                 // Day 0 of the next month is the last day of this one.
                 let month_end = date_serial(year, month + 1, 0);
-                let serial = if name == "EOMONTH" {
+                let serial = self.to_book_serial(if name == "EOMONTH" {
                     month_end
                 } else {
                     date_serial(year, month, i64::from(start.day)).min(month_end)
-                };
+                });
                 if !(0. ..=MAX_DATE).contains(&serial) {
                     return Err(CellError::Num);
                 }
                 Value::Number(serial)
             }
             "WEEKDAY" => {
-                let serial = num(0)?;
+                let serial = self.to_1900(num(0)?);
                 if !(0. ..=MAX_DATE + 1.).contains(&serial) {
                     return Err(CellError::Num);
                 }
@@ -887,7 +903,7 @@ impl Eval<'_> {
             }
             "DAYS" => Value::number(num(0)?.floor() - num(1)?.floor()),
             "DATEDIF" => {
-                let (from, to) = (num(0)?.floor(), num(1)?.floor());
+                let (from, to) = (self.to_1900(num(0)?.floor()), self.to_1900(num(1)?.floor()));
                 if from > to {
                     return Err(CellError::Num);
                 }
@@ -928,7 +944,7 @@ impl Eval<'_> {
             "MINUTE" => Value::Number(f64::from(date(0)?.minute)),
             "SECOND" => Value::Number(f64::from(date(0)?.second)),
             "YEAR" | "MONTH" | "DAY" => {
-                let dt = serial_to_datetime(num(0)?).ok_or(CellError::Num)?;
+                let dt = serial_to_datetime(self.to_1900(num(0)?)).ok_or(CellError::Num)?;
                 Value::Number(match name {
                     "YEAR" => dt.year as f64,
                     "MONTH" => f64::from(dt.month),
@@ -945,10 +961,17 @@ impl Eval<'_> {
                     i64::from(now.day()),
                 );
                 let time = f64::from(now.num_seconds_from_midnight()) / 86_400.;
+                let date = self.to_book_serial(date);
                 Value::Number(if name == "NOW" { date + time } else { date })
             }
             "PI" => Value::Number(std::f64::consts::PI),
             "NA" => return Err(CellError::NA),
+            // The link itself is not followed here; the cell shows the
+            // friendly name, or the link text without one.
+            "HYPERLINK" => match args.get(1) {
+                Some(Arg::Value(Value::Blank)) | None => Value::Text(text(0)?),
+                Some(_) => self.arg_scalar(&args[1]).check()?,
+            },
             "TRUE" => Value::Bool(true),
             "FALSE" => Value::Bool(false),
             "LEFT" | "RIGHT" => {
@@ -1028,7 +1051,7 @@ impl Eval<'_> {
                 match one().check()? {
                     Value::Bool(b) => Value::Text(Value::Bool(b).to_text()?),
                     v => match v.to_number() {
-                        Ok(n) => Value::Text(format.format(n)),
+                        Ok(n) => Value::Text(format.format_in(n, self.cells.date_system())),
                         Err(_) => Value::Text(v.to_text()?),
                     },
                 }
@@ -1175,8 +1198,9 @@ fn lifts(name: &str, i: usize) -> bool {
         | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE"
         | "RANDBETWEEN" | "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED"
         | "DOLLAR" | "NUMBERVALUE" | "T" | "N" | "ISEVEN" | "ISODD" | "ERROR.TYPE"
-        | "ISOWEEKNUM" | "WEEKNUM" | "DATEVALUE" | "TIMEVALUE" | "YEARFRAC" | "PMT" | "PV"
-        | "FV" | "NPER" | "IPMT" | "PPMT" | "RATE" | "SLN" | "DB" | "DDB" | "ADDRESS" => true,
+        | "HYPERLINK" | "ISOWEEKNUM" | "WEEKNUM" | "DATEVALUE" | "TIMEVALUE" | "YEARFRAC"
+        | "PMT" | "PV" | "FV" | "NPER" | "IPMT" | "PPMT" | "RATE" | "SLN" | "DB" | "DDB"
+        | "ADDRESS" => true,
         "VLOOKUP" | "HLOOKUP" | "MATCH" | "XLOOKUP" | "LOOKUP" | "RANK" | "RANK.EQ"
         | "RANK.AVG" => i == 0,
         "COUNTIF" | "SUMIF" | "AVERAGEIF" | "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC"

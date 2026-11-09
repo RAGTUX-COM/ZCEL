@@ -82,10 +82,15 @@ pub(super) struct Dialog {
 }
 
 impl Dialog {
-    fn new(v: DataValidation, sheet: SheetId, selection: CellRange) -> Self {
+    fn new(
+        v: DataValidation,
+        sheet: SheetId,
+        selection: CellRange,
+        system: zcel_core::DateSystem,
+    ) -> Self {
         let texts = [
-            TextBuffer::new(entry_from_formula(v.kind, &v.formula1)),
-            TextBuffer::new(entry_from_formula(v.kind, &v.formula2)),
+            TextBuffer::new(entry_from_formula(v.kind, &v.formula1, system)),
+            TextBuffer::new(entry_from_formula(v.kind, &v.formula2, system)),
             TextBuffer::new(v.input_title),
             TextBuffer::new(v.input_message),
             TextBuffer::new(v.error_title),
@@ -299,7 +304,12 @@ impl Workbook {
             .active_validation()
             .unwrap_or_else(|| DataValidation::new(ValidationKind::Any));
         self.validation.list = None;
-        self.validation.dialog = Some(Dialog::new(v, self.state.sheet(), self.state.selection()));
+        self.validation.dialog = Some(Dialog::new(
+            v,
+            self.state.sheet(),
+            self.state.selection(),
+            self.state.book.date_system(),
+        ));
         window.focus(&self.validation.dialog_focus);
         cx.notify();
     }
@@ -451,13 +461,19 @@ impl Workbook {
 
         let sheet = self.state.sheet();
         let selection = self.state.selection();
+        let system = self.state.book.date_system();
         let buttons = div()
             .mt_3()
             .flex()
             .justify_between()
             .child(Self::dv_button("Clear All", cx, move |this, _, cx| {
                 this.edit_validation_dialog(cx, |d| {
-                    *d = Dialog::new(DataValidation::new(ValidationKind::Any), sheet, selection);
+                    *d = Dialog::new(
+                        DataValidation::new(ValidationKind::Any),
+                        sheet,
+                        selection,
+                        system,
+                    );
                 });
             }))
             .child(

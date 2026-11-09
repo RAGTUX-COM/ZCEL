@@ -7,8 +7,8 @@ use std::fmt;
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::panes::Frozen;
 use crate::{
-    Axis, CellRange, CellRef, CellValue, Direction, LineEdit, LinesError, MAX_COLS, MAX_ROWS,
-    NumberFormat, SheetId,
+    Axis, CellRange, CellRef, CellValue, DateSystem, Direction, LineEdit, LinesError, MAX_COLS,
+    MAX_ROWS, NumberFormat, SheetId,
 };
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
@@ -277,6 +277,8 @@ pub struct Book {
     names: Vec<DefinedName>,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
+    /// Which day the book's date serials count from.
+    date_system: DateSystem,
 }
 
 impl Default for Book {
@@ -296,6 +298,7 @@ impl Book {
                 visibility: SheetVisibility::Visible,
             }],
             next_id: 1,
+            date_system: DateSystem::From1900,
             dependents: HashMap::new(),
             wide: Vec::new(),
             names: Vec::new(),
@@ -787,7 +790,7 @@ impl Book {
                 };
                 Some((Content::Formula(Box::new(formula)), None))
             }
-            None => CellValue::parse_input_with_format(input)
+            None => CellValue::parse_input_in(input, self.date_system)
                 .map(|(value, format)| (Content::Value(value), format)),
         })
     }
@@ -818,6 +821,38 @@ impl Book {
             };
             grid.cells.insert(addr.at, cell);
         }
+    }
+
+    // ---- Date system -------------------------------------------------------
+
+    /// Which day the book's date serials count from: 1900 unless the file
+    /// said otherwise.
+    pub fn date_system(&self) -> DateSystem {
+        self.date_system
+    }
+
+    /// Changes the date system. Serials stay as they are, so every date
+    /// moves by four years; formulas are recalculated in the new system.
+    pub fn set_date_system(&mut self, system: DateSystem) {
+        if self.date_system == system {
+            return;
+        }
+        self.date_system = system;
+        let formulas: Vec<Addr> = self
+            .sheets
+            .iter()
+            .flat_map(|s| {
+                s.grid
+                    .cells
+                    .iter()
+                    .filter(|(_, c)| c.formula().is_some())
+                    .map(move |(at, _)| Addr {
+                        sheet: s.id,
+                        at: *at,
+                    })
+            })
+            .collect();
+        self.recalculate(&formulas);
     }
 
     // ---- Number formats and column widths ------------------------------
@@ -868,7 +903,7 @@ impl Book {
     pub fn display(&self, sheet: SheetId, at: CellRef) -> Option<String> {
         Some(match self.get(sheet, at)? {
             CellValue::Number(n) => match self.format_at(sheet, at) {
-                Some(format) => format.format(*n),
+                Some(format) => format.format_in(*n, self.date_system),
                 None => crate::format_general(*n),
             },
             other => other.to_string(),
@@ -1259,6 +1294,10 @@ impl CellSource for Book {
         self.get(sheet, at)
     }
 
+    fn date_system(&self) -> DateSystem {
+        self.date_system
+    }
+
     fn for_each_cell(
         &self,
         sheet: SheetId,
@@ -1407,6 +1446,59 @@ mod tests {
         // A layer covering an older one replaces it.
         book.set_format(S, column_b, NumberFormat::new("0%"));
         assert_eq!(book.format_layers(S).len(), 1);
+    }
+
+    /// The values Excel computed for the same cells, from the 1904 fixture
+    /// in zcel_io's corpus.
+    #[test]
+    fn the_1904_date_system_moves_every_date_by_four_years() {
+        let mut b = book(&[("B2", "44871")]);
+        let s = b.first_sheet();
+        b.set_format(
+            s,
+            CellRange::single(at("B2")),
+            NumberFormat::new("yyyy-mm-dd"),
+        );
+        assert_eq!(b.display(s, at("B2")).as_deref(), Some("2022-11-06"));
+        b.set_date_system(DateSystem::From1904);
+        assert_eq!(b.date_system(), DateSystem::From1904);
+        assert_eq!(b.display(s, at("B2")).as_deref(), Some("2026-11-07"));
+        for (cell, input) in [
+            ("B4", "=DATE(2026,11,7)"),
+            ("B5", "=YEAR(B2)"),
+            ("B6", "=B2+1"),
+            ("B8", "=WEEKDAY(B2)"),
+            ("B9", "=EDATE(B2,1)"),
+            ("B10", "=TEXT(B2,\"dddd d mmmm yyyy\")"),
+            ("B11", "=DAY(EOMONTH(B2,0))"),
+            ("B12", "=DATEDIF(DATE(2026,1,1),B2,\"d\")"),
+            ("B13", "=TODAY()>DATE(2026,1,1)"),
+            ("B14", "=WORKDAY(B2,1)"),
+            ("B15", "=YEAR(DATEVALUE(\"2026-11-07\"))"),
+            ("C1", "2026-11-07"),
+        ] {
+            b.set_input(s, at(cell), input).unwrap();
+        }
+        let shown = |cell: &str| b.display(s, at(cell)).unwrap();
+        assert_eq!(shown("B4"), "2026-11-07");
+        assert_eq!(b.get(s, at("B4")), Some(&CellValue::Number(44871.)));
+        assert_eq!(shown("B5"), "2026");
+        assert_eq!(shown("B6"), "2026-11-08");
+        assert_eq!(shown("B8"), "7", "a Saturday");
+        assert_eq!(shown("B9"), "2026-12-07");
+        assert_eq!(shown("B10"), "Saturday 7 November 2026");
+        assert_eq!(shown("B11"), "30");
+        assert_eq!(shown("B12"), "310");
+        assert_eq!(shown("B13"), "TRUE");
+        assert_eq!(shown("B14"), "2026-11-09", "the Monday after");
+        assert_eq!(shown("B15"), "2026");
+        // Typed dates are stored as 1904 serials too.
+        assert_eq!(b.get(s, at("C1")), Some(&CellValue::Number(44871.)));
+        assert_eq!(shown("C1"), "2026-11-07");
+        // Going back recalculates everything in the 1900 system.
+        b.set_date_system(DateSystem::From1900);
+        assert_eq!(b.display(s, at("B5")).as_deref(), Some("2022"));
+        assert_eq!(b.get(s, at("B4")), Some(&CellValue::Number(46333.)));
     }
 
     #[test]

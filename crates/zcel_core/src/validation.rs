@@ -242,6 +242,7 @@ pub fn formula_from_entry(
     kind: ValidationKind,
     text: &str,
     what: &'static str,
+    system: crate::DateSystem,
 ) -> Result<String, ValidationError> {
     let text = text.trim();
     if text.is_empty() {
@@ -253,8 +254,8 @@ pub fn formula_from_entry(
     match kind {
         ValidationKind::List => Ok(list_literal(text)),
         ValidationKind::Custom | ValidationKind::Any => Ok(text.to_owned()),
-        _ => match CellValue::parse_input(text) {
-            Some(CellValue::Number(n)) => Ok(n.to_string()),
+        _ => match CellValue::parse_input_in(text, system) {
+            Some((CellValue::Number(n), _)) => Ok(n.to_string()),
             _ => Err(ValidationError::NotANumber(what)),
         },
     }
@@ -263,13 +264,19 @@ pub fn formula_from_entry(
 /// What a dialog field shows for a stored formula, the reverse of
 /// [`formula_from_entry`]: a typed list's values, numbers as typed (dates
 /// and times in the rule's kind), and other formulas with their `=`.
-pub fn entry_from_formula(kind: ValidationKind, formula: &str) -> String {
+pub fn entry_from_formula(
+    kind: ValidationKind,
+    formula: &str,
+    system: crate::DateSystem,
+) -> String {
     if formula.is_empty() {
         return String::new();
     }
     match (kind, formula::parse(formula)) {
         (ValidationKind::List, Ok(Expr::Text(items))) => items,
-        (ValidationKind::Date, Ok(Expr::Number(n))) => NumberFormat::new("yyyy-mm-dd").format(n),
+        (ValidationKind::Date, Ok(Expr::Number(n))) => {
+            NumberFormat::new("yyyy-mm-dd").format_in(n, system)
+        }
         (ValidationKind::Time, Ok(Expr::Number(n))) => NumberFormat::new("h:mm:ss").format(n),
         (ValidationKind::Custom, _) => format!("={formula}"),
         (_, Ok(Expr::Number(n))) => crate::format_general(n),
@@ -328,7 +335,7 @@ mod tests {
     #[test]
     fn entries_become_formulas_and_back() {
         use ValidationKind as K;
-        let f = |kind, text| formula_from_entry(kind, text, "value");
+        let f = |kind, text| formula_from_entry(kind, text, "value", crate::DateSystem::From1900);
         assert_eq!(f(K::WholeNumber, " 10 ").unwrap(), "10");
         assert_eq!(f(K::Decimal, "=A1*2").unwrap(), "A1*2");
         assert_eq!(f(K::Date, "2026-01-01").unwrap(), "46023");
@@ -346,13 +353,34 @@ mod tests {
             Err(ValidationError::NotANumber("value"))
         );
 
-        assert_eq!(entry_from_formula(K::Date, "46023"), "2026-01-01");
-        assert_eq!(entry_from_formula(K::Time, "0.5"), "12:00:00");
-        assert_eq!(entry_from_formula(K::WholeNumber, "10"), "10");
-        assert_eq!(entry_from_formula(K::WholeNumber, "B1"), "=B1");
-        assert_eq!(entry_from_formula(K::List, "\"Yes,No\""), "Yes,No");
-        assert_eq!(entry_from_formula(K::List, "Choices"), "=Choices");
-        assert_eq!(entry_from_formula(K::Custom, "A1>0"), "=A1>0");
+        assert_eq!(
+            entry_from_formula(K::Date, "46023", crate::DateSystem::From1900),
+            "2026-01-01"
+        );
+        assert_eq!(
+            entry_from_formula(K::Time, "0.5", crate::DateSystem::From1900),
+            "12:00:00"
+        );
+        assert_eq!(
+            entry_from_formula(K::WholeNumber, "10", crate::DateSystem::From1900),
+            "10"
+        );
+        assert_eq!(
+            entry_from_formula(K::WholeNumber, "B1", crate::DateSystem::From1900),
+            "=B1"
+        );
+        assert_eq!(
+            entry_from_formula(K::List, "\"Yes,No\"", crate::DateSystem::From1900),
+            "Yes,No"
+        );
+        assert_eq!(
+            entry_from_formula(K::List, "Choices", crate::DateSystem::From1900),
+            "=Choices"
+        );
+        assert_eq!(
+            entry_from_formula(K::Custom, "A1>0", crate::DateSystem::From1900),
+            "=A1>0"
+        );
     }
 
     #[test]

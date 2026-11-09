@@ -154,8 +154,13 @@ impl NumberFormat {
         self.sections.first().is_some_and(Section::is_date)
     }
 
-    /// Formats a number for display.
+    /// Formats a number for display, dates in the 1900 date system.
     pub fn format(&self, n: f64) -> String {
+        self.format_in(n, DateSystem::From1900)
+    }
+
+    /// Formats a number for display, reading date serials in `system`.
+    pub fn format_in(&self, n: f64, system: DateSystem) -> String {
         let (section, value, signed) = match (self.sections.len(), n) {
             (0, _) => return format_general(n),
             (_, n) if n < 0. && self.sections.len() >= 2 => (&self.sections[1], -n, false),
@@ -167,7 +172,7 @@ impl NumberFormat {
             return with_literals(section, &text);
         }
         if section.is_date() {
-            return format_date(section, value);
+            return format_date(section, value, system);
         }
         let text = format_number(section, value.abs());
         let negative = signed && value < 0. && text.chars().any(|c| c.is_ascii_digit() && c != '0');
@@ -634,6 +639,38 @@ fn literal_mask(chars: &[char]) -> Vec<bool> {
 
 // ---- Dates ---------------------------------------------------------------
 
+/// Which day a workbook's date serials count from. Serial 1 is 1900-01-01
+/// in the 1900 system, which most files use, and 1904-01-02 in the 1904
+/// system, which Excel for Mac used by default for years. Serials in the
+/// two systems differ by 1462 days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DateSystem {
+    #[default]
+    From1900,
+    From1904,
+}
+
+impl DateSystem {
+    /// Days to add to a serial in this system to get the 1900 serial.
+    pub const fn offset(self) -> f64 {
+        match self {
+            Self::From1900 => 0.,
+            Self::From1904 => 1462.,
+        }
+    }
+
+    /// A serial in this system as a 1900-system serial, which the date
+    /// arithmetic here works in.
+    pub fn to_1900(self, serial: f64) -> f64 {
+        serial + self.offset()
+    }
+
+    /// A 1900-system serial as a serial in this system.
+    pub fn from_1900(self, serial: f64) -> f64 {
+        serial - self.offset()
+    }
+}
+
 /// A calendar date and time of day split out of a serial number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateTime {
@@ -716,8 +753,11 @@ pub(crate) fn weekday(serial: f64) -> usize {
     (serial.floor() as i64 - 1).rem_euclid(7) as usize
 }
 
-fn format_date(section: &Section, serial: f64) -> String {
-    let Some(dt) = serial_to_datetime(serial) else {
+/// Formats a date serial in `system`. Elapsed times (`[h]`) are spans, so
+/// they read the serial as it is.
+fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
+    let day = system.to_1900(serial);
+    let Some(dt) = serial_to_datetime(day) else {
         return "#####".to_owned();
     };
     let twelve_hour = section
@@ -747,8 +787,8 @@ fn format_date(section: &Section, serial: f64) -> String {
                     DatePart::MonthLetter => MONTHS[dt.month as usize - 1][..1].to_owned(),
                     DatePart::Day => dt.day.to_string(),
                     DatePart::Day2 => format!("{:02}", dt.day),
-                    DatePart::DayShort => WEEKDAYS[weekday(serial)][..3].to_owned(),
-                    DatePart::DayLong => WEEKDAYS[weekday(serial)].to_owned(),
+                    DatePart::DayShort => WEEKDAYS[weekday(day)][..3].to_owned(),
+                    DatePart::DayLong => WEEKDAYS[weekday(day)].to_owned(),
                     DatePart::Hour => hour.to_string(),
                     DatePart::Hour2 => format!("{hour:02}"),
                     DatePart::Minute => dt.minute.to_string(),
@@ -784,6 +824,19 @@ pub fn parse_formatted(input: &str) -> Option<(f64, NumberFormat)> {
         .or_else(|| parse_currency(s))
         .or_else(|| parse_grouped(s))
         .or_else(|| parse_date_time(s))
+}
+
+/// Like [`parse_formatted`], with dates as serials in `system`. A date
+/// before the system's first day (1904-01-01 in the 1904 system) is not a
+/// date there, so it comes back `None`, to be kept as text.
+pub fn parse_formatted_in(input: &str, system: DateSystem) -> Option<(f64, NumberFormat)> {
+    let (n, format) = parse_formatted(input)?;
+    // Times of day have no date part to move.
+    if !format.is_date() || n < 1. {
+        return Some((n, format));
+    }
+    let serial = system.from_1900(n);
+    (serial >= 0.).then_some((serial, format))
 }
 
 fn decimals_of(s: &str) -> usize {
@@ -983,6 +1036,33 @@ mod tests {
         ] {
             assert_eq!(f(code, n), want, "{code} with {n}");
         }
+    }
+
+    #[test]
+    fn the_1904_date_system_shifts_serials_by_1462_days() {
+        let f = |code: &str, n: f64| NumberFormat::new(code).format_in(n, DateSystem::From1904);
+        assert_eq!(f("yyyy-mm-dd", 0.), "1904-01-01");
+        assert_eq!(f("yyyy-mm-dd", 44871.), "2026-11-07");
+        assert_eq!(f("dddd d mmmm yyyy", 44871.), "Saturday 7 November 2026");
+        assert_eq!(f("h:mm", 0.5), "12:00");
+        assert_eq!(f("[h]:mm", 1.5), "36:00", "elapsed times are spans");
+        assert_eq!(
+            parse_formatted_in("2026-11-07", DateSystem::From1904).map(|(n, _)| n),
+            Some(44871.)
+        );
+        assert_eq!(
+            parse_formatted_in("2026-11-07 12:00", DateSystem::From1904).map(|(n, _)| n),
+            Some(44871.5)
+        );
+        assert_eq!(
+            parse_formatted_in("14:30", DateSystem::From1904).map(|(n, _)| n),
+            parse_formatted("14:30").map(|(n, _)| n)
+        );
+        assert_eq!(parse_formatted_in("1903-12-31", DateSystem::From1904), None);
+        assert_eq!(
+            parse_formatted_in("12%", DateSystem::From1904).map(|(n, _)| n),
+            Some(0.12)
+        );
     }
 
     #[test]

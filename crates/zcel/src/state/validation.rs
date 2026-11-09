@@ -265,7 +265,8 @@ impl GridState {
         text: &str,
         what: &'static str,
     ) -> Result<String, String> {
-        let formula = formula_from_entry(kind, text, what).map_err(|e| e.to_string())?;
+        let formula = formula_from_entry(kind, text, what, self.book.date_system())
+            .map_err(|e| e.to_string())?;
         self.book
             .check_formula(&formula)
             .map_err(|e| format!("The {what} is not a valid formula: {e}"))?;

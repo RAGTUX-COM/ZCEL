@@ -7,6 +7,7 @@ use std::path::Path;
 use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
+use zcel_core::DateSystem;
 use zip::ZipArchive;
 
 use crate::layout::{attributes, read_entry};
@@ -19,6 +20,35 @@ pub struct FileName {
     pub sheet: Option<String>,
     /// The definition, without a leading `=`.
     pub formula: String,
+}
+
+/// The date system the workbook part declares: `<workbookPr date1904="1"/>`
+/// for the 1904 system, else 1900.
+pub(crate) fn read_date_system(path: &Path) -> DateSystem {
+    let flag = || {
+        let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+        let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+        let mut reader = Reader::from_str(&workbook);
+        loop {
+            match reader.read_event() {
+                Ok(Event::Start(e) | Event::Empty(e))
+                    if e.local_name().as_ref() == "workbookPr" =>
+                {
+                    return attributes(&e).remove("date1904");
+                }
+                // Sheets come after the properties, so stop there.
+                Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "sheets" => {
+                    return None;
+                }
+                Ok(Event::Eof) | Err(_) => return None,
+                _ => {}
+            }
+        }
+    };
+    match flag().as_deref() {
+        Some("1" | "true") => DateSystem::From1904,
+        _ => DateSystem::From1900,
+    }
 }
 
 /// Defined names in the package at `path`, or `None` if it cannot be read.

@@ -8,7 +8,7 @@
 //! adjusts) repeats. The whole source block repeats as a pattern, with each
 //! run carrying on from where it left off in the previous repetition.
 
-use crate::format::{date_serial, serial_to_datetime};
+use crate::format::{DateSystem, date_serial, serial_to_datetime};
 use crate::{CellValue, format_general};
 
 /// A source cell, as autofill sees it.
@@ -118,12 +118,20 @@ pub struct Series {
     runs: Vec<Run>,
     /// The run each seed belongs to.
     run_of: Vec<usize>,
+    /// The date system the date seeds' serials are in.
+    system: DateSystem,
 }
 
 impl Series {
     /// Detects the series in `seeds`, which run in the fill direction's
-    /// order (top to bottom or left to right).
+    /// order (top to bottom or left to right), with dates in the 1900
+    /// system.
     pub fn new(seeds: Vec<Seed>) -> Self {
+        Self::new_in(seeds, DateSystem::From1900)
+    }
+
+    /// Like [`Series::new`], with date seeds as serials in `system`.
+    pub fn new_in(seeds: Vec<Seed>, system: DateSystem) -> Self {
         let mut runs: Vec<Run> = Vec::new();
         let mut run_of = Vec::with_capacity(seeds.len());
         let mut i = 0;
@@ -136,7 +144,7 @@ impl Series {
             runs.push(Run {
                 start: i,
                 len,
-                trend: trend(&seeds[i..i + len]),
+                trend: trend(&seeds[i..i + len], system),
             });
             i += len;
         }
@@ -144,6 +152,7 @@ impl Series {
             seeds,
             runs,
             run_of,
+            system,
         }
     }
 
@@ -159,6 +168,7 @@ impl Series {
                 trend: Trend::Repeat,
             }],
             run_of: vec![0; len],
+            system: DateSystem::From1900,
         }
     }
 
@@ -189,7 +199,10 @@ impl Series {
                 let month = month + step * x as i64;
                 let first = date_serial(*year, month, 1);
                 let days = date_serial(*year, month + 1, 1) - first;
-                Filled::Number(first + (*day as f64).min(days) - 1. + time)
+                Filled::Number(
+                    self.system
+                        .from_1900(first + (*day as f64).min(days) - 1. + time),
+                )
             }
             Trend::Count {
                 prefix,
@@ -216,7 +229,7 @@ fn same_run(first: &Seed, next: &Seed) -> bool {
     }
 }
 
-fn trend(run: &[Seed]) -> Trend {
+fn trend(run: &[Seed], system: DateSystem) -> Trend {
     let numbers: Vec<f64> = run
         .iter()
         .filter_map(|s| match s {
@@ -228,7 +241,7 @@ fn trend(run: &[Seed]) -> Trend {
     match &run[0] {
         Seed::Number(_) if run.len() >= 2 => linear(&numbers),
         Seed::Date(d) if run.len() == 1 => Trend::Linear { a: *d, b: 1. },
-        Seed::Date(_) => months(&numbers).unwrap_or_else(|| linear(&numbers)),
+        Seed::Date(_) => months(&numbers, system).unwrap_or_else(|| linear(&numbers)),
         Seed::Counted { prefix, width, .. } => {
             let (n, b) = match linear(&numbers) {
                 Trend::Linear { a, b } => (a, b),
@@ -271,10 +284,10 @@ fn linear(ys: &[f64]) -> Trend {
 }
 
 /// Dates on the same day of the month, a constant number of months apart.
-fn months(dates: &[f64]) -> Option<Trend> {
+fn months(dates: &[f64], system: DateSystem) -> Option<Trend> {
     let parts: Vec<_> = dates
         .iter()
-        .map(|d| serial_to_datetime(*d))
+        .map(|d| serial_to_datetime(system.to_1900(*d)))
         .collect::<Option<_>>()?;
     let first = parts[0];
     let index = |p: &crate::format::DateTime| p.year * 12 + i64::from(p.month);

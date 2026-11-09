@@ -650,7 +650,12 @@ impl Book {
                 holds(if *unique { count == 1 } else { count > 1 })
             }
             (Rule::TimePeriod(period), Stats::Today(today)) => {
-                holds(in_period(*period, number?.floor(), *today))
+                let system = self.date_system();
+                holds(in_period(
+                    *period,
+                    system.to_1900(number?.floor()),
+                    system.to_1900(*today),
+                ))
             }
             (Rule::ColorScale(points), Stats::Points(Some(at_points))) => {
                 Some(Effect::Fill(scale_color(points, at_points, number?)))
@@ -757,8 +762,8 @@ fn rebase(rule: &mut ConditionalRule, from: CellRef, to: CellRef) {
     }
 }
 
-/// Whether the day `day` falls in `period`, today being `today`. Weeks
-/// start on Sunday.
+/// Whether the day `day` falls in `period`, today being `today`, both as
+/// 1900 serials. Weeks start on Sunday.
 fn in_period(period: TimePeriod, day: f64, today: f64) -> bool {
     let week = today - weekday(today) as f64;
     let month = |serial: f64| serial_to_datetime(serial).map(|d| d.year * 12 + i64::from(d.month));
