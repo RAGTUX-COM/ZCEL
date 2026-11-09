@@ -1,0 +1,204 @@
+//! The fixture corpus: files saved by Excel for Mac (seeded by
+//! `examples/make_fixtures.rs`, then re-saved through `tools/oracle`), one
+//! per feature. Every file must load, every value zcel computes must match
+//! the value Excel saved, and saving and loading again must keep what the
+//! book holds.
+
+use std::path::{Path, PathBuf};
+
+use zcel_core::{Book, CellRef, SheetId};
+
+fn corpus() -> Vec<PathBuf> {
+    let dir = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/corpus"
+    ));
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .expect("the corpus directory exists")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "xlsx" || e == "xlsm"))
+        .collect();
+    files.sort();
+    assert!(files.len() >= 19, "the corpus has {} files", files.len());
+    files
+}
+
+fn name(path: &Path) -> &str {
+    path.file_name().unwrap().to_str().unwrap()
+}
+
+/// Cells whose values are known to differ from Excel's, with the reason.
+/// Each is a bug or a missing feature; the list should shrink.
+const KNOWN_MISMATCHES: &[(&str, &str, &str, &str)] = &[
+    // (file, sheet, cell, why)
+];
+
+#[test]
+fn every_file_loads_and_matches_the_values_excel_saved() {
+    let mut problems = Vec::new();
+    let (mut compared, mut formulas) = (0, 0);
+    for path in corpus() {
+        let file = name(&path);
+        let result = match zcel_io::compare_cached(&path) {
+            Ok(result) => result,
+            Err(e) => {
+                problems.push(format!("{file}: did not load: {e}"));
+                continue;
+            }
+        };
+        compared += result.compared;
+        formulas += result.formulas;
+        for m in &result.mismatches {
+            let known = KNOWN_MISMATCHES
+                .iter()
+                .any(|(f, s, c, _)| *f == file && *s == m.sheet && m.at.to_string() == *c);
+            if !known {
+                problems.push(format!("{file}: {m}"));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}\n", problems.join("\n"));
+    assert!(compared > 400, "{compared} cells compared");
+    assert!(formulas > 90, "{formulas} formulas compared");
+    // Known mismatches that no longer happen should leave the list.
+    for (file, sheet, cell, why) in KNOWN_MISMATCHES {
+        let path = corpus().into_iter().find(|p| name(p) == *file).expect(file);
+        let result = zcel_io::compare_cached(&path).unwrap();
+        assert!(
+            result
+                .mismatches
+                .iter()
+                .any(|m| m.sheet == *sheet && m.at.to_string() == *cell),
+            "{file} {sheet}!{cell} now matches Excel ({why}); remove it from the list"
+        );
+    }
+}
+
+/// Everything the book holds for a sheet, in a form that can be compared
+/// across a save and load.
+fn snapshot(book: &Book, sheet: SheetId) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(used) = book.used_range(sheet) {
+        for (at, input) in book.inputs_in(sheet, used) {
+            out.push(format!(
+                "{at} input {input:?} value {:?} shows {:?} style {:?} format {:?}",
+                book.get(sheet, at),
+                book.display(sheet, at),
+                book.style_at(sheet, at),
+                book.format_at(sheet, at).map(|f| f.code().to_owned()),
+            ));
+        }
+    }
+    let mut merges: Vec<String> = book.merges(sheet).iter().map(ToString::to_string).collect();
+    merges.sort();
+    out.push(format!("merges {merges:?}"));
+    out.push(format!("frozen {:?}", book.frozen(sheet)));
+    out.push(format!(
+        "hidden rows {:?}",
+        book.hidden_rows(sheet).collect::<Vec<_>>()
+    ));
+    out.push(format!("filter {:?}", book.auto_filter(sheet)));
+    out.push(format!("validations {}", book.validations(sheet).len()));
+    out.push(format!("conditional {:?}", book.conditional_rules(sheet)));
+    out.push(format!("visibility {:?}", book.sheet_visibility(sheet)));
+    out
+}
+
+#[test]
+fn saving_and_loading_again_keeps_what_the_book_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    for path in corpus() {
+        let file = name(&path);
+        let loaded = zcel_io::load(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let book = loaded.book;
+        let saved = dir.path().join(file);
+        zcel_io::save_as(&book, book.first_sheet(), &saved, Some(&path))
+            .unwrap_or_else(|e| panic!("{file}: save: {e}"));
+        let again = zcel_io::load(&saved).unwrap_or_else(|e| panic!("{file}: reload: {e}"));
+        // Formulas kept from the original are written back as they were,
+        // so they are kept again; nothing else should need a warning.
+        let unexpected: Vec<_> = again
+            .report
+            .warnings()
+            .iter()
+            .filter(|w| !matches!(w, zcel_io::Warning::KeptFormulas { .. }))
+            .collect();
+        assert!(
+            unexpected.is_empty(),
+            "{file}: a file zcel wrote should load without warnings: {unexpected:?}"
+        );
+        assert_eq!(book.sheet_count(), again.book.sheet_count(), "{file}");
+        for sheet in book.sheet_ids() {
+            let sheet_name = book.sheet_name(sheet);
+            let other = again
+                .book
+                .sheet_by_name(sheet_name)
+                .unwrap_or_else(|| panic!("{file}: sheet {sheet_name} kept"));
+            let (before, after) = (snapshot(&book, sheet), snapshot(&again.book, other));
+            for (b, a) in before.iter().zip(&after) {
+                assert_eq!(b, a, "{file} {sheet_name}");
+            }
+            assert_eq!(before.len(), after.len(), "{file} {sheet_name}");
+            // Widths are written in whole sevenths of a character.
+            let widths = |b: &Book, s| b.col_widths(s).collect::<Vec<(u32, f32)>>();
+            let (w1, w2) = (widths(&book, sheet), widths(&again.book, other));
+            assert_eq!(w1.len(), w2.len(), "{file} {sheet_name} widths");
+            for ((c1, a), (c2, b)) in w1.iter().zip(&w2) {
+                assert_eq!(c1, c2, "{file} {sheet_name}");
+                assert!(
+                    (a - b).abs() <= 1. / 14. + 1e-4,
+                    "{file} {sheet_name}: {a} vs {b}"
+                );
+            }
+        }
+        let names = |b: &Book| {
+            let mut v: Vec<String> = b
+                .names()
+                .iter()
+                .map(|n| {
+                    format!(
+                        "{:?} {} = {}",
+                        n.scope().map(|s| b.sheet_name(s).to_owned()),
+                        n.name(),
+                        n.formula()
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(names(&book), names(&again.book), "{file} names");
+        assert_eq!(
+            book.date_system(),
+            again.book.date_system(),
+            "{file} date system"
+        );
+    }
+}
+
+/// The 1904 file is what this corpus has for the other date system; the
+/// rest are on 1900.
+#[test]
+fn the_1904_file_is_on_the_1904_date_system() {
+    for path in corpus() {
+        let book = zcel_io::load(&path).unwrap().book;
+        let expect_1904 = name(&path) == "dates-1904.xlsx";
+        assert_eq!(
+            book.date_system() == zcel_core::DateSystem::From1904,
+            expect_1904,
+            "{}",
+            name(&path)
+        );
+    }
+    let path = corpus()
+        .into_iter()
+        .find(|p| name(p) == "dates-1904.xlsx")
+        .unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    let at = |s: &str| s.parse::<CellRef>().unwrap();
+    assert_eq!(book.display(sheet, at("B2")).as_deref(), Some("2026-11-07"));
+    assert_eq!(book.display(sheet, at("B3")).as_deref(), Some("1904-01-01"));
+    assert_eq!(book.display(sheet, at("B4")).as_deref(), Some("2026-11-07"));
+    assert_eq!(book.display(sheet, at("B5")).as_deref(), Some("2026"));
+}

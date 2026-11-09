@@ -8,6 +8,7 @@
 
 mod arrays;
 mod cells;
+mod compare;
 mod conditional;
 mod layout;
 mod macros;
@@ -26,6 +27,7 @@ use calamine::{Data, Reader};
 use rust_xlsxwriter::{FilterCondition, Format as XlsxFormat, Workbook, Worksheet};
 use std::collections::{HashMap, HashSet};
 
+pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRef, CellStyle, CellValue, DateSystem, KeptFormula, MAX_COLS,
