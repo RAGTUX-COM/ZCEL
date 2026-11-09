@@ -17,9 +17,10 @@ pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
-    FormulaError, SheetLookup, adjust_references, canonical, implicit_from_file, implicit_to_file,
-    move_references, parse, parse_spanned, parse_with, quote_sheet_name, rename_sheet_references,
-    shift_references, spill_refs_from_file, spill_refs_to_file,
+    FormulaError, SheetLookup, adjust_references, canonical, has_relative_references,
+    implicit_from_file, implicit_to_file, move_references, parse, parse_spanned, parse_with,
+    quote_sheet_name, rename_sheet_references, shift_references, shift_references_wrapping,
+    spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};

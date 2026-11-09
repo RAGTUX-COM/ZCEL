@@ -789,17 +789,26 @@ lost; see M0):
   Options…), "Calculate" in the status bar while formulas wait. The
   options dialog offers fixed choices of iteration limits rather than
   typed values.
-- **M** Relative defined names and `Sheet1!Name`.
+- **M** ~~Relative defined names and `Sheet1!Name`.~~ Done 2026-11-09.
+  `Sheet1!Name` came with the reference forms. A definition with a
+  reference part lacking `$` is stored relative to A1 and read relative
+  to the cell using the name, round the sheet's edges (`Sheet1!A1048576`
+  is the cell above), exactly as Excel does it (checked with a resaved
+  workbook); dependencies follow the cell too. The Name Manager still
+  shows the definition as stored, where Excel shows it relative to the
+  active cell.
 - **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
   Done 2026-11-09; the parser reports each as a formula error.
 
 **Functions, by expected demand:**
 
-- **S** Trigonometry: SIN, COS, TAN, ASIN, ACOS, ATAN, ATAN2, SINH, COSH, TANH,
-  DEGREES, RADIANS, SQRTPI.
-- **S** TEXTBEFORE, TEXTAFTER, XMATCH, VALUETOTEXT, ARRAYTOTEXT, FORMULATEXT,
+- **S** ~~Trigonometry: SIN, COS, TAN, ASIN, ACOS, ATAN, ATAN2, SINH, COSH, TANH,
+  DEGREES, RADIANS, SQRTPI.~~ Done 2026-11-09, with ASINH, ACOSH, ATANH,
+  ACOT, COT, CSC, SEC, ACOTH, COTH, CSCH and SECH.
+- **S** ~~TEXTBEFORE, TEXTAFTER, XMATCH, VALUETOTEXT, ARRAYTOTEXT, FORMULATEXT,
   SHEET, SHEETS, ISNONTEXT, DAYS360, NETWORKDAYS.INTL, WORKDAY.INTL, INDEX
-  `area_num`.
+  `area_num`.~~ Done 2026-11-09; `functions1.xlsx` (108 formulas saved by
+  Excel) checks them with 0 mismatches.
 - **M** TEXTSPLIT, VSTACK, HSTACK, TAKE, DROP, CHOOSEROWS, CHOOSECOLS, EXPAND,
   TOCOL, TOROW, WRAPROWS, WRAPCOLS, TRIMRANGE.
 - **M** LET (parser scope plus evaluation environment).
@@ -807,8 +816,9 @@ lost; see M0):
   LAMBDAs. Needs a function variant in `Value`. GROUPBY and PIVOTBY after.
 - **M** SUBTOTAL and AGGREGATE (need hidden and filtered row information and
   nested-subtotal skipping).
-- **S** Descriptive statistics: GEOMEAN, HARMEAN, TRIMMEAN, AVEDEV, DEVSQ,
-  KURT, SKEW, STDEVA, STDEVPA, VARA, VARPA, MODE.MULT, PERCENTRANK, FREQUENCY.
+- **S** ~~Descriptive statistics: GEOMEAN, HARMEAN, TRIMMEAN, AVEDEV, DEVSQ,
+  KURT, SKEW, STDEVA, STDEVPA, VARA, VARPA, MODE.MULT, PERCENTRANK, FREQUENCY.~~
+  Done 2026-11-09, with SKEW.P, PERCENTRANK.INC and PERCENTRANK.EXC.
 - **M** Regression: CORREL, PEARSON, RSQ, COVARIANCE.S/P, SLOPE, INTERCEPT,
   STEYX, FORECAST.LINEAR, TREND, GROWTH, LINEST, LOGEST.
 - **L** Distributions: NORM.*, T.*, CHISQ.*, F.*, BINOM.*, POISSON, EXPON,

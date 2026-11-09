@@ -47,6 +47,7 @@ fn main() -> Result<()> {
         ("arrays.xlsx", arrays),
         ("references.xlsx", references),
         ("semantics.xlsx", semantics),
+        ("functions1.xlsx", functions1),
         ("dates-1904.xlsx", dates_1904),
         ("hidden-sheets.xlsx", hidden_sheets),
         ("filters.xlsx", filters),
@@ -884,6 +885,155 @@ fn semantics(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
         sheet.write_formula(row, 4, *formula)?;
     }
     sheet.set_column_width(3, 36)?;
+    Ok(())
+}
+
+/// The first batch of M4 functions: trigonometry, TEXTBEFORE/TEXTAFTER,
+/// XMATCH, the text and information functions, DAYS360, the `.INTL` day
+/// counts and descriptive statistics, plus names with relative references.
+fn functions1(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Fn")?;
+    title(sheet, "Functions; column D names each case, E computes it")?;
+    for (i, (n, t)) in [
+        (1., "apple pie"),
+        (2., "banana split"),
+        (3., "cherry tart"),
+        (4., "date roll"),
+        (5., "elder berry"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        sheet.write(1 + i as u32, 0, *n)?;
+        sheet.write(1 + i as u32, 1, *t)?;
+    }
+    for (i, d) in [46333., 46340., 46420., 45000., 45291.].iter().enumerate() {
+        sheet.write(1 + i as u32, 2, *d)?;
+    }
+    let formulas = [
+        "=SIN(1)",
+        "=COS(1)",
+        "=TAN(1)",
+        "=ASIN(0.5)",
+        "=ACOS(0.5)",
+        "=ATAN(1)",
+        "=ATAN2(1,1)",
+        "=ATAN2(0,0)",
+        "=SINH(1)",
+        "=COSH(1)",
+        "=TANH(1)",
+        "=DEGREES(PI())",
+        "=RADIANS(180)",
+        "=SQRTPI(2)",
+        "=SQRTPI(-1)",
+        "=ASIN(2)",
+        "=ACOT(1)",
+        "=COT(1)",
+        "=CSC(1)",
+        "=SEC(1)",
+        "=ASINH(1)",
+        "=ACOSH(2)",
+        "=ATANH(0.5)",
+        "=ACOTH(2)",
+        "=COTH(1)",
+        "=CSCH(1)",
+        "=SECH(1)",
+        "=TEXTBEFORE(\"apple pie\",\" \")",
+        "=TEXTAFTER(\"apple pie\",\" \")",
+        "=TEXTBEFORE(\"a-b-c\",\"-\",2)",
+        "=TEXTAFTER(\"a-b-c\",\"-\",-1)",
+        "=TEXTBEFORE(\"abc\",\"x\")",
+        "=TEXTBEFORE(\"abc\",\"x\",,,,\"none\")",
+        "=TEXTAFTER(\"abc\",\"x\",,,1)",
+        "=TEXTBEFORE(\"Abc\",\"B\",,1)",
+        "=TEXTBEFORE(\"Abc\",\"B\",,0)",
+        "=TEXTAFTER(\"a-b-c\",\"-\",3)",
+        "=TEXTBEFORE(\"a-b-c\",\"-\",0)",
+        "=TEXTAFTER(\"abc\",\"\",1)",
+        "=XMATCH(3,A2:A6)",
+        "=XMATCH(2.5,A2:A6,-1)",
+        "=XMATCH(2.5,A2:A6,1)",
+        "=XMATCH(\"b*\",B2:B6,2)",
+        "=XMATCH(9,A2:A6)",
+        "=XMATCH(3,A2:A6,0,-1)",
+        "=VALUETOTEXT(A2)",
+        "=VALUETOTEXT(B2)",
+        "=VALUETOTEXT(B2,1)",
+        "=VALUETOTEXT(TRUE)",
+        "=ARRAYTOTEXT(A2:B3)",
+        "=ARRAYTOTEXT(A2:B3,1)",
+        "=ARRAYTOTEXT(A2:A4)",
+        "=FORMULATEXT(E2)",
+        "=FORMULATEXT(A2)",
+        "=SHEET()",
+        "=SHEET(\"Third\")",
+        "=SHEET(Second!A1)",
+        "=SHEETS()",
+        "=SHEET(\"Nope\")",
+        "=ISNONTEXT(A2)",
+        "=ISNONTEXT(B2)",
+        "=DAYS360(C2,C4)",
+        "=DAYS360(C2,C4,TRUE)",
+        "=DAYS360(DATE(2026,1,31),DATE(2026,3,31))",
+        "=DAYS360(DATE(2024,2,29),DATE(2024,3,31))",
+        "=DAYS360(DATE(2026,3,31),DATE(2026,1,31))",
+        "=DAYS360(DATE(2026,1,15),DATE(2026,3,31))",
+        "=NETWORKDAYS.INTL(C2,C3)",
+        "=NETWORKDAYS.INTL(C2,C3,2)",
+        "=NETWORKDAYS.INTL(C2,C3,\"0000011\")",
+        "=NETWORKDAYS.INTL(C2,C3,\"1111111\")",
+        "=NETWORKDAYS.INTL(C2,C3,11)",
+        "=NETWORKDAYS.INTL(C2,C3,1,C3)",
+        "=NETWORKDAYS.INTL(C3,C2,17)",
+        "=WORKDAY.INTL(C2,5)",
+        "=WORKDAY.INTL(C2,5,2)",
+        "=WORKDAY.INTL(C2,5,\"0000011\")",
+        "=WORKDAY.INTL(C2,-5,11)",
+        "=WORKDAY.INTL(C2,5,\"1111111\")",
+        "=WORKDAY.INTL(C2,0)",
+        "=WORKDAY.INTL(C2,3,1,C3)",
+        "=GEOMEAN(A2:A6)",
+        "=HARMEAN(A2:A6)",
+        "=TRIMMEAN(A2:A6,0.4)",
+        "=TRIMMEAN(A2:A6,0.2)",
+        "=AVEDEV(A2:A6)",
+        "=DEVSQ(A2:A6)",
+        "=KURT(A2:A6)",
+        "=SKEW(A2:A6)",
+        "=STDEVA(A2:A6,TRUE)",
+        "=STDEVPA(A2:A6,TRUE)",
+        "=VARA(A2:A6,\"x\")",
+        "=VARPA(A2:A6)",
+        "=PERCENTRANK(A2:A6,2.5)",
+        "=PERCENTRANK(A2:A6,4,1)",
+        "=PERCENTRANK.INC(A2:A6,3)",
+        "=PERCENTRANK.EXC(A2:A6,3)",
+        "=PERCENTRANK.EXC(A2:A6,5)",
+        "=SKEW.P(A2:A6)",
+        "=SUM(FREQUENCY(A2:A6,{2,4}))",
+        "=INDEX(FREQUENCY(A2:A6,{2,4}),3)",
+        "=GEOMEAN(-1,2)",
+        "=KURT(1,2,3)",
+        "=TRIMMEAN(A2:A6,1)",
+        // Names with relative references, read from this row.
+        "=Below",
+        "=MixedA",
+        "=SUM(RangeBelow)",
+        "=Abs",
+    ];
+    for (i, formula) in formulas.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 3, *formula)?;
+        sheet.write_formula(row, 4, *formula)?;
+    }
+    sheet.set_column_width(3, 40)?;
+    wb.add_worksheet().set_name("Second")?;
+    wb.add_worksheet().set_name("Third")?;
+    wb.define_name("Below", "=Fn!A2")?;
+    wb.define_name("MixedA", "=Fn!$A2")?;
+    wb.define_name("RangeBelow", "=Fn!A2:A3")?;
+    wb.define_name("Abs", "=Fn!$A$2")?;
     Ok(())
 }
 

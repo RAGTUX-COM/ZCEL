@@ -13,9 +13,21 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         | "ISLOGICAL" | "COUNTBLANK" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND"
         | "ROWS" | "COLUMNS" | "EVEN" | "ODD" | "LOG10" | "LN" | "EXP" | "FACT" | "CHAR"
         | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "T" | "N" | "ISEVEN" | "ISODD" | "ISREF"
-        | "ISFORMULA" | "TYPE" | "ERROR.TYPE" | "ISOWEEKNUM" | "DATEVALUE" | "TIMEVALUE" => {
-            (1, Some(1))
-        }
+        | "ISFORMULA" | "TYPE" | "ERROR.TYPE" | "ISOWEEKNUM" | "DATEVALUE" | "TIMEVALUE"
+        | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "ASINH"
+        | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH"
+        | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "ISNONTEXT" | "FORMULATEXT" => (1, Some(1)),
+        "ATAN2" | "FREQUENCY" => (2, Some(2)),
+        "TEXTBEFORE" | "TEXTAFTER" => (2, Some(6)),
+        "XMATCH" => (2, Some(4)),
+        "VALUETOTEXT" | "ARRAYTOTEXT" => (1, Some(2)),
+        "SHEET" | "SHEETS" => (0, Some(1)),
+        "DAYS360" | "TRIMMEAN" => (2, Some(3)),
+        "NETWORKDAYS.INTL" => (2, Some(4)),
+        "WORKDAY.INTL" => (2, Some(4)),
+        "PERCENTRANK" | "PERCENTRANK.INC" | "PERCENTRANK.EXC" => (2, Some(3)),
+        "GEOMEAN" | "HARMEAN" | "AVEDEV" | "DEVSQ" | "KURT" | "SKEW" | "SKEW.P" | "STDEVA"
+        | "STDEVPA" | "VARA" | "VARPA" | "MODE.MULT" => (1, None),
         "ROUND" | "TRUNC" | "LEFT" | "RIGHT" | "WEEKDAY" | "LOG" | "DOLLAR" | "WEEKNUM"
         | "INDIRECT" | "FLOOR.PRECISE" | "CEILING.PRECISE" => (1, Some(2)),
         "CEILING.MATH" | "FLOOR.MATH" | "FIXED" | "NUMBERVALUE" => (1, Some(3)),

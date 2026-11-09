@@ -2,6 +2,7 @@
 //! SMALL, RANK, PERCENTILE, QUARTILE), MODE, SUMSQ, and the A variants of
 //! AVERAGE, MAX and MIN that count text and booleans in ranges.
 
+use super::array::Array;
 use super::{Arg, Eval, Result, Value};
 use crate::{CellError, CellValue};
 
@@ -181,6 +182,171 @@ impl Eval<'_> {
                 let mut best: Option<f64> = None;
                 self.numbers_a(args, |n| best = Some(best.map_or(n, |b| pick(b, n))))?;
                 best.unwrap_or(0.)
+            }
+            "GEOMEAN" | "HARMEAN" => {
+                let mut all = Vec::new();
+                self.numbers(args, |n| all.push(n))?;
+                if all.is_empty() || all.iter().any(|n| *n <= 0.) {
+                    return Err(CellError::Num);
+                }
+                let n = all.len() as f64;
+                if name == "GEOMEAN" {
+                    (all.iter().map(|x| x.ln()).sum::<f64>() / n).exp()
+                } else {
+                    n / all.iter().map(|x| 1. / x).sum::<f64>()
+                }
+            }
+            "TRIMMEAN" => {
+                let all = self.sorted_numbers(&args[..1])?;
+                let percent = num(1)?;
+                if !(0. ..1.).contains(&percent) || all.is_empty() {
+                    return Err(CellError::Num);
+                }
+                // Excluded points round down to a multiple of two, half at
+                // each end.
+                let drop = ((all.len() as f64 * percent / 2.).floor()) as usize;
+                let kept = &all[drop..all.len() - drop];
+                kept.iter().sum::<f64>() / kept.len() as f64
+            }
+            "AVEDEV" | "DEVSQ" | "KURT" | "SKEW" | "SKEW.P" => {
+                let mut all = Vec::new();
+                self.numbers(args, |n| all.push(n))?;
+                let n = all.len() as f64;
+                if all.is_empty() {
+                    return Err(CellError::Num);
+                }
+                let mean = all.iter().sum::<f64>() / n;
+                let moment = |p: i32| all.iter().map(|x| (x - mean).powi(p)).sum::<f64>();
+                match name {
+                    "AVEDEV" => all.iter().map(|x| (x - mean).abs()).sum::<f64>() / n,
+                    "DEVSQ" => moment(2),
+                    "SKEW" => {
+                        if all.len() < 3 {
+                            return Err(CellError::Div0);
+                        }
+                        let s = (moment(2) / (n - 1.)).sqrt();
+                        if s == 0. {
+                            return Err(CellError::Div0);
+                        }
+                        n / ((n - 1.) * (n - 2.))
+                            * all.iter().map(|x| ((x - mean) / s).powi(3)).sum::<f64>()
+                    }
+                    "SKEW.P" => {
+                        let s = (moment(2) / n).sqrt();
+                        if s == 0. {
+                            return Err(CellError::Div0);
+                        }
+                        moment(3) / n / s.powi(3)
+                    }
+                    _ => {
+                        if all.len() < 4 {
+                            return Err(CellError::Div0);
+                        }
+                        let s = (moment(2) / (n - 1.)).sqrt();
+                        if s == 0. {
+                            return Err(CellError::Div0);
+                        }
+                        let sum4 = all.iter().map(|x| ((x - mean) / s).powi(4)).sum::<f64>();
+                        n * (n + 1.) / ((n - 1.) * (n - 2.) * (n - 3.)) * sum4
+                            - 3. * (n - 1.).powi(2) / ((n - 2.) * (n - 3.))
+                    }
+                }
+            }
+            "STDEVA" | "STDEVPA" | "VARA" | "VARPA" => {
+                let mut all = Vec::new();
+                self.numbers_a(args, |n| all.push(n))?;
+                let population = name.ends_with("PA");
+                let n = all.len() as f64;
+                if all.is_empty() || (!population && all.len() < 2) {
+                    return Err(CellError::Div0);
+                }
+                let mean = all.iter().sum::<f64>() / n;
+                let squares: f64 = all.iter().map(|x| (x - mean).powi(2)).sum();
+                let variance = squares / if population { n } else { n - 1. };
+                if name.starts_with("STDEV") {
+                    variance.sqrt()
+                } else {
+                    variance
+                }
+            }
+            "PERCENTRANK" | "PERCENTRANK.INC" | "PERCENTRANK.EXC" => {
+                let all = self.sorted_numbers(&args[..1])?;
+                let x = num(1)?;
+                let digits = self.opt_number(args, 2, 3.)?.trunc();
+                if digits < 1. || all.is_empty() {
+                    return Err(CellError::Num);
+                }
+                let (first, last) = (all[0], all[all.len() - 1]);
+                if x < first || x > last {
+                    return Err(CellError::NA);
+                }
+                let n = all.len() as f64;
+                let exclusive = name == "PERCENTRANK.EXC";
+                // The rank of x, interpolated between its neighbours.
+                let below = all.partition_point(|v| *v < x) as f64;
+                let rank = if all.contains(&x) {
+                    below
+                } else {
+                    let (lo, hi) = (all[below as usize - 1], all[below as usize]);
+                    below - 1. + (x - lo) / (hi - lo)
+                };
+                let fraction = if exclusive {
+                    (rank + 1.) / (n + 1.)
+                } else {
+                    rank / (n - 1.)
+                };
+                // Cut, not rounded, to the significant digits asked for.
+                let scale = 10f64.powf(digits);
+                (fraction * scale).floor() / scale
+            }
+            "FREQUENCY" => {
+                let data = self.sorted_numbers(&args[..1])?;
+                let mut bins = Vec::new();
+                self.numbers(&args[1..2], |n| bins.push(n))?;
+                let mut order: Vec<usize> = (0..bins.len()).collect();
+                order.sort_by(|a, b| bins[*a].total_cmp(&bins[*b]));
+                let mut counts = vec![0f64; bins.len() + 1];
+                let mut previous = f64::NEG_INFINITY;
+                for &i in &order {
+                    let upper = bins[i];
+                    counts[i] = data
+                        .iter()
+                        .filter(|d| **d > previous && **d <= upper)
+                        .count() as f64;
+                    previous = upper;
+                }
+                counts[bins.len()] = data.iter().filter(|d| **d > previous).count() as f64;
+                let array = Array::build(counts.len() as u32, 1, |r, _| {
+                    Value::Number(counts[r as usize])
+                })?;
+                return Ok(array.into_value());
+            }
+            "MODE.MULT" => {
+                let mut all = Vec::new();
+                self.numbers(args, |n| all.push(n))?;
+                let mut modes: Vec<f64> = Vec::new();
+                let mut best = 1usize;
+                for (i, x) in all.iter().enumerate() {
+                    if all[..i].contains(x) {
+                        continue;
+                    }
+                    let count = all[i..].iter().filter(|y| *y == x).count();
+                    match count.cmp(&best) {
+                        std::cmp::Ordering::Greater => {
+                            best = count;
+                            modes = vec![*x];
+                        }
+                        std::cmp::Ordering::Equal if count > 1 => modes.push(*x),
+                        _ => {}
+                    }
+                }
+                if modes.is_empty() {
+                    return Err(CellError::NA);
+                }
+                let array = Array::build(modes.len() as u32, 1, |r, _| {
+                    Value::Number(modes[r as usize])
+                })?;
+                return Ok(array.into_value());
             }
             _ => return Err(CellError::Name),
         }))

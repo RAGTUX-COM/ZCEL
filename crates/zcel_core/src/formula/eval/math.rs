@@ -126,6 +126,77 @@ impl Eval<'_> {
                 }
             }
             "EXP" => num(0)?.exp(),
+            "SIN" => num(0)?.sin(),
+            "COS" => num(0)?.cos(),
+            "TAN" => num(0)?.tan(),
+            "ASIN" | "ACOS" => {
+                let x = num(0)?;
+                if !(-1. ..=1.).contains(&x) {
+                    return Err(CellError::Num);
+                }
+                if name == "ASIN" { x.asin() } else { x.acos() }
+            }
+            "ATAN" => num(0)?.atan(),
+            // Excel's argument order is (x, y).
+            "ATAN2" => {
+                let (x, y) = (num(0)?, num(1)?);
+                if x == 0. && y == 0. {
+                    return Err(CellError::Div0);
+                }
+                y.atan2(x)
+            }
+            "SINH" => num(0)?.sinh(),
+            "COSH" => num(0)?.cosh(),
+            "TANH" => num(0)?.tanh(),
+            "ASINH" => num(0)?.asinh(),
+            "ACOSH" => {
+                let x = num(0)?;
+                if x < 1. {
+                    return Err(CellError::Num);
+                }
+                x.acosh()
+            }
+            "ATANH" => {
+                let x = num(0)?;
+                if x.abs() >= 1. {
+                    return Err(CellError::Num);
+                }
+                x.atanh()
+            }
+            "ACOT" => {
+                let x = num(0)?;
+                std::f64::consts::FRAC_PI_2 - x.atan()
+            }
+            "COT" | "CSC" | "COTH" | "CSCH" => {
+                let x = num(0)?;
+                if x == 0. {
+                    return Err(CellError::Div0);
+                }
+                match name {
+                    "COT" => 1. / x.tan(),
+                    "CSC" => 1. / x.sin(),
+                    "COTH" => 1. / x.tanh(),
+                    _ => 1. / x.sinh(),
+                }
+            }
+            "SEC" => 1. / num(0)?.cos(),
+            "SECH" => 1. / num(0)?.cosh(),
+            "ACOTH" => {
+                let x = num(0)?;
+                if x.abs() <= 1. {
+                    return Err(CellError::Num);
+                }
+                (1. / x).atanh()
+            }
+            "DEGREES" => num(0)?.to_degrees(),
+            "RADIANS" => num(0)?.to_radians(),
+            "SQRTPI" => {
+                let x = num(0)?;
+                if x < 0. {
+                    return Err(CellError::Num);
+                }
+                (x * std::f64::consts::PI).sqrt()
+            }
             "FACT" => {
                 let n = num(0)?.trunc();
                 if n < 0. {

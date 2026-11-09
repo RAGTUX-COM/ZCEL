@@ -6,12 +6,13 @@
 //! a definition read from the sheet of the formula using the name, so
 //! definitions usually name their sheet: `Data!$B$2:$B$20`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 
 use super::{Addr, Book, Content};
 use crate::formula::{self, Expr, FormulaError};
-use crate::{CellError, CellRange, LineEdit, SheetId};
+use crate::{CellError, CellRange, CellRef, LineEdit, SheetId};
 
 /// Longest name other spreadsheets accept.
 const MAX_NAME: usize = 255;
@@ -30,6 +31,10 @@ pub struct DefinedName {
     /// Hidden from name lists, as files can mark a name.
     hidden: bool,
     comment: Option<String>,
+    /// The definition has references without `$`, which read relative to
+    /// the cell of the formula using the name: `Sheet1!A2` is the cell
+    /// below it, as in Excel.
+    relative: bool,
 }
 
 impl DefinedName {
@@ -159,6 +164,7 @@ impl Book {
             opaque: false,
             hidden: false,
             comment: None,
+            relative: formula::has_relative_references(src),
         };
         Ok(self.place_name(defined))
     }
@@ -206,6 +212,7 @@ impl Book {
             opaque: true,
             hidden: false,
             comment: None,
+            relative: false,
         }))
     }
 
@@ -280,12 +287,43 @@ impl Book {
         self.resolve_name(sheet, name).map(|i| &self.names[i].expr)
     }
 
-    /// Everything a formula on `sheet` reads, through references and through
-    /// the names it uses, with unqualified references on `sheet`.
-    pub(super) fn dependencies(&self, sheet: SheetId, expr: &Expr) -> Vec<(SheetId, CellRange)> {
+    /// What `name` stands for in a formula on `sheet` in cell `origin`: a
+    /// definition with relative references is moved from A1 to there,
+    /// round the sheet's edges.
+    pub(super) fn name_expr_at(
+        &self,
+        sheet: SheetId,
+        name: &str,
+        origin: Option<CellRef>,
+    ) -> Option<Cow<'_, Expr>> {
+        let defined = &self.names[self.resolve_name(sheet, name)?];
+        match origin {
+            Some(at) if defined.relative && (at.row != 0 || at.col != 0) => {
+                let text = formula::shift_references_wrapping(
+                    &defined.formula,
+                    i64::from(at.row),
+                    i64::from(at.col),
+                );
+                formula::parse_with(&text, &|n| self.sheet_by_name(n))
+                    .ok()
+                    .map(Cow::Owned)
+            }
+            _ => Some(Cow::Borrowed(&defined.expr)),
+        }
+    }
+
+    /// Everything a formula on `sheet` in cell `origin` reads, through
+    /// references and through the names it uses, with unqualified
+    /// references on `sheet`.
+    pub(super) fn dependencies(
+        &self,
+        sheet: SheetId,
+        origin: Option<CellRef>,
+        expr: &Expr,
+    ) -> Vec<(SheetId, CellRange)> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        self.collect_dependencies(sheet, expr, &mut out, &mut seen);
+        self.collect_dependencies(sheet, origin, expr, &mut out, &mut seen);
         out.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
         out.dedup();
         out
@@ -294,6 +332,7 @@ impl Book {
     fn collect_dependencies(
         &self,
         sheet: SheetId,
+        origin: Option<CellRef>,
         expr: &Expr,
         out: &mut Vec<(SheetId, CellRange)>,
         seen: &mut HashSet<usize>,
@@ -314,8 +353,10 @@ impl Book {
         expr.for_each_name(&mut |on, name| used.push((on.unwrap_or(sheet), name)));
         for (on, name) in used {
             // A name that refers to itself is read once.
-            if let Some(i) = self.resolve_name(on, name).filter(|i| seen.insert(*i)) {
-                self.collect_dependencies(on, &self.names[i].expr, out, seen);
+            if self.resolve_name(on, name).is_some_and(|i| seen.insert(i))
+                && let Some(definition) = self.name_expr_at(on, name, origin)
+            {
+                self.collect_dependencies(on, origin, &definition, out, seen);
             }
         }
     }
@@ -349,7 +390,7 @@ impl Book {
                 continue;
             };
             let old = f.deps.clone();
-            let new = self.dependencies(addr.sheet, &f.expr);
+            let new = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
             if old == new {
                 continue;
             }
@@ -404,6 +445,7 @@ impl Book {
             };
             let text = formula::adjust_references(&self.names[i].formula, edit, &on_edited_sheet);
             if text != self.names[i].formula {
+                self.names[i].relative = formula::has_relative_references(&text);
                 self.names[i].formula = text;
                 self.reparse_name(i);
             }
@@ -500,15 +542,15 @@ mod tests {
         assert_eq!(show(&book, s, "B1"), "#NAME?");
 
         // Defining the names later links formulas that already use them.
-        book.define_name("Sales", None, "Sheet1!A1:A4").unwrap();
-        book.define_name("Two", None, "Sheet1!A2").unwrap();
+        book.define_name("Sales", None, "Sheet1!$A$1:$A$4").unwrap();
+        book.define_name("Two", None, "Sheet1!$A$2").unwrap();
         assert_eq!(show(&book, s, "B1"), "12");
         book.set_input(s, at("A3"), "30").unwrap();
         assert_eq!(show(&book, s, "B1"), "39");
 
         // Redefining moves what the formula reads.
-        let previous = book.define_name("Sales", None, "Sheet1!A1:A2").unwrap();
-        assert_eq!(previous.as_deref(), Some("Sheet1!A1:A4"));
+        let previous = book.define_name("Sales", None, "Sheet1!$A$1:$A$2").unwrap();
+        assert_eq!(previous.as_deref(), Some("Sheet1!$A$1:$A$4"));
         assert_eq!(show(&book, s, "B1"), "5");
         book.set_input(s, at("A4"), "100").unwrap();
         assert_eq!(show(&book, s, "B1"), "5", "A4 is no longer read");
@@ -517,7 +559,7 @@ mod tests {
 
         assert_eq!(
             book.remove_name("sales", None).as_deref(),
-            Some("Sheet1!A1:A2")
+            Some("Sheet1!$A$1:$A$2")
         );
         assert_eq!(show(&book, s, "B1"), "#NAME?");
         assert_eq!(book.remove_name("Sales", None), None);
@@ -526,13 +568,13 @@ mod tests {
     #[test]
     fn names_through_names_track_the_cells_at_the_end() {
         let (mut book, s) = numbers();
-        book.define_name("Base", None, "Sheet1!A1").unwrap();
+        book.define_name("Base", None, "Sheet1!$A$1").unwrap();
         book.define_name("Twice", None, "Base*2").unwrap();
         book.set_input(s, at("B1"), "=Twice").unwrap();
         assert_eq!(show(&book, s, "B1"), "2");
         book.set_input(s, at("A1"), "21").unwrap();
         assert_eq!(show(&book, s, "B1"), "42");
-        book.define_name("Base", None, "Sheet1!A4").unwrap();
+        book.define_name("Base", None, "Sheet1!$A$4").unwrap();
         assert_eq!(show(&book, s, "B1"), "8");
     }
 
@@ -552,10 +594,10 @@ mod tests {
         let (mut book, first) = numbers();
         let other = book.add_sheet(Some("Other"), None).unwrap();
         book.set_input(other, at("A1"), "100").unwrap();
-        book.define_name("Pick", None, "Sheet1!A1").unwrap();
-        book.define_name("Pick", Some(other), "Other!A1").unwrap();
+        book.define_name("Pick", None, "Sheet1!$A$1").unwrap();
+        book.define_name("Pick", Some(other), "Other!$A$1").unwrap();
         // Unqualified references read from the sheet of the formula.
-        book.define_name("Here", None, "A1").unwrap();
+        book.define_name("Here", None, "$A$1").unwrap();
         for sheet in [first, other] {
             book.set_input(sheet, at("C1"), "=Pick").unwrap();
             book.set_input(sheet, at("C2"), "=Here").unwrap();

@@ -23,8 +23,48 @@ const MONTHS: [&str; 12] = [
     "december",
 ];
 
-fn is_weekend(serial: f64) -> bool {
-    matches!(weekday(serial), 0 | 6)
+/// Which days of the week are weekend days, indexed by `weekday` (0 is
+/// Sunday).
+type Weekend = [bool; 7];
+
+const SATURDAY_SUNDAY: Weekend = [true, false, false, false, false, false, true];
+
+/// The weekend of NETWORKDAYS.INTL and WORKDAY.INTL: a number 1-7 for two
+/// days from Saturday-Sunday round to Friday-Saturday, 11-17 for one day
+/// from Sunday round to Saturday, or seven `0`/`1` characters from Monday.
+fn weekend_of(v: &Value) -> Result<Weekend> {
+    let mut days = [false; 7];
+    match v {
+        Value::Blank => return Ok(SATURDAY_SUNDAY),
+        Value::Text(t) => {
+            let chars: Vec<char> = t.chars().collect();
+            if chars.len() != 7 || !chars.iter().all(|c| matches!(c, '0' | '1')) {
+                return Err(CellError::Value);
+            }
+            for (i, c) in chars.iter().enumerate() {
+                // The string starts on Monday, weekday numbers on Sunday.
+                days[(i + 1) % 7] = *c == '1';
+            }
+        }
+        v => {
+            let n = v.to_number()?;
+            if n.fract() != 0. {
+                return Err(CellError::Value);
+            }
+            match n as i64 {
+                k @ 1..=7 => {
+                    // 1 is Saturday-Sunday, 2 Sunday-Monday, ... 7 Friday-Saturday.
+                    let first = (k as usize + 5) % 7;
+                    days[first] = true;
+                    days[(first + 1) % 7] = true;
+                }
+                // 11 is Sunday only, 12 Monday, ... 17 Saturday.
+                k @ 11..=17 => days[(k - 11) as usize] = true,
+                _ => return Err(CellError::Value),
+            }
+        }
+    }
+    Ok(days)
 }
 
 fn is_leap(year: i64) -> bool {
@@ -214,32 +254,49 @@ impl Eval<'_> {
             _ => Err(CellError::Value),
         };
         Ok(Value::number(match name {
-            "NETWORKDAYS" => {
+            "NETWORKDAYS" | "NETWORKDAYS.INTL" => {
                 let (start, end) = (serial(0)?, serial(1)?);
-                let holidays = self.holidays(args.get(2))?;
+                let intl = name.ends_with("INTL");
+                let weekend = if intl {
+                    weekend_of(&args.get(2).map_or(Value::Blank, |a| self.arg_scalar(a)))?
+                } else {
+                    SATURDAY_SUNDAY
+                };
+                let off_day = |day: f64| weekend[weekday(day)];
+                let holidays = self.holidays(args.get(if intl { 3 } else { 2 }))?;
                 let (lo, hi) = (start.min(end), start.max(end));
                 let days = hi - lo + 1.;
                 let weeks = (days / 7.).floor();
-                let mut count = weeks * 5.;
+                let per_week = weekend.iter().filter(|w| !**w).count() as f64;
+                let mut count = weeks * per_week;
                 let mut day = lo + weeks * 7.;
                 while day <= hi {
-                    count += f64::from(u8::from(!is_weekend(day)));
+                    count += f64::from(u8::from(!off_day(day)));
                     day += 1.;
                 }
                 let off = holidays
                     .range(lo as i64..=hi as i64)
-                    .filter(|h| !is_weekend(**h as f64))
+                    .filter(|h| !off_day(**h as f64))
                     .count();
                 let count = count - off as f64;
                 if start > end { -count } else { count }
             }
-            "WORKDAY" => {
+            "WORKDAY" | "WORKDAY.INTL" => {
                 let start = serial(0)?;
                 let days = num(1)?.trunc();
                 if days.abs() > MAX_DATE {
                     return Err(CellError::Num);
                 }
-                let holidays = self.holidays(args.get(2))?;
+                let intl = name.ends_with("INTL");
+                let weekend = if intl {
+                    weekend_of(&args.get(2).map_or(Value::Blank, |a| self.arg_scalar(a)))?
+                } else {
+                    SATURDAY_SUNDAY
+                };
+                if weekend.iter().all(|w| *w) {
+                    return Err(CellError::Value);
+                }
+                let holidays = self.holidays(args.get(if intl { 3 } else { 2 }))?;
                 let step = if days < 0. { -1. } else { 1. };
                 let (mut day, mut left) = (start, days.abs());
                 while left > 0. {
@@ -247,11 +304,41 @@ impl Eval<'_> {
                     if !(0. ..=MAX_DATE).contains(&day) {
                         return Err(CellError::Num);
                     }
-                    if !is_weekend(day) && !holidays.contains(&(day as i64)) {
+                    if !weekend[weekday(day)] && !holidays.contains(&(day as i64)) {
                         left -= 1.;
                     }
                 }
                 self.to_book_serial(day)
+            }
+            "DAYS360" => {
+                let (a, b) = (
+                    serial_to_datetime(serial(0)?).ok_or(CellError::Num)?,
+                    serial_to_datetime(serial(1)?).ok_or(CellError::Num)?,
+                );
+                let european = match args.get(2) {
+                    Some(Arg::Value(Value::Blank)) | None => false,
+                    Some(arg) => self.arg_scalar(arg).to_bool()?,
+                };
+                let (mut d1, mut d2) = (a.day, b.day);
+                if european {
+                    d1 = d1.min(30);
+                    d2 = d2.min(30);
+                } else {
+                    // US (NASD): the last day of February counts as the 30th,
+                    // and a 31st at the end moves to the 30th only when the
+                    // start already is the 30th.
+                    if last_of_february(&a) {
+                        d1 = 30;
+                    }
+                    if d1 == 31 {
+                        d1 = 30;
+                    }
+                    if d2 == 31 && d1 >= 30 {
+                        d2 = 30;
+                    }
+                }
+                let months = (b.year - a.year) * 12 + i64::from(b.month) - i64::from(a.month);
+                (months * 30 + i64::from(d2) - i64::from(d1)) as f64
             }
             "YEARFRAC" => {
                 let (a, b) = (serial(0)?, serial(1)?);

@@ -1159,7 +1159,7 @@ impl Book {
             return;
         };
         if let Content::Formula(f) = &mut content {
-            f.deps = self.dependencies(addr.sheet, &f.expr);
+            f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
             let deps = f.deps.clone();
             self.link(addr, &deps);
             implicit = self.infer_format(addr.sheet, &f.expr);
@@ -1768,8 +1768,13 @@ impl CellSource for Book {
         self.for_each_shown(sheet, range, f);
     }
 
-    fn name(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
-        self.name_expr(sheet, name)
+    fn name(
+        &self,
+        sheet: SheetId,
+        name: &str,
+        origin: Option<CellRef>,
+    ) -> Option<std::borrow::Cow<'_, Expr>> {
+        self.name_expr_at(sheet, name, origin)
     }
 
     fn sheet_by_name(&self, name: &str) -> Option<SheetId> {
@@ -1786,6 +1791,22 @@ impl CellSource for Book {
 
     fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {
         Book::sheets_between(self, first, last)
+    }
+
+    fn formula_text(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        let cell = self.cell(Addr { sheet, at })?;
+        match &cell.content {
+            Content::Formula(_) | Content::Kept(_) => Some(cell.input.clone()),
+            Content::Value(_) => None,
+        }
+    }
+
+    fn sheet_index(&self, sheet: SheetId) -> Option<u32> {
+        Book::sheet_index(self, sheet).map(|i| i as u32 + 1)
+    }
+
+    fn sheet_count(&self) -> u32 {
+        self.sheets.len() as u32
     }
 }
 

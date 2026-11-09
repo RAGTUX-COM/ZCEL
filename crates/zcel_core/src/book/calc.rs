@@ -698,7 +698,7 @@ mod tests {
         assert_eq!(show(&book, s, "A1"), "7");
 
         book.set_input(data, at("A2"), "3").unwrap();
-        book.define_name("Total", None, "Data!A1:A2").unwrap();
+        book.define_name("Total", None, "Data!$A$1:$A$2").unwrap();
         book.set_input(s, at("B1"), "=SUM(INDIRECT(\"total\"))")
             .unwrap();
         assert_eq!(show(&book, s, "B1"), "10");
@@ -799,6 +799,49 @@ mod tests {
         assert_eq!(show(&book, s, "B4"), "#NAME?");
         book.set_input(other, at("A2"), "25").unwrap();
         assert_eq!(show(&book, s, "B2"), "35");
+    }
+
+    #[test]
+    fn names_without_dollars_read_relative_to_the_formula() {
+        // Excel stores such a definition relative to A1: `Sheet1!A2` is
+        // the cell below whichever cell uses the name.
+        let (mut book, s) = book(&[]);
+        for row in 1..=9u32 {
+            for col in 0..5u32 {
+                let at = CellRef::new(row - 1, col);
+                book.set_input(s, at, &(row * 10 + col + 1).to_string())
+                    .unwrap();
+            }
+        }
+        book.define_name("Below", None, "Sheet1!A2").unwrap();
+        book.define_name("Rightof", None, "Sheet1!B1").unwrap();
+        book.define_name("MixedA", None, "Sheet1!$A2").unwrap();
+        book.define_name("RangeBelow", None, "Sheet1!A2:A3")
+            .unwrap();
+        book.define_name("Abs", None, "Sheet1!$A$1").unwrap();
+        book.define_name("Above", None, "Sheet1!A1048576").unwrap();
+        book.set_input(s, at("H5"), "=Below").unwrap();
+        book.set_input(s, at("I5"), "=Rightof").unwrap();
+        book.set_input(s, at("J5"), "=MixedA").unwrap();
+        book.set_input(s, at("K5"), "=SUM(RangeBelow)").unwrap();
+        book.set_input(s, at("L5"), "=Abs").unwrap();
+        book.set_input(s, at("C9"), "=Above").unwrap();
+        assert_eq!(show(&book, s, "H5"), "0", "H6 is empty");
+        assert_eq!(show(&book, s, "I5"), "61", "J5, which shows A6");
+        assert_eq!(show(&book, s, "J5"), "61");
+        assert_eq!(show(&book, s, "K5"), "0");
+        assert_eq!(show(&book, s, "L5"), "11");
+        assert_eq!(
+            show(&book, s, "C9"),
+            "83",
+            "the cell above, round the sheet"
+        );
+        // It depends on the cells it actually reads.
+        book.set_input(s, at("H6"), "7").unwrap();
+        assert_eq!(show(&book, s, "H5"), "7");
+        book.set_input(s, at("A6"), "100").unwrap();
+        assert_eq!(show(&book, s, "J5"), "100");
+        assert_eq!(show(&book, s, "I5"), "100");
     }
 
     #[test]

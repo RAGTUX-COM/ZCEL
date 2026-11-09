@@ -197,6 +197,27 @@ fn reduces(name: &str) -> bool {
             | "SUBTOTAL"
             | "GCD"
             | "LCM"
+            | "GEOMEAN"
+            | "HARMEAN"
+            | "TRIMMEAN"
+            | "AVEDEV"
+            | "DEVSQ"
+            | "KURT"
+            | "SKEW"
+            | "SKEW.P"
+            | "STDEVA"
+            | "STDEVPA"
+            | "VARA"
+            | "VARPA"
+            | "PERCENTRANK"
+            | "PERCENTRANK.INC"
+            | "PERCENTRANK.EXC"
+            | "NETWORKDAYS"
+            | "NETWORKDAYS.INTL"
+            | "WORKDAY"
+            | "WORKDAY.INTL"
+            | "SHEET"
+            | "SHEETS"
     )
 }
 
@@ -409,15 +430,12 @@ impl Legacy<'_> {
     }
 
     /// Whether, where a range is taken whole, `expr` is still cut down to
-    /// one value: only legacy array-returning calls are.
+    /// one value. Excel does that only to ROW and COLUMN: FREQUENCY, MMULT,
+    /// LINEST and the other array functions pass their arrays on, as do
+    /// scalar functions lifted over array constants (`SUM(LEN({"a","bb"}))`
+    /// is 3).
     fn many_in_reference_place(&self, expr: &Expr) -> bool {
-        match expr {
-            Expr::Call(name, _) => {
-                legacy_array_function(name)
-                    || (!is_modern(name) && !returns_reference(name) && !self.scalar(expr))
-            }
-            _ => false,
-        }
+        matches!(expr, Expr::Call(name, _) if matches!(name.as_str(), "ROW" | "COLUMN"))
     }
 
     /// Whether `expr`, with the `@`s marked so far, always gives one value.
@@ -549,6 +567,19 @@ mod tests {
             ("SUM(CHOOSE(1,A1:A3,B1:B3))", "SUM(CHOOSE(1,A1:A3,B1:B3))"),
             ("ROW(A1:A3)", "@ROW(A1:A3)"),
             ("SUM(ROW(A1:A3))", "SUM(@ROW(A1:A3))"),
+            ("SUM(FREQUENCY(A1:A3,{1,2}))", "SUM(FREQUENCY(A1:A3,{1,2}))"),
+            (
+                "SUM(MMULT({1,2;3,4},{1,0;0,1}))",
+                "SUM(MMULT({1,2;3,4},{1,0;0,1}))",
+            ),
+            ("SUM(TRANSPOSE(A1:A3))", "SUM(TRANSPOSE(@A1:A3))"),
+            (
+                "INDEX(FREQUENCY(A1:A3,{1,2}),3)",
+                "@INDEX(FREQUENCY(A1:A3,{1,2}),3)",
+            ),
+            ("SUM(LEN({\"a\",\"bb\"}))", "SUM(LEN({\"a\",\"bb\"}))"),
+            ("SUM(ROW(A1:A3)*1)", "SUM(@ROW(A1:A3)*1)"),
+            ("SUM(IF({1,0,1},A1:A3))", "SUM(IF({1,0,1},A1:A3))"),
             ("INDIRECT(\"A1:A3\")", "@INDIRECT(\"A1:A3\")"),
             ("SUM(INDIRECT(\"A1:A3\"))", "SUM(INDIRECT(\"A1:A3\"))"),
             ("A1:A3", "@A1:A3"),

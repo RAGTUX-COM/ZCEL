@@ -283,6 +283,16 @@ impl Eval<'_> {
                 let i = found.ok_or(CellError::NA)?;
                 Ok(Value::Number(f64::from(i) + 1.))
             }
+            "XMATCH" => {
+                let lookup = self.area(&args[1])?;
+                lookup.line_len().ok_or(CellError::Value)?;
+                let matching = self.opt_number(args, 2, 0.)?.trunc() as i64;
+                let search = self.opt_number(args, 3, 1.)?.trunc() as i64;
+                let i = self
+                    .xlookup_index(&target, &lookup, matching, search)?
+                    .ok_or(CellError::NA)?;
+                Ok(Value::Number(f64::from(i) + 1.))
+            }
             "XLOOKUP" => {
                 let lookup = self.area(&args[1])?;
                 let ret = self.area(&args[2])?;
@@ -293,38 +303,9 @@ impl Eval<'_> {
                 if !down && !(lookup.rows() == 1 && ret.cols() == n) {
                     return Err(CellError::Value);
                 }
-                let mode = |i: usize, default: f64| match args.get(i) {
-                    Some(Arg::Value(Value::Blank)) | None => Ok(default),
-                    Some(a) => self.arg_scalar(a).to_number(),
-                };
-                let search = mode(5, 1.)?.trunc() as i64;
-                let matching = mode(4, 0.)?.trunc() as i64;
-                let found = match search {
-                    // Binary searches take the data as sorted, up or down.
-                    2 | -2 => {
-                        let want = match matching {
-                            0 => Want::Exact,
-                            -1 => Want::AtMost,
-                            1 => Want::AtLeast,
-                            _ => return Err(CellError::Value),
-                        };
-                        self.binary_seek(&lookup, &target, search > 0, want)
-                    }
-                    1 | -1 => {
-                        let reverse = search < 0;
-                        let seek = match matching {
-                            0 => Seek::Exact { wildcards: false },
-                            2 => Seek::Exact { wildcards: true },
-                            m @ (-1 | 1) => Seek::Nearest {
-                                below: m < 0,
-                                last_of_ties: reverse,
-                            },
-                            _ => return Err(CellError::Value),
-                        };
-                        self.seek(&lookup, &target, seek, reverse)
-                    }
-                    _ => return Err(CellError::Value),
-                };
+                let search = self.opt_number(args, 5, 1.)?.trunc() as i64;
+                let matching = self.opt_number(args, 4, 0.)?.trunc() as i64;
+                let found = self.xlookup_index(&target, &lookup, matching, search)?;
                 match found {
                     Some(i) if down => Ok(self.part_value(&ret, i, 0, 1, ret.cols())),
                     Some(i) => Ok(self.part_value(&ret, 0, i, ret.rows(), 1)),
@@ -337,6 +318,45 @@ impl Eval<'_> {
             }
             _ => Err(CellError::Name),
         }
+    }
+
+    /// Where XLOOKUP and XMATCH find `target` in a line, for a match mode
+    /// (0 exact, -1 exact or next smaller, 1 exact or next larger, 2
+    /// wildcards) and a search mode (1 first to last, -1 last to first, 2
+    /// binary ascending, -2 binary descending).
+    fn xlookup_index(
+        &self,
+        target: &Value,
+        lookup: &Area,
+        matching: i64,
+        search: i64,
+    ) -> Result<Option<u32>> {
+        Ok(match search {
+            // Binary searches take the data as sorted, up or down.
+            2 | -2 => {
+                let want = match matching {
+                    0 => Want::Exact,
+                    -1 => Want::AtMost,
+                    1 => Want::AtLeast,
+                    _ => return Err(CellError::Value),
+                };
+                self.binary_seek(lookup, target, search > 0, want)
+            }
+            1 | -1 => {
+                let reverse = search < 0;
+                let seek = match matching {
+                    0 => Seek::Exact { wildcards: false },
+                    2 => Seek::Exact { wildcards: true },
+                    m @ (-1 | 1) => Seek::Nearest {
+                        below: m < 0,
+                        last_of_ties: reverse,
+                    },
+                    _ => return Err(CellError::Value),
+                };
+                self.seek(lookup, target, seek, reverse)
+            }
+            _ => return Err(CellError::Value),
+        })
     }
 
     fn criterion(&self, arg: &Arg) -> Result<Criterion> {
