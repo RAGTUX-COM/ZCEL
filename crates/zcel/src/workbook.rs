@@ -51,6 +51,12 @@ enum Drag {
     },
     /// Dragging over the text of an entry or a field to select it.
     Text(text_input::Surface),
+    /// Dragging a sheet tab; `target` is the tab position it would land
+    /// before (the tab count for the end).
+    Tab {
+        sheet: zcel_core::SheetId,
+        target: usize,
+    },
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -175,7 +181,7 @@ fn fit_number(
 }
 
 /// Width of `text` in the grid's font.
-fn text_width(window: &Window, text: &str) -> f32 {
+pub(super) fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
@@ -453,6 +459,8 @@ pub struct Workbook {
     title: String,
     /// The pointer rests on the selection's edge, where a drag moves it.
     on_move_edge: bool,
+    /// The first sheet tab shown when the tabs outgrow the bar.
+    tab_scroll: usize,
 }
 
 impl Focusable for Workbook {
@@ -489,6 +497,7 @@ impl Workbook {
             closing: false,
             title: String::new(),
             on_move_edge: false,
+            tab_scroll: 0,
             renaming: None,
             rename_focus: cx.focus_handle(),
             name_box: None,
@@ -785,6 +794,7 @@ impl Workbook {
                 let copy = copy || alt;
                 self.refusable(cx, |s| s.move_selection(target.start, copy));
             }
+            Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -2223,6 +2233,7 @@ impl Render for Workbook {
         let root = Self::on_merge_actions(root, cx);
 
         let root = self.find_actions(root, cx);
+        let root = self.tab_actions(root, cx);
         let root = self.link_actions(root, cx);
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
@@ -2489,6 +2500,10 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Insert Sheet", InsertSheet),
                 MenuItem::action("Rename Sheet", RenameSheet),
                 MenuItem::action("Delete Sheet", DeleteSheet),
+            ]
+            .into_iter()
+            .chain(tabs::menu_items())
+            .chain(vec![
                 MenuItem::separator(),
                 MenuItem::action("Next Sheet", NextSheet),
                 MenuItem::action("Previous Sheet", PreviousSheet),
@@ -2502,7 +2517,8 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Insert Cells, Shift Right", InsertCellsRight),
                 MenuItem::action("Delete Cells, Shift Up", DeleteCellsUp),
                 MenuItem::action("Delete Cells, Shift Left", DeleteCellsLeft),
-            ],
+            ])
+            .collect(),
         },
         Menu {
             name: "Format".into(),

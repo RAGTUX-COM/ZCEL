@@ -303,8 +303,9 @@ impl Workbook {
                 OwnedMenuItem::SystemMenu(_) => div(),
                 OwnedMenuItem::Action { name, action, .. } => {
                     let shortcut = {
+                        // GPUI gives the action's name for an unbound action.
                         let keys = window.keystroke_text_for(action.as_ref());
-                        (!keys.is_empty()).then(|| shortcut_label(&keys))
+                        (!keys.is_empty() && keys != action.name()).then(|| shortcut_label(&keys))
                     };
                     let action = action.boxed_clone();
                     let path = path.clone();

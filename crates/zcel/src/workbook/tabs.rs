@@ -1,22 +1,158 @@
-//! The sheet tab bar: switching, adding, renaming in place and deleting.
+//! The sheet tab bar: switching, adding, renaming in place, deleting,
+//! duplicating, hiding and colouring sheets, dragging tabs into a new
+//! order, and scrolling when the tabs outgrow the window.
 
 use gpui::{
-    Context, MenuItem, MouseButton, MouseDownEvent, PromptLevel, SharedString, Window, div,
-    prelude::*, px,
+    Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel,
+    SharedString, Window, actions, div, prelude::*, px,
 };
-use zcel_core::{SheetId, TextBuffer};
+use zcel_core::{Color, SheetId, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
-    Cancel, Confirm, DeleteSheet, InsertSheet, LINE_H, RenameSheet, TabNext, TabPrev, Workbook,
-    colors,
+    Cancel, Confirm, DeleteSheet, Drag, InsertSheet, LINE_H, RenameSheet, TabNext, TabPrev,
+    Workbook, colors, text_width,
 };
+
+actions!(zcel, [DuplicateSheet, HideSheet, UnhideSheets]);
+
+/// Shows a hidden sheet again.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct UnhideSheet {
+    pub sheet: SheetId,
+}
+
+/// Colours the current sheet's tab; `None` takes the colour off.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct SetTabColor {
+    pub color: Option<Color>,
+}
 
 pub(super) const TAB_BAR_H: f32 = 28.;
 const TAB_CONTEXT: &str = "SheetTab";
+/// Horizontal padding inside a tab (`px_3` on both sides).
+const TAB_PAD: f32 = 24.;
+const ADD_W: f32 = 32.;
+const ARROW_W: f32 = 22.;
+
+/// The tab colours offered, as other spreadsheets offer them.
+const TAB_COLORS: [(&str, u32); 8] = [
+    ("Red", 0xFF0000),
+    ("Orange", 0xFFC000),
+    ("Yellow", 0xFFFF00),
+    ("Green", 0x00B050),
+    ("Blue", 0x0070C0),
+    ("Purple", 0x7030A0),
+    ("Gray", 0x808080),
+    ("Black", 0x000000),
+];
+
+pub(super) fn menu_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::action("Duplicate Sheet", DuplicateSheet),
+        MenuItem::action("Hide Sheet", HideSheet),
+        MenuItem::action("Unhide Sheet…", UnhideSheets),
+    ]
+}
+
+/// The tab colour submenu.
+fn color_menu() -> MenuItem {
+    let mut items = vec![MenuItem::action("No Color", SetTabColor { color: None })];
+    items.extend(TAB_COLORS.iter().map(|(name, rgb)| {
+        MenuItem::action(
+            *name,
+            SetTabColor {
+                color: Some(Color::rgb(*rgb)),
+            },
+        )
+    }));
+    MenuItem::submenu(gpui::Menu {
+        name: "Tab Color".into(),
+        items,
+    })
+}
 
 impl Workbook {
+    /// The sheet commands beyond the Sheet menu's basics.
+    pub(super) fn tab_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &DuplicateSheet, _, cx| {
+            let mut result = Ok(());
+            this.update(cx, |s| result = s.duplicate_sheet());
+            if let Err(e) = result {
+                this.notice = Some(Notice::error(e.to_string()));
+            }
+        }))
+        .on_action(cx.listener(|this, _: &HideSheet, _, cx| {
+            let mut result = Ok(());
+            this.update(cx, |s| result = s.hide_sheet());
+            if let Err(e) = result {
+                this.notice = Some(Notice::error(e.to_string()));
+            }
+        }))
+        .on_action(cx.listener(|this, _: &UnhideSheets, window, cx| {
+            this.open_unhide_menu(window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &UnhideSheet, _, cx| {
+            let sheet = action.sheet;
+            this.update(cx, |s| s.unhide_sheet(sheet));
+        }))
+        .on_action(cx.listener(|this, action: &SetTabColor, _, cx| {
+            let color = action.color;
+            this.update(cx, |s| s.set_tab_color(color));
+        }))
+    }
+
+    /// A popup listing the hidden sheets, above the tab bar.
+    fn open_unhide_menu(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let hidden = self.state.hidden_sheets();
+        if hidden.is_empty() {
+            self.notice = Some(Notice::info("This workbook has no hidden sheets"));
+            cx.notify();
+            return;
+        }
+        let items: Vec<MenuItem> = hidden
+            .into_iter()
+            .map(|(sheet, name)| MenuItem::action(name, UnhideSheet { sheet }))
+            .collect();
+        let viewport = window.viewport_size();
+        let y = f32::from(viewport.height) - super::STATUS_H - TAB_BAR_H - 8.;
+        let position = gpui::point(px(8.), px(y - 24. * items.len() as f32));
+        self.open_menu(items, position, cx);
+    }
+
+    /// The items of a tab's right-click menu.
+    fn tab_menu_items(&self) -> Vec<MenuItem> {
+        let mut items = vec![
+            MenuItem::action("Insert Sheet", InsertSheet),
+            MenuItem::action("Duplicate Sheet", DuplicateSheet),
+            MenuItem::action("Rename Sheet", RenameSheet),
+            MenuItem::action("Delete Sheet", DeleteSheet),
+            MenuItem::separator(),
+            color_menu(),
+            MenuItem::separator(),
+            MenuItem::action("Hide Sheet", HideSheet),
+        ];
+        let hidden = self.state.hidden_sheets();
+        if !hidden.is_empty() {
+            items.push(MenuItem::submenu(gpui::Menu {
+                name: "Unhide".into(),
+                items: hidden
+                    .into_iter()
+                    .map(|(sheet, name)| MenuItem::action(name, UnhideSheet { sheet }))
+                    .collect(),
+            }));
+        }
+        items
+    }
+
+    /// Width a tab takes for `name`.
+    fn tab_width(&self, name: &str, window: &Window) -> f32 {
+        text_width(window, name) + TAB_PAD + 1.
+    }
+
     pub(super) fn render_tabs(
         &mut self,
         window: &mut Window,
@@ -27,19 +163,93 @@ impl Workbook {
             self.finish_rename(true, window, cx);
         }
         let current = self.state.sheet();
-        let tabs: Vec<_> = self
-            .state
-            .book
-            .visible_sheet_ids()
-            .into_iter()
-            .map(|sheet| self.render_tab(sheet, sheet == current, window, cx))
+        let sheets = self.state.book.visible_sheet_ids();
+        let names: Vec<String> = sheets
+            .iter()
+            .map(|s| self.state.book.sheet_name(*s).to_owned())
             .collect();
+        let widths: Vec<f32> = names.iter().map(|n| self.tab_width(n, window)).collect();
+        let available = f32::from(window.viewport_size().width) - ADD_W - 2. * ARROW_W;
+        let total: f32 = widths.iter().sum();
+        let overflow = total > available;
+
+        // Keep the current tab on screen, then show as many as fit from
+        // the first shown.
+        let active_ix = sheets.iter().position(|s| *s == current).unwrap_or(0);
+        self.tab_scroll = self.tab_scroll.min(sheets.len().saturating_sub(1));
+        if active_ix < self.tab_scroll {
+            self.tab_scroll = active_ix;
+        }
+        let fits_from = |first: usize| -> usize {
+            let mut used = 0.;
+            let mut n = 0;
+            for w in &widths[first..] {
+                if used + w > available && n > 0 {
+                    break;
+                }
+                used += w;
+                n += 1;
+            }
+            n
+        };
+        while active_ix >= self.tab_scroll + fits_from(self.tab_scroll)
+            && self.tab_scroll < active_ix
+        {
+            self.tab_scroll += 1;
+        }
+        let first = if overflow { self.tab_scroll } else { 0 };
+        let shown = if overflow {
+            fits_from(first)
+        } else {
+            sheets.len()
+        };
+
+        let drag_target = match self.drag {
+            Drag::Tab { target, .. } => Some(target),
+            _ => None,
+        };
+        let mut tabs: Vec<Div> = Vec::with_capacity(shown);
+        for (i, sheet) in sheets.iter().enumerate().skip(first).take(shown) {
+            let tab = self.render_tab(*sheet, i, *sheet == current, window, cx);
+            // The drop mark before this tab (or after the last).
+            let marked = drag_target == Some(i);
+            tabs.push(tab.when(marked, |d| d.border_l_2().border_color(colors::accent())));
+        }
+        let end_marked = drag_target == Some(sheets.len());
+
+        let arrow = |glyph: &'static str, enabled: bool, step: isize, cx: &mut Context<Self>| {
+            div()
+                .w(px(ARROW_W))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(if enabled {
+                    colors::text()
+                } else {
+                    colors::muted()
+                })
+                .when(enabled, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.bg(colors::header_active_bg()))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.tab_scroll = (this.tab_scroll as isize + step).max(0) as usize;
+                                cx.notify();
+                            }),
+                        )
+                })
+                .child(glyph)
+        };
         let add = div()
             .id("add-sheet")
-            .px_3()
+            .w(px(ADD_W))
             .h_full()
             .flex()
             .items_center()
+            .justify_center()
             .text_color(colors::muted())
             .cursor_pointer()
             .hover(|d| d.bg(colors::header_active_bg()))
@@ -58,13 +268,41 @@ impl Workbook {
             .border_t_1()
             .border_color(colors::header_border())
             .overflow_hidden()
+            .when(overflow, |d| {
+                d.child(arrow("\u{2039}", first > 0, -1, cx)).child(arrow(
+                    "\u{203a}",
+                    first + shown < sheets.len(),
+                    1,
+                    cx,
+                ))
+            })
             .children(tabs)
+            .child(
+                div()
+                    .h_full()
+                    .w(px(2.))
+                    .when(end_marked, |d| d.bg(colors::accent())),
+            )
             .child(add)
+            // Dragging past the tabs drops the sheet at the end.
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button == Some(MouseButton::Left)
+                    && let Drag::Tab { sheet, .. } = this.drag
+                {
+                    let count = this.state.book.visible_sheet_ids().len();
+                    this.drag = Drag::Tab {
+                        sheet,
+                        target: count,
+                    };
+                    cx.notify();
+                }
+            }))
     }
 
     fn render_tab(
         &self,
         sheet: SheetId,
+        index: usize,
         active: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -72,6 +310,7 @@ impl Workbook {
         let tab = div()
             .px_3()
             .flex()
+            .flex_none()
             .items_center()
             .border_r_1()
             .border_color(colors::header_border())
@@ -124,15 +363,8 @@ impl Workbook {
                     cx.stop_propagation();
                     window.focus(&this.focus);
                     this.update(cx, |s| s.switch_sheet(sheet));
-                    this.open_menu(
-                        vec![
-                            MenuItem::action("Insert Sheet", InsertSheet),
-                            MenuItem::action("Rename Sheet", RenameSheet),
-                            MenuItem::action("Delete Sheet", DeleteSheet),
-                        ],
-                        event.position,
-                        cx,
-                    );
+                    let items = this.tab_menu_items();
+                    this.open_menu(items, event.position, cx);
                 }),
             )
             .on_mouse_down(
@@ -144,9 +376,51 @@ impl Workbook {
                     this.update(cx, |s| s.switch_sheet(sheet));
                     if event.click_count >= 2 {
                         this.start_rename(window, cx);
+                    } else {
+                        // A drag from here moves the tab.
+                        this.drag = Drag::Tab {
+                            sheet,
+                            target: index,
+                        };
                     }
                 }),
             )
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button == Some(MouseButton::Left)
+                    && let Drag::Tab {
+                        sheet: dragged,
+                        target,
+                    } = this.drag
+                    && target != index
+                {
+                    cx.stop_propagation();
+                    this.drag = Drag::Tab {
+                        sheet: dragged,
+                        target: index,
+                    };
+                    cx.notify();
+                }
+            }))
+    }
+
+    /// Mouse release after dragging a tab: moves the sheet before the
+    /// tab the pointer is over (or to the end).
+    pub(super) fn drop_tab(&mut self, sheet: SheetId, target: usize, cx: &mut Context<Self>) {
+        let tabs = self.state.book.visible_sheet_ids();
+        let Some(from) = tabs.iter().position(|s| *s == sheet) else {
+            return;
+        };
+        if target == from || target == from + 1 {
+            return;
+        }
+        // Tab positions count visible sheets; the book counts them all.
+        let all = self.state.book.sheet_ids();
+        let index = match tabs.get(target) {
+            Some(before) => all.iter().position(|s| s == before).unwrap_or(all.len()),
+            None => all.len(),
+        };
+        let index = if target > from { index - 1 } else { index };
+        self.update(cx, |s| s.move_sheet(sheet, index));
     }
 
     /// Starts renaming the current sheet in its tab.

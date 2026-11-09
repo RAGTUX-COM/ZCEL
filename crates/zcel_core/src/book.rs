@@ -666,6 +666,40 @@ impl Book {
         self.recalculate(&touched);
     }
 
+    /// Copies a sheet, cells, formatting, settings and all, to a new sheet
+    /// right after it named `<name> (2)` (or the next free number). The
+    /// copy's formulas read what the original's read, the original sheet
+    /// included.
+    pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
+        let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
+        let mut data = self.sheets[index].clone();
+        let base = data.name.clone();
+        data.name = (2..)
+            .map(|n| format!("{base} ({n})"))
+            .find(|n| self.validate_name(n, None).is_ok())
+            .expect("some number is free");
+        if data.name.chars().count() > MAX_SHEET_NAME {
+            return Err(SheetError::NameTooLong);
+        }
+        let id = SheetId(self.next_id);
+        self.next_id += 1;
+        data.id = id;
+        // The copy has no part in the file the original came from.
+        data.file_id = None;
+        data.visibility = SheetVisibility::Visible;
+        let cells: Vec<(CellRef, Cell)> =
+            std::mem::take(&mut data.grid.cells).into_iter().collect();
+        self.sheets.insert(index + 1, data);
+        let mut touched = Vec::with_capacity(cells.len());
+        for (at, cell) in cells {
+            let addr = Addr { sheet: id, at };
+            self.put(addr, cell);
+            touched.push(addr);
+        }
+        self.recalculate(&touched);
+        Ok(id)
+    }
+
     /// Moves a sheet to position `index` in tab order.
     pub fn move_sheet(&mut self, sheet: SheetId, index: usize) {
         if let Some(from) = self.sheet_index(sheet) {
