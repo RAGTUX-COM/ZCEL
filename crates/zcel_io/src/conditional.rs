@@ -1042,7 +1042,8 @@ mod tests {
             panic!("{:?}", rules[8].rule);
         };
         assert_eq!(points[1].threshold, Threshold::percentile(50.));
-        assert_eq!(points[2].color, Color::rgb(0x70AD47), "theme accent 6");
+        assert_eq!(points[2].color.to_rgb(), 0x70AD47, "theme accent 6");
+        assert_eq!(points[2].color.theme().map(|(i, _)| i), Some(9));
         assert!(rules[8].format.is_empty());
 
         let Rule::DataBar(bar) = &rules[9].rule else {

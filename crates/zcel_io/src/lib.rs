@@ -496,6 +496,12 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
                 for (at, style) in &layout.styles {
                     book.set_cell_style(sheet, *at, Some(*style));
                 }
+                for (col, style) in &layout.col_styles {
+                    book.set_col_style(sheet, *col, Some(*style));
+                }
+                for (row, style) in &layout.row_styles {
+                    book.set_row_style(sheet, *row, Some(*style));
+                }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
             }
@@ -534,6 +540,9 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .filter(|s| book.sheet_visibility(*s) == SheetVisibility::Visible)
         .unwrap_or_else(|| book.first_visible_sheet());
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
+    // Colours named by theme, by the rgb the writer puts down for them, so
+    // the package can name them by theme again.
+    let mut themes: HashMap<u32, (u8, f64)> = HashMap::new();
     // The writer format for a cell's number format and style.
     let mut format_of = |book: &Book, sheet: SheetId, at: CellRef| {
         let code = book.format_at(sheet, at).map(|f| f.code().to_owned());
@@ -601,6 +610,30 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         // Hidden after the widths, which the writer keeps for them.
         for col in book.hidden_cols(sheet) {
             worksheet.set_column_hidden(col as u16)?;
+        }
+        for (col, style) in book.col_styles(sheet) {
+            themed_colors(&style, &mut themes);
+            worksheet.set_column_format(col as u16, &styles::xlsx_format(None, &style))?;
+        }
+        for (row, style) in book.row_styles(sheet) {
+            themed_colors(&style, &mut themes);
+            worksheet.set_row_format(row, &styles::xlsx_format(None, &style))?;
+        }
+        if let Some(color) = book
+            .tab_color(sheet)
+            .and_then(|c| c.theme().map(|t| (c, t)))
+        {
+            themes.insert(color.0.to_rgb(), color.1);
+        }
+        for rule in book.conditional_rules(sheet) {
+            for color in rule.rule.colors() {
+                if let Some(theme) = color.theme() {
+                    themes.insert(color.to_rgb(), theme);
+                }
+            }
+            let mut style = CellStyle::default();
+            rule.format.apply(&mut style);
+            themed_colors(&style, &mut themes);
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
@@ -678,6 +711,10 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
             }
         }
     }
+    // The colours cell formats named by theme, once every cell is in.
+    for (_, style) in formats.keys() {
+        themed_colors(style, &mut themes);
+    }
     for name in book.names() {
         let full = match name.scope() {
             Some(sheet) => format!(
@@ -728,6 +765,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.auto_filter(s))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
+    let bytes = package::with_theme_colors(&bytes, &themes)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {
         return Ok(bytes);
@@ -872,6 +910,31 @@ fn error_name(e: &calamine::CellErrorType) -> CellError {
         E::NA => CellError::NA,
         E::Null => CellError::Null,
         E::GettingData => CellError::GettingData,
+    }
+}
+
+/// Notes the colours of `style` that a file named by theme, by the rgb
+/// they resolved to.
+fn themed_colors(style: &CellStyle, into: &mut HashMap<u32, (u8, f64)>) {
+    let colors = [style.font_color, style.fill, style.fill_background]
+        .into_iter()
+        .flatten()
+        .chain(
+            [
+                style.borders.left,
+                style.borders.right,
+                style.borders.top,
+                style.borders.bottom,
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|b| b.color),
+        )
+        .chain(style.borders.diagonal.and_then(|d| d.border.color));
+    for color in colors {
+        if let Some(theme) = color.theme() {
+            into.insert(color.to_rgb(), theme);
+        }
     }
 }
 
@@ -1814,6 +1877,75 @@ mod tests {
         let book = loaded.book;
         let s = book.first_sheet();
         assert_eq!(book.auto_filter(s), Some(&filter));
+    }
+
+    #[test]
+    fn xlsx_round_trips_theme_colours_and_line_styles() {
+        use zcel_core::{CellRange, Color, StylePatch};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("themed.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "x").unwrap();
+        // Accent 1 of the Office theme, lightened 60%, as a file would name it.
+        let themed = Color::themed(4, 0.5999, 0xB9CDE5);
+        book.set_style(
+            s,
+            CellRange::new(at("A1"), at("A1")),
+            StylePatch {
+                fill: Some(Some(themed)),
+                font_color: Some(Some(Color::rgb(0xB9CDE5))),
+                ..StylePatch::default()
+            },
+        );
+        let column = CellStyle {
+            fill: Some(Color::rgb(0xFFFF00)),
+            ..CellStyle::default()
+        };
+        let row = CellStyle {
+            bold: true,
+            ..CellStyle::default()
+        };
+        book.set_col_style(s, 2, Some(column));
+        book.set_row_style(s, 4, Some(row));
+        save(&book, s, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut styles = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("xl/styles.xml").unwrap(), &mut styles)
+            .unwrap();
+        // The fill (and, sharing the colour, the font) are named by theme.
+        assert!(styles.contains(r#"theme="4" tint="0.5999""#), "{styles}");
+        assert!(!styles.contains(r#"rgb="FFB9CDE5""#), "{styles}");
+        let mut sheet = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
+            &mut sheet,
+        )
+        .unwrap();
+        assert!(
+            sheet.contains(r#"<col min="3" max="3" "#) && sheet.contains(r#"style=""#),
+            "{sheet}"
+        );
+        assert!(
+            sheet.contains(r#"<row r="5" "#) && sheet.contains(r#"customFormat="1""#),
+            "{sheet}"
+        );
+
+        let loaded = load(&path).unwrap().book;
+        let s = loaded.first_sheet();
+        let fill = loaded.style_at(s, at("A1")).fill.unwrap();
+        assert_eq!(fill.to_rgb(), 0xB9CDE5);
+        let (index, tint) = fill.theme().unwrap();
+        assert!(index == 4 && (tint - 0.5999).abs() < 1e-6);
+        assert_eq!(loaded.col_style(s, 2), Some(column));
+        assert_eq!(loaded.row_style(s, 4), Some(row));
+        assert_eq!(
+            loaded.style_at(s, at("C9")),
+            column,
+            "an empty cell in the column"
+        );
+        assert_eq!(loaded.style_at(s, at("A5")), row);
     }
 
     #[test]

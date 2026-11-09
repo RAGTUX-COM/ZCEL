@@ -46,6 +46,9 @@ pub struct SheetLayout {
     pub show_formulas: bool,
     /// Styles of cells that have one other than the default.
     pub styles: Vec<(CellRef, CellStyle)>,
+    /// Styles whole columns and rows have (`<col style>`, `<row s>`).
+    pub col_styles: Vec<(u32, CellStyle)>,
+    pub row_styles: Vec<(u32, CellStyle)>,
     /// The tab's colour as the `<tabColor>` attributes name it, resolved
     /// into `tab_color` by [`read_layout`].
     pub(crate) tab_color_attrs: Option<HashMap<String, String>>,
@@ -369,6 +372,23 @@ fn sheet_layout(
                     let attrs = attributes(&e);
                     layout.widths.extend(col_widths(&attrs));
                     layout.hidden_cols.extend(hidden_cols(&attrs));
+                    let look = attrs
+                        .get("style")
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .and_then(|i| looks.get(i))
+                        .filter(|l| !l.is_default());
+                    if let Some(look) = look {
+                        let bound = |key: &str| attrs.get(key).and_then(|v| v.parse::<u32>().ok());
+                        if let (Some(min), Some(max)) = (bound("min"), bound("max"))
+                            && min >= 1
+                            && max >= min
+                            && max - min < MAX_SPAN
+                        {
+                            layout
+                                .col_styles
+                                .extend((min - 1..max.min(MAX_COLS)).map(|c| (c, *look)));
+                        }
+                    }
                 }
                 "row" => {
                     let attrs = attributes(&e);
@@ -379,6 +399,15 @@ fn sheet_layout(
                     if let Some(row @ 1..) = row {
                         if on("hidden") {
                             layout.hidden_rows.push(row - 1);
+                        }
+                        if on("customFormat")
+                            && let Some(look) = attrs
+                                .get("s")
+                                .and_then(|s| s.parse::<usize>().ok())
+                                .and_then(|i| looks.get(i))
+                                .filter(|l| !l.is_default())
+                        {
+                            layout.row_styles.push((row - 1, *look));
                         }
                         let points = attrs
                             .get("ht")

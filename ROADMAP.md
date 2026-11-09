@@ -382,10 +382,23 @@ a part-level diff of the two packages shows only the parts zcel edited.
   `Book::define_opaque_name` as text that stands for `#REF!` and is saved
   as it was; the `_xlnm` built-ins other than the filter range come
   through package pass-through with their sheet index remapped.
-- **S** Theme colours. Resolve to RGB for display but remember the theme
-  index and tint so saving does not convert every themed colour to a literal.
-- **S** Row and column default styles (`<col style>`, `<row s>`), and
-  `cellStyleXfs` named styles preserved.
+- **S** ~~Theme colours. Resolve to RGB for display but remember the theme
+  index and tint so saving does not convert every themed colour to a literal.~~
+  Done 2026-11-09. `Color` keeps the theme index and tint (in millionths)
+  it was resolved from; the writer puts colours down as rgb and
+  `package::with_theme_colors` names every rgb a themed colour resolved to
+  by theme again, in the stylesheet and the worksheets. A literal equal to
+  a themed colour becomes themed too; a save into the original keeps its
+  theme, a save from scratch gets the writer's.
+- **S** ~~Row and column default styles (`<col style>`, `<row s>`), and
+  `cellStyleXfs` named styles preserved.~~ Done 2026-11-09. `Book` keeps a
+  style per column and per row (`col_style`, `row_style`), which empty
+  cells take (cell, then row, then column), moving with their lines and
+  written back through the writer's column and row formats. The package
+  merge carries the original's `cellStyleXfs` and `cellStyles` into the
+  generated stylesheet with the fonts, fills, borders and number formats
+  they refer to appended after the generated ones. Gap: a new book has
+  only the Normal style, and no UI applies named styles.
 - **S** ~~Workbook properties (`docProps/core.xml`, `app.xml`) and `calcPr`
   preserved.~~ Done 2026-11-09 by package pass-through: `docProps` is copied
   through and `calcPr` keeps its attributes (with `fullCalcOnLoad` set).

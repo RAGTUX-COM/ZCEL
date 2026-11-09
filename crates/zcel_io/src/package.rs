@@ -885,6 +885,10 @@ fn merge_styles(
                 replace.insert(name, vec![renumber(&child.xml)]);
             }
         }
+        // Named cell styles, with what they refer to.
+        for (name, elements) in merge_named_styles(orig, &built) {
+            replace.insert(name, elements);
+        }
     }
     let body = merge_children(&built.children, &replace, STYLES_ORDER);
     Ok(format!("{}{}", built.prolog, root.to_xml(&body.concat())))
@@ -1497,6 +1501,149 @@ fn required(zip: &mut Zip<'_>, name: &str) -> Result<String, Error> {
 
 fn parse_part(zip: &mut Zip<'_>, name: &str) -> Result<Doc, Error> {
     Doc::parse(&required(zip, name)?).ok_or_else(|| malformed(name))
+}
+
+// ---- Theme colours -----------------------------------------------------
+
+/// The generated package with colours the book named by theme named so
+/// again. The writer puts every colour down as rgb; here each `rgb`
+/// attribute in the stylesheet and the worksheets whose value a theme
+/// colour resolved to becomes `theme` and `tint` attributes.
+pub(crate) fn with_theme_colors(
+    generated: &[u8],
+    themes: &HashMap<u32, (u8, f64)>,
+) -> Result<Vec<u8>, Error> {
+    if themes.is_empty() {
+        return Ok(generated.to_vec());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
+    let names = entry_names(&mut zip)?;
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for name in names {
+        let is_sheet = name.starts_with("xl/worksheets/") && name.ends_with(".xml");
+        if name != STYLES && !is_sheet {
+            continue;
+        }
+        let Some(xml) = text(&mut zip, &name) else {
+            continue;
+        };
+        let themed = name_by_theme(&xml, themes);
+        if themed != xml {
+            replaced.insert(name, themed.into_bytes());
+        }
+    }
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
+/// `xml` with each `rgb="AARRGGBB"` attribute whose colour `themes` knows
+/// replaced by the theme index and tint.
+fn name_by_theme(xml: &str, themes: &HashMap<u32, (u8, f64)>) -> String {
+    const NEEDLE: &str = " rgb=\"";
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(i) = rest.find(NEEDLE) {
+        let value_start = i + NEEDLE.len();
+        let Some(len) = rest[value_start..].find('"') else {
+            break;
+        };
+        let hex = &rest[value_start..value_start + len];
+        let rgb = u32::from_str_radix(hex, 16).ok().map(|v| v & 0xff_ffff);
+        out.push_str(&rest[..i]);
+        match rgb.and_then(|rgb| themes.get(&rgb)) {
+            Some((index, tint)) => {
+                out.push_str(&format!(" theme=\"{index}\""));
+                if *tint != 0. {
+                    out.push_str(&format!(" tint=\"{tint}\""));
+                }
+            }
+            None => out.push_str(&rest[i..value_start + len + 1]),
+        }
+        rest = &rest[value_start + len + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The named cell styles of the original (`cellStyleXfs` and `cellStyles`)
+/// carried into the generated stylesheet, with the fonts, fills, borders
+/// and number formats they refer to appended after the generated ones.
+/// Returns the elements to replace, or nothing when the original has only
+/// the Normal style.
+fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>)> {
+    let list = |doc: &Doc, name: &str| -> Vec<String> {
+        doc.child(name)
+            .map(|c| children(&c.xml).into_iter().map(|k| k.xml).collect())
+            .unwrap_or_default()
+    };
+    let orig_xfs = list(orig, "cellStyleXfs");
+    let orig_styles = list(orig, "cellStyles");
+    if orig_xfs.len() <= 1 || orig_styles.len() <= 1 {
+        return Vec::new();
+    }
+    let mut fonts = list(built, "fonts");
+    let mut fills = list(built, "fills");
+    let mut borders = list(built, "borders");
+    let mut num_fmts = list(built, "numFmts");
+    let (orig_fonts, orig_fills, orig_borders) = (
+        list(orig, "fonts"),
+        list(orig, "fills"),
+        list(orig, "borders"),
+    );
+    let orig_num_fmts = list(orig, "numFmts");
+    let fmt_id = |xml: &str| Tag::parse(xml).and_then(|t| t.get("numFmtId")?.parse::<u32>().ok());
+    let mut known_fmts: HashSet<u32> = num_fmts.iter().filter_map(|f| fmt_id(f)).collect();
+    let mut maps: [HashMap<usize, usize>; 3] = Default::default();
+    let mut xfs = Vec::new();
+    for xf in &orig_xfs {
+        let Some((mut tag, inner)) = split_element(xf) else {
+            continue;
+        };
+        let lists: [(&str, &Vec<String>, &mut Vec<String>); 3] = [
+            ("fontId", &orig_fonts, &mut fonts),
+            ("fillId", &orig_fills, &mut fills),
+            ("borderId", &orig_borders, &mut borders),
+        ];
+        for ((key, from, into), map) in lists.into_iter().zip(maps.iter_mut()) {
+            let Some(old) = tag.get(key).and_then(|v| v.parse::<usize>().ok()) else {
+                continue;
+            };
+            let Some(element) = from.get(old) else {
+                continue;
+            };
+            let new = *map.entry(old).or_insert_with(|| {
+                into.push(element.clone());
+                into.len() - 1
+            });
+            tag.set(key, new.to_string());
+        }
+        if let Some(id) = tag.get("numFmtId").and_then(|v| v.parse::<u32>().ok())
+            && id >= 164
+            && !known_fmts.contains(&id)
+            && let Some(fmt) = orig_num_fmts.iter().find(|f| fmt_id(f) == Some(id))
+        {
+            num_fmts.push(fmt.clone());
+            known_fmts.insert(id);
+        }
+        xfs.push(tag.to_xml(inner));
+    }
+    let wrap = |name: &str, items: &[String]| {
+        vec![format!(
+            "<{name} count=\"{}\">{}</{name}>",
+            items.len(),
+            items.concat()
+        )]
+    };
+    let mut out = vec![
+        ("fonts", wrap("fonts", &fonts)),
+        ("fills", wrap("fills", &fills)),
+        ("borders", wrap("borders", &borders)),
+        ("cellStyleXfs", wrap("cellStyleXfs", &xfs)),
+        ("cellStyles", wrap("cellStyles", &orig_styles)),
+    ];
+    if !num_fmts.is_empty() {
+        out.push(("numFmts", wrap("numFmts", &num_fmts)));
+    }
+    out
 }
 
 // ---- AutoFilter --------------------------------------------------------

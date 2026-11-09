@@ -459,10 +459,14 @@ impl Palette {
     fn resolve(&self, c: RawColor) -> Option<Color> {
         match c {
             RawColor::Rgb(c) => Some(c),
-            RawColor::Theme(i, tint) => self
-                .theme
-                .get(i)
-                .map(|rgb| Color::rgb(apply_tint(*rgb, tint))),
+            // The tint is kept in millionths, so the colour is resolved from
+            // that rounding and comes out the same after a save.
+            RawColor::Theme(i, tint) => {
+                let tint = (tint * 1_000_000.).round() / 1_000_000.;
+                self.theme
+                    .get(i)
+                    .map(|rgb| Color::themed(i as u8, tint, apply_tint(*rgb, tint)))
+            }
             // 64 is the system text colour, i.e. automatic.
             RawColor::Indexed(i) => self
                 .indexed
@@ -999,8 +1003,15 @@ mod tests {
             "the default family and size are not a cell's own"
         );
         assert_eq!(red_bold.font_color, Some(Color::rgb(0xFF0000)));
-        // Accent 1 of the Office theme, lightened 80%.
-        assert_eq!(red_bold.fill, Some(Color::rgb(0xDAE3F3)));
+        // Accent 1 of the Office theme, lightened 80%, remembered as such.
+        assert_eq!(red_bold.fill.map(|c| c.to_rgb()), Some(0xDAE3F3));
+        assert_eq!(
+            red_bold
+                .fill
+                .and_then(|c| c.theme())
+                .map(|(i, t)| (i, (t * 100.).round())),
+            Some((4, 80.))
+        );
 
         let boxed = styles[2];
         assert!(boxed.italic && boxed.strikethrough && !boxed.bold);
@@ -1068,8 +1079,8 @@ mod tests {
             }
         );
         assert_eq!(
-            dxfs[1].fill,
-            Some(Some(Color::rgb(0x4472C4))),
+            dxfs[1].fill.flatten().map(|c| c.to_rgb()),
+            Some(0x4472C4),
             "fgColor alone"
         );
         assert_eq!(
@@ -1088,7 +1099,10 @@ mod tests {
         assert!(
             dxfs[2].strikethrough == Some(true) && dxfs[2].underline == Some(Underline::Single)
         );
-        assert_eq!(dxfs[2].font_color, Some(Some(Color::rgb(0x000000))));
+        assert_eq!(
+            dxfs[2].font_color.flatten().map(|c| c.to_rgb()),
+            Some(0x000000)
+        );
         assert!(dxfs[3].is_empty());
     }
 

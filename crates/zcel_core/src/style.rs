@@ -109,21 +109,48 @@ impl Rotation {
     }
 }
 
-/// An opaque colour, `0xRRGGBB`.
+/// An opaque colour, `0xRRGGBB`, which remembers the theme colour a file
+/// named it by, so a save can name it so again. Two colours are equal
+/// only when they come from the same place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Color(u32);
+pub struct Color {
+    rgb: u32,
+    /// The theme colour's index and the tint applied to it, in millionths.
+    theme: Option<(u8, i32)>,
+}
 
 impl Color {
-    pub const BLACK: Self = Self(0x000000);
+    pub const BLACK: Self = Self {
+        rgb: 0x000000,
+        theme: None,
+    };
 
     /// A colour from `0xRRGGBB`; higher bits are ignored.
     pub const fn rgb(rgb: u32) -> Self {
-        Self(rgb & 0xff_ffff)
+        Self {
+            rgb: rgb & 0xff_ffff,
+            theme: None,
+        }
+    }
+
+    /// The colour `rgb` that theme colour `index` with `tint` (from -1 to
+    /// 1) resolved to.
+    pub fn themed(index: u8, tint: f64, rgb: u32) -> Self {
+        Self {
+            rgb: rgb & 0xff_ffff,
+            theme: Some((index, (tint * 1_000_000.).round() as i32)),
+        }
+    }
+
+    /// The theme colour and tint the colour was named by, if any.
+    pub fn theme(self) -> Option<(u8, f64)> {
+        self.theme
+            .map(|(index, tint)| (index, f64::from(tint) / 1_000_000.))
     }
 
     /// The colour as `0xRRGGBB`.
     pub const fn to_rgb(self) -> u32 {
-        self.0
+        self.rgb
     }
 
     /// Parses `RRGGBB`, or `AARRGGBB` as spreadsheet files write colours
@@ -134,18 +161,18 @@ impl Color {
             8 => &hex[2..],
             _ => return None,
         };
-        u32::from_str_radix(digits, 16).ok().map(Self)
+        u32::from_str_radix(digits, 16).ok().map(Self::rgb)
     }
 
     /// This colour over `under`, covering `amount` of it (0 to 1).
     pub fn blend(self, under: Self, amount: f32) -> Self {
         let amount = amount.clamp(0., 1.);
         let mix = |shift: u32| {
-            let (a, b) = ((self.0 >> shift) & 0xff, (under.0 >> shift) & 0xff);
+            let (a, b) = ((self.rgb >> shift) & 0xff, (under.rgb >> shift) & 0xff);
             let c = (a as f32 * amount + b as f32 * (1. - amount)).round() as u32;
             c.min(0xff) << shift
         };
-        Self(mix(16) | mix(8) | mix(0))
+        Self::rgb(mix(16) | mix(8) | mix(0))
     }
 }
 
@@ -688,6 +715,25 @@ mod fill_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colours_remember_the_theme_they_came_from() {
+        let plain = Color::rgb(0x4472C4);
+        let themed = Color::themed(4, -0.249977, 0x4472C4);
+        assert_eq!(plain.to_rgb(), themed.to_rgb());
+        assert_ne!(plain, themed, "where a colour came from is part of it");
+        assert_eq!(plain.theme(), None);
+        let (index, tint) = themed.theme().unwrap();
+        assert_eq!(index, 4);
+        assert!((tint + 0.249977).abs() < 1e-6);
+        assert_eq!(
+            Color::themed(1, 0., 0xFFFFFF)
+                .blend(Color::BLACK, 1.)
+                .theme(),
+            None
+        );
+        assert_eq!(Color::from_hex("FF4472C4"), Some(plain));
+    }
 
     #[test]
     fn colors_parse_from_files() {
