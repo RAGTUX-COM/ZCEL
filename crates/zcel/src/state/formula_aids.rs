@@ -252,11 +252,15 @@ mod tests {
             c.names,
             [
                 "SUBSTITUTE",
+                "SUBTOTAL",
                 "SUM",
                 "SUMIF",
                 "SUMIFS",
                 "SUMPRODUCT",
-                "SUMSQ"
+                "SUMSQ",
+                "SUMX2MY2",
+                "SUMX2PY2",
+                "SUMXMY2"
             ]
         );
         s.accept_completion("SUM");

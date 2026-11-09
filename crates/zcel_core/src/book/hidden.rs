@@ -35,14 +35,38 @@ impl Book {
     /// Hides or shows a row or column, as files record them; filters hide
     /// rows too.
     pub fn set_line_hidden(&mut self, sheet: SheetId, axis: Axis, line: u32, hidden: bool) {
-        if let Some(grid) = self.grid_mut(sheet) {
-            let set = grid.hidden_mut(axis);
-            if hidden {
-                set.insert(line);
+        self.set_lines_hidden(sheet, axis, std::iter::once(line), hidden);
+    }
+
+    /// Hides or shows several lines at once. Hiding rows changes what
+    /// SUBTOTAL and AGGREGATE add up, so a change recalculates them.
+    pub fn set_lines_hidden(
+        &mut self,
+        sheet: SheetId,
+        axis: Axis,
+        lines: impl IntoIterator<Item = u32>,
+        hidden: bool,
+    ) {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return;
+        };
+        let set = grid.hidden_mut(axis);
+        let mut changed = false;
+        for line in lines {
+            changed |= if hidden {
+                set.insert(line)
             } else {
-                set.remove(&line);
-            }
+                set.remove(&line)
+            };
         }
+        if changed && axis == Axis::Rows {
+            self.hidden_rows_changed();
+        }
+    }
+
+    /// Recomputes the formulas that depend on which rows are hidden.
+    pub(super) fn hidden_rows_changed(&mut self) {
+        self.recalculate(&[]);
     }
 
     /// Every hidden row or column, in order.

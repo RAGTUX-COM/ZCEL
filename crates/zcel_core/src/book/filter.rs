@@ -442,6 +442,7 @@ impl Book {
                 grid.hidden_rows.remove(&row);
             }
         }
+        self.hidden_rows_changed();
     }
 
     /// Sets (or with `None`, clears) the filter of one column of the
@@ -489,9 +490,15 @@ impl Book {
                 (row, !shows)
             })
             .collect();
-        for (row, hide) in hidden {
-            self.set_row_hidden(sheet, row, hide);
-        }
+        let rows = |hide: bool| {
+            hidden
+                .iter()
+                .filter(move |(_, h)| *h == hide)
+                .map(|(r, _)| *r)
+        };
+        let (hide, show): (Vec<u32>, Vec<u32>) = (rows(true).collect(), rows(false).collect());
+        self.set_lines_hidden(sheet, Axis::Rows, hide, true);
+        self.set_lines_hidden(sheet, Axis::Rows, show, false);
         self.set_auto_filter(sheet, Some(filter));
     }
 
@@ -669,6 +676,7 @@ impl Book {
             grid.filter = snapshot.filter;
             grid.hidden_rows = snapshot.hidden_rows;
         }
+        self.hidden_rows_changed();
     }
 }
 

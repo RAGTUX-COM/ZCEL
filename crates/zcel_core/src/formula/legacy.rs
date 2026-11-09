@@ -108,7 +108,33 @@ fn modern_array_function(name: &str) -> bool {
 fn takes_arrays(name: &str) -> bool {
     matches!(
         name,
-        "SUMPRODUCT" | "LOOKUP" | "MMULT" | "MINVERSE" | "MDETERM" | "AGGREGATE" | "INDEX" | "N"
+        "SUMPRODUCT"
+            | "LOOKUP"
+            | "MMULT"
+            | "MINVERSE"
+            | "MDETERM"
+            | "AGGREGATE"
+            | "INDEX"
+            | "N"
+            | "SUMX2MY2"
+            | "SUMX2PY2"
+            | "SUMXMY2"
+            | "SERIESSUM"
+            | "LINEST"
+            | "LOGEST"
+            | "TREND"
+            | "GROWTH"
+            | "CORREL"
+            | "PEARSON"
+            | "RSQ"
+            | "COVARIANCE.S"
+            | "COVARIANCE.P"
+            | "COVAR"
+            | "SLOPE"
+            | "INTERCEPT"
+            | "STEYX"
+            | "FORECAST"
+            | "FORECAST.LINEAR"
     )
 }
 
@@ -218,6 +244,21 @@ fn reduces(name: &str) -> bool {
             | "WORKDAY.INTL"
             | "SHEET"
             | "SHEETS"
+            | "CORREL"
+            | "PEARSON"
+            | "RSQ"
+            | "COVARIANCE.S"
+            | "COVARIANCE.P"
+            | "COVAR"
+            | "SLOPE"
+            | "INTERCEPT"
+            | "STEYX"
+            | "FORECAST"
+            | "FORECAST.LINEAR"
+            | "SUMX2MY2"
+            | "SUMX2PY2"
+            | "SUMXMY2"
+            | "SERIESSUM"
     )
 }
 

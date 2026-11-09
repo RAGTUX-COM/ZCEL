@@ -819,18 +819,27 @@ lost; see M0):
   `_xlpm.` prefix on parameter names that Excel requires.
 - **L** LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, ISOMITTED and named
   LAMBDAs. Needs a function variant in `Value`. GROUPBY and PIVOTBY after.
-- **M** SUBTOTAL and AGGREGATE (need hidden and filtered row information and
-  nested-subtotal skipping).
+- **M** ~~SUBTOTAL and AGGREGATE (need hidden and filtered row information and
+  nested-subtotal skipping).~~ Done 2026-11-09 (`eval/aggregate.rs`).
+  Both forms skip hidden rows: a file cannot tell rows hidden by a filter
+  from rows hidden by hand, and Excel treats every hidden row of a loaded
+  file as filtered (checked: `SUBTOTAL(9)` over manually hidden rows gave
+  the filtered total after a resave). Cells holding SUBTOTAL/AGGREGATE
+  formulas are skipped; AGGREGATE's options and array form work.
 - **S** ~~Descriptive statistics: GEOMEAN, HARMEAN, TRIMMEAN, AVEDEV, DEVSQ,
   KURT, SKEW, STDEVA, STDEVPA, VARA, VARPA, MODE.MULT, PERCENTRANK, FREQUENCY.~~
   Done 2026-11-09, with SKEW.P, PERCENTRANK.INC and PERCENTRANK.EXC.
-- **M** Regression: CORREL, PEARSON, RSQ, COVARIANCE.S/P, SLOPE, INTERCEPT,
-  STEYX, FORECAST.LINEAR, TREND, GROWTH, LINEST, LOGEST.
+- **M** ~~Regression: CORREL, PEARSON, RSQ, COVARIANCE.S/P, SLOPE, INTERCEPT,
+  STEYX, FORECAST.LINEAR, TREND, GROWTH, LINEST, LOGEST.~~ Done 2026-11-09
+  (`eval/matrix.rs`), LINEST/LOGEST with several x variables and the
+  statistics rows; `functions3.xlsx` (97 formulas saved by Excel) checks
+  this batch.
 - **L** Distributions: NORM.*, T.*, CHISQ.*, F.*, BINOM.*, POISSON, EXPON,
   GAMMA*, BETA*, LOGNORM, WEIBULL, HYPGEOM, CONFIDENCE.*, Z.TEST. Needs
   special-function numerics (erf, incomplete gamma and beta).
-- **M** MMULT, MINVERSE, MDETERM, MUNIT; COMBIN, PERMUT, ROMAN, ARABIC, BASE,
-  DECIMAL, SUMX2MY2 family, SERIESSUM.
+- **M** ~~MMULT, MINVERSE, MDETERM, MUNIT; COMBIN, PERMUT, ROMAN, ARABIC, BASE,
+  DECIMAL, SUMX2MY2 family, SERIESSUM.~~ Done 2026-11-09, with COMBINA,
+  PERMUTATIONA and ROMAN's four concise forms.
 - **M** Database functions DSUM, DAVERAGE, DCOUNT, DCOUNTA, DGET, DMAX, DMIN,
   DPRODUCT, DSTDEV(P), DVAR(P).
 - **M** Financial: EFFECT, NOMINAL, CUMIPMT, CUMPRINC, MIRR, SYD, VDB, ISPMT,
