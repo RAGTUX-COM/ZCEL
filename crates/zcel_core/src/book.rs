@@ -25,6 +25,7 @@ mod derived;
 mod filter;
 mod hidden;
 mod links;
+mod load;
 mod merges;
 mod names;
 mod notes;

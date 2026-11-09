@@ -20,7 +20,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
-use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -32,6 +31,7 @@ use zcel_core::{
     LinkTarget, Note, Reply, SheetView,
 };
 
+use crate::archive::Archive;
 use crate::{Error, Format};
 
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
@@ -164,16 +164,13 @@ pub(crate) fn has_macros(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
 }
 
-/// Each sheet's name and `sheetId` as the file at `path` has them, in tab
-/// order. Empty if the file cannot be read.
-pub(crate) fn sheet_file_ids(path: &Path) -> Vec<(String, u32)> {
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    let Ok(mut zip) = ZipArchive::new(Cursor::new(bytes.as_slice())) else {
-        return Vec::new();
-    };
-    let Some(workbook) = text(&mut zip, WORKBOOK).and_then(|xml| Doc::parse(&xml)) else {
+/// Each sheet's name and `sheetId` as the package has them, in tab order.
+/// Empty if the workbook part cannot be read.
+pub(crate) fn sheet_file_ids(archive: &Archive) -> Vec<(String, u32)> {
+    let Some(workbook) = archive
+        .read_entry(WORKBOOK)
+        .and_then(|xml| Doc::parse(&xml))
+    else {
         return Vec::new();
     };
     workbook
@@ -1836,20 +1833,18 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
 
 // ---- Notes -------------------------------------------------------------
 
-/// The notes of every worksheet in the file at `path`, by sheet name:
-/// legacy comments as notes, threaded comments with their replies. `None`
-/// if the package cannot be read.
-pub(crate) fn read_notes(path: &Path) -> Option<HashMap<String, Vec<(CellRef, Note)>>> {
-    let bytes = std::fs::read(path).ok()?;
-    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).ok()?;
-    let workbook = Doc::parse(&text(&mut zip, WORKBOOK)?)?;
-    let rels = Rels::parse(&text(&mut zip, WORKBOOK_RELS)?)?;
+/// The notes of every worksheet in the package, by sheet name: legacy
+/// comments as notes, threaded comments with their replies. `None` if the
+/// package cannot be read.
+pub(crate) fn read_notes(archive: &Archive) -> Option<HashMap<String, Vec<(CellRef, Note)>>> {
+    let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
+    let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
     // Who wrote each threaded comment, by person id.
     let persons: HashMap<String, String> = rels
         .all()
         .into_iter()
         .filter(|r| r.kind.ends_with("/person"))
-        .filter_map(|r| text(&mut zip, &r.part("xl")))
+        .filter_map(|r| archive.read_entry(&r.part("xl")))
         .flat_map(|xml| children(&xml))
         .filter_map(|p| {
             let tag = Tag::parse(&p.xml)?;
@@ -1858,8 +1853,9 @@ pub(crate) fn read_notes(path: &Path) -> Option<HashMap<String, Vec<(CellRef, No
         .collect();
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
-        let Some(sheet_rels) =
-            text(&mut zip, &rels_part(&sheet.part)).and_then(|x| Rels::parse(&x))
+        let Some(sheet_rels) = archive
+            .read_entry(&rels_part(&sheet.part))
+            .and_then(|x| Rels::parse(&x))
         else {
             continue;
         };
@@ -1871,9 +1867,13 @@ pub(crate) fn read_notes(path: &Path) -> Option<HashMap<String, Vec<(CellRef, No
                 .map(|r| r.part("xl/worksheets"))
         };
         let notes = if let Some(part) = part_of("/threadedComment") {
-            text(&mut zip, &part).map_or_else(Vec::new, |xml| threaded_notes(&xml, &persons))
+            archive
+                .read_entry(&part)
+                .map_or_else(Vec::new, |xml| threaded_notes(&xml, &persons))
         } else if let Some(part) = part_of("/comments") {
-            text(&mut zip, &part).map_or_else(Vec::new, |xml| legacy_notes(&xml))
+            archive
+                .read_entry(&part)
+                .map_or_else(Vec::new, |xml| legacy_notes(&xml))
         } else {
             Vec::new()
         };
@@ -2277,23 +2277,25 @@ const HYPERLINK_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const PACKAGE_RELS_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
-/// The hyperlinks of every worksheet in the file at `path`, by sheet name:
-/// the cells each covers and where it goes. `None` if the package cannot
-/// be read.
-pub(crate) fn read_hyperlinks(path: &Path) -> Option<HashMap<String, Vec<(CellRange, Hyperlink)>>> {
-    let bytes = std::fs::read(path).ok()?;
-    let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).ok()?;
-    let workbook = Doc::parse(&text(&mut zip, WORKBOOK)?)?;
-    let rels = Rels::parse(&text(&mut zip, WORKBOOK_RELS)?)?;
+/// The hyperlinks of every worksheet in the package, by sheet name: the
+/// cells each covers and where it goes. `None` if the package cannot be
+/// read.
+pub(crate) fn read_hyperlinks(
+    archive: &Archive,
+) -> Option<HashMap<String, Vec<(CellRange, Hyperlink)>>> {
+    let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
+    let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
     let mut out = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
-        let Some(xml) = text(&mut zip, &sheet.part) else {
+        let Some(xml) = archive.read_entry(&sheet.part) else {
             continue;
         };
         let Some(doc) = Doc::parse(&xml) else {
             continue;
         };
-        let sheet_rels = text(&mut zip, &rels_part(&sheet.part)).and_then(|xml| Rels::parse(&xml));
+        let sheet_rels = archive
+            .read_entry(&rels_part(&sheet.part))
+            .and_then(|xml| Rels::parse(&xml));
         let links: Vec<(CellRange, Hyperlink)> = doc
             .children_named("hyperlinks")
             .flat_map(|h| children(&h.xml))

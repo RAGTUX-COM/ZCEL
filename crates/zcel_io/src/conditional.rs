@@ -9,8 +9,6 @@
 //! Excel 2007 form is.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -20,9 +18,9 @@ use zcel_core::{
     IconThreshold, Rule, ScalePoint, SheetId, StylePatch, TextMatch, Threshold, ThresholdKind,
     TimePeriod, formula,
 };
-use zip::ZipArchive;
 
-use crate::layout::{attributes, read_entry};
+use crate::archive::Archive;
+use crate::layout::attributes;
 use crate::package::{Child, Doc, Tag, children, inner_text, local, split_element};
 use crate::report::{LoadReport, NotUnderstood};
 use crate::styles::{Palette, dxf_format, dxf_styles};
@@ -32,15 +30,14 @@ type Attrs = HashMap<String, String>;
 /// The conditional formats of every worksheet, by sheet name, highest
 /// priority first. Rules of kinds we do not know are reported and left
 /// out. Returns `None` if the package cannot be read.
-pub fn read_conditional_formats(
-    path: &Path,
+pub(crate) fn read_conditional_formats(
+    archive: &Archive,
     report: &mut LoadReport,
 ) -> Option<HashMap<String, Vec<ConditionalRule>>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
-    let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
-    let styles = read_entry(&mut zip, "xl/styles.xml").unwrap_or_default();
-    let theme = read_entry(&mut zip, "xl/theme/theme1.xml");
+    let workbook = archive.read_entry("xl/workbook.xml")?;
+    let rels = archive.read_entry("xl/_rels/workbook.xml.rels")?;
+    let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
+    let theme = archive.read_entry("xl/theme/theme1.xml");
     let palette = Palette::new(&styles, theme.as_deref());
     let dxfs = dxf_styles(&styles, &palette);
     let targets: HashMap<String, String> = elements(&rels, "Relationship")
@@ -64,7 +61,7 @@ pub fn read_conditional_formats(
             Some(absolute) => absolute.to_owned(),
             None => format!("xl/{target}"),
         };
-        let Some(xml) = read_entry(&mut zip, &entry) else {
+        let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
         let (rules, skipped) = sheet_rules(&xml, &dxfs, &palette);
@@ -1063,9 +1060,9 @@ mod tests {
         assert!(set.thresholds[1].inclusive && !set.thresholds[2].inclusive);
     }
 
-    fn read_entry_of(path: &Path, name: &str) -> String {
-        let mut zip = ZipArchive::new(File::open(path).unwrap()).unwrap();
-        read_entry(&mut zip, name).unwrap()
+    fn read_entry_of(path: &std::path::Path, name: &str) -> String {
+        let archive = Archive::open(path).unwrap();
+        archive.read_entry(name).unwrap().to_string()
     }
 
     /// One of each kind of rule, on Sheet1.

@@ -4,8 +4,6 @@
 //! unchanged; the book only reads them.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -13,9 +11,9 @@ use zcel_core::{
     CellRange, CellRef, CellValue, ExternalBook, ExternalSheet, SheetId, Table, TableColumn,
     TableStyleInfo,
 };
-use zip::ZipArchive;
 
-use crate::layout::{attributes, elements, read_entry, sheet_entries};
+use crate::archive::Archive;
+use crate::layout::{attributes, elements};
 
 /// A table as read from a sheet's table parts.
 pub struct FileTable {
@@ -23,14 +21,11 @@ pub struct FileTable {
 }
 
 /// Every table in the package, with the name of the sheet holding it.
-pub fn read_tables(path: &Path, sheet_named: &dyn Fn(&str) -> Option<SheetId>) -> Vec<FileTable> {
-    let Ok(file) = File::open(path) else {
-        return Vec::new();
-    };
-    let Ok(mut zip) = ZipArchive::new(file) else {
-        return Vec::new();
-    };
-    let Some(entries) = sheet_entries(&mut zip) else {
+pub(crate) fn read_tables(
+    archive: &Archive,
+    sheet_named: &dyn Fn(&str) -> Option<SheetId>,
+) -> Vec<FileTable> {
+    let Some(entries) = archive.sheet_entries() else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -38,8 +33,8 @@ pub fn read_tables(path: &Path, sheet_named: &dyn Fn(&str) -> Option<SheetId>) -
         let Some(sheet) = sheet_named(&sheet_name) else {
             continue;
         };
-        for target in related_parts(&mut zip, &entry, "/table") {
-            let Some(xml) = read_entry(&mut zip, &target) else {
+        for target in related_parts(archive, &entry, "/table") {
+            let Some(xml) = archive.read_entry(&target) else {
                 continue;
             };
             if let Some(table) = parse_table(&xml, sheet) {
@@ -58,10 +53,10 @@ fn parse_range(text: &str) -> Option<CellRange> {
 
 /// The targets of a part's relationships whose type ends in `kind`, as
 /// zip entry names.
-fn related_parts(zip: &mut ZipArchive<File>, entry: &str, kind: &str) -> Vec<String> {
+fn related_parts(archive: &Archive, entry: &str, kind: &str) -> Vec<String> {
     let (dir, file) = entry.rsplit_once('/').unwrap_or(("", entry));
     let rels_entry = format!("{dir}/_rels/{file}.rels");
-    let Some(rels) = read_entry(zip, &rels_entry) else {
+    let Some(rels) = archive.read_entry(&rels_entry) else {
         return Vec::new();
     };
     elements(&rels, "Relationship")
@@ -170,17 +165,11 @@ fn parse_table(xml: &str, sheet: SheetId) -> Option<Table> {
 
 /// The other workbooks the package links to, in the order formulas
 /// number them (`[1]`, `[2]`), with the cells it cached from them.
-pub fn read_external_books(path: &Path) -> Vec<ExternalBook> {
-    let Ok(file) = File::open(path) else {
+pub(crate) fn read_external_books(archive: &Archive) -> Vec<ExternalBook> {
+    let Some(workbook) = archive.read_entry("xl/workbook.xml") else {
         return Vec::new();
     };
-    let Ok(mut zip) = ZipArchive::new(file) else {
-        return Vec::new();
-    };
-    let Some(workbook) = read_entry(&mut zip, "xl/workbook.xml") else {
-        return Vec::new();
-    };
-    let Some(rels) = read_entry(&mut zip, "xl/_rels/workbook.xml.rels") else {
+    let Some(rels) = archive.read_entry("xl/_rels/workbook.xml.rels") else {
         return Vec::new();
     };
     let targets: HashMap<String, String> = elements(&rels, "Relationship")
@@ -197,8 +186,9 @@ pub fn read_external_books(path: &Path) -> Vec<ExternalBook> {
             continue;
         };
         let entry = resolve_target("xl", target);
-        let name = external_book_name(&mut zip, &entry).unwrap_or_default();
-        let sheets = read_entry(&mut zip, &entry)
+        let name = external_book_name(archive, &entry).unwrap_or_default();
+        let sheets = archive
+            .read_entry(&entry)
             .map(|xml| parse_external_sheets(&xml))
             .unwrap_or_default();
         out.push(ExternalBook { name, sheets });
@@ -207,9 +197,9 @@ pub fn read_external_books(path: &Path) -> Vec<ExternalBook> {
 }
 
 /// The file name of an external link's workbook, from its relationships.
-fn external_book_name(zip: &mut ZipArchive<File>, entry: &str) -> Option<String> {
+fn external_book_name(archive: &Archive, entry: &str) -> Option<String> {
     let (dir, file) = entry.rsplit_once('/')?;
-    let rels = read_entry(zip, &format!("{dir}/_rels/{file}.rels"))?;
+    let rels = archive.read_entry(&format!("{dir}/_rels/{file}.rels"))?;
     let target = elements(&rels, "Relationship")
         .into_iter()
         .find(|a| {

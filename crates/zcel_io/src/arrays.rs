@@ -7,19 +7,10 @@
 //! the cells it spills into hold only cached values, which loading skips
 //! so the formula can spill there again.
 
-use std::collections::HashMap;
-use std::fs::File;
-use std::io::BufReader;
-use std::path::Path;
-
-use quick_xml::Reader;
-use quick_xml::events::Event;
 use rust_xlsxwriter::{Format as XlsxFormat, Formula, Worksheet};
 use zcel_core::{Book, CellRange, CellRef, CellValue, KeptFormula, SheetId, formula};
-use zip::ZipArchive;
 
 use crate::Error;
-use crate::layout::{attributes, read_entry};
 
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
 /// before functions newer than Excel 2007.
@@ -63,13 +54,32 @@ fn future_prefixes(src: &str) -> String {
 
 /// Formula text as zcel writes it, from the text in a file.
 pub(crate) fn from_file(text: &str) -> String {
-    let src = strip_prefixes(text);
-    let src = formula::implicit_from_file(&formula::spill_refs_from_file(&src));
+    // Most formulas have none of what is translated, and each translation
+    // tokenizes the whole text, so they are only made where the text
+    // holds what they look for.
+    let mut src = if text.contains("_xl") {
+        strip_prefixes(text)
+    } else {
+        text.to_owned()
+    };
+    if contains_word(&src, "ANCHORARRAY") {
+        src = formula::spill_refs_from_file(&src);
+    }
+    if contains_word(&src, "SINGLE") {
+        src = formula::implicit_from_file(&src);
+    }
     // A formula that is just an array constant is written in brackets.
     match src.strip_prefix("({").and_then(|s| s.strip_suffix("})")) {
         Some(inner) if !inner.contains(['(', ')', '{', '}']) => format!("{{{inner}}}"),
         _ => src,
     }
+}
+
+/// Whether `text` holds `word` (in upper case) in any ASCII case.
+fn contains_word(text: &str, word: &str) -> bool {
+    text.as_bytes()
+        .windows(word.len())
+        .any(|w| w.eq_ignore_ascii_case(word.as_bytes()))
 }
 
 /// Formula text (without `=`) as files store it; the writer adds the
@@ -94,94 +104,6 @@ pub(crate) fn to_file(src: &str) -> String {
 pub(crate) struct ArrayFormula {
     pub range: CellRange,
     pub dynamic: bool,
-}
-
-/// The array formulas of each worksheet, by sheet name.
-pub(crate) fn read_array_ranges(path: &Path) -> HashMap<String, Vec<ArrayFormula>> {
-    read_ranges(path).unwrap_or_default()
-}
-
-fn read_ranges(path: &Path) -> Option<HashMap<String, Vec<ArrayFormula>>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
-    let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
-    let targets: HashMap<String, String> = elements(&rels, "Relationship")
-        .into_iter()
-        .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
-        .collect();
-    let mut out = HashMap::new();
-    for mut sheet in elements(&workbook, "sheet") {
-        let Some(name) = sheet.remove("name") else {
-            continue;
-        };
-        let Some(target) = sheet
-            .iter()
-            .find(|(k, _)| k.ends_with(":id"))
-            .and_then(|(_, id)| targets.get(id))
-        else {
-            continue;
-        };
-        let entry = match target.strip_prefix('/') {
-            Some(absolute) => absolute.to_owned(),
-            None => format!("xl/{target}"),
-        };
-        let Ok(file) = zip.by_name(&entry) else {
-            continue;
-        };
-        let ranges = sheet_ranges(BufReader::new(file));
-        if !ranges.is_empty() {
-            out.insert(name, ranges);
-        }
-    }
-    Some(out)
-}
-
-/// Attributes of every element named `tag` in `xml`.
-fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
-    let mut reader = Reader::from_str(xml);
-    let mut out = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == tag => {
-                out.push(attributes(&e));
-            }
-            Ok(Event::Eof) | Err(_) => return out,
-            _ => {}
-        }
-    }
-}
-
-fn sheet_ranges(xml: impl std::io::BufRead) -> Vec<ArrayFormula> {
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
-    let mut out = Vec::new();
-    // Whether the cell being read carries cell metadata (`cm`), which is
-    // what marks its array formula as dynamic.
-    let mut dynamic = false;
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "c" => {
-                dynamic = attributes(&e).contains_key("cm");
-            }
-            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "f" => {
-                let a = attributes(&e);
-                if a.get("t").map(String::as_str) == Some("array")
-                    && let Some(range) = a.get("ref").and_then(|r| parse_range(r))
-                {
-                    out.push(ArrayFormula { range, dynamic });
-                }
-            }
-            Ok(Event::Eof) | Err(_) => return out,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-fn parse_range(text: &str) -> Option<CellRange> {
-    let (a, b) = text.split_once(':').unwrap_or((text, text));
-    let cell = |s: &str| s.replace('$', "").parse::<CellRef>().ok();
-    Some(CellRange::new(cell(a)?, cell(b)?))
 }
 
 /// Writes a formula cell: a formula whose array spills as a dynamic array

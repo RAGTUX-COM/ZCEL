@@ -1,16 +1,16 @@
 //! Defined names from an xlsx package. calamine lists them without the
 //! sheet each one belongs to, so they are read from the workbook part.
 
-use std::fs::File;
-use std::path::Path;
+use std::collections::HashMap;
 
 use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
-use zcel_core::{CalcSettings, DateSystem};
-use zip::ZipArchive;
+use zcel_core::{CalcSettings, DateSystem, SheetVisibility};
 
-use crate::layout::{attributes, read_entry};
+use crate::Error;
+use crate::archive::Archive;
+use crate::layout::{attributes, elements};
 
 /// A defined name as the file has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,12 +25,114 @@ pub struct FileName {
     pub comment: Option<String>,
 }
 
+/// A sheet the workbook part lists.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FileSheet {
+    pub name: String,
+    pub visibility: SheetVisibility,
+    /// The zip entry holding it.
+    pub entry: String,
+}
+
+/// The workbook part the package's relationships name, and the
+/// directory its parts are in (with a trailing `/`).
+pub(crate) fn workbook_part(archive: &Archive) -> (String, String) {
+    let target = archive.read_entry("_rels/.rels").and_then(|rels| {
+        elements(&rels, "Relationship")
+            .into_iter()
+            .find(|a| {
+                a.get("Type")
+                    .is_some_and(|t| t.ends_with("/relationships/officeDocument"))
+            })
+            .and_then(|mut a| a.remove("Target"))
+    });
+    let part = match target {
+        Some(target) => target.strip_prefix('/').unwrap_or(&target).to_owned(),
+        None => "xl/workbook.xml".to_owned(),
+    };
+    let dir = match part.rfind('/') {
+        Some(i) => part[..=i].to_owned(),
+        None => String::new(),
+    };
+    (part, dir)
+}
+
+/// The sheets of the workbook in tab order, as calamine lists them: every
+/// worksheet, chart sheet and dialog sheet. A sheet whose relationship is
+/// missing, or of another kind, or with a visibility we do not know, fails
+/// the whole file, as it did when calamine read it.
+pub(crate) fn workbook_sheets(archive: &Archive) -> Result<Vec<FileSheet>, Error> {
+    let (part, dir) = workbook_part(archive);
+    let Some(workbook) = archive.read_entry(&part) else {
+        return Ok(Vec::new());
+    };
+    let (rels_dir, file) = part.rsplit_once('/').unwrap_or(("", &part));
+    let rels_part = if rels_dir.is_empty() {
+        format!("_rels/{file}.rels")
+    } else {
+        format!("{rels_dir}/_rels/{file}.rels")
+    };
+    let rels = archive.read_entry(&rels_part).ok_or_else(|| {
+        Error::from(calamine::Error::Xlsx(calamine::XlsxError::FileNotFound(
+            rels_part.clone(),
+        )))
+    })?;
+    let targets: HashMap<String, (String, String)> = elements(&rels, "Relationship")
+        .into_iter()
+        .filter_map(|mut a| {
+            let target = a.remove("Target").unwrap_or_default();
+            let kind = a.remove("Type").unwrap_or_default();
+            Some((a.remove("Id")?, (target, kind)))
+        })
+        .collect();
+    let unrecognized = |typ: &'static str, val: String| {
+        Error::from(calamine::Error::Xlsx(calamine::XlsxError::Unrecognized {
+            typ,
+            val,
+        }))
+    };
+    let mut out = Vec::new();
+    for sheet in elements(&workbook, "sheet") {
+        let visibility = match sheet.get("state").map(String::as_str) {
+            None | Some("visible") => SheetVisibility::Visible,
+            Some("hidden") => SheetVisibility::Hidden,
+            Some("veryHidden") => SheetVisibility::VeryHidden,
+            Some(other) => return Err(unrecognized("sheet:state", other.to_owned())),
+        };
+        let rid = sheet
+            .iter()
+            .find(|(k, _)| *k == "id" || k.ends_with(":id"))
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_default();
+        let (target, kind) = targets.get(rid).ok_or_else(|| {
+            Error::from(calamine::Error::Xlsx(
+                calamine::XlsxError::RelationshipNotFound,
+            ))
+        })?;
+        let entry = match target.strip_prefix('/') {
+            Some(absolute) => absolute.to_owned(),
+            None => format!("{dir}{target}"),
+        };
+        if !matches!(
+            kind.rsplit('/').next(),
+            Some("worksheet" | "chartsheet" | "dialogsheet")
+        ) {
+            return Err(unrecognized("sheet:type", entry));
+        }
+        out.push(FileSheet {
+            name: sheet.get("name").cloned().unwrap_or_default(),
+            visibility,
+            entry,
+        });
+    }
+    Ok(out)
+}
+
 /// The date system the workbook part declares: `<workbookPr date1904="1"/>`
 /// for the 1904 system, else 1900.
-pub(crate) fn read_date_system(path: &Path) -> DateSystem {
+pub(crate) fn read_date_system(archive: &Archive) -> DateSystem {
     let flag = || {
-        let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-        let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+        let workbook = archive.read_entry("xl/workbook.xml")?;
         let mut reader = Reader::from_str(&workbook);
         loop {
             match reader.read_event() {
@@ -57,9 +159,8 @@ pub(crate) fn read_date_system(path: &Path) -> DateSystem {
 /// The calculation options the workbook part declares in `<calcPr>`:
 /// `calcMode="manual"`, `iterate="1"`, `iterateCount` and `iterateDelta`.
 /// `None` when the part has no `calcPr`.
-pub(crate) fn read_calc_settings(path: &Path) -> Option<CalcSettings> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+pub(crate) fn read_calc_settings(archive: &Archive) -> Option<CalcSettings> {
+    let workbook = archive.read_entry("xl/workbook.xml")?;
     let mut reader = Reader::from_str(&workbook);
     loop {
         match reader.read_event() {
@@ -87,9 +188,8 @@ pub(crate) fn read_calc_settings(path: &Path) -> Option<CalcSettings> {
 
 /// The index of the sheet the workbook part says was in front
 /// (`<workbookView activeTab>`); `None` when it does not say.
-pub(crate) fn read_active_tab(path: &Path) -> Option<usize> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+pub(crate) fn read_active_tab(archive: &Archive) -> Option<usize> {
+    let workbook = archive.read_entry("xl/workbook.xml")?;
     let mut reader = Reader::from_str(&workbook);
     loop {
         match reader.read_event() {
@@ -105,10 +205,9 @@ pub(crate) fn read_active_tab(path: &Path) -> Option<usize> {
     }
 }
 
-/// Defined names in the package at `path`, or `None` if it cannot be read.
-pub fn read_defined_names(path: &Path) -> Option<Vec<FileName>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+/// Defined names in the package, or `None` if it cannot be read.
+pub(crate) fn read_defined_names(archive: &Archive) -> Option<Vec<FileName>> {
+    let workbook = archive.read_entry("xl/workbook.xml")?;
     Some(defined_names(&workbook))
 }
 

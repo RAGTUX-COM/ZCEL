@@ -1034,12 +1034,33 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   per comparison.
 - **M** Shared formula representation to cut per-cell `Expr` memory; share
   parsed defined names.
-- **M** Streaming xlsx read: parse the zip once (it is opened six times
+- **M** ~~Streaming xlsx read: parse the zip once (it is opened six times
   today), stream sheet XML rather than reading it into a `String`, and avoid
   calamine's dense bounding-box range for sparse sheets, which can allocate
-  billions of slots. `zcel_io/src/lib.rs:164-275`
-- **S** Zip limits: maximum uncompressed size, entry count and ratio, with a
-  clear error.
+  billions of slots.~~ Done 2026-11-09. `zcel_io/src/archive.rs` reads
+  the file once and inflates each part at most once; every reader takes
+  that archive instead of a path. `cells.rs` is zcel's own streaming
+  reader for .xlsx and .xlsm, following calamine's rules case by case
+  (shared formulas, cells without `r`, inline and rich strings, dates by
+  style) and going straight from XML events to the book through
+  `Book::load_value`, which stores a constant without parsing it again;
+  the same pass collects styles, row attributes, array ranges and error
+  metadata, so a sheet's XML is parsed once rather than about nine
+  times. A sheet with A1 and XFD1048576 loads without a grid between
+  them. Opening the million-cell workbook went from 2.4 s to 0.48 s.
+  calamine still reads .xls, .xlsb and .ods (and builds its dense grid
+  for .xls and .ods). Changed on purpose: a malformed cell no longer
+  fails its whole sheet, and a bad merge reference no longer drops every
+  merge. Left: each formula is parsed three times on load (checked,
+  marked for implicit intersection, then stored), and saving rewrites
+  the generated package in up to seven passes (1.5 s for a million
+  cells).
+- **S** ~~Zip limits: maximum uncompressed size, entry count and ratio, with a
+  clear error.~~ Done 2026-11-09: 100,000 entries, 4 GiB inflated in
+  total, and no entry over 32 MiB inflating to more than 400 times its
+  packed size, checked against the declared sizes on opening and against
+  the real bytes while inflating; `Error::PackageTooLarge` says which
+  limit and which part.
 - **M** Multi-threaded recalculation of independent dependency-graph levels,
   once the engine moves from `Rc`/`RefCell` to `Arc` or an arena.
 - **M** ~~Render path: cache shaped text per cell and revision; consider a

@@ -1,35 +1,39 @@
 //! Merged cells in xlsx: read from, and written to, each worksheet's
 //! `<mergeCells>`.
 
-use std::io::{Read, Seek};
-
-use calamine::Sheets;
 use rust_xlsxwriter::{Format as XlsxFormat, Worksheet};
 use zcel_core::{Book, CellRange, SheetId};
 
+use crate::archive::Archive;
+use crate::layout::elements;
 use crate::report::{LoadReport, NotUnderstood};
 use crate::{Error, cell_at};
 
-/// Merges the cells each worksheet merges. Merges that overlap one already
-/// read, or that are too large, are left out and reported.
-pub(crate) fn read_merges<RS: Read + Seek>(
-    workbook: &mut Sheets<RS>,
-    names: &[String],
-    sheets: &[SheetId],
+/// Merges the cells each worksheet merges (`<mergeCell ref>`); `sheets`
+/// gives each sheet's name, zip entry and id. Merges that overlap one
+/// already read, or that are too large or cannot be read, are left out and
+/// reported.
+pub(crate) fn read_merges(
+    archive: &Archive,
+    sheets: &[(&str, &str, SheetId)],
     book: &mut Book,
     report: &mut LoadReport,
 ) {
-    let Sheets::Xlsx(xlsx) = workbook else {
-        return;
-    };
-    for (name, &sheet) in names.iter().zip(sheets) {
-        let Ok(regions) = xlsx.merge_cells_by_sheet_name(name) else {
+    for &(name, entry, sheet) in sheets {
+        let Some(xml) = archive.read_entry(entry) else {
             continue;
         };
         let mut skipped = 0;
-        for region in regions {
-            let corner = |(row, col): (u32, u32)| cell_at(row as usize, col as usize);
-            match (corner(region.start), corner(region.end)) {
+        for merge in elements(&xml, "mergeCell") {
+            let Some(text) = merge.get("ref") else {
+                continue;
+            };
+            let (a, b) = text.split_once(':').unwrap_or((text, text));
+            let corner = |s: &str| {
+                let (row, col) = crate::cells::position(s)?;
+                cell_at(row as usize, col as usize)
+            };
+            match (corner(a), corner(b)) {
                 (Some(start), Some(end))
                     if book.merge(sheet, CellRange::new(start, end)).is_ok() => {}
                 _ => skipped += 1,

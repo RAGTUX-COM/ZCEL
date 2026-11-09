@@ -4,28 +4,23 @@
 //! says it is there.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::io::BufRead;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use zip::ZipArchive;
 
-use crate::layout::{attributes, read_entry, sheet_entries};
+use crate::archive::Archive;
+use crate::layout::attributes;
 use crate::report::{LoadReport, Unsupported};
 
-/// Adds what the package at `path` holds that zcel does not model.
-pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
-    let Ok(file) = File::open(path) else {
-        return;
-    };
-    let Ok(mut zip) = ZipArchive::new(file) else {
-        return;
-    };
-
+/// Adds what the package holds that zcel does not model. `rich_strings`
+/// is how many shared strings have more than one formatting run, which
+/// reading them counted.
+pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadReport) {
     // Parts counted by their content type.
-    let types = read_entry(&mut zip, "[Content_Types].xml").unwrap_or_default();
+    let types = archive
+        .read_entry("[Content_Types].xml")
+        .unwrap_or_default();
     let mut by_type: HashMap<String, usize> = HashMap::new();
     for a in elements(&types, "Override") {
         if let Some(t) = a.get("ContentType") {
@@ -53,10 +48,7 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
         count(&["spreadsheetml.externalLink+xml"]),
     );
 
-    let names: Vec<String> = zip
-        .file_names()
-        .filter_map(|n| n.ok().map(|n| n.into_owned()))
-        .collect();
+    let names = archive.names();
     let part_names = |dir: &str| -> Vec<String> {
         names
             .iter()
@@ -68,18 +60,16 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
     // Shapes and pictures sit in drawings; charts are their own parts.
     let (mut shapes, mut pictures) = (0, 0);
     for name in part_names("xl/drawings/") {
-        shapes += count_elements(&mut zip, &name, &["sp", "cxnSp"]);
-        pictures += count_elements(&mut zip, &name, &["pic"]);
+        shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
+        pictures += count_elements(archive, &name, &["pic"]);
     }
     report.unsupported(Unsupported::Shapes, shapes);
     report.unsupported(Unsupported::Pictures, pictures);
 
-    if let Some(strings) = read_entry(&mut zip, "xl/sharedStrings.xml") {
-        report.unsupported(Unsupported::RichText, rich_strings(&strings));
-    }
+    report.unsupported(Unsupported::RichText, rich_strings);
 
     // The workbook part: protection, and print areas and titles by sheet.
-    let workbook = read_entry(&mut zip, "xl/workbook.xml").unwrap_or_default();
+    let workbook = archive.read_entry("xl/workbook.xml").unwrap_or_default();
     if !elements(&workbook, "workbookProtection").is_empty() {
         report.unsupported(Unsupported::WorkbookProtection, 1);
     }
@@ -105,11 +95,11 @@ pub(crate) fn survey(path: &Path, report: &mut LoadReport) {
 
     // Each worksheet part.
     let (mut sparklines, mut protected, mut objects, mut controls) = (0, 0, 0, 0);
-    for (name, entry) in sheet_entries(&mut zip).unwrap_or_default() {
-        let Ok(file) = zip.by_name(&entry) else {
+    for (name, entry) in archive.sheet_entries().unwrap_or_default() {
+        let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let found = scan_sheet(BufReader::new(file));
+        let found = scan_sheet(xml.as_bytes());
         sparklines += found.sparklines;
         protected += usize::from(found.protected);
         objects += found.objects;
@@ -182,47 +172,26 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
 
 /// How many elements named one of `tags` the entry holds; `0` if it
 /// cannot be read.
-fn count_elements(zip: &mut ZipArchive<File>, entry: &str, tags: &[&str]) -> usize {
-    let Ok(file) = zip.by_name(entry) else {
-        return 0;
-    };
-    let mut reader = Reader::from_reader(BufReader::new(file));
-    let mut buf = Vec::new();
-    let mut count = 0;
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e) | Event::Empty(e)) => {
-                if tags.contains(&e.local_name().as_ref()) {
-                    count += 1;
+fn count_elements(archive: &Archive, entry: &str, tags: &[&str]) -> usize {
+    archive
+        .stream(entry, |source| {
+            let mut reader = Reader::from_reader(source);
+            let mut buf = Vec::new();
+            let mut count = 0;
+            loop {
+                match reader.read_event_into(&mut buf) {
+                    Ok(Event::Start(e) | Event::Empty(e)) => {
+                        if tags.contains(&e.local_name().as_ref()) {
+                            count += 1;
+                        }
+                    }
+                    Ok(Event::Eof) | Err(_) => return count,
+                    _ => {}
                 }
+                buf.clear();
             }
-            Ok(Event::Eof) | Err(_) => return count,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-/// Shared strings made of more than one formatting run.
-fn rich_strings(xml: &str) -> usize {
-    let mut reader = Reader::from_str(xml);
-    let (mut count, mut runs) = (0, 0);
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                "si" => runs = 0,
-                "r" => runs += 1,
-                _ => {}
-            },
-            Ok(Event::End(e)) if e.local_name().as_ref() == "si" => {
-                if runs > 1 {
-                    count += 1;
-                }
-            }
-            Ok(Event::Eof) | Err(_) => return count,
-            _ => {}
-        }
-    }
+        })
+        .unwrap_or(0)
 }
 
 /// Attributes of every element named `tag` in `xml`.
@@ -270,11 +239,5 @@ mod tests {
         let landscape =
             r#"<worksheet><sheetData/><pageSetup orientation="landscape"/></worksheet>"#;
         assert!(scan_sheet(landscape.as_bytes()).printing);
-    }
-
-    #[test]
-    fn rich_strings_have_more_than_one_run() {
-        let xml = r#"<sst><si><t>plain</t></si><si><r><t>one run</t></r></si><si><r><t>two</t></r><r><rPr><b/></rPr><t> runs</t></r></si></sst>"#;
-        assert_eq!(rich_strings(xml), 1);
     }
 }
