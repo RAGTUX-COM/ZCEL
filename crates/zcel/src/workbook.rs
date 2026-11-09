@@ -13,7 +13,7 @@ use zcel_core::{
     MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
 };
 
-use crate::state::GridState;
+use crate::state::{GridState, ScrollBar};
 
 /// What a held-down mouse button is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +26,16 @@ enum Drag {
     /// Dragging the fill handle; `target` is where releasing would fill.
     Fill {
         target: CellRange,
+    },
+    /// Dragging a scrollbar's thumb: `bar` as it was when the drag began
+    /// (so the thumb keeps still under the pointer while the sheet's extent
+    /// changes), `track` where the track starts on screen and how long it
+    /// is, and `grab` how far into the thumb the pointer took hold.
+    Scroll {
+        axis: Axis,
+        bar: ScrollBar,
+        track: (f32, f32),
+        grab: f32,
     },
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
@@ -186,6 +196,12 @@ const HEADER_H: f32 = crate::state::DEFAULT_ROW_H;
 /// Height of a line of text in the grid's font (`text_sm`).
 const LINE_H: f32 = 20.;
 const HEADER_W: f32 = 52.;
+/// Thickness of a scrollbar's lane, which lies over the cells.
+const SCROLLBAR_W: f32 = 11.;
+/// The thumb's inset from the lane's edges.
+const THUMB_INSET: f32 = 2.;
+/// The shortest a thumb gets.
+const THUMB_MIN: f32 = 24.;
 const BAR_H: f32 = 32.;
 const STATUS_H: f32 = 24.;
 /// Rows per wheel "line", matching common spreadsheet defaults.
@@ -283,6 +299,13 @@ mod colors {
     use gpui::{Rgba, rgb};
     pub fn grid_line() -> Rgba {
         rgb(0xe2e2e2)
+    }
+    /// A scrollbar's thumb, translucent over the cells.
+    pub fn thumb() -> Rgba {
+        gpui::rgba(0x00000050)
+    }
+    pub fn thumb_hover() -> Rgba {
+        gpui::rgba(0x00000090)
     }
     pub fn header_bg() -> Rgba {
         rgb(0xf3f3f3)
@@ -629,6 +652,21 @@ impl Workbook {
                 cx.notify();
             }
             self.drag = Drag::None;
+            return;
+        }
+        if let Drag::Scroll {
+            axis,
+            bar,
+            track,
+            grab,
+        } = self.drag
+        {
+            let pointer = match axis {
+                Axis::Rows => f32::from(event.position.y),
+                Axis::Cols => f32::from(event.position.x),
+            };
+            let line = bar.line_at(track.1, THUMB_MIN, pointer - track.0 - grab);
+            self.update(cx, |s| s.scroll_to(axis, line));
             return;
         }
         if let Drag::Resize {
@@ -1052,6 +1090,8 @@ impl Workbook {
             - self.find.height()
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
+        // Where the cell area starts, from the top of the window.
+        let top = BAR_H + self.find.height() + self.conditional.height();
         // Rows whose text wraps take the height that text needs.
         self.state.fit_wrapped_rows(|text, style, width| {
             styling::wrapped_height(window, text, style, width)
@@ -1188,6 +1228,8 @@ impl Workbook {
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
+            .child(self.scrollbar(Axis::Rows, (top + HEADER_H, grid_h), cx))
+            .child(self.scrollbar(Axis::Cols, (HEADER_W, grid_w), cx))
             .child(
                 div()
                     .absolute()
@@ -1199,6 +1241,88 @@ impl Workbook {
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(fill_handle),
             )
+    }
+
+    /// The scrollbar along `axis`, lying over the far edge of the cell
+    /// area: a thumb as long a share of the lane as the view is of the
+    /// sheet's used lines (and a margin past them), dragged to scroll, in
+    /// a lane that pages when clicked. `track` is where the lane starts on
+    /// screen along the axis and how long it is.
+    fn scrollbar(&self, axis: Axis, track: (f32, f32), cx: &mut Context<Self>) -> Div {
+        let bar = self.state.scroll_bar(axis);
+        let (offset, len) = bar.thumb(track.1, THUMB_MIN);
+        let dragging = matches!(self.drag, Drag::Scroll { axis: a, .. } if a == axis);
+        let thumb = div()
+            .absolute()
+            .rounded(px((SCROLLBAR_W - 2. * THUMB_INSET) / 2.))
+            .bg(colors::thumb())
+            .hover(|d| d.bg(colors::thumb_hover()))
+            .when(dragging, |d| d.bg(colors::thumb_hover()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let pointer = match axis {
+                        Axis::Rows => f32::from(event.position.y),
+                        Axis::Cols => f32::from(event.position.x),
+                    };
+                    this.drag = Drag::Scroll {
+                        axis,
+                        bar,
+                        track,
+                        grab: pointer - track.0 - offset,
+                    };
+                    cx.notify();
+                }),
+            );
+        let thumb = match axis {
+            Axis::Rows => thumb
+                .top(px(offset))
+                .left(px(THUMB_INSET))
+                .w(px(SCROLLBAR_W - 2. * THUMB_INSET))
+                .h(px(len)),
+            Axis::Cols => thumb
+                .left(px(offset))
+                .top(px(THUMB_INSET))
+                .h(px(SCROLLBAR_W - 2. * THUMB_INSET))
+                .w(px(len)),
+        };
+        let lane = div()
+            .absolute()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    // Clicking the lane pages towards the click.
+                    let pointer = match axis {
+                        Axis::Rows => f32::from(event.position.y),
+                        Axis::Cols => f32::from(event.position.x),
+                    };
+                    let lines = i64::from(bar.visible.max(1));
+                    let by = if pointer - track.0 < offset {
+                        -lines
+                    } else {
+                        lines
+                    };
+                    this.update(cx, |s| match axis {
+                        Axis::Rows => s.scroll_by(by, 0),
+                        Axis::Cols => s.scroll_by(0, by),
+                    });
+                }),
+            )
+            .child(thumb);
+        match axis {
+            Axis::Rows => lane
+                .top(px(HEADER_H))
+                .right_0()
+                .w(px(SCROLLBAR_W))
+                .h(px(track.1)),
+            Axis::Cols => lane
+                .left(px(HEADER_W))
+                .bottom_0()
+                .h(px(SCROLLBAR_W))
+                .w(px(track.1)),
+        }
     }
 
     /// The small square at the selection's bottom-right corner, dragged to

@@ -23,6 +23,8 @@ mod data;
 use data::DataStep;
 
 mod panes;
+mod scroll;
+pub use scroll::ScrollBar;
 mod view;
 
 pub use panes::FreezeError;
