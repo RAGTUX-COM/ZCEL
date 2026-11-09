@@ -1325,7 +1325,7 @@ impl Eval<'_> {
 /// Whether argument `i` of `name` takes a single value, so that an array
 /// or a range there makes the function give an array of results, one for
 /// each of its values, as `LEN(A1:A3)` or `VLOOKUP({"a";"b"}, T, 2)`.
-fn lifts(name: &str, i: usize) -> bool {
+pub(super) fn lifts(name: &str, i: usize) -> bool {
     match name {
         "ABS" | "INT" | "SQRT" | "SIGN" | "NOT" | "LEN" | "UPPER" | "LOWER" | "TRIM" | "PROPER"
         | "VALUE" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "ROUND" | "TRUNC"

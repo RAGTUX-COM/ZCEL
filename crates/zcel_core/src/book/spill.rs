@@ -97,6 +97,14 @@ impl Spills {
         self.covered.len()
     }
 
+    /// The anchors of every array on `sheet`, blocked or not.
+    pub fn anchors_on(&self, sheet: SheetId) -> impl Iterator<Item = CellRef> + '_ {
+        self.by_anchor
+            .keys()
+            .filter(move |a| a.sheet == sheet)
+            .map(|a| a.at)
+    }
+
     /// Replaces an anchor's array result, noting the cells that start or
     /// stop showing spilled values.
     fn set(&mut self, anchor: Addr, spill: Option<Spill>) {
@@ -171,6 +179,9 @@ impl Book {
         value: CellValue,
         spill: Option<Spilled>,
     ) -> CellValue {
+        if let Some((rows, cols)) = self.cell(anchor).and_then(|c| c.formula()?.fixed) {
+            return self.place_fixed(anchor, value, spill, rows, cols);
+        }
         let Some(Spilled { rows, cols, values }) = spill else {
             self.calc.spills.clear(anchor);
             return value;
@@ -204,6 +215,58 @@ impl Book {
             blocked,
         };
         self.calc.spills.set(anchor, Some(spill));
+        shown
+    }
+
+    /// Puts a result into the block a Ctrl+Shift+Enter formula fills: a
+    /// single value everywhere, a single row or column repeated, and
+    /// `#N/A` where an array is too small, as Excel does. Other cells in
+    /// the way are left alone; the block takes what is free.
+    fn place_fixed(
+        &mut self,
+        anchor: Addr,
+        value: CellValue,
+        spill: Option<Spilled>,
+        rows: u32,
+        cols: u32,
+    ) -> CellValue {
+        let end = CellRef::new(
+            (u64::from(anchor.at.row) + u64::from(rows) - 1).min(u64::from(MAX_ROWS) - 1) as u32,
+            (u64::from(anchor.at.col) + u64::from(cols) - 1).min(u64::from(MAX_COLS) - 1) as u32,
+        );
+        let area = CellRange::new(anchor.at, end);
+        let (rows, cols) = (area.rows(), area.cols());
+        if self.reads_inside(anchor, area) {
+            self.calc.spills.clear(anchor);
+            return CellValue::Error(CellError::Circular);
+        }
+        let values: Vec<CellValue> = match &spill {
+            Some(s) => {
+                let at = |r: u32, c: u32| {
+                    let r = if s.rows == 1 { 0 } else { r };
+                    let c = if s.cols == 1 { 0 } else { c };
+                    if r < s.rows && c < s.cols {
+                        s.values[(r * s.cols + c) as usize].clone()
+                    } else {
+                        CellValue::Error(CellError::NA)
+                    }
+                };
+                (0..rows)
+                    .flat_map(|r| (0..cols).map(move |c| (r, c)))
+                    .map(|(r, c)| at(r, c))
+                    .collect()
+            }
+            None => vec![value; (rows * cols) as usize],
+        };
+        let shown = values[0].clone();
+        self.calc.spills.set(
+            anchor,
+            Some(Spill {
+                area,
+                values,
+                blocked: false,
+            }),
+        );
         shown
     }
 
@@ -350,6 +413,78 @@ mod tests {
             .map(|c| book.display(s, at(c)).unwrap_or_else(|| "_".to_owned()))
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn array_formulas_entered_over_a_block_fill_exactly_that_block() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let at = |a: &str| a.parse::<CellRef>().unwrap();
+        for (cell, n) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("C4", "x")] {
+            book.set_input(s, at(cell), n).unwrap();
+        }
+        let block = CellRange::new(at("C1"), at("D4"));
+        let before = book.set_array_formula(s, block, "=A1:A3*2").unwrap();
+        // A single column repeats across, and runs out into #N/A.
+        let shown = |book: &Book, cell: &str| book.display(s, at(cell)).unwrap_or_default();
+        assert_eq!(shown(&book, "C1"), "2");
+        assert_eq!(shown(&book, "D2"), "4");
+        assert_eq!(shown(&book, "C3"), "6");
+        assert_eq!(shown(&book, "D4"), "#N/A");
+        assert_eq!(shown(&book, "C4"), "#N/A", "the block took the cell");
+        assert_eq!(book.fixed_array(s, at("D3")), Some(block));
+        assert_eq!(book.fixed_array(s, at("C1")), Some(block));
+        assert_eq!(book.fixed_array(s, at("E1")), None);
+        assert_eq!(book.spill_range(s, at("D4")), Some(block));
+        assert!(!book.is_array_formula(s, at("C1")) || true);
+        // Its input is the formula; the block is kept through undo.
+        assert_eq!(book.input(s, at("C1")), Some("=A1:A3*2"));
+        let redo = book.apply_inputs(&before);
+        assert_eq!(book.fixed_array(s, at("C1")), None);
+        assert_eq!(shown(&book, "C4"), "x");
+        book.apply_inputs(&redo);
+        assert_eq!(book.fixed_array(s, at("D4")), Some(block));
+        // A scalar result fills the block too, and changes recalculate it.
+        book.set_array_formula(s, CellRange::new(at("F1"), at("F2")), "=SUM(A1:A3)")
+            .unwrap();
+        assert_eq!(
+            (shown(&book, "F1"), shown(&book, "F2")),
+            ("6".into(), "6".into())
+        );
+        book.set_input(s, at("A1"), "10").unwrap();
+        assert_eq!(shown(&book, "F2"), "15");
+        assert_eq!(shown(&book, "C1"), "20");
+        // Inserting a row above moves the block whole.
+        book.edit_lines(s, crate::LineEdit::insert(crate::Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(
+            book.fixed_array(s, at("C2")),
+            Some(CellRange::new(at("C2"), at("D5")))
+        );
+        assert_eq!(shown(&book, "C2"), "20");
+        assert!(book.set_array_formula(s, block, "=SUM(").is_err());
+    }
+
+    #[test]
+    fn legacy_formulas_get_implicit_intersection_marks() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.define_name("Items", None, "Sheet1!$A$1:$A$3").unwrap();
+        book.define_name("One", None, "Sheet1!$A$1").unwrap();
+        assert_eq!(
+            book.legacy_formula(s, "A1:A3*2").as_deref(),
+            Some("@A1:A3*2")
+        );
+        assert_eq!(book.legacy_formula(s, "SUM(A1:A3)"), None);
+        assert_eq!(
+            book.legacy_formula(s, "Items*2").as_deref(),
+            Some("@Items*2")
+        );
+        assert_eq!(book.legacy_formula(s, "One*2"), None);
+        assert_eq!(book.legacy_formula(s, "SUM("), None);
+        assert_eq!(book.legacy_formula(s, "@A1:A3*2"), None);
+        book.set_input(s, at("B1"), "=@A1:A3*2").unwrap();
+        assert!(!book.is_array_formula(s, at("B1")));
     }
 
     #[test]

@@ -93,6 +93,10 @@ struct Formula {
     deps: Vec<(SheetId, CellRange)>,
     /// The last computed result.
     value: CellValue,
+    /// For a formula entered over a block with Ctrl+Shift+Enter, the
+    /// block's size in `(rows, cols)`: its result always fills exactly
+    /// that block from the formula's cell, rather than spilling.
+    fixed: Option<(u32, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +132,13 @@ pub struct KeptFormula {
 pub enum CellInput {
     Typed(String),
     Kept(KeptFormula),
+    /// A formula (with its `=`) entered over a block of `rows` by `cols`
+    /// cells with Ctrl+Shift+Enter, the cell being the block's top left.
+    Array {
+        formula: String,
+        rows: u32,
+        cols: u32,
+    },
 }
 
 impl From<String> for CellInput {
@@ -178,9 +189,17 @@ impl Cell {
 
     /// The input that puts this cell back.
     fn to_input(&self) -> CellInput {
-        match self.kept() {
-            Some(k) => CellInput::Kept(k.clone()),
-            None => CellInput::Typed(self.input.clone()),
+        match &self.content {
+            Content::Kept(k) => CellInput::Kept((**k).clone()),
+            Content::Formula(f) if f.fixed.is_some() => {
+                let (rows, cols) = f.fixed.expect("checked");
+                CellInput::Array {
+                    formula: self.input.clone(),
+                    rows,
+                    cols,
+                }
+            }
+            Content::Formula(_) | Content::Value(_) => CellInput::Typed(self.input.clone()),
         }
     }
 }
@@ -839,6 +858,89 @@ impl Book {
         formula::parse_with(src, &|name| self.sheet_by_name(name)).map(|_| ())
     }
 
+    /// Formula text (without its `=`) from a file written before dynamic
+    /// arrays, as it reads today: with `@` wherever the older rules
+    /// applied implicit intersection, so it keeps the value it showed
+    /// there instead of spilling. `None` when it reads the same either way,
+    /// or does not parse.
+    pub fn legacy_formula(&self, sheet: SheetId, src: &str) -> Option<String> {
+        let (expr, spans) = formula::parse_spanned(src, &|name| self.sheet_by_name(name)).ok()?;
+        let many = |on: Option<SheetId>, name: &str| {
+            match self.name_expr(on.unwrap_or(sheet), name) {
+                Some(Expr::Range(r) | Expr::SheetRef(_, r)) => !r.is_single(),
+                Some(
+                    Expr::Number(_)
+                    | Expr::Text(_)
+                    | Expr::Bool(_)
+                    | Expr::Error(_)
+                    | Expr::Ref(_)
+                    | Expr::Empty,
+                ) => false,
+                // Anything computed may well be a range or an array.
+                Some(_) => true,
+                None => false,
+            }
+        };
+        formula::with_implicit_intersections(src, &expr, &spans, &many)
+    }
+
+    /// The block a formula entered with Ctrl+Shift+Enter fills, when `at`
+    /// is that formula's cell or one of the cells its result fills.
+    pub fn fixed_array(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
+        let anchor = self
+            .calc
+            .spills
+            .anchor_of(Addr { sheet, at })
+            .unwrap_or(Addr { sheet, at });
+        let (rows, cols) = self.cell(anchor)?.formula()?.fixed?;
+        let range = CellRange::new(
+            anchor.at,
+            anchor.at.offset(i64::from(rows) - 1, i64::from(cols) - 1),
+        );
+        range.contains(at).then_some(range)
+    }
+
+    /// The blocks of Ctrl+Shift+Enter formulas that reach into `range`.
+    pub fn fixed_arrays_in(&self, sheet: SheetId, range: CellRange) -> Vec<CellRange> {
+        self.calc
+            .spills
+            .anchors_on(sheet)
+            .filter_map(|at| self.fixed_array(sheet, at))
+            .filter(|block| block.intersection(&range).is_some())
+            .collect()
+    }
+
+    /// Enters `input` (a formula with its `=`) over `range` the way
+    /// Ctrl+Shift+Enter does: its result fills the block, however many
+    /// values it has, and the other cells of the block are cleared. A
+    /// syntax error leaves the book unchanged. Returns what the block held,
+    /// for undoing with [`Book::apply_inputs`].
+    pub fn set_array_formula(
+        &mut self,
+        sheet: SheetId,
+        range: CellRange,
+        input: &str,
+    ) -> Result<Vec<(SheetId, CellRef, CellInput)>, FormulaError> {
+        let src = input.strip_prefix('=').unwrap_or(input);
+        self.check_formula(src)?;
+        let mut edits: Vec<(SheetId, CellRef, CellInput)> = self
+            .inputs_in(sheet, range)
+            .into_iter()
+            .filter(|(at, _)| *at != range.start)
+            .map(|(at, _)| (sheet, at, CellInput::Typed(String::new())))
+            .collect();
+        edits.push((
+            sheet,
+            range.start,
+            CellInput::Array {
+                formula: format!("={src}"),
+                rows: range.rows(),
+                cols: range.cols(),
+            },
+        ));
+        Ok(self.apply_inputs(&edits))
+    }
+
     /// Sets a cell from raw user input and recalculates what depends on it.
     ///
     /// Input starting with `=` is a formula; a syntax error leaves the book
@@ -903,6 +1005,17 @@ impl Book {
                     let input = format!("={}", kept.formula);
                     let content = Some((Content::Kept(Box::new(kept.clone())), None));
                     self.write(addr, &input, content);
+                }
+                CellInput::Array {
+                    formula,
+                    rows,
+                    cols,
+                } => {
+                    let mut content = self.lenient_content(formula);
+                    if let Some((Content::Formula(f), _)) = &mut content {
+                        f.fixed = Some((*rows, *cols));
+                    }
+                    self.write(addr, formula, content);
                 }
             }
             changed.push(addr);
@@ -1020,6 +1133,7 @@ impl Book {
                     deps: Vec::new(), // resolved in `write`, which knows the sheet
                     expr,
                     value: CellValue::Number(0.),
+                    fixed: None,
                 };
                 Some((Content::Formula(Box::new(formula)), None))
             }
@@ -1490,10 +1604,14 @@ impl Book {
             match rewrites.remove(&addr) {
                 Some(input) => {
                     // Its references moved, not what it computes, so it keeps
-                    // the format it had.
+                    // the format it had, and the block it fills.
                     let implicit = cell.implicit.clone();
+                    let fixed = cell.formula().and_then(|f| f.fixed);
                     before.push((addr, cell));
-                    let content = self.lenient_content(&input);
+                    let mut content = self.lenient_content(&input);
+                    if let Some((Content::Formula(f), _)) = &mut content {
+                        f.fixed = fixed;
+                    }
                     self.write(to, &input, content);
                     if let Some(c) = self.cell_mut(to) {
                         c.implicit = implicit;

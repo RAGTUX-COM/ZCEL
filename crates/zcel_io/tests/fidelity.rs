@@ -467,3 +467,73 @@ fn loading_reports_what_is_not_kept_or_understood() {
     zcel_io::save(&loaded.book, budget, &saved).unwrap();
     assert!(zcel_io::load(&saved).unwrap().report.is_empty());
 }
+
+#[test]
+fn legacy_formulas_keep_their_meaning_and_array_blocks_their_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = patched(dir.path(), "legacy.xlsx", &[], |name, xml| {
+        if name == "xl/worksheets/sheet1.xml" {
+            *xml = xml.replace(
+                "<c r=\"A5\"><v>7</v></c></row>",
+                "<c r=\"A5\"><v>7</v></c>\
+                 <c r=\"E5\"><f>A2:A5*2</f><v>14</v></c>\
+                 <c r=\"F5\"><f>SUM(A2:A5)</f><v>14</v></c>\
+                 <c r=\"G5\"><f t=\"array\" ref=\"G5:G7\">A2:A3*2</f><v>2</v></c>\
+                 <c r=\"H5\" cm=\"1\"><f t=\"array\" ref=\"H5:H6\">A2:A3*2</f><v>2</v></c></row>\
+                 <row r=\"6\"><c r=\"G6\"><v>4</v></c><c r=\"H6\"><v>4</v></c></row>\
+                 <row r=\"7\"><c r=\"G7\" t=\"e\"><v>#N/A</v></c></row>",
+            );
+        }
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Budget").unwrap();
+    // A formula from before dynamic arrays reads its own row, marked `@`.
+    assert_eq!(book.input(s, at("E5")), Some("=@A2:A5*2"));
+    assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(14.)));
+    assert_eq!(book.input(s, at("F5")), Some("=SUM(A2:A5)"));
+    // A Ctrl+Shift+Enter block keeps its size, a dynamic one spills.
+    assert_eq!(
+        book.fixed_array(s, at("G6"))
+            .map(|r| r.to_string())
+            .as_deref(),
+        Some("G5:G7")
+    );
+    assert_eq!(
+        book.get(s, at("G7")),
+        Some(&CellValue::Error(zcel_core::CellError::NA))
+    );
+    assert_eq!(book.fixed_array(s, at("H5")), None);
+    assert_eq!(
+        book.spill_range(s, at("H5"))
+            .map(|r| r.to_string())
+            .as_deref(),
+        Some("H5:H6")
+    );
+
+    let saved = dir.path().join("legacy-again.xlsx");
+    zcel_io::save(&book, s, &saved).unwrap();
+    let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
+    // The writer marks any formula with SINGLE in it dynamic; Excel reads
+    // `@` either way.
+    assert!(sheet.contains("_xlfn.SINGLE(A2:A5)*2</f>"), "{sheet}");
+    // The fixed block is written without cell metadata, the dynamic one
+    // with it (the cells hold errors here, A2:A3 being text).
+    assert!(
+        sheet.contains("<c r=\"G5\" t=\"e\"><f t=\"array\" ref=\"G5:G7\">A2:A3*2</f>"),
+        "{sheet}"
+    );
+    assert!(
+        sheet.contains("<c r=\"H5\" cm=\"1\" t=\"e\"><f t=\"array\" ref=\"H5:H6\">A2:A3*2</f>"),
+        "{sheet}"
+    );
+    let again = zcel_io::load(&saved).unwrap().book;
+    let s = again.sheet_by_name("Budget").unwrap();
+    assert_eq!(again.input(s, at("E5")), Some("=@A2:A5*2"));
+    assert_eq!(
+        again
+            .fixed_array(s, at("G7"))
+            .map(|r| r.to_string())
+            .as_deref(),
+        Some("G5:G7")
+    );
+}

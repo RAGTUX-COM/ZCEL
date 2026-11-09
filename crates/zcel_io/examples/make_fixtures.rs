@@ -45,6 +45,7 @@ fn main() -> Result<()> {
         ("validation.xlsx", validation),
         ("names.xlsx", names),
         ("arrays.xlsx", arrays),
+        ("references.xlsx", references),
         ("dates-1904.xlsx", dates_1904),
         ("hidden-sheets.xlsx", hidden_sheets),
         ("filters.xlsx", filters),
@@ -687,6 +688,77 @@ fn arrays(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
     sheet.write_dynamic_array_formula(25, 0, 25, 2, "=({1,2,3})")?;
     sheet.write(24, 4, "SUMPRODUCT")?;
     sheet.write_formula(25, 4, "=SUMPRODUCT((A2:A7>3)*A2:A7)")?;
+    Ok(())
+}
+
+/// Reference forms beyond plain ranges, and formulas from before dynamic
+/// arrays: whole columns and rows, sheet spans, unions, intersections,
+/// sheet-qualified names, computed range ends, implicit intersection and
+/// Ctrl+Shift+Enter blocks.
+fn references(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Refs")?;
+    title(
+        sheet,
+        "Reference forms and legacy formulas; column D names them, E computes them",
+    )?;
+    for (i, n) in [1., 2., 3.].iter().enumerate() {
+        sheet.write(1 + i as u32, 0, *n)?;
+        sheet.write(1 + i as u32, 1, *n * 10.)?;
+    }
+    let formulas = [
+        "=SUM(A:A)",
+        "=SUM(2:2)",
+        "=SUM(Refs:Three!A1)",
+        "=SUM(Two:Three!A1:A2)",
+        "=SUM((A2:A3,B2:B3))",
+        "=SUM(A2:B3 B3:C4)",
+        "=SUM(A2:INDEX(A2:A4,2))",
+        "=AREAS((A2,B2))",
+        "=INDEX((A2:A4,B2:B4),2,1,2)",
+        "=SUM(Two!Total)",
+        "=SUM(Total)",
+        "=SUM(A2:A3 B2:B3)",
+        "=A2:A4 3:3",
+        "=COUNTA((A2:A4,B2:B4) 3:4)",
+        // Legacy formulas, written without the dynamic marker.
+        "=A2:A4*2",
+        "=SUM(A2:A4*2)",
+        "=INDEX(A2:A4,0)",
+        "=LEN(A2:A4)",
+        "=IF(A2>1,A2:A4,B2:B4)",
+        "=SUM(IF(A2>1,A2:A4,B2:B4))",
+        "=Total*2",
+        "=SUM(ROW(A2:A4))",
+        "=SUMPRODUCT(A2:A4*B2:B4)",
+        "=MAX(IF(A2:A4>1,B2:B4))",
+        // Parenthesised, or the writer takes the braces for CSE braces.
+        "=({1,2,3})",
+        "=_xlfn.SEQUENCE(3)",
+        "=COUNT(_xlfn.SEQUENCE(3))",
+        "=_xlfn.XLOOKUP(2,A2:A4*1,B2:B4)",
+        "=_xlfn.SINGLE(INDEX(A2:A4,0))",
+    ];
+    for (i, formula) in formulas.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 3, *formula)?;
+        sheet.write_formula(row, 4, *formula)?;
+    }
+    // Ctrl+Shift+Enter blocks: a column repeated across, one too tall.
+    sheet.write(1, 6, "CSE blocks")?;
+    sheet.write_array_formula(2, 6, 4, 7, "{=A2:A4*2}")?;
+    sheet.write_array_formula(6, 6, 9, 6, "{=A2:A4+B2:B4}")?;
+    sheet.write_array_formula(11, 6, 11, 6, "{=SUM(A2:A4*B2:B4)}")?;
+    sheet.set_column_width(3, 30)?;
+    let two = wb.add_worksheet();
+    two.set_name("Two")?;
+    two.write(0, 0, 100)?;
+    two.write(1, 0, 200)?;
+    let three = wb.add_worksheet();
+    three.set_name("Three")?;
+    three.write(0, 0, 1000)?;
+    wb.define_name("Total", "=Refs!$A$2:$A$4")?;
+    wb.define_name("Two!Total", "=Two!$A$1:$A$2")?;
     Ok(())
 }
 

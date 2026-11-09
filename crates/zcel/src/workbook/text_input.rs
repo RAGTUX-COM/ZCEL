@@ -260,7 +260,7 @@ impl Workbook {
         match self.text_of(surface.target()) {
             Some(b) => Some(b.text().to_owned()),
             None if surface.target() == TextTarget::Cell => {
-                Some(self.state.formula_text().to_owned())
+                Some(self.state.formula_text().into_owned())
             }
             None => None,
         }

@@ -6,6 +6,7 @@
 //! than `^` means `-2^2` is `4`.
 
 use std::fmt;
+use std::ops::Range;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
 use crate::address::parse_column_name;
@@ -761,23 +762,27 @@ fn operand_end(tokens: &[Spanned], i: usize) -> Option<usize> {
         (Token::Sheet(_), _, _) => i + 1,
         _ => i,
     };
-    match tokens.get(i)? {
-        (Token::Ident(_), _, _) if tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen) => {
-            let mut depth = 0usize;
-            for (j, (token, _, _)) in tokens.iter().enumerate().skip(i + 1) {
-                match token {
-                    Token::LParen => depth += 1,
-                    Token::RParen => {
-                        depth -= 1;
-                        if depth == 0 {
-                            return Some(j);
-                        }
-                    }
-                    _ => {}
+    // The index of the token closing the bracket opened at `from`.
+    let closing = |from: usize, open: Token, close: Token| {
+        let mut depth = 0usize;
+        for (j, (token, _, _)) in tokens.iter().enumerate().skip(from) {
+            if *token == open {
+                depth += 1;
+            } else if *token == close {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(j);
                 }
             }
-            None
         }
+        None
+    };
+    match tokens.get(i)? {
+        (Token::Ident(_), _, _) if tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen) => {
+            closing(i + 1, Token::LParen, Token::RParen)
+        }
+        (Token::LParen, _, _) => closing(i, Token::LParen, Token::RParen),
+        (Token::LBrace, _, _) => closing(i, Token::LBrace, Token::RBrace),
         (Token::Ident(_), _, _) => {
             let last = RangeText::at(tokens, i).map_or(i, |(_, last)| last);
             Some(match tokens.get(last + 1) {
@@ -1050,11 +1055,26 @@ struct Parser<'a> {
     sheets: SheetLookup<'a>,
     /// How many function calls the parser is inside.
     depth: usize,
+    /// The byte span of every node built, in the order they were built:
+    /// children before parents, so a post-order walk of the result lines
+    /// up with it.
+    spans: Vec<Range<usize>>,
 }
 
 impl Parser<'_> {
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos).map(|(t, _, _)| t)
+    }
+
+    /// Records the span of a node just built, from `start` to the end of
+    /// the last token consumed.
+    fn node(&mut self, expr: Expr, start: usize) -> Expr {
+        let end = match self.pos.checked_sub(1).and_then(|i| self.tokens.get(i)) {
+            Some((_, _, end)) => (*end).max(start),
+            None => start,
+        };
+        self.spans.push(start..end);
+        expr
     }
 
     /// Whether whitespace separates the next token from the one before.
@@ -1127,10 +1147,12 @@ impl Parser<'_> {
         ops: &[&'static str],
         next: fn(&mut Self) -> Result<Expr, FormulaError>,
     ) -> Result<Expr, FormulaError> {
+        let start = self.offset();
         let mut lhs = next(self)?;
         while let Some(op) = self.eat_op(ops) {
             let rhs = next(self)?;
-            lhs = Expr::Binary(BinaryOp::from_symbol(op), Box::new(lhs), Box::new(rhs));
+            let expr = Expr::Binary(BinaryOp::from_symbol(op), Box::new(lhs), Box::new(rhs));
+            lhs = self.node(expr, start);
         }
         Ok(lhs)
     }
@@ -1156,23 +1178,32 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Result<Expr, FormulaError> {
+        let start = self.offset();
         match self.eat_op(&["-", "+"]) {
-            Some("-") => Ok(Expr::Unary(UnaryOp::Neg, Box::new(self.unary()?))),
-            Some(_) => Ok(Expr::Unary(UnaryOp::Plus, Box::new(self.unary()?))),
+            Some("-") => {
+                let inner = self.unary()?;
+                Ok(self.node(Expr::Unary(UnaryOp::Neg, Box::new(inner)), start))
+            }
+            Some(_) => {
+                let inner = self.unary()?;
+                Ok(self.node(Expr::Unary(UnaryOp::Plus, Box::new(inner)), start))
+            }
             None => self.postfix(),
         }
     }
 
     fn postfix(&mut self) -> Result<Expr, FormulaError> {
+        let start = self.offset();
         let mut expr = self.intersection()?;
         while self.eat_op(&["%"]).is_some() {
-            expr = Expr::Unary(UnaryOp::Percent, Box::new(expr));
+            expr = self.node(Expr::Unary(UnaryOp::Percent, Box::new(expr)), start);
         }
         Ok(expr)
     }
 
     /// References with only a space between them intersect: `A1:B5 B3:C9`.
     fn intersection(&mut self) -> Result<Expr, FormulaError> {
+        let start = self.offset();
         let mut expr = self.implicit()?;
         let starts_reference = |this: &Self| match this.peek() {
             Some(Token::Ident(_) | Token::Sheet(_) | Token::LParen) => true,
@@ -1184,7 +1215,7 @@ impl Parser<'_> {
         };
         while self.gap_before() && starts_reference(self) {
             let rhs = self.implicit()?;
-            expr = Expr::Intersect(Box::new(expr), Box::new(rhs));
+            expr = self.node(Expr::Intersect(Box::new(expr), Box::new(rhs)), start);
         }
         Ok(expr)
     }
@@ -1192,10 +1223,11 @@ impl Parser<'_> {
     /// `@` before a reference, name or call: the one value of it in the
     /// formula's own row or column, which files store as `SINGLE(...)`.
     fn implicit(&mut self) -> Result<Expr, FormulaError> {
+        let start = self.offset();
         if self.peek() == Some(&Token::At) {
             self.pos += 1;
             let inner = self.implicit()?;
-            return Ok(Expr::Call("SINGLE".to_owned(), vec![inner]));
+            return Ok(self.node(Expr::Call("SINGLE".to_owned(), vec![inner]), start));
         }
         self.primary()
     }
@@ -1207,12 +1239,15 @@ impl Parser<'_> {
         };
         self.pos += 1;
         match token {
-            Token::Number(n) => Ok(match self.whole_lines(self.pos - 1) {
-                Some(rows) => Expr::Range(rows),
-                None => Expr::Number(n),
-            }),
-            Token::Text(s) => Ok(Expr::Text(s)),
-            Token::Error(e) => Ok(Expr::Error(e)),
+            Token::Number(n) => {
+                let expr = match self.whole_lines(self.pos - 1) {
+                    Some(rows) => Expr::Range(rows),
+                    None => Expr::Number(n),
+                };
+                Ok(self.node(expr, at))
+            }
+            Token::Text(s) => Ok(self.node(Expr::Text(s), at)),
+            Token::Error(e) => Ok(self.node(Expr::Error(e), at)),
             Token::LParen => {
                 // `(A1:B2, D4)`: references joined into one.
                 let mut parts = vec![self.expr()?];
@@ -1222,7 +1257,7 @@ impl Parser<'_> {
                 }
                 match self.next() {
                     Some(Token::RParen) if parts.len() == 1 => Ok(parts.pop().expect("one part")),
-                    Some(Token::RParen) => Ok(Expr::Union(parts)),
+                    Some(Token::RParen) => Ok(self.node(Expr::Union(parts), at)),
                     _ => err("Missing closing parenthesis", at),
                 }
             }
@@ -1236,9 +1271,9 @@ impl Parser<'_> {
         }
     }
 
-    /// `expr`, or with a `:` after it a range to a computed end, as in
-    /// `INDEX(A1:A9, 2):B5`.
-    fn range_to(&mut self, expr: Expr) -> Result<Expr, FormulaError> {
+    /// `expr` (built from `start`), or with a `:` after it a range to a
+    /// computed end, as in `INDEX(A1:A9, 2):B5`.
+    fn range_to(&mut self, expr: Expr, start: usize) -> Result<Expr, FormulaError> {
         if self.peek() != Some(&Token::Colon) {
             return Ok(expr);
         }
@@ -1248,7 +1283,7 @@ impl Parser<'_> {
             return err("Expected a cell reference after \":\"", end_at);
         }
         let end = self.primary()?;
-        Ok(Expr::RangeOf(Box::new(expr), Box::new(end)))
+        Ok(self.node(Expr::RangeOf(Box::new(expr), Box::new(end)), start))
     }
 
     /// An array constant after its `{`: values separated by `,` within a
@@ -1278,6 +1313,7 @@ impl Parser<'_> {
                     );
                 }
             };
+            let item = self.node(item, item_at);
             rows.last_mut().expect("never empty").push(item);
             match self.next() {
                 Some(Token::Comma) => {}
@@ -1289,7 +1325,7 @@ impl Parser<'_> {
         if rows.iter().any(|r| r.len() != rows[0].len()) {
             return err("Every row of an array needs as many values", at);
         }
-        Ok(Expr::Array(rows))
+        Ok(self.node(Expr::Array(rows), at))
     }
 
     /// `Sheet2!A1`, `'My Sheet'!A1:B2`, `Sheet1:Sheet3!A1` or `Sheet2!Name`,
@@ -1317,7 +1353,7 @@ impl Parser<'_> {
             }
         };
         if let Some(range) = self.whole_lines(self.pos) {
-            return Ok(sheet_ref(range));
+            return Ok(self.node(sheet_ref(range), at));
         }
         let Some(Token::Ident(text)) = self.peek().cloned() else {
             return err(
@@ -1331,16 +1367,17 @@ impl Parser<'_> {
             if first != last {
                 return err(format!("Invalid reference \"{text}\""), ref_at);
             }
-            return Ok(Expr::SheetName(first, text));
+            return Ok(self.node(Expr::SheetName(first, text), at));
         };
         if self.peek() == Some(&Token::Hash) {
             self.pos += 1;
             if first != last {
                 return err("A spill reference cannot span sheets", ref_at);
             }
-            return Ok(Expr::Spill(Some(first), start));
+            return Ok(self.node(Expr::Spill(Some(first), start), at));
         }
-        Ok(sheet_ref(self.range_from(start)?))
+        let range = self.range_from(start)?;
+        Ok(self.node(sheet_ref(range), at))
     }
 
     /// A single cell, or a range if `:` follows.
@@ -1363,15 +1400,16 @@ impl Parser<'_> {
         if self.peek() == Some(&Token::LParen) {
             self.pos += 1;
             let call = self.call(name.to_ascii_uppercase(), at)?;
-            return self.range_to(call);
+            let call = self.node(call, at);
+            return self.range_to(call, at);
         }
         if let Some(start) = parse_cell_ref(&name) {
             if self.peek() == Some(&Token::Hash) {
                 self.pos += 1;
-                return Ok(Expr::Spill(None, start));
+                return Ok(self.node(Expr::Spill(None, start), at));
             }
             if self.peek() != Some(&Token::Colon) {
-                return Ok(Expr::Ref(start));
+                return Ok(self.node(Expr::Ref(start), at));
             }
             // `A1:B2`, or a range to a computed end: `A1:INDEX(...)`.
             let plain_end = match self.tokens.get(self.pos + 1) {
@@ -1384,18 +1422,22 @@ impl Parser<'_> {
             };
             if let Some(end) = plain_end {
                 self.pos += 2;
-                return Ok(Expr::Range(CellRange::new(start, end)));
+                return Ok(self.node(Expr::Range(CellRange::new(start, end)), at));
             }
-            return self.range_to(Expr::Ref(start));
+            let first = self.node(Expr::Ref(start), at);
+            return self.range_to(first, at);
         }
         // Whole columns `A:C` and rows `$2:$5`; `A` alone is a name.
         if let Some(range) = self.whole_lines(self.pos - 1) {
-            return Ok(Expr::Range(range));
+            return Ok(self.node(Expr::Range(range), at));
         }
         match name.to_ascii_uppercase().as_str() {
-            "TRUE" => Ok(Expr::Bool(true)),
-            "FALSE" => Ok(Expr::Bool(false)),
-            _ => self.range_to(Expr::Name(name)),
+            "TRUE" => Ok(self.node(Expr::Bool(true), at)),
+            "FALSE" => Ok(self.node(Expr::Bool(false), at)),
+            _ => {
+                let name = self.node(Expr::Name(name), at);
+                self.range_to(name, at)
+            }
         }
     }
 
@@ -1420,7 +1462,10 @@ impl Parser<'_> {
             loop {
                 // An omitted argument, as in IF(A1,,1).
                 let arg = match self.peek() {
-                    Some(Token::Comma | Token::RParen) => Expr::Empty,
+                    Some(Token::Comma | Token::RParen) => {
+                        let here = self.offset();
+                        self.node(Expr::Empty, here)
+                    }
                     _ => self.expr()?,
                 };
                 args.push(arg);
@@ -1465,6 +1510,16 @@ pub fn parse(src: &str) -> Result<Expr, FormulaError> {
 /// Parses formula text, without its leading `=`, resolving sheet names in
 /// references such as `Sheet2!A1` with `sheets`.
 pub fn parse_with(src: &str, sheets: SheetLookup<'_>) -> Result<Expr, FormulaError> {
+    parse_spanned(src, sheets).map(|(expr, _)| expr)
+}
+
+/// Like [`parse_with`], also returning the byte span of every node of the
+/// formula in post-order (children before their parent, left to right),
+/// the order a post-order walk of the expression visits them.
+pub fn parse_spanned(
+    src: &str,
+    sheets: SheetLookup<'_>,
+) -> Result<(Expr, Vec<Range<usize>>), FormulaError> {
     if src.chars().count() > MAX_FORMULA_CHARS {
         return err(
             format!("A formula can have at most {MAX_FORMULA_CHARS} characters"),
@@ -1477,6 +1532,7 @@ pub fn parse_with(src: &str, sheets: SheetLookup<'_>) -> Result<Expr, FormulaErr
         end: src.len(),
         sheets,
         depth: 0,
+        spans: Vec::new(),
     };
     if parser.peek().is_none() {
         return err("Formula is empty", 0);
@@ -1485,7 +1541,7 @@ pub fn parse_with(src: &str, sheets: SheetLookup<'_>) -> Result<Expr, FormulaErr
     if parser.peek().is_some() {
         return parser.unexpected();
     }
-    Ok(expr)
+    Ok((expr, parser.spans))
 }
 
 #[cfg(test)]
@@ -1785,6 +1841,41 @@ mod tests {
             implicit_from_file("SINGLE(A1:A3)+SINGLE(INDEX(A1:A3,2))+SINGLE(1+2)"),
             "@A1:A3+@INDEX(A1:A3,2)+SINGLE(1+2)"
         );
+        assert_eq!(
+            implicit_from_file("SINGLE({1,2,3})*SINGLE((A1:B5 B3:C9))"),
+            "@{1,2,3}*@(A1:B5 B3:C9)"
+        );
+        assert_eq!(
+            implicit_to_file("@{1,2;3,4}+@(A1:B5 B3:C9)"),
+            "SINGLE({1,2;3,4})+SINGLE((A1:B5 B3:C9))"
+        );
+    }
+
+    #[test]
+    fn spans_follow_a_post_order_walk() {
+        let src = "SUM( A1:B2 , -C3 )*2";
+        let (expr, spans) = parse_spanned(src, &|_| None).unwrap();
+        let mut nodes = Vec::new();
+        fn walk<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
+            match e {
+                Expr::Unary(_, inner) => walk(inner, out),
+                Expr::Binary(_, l, r) => {
+                    walk(l, out);
+                    walk(r, out);
+                }
+                Expr::Call(_, args) => args.iter().for_each(|a| walk(a, out)),
+                _ => {}
+            }
+            out.push(e);
+        }
+        walk(&expr, &mut nodes);
+        let texts: Vec<&str> = spans.iter().map(|s| &src[s.clone()]).collect();
+        assert_eq!(
+            texts,
+            ["A1:B2", "C3", "-C3", "SUM( A1:B2 , -C3 )", "2", src]
+        );
+        assert_eq!(nodes.len(), spans.len());
+        assert!(matches!(nodes[3], Expr::Call(..)));
     }
 
     #[test]
