@@ -809,9 +809,14 @@ lost; see M0):
   SHEET, SHEETS, ISNONTEXT, DAYS360, NETWORKDAYS.INTL, WORKDAY.INTL, INDEX
   `area_num`.~~ Done 2026-11-09; `functions1.xlsx` (108 formulas saved by
   Excel) checks them with 0 mismatches.
-- **M** TEXTSPLIT, VSTACK, HSTACK, TAKE, DROP, CHOOSEROWS, CHOOSECOLS, EXPAND,
-  TOCOL, TOROW, WRAPROWS, WRAPCOLS, TRIMRANGE.
-- **M** LET (parser scope plus evaluation environment).
+- **M** ~~TEXTSPLIT, VSTACK, HSTACK, TAKE, DROP, CHOOSEROWS, CHOOSECOLS, EXPAND,
+  TOCOL, TOROW, WRAPROWS, WRAPCOLS, TRIMRANGE.~~ Done 2026-11-09;
+  `functions2.xlsx` (49 spilling formulas saved by Excel) checks all but
+  TRIMRANGE, which Excel 16.114 does not have yet.
+- **M** ~~LET (parser scope plus evaluation environment).~~ Done 2026-11-09:
+  the evaluator keeps a stack of LET bindings (a name bound to a range
+  stays a reference, so `LET(x, A1:A3, SUM(x))` works), and files get the
+  `_xlpm.` prefix on parameter names that Excel requires.
 - **L** LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, ISOMITTED and named
   LAMBDAs. Needs a function variant in `Value`. GROUPBY and PIVOTBY after.
 - **M** SUBTOTAL and AGGREGATE (need hidden and filtered row information and

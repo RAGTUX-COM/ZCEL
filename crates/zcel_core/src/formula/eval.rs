@@ -292,6 +292,8 @@ struct Eval<'a> {
     arrays: Cell<bool>,
     /// References resolved at run time, by OFFSET, INDIRECT and `A1#`.
     reads: RefCell<Vec<(SheetId, CellRange)>>,
+    /// Names bound by the LET calls being evaluated, innermost last.
+    locals: RefCell<Vec<(String, Arg)>>,
 }
 
 impl<'a> Eval<'a> {
@@ -304,6 +306,7 @@ impl<'a> Eval<'a> {
             volatile: Cell::new(false),
             arrays: Cell::new(false),
             reads: RefCell::new(Vec::new()),
+            locals: RefCell::new(Vec::new()),
         }
     }
 
@@ -366,6 +369,16 @@ impl Eval<'_> {
     /// Runs `f` on what `name` stands for. Unqualified references in it read
     /// from the formula's own sheet. A name that does not exist gives
     /// `#NAME?`, and one that refers to itself `#CIRC!`.
+    /// What a LET call bound `name` to, if one did.
+    fn local(&self, name: &str) -> Option<Arg> {
+        self.locals
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, arg)| arg.clone())
+    }
+
     fn named<T>(&self, name: &str, f: impl FnOnce(&Expr) -> T, error: fn(CellError) -> T) -> T {
         let Some(definition) = self.cells.name(self.sheet.get(), name, self.origin) else {
             return error(CellError::Name);
@@ -416,7 +429,10 @@ impl Eval<'_> {
                 let items: Vec<Value> = rows.iter().flatten().map(|e| self.value(e)).collect();
                 Array::new(rows.len() as u32, cols, items).into_value()
             }
-            Expr::Name(name) => self.named(name, |e| self.value(e), Value::Error),
+            Expr::Name(name) => match self.local(name) {
+                Some(arg) => self.deref(arg),
+                None => self.named(name, |e| self.value(e), Value::Error),
+            },
             Expr::Unary(op, e) => {
                 let op = *op;
                 zip(&[&self.value(e)], |v| self.unary(op, &v[0]).into())
@@ -514,7 +530,10 @@ impl Eval<'_> {
                 Ok((sheet, r)) => Arg::Range(sheet, r),
                 Err(e) => Arg::Value(Value::Error(e)),
             },
-            Expr::Name(name) => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
+            Expr::Name(name) => match self.local(name) {
+                Some(arg) => arg,
+                None => self.named(name, |e| self.arg(e), |e| Arg::Value(Value::Error(e))),
+            },
             Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| {
                 this.named(name, |e| this.arg(e), |e| Arg::Value(Value::Error(e)))
             }),
@@ -533,9 +552,14 @@ impl Eval<'_> {
             Expr::Intersect(l, r) => self.intersect(self.arg(l), self.arg(r)),
             Expr::RangeOf(l, r) => self.range_of(self.arg(l), self.arg(r)),
             Expr::Call(name, args) => match name.as_str() {
-                "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" => self
+                "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" | "TRIMRANGE" => self
                     .reference_call(name, args)
                     .unwrap_or_else(|e| Arg::Value(Value::Error(e))),
+                // A LET whose calculation is a reference stays one.
+                "LET" => match self.call(name, args) {
+                    Ok(v) => Arg::Value(v),
+                    Err(e) => Arg::Value(Value::Error(e)),
+                },
                 // An array condition or index chooses value by value, giving
                 // an array rather than a reference.
                 "IF" => match self.value(&args[0]) {
@@ -772,7 +796,30 @@ impl Eval<'_> {
                 }
                 return Ok(self.value(self.choice(&index, args)?));
             }
-            "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" => {
+            // LET(name1, value1, ..., calculation): each value may use the
+            // names before it, the calculation all of them.
+            "LET" => {
+                if args.len().is_multiple_of(2) {
+                    return Err(CellError::Value);
+                }
+                let depth = self.locals.borrow().len();
+                let mut bound = Ok(());
+                for pair in args[..args.len() - 1].chunks(2) {
+                    let Expr::Name(name) = &pair[0] else {
+                        bound = Err(CellError::Value);
+                        break;
+                    };
+                    let value = self.arg(&pair[1]);
+                    self.locals.borrow_mut().push((name.clone(), value));
+                }
+                let result = match bound {
+                    Ok(()) => Ok(self.deref(self.arg(&args[args.len() - 1]))),
+                    Err(e) => Err(e),
+                };
+                self.locals.borrow_mut().truncate(depth);
+                return result;
+            }
+            "OFFSET" | "INDIRECT" | "INDEX" | "ANCHORARRAY" | "TRIMRANGE" => {
                 return Ok(self.deref(self.reference_call(name, args)?));
             }
             "ISREF" => {
@@ -939,7 +986,9 @@ impl Eval<'_> {
             | "TIMEVALUE" | "DAYS360" | "NETWORKDAYS.INTL" | "WORKDAY.INTL" => {
                 return self.dates(name, args);
             }
-            "FILTER" | "SORT" | "SORTBY" | "UNIQUE" | "SEQUENCE" | "RANDARRAY" | "TRANSPOSE" => {
+            "FILTER" | "SORT" | "SORTBY" | "UNIQUE" | "SEQUENCE" | "RANDARRAY" | "TRANSPOSE"
+            | "TEXTSPLIT" | "VSTACK" | "HSTACK" | "TAKE" | "DROP" | "CHOOSEROWS" | "CHOOSECOLS"
+            | "EXPAND" | "TOCOL" | "TOROW" | "WRAPROWS" | "WRAPCOLS" => {
                 return self.dynamic(name, args);
             }
             _ => {}

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::array::{Area, Array};
 use super::math::random;
 use super::{Arg, Eval, Result, Value, compare};
-use crate::CellError;
+use crate::{CellError, CellValue};
 
 /// Ascending order for sorting: numbers, text (ignoring case), FALSE,
 /// TRUE, errors, and blanks last.
@@ -264,6 +264,255 @@ impl Eval<'_> {
                 let sorted: Vec<&Vec<Value>> = order.iter().map(|&i| &lines[i]).collect();
                 Self::from_lines(&sorted, by_col)
             }
+            "TEXTSPLIT" => {
+                let text = self.arg_scalar(&args[0]).to_text()?;
+                let delimiters = |i: usize| -> Result<Vec<String>> {
+                    match args.get(i) {
+                        Some(Arg::Value(Value::Blank)) | None => Ok(Vec::new()),
+                        Some(Arg::Value(Value::Array(a))) => {
+                            a.values().iter().map(Value::to_text).collect()
+                        }
+                        Some(a) => Ok(vec![self.arg_scalar(a).to_text()?]),
+                    }
+                };
+                let (cols, rows) = (delimiters(1)?, delimiters(2)?);
+                let ignore_empty = self.flag(args, 3)?;
+                let ignore_case = self.opt_number(args, 4, 0.)? != 0.;
+                let pad = match args.get(5) {
+                    Some(Arg::Value(Value::Blank)) | None => Value::Error(CellError::NA),
+                    Some(a) => self.arg_scalar(a),
+                };
+                if text.is_empty()
+                    || (cols.is_empty() && rows.is_empty())
+                    || cols.iter().chain(&rows).any(String::is_empty)
+                {
+                    return Err(CellError::Value);
+                }
+                let lines = split_text(&text, &rows, ignore_case);
+                let mut grid: Vec<Vec<Value>> = lines
+                    .iter()
+                    .map(|line| {
+                        split_text(line, &cols, ignore_case)
+                            .into_iter()
+                            .filter(|part| !(ignore_empty && part.is_empty()))
+                            .map(|part| match CellValue::parse_input(&part) {
+                                Some(CellValue::Number(n)) => Value::Number(n),
+                                _ => Value::Text(part),
+                            })
+                            .collect()
+                    })
+                    .filter(|row: &Vec<Value>| !(ignore_empty && row.is_empty()))
+                    .collect();
+                if grid.is_empty() {
+                    return Err(CellError::Calc);
+                }
+                let width = grid.iter().map(Vec::len).max().unwrap_or(0) as u32;
+                for row in &mut grid {
+                    row.resize(width as usize, pad.clone());
+                }
+                let array = Array::build(grid.len() as u32, width, |r, c| {
+                    grid[r as usize][c as usize].clone()
+                })?;
+                Ok(array.into_value())
+            }
+            "VSTACK" | "HSTACK" => {
+                let areas = args
+                    .iter()
+                    .map(|a| self.area(a))
+                    .collect::<Result<Vec<_>>>()?;
+                let vertical = name == "VSTACK";
+                let (rows, cols) = if vertical {
+                    (
+                        areas.iter().map(Area::rows).sum::<u32>(),
+                        areas.iter().map(Area::cols).max().unwrap_or(0),
+                    )
+                } else {
+                    (
+                        areas.iter().map(Area::rows).max().unwrap_or(0),
+                        areas.iter().map(Area::cols).sum::<u32>(),
+                    )
+                };
+                let array = Array::build(rows, cols, |r, c| {
+                    let mut offset = 0;
+                    for area in &areas {
+                        let (size, along) = if vertical {
+                            (area.rows(), r)
+                        } else {
+                            (area.cols(), c)
+                        };
+                        if along < offset + size {
+                            let (ar, ac) = if vertical {
+                                (r - offset, c)
+                            } else {
+                                (r, c - offset)
+                            };
+                            return if ar < area.rows() && ac < area.cols() {
+                                self.area_get(area, ar, ac)
+                            } else {
+                                Value::Error(CellError::NA)
+                            };
+                        }
+                        offset += size;
+                    }
+                    Value::Error(CellError::NA)
+                })?;
+                Ok(array.into_value())
+            }
+            "TAKE" | "DROP" => {
+                let area = self.area(&args[0])?;
+                let (rows, cols) = (area.rows(), area.cols());
+                let count = |i: usize, total: u32| -> Result<Option<i64>> {
+                    Ok(match args.get(i) {
+                        Some(Arg::Value(Value::Blank)) | None => None,
+                        Some(a) => Some(self.arg_scalar(a).to_number()?.trunc() as i64),
+                    }
+                    .map(|n| n.clamp(-i64::from(total), i64::from(total))))
+                };
+                let (take_rows, take_cols) = (count(1, rows)?, count(2, cols)?);
+                // The rows (or columns) kept, as a range of indexes.
+                let span = |n: Option<i64>, total: u32| -> (u32, u32) {
+                    let total_i = i64::from(total);
+                    match (name, n) {
+                        (_, None) => (0, total),
+                        ("TAKE", Some(n)) if n >= 0 => (0, n as u32),
+                        ("TAKE", Some(n)) => ((total_i + n) as u32, total),
+                        (_, Some(n)) if n >= 0 => (n as u32, total),
+                        (_, Some(n)) => (0, (total_i + n) as u32),
+                    }
+                };
+                let (r0, r1) = span(take_rows, rows);
+                let (c0, c1) = span(take_cols, cols);
+                if r1 <= r0 || c1 <= c0 {
+                    return Err(CellError::Calc);
+                }
+                let array = Array::build(r1 - r0, c1 - c0, |r, c| {
+                    self.area_get(&area, r0 + r, c0 + c)
+                })?;
+                Ok(array.into_value())
+            }
+            "CHOOSEROWS" | "CHOOSECOLS" => {
+                let area = self.area(&args[0])?;
+                let by_rows = name == "CHOOSEROWS";
+                let total = if by_rows { area.rows() } else { area.cols() };
+                let mut picks: Vec<u32> = Vec::new();
+                for arg in &args[1..] {
+                    for v in listed(self.deref(arg.clone())) {
+                        let n = v.to_number()?.trunc() as i64;
+                        let i = if n < 0 { i64::from(total) + n } else { n - 1 };
+                        if n == 0 || i < 0 || i >= i64::from(total) {
+                            return Err(CellError::Value);
+                        }
+                        picks.push(i as u32);
+                    }
+                }
+                let (rows, cols) = if by_rows {
+                    (picks.len() as u32, area.cols())
+                } else {
+                    (area.rows(), picks.len() as u32)
+                };
+                let array = Array::build(rows, cols, |r, c| {
+                    if by_rows {
+                        self.area_get(&area, picks[r as usize], c)
+                    } else {
+                        self.area_get(&area, r, picks[c as usize])
+                    }
+                })?;
+                Ok(array.into_value())
+            }
+            "EXPAND" => {
+                let area = self.area(&args[0])?;
+                let rows = self.opt_number(args, 1, f64::from(area.rows()))?.trunc();
+                let cols = self.opt_number(args, 2, f64::from(area.cols()))?.trunc();
+                if rows < f64::from(area.rows()) || cols < f64::from(area.cols()) {
+                    return Err(CellError::Value);
+                }
+                if rows * cols > super::array::MAX_CELLS as f64 {
+                    return Err(CellError::Num);
+                }
+                let pad = match args.get(3) {
+                    Some(Arg::Value(Value::Blank)) | None => Value::Error(CellError::NA),
+                    Some(a) => self.arg_scalar(a),
+                };
+                let array = Array::build(rows as u32, cols as u32, |r, c| {
+                    if r < area.rows() && c < area.cols() {
+                        self.area_get(&area, r, c)
+                    } else {
+                        pad.clone()
+                    }
+                })?;
+                Ok(array.into_value())
+            }
+            "TOCOL" | "TOROW" => {
+                let area = self.area(&args[0])?;
+                let ignore = self.opt_number(args, 1, 0.)?.trunc() as i64;
+                if !(0..=3).contains(&ignore) {
+                    return Err(CellError::Value);
+                }
+                let by_col = self.flag(args, 2)?;
+                let mut values = Vec::new();
+                let (outer, inner) = if by_col {
+                    (area.cols(), area.rows())
+                } else {
+                    (area.rows(), area.cols())
+                };
+                for i in 0..outer {
+                    for j in 0..inner {
+                        let (r, c) = if by_col { (j, i) } else { (i, j) };
+                        let v = self.area_get(&area, r, c);
+                        let skip = match v {
+                            Value::Blank => ignore == 1 || ignore == 3,
+                            Value::Error(_) => ignore == 2 || ignore == 3,
+                            _ => false,
+                        };
+                        if !skip {
+                            values.push(v);
+                        }
+                    }
+                }
+                if values.is_empty() {
+                    return Err(CellError::Calc);
+                }
+                let n = values.len() as u32;
+                let array = if name == "TOCOL" {
+                    Array::build(n, 1, |r, _| values[r as usize].clone())?
+                } else {
+                    Array::build(1, n, |_, c| values[c as usize].clone())?
+                };
+                Ok(array.into_value())
+            }
+            "WRAPROWS" | "WRAPCOLS" => {
+                let area = self.area(&args[0])?;
+                let n = area.line_len().ok_or(CellError::Value)?;
+                let wrap = self.arg_scalar(&args[1]).to_number()?.trunc();
+                if wrap < 1. {
+                    return Err(CellError::Num);
+                }
+                let wrap = wrap as u32;
+                let pad = match args.get(2) {
+                    Some(Arg::Value(Value::Blank)) | None => Value::Error(CellError::NA),
+                    Some(a) => self.arg_scalar(a),
+                };
+                let lines = n.div_ceil(wrap);
+                let (rows, cols) = if name == "WRAPROWS" {
+                    (lines, wrap)
+                } else {
+                    (wrap, lines)
+                };
+                let array = Array::build(rows, cols, |r, c| {
+                    let i = if name == "WRAPROWS" {
+                        r * wrap + c
+                    } else {
+                        c * wrap + r
+                    };
+                    if i < n {
+                        let (lr, lc) = area.line_pos(i);
+                        self.area_get(&area, lr, lc)
+                    } else {
+                        pad.clone()
+                    }
+                })?;
+                Ok(array.into_value())
+            }
             "UNIQUE" => {
                 let area = self.area(&args[0])?;
                 let by_col = self.flag(args, 1)?;
@@ -288,6 +537,45 @@ impl Eval<'_> {
             _ => Err(CellError::Name),
         }
     }
+}
+
+/// `text` split at every occurrence of any of `delimiters`, in order;
+/// with none, the whole text. Empty pieces between adjacent delimiters
+/// are kept.
+fn split_text(text: &str, delimiters: &[String], ignore_case: bool) -> Vec<String> {
+    if delimiters.is_empty() {
+        return vec![text.to_owned()];
+    }
+    let haystack: Vec<char> = if ignore_case {
+        text.to_lowercase().chars().collect()
+    } else {
+        text.chars().collect()
+    };
+    let needles: Vec<Vec<char>> = delimiters
+        .iter()
+        .map(|d| {
+            if ignore_case {
+                d.to_lowercase().chars().collect()
+            } else {
+                d.chars().collect()
+            }
+        })
+        .collect();
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < haystack.len() {
+        match needles.iter().find(|n| haystack[i..].starts_with(n)) {
+            Some(n) => {
+                out.push(chars[start..i].iter().collect());
+                i += n.len();
+                start = i;
+            }
+            None => i += 1,
+        }
+    }
+    out.push(chars[start..].iter().collect());
+    out
 }
 
 /// `sort_order`, reversed for descending order, with blanks last either way.

@@ -48,6 +48,7 @@ fn main() -> Result<()> {
         ("references.xlsx", references),
         ("semantics.xlsx", semantics),
         ("functions1.xlsx", functions1),
+        ("functions2.xlsx", functions2),
         ("dates-1904.xlsx", dates_1904),
         ("hidden-sheets.xlsx", hidden_sheets),
         ("filters.xlsx", filters),
@@ -1034,6 +1035,84 @@ fn functions1(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
     wb.define_name("MixedA", "=Fn!$A2")?;
     wb.define_name("RangeBelow", "=Fn!A2:A3")?;
     wb.define_name("Abs", "=Fn!$A$2")?;
+    Ok(())
+}
+
+/// The second batch of M4 functions: the array-shaping functions and
+/// LET, as dynamic array formulas with room to spill. Each sits ten rows
+/// below the one before, named in column F and computed from column G.
+fn functions2(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Shape")?;
+    title(
+        sheet,
+        "Array shaping and LET; column F names each case, G spills it",
+    )?;
+    for r in 0..3u32 {
+        for c in 0..3u32 {
+            sheet.write(1 + r, c as u16, f64::from(r * 3 + c + 1))?;
+        }
+    }
+    sheet.write(1, 4, "x")?;
+    sheet.write(2, 4, "y")?;
+    sheet.write(3, 4, "z")?;
+    let formulas = [
+        "=TEXTSPLIT(\"a,b,c\",\",\")",
+        "=TEXTSPLIT(\"a,b;c,d\",\",\",\";\")",
+        "=TEXTSPLIT(\"a,,b\",\",\",,TRUE)",
+        "=TEXTSPLIT(\"a,,b\",\",\")",
+        "=TEXTSPLIT(\"a,b;c\",\",\",\";\",,,\"-\")",
+        "=TEXTSPLIT(\"A-b-C\",\"B\",,,1)",
+        "=TEXTSPLIT(\"a;b,c\",{\",\",\";\"})",
+        "=VSTACK(A2:C2,A4:C4)",
+        "=VSTACK(A2:B2,A3:C3)",
+        "=HSTACK(A2:A4,C2:C4)",
+        "=HSTACK(A2:A3,C2:C4)",
+        "=TAKE(A2:C4,2)",
+        "=TAKE(A2:C4,-1,2)",
+        "=TAKE(A2:C4,0)",
+        "=TAKE(A2:C4,5)",
+        "=DROP(A2:C4,1)",
+        "=DROP(A2:C4,-1,-1)",
+        "=DROP(A2:C4,3)",
+        "=CHOOSEROWS(A2:C4,3,1)",
+        "=CHOOSEROWS(A2:C4,-1)",
+        "=CHOOSECOLS(A2:C4,2,2)",
+        "=CHOOSEROWS(A2:C4,5)",
+        "=CHOOSECOLS(A2:C4,0)",
+        "=EXPAND(A2:B3,3,3)",
+        "=EXPAND(A2:B3,3,3,0)",
+        "=EXPAND(A2:B3,1)",
+        "=EXPAND(A2:B3,,3,\"-\")",
+        "=TOCOL(A2:C4)",
+        "=TOCOL(A2:C4,,TRUE)",
+        "=TOROW(A2:C4)",
+        "=TOCOL(A2:D4,1)",
+        "=TOCOL(A2:D4)",
+        "=TOCOL(A2:D4,2)",
+        "=WRAPROWS(SEQUENCE(7),3)",
+        "=WRAPROWS(SEQUENCE(7),3,\"x\")",
+        "=WRAPCOLS(SEQUENCE(7),3)",
+        "=WRAPROWS(A2:C4,2)",
+        "=_xlfn.LET(_xlpm.x,2,_xlpm.x*3)",
+        "=_xlfn.LET(_xlpm.x,A2,_xlpm.y,_xlpm.x+1,_xlpm.x*_xlpm.y)",
+        "=_xlfn.LET(_xlpm.x,A2:C4,SUM(_xlpm.x))",
+        "=_xlfn.LET(_xlpm.x,A2:A4,_xlpm.x*2)",
+        "=_xlfn.LET(_xlpm.x,1,_xlpm.y,_xlpm.x+1,_xlpm.z,_xlpm.y+1,_xlpm.x+_xlpm.y+_xlpm.z)",
+        "=SUM(_xlfn.LET(_xlpm.a,2,_xlpm.a)+A2)",
+        "=TEXTSPLIT(\"abc\",\"\")",
+        "=TEXTSPLIT(\"\",\",\")",
+        "=TAKE(A2:C4,-5,-5)",
+        "=DROP(A2:C4,0,0)",
+        "=EXPAND(A2:C4,2,2)",
+        "=TOCOL(A2:C4,3)",
+    ];
+    for (i, formula) in formulas.iter().enumerate() {
+        let row = 2 + 10 * i as u32;
+        sheet.write(row, 5, *formula)?;
+        sheet.write_dynamic_formula(row, 6, *formula)?;
+    }
+    sheet.set_column_width(5, 40)?;
     Ok(())
 }
 

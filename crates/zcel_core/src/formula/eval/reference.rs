@@ -277,6 +277,44 @@ impl Eval<'_> {
                     Area::Array(a) => Arg::Value(Array::clone(&a).into_value()),
                 })
             }
+            // TRIMRANGE(range, [row_trim], [col_trim]): the range without its
+            // blank leading (1), trailing (2) or both (3, the default) rows
+            // and columns.
+            "TRIMRANGE" => {
+                let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
+                let (sheet, range) = self.range_arg(&args[0])?;
+                let mode = |i: usize| -> Result<(bool, bool)> {
+                    Ok(match self.opt_number(&args, i, 3.)?.trunc() as i64 {
+                        0 => (false, false),
+                        1 => (true, false),
+                        2 => (false, true),
+                        3 => (true, true),
+                        _ => return Err(CellError::Value),
+                    })
+                };
+                let (rows_lead, rows_trail) = mode(1)?;
+                let (cols_lead, cols_trail) = mode(2)?;
+                let (mut top, mut bottom) = (u32::MAX, 0u32);
+                let (mut left, mut right) = (u32::MAX, 0u32);
+                self.cells.for_each_cell(sheet, range, &mut |at, _| {
+                    top = top.min(at.row);
+                    bottom = bottom.max(at.row);
+                    left = left.min(at.col);
+                    right = right.max(at.col);
+                });
+                if top == u32::MAX {
+                    return Err(CellError::Ref);
+                }
+                let start = CellRef::new(
+                    if rows_lead { top } else { range.start.row },
+                    if cols_lead { left } else { range.start.col },
+                );
+                let end = CellRef::new(
+                    if rows_trail { bottom } else { range.end.row },
+                    if cols_trail { right } else { range.end.col },
+                );
+                Ok(self.resolved(sheet, CellRange::new(start, end)))
+            }
             "ANCHORARRAY" => {
                 let (sheet, at) = match &args[0] {
                     Expr::Ref(at) => (None, *at),
