@@ -3,16 +3,14 @@
 //! removing the active cell's note.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyBinding, KeyDownEvent, MenuItem, MouseButton,
-    MouseDownEvent, SharedString, Window, actions, div, prelude::*, px, rgb,
+    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Window, actions, div,
+    prelude::*, px, rgb,
 };
 use zcel_core::{CellRef, Note, TextBuffer};
 
 use super::document::Notice;
-use super::{
-    Backspace, CONTEXT, Cancel, Confirm, Copy, Cut, Delete, End, Home, JumpLeft, JumpRight,
-    MoveLeft, MoveRight, Paste, SelectAll, TabNext, TabPrev, Workbook, colors, with_caret,
-};
+use super::text_input::{Surface, TextTarget};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
 
 actions!(zcel, [EditNote, DeleteNote]);
 
@@ -27,8 +25,8 @@ const MARK: f32 = 6.;
 /// The bar under the formula bar for writing the active cell's note.
 pub(super) struct NoteBar {
     open: bool,
-    text: TextBuffer,
-    focus: FocusHandle,
+    pub(super) text: TextBuffer,
+    pub(super) focus: FocusHandle,
 }
 
 impl NoteBar {
@@ -254,7 +252,7 @@ impl Workbook {
         let focused = focus.is_focused(window);
         let buffer = &self.notes.text;
         let content = if focused {
-            with_caret(buffer.split_at_cursor())
+            self.text_view(Surface::Field(TextTarget::Note), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
             div().text_color(colors::muted()).child("Text of the note")
         } else {
@@ -262,7 +260,7 @@ impl Workbook {
                 .whitespace_nowrap()
                 .child(SharedString::from(buffer.text().to_owned()))
         };
-        div()
+        let el = div()
             .key_context(FIELD_CONTEXT)
             .track_focus(&focus)
             .w(px(FIELD_W))
@@ -280,85 +278,12 @@ impl Workbook {
             })
             .cursor_text()
             .child(content)
-            .on_action(Self::note_edit_listener::<Backspace>(
-                TextBuffer::backspace,
-                cx,
-            ))
-            .on_action(Self::note_edit_listener::<Delete>(TextBuffer::delete, cx))
-            .on_action(Self::note_edit_listener::<MoveLeft>(
-                TextBuffer::move_left,
-                cx,
-            ))
-            .on_action(Self::note_edit_listener::<MoveRight>(
-                TextBuffer::move_right,
-                cx,
-            ))
-            .on_action(Self::note_edit_listener::<Home>(TextBuffer::move_home, cx))
-            .on_action(Self::note_edit_listener::<JumpLeft>(
-                TextBuffer::move_home,
-                cx,
-            ))
-            .on_action(Self::note_edit_listener::<End>(TextBuffer::move_end, cx))
-            .on_action(Self::note_edit_listener::<JumpRight>(
-                TextBuffer::move_end,
-                cx,
-            ))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.notes.focus);
-                    cx.notify();
-                }),
-            )
-            .on_key_down(cx.listener(Self::note_field_key_down))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.save_note(window, cx)))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_note_bar(window, cx)))
-            .on_action(cx.listener(|this, _: &Paste, _, cx| {
-                let text = cx.read_from_clipboard().and_then(|item| item.text());
-                if let Some(text) = text {
-                    this.notes.text.insert(text.trim_end());
-                    cx.notify();
-                }
-            }))
             // Keep these from reaching the grid while typing here.
-            .on_action(cx.listener(|_, _: &Copy, _, _| {}))
-            .on_action(cx.listener(|_, _: &Cut, _, _| {}))
-            .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
             .on_action(cx.listener(|_, _: &TabNext, _, _| {}))
-            .on_action(cx.listener(|_, _: &TabPrev, _, _| {}))
-    }
-
-    /// A listener that edits the note text with `f` when action `A` fires.
-    fn note_edit_listener<A: gpui::Action>(
-        f: fn(&mut TextBuffer),
-        cx: &Context<Self>,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, _: &A, _, cx| {
-            f(&mut this.notes.text);
-            cx.notify();
-        })
-    }
-
-    fn note_field_key_down(
-        &mut self,
-        event: &KeyDownEvent,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            return;
-        }
-        let Some(text) = keystroke.key_char.as_deref() else {
-            return;
-        };
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return;
-        }
-        self.notes.text.insert(text);
-        cx.stop_propagation();
-        cx.notify();
+            .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
+        self.text_field(el, TextTarget::Note, cx)
     }
 }
 

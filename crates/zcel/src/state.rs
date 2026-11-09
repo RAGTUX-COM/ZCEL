@@ -1246,8 +1246,10 @@ impl GridState {
         true
     }
 
+    /// Cmd/Ctrl+A: every cell, or the whole entry while editing.
     pub fn select_all(&mut self) {
         if self.editor.is_some() {
+            self.edit_text(TextBuffer::select_all);
             return;
         }
         self.anchor = CellRef::new(0, 0);
@@ -1277,13 +1279,39 @@ impl GridState {
                 return;
             }
             if editor.kind == EditKind::Edit {
-                match dir {
-                    Direction::Left if !extend => editor.buffer.move_left(),
-                    Direction::Right if !extend => editor.buffer.move_right(),
-                    _ => {}
-                }
                 editor.point = None;
-                return;
+                let moved = match (dir, extend) {
+                    (Direction::Left, false) => {
+                        editor.buffer.move_left();
+                        true
+                    }
+                    (Direction::Right, false) => {
+                        editor.buffer.move_right();
+                        true
+                    }
+                    (Direction::Left, true) => {
+                        editor.buffer.select_left();
+                        true
+                    }
+                    (Direction::Right, true) => {
+                        editor.buffer.select_right();
+                        true
+                    }
+                    // Up and down move between the lines of a multi-line
+                    // entry; past its first or last line they commit and
+                    // move on, or with Shift select to the text's edge.
+                    (Direction::Up | Direction::Down, _) => {
+                        let up = dir == Direction::Up;
+                        let moved = editor.buffer.move_line(up, extend);
+                        if !moved && extend {
+                            editor.buffer.move_to_edge(!up, true);
+                        }
+                        moved || extend
+                    }
+                };
+                if moved {
+                    return;
+                }
             }
         }
         let to = if extend {
@@ -1344,11 +1372,16 @@ impl GridState {
         self.select(self.step(from, rows, 0), extend);
     }
 
-    /// Home: caret to start while editing, otherwise column A of this row.
+    /// Home: caret to the start of its line while editing, otherwise
+    /// column A of this row.
     pub fn home(&mut self, extend: bool) {
         match &mut self.editor {
             Some(e) if e.kind == EditKind::Edit => {
-                e.buffer.move_home();
+                if extend {
+                    e.buffer.select_home();
+                } else {
+                    e.buffer.move_home();
+                }
                 e.point = None;
             }
             _ => {
@@ -1358,12 +1391,83 @@ impl GridState {
         }
     }
 
-    /// End: caret to end while editing; otherwise does nothing (no End mode yet).
-    pub fn end(&mut self) {
+    /// End: caret to the end of its line while editing; otherwise does
+    /// nothing (no End mode yet).
+    pub fn end(&mut self, extend: bool) {
         if let Some(e) = &mut self.editor
             && e.kind == EditKind::Edit
         {
-            e.buffer.move_end();
+            if extend {
+                e.buffer.select_end();
+            } else {
+                e.buffer.move_end();
+            }
+            e.point = None;
+        }
+    }
+
+    /// Cmd+Left/Right on macOS while editing in place: the caret to the
+    /// start or end of its line, or with Shift selecting to it.
+    pub fn line_edge(&mut self, end: bool, extend: bool) {
+        self.edit_text(|b| match (end, extend) {
+            (false, false) => b.move_home(),
+            (true, false) => b.move_end(),
+            (false, true) => b.select_home(),
+            (true, true) => b.select_end(),
+        });
+    }
+
+    /// Alt+Left/Right (Ctrl elsewhere) while editing: the caret by a word.
+    pub fn word_step(&mut self, forward: bool, extend: bool) {
+        self.edit_text(|b| b.move_word(forward, extend));
+    }
+
+    /// Alt+Backspace (Ctrl elsewhere) while editing: deletes the word
+    /// before the caret. Does nothing outside an edit.
+    pub fn delete_word_back(&mut self) {
+        self.edit_text(TextBuffer::delete_word_back);
+    }
+
+    /// Alt+Enter: a line break in the entry, starting one if none is in
+    /// progress.
+    pub fn insert_newline(&mut self) {
+        self.type_text("\n");
+    }
+
+    /// A mouse press in the entry's text: puts the caret at byte `pos`,
+    /// or with Shift extends the selection to it. The edit goes on in
+    /// Edit mode, so the arrow keys then move the caret.
+    pub fn place_caret(&mut self, pos: usize, extend: bool) {
+        if let Some(e) = &mut self.editor {
+            e.kind = EditKind::Edit;
+            e.point = None;
+            e.buffer.move_to(pos, extend);
+        }
+    }
+
+    /// A double-click in the entry's text: selects the word at `pos`.
+    pub fn select_word_at(&mut self, pos: usize) {
+        if let Some(e) = &mut self.editor {
+            e.kind = EditKind::Edit;
+            e.point = None;
+            e.buffer.select_word_at(pos);
+        }
+    }
+
+    /// Whether a click or arrow key would point at a reference: an entry
+    /// is in progress and one is being pointed at, or the caret is where
+    /// a formula takes one.
+    pub fn editing_points(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|e| e.point.is_some() || e.wants_reference())
+    }
+
+    /// Edits the entry's text with `f`, if one is in progress. A
+    /// reference being pointed at is left as typed.
+    pub fn edit_text(&mut self, f: impl FnOnce(&mut TextBuffer)) {
+        if let Some(e) = &mut self.editor {
+            f(&mut e.buffer);
             e.point = None;
         }
     }
@@ -1525,7 +1629,22 @@ impl GridState {
         if self.input(self.active).unwrap_or_default() != text {
             // Like other spreadsheets, editing a cell ends the copy marquee.
             self.clip = None;
-            self.apply(vec![(self.sheet, self.active, text)]);
+            let (sheet, at) = (self.sheet, self.active);
+            // An entry with line breaks turns on Wrap Text, as in Excel,
+            // in the same undo step.
+            let wrap = text.contains('\n') && !self.style_at(at).wraps();
+            self.apply(vec![(sheet, at, text)]);
+            if wrap {
+                let previous = FormatLayers::capture(&self.book, sheet);
+                let patch = StylePatch {
+                    wrap: Some(true),
+                    ..StylePatch::default()
+                };
+                self.book.set_style(sheet, CellRange::single(at), patch);
+                if let Some(change) = self.undo.last_mut() {
+                    change.formats = Some(FormatStep::Layers(previous));
+                }
+            }
         }
         true
     }
@@ -1814,10 +1933,19 @@ impl GridState {
     }
 
     /// Copies (or cuts) the selection. Returns the tab-separated displayed
-    /// values for the system clipboard, or `None` while editing.
+    /// values for the system clipboard. While editing it is the selected
+    /// text that is copied (and cut out), or nothing without a selection.
     pub fn copy(&mut self, cut: bool) -> Option<String> {
-        if self.editor.is_some() {
-            return None;
+        if let Some(e) = &mut self.editor {
+            let text = e.buffer.selected_text().to_owned();
+            if text.is_empty() {
+                return None;
+            }
+            if cut {
+                e.buffer.insert("");
+                e.point = None;
+            }
+            return Some(text);
         }
         let source = self.selection();
         let cells: Vec<(CellRef, String)> = self
@@ -1872,15 +2000,18 @@ impl GridState {
     /// Pastes at the selection. Our own copies keep formulas, shifting their
     /// relative references; other text is pasted as typed input. A selection
     /// that is a whole multiple of the copied block is filled by tiling it.
-    /// While editing, the first line of `clipboard` is inserted at the caret.
+    /// While editing, `clipboard` is inserted at the caret, line breaks
+    /// and all but a trailing one.
     ///
     /// Merged cells in what was copied are merged where it is pasted, in
     /// place of those there; a paste that would break a merged cell is
     /// refused.
     pub fn try_paste(&mut self, clipboard: Option<&str>) -> Result<(), MergeError> {
         if let Some(editor) = &mut self.editor {
-            if let Some(line) = clipboard.and_then(|t| t.lines().next()) {
-                editor.buffer.insert(line);
+            if let Some(text) = clipboard {
+                let text = text.strip_suffix('\n').unwrap_or(text);
+                let text = text.strip_suffix('\r').unwrap_or(text);
+                editor.buffer.insert(&text.replace("\r\n", "\n"));
                 editor.point = None;
             }
             return Ok(());
@@ -2019,7 +2150,9 @@ impl GridState {
         }
     }
 
-    fn is_editing_in_place(&self) -> bool {
+    /// Whether an edit is in progress in Edit mode, where the arrow keys
+    /// move the caret.
+    pub fn is_editing_in_place(&self) -> bool {
         self.editor
             .as_ref()
             .is_some_and(|e| e.kind == EditKind::Edit)
@@ -2229,10 +2362,64 @@ mod tests {
         s.arrow(Direction::Left, false);
         s.type_text("b");
         assert_eq!(s.formula_text(), "ba");
-        s.arrow(Direction::Down, false); // ignored in Edit mode
-        assert_eq!(s.active(), at("A1"));
-        s.confirm(true);
+        s.arrow(Direction::Down, false); // commits a single-line entry
+        assert_eq!(s.active(), at("A2"));
         assert_eq!(s.input(at("A1")), Some("ba"));
+    }
+
+    #[test]
+    fn edit_mode_selects_with_shift_and_moves_between_lines() {
+        let mut s = state();
+        s.type_text("one");
+        s.insert_newline();
+        s.type_text("two");
+        assert_eq!(s.formula_text(), "one\ntwo");
+        s.toggle_edit();
+        s.arrow(Direction::Up, false);
+        assert_eq!(s.editor().unwrap().buffer.cursor(), 3);
+        assert!(s.editor().is_some());
+        s.arrow(Direction::Left, true);
+        s.arrow(Direction::Left, true);
+        assert_eq!(s.editor().unwrap().buffer.selected_text(), "ne");
+        assert_eq!(s.copy(false).as_deref(), Some("ne"));
+        s.type_text("x");
+        assert_eq!(s.formula_text(), "ox\ntwo");
+        s.home(true);
+        assert_eq!(s.editor().unwrap().buffer.selected_text(), "ox");
+        s.select_all();
+        assert_eq!(s.editor().unwrap().buffer.selected_text(), "ox\ntwo");
+        s.end(false);
+        s.arrow(Direction::Down, true); // no line below: selects to the end
+        assert_eq!(s.editor().unwrap().buffer.cursor(), 6);
+        s.arrow(Direction::Down, false);
+        assert_eq!(s.input(at("A1")), Some("ox\ntwo"));
+        assert_eq!(s.active(), at("A2"));
+        // A line break turns on Wrap Text, undone along with the entry.
+        assert!(s.style_at(at("A1")).wraps());
+        s.undo();
+        assert_eq!(s.input(at("A1")), None);
+        assert!(!s.style_at(at("A1")).wraps());
+    }
+
+    #[test]
+    fn mouse_places_the_caret_and_selects_words() {
+        let mut s = state();
+        s.set_cell(at("A1"), "=SUM(A1:B2)").unwrap();
+        s.toggle_edit();
+        s.place_caret(1, false);
+        assert_eq!(s.editor().unwrap().buffer.cursor(), 1);
+        s.place_caret(4, true);
+        assert_eq!(s.editor().unwrap().buffer.selected_text(), "SUM");
+        s.select_word_at(6);
+        assert_eq!(s.editor().unwrap().buffer.selected_text(), "A1");
+        s.word_step(true, false);
+        s.word_step(true, false);
+        assert_eq!(s.editor().unwrap().buffer.cursor(), 10);
+        s.line_edge(false, true);
+        assert_eq!(s.editor().unwrap().buffer.selected_text(), "=SUM(A1:B2");
+        s.cancel();
+        s.delete_word_back();
+        assert_eq!(s.input(at("A1")), Some("=SUM(A1:B2)"));
     }
 
     #[test]
@@ -2534,8 +2721,10 @@ mod tests {
     fn paste_while_editing_inserts_text() {
         let mut s = state();
         s.type_text("=");
-        s.paste(Some("SUM(A1:A3)\nignored"));
+        s.paste(Some("SUM(A1:A3)\n"));
         assert_eq!(s.formula_text(), "=SUM(A1:A3)");
+        s.paste(Some("+1\r\n+2\r\n"));
+        assert_eq!(s.formula_text(), "=SUM(A1:A3)+1\n+2");
     }
 
     #[test]

@@ -10,7 +10,7 @@ use gpui::{
 use zcel_core::{ColumnFilter, SheetId};
 
 use super::document::Notice;
-use super::{BAR_H, HEADER_H, HEADER_W, Workbook, colors};
+use super::{HEADER_H, HEADER_W, Workbook, colors};
 
 const BUTTON_W: f32 = 16.;
 const MENU_W: f32 = 220.;
@@ -203,7 +203,7 @@ impl Workbook {
             .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.));
         // Below the bars above the grid, the column headers, and the
         // heading row, wherever frozen and hidden rows put it.
-        let top = BAR_H
+        let top = self.bar_height()
             + self.find.height()
             + self.conditional.height()
             + HEADER_H

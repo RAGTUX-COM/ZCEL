@@ -1,11 +1,12 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent,
-    SharedString, Window, actions, div, prelude::*, px, rgb,
+    App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, MouseButton,
+    MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString,
+    Window, actions, div, prelude::*, px, rgb,
 };
 use std::borrow::Cow;
+use std::ops::Range;
 use std::path::PathBuf;
 
 use zcel_core::{
@@ -37,6 +38,8 @@ enum Drag {
         track: (f32, f32),
         grab: f32,
     },
+    /// Dragging over the text of an entry or a field to select it.
+    Text(text_input::Surface),
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -176,7 +179,10 @@ mod notes;
 mod panes;
 mod styling;
 mod tabs;
+mod text_input;
 mod validation;
+
+use text_input::Surface;
 
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 
@@ -220,6 +226,8 @@ const THUMB_INSET: f32 = 2.;
 /// The shortest a thumb gets.
 const THUMB_MIN: f32 = 24.;
 const BAR_H: f32 = 32.;
+/// The most lines the formula bar grows to for a multi-line entry.
+const MAX_BAR_LINES: usize = 5;
 const STATUS_H: f32 = 24.;
 /// Rows per wheel "line", matching common spreadsheet defaults.
 const ROWS_PER_LINE: f32 = 3.;
@@ -308,6 +316,13 @@ actions!(
         FillDown,
         FillRight,
         FillSelection,
+        SelectEnd,
+        WordLeft,
+        WordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        DeleteWordBack,
+        NewLine,
         InsertDate,
         InsertTime,
         SelectRow,
@@ -370,6 +385,10 @@ mod colors {
     pub fn point_bg() -> Rgba {
         rgb(0xeaf6ec)
     }
+    /// Selected text in an entry or a field.
+    pub fn text_selection() -> Rgba {
+        rgb(0xb4d5fe)
+    }
     pub fn error() -> Rgba {
         rgb(0xc62828)
     }
@@ -395,8 +414,13 @@ pub struct Workbook {
     renaming: Option<zcel_core::TextBuffer>,
     rename_focus: FocusHandle,
     /// The name box while it is being typed in.
-    name_box: Option<name_box::NameBox>,
+    name_box: Option<zcel_core::TextBuffer>,
     name_box_focus: FocusHandle,
+    /// Where each piece of text was drawn in the last frame.
+    text_layouts: text_input::TextLayouts,
+    /// Text an input method is composing in the focused entry or field,
+    /// as bytes of its text.
+    marked: Option<Range<usize>>,
     find: find::FindBar,
     /// The link bar.
     links: links::LinkBar,
@@ -441,6 +465,8 @@ impl Workbook {
             rename_focus: cx.focus_handle(),
             name_box: None,
             name_box_focus: cx.focus_handle(),
+            text_layouts: text_input::TextLayouts::default(),
+            marked: None,
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
             notes: notes::NoteBar::new(cx),
@@ -473,22 +499,6 @@ impl Workbook {
             self.notice = None;
         }
         cx.notify();
-    }
-
-    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            return;
-        }
-        let Some(text) = keystroke.key_char.as_deref() else {
-            return;
-        };
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return;
-        }
-        let text = text.to_owned();
-        self.edit_active(move |s| s.type_text(&text), window, cx);
-        cx.stop_propagation();
     }
 
     /// Runs `f` on the grid when the grid itself has focus. Keys that type
@@ -577,6 +587,12 @@ impl Workbook {
         }
         let extend = event.modifiers.shift;
         let was_editing = self.state.editor().is_some();
+        // A click in the entry itself places the caret, unless a formula
+        // is taking a reference.
+        if was_editing && cell == self.state.active() && !self.state.editing_points() {
+            self.text_mouse_down(Surface::Cell, event, window, cx);
+            return;
+        }
         self.update(cx, |s| s.click(cell, extend));
         if event.click_count >= 2 && !extend && !was_editing {
             self.edit_active(GridState::begin_edit, window, cx);
@@ -711,12 +727,21 @@ impl Workbook {
         };
     }
 
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if event.pressed_button != Some(MouseButton::Left) {
             if matches!(self.drag, Drag::Fill { .. }) {
                 cx.notify();
             }
             self.drag = Drag::None;
+            return;
+        }
+        if let Drag::Text(surface) = self.drag {
+            self.text_drag_to(surface, event.position, window, cx);
             return;
         }
         if let Drag::Scroll {
@@ -832,24 +857,73 @@ impl Workbook {
 
     // ---- Rendering -------------------------------------------------------
 
-    fn render_formula_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let editing = self.state.editor();
-        let content = match editing {
-            Some(e) => with_caret(e.buffer.split_at_cursor()),
-            None => div().child(SharedString::from(self.state.formula_text().to_owned())),
+    /// Lines the formula bar shows: those of the entry, or of the active
+    /// cell's input, up to a few.
+    fn bar_lines(&self) -> usize {
+        let lines = match self.state.editor() {
+            Some(e) => e.buffer.line_count(),
+            None => self.state.formula_text().split('\n').count(),
         };
+        lines.clamp(1, MAX_BAR_LINES)
+    }
 
-        div()
-            .h(px(BAR_H))
+    /// Height of the formula bar, which grows with a multi-line entry.
+    fn bar_height(&self) -> f32 {
+        BAR_H + (self.bar_lines() as f32 - 1.) * LINE_H
+    }
+
+    fn render_formula_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let editing = self.state.editor().is_some();
+        let content = self.text_view(Surface::FormulaBar, LINE_H, window, cx);
+        // Cancel and accept buttons while an entry is in progress.
+        let button = |label: &'static str, cx: &mut Context<Self>, act: fn(&mut GridState)| {
+            div()
+                .w(px(20.))
+                .h(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .text_color(colors::muted())
+                .cursor_pointer()
+                .hover(|d| d.bg(colors::header_active_bg()))
+                .child(label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&this.focus);
+                        this.update(cx, act);
+                    }),
+                )
+        };
+        let buttons = div()
+            .w(px(48.))
+            .flex_none()
             .flex()
             .items_center()
+            .gap_1()
+            .when(editing, |d| {
+                d.child(button("\u{d7}", cx, GridState::cancel))
+                    .child(button("\u{2713}", cx, |s| {
+                        s.commit();
+                    }))
+            });
+
+        div()
+            .h(px(self.bar_height()))
+            .flex()
+            .items_start()
             .border_b_1()
             .border_color(colors::header_border())
-            .child(self.render_name_box(cx))
+            .child(self.render_name_box(window, cx).h(px(BAR_H)))
+            .child(buttons.h(px(BAR_H)))
             .child(
                 div()
-                    .w(px(32.))
+                    .w(px(24.))
+                    .h(px(BAR_H))
                     .flex()
+                    .items_center()
                     .justify_center()
                     .text_color(colors::muted())
                     .italic()
@@ -860,15 +934,20 @@ impl Workbook {
                     .flex_1()
                     .h_full()
                     .px_2()
-                    .flex()
-                    .items_center()
+                    .py(px((BAR_H - LINE_H) / 2.))
                     .overflow_hidden()
                     .cursor_text()
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
                             window.focus(&this.focus);
-                            this.edit_active(GridState::begin_edit, window, cx);
+                            if this.state.editor().is_none() {
+                                this.edit_active(GridState::begin_edit, window, cx);
+                            }
+                            if this.state.editor().is_some() {
+                                this.text_mouse_down(Surface::FormulaBar, event, window, cx);
+                            }
                         }),
                     )
                     .child(content),
@@ -1023,13 +1102,10 @@ impl Workbook {
             return base;
         }
 
-        if let Some(editor) = self.state.editor().filter(|_| is_active) {
-            return base
-                .items_center()
-                .overflow_hidden()
-                .px_1()
-                .bg(rgb(0xffffff))
-                .child(with_caret(editor.buffer.split_at_cursor()));
+        // The entry itself is drawn over the cell (see `editor_overlay`),
+        // so it can grow past the cell's edges.
+        if editing {
+            return base.bg(rgb(0xffffff));
         }
 
         let Some(value) = self.shown_value(cell).filter(|_| !hide_value) else {
@@ -1150,7 +1226,7 @@ impl Workbook {
         let viewport = window.viewport_size();
         let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height)
-            - BAR_H
+            - self.bar_height()
             - STATUS_H
             - HEADER_H
             - tabs::TAB_BAR_H
@@ -1160,7 +1236,7 @@ impl Workbook {
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
         // Where the cell area starts, from the top of the window.
-        let top = BAR_H
+        let top = self.bar_height()
             + self.find.height()
             + self.links.height()
             + self.notes.height()
@@ -1310,7 +1386,9 @@ impl Workbook {
                     .left(px(HEADER_W))
                     .size_full()
                     .overflow_hidden()
+                    .child(self.text_layer(Surface::Grid, cx))
                     .children(outlines)
+                    .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.note_marks((grid_w, grid_h)))
                     .children(fill_handle),
@@ -1451,6 +1529,63 @@ impl Workbook {
         self.state.row_offset(row)
     }
 
+    /// The entry being typed, drawn over the active cell (or the merged
+    /// cell it anchors) in its font, growing right and down past the cell
+    /// as the text needs, as in other spreadsheets. Clicks in it place
+    /// the caret, unless a formula is taking a reference.
+    fn editor_overlay(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        self.state.editor()?;
+        let active = self.state.active();
+        if !self.cell_on_screen(active) {
+            return None;
+        }
+        let (w, h) = match self.state.merge_at(active) {
+            Some(m) => (
+                self.state.col_span(m.start.col, m.end.col),
+                self.state.row_span(m.start.row, m.end.row),
+            ),
+            None => (
+                self.state.col_width(active.col),
+                self.state.row_height(active.row),
+            ),
+        };
+        let style = self.state.style_at(active);
+        let text = styling::styled_text(
+            self.text_view(Surface::Cell, styling::line_px(&style), window, cx),
+            &style,
+        );
+        Some(
+            div()
+                .absolute()
+                .left(px(self.col_x(active.col) - 1.))
+                .top(px(self.row_y(active.row) - 1.))
+                .min_w(px(w + 1.))
+                .min_h(px(h + 1.))
+                .px_1()
+                .flex()
+                .items_center()
+                .whitespace_nowrap()
+                .bg(rgb(0xffffff))
+                .border_2()
+                .border_color(colors::accent())
+                .cursor_text()
+                .child(text)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&this.focus);
+                        if this.state.editing_points() {
+                            let extend = event.modifiers.shift;
+                            this.update(cx, |s| s.click(active, extend));
+                        } else {
+                            this.text_mouse_down(Surface::Cell, event, window, cx);
+                        }
+                    }),
+                ),
+        )
+    }
+
     fn render_status_bar(&self) -> impl IntoElement {
         let selection = self.state.selection();
         let summary = (!self.state.selection_is_cell()).then(|| {
@@ -1508,17 +1643,6 @@ impl Workbook {
     }
 }
 
-/// Text with a caret drawn between the two halves.
-fn with_caret((before, after): (&str, &str)) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .whitespace_nowrap()
-        .child(SharedString::from(before.to_owned()))
-        .child(div().w(px(1.)).h(px(16.)).bg(colors::text()))
-        .child(SharedString::from(after.to_owned()))
-}
-
 macro_rules! handlers {
     ($el:expr, $cx:expr, { $($action:ty => $body:expr),* $(,)? }) => {
         $el$(.on_action($cx.listener(|this, _: &$action, _, cx| this.update(cx, $body))))*
@@ -1544,7 +1668,6 @@ impl Render for Workbook {
             .bg(rgb(0xffffff))
             .text_color(colors::text())
             .text_sm()
-            .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(
                 MouseButton::Left,
@@ -1563,14 +1686,14 @@ impl Render for Workbook {
             SelectDown => |s| s.arrow(Direction::Down, true),
             SelectLeft => |s| s.arrow(Direction::Left, true),
             SelectRight => |s| s.arrow(Direction::Right, true),
-            JumpUp => |s| s.jump(Direction::Up, false),
-            JumpDown => |s| s.jump(Direction::Down, false),
-            JumpLeft => |s| s.jump(Direction::Left, false),
-            JumpRight => |s| s.jump(Direction::Right, false),
-            JumpSelectUp => |s| s.jump(Direction::Up, true),
-            JumpSelectDown => |s| s.jump(Direction::Down, true),
-            JumpSelectLeft => |s| s.jump(Direction::Left, true),
-            JumpSelectRight => |s| s.jump(Direction::Right, true),
+            JumpUp => |s| text_input::jump(s, Direction::Up, false),
+            JumpDown => |s| text_input::jump(s, Direction::Down, false),
+            JumpLeft => |s| text_input::jump(s, Direction::Left, false),
+            JumpRight => |s| text_input::jump(s, Direction::Right, false),
+            JumpSelectUp => |s| text_input::jump(s, Direction::Up, true),
+            JumpSelectDown => |s| text_input::jump(s, Direction::Down, true),
+            JumpSelectLeft => |s| text_input::jump(s, Direction::Left, true),
+            JumpSelectRight => |s| text_input::jump(s, Direction::Right, true),
             Confirm => |s| s.confirm(true),
             ConfirmUp => |s| s.confirm(false),
             TabNext => |s| s.tab(true),
@@ -1590,7 +1713,13 @@ impl Render for Workbook {
             ClearContents => GridState::clear_contents,
             Home => |s| s.home(false),
             SelectHome => |s| s.home(true),
-            End => GridState::end,
+            End => |s| s.end(false),
+            SelectEnd => |s| s.end(true),
+            WordLeft => |s| s.word_step(false, false),
+            WordRight => |s| s.word_step(true, false),
+            SelectWordLeft => |s| s.word_step(false, true),
+            SelectWordRight => |s| s.word_step(true, true),
+            DeleteWordBack => GridState::delete_word_back,
             GoToStart => GridState::go_home,
             SelectAll => GridState::select_all,
             FormatGeneral => |s| s.set_number_format(NumberFormat::general()),
@@ -1609,6 +1738,9 @@ impl Render for Workbook {
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewLine, window, cx| {
+                this.edit_active(GridState::insert_newline, window, cx);
             }))
             .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
                 this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
@@ -1700,7 +1832,7 @@ impl Render for Workbook {
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let validation_popups = self.render_validation_popups(window, cx);
-        root.child(self.render_formula_bar(cx))
+        root.child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
             .children(note_bar)
@@ -1742,6 +1874,21 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("end", End, ctx),
     ];
     bindings.extend([
+        KeyBinding::new("shift-end", SelectEnd, ctx),
+        KeyBinding::new("alt-left", WordLeft, ctx),
+        KeyBinding::new("alt-right", WordRight, ctx),
+        KeyBinding::new("alt-shift-left", SelectWordLeft, ctx),
+        KeyBinding::new("alt-shift-right", SelectWordRight, ctx),
+        KeyBinding::new("alt-enter", NewLine, ctx),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "alt-backspace"
+            } else {
+                "ctrl-backspace"
+            },
+            DeleteWordBack,
+            ctx,
+        ),
         KeyBinding::new("shift-pageup", SelectPageUp, ctx),
         KeyBinding::new("shift-pagedown", SelectPageDown, ctx),
         KeyBinding::new("shift-space", SelectRow, ctx),

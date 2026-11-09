@@ -2,16 +2,16 @@
 //! through matches, and replacing.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, SharedString,
-    Window, div, prelude::*, px,
+    App, Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Window, div,
+    prelude::*, px,
 };
 use zcel_core::{Found, LookIn, Search, SearchOptions, SearchOrder, TextBuffer};
 
 use super::document::Notice;
+use super::text_input::{Surface, TextTarget};
 use super::{
-    Backspace, Cancel, Confirm, ConfirmUp, Copy, Cut, Delete, End, Find, FindNext, FindPrevious,
-    Home, JumpLeft, JumpRight, MoveLeft, MoveRight, Paste, Replace, SelectAll, TabNext, TabPrev,
-    Workbook, colors, with_caret,
+    Cancel, Confirm, ConfirmUp, Find, FindNext, FindPrevious, LINE_H, Replace, TabNext, TabPrev,
+    Workbook, colors,
 };
 use crate::state::Replaced;
 
@@ -22,8 +22,8 @@ const FIELD_W: f32 = 240.;
 const FIELD_CONTEXT: &str = "FindField";
 
 /// One of the find bar's text fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Field {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Field {
     Query,
     Replacement,
 }
@@ -85,14 +85,21 @@ impl FindBar {
         Search::new(self.query.text(), options)
     }
 
-    fn buffer(&mut self, field: Field) -> &mut TextBuffer {
+    pub(super) fn buffer(&mut self, field: Field) -> &mut TextBuffer {
         match field {
             Field::Query => &mut self.query,
             Field::Replacement => &mut self.replacement,
         }
     }
 
-    fn focus_handle(&self, field: Field) -> &FocusHandle {
+    pub(super) fn buffer_ref(&self, field: Field) -> &TextBuffer {
+        match field {
+            Field::Query => &self.query,
+            Field::Replacement => &self.replacement,
+        }
+    }
+
+    pub(super) fn focus_handle(&self, field: Field) -> &FocusHandle {
         match field {
             Field::Query => &self.query_focus,
             Field::Replacement => &self.replacement_focus,
@@ -431,7 +438,7 @@ impl Workbook {
             Field::Replacement => &self.find.replacement,
         };
         let content = if focused {
-            with_caret(buffer.split_at_cursor())
+            self.text_view(Surface::Field(TextTarget::Find(field)), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
             div().text_color(colors::muted()).child(match field {
                 Field::Query => "Find",
@@ -460,84 +467,20 @@ impl Workbook {
                 colors::header_border()
             })
             .cursor_text()
-            .child(content);
-        let el = el
-            .on_action(Self::edit_listener::<Backspace>(
-                field,
-                TextBuffer::backspace,
-                cx,
-            ))
-            .on_action(Self::edit_listener::<Delete>(field, TextBuffer::delete, cx))
-            .on_action(Self::edit_listener::<MoveLeft>(
-                field,
-                TextBuffer::move_left,
-                cx,
-            ))
-            .on_action(Self::edit_listener::<MoveRight>(
-                field,
-                TextBuffer::move_right,
-                cx,
-            ))
-            .on_action(Self::edit_listener::<Home>(
-                field,
-                TextBuffer::move_home,
-                cx,
-            ))
-            .on_action(Self::edit_listener::<JumpLeft>(
-                field,
-                TextBuffer::move_home,
-                cx,
-            ))
-            .on_action(Self::edit_listener::<End>(field, TextBuffer::move_end, cx))
-            .on_action(Self::edit_listener::<JumpRight>(
-                field,
-                TextBuffer::move_end,
-                cx,
-            ));
-        el.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                window.focus(this.find.focus_handle(field));
-                cx.notify();
-            }),
-        )
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            this.field_key_down(field, event, cx)
-        }))
-        .on_action(
-            cx.listener(move |this, _: &Confirm, window, cx| match field {
-                Field::Query => this.find_step(true, window, cx),
-                Field::Replacement => this.replace(false, cx),
-            }),
-        )
-        .on_action(cx.listener(|this, _: &ConfirmUp, window, cx| this.find_step(false, window, cx)))
-        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_find(window, cx)))
-        .on_action(cx.listener(|this, _: &TabNext, window, cx| this.switch_field(window, cx)))
-        .on_action(cx.listener(|this, _: &TabPrev, window, cx| this.switch_field(window, cx)))
-        .on_action(cx.listener(move |this, _: &Paste, _, cx| {
-            let text = cx.read_from_clipboard().and_then(|item| item.text());
-            if let Some(line) = text.as_deref().and_then(|t| t.lines().next()) {
-                this.find.buffer(field).insert(line);
-                cx.notify();
-            }
-        }))
-        // Keep these from reaching the grid while typing here.
-        .on_action(cx.listener(|_, _: &Copy, _, _| {}))
-        .on_action(cx.listener(|_, _: &Cut, _, _| {}))
-        .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
-    }
-
-    /// A listener that edits `field` with `f` when action `A` fires.
-    fn edit_listener<A: gpui::Action>(
-        field: Field,
-        f: fn(&mut TextBuffer),
-        cx: &Context<Self>,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, _: &A, _, cx| {
-            f(this.find.buffer(field));
-            cx.notify();
-        })
+            .child(content)
+            .on_action(
+                cx.listener(move |this, _: &Confirm, window, cx| match field {
+                    Field::Query => this.find_step(true, window, cx),
+                    Field::Replacement => this.replace(false, cx),
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &ConfirmUp, window, cx| this.find_step(false, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_find(window, cx)))
+            .on_action(cx.listener(|this, _: &TabNext, window, cx| this.switch_field(window, cx)))
+            .on_action(cx.listener(|this, _: &TabPrev, window, cx| this.switch_field(window, cx)));
+        self.text_field(el, TextTarget::Find(field), cx)
     }
 
     /// Tab moves between the search and replace fields.
@@ -551,21 +494,5 @@ impl Workbook {
             window.focus(self.find.focus_handle(to));
             cx.notify();
         }
-    }
-
-    fn field_key_down(&mut self, field: Field, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            return;
-        }
-        let Some(text) = keystroke.key_char.as_deref() else {
-            return;
-        };
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return;
-        }
-        self.find.buffer(field).insert(text);
-        cx.stop_propagation();
-        cx.notify();
     }
 }

@@ -5,9 +5,9 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Context, Div, FocusHandle, FontWeight, KeyBinding, KeyDownEvent, MenuItem, MouseButton,
-    MouseDownEvent, PromptLevel, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
-    actions, div, prelude::*, px, rgb, uniform_list,
+    App, Context, Div, FocusHandle, FontWeight, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
+    PromptLevel, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
+    prelude::*, px, rgb, uniform_list,
 };
 use zcel_core::validation::entry_from_formula;
 use zcel_core::{
@@ -16,10 +16,10 @@ use zcel_core::{
 };
 
 use super::document::Notice;
+use super::text_input::{Surface, TextTarget};
 use super::{
-    BAR_H, Backspace, CONTEXT, Cancel, Confirm, Copy, Cut, Delete, End, HEADER_H, HEADER_W, Home,
-    JumpLeft, JumpRight, MoveDown, MoveLeft, MoveRight, MoveUp, Paste, SelectAll, TabNext, TabPrev,
-    Workbook, colors, with_caret,
+    CONTEXT, Cancel, Confirm, HEADER_H, HEADER_W, LINE_H, MoveDown, MoveUp, TabNext, TabPrev,
+    Workbook, colors,
 };
 use crate::state::{AlertChoice, GridState};
 
@@ -78,7 +78,7 @@ pub(super) struct Dialog {
     show_error: bool,
     style: ErrorStyle,
     /// Why OK was refused.
-    error: Option<String>,
+    pub(super) error: Option<String>,
 }
 
 impl Dialog {
@@ -118,8 +118,12 @@ impl Dialog {
         self.texts[field.index()].text()
     }
 
-    fn buffer(&mut self) -> &mut TextBuffer {
+    pub(super) fn buffer(&mut self) -> &mut TextBuffer {
         &mut self.texts[self.field.index()]
+    }
+
+    pub(super) fn buffer_ref(&self) -> &TextBuffer {
+        &self.texts[self.field.index()]
     }
 
     /// The fields shown for the rule's kind and operator, in order.
@@ -229,8 +233,8 @@ pub(super) struct ListMenu {
 
 /// The window's validation popups.
 pub(super) struct ValidationUi {
-    dialog: Option<Dialog>,
-    dialog_focus: FocusHandle,
+    pub(super) dialog: Option<Dialog>,
+    pub(super) dialog_focus: FocusHandle,
     list: Option<ListMenu>,
     list_focus: FocusHandle,
     /// An alert is on screen.
@@ -348,31 +352,6 @@ impl Workbook {
         }
     }
 
-    fn validation_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.control || keystroke.modifiers.platform {
-            return;
-        }
-        let Some(text) = keystroke.key_char.as_deref() else {
-            return;
-        };
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return;
-        }
-        cx.stop_propagation();
-        self.edit_validation_dialog(cx, |d| {
-            d.buffer().insert(text);
-            d.error = None;
-        });
-    }
-
-    fn validation_field_edit<A: gpui::Action>(
-        f: fn(&mut TextBuffer),
-        cx: &Context<Self>,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, _: &A, _, cx| this.edit_validation_dialog(cx, |d| f(d.buffer())))
-    }
-
     /// The dialog, over a backdrop that keeps clicks off the grid.
     fn render_validation_dialog(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let still_open = self.validation.dialog.as_ref().is_some_and(|d| {
@@ -411,7 +390,7 @@ impl Workbook {
         }
         for field in [Field::First, Field::Second] {
             if dialog.fields().contains(&field) {
-                body = body.child(self.dv_field_row(dialog, field, focused, cx));
+                body = body.child(self.dv_field_row(dialog, field, focused, window, cx));
             }
         }
         let mut checks = div().flex().gap_3().child(Self::dv_checkbox(
@@ -437,8 +416,8 @@ impl Workbook {
                 cx,
                 |d| d.show_input ^= true,
             )))
-            .child(self.dv_field_row(dialog, Field::InputTitle, focused, cx))
-            .child(self.dv_field_row(dialog, Field::InputMessage, focused, cx))
+            .child(self.dv_field_row(dialog, Field::InputTitle, focused, window, cx))
+            .child(self.dv_field_row(dialog, Field::InputMessage, focused, window, cx))
             .child(section("Error alert"))
             .child(Self::dv_row("").child(Self::dv_checkbox(
                 "Show an alert after invalid data is entered",
@@ -450,8 +429,8 @@ impl Workbook {
             .map(|s| Self::dv_choice(s.label(), s == dialog.style, cx, move |d| d.style = s));
         body = body
             .child(Self::dv_row("Style").child(div().flex().gap_1().children(styles)))
-            .child(self.dv_field_row(dialog, Field::ErrorTitle, focused, cx))
-            .child(self.dv_field_row(dialog, Field::ErrorMessage, focused, cx))
+            .child(self.dv_field_row(dialog, Field::ErrorTitle, focused, window, cx))
+            .child(self.dv_field_row(dialog, Field::ErrorMessage, focused, window, cx))
             .children(dialog.error.clone().map(|e| {
                 div()
                     .mt_1()
@@ -486,13 +465,13 @@ impl Workbook {
 
         let viewport = window.viewport_size();
         let left = ((f32::from(viewport.width) - DIALOG_W) / 2.).max(0.);
-        let panel =
+        let panel = self.text_keys(
             div()
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.validation.dialog_focus)
                 .absolute()
                 .left(px(left))
-                .top(px(BAR_H + 24.))
+                .top(px(self.bar_height() + 24.))
                 .w(px(DIALOG_W))
                 .p_3()
                 .flex()
@@ -520,38 +499,6 @@ impl Workbook {
                         cx.notify();
                     }),
                 )
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                    this.validation_key_down(event, cx)
-                }))
-                .on_action(Self::validation_field_edit::<Backspace>(
-                    TextBuffer::backspace,
-                    cx,
-                ))
-                .on_action(Self::validation_field_edit::<Delete>(
-                    TextBuffer::delete,
-                    cx,
-                ))
-                .on_action(Self::validation_field_edit::<MoveLeft>(
-                    TextBuffer::move_left,
-                    cx,
-                ))
-                .on_action(Self::validation_field_edit::<MoveRight>(
-                    TextBuffer::move_right,
-                    cx,
-                ))
-                .on_action(Self::validation_field_edit::<Home>(
-                    TextBuffer::move_home,
-                    cx,
-                ))
-                .on_action(Self::validation_field_edit::<JumpLeft>(
-                    TextBuffer::move_home,
-                    cx,
-                ))
-                .on_action(Self::validation_field_edit::<End>(TextBuffer::move_end, cx))
-                .on_action(Self::validation_field_edit::<JumpRight>(
-                    TextBuffer::move_end,
-                    cx,
-                ))
                 .on_action(cx.listener(|this, _: &TabNext, _, cx| {
                     this.edit_validation_dialog(cx, |d| d.step_field(true))
                 }))
@@ -563,17 +510,10 @@ impl Workbook {
                 )
                 .on_action(
                     cx.listener(|this, _: &Cancel, window, cx| this.close_validation(window, cx)),
-                )
-                .on_action(cx.listener(|this, _: &Paste, _, cx| {
-                    let text = cx.read_from_clipboard().and_then(|item| item.text());
-                    if let Some(line) = text.as_deref().and_then(|t| t.lines().next()) {
-                        this.edit_validation_dialog(cx, |d| d.buffer().insert(line));
-                    }
-                }))
-                // Keep these from reaching the grid while typing here.
-                .on_action(cx.listener(|_, _: &Copy, _, _| {}))
-                .on_action(cx.listener(|_, _: &Cut, _, _| {}))
-                .on_action(cx.listener(|_, _: &SelectAll, _, _| {}));
+                ),
+            TextTarget::Validation,
+            cx,
+        );
         Some(Self::dv_backdrop(cx, |_, _, _| {}).child(panel))
     }
 
@@ -612,12 +552,13 @@ impl Workbook {
         dialog: &Dialog,
         field: Field,
         focused: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let active = focused && dialog.field == field;
         let buffer = &dialog.texts[field.index()];
         let content = if active {
-            with_caret(buffer.split_at_cursor())
+            self.text_view(Surface::Field(TextTarget::Validation), LINE_H, window, cx)
         } else {
             div()
                 .whitespace_nowrap()
@@ -640,10 +581,24 @@ impl Workbook {
             .child(content)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     window.focus(&this.validation.dialog_focus);
-                    this.edit_validation_dialog(cx, |d| d.field = field);
+                    let same = this
+                        .validation
+                        .dialog
+                        .as_ref()
+                        .is_some_and(|d| d.field == field);
+                    if same {
+                        this.text_mouse_down(
+                            Surface::Field(TextTarget::Validation),
+                            event,
+                            window,
+                            cx,
+                        );
+                    } else {
+                        this.edit_validation_dialog(cx, |d| d.field = field);
+                    }
                 }),
             );
         Self::dv_row(dialog.label(field).0).child(input)
@@ -851,7 +806,7 @@ impl Workbook {
         let menu = self.validation.list.as_ref()?;
         let at = menu.at;
         let left = HEADER_W + self.col_x(at.col);
-        let top = BAR_H
+        let top = self.bar_height()
             + self.find.height()
             + self.conditional.height()
             + HEADER_H
@@ -962,7 +917,7 @@ impl Workbook {
 
     /// Whether `cell` is drawn where it is, not scrolled under frozen rows
     /// or columns or hidden.
-    fn dv_on_screen(&self, cell: CellRef) -> bool {
+    pub(super) fn cell_on_screen(&self, cell: CellRef) -> bool {
         let (origin, frozen) = (self.state.origin(), self.state.frozen());
         let under = (cell.row >= frozen.rows && cell.row < origin.row)
             || (cell.col >= frozen.cols && cell.col < origin.col);
@@ -989,7 +944,7 @@ impl Workbook {
                 ),
             );
             for cell in self.state.circled_cells(shown) {
-                if !self.dv_on_screen(cell) {
+                if !self.cell_on_screen(cell) {
                     continue;
                 }
                 let (x, y) = (self.col_x(cell.col), self.row_y(cell.row));
@@ -1011,7 +966,7 @@ impl Workbook {
         }
 
         let active = self.state.active();
-        if !self.dv_on_screen(active) || self.state.editor().is_some() {
+        if !self.cell_on_screen(active) || self.state.editor().is_some() {
             return out;
         }
         let (x, y) = (self.col_x(active.col), self.row_y(active.row));
