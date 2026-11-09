@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
-    CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, NumberFormat,
+    Axis, CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, NumberFormat,
     SheetId, StylePatch, ValidationRule, delimited,
 };
 
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
-use super::{GridState, MAX_TILED_EDITS, SizeStep};
+use super::{Change, GridState, MAX_TILED_EDITS, SizeStep};
 
 /// Copied or cut cells, kept so pastes can carry formulas, styles and
 /// the rest, not just text.
@@ -363,7 +363,11 @@ impl GridState {
             }
             return Some(text);
         }
-        let source = self.selection();
+        Some(self.copy_range(self.selection(), cut))
+    }
+
+    /// Copies (or cuts) `source`, returning the clipboard text.
+    fn copy_range(&mut self, source: CellRange, cut: bool) -> String {
         let (book, sheet) = (&self.book, self.sheet);
         let cells: Vec<(CellRef, String)> = book
             .inputs_in(sheet, source)
@@ -438,7 +442,136 @@ impl GridState {
             text: text.clone(),
             validations: book.validations_in(sheet, source),
         });
-        Some(text)
+        text
+    }
+
+    /// Drops the selection `to` (its top-left corner), moving it, or with
+    /// `copy` copying it, with everything a paste carries. The clipboard
+    /// is left as it was.
+    pub fn move_selection(&mut self, to: CellRef, copy: bool) -> Result<(), MergeError> {
+        if self.editor.is_some() || to == self.selection().start {
+            return Ok(());
+        }
+        let saved = self.clip.take();
+        self.copy_range(self.selection(), !copy);
+        let clip = self.clip.take();
+        self.select(to, false);
+        let result = self.try_paste_from(clip, None, &PasteSpecial::default());
+        self.clip = saved;
+        result
+    }
+
+    /// Insert Cells or Delete Cells: shifts the cells below (or right of)
+    /// the selection down (right) by the selection's height (width) to
+    /// make room, or up (left) over it to close the gap. Whole rows or
+    /// columns selected insert or delete lines instead. One undoable step;
+    /// formulas pointing at the shifted cells follow them.
+    pub fn shift_cells(&mut self, insert: bool, axis: Axis) -> Result<(), MergeError> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let (whole_cols, whole_rows) = self.whole_lines();
+        if whole_rows || whole_cols {
+            let axis = if whole_cols { Axis::Cols } else { Axis::Rows };
+            let result = if insert {
+                self.insert_lines(axis)
+            } else {
+                self.delete_lines(axis)
+            };
+            return result.map_err(|_| MergeError::PartOfMerge);
+        }
+        let s = self.selection();
+        let Some(used) = self.book.used_range(self.sheet) else {
+            if !insert {
+                self.delete();
+            }
+            return Ok(());
+        };
+        let undo_len = self.undo.len();
+        let saved = self.clip.take();
+        // The block that moves: everything in the selection's lanes from
+        // the selection (insert) or just past it (delete) to the data's end.
+        let (block, to) = match (axis, insert) {
+            (Axis::Rows, true) => (
+                CellRange::new(
+                    s.start,
+                    CellRef::new(used.end.row.max(s.end.row), s.end.col),
+                ),
+                s.start.offset(i64::from(s.rows()), 0),
+            ),
+            (Axis::Rows, false) => (
+                CellRange::new(
+                    CellRef::new(s.end.row + 1, s.start.col),
+                    CellRef::new(used.end.row.max(s.end.row + 1), s.end.col),
+                ),
+                s.start,
+            ),
+            (Axis::Cols, true) => (
+                CellRange::new(
+                    s.start,
+                    CellRef::new(s.end.row, used.end.col.max(s.end.col)),
+                ),
+                s.start.offset(0, i64::from(s.cols())),
+            ),
+            (Axis::Cols, false) => (
+                CellRange::new(
+                    CellRef::new(s.start.row, s.end.col + 1),
+                    CellRef::new(s.end.row, used.end.col.max(s.end.col + 1)),
+                ),
+                s.start,
+            ),
+        };
+        if !insert {
+            self.delete();
+        }
+        let has_data = match axis {
+            Axis::Rows => block.start.row <= used.end.row,
+            Axis::Cols => block.start.col <= used.end.col,
+        };
+        let result = if has_data {
+            self.copy_range(block, true);
+            let clip = self.clip.take();
+            self.select(to, false);
+            self.try_paste_from(clip, None, &PasteSpecial::default())
+        } else {
+            Ok(())
+        };
+        self.clip = saved;
+        self.select(s.start, false);
+        self.select(s.end, true);
+        self.merge_changes_since(undo_len);
+        result
+    }
+
+    /// Folds the undo steps pushed since the stack was `undo_len` long
+    /// into one, so a command made of several edits undoes at once.
+    fn merge_changes_since(&mut self, undo_len: usize) {
+        if self.undo.len() <= undo_len + 1 {
+            return;
+        }
+        let steps = self.undo.split_off(undo_len);
+        let mut combined: Option<Change> = None;
+        for step in steps {
+            combined = Some(match combined {
+                None => step,
+                Some(mut first) => {
+                    // Undo runs the later step's inverse first; the
+                    // snapshots of the first step are the ones to restore.
+                    let mut edits = step.edits;
+                    edits.extend(first.edits);
+                    first.edits = edits;
+                    first.formats = first.formats.or(step.formats);
+                    first.validation = first.validation.or(step.validation);
+                    first.links = first.links.or(step.links);
+                    first.notes = first.notes.or(step.notes);
+                    first.size = first.size.or(step.size);
+                    first
+                }
+            });
+        }
+        if let Some(change) = combined {
+            self.undo.push(change);
+        }
     }
 
     /// [`GridState::try_paste`], ignoring a refusal.
@@ -996,5 +1129,91 @@ mod tests {
         assert_eq!(other.input(at("B2")), Some("=1+1"));
         // The cut did not take place in the window that pasted.
         assert_eq!(s.input(at("A1")), Some("=1+1"));
+    }
+
+    #[test]
+    fn dragging_a_selection_moves_or_copies_it() {
+        let mut s = state();
+        s.set_cell(at("A1"), "1").unwrap();
+        s.set_cell(at("A2"), "=A1+1").unwrap();
+        s.set_cell(at("C1"), "=A2").unwrap();
+        s.select(at("A1"), false);
+        s.copy(false).unwrap();
+        let marquee = s.clip_range();
+        select(&mut s, "A1", "A2");
+        s.move_selection(at("D4"), false).unwrap();
+        assert_eq!(s.input(at("A1")), None);
+        assert_eq!(s.input(at("D5")), Some("=D4+1"));
+        assert_eq!(s.input(at("C1")), Some("=D5"), "references follow a move");
+        assert_eq!(s.selection(), CellRange::new(at("D4"), at("D5")));
+        assert_eq!(s.clip_range(), marquee, "the clipboard is untouched");
+        s.move_selection(at("F1"), true).unwrap();
+        assert_eq!(s.input(at("D4")), Some("1"), "a copy leaves the source");
+        assert_eq!(s.input(at("F2")), Some("=F1+1"));
+        s.undo();
+        assert_eq!(s.input(at("F2")), None);
+        s.undo();
+        assert_eq!(s.input(at("A2")), Some("=A1+1"));
+        assert_eq!(s.input(at("C1")), Some("=A2"));
+    }
+
+    #[test]
+    fn inserting_and_deleting_cells_shifts_the_rest_of_the_lane() {
+        let mut s = state();
+        for (cell, input) in [
+            ("A1", "a"),
+            ("A2", "b"),
+            ("A3", "c"),
+            ("B1", "=A3"),
+            ("B2", "x"),
+        ] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.select(at("A2"), false);
+        s.toggle_font(FontToggle::Bold);
+        s.shift_cells(true, Axis::Rows).unwrap();
+        assert_eq!(s.input(at("A2")), None);
+        assert_eq!(s.input(at("A3")), Some("b"));
+        assert_eq!(s.input(at("A4")), Some("c"));
+        assert_eq!(s.input(at("B1")), Some("=A4"), "references follow");
+        assert_eq!(s.input(at("B2")), Some("x"), "other columns stay");
+        assert!(s.style_at(at("A3")).bold, "styles move with the cells");
+        assert_eq!(s.selection(), CellRange::single(at("A2")));
+        s.undo();
+        assert_eq!(s.input(at("A2")), Some("b"));
+        assert_eq!(s.input(at("A3")), Some("c"));
+        assert_eq!(s.input(at("B1")), Some("=A3"));
+        assert!(s.style_at(at("A2")).bold);
+
+        // Delete A1 shifting up: b and c move up, the last cell empties.
+        s.select(at("A1"), false);
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert_eq!(s.input(at("A1")), Some("b"));
+        assert_eq!(s.input(at("A2")), Some("c"));
+        assert_eq!(s.input(at("A3")), None);
+        assert_eq!(s.input(at("B1")), Some("=A2"));
+        s.undo();
+        assert_eq!(s.input(at("A1")), Some("a"));
+        assert_eq!(s.input(at("A3")), Some("c"));
+
+        // Shift right and left.
+        s.select(at("A1"), false);
+        s.shift_cells(true, Axis::Cols).unwrap();
+        assert_eq!(s.input(at("A1")), None);
+        assert_eq!(s.input(at("B1")), Some("a"));
+        assert_eq!(s.input(at("C1")), Some("=A3"));
+        s.shift_cells(false, Axis::Cols).unwrap();
+        assert_eq!(s.input(at("A1")), Some("a"));
+        assert_eq!(s.input(at("B1")), Some("=A3"));
+        assert_eq!(s.input(at("C1")), None);
+
+        // Deleting with nothing beyond just clears.
+        s.select(at("A3"), false);
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert_eq!(s.input(at("A3")), None);
+        // Whole rows insert lines.
+        s.select_rows(0, false);
+        s.shift_cells(true, Axis::Rows).unwrap();
+        assert_eq!(s.input(at("A2")), Some("a"));
     }
 }

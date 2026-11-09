@@ -305,6 +305,8 @@ pub struct GridState {
     /// Rows fitted to wrapped text, per sheet (see
     /// [`GridState::fit_wrapped_rows`]).
     fitted: HashMap<SheetId, Fitted>,
+    /// The lists the fill handle steps words through.
+    custom_lists: Vec<Vec<String>>,
     /// Width of a digit in the grid's font, in pixels: converts column
     /// widths, which files store in characters, to pixels.
     digit_width: f32,
@@ -367,6 +369,7 @@ impl GridState {
             viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
             fitted: HashMap::new(),
+            custom_lists: zcel_core::fill::default_lists(),
             digit_width: 7.,
             validating: validation::Validating::default(),
             conditional: Default::default(),
