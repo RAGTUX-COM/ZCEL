@@ -1085,8 +1085,18 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   packed size, checked against the declared sizes on opening and against
   the real bytes while inflating; `Error::PackageTooLarge` says which
   limit and which part.
-- **M** Multi-threaded recalculation of independent dependency-graph levels,
-  once the engine moves from `Rc`/`RefCell` to `Arc` or an arena.
+- **M** ~~Multi-threaded recalculation of independent dependency-graph levels,
+  once the engine moves from `Rc`/`RefCell` to `Arc` or an arena.~~ Done
+  2026-11-09. The book is `Sync` (the `Rc`s left are inside one
+  evaluation), so the formulas that become ready together, which read
+  nothing of each other, are evaluated on up to eight threads against
+  the book as it stands when there are 2,048 or more of them, and their
+  results stored one by one in the batch's order, so the outcome does
+  not depend on how the threads ran. A formula that turns out to read
+  another of its batch (OFFSET, INDIRECT) runs again once that one is
+  stored. `ZCEL_CALC_THREADS=1` turns the threads off. Full
+  recalculation of the million-cell workbook went from 67 ms to 30 ms;
+  what is left is building the order and the chains, which are serial.
 - **M** ~~Render path: cache shaped text per cell and revision; consider a
   canvas-style paint for the grid body instead of one element per cell.~~
   Done 2026-11-09 with the canvas (`zcel/src/workbook/plain.rs`): a cell
