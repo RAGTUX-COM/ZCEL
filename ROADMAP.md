@@ -201,8 +201,15 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   indent included, clipped to the cells it may cover; a cell already
   spilled over from the left is not free to text from its right. Shrunk
   text no longer spills.
-- **M** Scrollbars, horizontal and vertical, with proportional thumbs over
-  the used range plus a margin.
+- **M** ~~Scrollbars, horizontal and vertical, with proportional thumbs over
+  the used range plus a margin.~~ Done 2026-11-09. `GridState::scroll_bar`
+  (`state/scroll.rs`) gives each axis a `ScrollBar`: the lines from the
+  first scrolling one to half a screen past the used range or the
+  current view, whichever reaches further; `ScrollBar::thumb` and
+  `line_at` are the pure, tested geometry. The grid draws translucent
+  lanes over the far edges of the cell area (`Workbook::scrollbar`);
+  the thumb drags (`Drag::Scroll`, with the bar's extent frozen for the
+  drag so the thumb stays under the pointer) and the lane pages.
 - **S** ~~Gridlines toggle and Show Formulas mode; read `showGridLines` from
   `sheetView`.~~ Done 2026-11-09. Both are per-sheet settings in `Book`
   (`show_gridlines`, `show_formulas`), read from the first `sheetView`'s
