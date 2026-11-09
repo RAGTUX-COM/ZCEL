@@ -45,7 +45,8 @@ implicit intersection to a legacy formula), `e` the error for error cells
 (whose `v` is null), and `array` the range of a CSE array formula.
 
 **enter** opens the file, has Excel itself enter formulas and defined names
-(`'Sheet1!A1=SUM(1,2)'` for a cell, `'Name=LAMBDA(x,x+1)'` for a name) and
+(`'Sheet1!A1=SUM(1,2)'` for a cell, `'Name=LAMBDA(x,x+1)'` for a name,
+`'fmt:Sheet1!A1=0.00'` for a number format) and
 saves as `OUT`, so the file holds what Excel stores for what is typed. That
 is how the LAMBDA storage forms were found (`_xlop.y` for an optional
 parameter, `_xleta.SQRT` for a function passed by name), and how

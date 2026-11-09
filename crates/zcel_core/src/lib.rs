@@ -35,7 +35,7 @@ pub use conditional::{
     IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold, ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
-pub use format::{DateSystem, NumberFormat};
+pub use format::{DateSystem, NumberFormat, Rendered};
 pub use formula::FormulaError;
 pub use lines::{Axis, LineEdit, LinesError};
 pub use panes::Frozen;

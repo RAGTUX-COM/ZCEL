@@ -892,12 +892,29 @@ lost; see M0):
 
 **Number formats** (`zcel_core/src/format.rs`):
 
-- **M** Fractions `# ?/?`, `# ??/16`.
-- **S** Conditional sections `[>100]`, colours `[Red]` reaching the renderer,
+- **M** ~~Fractions `# ?/?`, `# ??/16`.~~ Done 2026-11-09: denominators
+  by placeholder count (the last continued-fraction convergent that
+  fits, as Excel picks: `7.0625` with `?/?` is `7`, not `7 1/9`) or fixed
+  (`?/16`, `?/100`), improper fractions without an integer part, blanks
+  as wide as the placeholders, rounding up into the whole.
+- **S** ~~Conditional sections `[>100]`, colours `[Red]` reaching the renderer,
   text sections and `@`, `?` padding in the integer part, fractional seconds,
-  engineering notation, literals inside digit runs.
-- **M** Accounting alignment (`*` fill and `_x` padding, width-aware).
-- **M** Locale: LCIDs, localised month and day names, `[$-x-sysdate]`.
+  engineering notation, literals inside digit runs.~~ Done 2026-11-09, with
+  Excel's rules for which section a value takes and when it keeps its
+  sign; `NumberFormat::render` returns the colour (`[Red]`, `[ColorN]`
+  from the 56-colour palette), which the grid draws when the cell has no
+  font colour of its own; engineering exponents are multiples of the
+  integer placeholder count.
+- **M** ~~Accounting alignment (`*` fill and `_x` padding, width-aware).~~
+  Done 2026-11-09: `render` reports where the fill goes, and the grid
+  draws the text in two parts with the fill character repeated between
+  them. `_x` is still a plain space, not the width of `x`.
+- **M** ~~Locale: LCIDs, localised month and day names, `[$-x-sysdate]`.~~
+  Done 2026-11-09 for 18 languages (English, German, French, Italian,
+  Spanish, Dutch, Portuguese, Swedish, Danish, Norwegian, Finnish, Polish,
+  Russian, Czech, Hungarian, Japanese, Chinese, Korean); other LCIDs fall
+  back to English, and `[$-x-sysdate]` and the `F800`/`F400` system tags
+  use the format that follows them. Number separators stay en-US.
 - **L** Locale-aware formula entry (`;` separators, `,` decimals, localised
   function names) if non-English users become a target.
 

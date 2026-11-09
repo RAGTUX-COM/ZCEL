@@ -1,11 +1,12 @@
 //! Number formats in spreadsheet format-code syntax, and date serials.
 //!
-//! Supported: up to four `;` sections (positive; negative; zero; text),
-//! digit placeholders `0 # ?`, `.`, thousands `,`, `%`, scientific `E+00`,
-//! quoted or `\`-escaped literals, `[Color]` tags (ignored), `@`, `General`,
-//! and the date/time tokens `y m d h s AM/PM A/P [h] [m] [s]`.
-//! Literals inside a run of digit placeholders (as in phone-number formats)
-//! are not supported; literals before and after the number are.
+//! Supported: up to four `;` sections (positive; negative; zero; text, or
+//! with `[>100]` conditions), digit placeholders `0 # ?`, `.`, thousands
+//! `,`, `%`, scientific and engineering `E+00`, fractions `# ?/?` and
+//! `# ?/16`, quoted or `\`-escaped literals (also inside digit runs, as in
+//! phone-number formats), `[Color]` tags, `*x` fill, `_x` padding, `@`,
+//! `General`, the date/time tokens `y m d h s AM/PM A/P [h] [m] [s]`, and
+//! `[$-LCID]` tags for month and day names in other languages.
 //!
 //! Dates are serial day numbers in the 1900 date system, where `1` is
 //! 1900-01-01 and, as in other spreadsheets, `60` is the nonexistent
@@ -13,6 +14,7 @@
 
 use std::fmt;
 
+use crate::style::Color;
 use crate::value::format_general;
 
 /// A parsed number format.
@@ -61,9 +63,11 @@ enum DatePart {
     Minute2,
     Second,
     Second2,
-    ElapsedHours,
-    ElapsedMinutes,
-    ElapsedSeconds,
+    /// `[h]`, `[mm]`, `[s]`: whole hours, minutes or seconds of the span,
+    /// at least this many digits.
+    ElapsedHours(usize),
+    ElapsedMinutes(usize),
+    ElapsedSeconds(usize),
     AmPm,
     AP,
 }
@@ -81,14 +85,69 @@ enum Token {
         always_sign: bool,
         digits: usize,
     },
+    /// The `/` of a fraction, `# ?/?`.
+    Slash,
+    /// `*x`: x repeated to fill the cell's width.
+    Fill(char),
     Date(DatePart),
     Text,
     General,
 }
 
+/// A `[>100]` condition on a section.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Condition {
+    op: Cmp,
+    value: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cmp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+impl Condition {
+    fn parse(text: &str) -> Option<Self> {
+        let ops = [
+            ("<=", Cmp::Le),
+            (">=", Cmp::Ge),
+            ("<>", Cmp::Ne),
+            ("<", Cmp::Lt),
+            (">", Cmp::Gt),
+            ("=", Cmp::Eq),
+        ];
+        let (op, rest) = ops
+            .iter()
+            .find_map(|(prefix, op)| text.strip_prefix(prefix).map(|r| (*op, r)))?;
+        let value: f64 = rest.trim().parse().ok()?;
+        Some(Self { op, value })
+    }
+
+    fn matches(self, n: f64) -> bool {
+        match self.op {
+            Cmp::Lt => n < self.value,
+            Cmp::Le => n <= self.value,
+            Cmp::Gt => n > self.value,
+            Cmp::Ge => n >= self.value,
+            Cmp::Eq => n == self.value,
+            Cmp::Ne => n != self.value,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 struct Section {
     tokens: Vec<Token>,
+    condition: Option<Condition>,
+    /// `[Red]`, `[Color10]`: the colour the text draws in.
+    color: Option<Color>,
+    /// `[$-407]`: the language of month and day names.
+    locale: Option<u32>,
 }
 
 impl Section {
@@ -111,31 +170,582 @@ impl Section {
                 )
             })
     }
+
+    /// A fraction section: a `/` between digit placeholders and no point.
+    fn is_fraction(&self) -> bool {
+        self.tokens.contains(&Token::Slash) && !self.tokens.contains(&Token::Point)
+    }
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
+/// A number as a format shows it: its text, where a `*x` fill goes (the
+/// byte offset in the text and the character to repeat there), and the
+/// colour a `[Red]`-style tag asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendered {
+    pub text: String,
+    pub fill: Option<(usize, char)>,
+    pub color: Option<Color>,
+}
+
+/// Excel's 56-colour palette, for `[ColorN]`.
+const PALETTE: [u32; 56] = [
+    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x800000,
+    0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080, 0x9999FF, 0x993366,
+    0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF, 0x000080, 0xFF00FF, 0xFFFF00,
+    0x00FFFF, 0x800080, 0x800000, 0x008080, 0x0000FF, 0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99,
+    0x99CCFF, 0xFF99CC, 0xCC99FF, 0xFFCC99, 0x3366FF, 0x33CCCC, 0x99CC00, 0xFFCC00, 0xFF9900,
+    0xFF6600, 0x666699, 0x969696, 0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366,
+    0x333399, 0x333333,
 ];
-const WEEKDAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
+
+/// The colour a `[...]` tag names, if it names one.
+fn tag_color(tag: &str) -> Option<Color> {
+    let rgb = match tag {
+        "black" => 0x000000,
+        "white" => 0xFFFFFF,
+        "red" => 0xFF0000,
+        "green" => 0x00FF00,
+        "blue" => 0x0000FF,
+        "yellow" => 0xFFFF00,
+        "magenta" => 0xFF00FF,
+        "cyan" => 0x00FFFF,
+        _ => {
+            let n: usize = tag.strip_prefix("color")?.parse().ok()?;
+            return PALETTE.get(n.checked_sub(1)?).map(|rgb| Color::rgb(*rgb));
+        }
+    };
+    Some(Color::rgb(rgb))
+}
+
+/// Month and day names in one language.
+struct Names {
+    months: [&'static str; 12],
+    months_short: [&'static str; 12],
+    days: [&'static str; 7],
+    days_short: [&'static str; 7],
+}
+
+const ENGLISH: Names = Names {
+    months: [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ],
+    months_short: [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ],
+    days: [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ],
+    days_short: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+};
+
+const GERMAN: Names = Names {
+    months: [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ],
+    months_short: [
+        "Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
+    ],
+    days: [
+        "Sonntag",
+        "Montag",
+        "Dienstag",
+        "Mittwoch",
+        "Donnerstag",
+        "Freitag",
+        "Samstag",
+    ],
+    days_short: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
+};
+
+const FRENCH: Names = Names {
+    months: [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre",
+    ],
+    months_short: [
+        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+        "déc.",
+    ],
+    days: [
+        "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
+    ],
+    days_short: ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."],
+};
+
+const ITALIAN: Names = Names {
+    months: [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ],
+    months_short: [
+        "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
+    ],
+    days: [
+        "domenica",
+        "lunedì",
+        "martedì",
+        "mercoledì",
+        "giovedì",
+        "venerdì",
+        "sabato",
+    ],
+    days_short: ["dom", "lun", "mar", "mer", "gio", "ven", "sab"],
+};
+
+const SPANISH: Names = Names {
+    months: [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+    ],
+    months_short: [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+    ],
+    days: [
+        "domingo",
+        "lunes",
+        "martes",
+        "miércoles",
+        "jueves",
+        "viernes",
+        "sábado",
+    ],
+    days_short: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
+};
+
+const DUTCH: Names = Names {
+    months: [
+        "januari",
+        "februari",
+        "maart",
+        "april",
+        "mei",
+        "juni",
+        "juli",
+        "augustus",
+        "september",
+        "oktober",
+        "november",
+        "december",
+    ],
+    months_short: [
+        "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+    ],
+    days: [
+        "zondag",
+        "maandag",
+        "dinsdag",
+        "woensdag",
+        "donderdag",
+        "vrijdag",
+        "zaterdag",
+    ],
+    days_short: ["zo", "ma", "di", "wo", "do", "vr", "za"],
+};
+
+const PORTUGUESE: Names = Names {
+    months: [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro",
+    ],
+    months_short: [
+        "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez",
+    ],
+    days: [
+        "domingo",
+        "segunda-feira",
+        "terça-feira",
+        "quarta-feira",
+        "quinta-feira",
+        "sexta-feira",
+        "sábado",
+    ],
+    days_short: ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"],
+};
+
+const SWEDISH: Names = Names {
+    months: [
+        "januari",
+        "februari",
+        "mars",
+        "april",
+        "maj",
+        "juni",
+        "juli",
+        "augusti",
+        "september",
+        "oktober",
+        "november",
+        "december",
+    ],
+    months_short: [
+        "jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+    ],
+    days: [
+        "söndag", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag",
+    ],
+    days_short: ["sön", "mån", "tis", "ons", "tor", "fre", "lör"],
+};
+
+const DANISH: Names = Names {
+    months: [
+        "januar",
+        "februar",
+        "marts",
+        "april",
+        "maj",
+        "juni",
+        "juli",
+        "august",
+        "september",
+        "oktober",
+        "november",
+        "december",
+    ],
+    months_short: [
+        "jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+    ],
+    days: [
+        "søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag",
+    ],
+    days_short: ["søn", "man", "tir", "ons", "tor", "fre", "lør"],
+};
+
+const NORWEGIAN: Names = Names {
+    months: [
+        "januar",
+        "februar",
+        "mars",
+        "april",
+        "mai",
+        "juni",
+        "juli",
+        "august",
+        "september",
+        "oktober",
+        "november",
+        "desember",
+    ],
+    months_short: [
+        "jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des",
+    ],
+    days: [
+        "søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag",
+    ],
+    days_short: ["søn", "man", "tir", "ons", "tor", "fre", "lør"],
+};
+
+const FINNISH: Names = Names {
+    months: [
+        "tammikuu",
+        "helmikuu",
+        "maaliskuu",
+        "huhtikuu",
+        "toukokuu",
+        "kesäkuu",
+        "heinäkuu",
+        "elokuu",
+        "syyskuu",
+        "lokakuu",
+        "marraskuu",
+        "joulukuu",
+    ],
+    months_short: [
+        "tammi", "helmi", "maalis", "huhti", "touko", "kesä", "heinä", "elo", "syys", "loka",
+        "marras", "joulu",
+    ],
+    days: [
+        "sunnuntai",
+        "maanantai",
+        "tiistai",
+        "keskiviikko",
+        "torstai",
+        "perjantai",
+        "lauantai",
+    ],
+    days_short: ["su", "ma", "ti", "ke", "to", "pe", "la"],
+};
+
+const POLISH: Names = Names {
+    months: [
+        "styczeń",
+        "luty",
+        "marzec",
+        "kwiecień",
+        "maj",
+        "czerwiec",
+        "lipiec",
+        "sierpień",
+        "wrzesień",
+        "październik",
+        "listopad",
+        "grudzień",
+    ],
+    months_short: [
+        "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
+    ],
+    days: [
+        "niedziela",
+        "poniedziałek",
+        "wtorek",
+        "środa",
+        "czwartek",
+        "piątek",
+        "sobota",
+    ],
+    days_short: ["N", "Pn", "Wt", "Śr", "Cz", "Pt", "So"],
+};
+
+const RUSSIAN: Names = Names {
+    months: [
+        "январь",
+        "февраль",
+        "март",
+        "апрель",
+        "май",
+        "июнь",
+        "июль",
+        "август",
+        "сентябрь",
+        "октябрь",
+        "ноябрь",
+        "декабрь",
+    ],
+    months_short: [
+        "янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
+    ],
+    days: [
+        "воскресенье",
+        "понедельник",
+        "вторник",
+        "среда",
+        "четверг",
+        "пятница",
+        "суббота",
+    ],
+    days_short: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
+};
+
+const CZECH: Names = Names {
+    months: [
+        "leden",
+        "únor",
+        "březen",
+        "duben",
+        "květen",
+        "červen",
+        "červenec",
+        "srpen",
+        "září",
+        "říjen",
+        "listopad",
+        "prosinec",
+    ],
+    months_short: [
+        "led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro",
+    ],
+    days: [
+        "neděle",
+        "pondělí",
+        "úterý",
+        "středa",
+        "čtvrtek",
+        "pátek",
+        "sobota",
+    ],
+    days_short: ["ne", "po", "út", "st", "čt", "pá", "so"],
+};
+
+const HUNGARIAN: Names = Names {
+    months: [
+        "január",
+        "február",
+        "március",
+        "április",
+        "május",
+        "június",
+        "július",
+        "augusztus",
+        "szeptember",
+        "október",
+        "november",
+        "december",
+    ],
+    months_short: [
+        "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.",
+        "dec.",
+    ],
+    days: [
+        "vasárnap",
+        "hétfő",
+        "kedd",
+        "szerda",
+        "csütörtök",
+        "péntek",
+        "szombat",
+    ],
+    days_short: ["V", "H", "K", "Sze", "Cs", "P", "Szo"],
+};
+
+const JAPANESE: Names = Names {
+    months: [
+        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
+    ],
+    months_short: [
+        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
+    ],
+    days: [
+        "日曜日",
+        "月曜日",
+        "火曜日",
+        "水曜日",
+        "木曜日",
+        "金曜日",
+        "土曜日",
+    ],
+    days_short: ["日", "月", "火", "水", "木", "金", "土"],
+};
+
+const CHINESE: Names = Names {
+    months: [
+        "一月",
+        "二月",
+        "三月",
+        "四月",
+        "五月",
+        "六月",
+        "七月",
+        "八月",
+        "九月",
+        "十月",
+        "十一月",
+        "十二月",
+    ],
+    months_short: [
+        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
+    ],
+    days: [
+        "星期日",
+        "星期一",
+        "星期二",
+        "星期三",
+        "星期四",
+        "星期五",
+        "星期六",
+    ],
+    days_short: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+};
+
+const KOREAN: Names = Names {
+    months: [
+        "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
+    ],
+    months_short: [
+        "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
+    ],
+    days: [
+        "일요일",
+        "월요일",
+        "화요일",
+        "수요일",
+        "목요일",
+        "금요일",
+        "토요일",
+    ],
+    days_short: ["일", "월", "화", "수", "목", "금", "토"],
+};
+
+/// The names for a `[$-LCID]` tag, by the language in its low ten bits;
+/// English for languages not listed.
+fn names_for(locale: Option<u32>) -> &'static Names {
+    match locale.map_or(0x09, |l| l & 0x3FF) {
+        0x07 => &GERMAN,
+        0x0C => &FRENCH,
+        0x10 => &ITALIAN,
+        0x0A => &SPANISH,
+        0x13 => &DUTCH,
+        0x16 => &PORTUGUESE,
+        0x1D => &SWEDISH,
+        0x06 => &DANISH,
+        0x14 => &NORWEGIAN,
+        0x0B => &FINNISH,
+        0x15 => &POLISH,
+        0x19 => &RUSSIAN,
+        0x05 => &CZECH,
+        0x0E => &HUNGARIAN,
+        0x11 => &JAPANESE,
+        0x04 => &CHINESE,
+        0x12 => &KOREAN,
+        _ => &ENGLISH,
+    }
+}
 
 /// The largest serial a date format can show: 9999-12-31.
 const MAX_DATE_SERIAL: f64 = 2_958_465.0;
@@ -179,29 +789,96 @@ impl NumberFormat {
 
     /// Formats a number for display, reading date serials in `system`.
     pub fn format_in(&self, n: f64, system: DateSystem) -> String {
-        let (section, value, signed) = match (self.sections.len(), n) {
-            (0, _) => return format_general(n),
-            (_, n) if n < 0. && self.sections.len() >= 2 => (&self.sections[1], -n, false),
-            (len, n) if n == 0. && len >= 3 => (&self.sections[2], n, false),
-            _ => (&self.sections[0], n, true),
+        self.render(n, system).text
+    }
+
+    /// Formats a number for display, with where its fill goes and the
+    /// colour its section asks for.
+    pub fn render(&self, n: f64, system: DateSystem) -> Rendered {
+        let Some((section, value, signed)) = self.choose(n) else {
+            return Rendered {
+                text: "#####".to_owned(),
+                fill: None,
+                color: None,
+            };
         };
-        if section.is_general() || section.is_text() {
+        let mut rendered = if section.is_general() || section.is_text() {
             let text = format_general(if signed { value } else { value.abs() });
-            return with_literals(section, &text);
+            with_literals(section, &text)
+        } else if section.is_date() {
+            format_date(section, value, system)
+        } else {
+            let mut out = format_number(section, value.abs());
+            let negative =
+                signed && value < 0. && out.text.chars().any(|c| c.is_ascii_digit() && c != '0');
+            if negative {
+                out.text.insert(0, '-');
+                if let Some((at, _)) = &mut out.fill {
+                    *at += 1;
+                }
+            }
+            out
+        };
+        rendered.color = section.color;
+        rendered
+    }
+
+    /// The section a number shows with, the value it shows (negatives are
+    /// shown without their sign by the negative section and by sections
+    /// with conditions) and whether the sign still applies. `None` when
+    /// no section takes the number, which Excel shows as `####`.
+    fn choose(&self, n: f64) -> Option<(&Section, f64, bool)> {
+        let numeric: Vec<&Section> = self.sections.iter().filter(|s| !s.is_text()).collect();
+        if numeric.is_empty() {
+            return self.sections.first().map(|s| (s, n, true));
         }
-        if section.is_date() {
-            return format_date(section, value, system);
+        if numeric.len() == 1 {
+            // One section takes every number; its condition, when it
+            // holds, only drops the sign.
+            let section = numeric[0];
+            return Some(match section.condition {
+                Some(c) if c.matches(n) => (section, n.abs(), false),
+                _ => (section, n, true),
+            });
         }
-        let text = format_number(section, value.abs());
-        let negative = signed && value < 0. && text.chars().any(|c| c.is_ascii_digit() && c != '0');
-        if negative { format!("-{text}") } else { text }
+        if numeric.iter().any(|s| s.condition.is_some()) {
+            for (i, section) in numeric.iter().enumerate() {
+                match section.condition {
+                    Some(c) if c.matches(n) => return Some((section, n.abs(), false)),
+                    Some(_) => {}
+                    // A section without a condition takes what the others
+                    // left: in a list of three, the second is for negatives.
+                    None if numeric.len() >= 3 && i == 1 => {
+                        if n < 0. {
+                            return Some((section, n.abs(), false));
+                        }
+                    }
+                    None => return Some((section, n, true)),
+                }
+            }
+            return None;
+        }
+        Some(match (numeric.len(), n) {
+            (len, n) if n < 0. && len >= 2 => (numeric[1], -n, false),
+            (len, n) if n == 0. && len >= 3 => (numeric[2], n, false),
+            _ => (numeric[0], n, true),
+        })
+    }
+
+    /// The colour the format gives a number, from a `[Red]`-style tag on
+    /// the section that shows it.
+    pub fn color_for(&self, n: f64) -> Option<Color> {
+        self.choose(n).and_then(|(s, _, _)| s.color)
     }
 
     /// The same format with `delta` more (or fewer) decimal places in every
     /// numeric section, or `None` for formats without decimals to change
     /// (dates, text, General).
     pub fn with_decimals(&self, delta: i32) -> Option<Self> {
-        if self.is_general() || self.is_date() {
+        if self.is_general()
+            || self.is_date()
+            || self.sections.first().is_some_and(Section::is_fraction)
+        {
             return None;
         }
         let sections: Vec<String> = split_sections(&self.code)
@@ -243,7 +920,8 @@ fn split_sections(code: &str) -> Vec<String> {
 
 fn parse_section(code: &str) -> Section {
     let chars: Vec<char> = code.chars().collect();
-    let mut tokens = Vec::new();
+    let mut section = Section::default();
+    let tokens = &mut section.tokens;
     let mut i = 0;
     let lower = |c: char| c.to_ascii_lowercase();
     let run = |i: usize, c: char| chars[i..].iter().take_while(|ch| lower(**ch) == c).count();
@@ -286,23 +964,38 @@ fn parse_section(code: &str) -> Section {
                     .iter()
                     .position(|c| *c == ']')
                     .map_or(chars.len(), |p| i + p);
-                let inner: String = chars[i + 1..end]
-                    .iter()
-                    .collect::<String>()
-                    .to_ascii_lowercase();
-                match inner.as_str() {
-                    "h" | "hh" => tokens.push(Token::Date(DatePart::ElapsedHours)),
-                    "m" | "mm" => tokens.push(Token::Date(DatePart::ElapsedMinutes)),
-                    "s" | "ss" => tokens.push(Token::Date(DatePart::ElapsedSeconds)),
-                    // `[$€-407]` currency tags show their symbol.
-                    s if s.starts_with('$') => {
-                        let symbol: String = chars[i + 2..end]
-                            .iter()
-                            .take_while(|c| **c != '-')
-                            .collect();
-                        tokens.push(Token::Literal(symbol));
+                let inner: String = chars[i + 1..end].iter().collect();
+                let tag = inner.to_ascii_lowercase();
+                match tag.as_str() {
+                    t if t.starts_with('h') && t.chars().all(|c| c == 'h') => {
+                        tokens.push(Token::Date(DatePart::ElapsedHours(t.len())));
                     }
-                    _ => {} // colours and conditions
+                    t if t.starts_with('m') && t.chars().all(|c| c == 'm') => {
+                        tokens.push(Token::Date(DatePart::ElapsedMinutes(t.len())));
+                    }
+                    t if t.starts_with('s') && t.chars().all(|c| c == 's') => {
+                        tokens.push(Token::Date(DatePart::ElapsedSeconds(t.len())));
+                    }
+                    // `[$€-407]`: a currency symbol and a language;
+                    // `[$-409]` and `[$-x-sysdate]`: a language alone.
+                    t if t.starts_with('$') => {
+                        let (symbol, locale) =
+                            inner[1..].split_once('-').unwrap_or((&inner[1..], ""));
+                        if !symbol.is_empty() {
+                            tokens.push(Token::Literal(symbol.to_owned()));
+                        }
+                        if let Ok(lcid) = u32::from_str_radix(locale, 16) {
+                            section.locale = Some(lcid & 0xFFFF);
+                        }
+                    }
+                    t if t.starts_with(['<', '>', '=']) => {
+                        section.condition = Condition::parse(t);
+                    }
+                    t => {
+                        if let Some(color) = tag_color(t) {
+                            section.color = Some(color);
+                        }
+                    }
                 }
                 i = end + 1;
             }
@@ -326,6 +1019,12 @@ fn parse_section(code: &str) -> Section {
                 tokens.push(Token::Text);
                 i += 1;
             }
+            // `/` right after a digit placeholder starts a fraction's
+            // denominator; elsewhere it is a date separator or literal.
+            '/' if matches!(tokens.last(), Some(Token::Digit(_))) => {
+                tokens.push(Token::Slash);
+                i += 1;
+            }
             'E' | 'e' if matches!(chars.get(i + 1), Some('+' | '-')) => {
                 let always_sign = chars[i + 1] == '+';
                 let digits = chars[i + 2..]
@@ -343,7 +1042,12 @@ fn parse_section(code: &str) -> Section {
                 tokens.push(Token::Literal(" ".into()));
                 i += 2;
             }
-            '*' => i += 2, // fill character: ignored
+            '*' => {
+                if let Some(fill) = chars.get(i + 1) {
+                    tokens.push(Token::Fill(*fill));
+                }
+                i += 2;
+            }
             c if matches!(lower(c), 'y' | 'm' | 'd' | 'h' | 's') => {
                 let n = run(i, lower(c));
                 let part = match (lower(c), n) {
@@ -372,8 +1076,29 @@ fn parse_section(code: &str) -> Section {
             }
         }
     }
-    resolve_minutes(&mut tokens);
-    Section { tokens }
+    // The digits of a fixed denominator, `# ?/16`, were read as literals
+    // (its zeros, `# ?/10`, as placeholders): one literal holds them all.
+    if let Some(slash) = tokens.iter().position(|t| *t == Token::Slash)
+        && matches!(tokens.get(slash + 1), Some(Token::Literal(l)) if l.len() == 1 && l.chars().all(|c| c.is_ascii_digit()))
+    {
+        let mut k = slash + 1;
+        let mut digits = String::new();
+        loop {
+            match tokens.get(k) {
+                Some(Token::Literal(l))
+                    if l.len() == 1 && l.chars().all(|c| c.is_ascii_digit()) =>
+                {
+                    digits.push_str(l);
+                }
+                Some(Token::Digit('0')) => digits.push('0'),
+                _ => break,
+            }
+            k += 1;
+        }
+        tokens.splice(slash + 1..k, std::iter::once(Token::Literal(digits)));
+    }
+    resolve_minutes(tokens);
+    section
 }
 
 /// `m`/`mm` mean minutes right after hours or right before seconds.
@@ -393,7 +1118,7 @@ fn resolve_minutes(tokens: &mut [Token]) {
         let after_hour = matches!(
             prev,
             Some(Token::Date(
-                DatePart::Hour | DatePart::Hour2 | DatePart::ElapsedHours
+                DatePart::Hour | DatePart::Hour2 | DatePart::ElapsedHours(_)
             ))
         );
         let before_second = matches!(
@@ -410,36 +1135,277 @@ fn resolve_minutes(tokens: &mut [Token]) {
     }
 }
 
-/// Literal tokens of a General section wrapped around `text`.
-fn with_literals(section: &Section, text: &str) -> String {
-    let mut out = String::new();
+/// Literal tokens of a General or text section wrapped around `text`.
+fn with_literals(section: &Section, text: &str) -> Rendered {
+    let mut out = Rendered {
+        text: String::new(),
+        fill: None,
+        color: None,
+    };
     for token in &section.tokens {
         match token {
-            Token::General | Token::Text => out.push_str(text),
-            Token::Literal(s) => out.push_str(s),
+            Token::General | Token::Text => out.text.push_str(text),
+            Token::Literal(s) => out.text.push_str(s),
+            Token::Fill(c) => {
+                out.fill.get_or_insert((out.text.len(), *c));
+            }
             _ => {}
         }
     }
     out
 }
 
-fn format_number(section: &Section, value: f64) -> String {
+/// The digit placeholders of `tokens[range]`.
+fn placeholders(tokens: &[Token], range: std::ops::Range<usize>) -> Vec<char> {
+    tokens[range]
+        .iter()
+        .filter_map(|t| match t {
+            Token::Digit(c) => Some(*c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The digits of a whole number laid over its placeholders from the
+/// right, as a block: leading placeholders without a digit show `0` for
+/// `0`, a space for `?`, nothing for `#`; digits beyond the placeholders
+/// come first.
+fn lay_integer(digits: &str, placeholders: &[char], grouping: bool) -> String {
+    let mut text = if digits == "0" && !placeholders.contains(&'0') {
+        String::new()
+    } else {
+        digits.to_owned()
+    };
+    if grouping {
+        text = group_thousands(&text);
+    }
+    let shown = if text.is_empty() { 0 } else { digits.len() };
+    let missing = placeholders.len().saturating_sub(shown);
+    let mut pad = String::new();
+    for p in &placeholders[..missing] {
+        match p {
+            '0' => pad.push('0'),
+            '?' => pad.push(' '),
+            _ => {}
+        }
+    }
+    pad + &text
+}
+
+/// A fraction's numerator or denominator over its placeholders: `?`
+/// pads with spaces (on the left for a numerator, the right for a
+/// denominator), `0` with zeros.
+fn lay_fraction_part(digits: &str, placeholders: &[char], numerator: bool) -> String {
+    let missing = placeholders.len().saturating_sub(digits.len());
+    let pad: String = placeholders
+        .iter()
+        .take(missing)
+        .filter_map(|p| match p {
+            '0' => Some('0'),
+            '?' => Some(' '),
+            _ => None,
+        })
+        .collect();
+    if numerator {
+        pad + digits
+    } else {
+        let spaces: String = pad.chars().map(|_| ' ').collect();
+        digits.to_owned() + &spaces
+    }
+}
+
+/// The fraction for `x` (in `[0, 1)`) with a denominator no larger than
+/// `max`: the last convergent of its continued fraction that fits, which
+/// is how Excel chooses (it takes no semiconvergents: 7.0625 with `?/?`
+/// shows `7`, not `7 1/9`).
+fn nearest_fraction(x: f64, max: u64) -> (u64, u64) {
+    let (mut h0, mut h1, mut k0, mut k1) = (0u64, 1u64, 1u64, 0u64);
+    let (mut best_n, mut best_d) = (0u64, 1u64);
+    let mut rest = x;
+    for _ in 0..64 {
+        let a = rest.floor();
+        if a >= u64::MAX as f64 {
+            break;
+        }
+        let a = a as u64;
+        let (Some(h2), Some(k2)) = (
+            a.checked_mul(h1).and_then(|v| v.checked_add(h0)),
+            a.checked_mul(k1).and_then(|v| v.checked_add(k0)),
+        ) else {
+            break;
+        };
+        if k2 > max {
+            break;
+        }
+        (h0, h1, k0, k1) = (h1, h2, k1, k2);
+        (best_n, best_d) = (h1, k1);
+        let frac = rest - a as f64;
+        if frac < 1e-12 {
+            break;
+        }
+        rest = 1. / frac;
+    }
+    (best_n, best_d)
+}
+
+/// A number in a fraction section, `# ?/?`, `# ??/16` or `?/?`.
+fn format_fraction(section: &Section, value: f64) -> Rendered {
+    let tokens = &section.tokens;
+    let slash = tokens
+        .iter()
+        .position(|t| *t == Token::Slash)
+        .expect("a fraction has a slash");
+    // The numerator is the digit run right before the slash; integer
+    // placeholders come before that run.
+    let num_start = (0..slash)
+        .rev()
+        .take_while(|&i| matches!(tokens[i], Token::Digit(_)))
+        .last()
+        .unwrap_or(slash);
+    let num_places = placeholders(tokens, num_start..slash);
+    let int_places = placeholders(tokens, 0..num_start);
+    let (den_places, fixed, den_end) = match tokens.get(slash + 1) {
+        Some(Token::Literal(l)) if l.chars().all(|c| c.is_ascii_digit()) => {
+            (Vec::new(), l.parse::<u64>().ok(), slash + 2)
+        }
+        _ => {
+            let end = (slash + 1..tokens.len())
+                .take_while(|&i| matches!(tokens[i], Token::Digit(_)))
+                .last()
+                .map_or(slash + 1, |i| i + 1);
+            (placeholders(tokens, slash + 1..end), None, end)
+        }
+    };
+    let (whole, part) = if int_places.is_empty() {
+        (None, value)
+    } else {
+        (Some(value.floor()), value.fract())
+    };
+    let (mut numerator, denominator) = match fixed {
+        Some(d) if d > 0 => ((part * d as f64).round() as u64, d),
+        _ => {
+            let max = 10u64.pow(den_places.len().clamp(1, 9) as u32) - 1;
+            nearest_fraction(part, max)
+        }
+    };
+    let mut whole = whole;
+    if numerator == denominator && numerator > 0 {
+        // The part rounded up to a whole one.
+        numerator = 0;
+        if let Some(w) = &mut whole {
+            *w += 1.;
+        }
+    }
+    let show_fraction = whole.is_none() || numerator > 0;
+    let whole_text = match whole {
+        Some(w) if w == 0. && numerator == 0 => "0".to_owned(),
+        Some(w) => lay_integer(&format!("{w:.0}"), &int_places, false),
+        None => String::new(),
+    };
+    let (num_text, den_text) = if show_fraction {
+        let den = match fixed {
+            Some(d) => d.to_string(),
+            None => denominator.to_string(),
+        };
+        (
+            lay_fraction_part(&numerator.to_string(), &num_places, true),
+            if fixed.is_some() {
+                den
+            } else {
+                lay_fraction_part(&den, &den_places, false)
+            },
+        )
+    } else {
+        // Blank, as wide as the placeholders.
+        let width = num_places.len() + 1 + fixed.map_or(den_places.len(), |d| d.to_string().len());
+        (" ".repeat(width), String::new())
+    };
+    let mut out = Rendered {
+        text: String::new(),
+        fill: None,
+        color: None,
+    };
+    let mut whole_done = false;
+    for (i, token) in tokens.iter().enumerate() {
+        if i == num_start {
+            out.text.push_str(&num_text);
+            if show_fraction {
+                out.text.push('/');
+                out.text.push_str(&den_text);
+            }
+        }
+        if (num_start..den_end).contains(&i) {
+            continue;
+        }
+        match token {
+            Token::Digit(_) if i < num_start => {
+                if !whole_done {
+                    out.text.push_str(&whole_text);
+                    whole_done = true;
+                }
+            }
+            Token::Fill(c) => {
+                out.fill.get_or_insert((out.text.len(), *c));
+            }
+            t => push_literal(&mut out.text, t),
+        }
+    }
+    out
+}
+
+fn format_number(section: &Section, value: f64) -> Rendered {
+    if section.is_fraction() {
+        return format_fraction(section, value);
+    }
+    // A fraction after decimals, `0.0 ?/?`, is dropped, as Excel drops it.
+    let trimmed;
+    let section = match section.tokens.iter().position(|t| *t == Token::Slash) {
+        Some(slash) => {
+            let num_start = (0..slash)
+                .rev()
+                .take_while(|&i| matches!(section.tokens[i], Token::Digit(_)))
+                .last()
+                .unwrap_or(slash);
+            let cut = match num_start.checked_sub(1).map(|i| &section.tokens[i]) {
+                Some(Token::Literal(l)) if l.trim().is_empty() => num_start - 1,
+                _ => num_start,
+            };
+            let den_end = (slash + 1..section.tokens.len())
+                .take_while(|&i| matches!(section.tokens[i], Token::Digit(_) | Token::Literal(_)))
+                .last()
+                .map_or(slash + 1, |i| i + 1);
+            let mut tokens = section.tokens[..cut].to_vec();
+            tokens.extend_from_slice(&section.tokens[den_end.min(section.tokens.len())..]);
+            trimmed = Section {
+                tokens,
+                ..section.clone()
+            };
+            &trimmed
+        }
+        None => section,
+    };
     let tokens = &section.tokens;
     let first_digit = tokens.iter().position(|t| matches!(t, Token::Digit(_)));
     let last_digit = tokens.iter().rposition(|t| matches!(t, Token::Digit(_)));
     let percents = tokens.iter().filter(|t| **t == Token::Percent).count();
     let value = value * 100f64.powi(percents as i32);
+    let mut out = Rendered {
+        text: String::new(),
+        fill: None,
+        color: None,
+    };
 
     let Some((first, last)) = first_digit.zip(last_digit) else {
         // No digits: just the literals (and percent signs).
-        return tokens
-            .iter()
-            .filter_map(|t| match t {
-                Token::Literal(s) => Some(s.clone()),
-                Token::Percent => Some("%".into()),
-                _ => None,
-            })
-            .collect();
+        for token in tokens {
+            match token {
+                Token::Fill(c) => {
+                    out.fill.get_or_insert((out.text.len(), *c));
+                }
+                t => push_literal(&mut out.text, t),
+            }
+        }
+        return out;
     };
 
     let exponent = tokens
@@ -451,17 +1417,8 @@ fn format_number(section: &Section, value: f64) -> String {
         .position(|t| *t == Token::Point)
         .map(|p| first + p);
     let int_end = point.unwrap_or(number_end + 1);
-    let digits = |range: std::ops::Range<usize>| -> Vec<char> {
-        tokens[range]
-            .iter()
-            .filter_map(|t| match t {
-                Token::Digit(c) => Some(*c),
-                _ => None,
-            })
-            .collect()
-    };
-    let int_digits = digits(first..int_end);
-    let frac_digits = point.map_or_else(Vec::new, |p| digits(p + 1..number_end + 1));
+    let int_digits = placeholders(tokens, first..int_end);
+    let frac_digits = point.map_or_else(Vec::new, |p| placeholders(tokens, p + 1..number_end + 1));
     // A comma between integer placeholders groups thousands; commas right
     // after the last integer placeholder divide by 1000 each.
     let int_last = tokens[first..int_end]
@@ -469,7 +1426,9 @@ fn format_number(section: &Section, value: f64) -> String {
         .rposition(|t| matches!(t, Token::Digit(_)))
         .map_or(first, |p| first + p);
     let grouping = tokens[first..int_last].contains(&Token::Comma);
-    let scale_commas = tokens[int_last + 1..]
+    // Scaling commas follow the last placeholder, decimals included
+    // (`0.0,,"M"`).
+    let scale_commas = tokens[number_end + 1..]
         .iter()
         .take_while(|t| **t == Token::Comma)
         .count();
@@ -480,19 +1439,21 @@ fn format_number(section: &Section, value: f64) -> String {
             always_sign,
             digits,
         }) => {
+            // Engineering notation: with n integer placeholders the
+            // exponent is a multiple of n.
             let int_places = int_digits.len().max(1) as i32;
-            let exp = if value == 0. {
+            let mut exp = if value == 0. {
                 0
             } else {
-                value.abs().log10().floor() as i32 - (int_places - 1)
+                let e = value.abs().log10().floor() as i32;
+                e - e.rem_euclid(int_places)
             };
             let mut mantissa = value / 10f64.powi(exp);
-            let mut exp = exp;
             // Rounding can carry the mantissa up a digit (9.999 -> 10.00).
             let rounded = round_to(mantissa, frac_digits.len());
             if rounded >= 10f64.powi(int_places) {
-                mantissa /= 10.;
-                exp += 1;
+                mantissa /= 10f64.powi(int_places);
+                exp += int_places;
             }
             let sign = match (exp < 0, always_sign) {
                 (true, _) => "-",
@@ -510,20 +1471,12 @@ fn format_number(section: &Section, value: f64) -> String {
     let decimals = frac_digits.len();
     let fixed = format!("{:.*}", decimals, round_to(mantissa, decimals));
     let (int_part, frac_part) = fixed.split_once('.').unwrap_or((&fixed, ""));
-
-    // Integer part: at least as many digits as there are `0` placeholders.
-    let min_int = int_digits.iter().filter(|c| **c == '0').count();
-    let mut int_text = if int_part == "0" && min_int == 0 {
-        String::new()
+    // Zero in engineering notation fills every integer placeholder.
+    let int_part = if exponent.is_some() && value == 0. && int_digits.len() > 1 {
+        "0".repeat(int_digits.len())
     } else {
         int_part.to_owned()
     };
-    while int_text.len() < min_int {
-        int_text.insert(0, '0');
-    }
-    if grouping {
-        int_text = group_thousands(&int_text);
-    }
 
     // Fraction: drop trailing zeros that fall on `#` placeholders; `?`
     // placeholders become spaces.
@@ -542,21 +1495,81 @@ fn format_number(section: &Section, value: f64) -> String {
     }
     let frac: String = frac.into_iter().collect();
 
-    let mut out = String::new();
-    for token in &tokens[..first] {
-        push_literal(&mut out, token);
+    // Literals between integer placeholders (`000-00-0000`) take the
+    // digits one placeholder at a time, from the right; otherwise the
+    // integer is one block at the first placeholder.
+    let interleaved = tokens[first..int_last]
+        .iter()
+        .any(|t| matches!(t, Token::Literal(_) | Token::Fill(_)));
+    let mut per_place: Vec<String> = Vec::new();
+    if interleaved {
+        let digits: Vec<char> = int_part.chars().collect();
+        let n = int_digits.len();
+        for (k, p) in int_digits.iter().enumerate() {
+            let from_right = n - 1 - k;
+            let text = if from_right < digits.len() {
+                let i = digits.len() - 1 - from_right;
+                if k == 0 {
+                    digits[..=i].iter().collect()
+                } else {
+                    digits[i].to_string()
+                }
+            } else {
+                match p {
+                    '0' => "0".to_owned(),
+                    '?' => " ".to_owned(),
+                    _ => String::new(),
+                }
+            };
+            per_place.push(text);
+        }
     }
-    out.push_str(&int_text);
-    if point.is_some() && (!frac.is_empty() || frac_digits.is_empty()) {
-        out.push('.');
-    }
-    out.push_str(&frac);
-    if let Some(exp_text) = exp_text {
-        out.push_str(&exp_text);
-    }
-    let after = exponent.map_or(last + 1, |e| e + 1);
-    for token in &tokens[after.min(tokens.len())..] {
-        push_literal(&mut out, token);
+
+    let mut placed = 0;
+    for (i, token) in tokens.iter().enumerate() {
+        if (first..int_end).contains(&i) {
+            if let Token::Digit(_) = token {
+                if interleaved {
+                    out.text.push_str(&per_place[placed]);
+                    placed += 1;
+                } else if placed == 0 {
+                    out.text
+                        .push_str(&lay_integer(&int_part, &int_digits, grouping));
+                    placed += 1;
+                }
+            } else if let Token::Fill(c) = token {
+                out.fill.get_or_insert((out.text.len(), *c));
+            } else if interleaved {
+                push_literal(&mut out.text, token);
+            }
+            continue;
+        }
+        if let Some(p) = point
+            && i == p
+        {
+            // The point always shows: `#.#` of 0 is `.`, as in Excel.
+            out.text.push('.');
+            out.text.push_str(&frac);
+            continue;
+        }
+        if Some(i) == exponent {
+            if let Some(exp_text) = &exp_text {
+                out.text.push_str(exp_text);
+            }
+            continue;
+        }
+        if point.is_some_and(|p| i > p) && i <= number_end {
+            // Fraction placeholders were drawn with the point.
+            continue;
+        }
+        if (i > number_end || i < first) && !(exponent.is_some() && i > number_end && i <= last) {
+            match token {
+                Token::Fill(c) => {
+                    out.fill.get_or_insert((out.text.len(), *c));
+                }
+                t => push_literal(&mut out.text, t),
+            }
+        }
     }
     out
 }
@@ -565,6 +1578,7 @@ fn push_literal(out: &mut String, token: &Token) {
     match token {
         Token::Literal(s) => out.push_str(s),
         Token::Percent => out.push('%'),
+        Token::Comma | Token::Point | Token::Slash | Token::Digit(_) => {}
         _ => {}
     }
 }
@@ -790,11 +1804,18 @@ pub(crate) fn weekday(serial: f64) -> usize {
 
 /// Formats a date serial in `system`. Elapsed times (`[h]`) are spans, so
 /// they read the serial as it is.
-fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
+fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
+    let mut rendered = Rendered {
+        text: String::new(),
+        fill: None,
+        color: None,
+    };
     let day = system.to_1900(serial);
     let Some(mut dt) = serial_to_datetime(day) else {
-        return "#####".to_owned();
+        rendered.text = "#####".to_owned();
+        return rendered;
     };
+    let names = names_for(section.locale);
     // `ss.0`: fractions of a second after the seconds, which are then
     // rounded to that many places rather than to whole seconds.
     let tokens = &section.tokens;
@@ -836,7 +1857,7 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
     } else {
         dt.hour
     };
-    let mut out = String::new();
+    let out = &mut rendered.text;
     // The `.0` tokens of a fraction of a second, drawn with the seconds.
     let frac_tokens = frac_at.map(|i| i + 1..i + 2 + frac_digits);
     for (i, token) in section.tokens.iter().enumerate() {
@@ -845,28 +1866,42 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
         }
         match token {
             Token::Literal(s) => out.push_str(s),
+            Token::Fill(c) => {
+                rendered.fill.get_or_insert((out.len(), *c));
+            }
             Token::Date(part) => {
+                let month = dt.month as usize - 1;
                 let text = match part {
                     DatePart::Year2 => format!("{:02}", dt.year.rem_euclid(100)),
                     DatePart::Year4 => format!("{:04}", dt.year),
                     DatePart::Month => dt.month.to_string(),
                     DatePart::Month2 => format!("{:02}", dt.month),
-                    DatePart::MonthShort => MONTHS[dt.month as usize - 1][..3].to_owned(),
-                    DatePart::MonthLong => MONTHS[dt.month as usize - 1].to_owned(),
-                    DatePart::MonthLetter => MONTHS[dt.month as usize - 1][..1].to_owned(),
+                    DatePart::MonthShort => names.months_short[month].to_owned(),
+                    DatePart::MonthLong => names.months[month].to_owned(),
+                    DatePart::MonthLetter => names.months[month]
+                        .chars()
+                        .take(1)
+                        .collect::<String>()
+                        .to_uppercase(),
                     DatePart::Day => dt.day.to_string(),
                     DatePart::Day2 => format!("{:02}", dt.day),
-                    DatePart::DayShort => WEEKDAYS[weekday(day)][..3].to_owned(),
-                    DatePart::DayLong => WEEKDAYS[weekday(day)].to_owned(),
+                    DatePart::DayShort => names.days_short[weekday(day)].to_owned(),
+                    DatePart::DayLong => names.days[weekday(day)].to_owned(),
                     DatePart::Hour => hour.to_string(),
                     DatePart::Hour2 => format!("{hour:02}"),
                     DatePart::Minute => dt.minute.to_string(),
                     DatePart::Minute2 => format!("{:02}", dt.minute),
                     DatePart::Second => format!("{}{fraction}", dt.second),
                     DatePart::Second2 => format!("{:02}{fraction}", dt.second),
-                    DatePart::ElapsedHours => ((serial * 24.).floor() as i64).to_string(),
-                    DatePart::ElapsedMinutes => ((serial * 1440.).floor() as i64).to_string(),
-                    DatePart::ElapsedSeconds => ((serial * 86_400.).round() as i64).to_string(),
+                    DatePart::ElapsedHours(w) => {
+                        format!("{:0w$}", (serial * 24.).floor() as i64, w = *w)
+                    }
+                    DatePart::ElapsedMinutes(w) => {
+                        format!("{:0w$}", (serial * 1440.).floor() as i64, w = *w)
+                    }
+                    DatePart::ElapsedSeconds(w) => {
+                        format!("{:0w$}", (serial * 86_400.).round() as i64, w = *w)
+                    }
                     DatePart::AmPm => if dt.hour < 12 { "AM" } else { "PM" }.to_owned(),
                     DatePart::AP => if dt.hour < 12 { "A" } else { "P" }.to_owned(),
                 };
@@ -876,10 +1911,11 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> String {
             Token::Point => out.push('.'),
             Token::Comma => out.push(','),
             Token::Percent => out.push('%'),
+            Token::Slash => out.push('/'),
             _ => {}
         }
     }
-    out
+    rendered
 }
 
 // ---- Typed input -------------------------------------------------------
@@ -1131,6 +2167,221 @@ mod tests {
             ("0 \"units\"", 3.0, "3 units"),
             ("\\(0\\)", 7.0, "(7)"),
             ("00000", 42.0, "00042"),
+        ] {
+            assert_eq!(f(code, n), want, "{code} with {n}");
+        }
+    }
+
+    /// How Excel 16.114 shows these (checked with the oracle).
+    #[test]
+    fn fractions() {
+        for (code, n, want) in [
+            ("# ?/?", 0.5, " 1/2"),
+            ("# ?/?", 0., "0    "),
+            ("# ?/?", -0.333, "- 1/3"),
+            ("# ?/?", 2.5, "2 1/2"),
+            ("# ?/?", 1234.5678, "1234 4/7"),
+            ("# ?/?", 0.0001, "0    "),
+            ("# ?/?", 1. / 3., " 1/3"),
+            ("# ?/?", 0.75, " 3/4"),
+            ("# ?/?", 5., "5    "),
+            ("# ?/?", 2.0001, "2    "),
+            ("# ?/?", 0.99, "1    "),
+            ("# ?/?", 7.0625, "7    "),
+            ("# ?/?", 10000000.5, "10000000 1/2"),
+            ("# ?/?", -0.5, "- 1/2"),
+            ("# ?/?", -2., "-2    "),
+            ("# ??/??", 0.5, "  1/2 "),
+            ("# ??/??", 1. / 3., "  1/3 "),
+            ("# ??/??", 2.5, "2  1/2 "),
+            ("# ??/??", 0.0001, "0      "),
+            ("# ??/??", 1234.5678, "1234 46/81"),
+            ("# ??/??", 0.123456, " 10/81"),
+            ("# ???/???", 1. / 3., "   1/3  "),
+            ("# ???/???", 0.123456, "  10/81 "),
+            ("# ???/???", std::f64::consts::PI, "3  16/113"),
+            ("# ??/???", 0.1234, " 106/859"),
+            ("# ?/2", 0.3, " 1/2"),
+            ("# ?/2", 0.75, "1    "),
+            ("# ?/2", 1.25, "1 1/2"),
+            ("# ?/4", 2.1, "2    "),
+            ("# ?/8", 0.3, " 2/8"),
+            ("# ?/16", 0.3, " 5/16"),
+            ("# ?/16", 1.03, "1     "),
+            ("# ?/10", 0.33, " 3/10"),
+            ("# ?/100", 0.333, " 33/100"),
+            ("# ?/100", 1.996, "2      "),
+            ("?/?", 0.5, "1/2"),
+            ("?/?", 2.5, "5/2"),
+            ("?/?", 0., "0/1"),
+            ("?/?", 3., "3/1"),
+            ("??/??", 0.5, " 1/2 "),
+            ("??/??", 0., " 0/1 "),
+            ("0 ?/?", 0.5, "0 1/2"),
+            ("0 ?/?", 0., "0    "),
+            ("0 0/0", 2.5, "2 1/2"),
+            ("# #/#", 2.5, "2 1/2"),
+            ("#\"x\"?/?", 2.5, "2x1/2"),
+            ("0\" \"?/?", 2., "2    "),
+            ("#\" \"?/?", 0., "0    "),
+            ("-# ?/?", 2.5, "-2 1/2"),
+            ("# ?/?\" x\"", 2.5, "2 1/2 x"),
+            ("# ?/?;[Red]-# ?/?", -2.5, "-2 1/2"),
+        ] {
+            assert_eq!(f(code, n), want, "{code} with {n}");
+        }
+    }
+
+    /// How Excel 16.114 shows these (checked with the oracle).
+    #[test]
+    fn conditions_literals_padding_and_engineering() {
+        for (code, n, want) in [
+            ("[>100]\"big\";[<0]\"neg\";0.0", 150., "big"),
+            ("[>100]\"big\";[<0]\"neg\";0.0", -3., "neg"),
+            ("[>100]\"big\";[<0]\"neg\";0.0", 50., "50.0"),
+            ("[>100]\"big\";[<0]\"neg\";0.0", 100., "100.0"),
+            ("[>5]0;0;0", -2., "2"),
+            ("[<0]0", -3., "3"),
+            ("[>5]0;-0", -2., "--2"),
+            ("[>5]0;-0", 3., "-3"),
+            ("[>5]0;0", -2., "-2"),
+            ("[Red][<0]0;0", -3., "3"),
+            ("[<0]0;[>10]0", 5., "#####"),
+            ("[<0]0;[>10]0", 20., "20"),
+            ("[>5]0", -3., "-3"),
+            (
+                "[>=1000000]0.0,,\"M\";[>=1000]0.0,\"K\";0",
+                1500000.,
+                "1.5M",
+            ),
+            ("[>=1000000]0.0,,\"M\";[>=1000]0.0,\"K\";0", 2500., "2.5K"),
+            ("[>=1000000]0.0,,\"M\";[>=1000]0.0,\"K\";0", 5., "5"),
+            ("[Red]0;[Blue]-0;[Green]0", -1., "-1"),
+            ("0;;", -5., ""),
+            (";;;", 5., ""),
+            ("\"a\";\"b\";\"c\";\"d\"", 0., "c"),
+            ("???.???", 1.5, "  1.5  "),
+            ("???.???", 12.345, " 12.345"),
+            ("???.???", 0.5, "   .5  "),
+            ("???.???", 1234.56789, "1234.568"),
+            ("?.?", 0.5, " .5"),
+            ("?.?", 5., "5. "),
+            ("?.?", 0., " . "),
+            ("0.?", 5., "5. "),
+            ("##.##", 0., "."),
+            ("#.#", 12., "12."),
+            ("0.#", 0., "0."),
+            ("#", 0.6, "1"),
+            ("#", 0.4, ""),
+            ("0\"abc\"0", 12., "1abc2"),
+            ("0\"abc\"0", 5., "0abc5"),
+            ("0\"abc\"0", 123., "12abc3"),
+            ("0\\.0", 12., "1.2"),
+            ("0\\.0", 5., "0.5"),
+            ("000-00-0000", 123456789., "123-45-6789"),
+            ("(###) ###-####", 5551234567., "(555) 123-4567"),
+            ("##0.0E+0", 1234567., "1.2E+6"),
+            ("##0.0E+0", 0.00012345, "123.5E-6"),
+            ("##0.0E+0", 12.5, "12.5E+0"),
+            ("##0.0E+0", 123456., "123.5E+3"),
+            ("##0.0E+0", 0., "000.0E+0"),
+            ("##0.0E+0", -1234567., "-1.2E+6"),
+            ("##0.0E+0", 999999., "1.0E+6"),
+            ("0.00E+00", 999.999, "1.00E+03"),
+            ("0.00E+00", 1e-10, "1.00E-10"),
+            ("0.00E+00", 0., "0.00E+00"),
+            ("0.0E+0 \"x\"", 12345., "1.2E+4 x"),
+            ("0.0,,\"M\"", 1234567., "1.2M"),
+            ("#,##0,", 1234567., "1,235"),
+            ("#,,", 1234567., "1"),
+            ("0,0", 1234567., "1,234,567"),
+            ("#,##0.00_);(#,##0.00)", -1234.5, "(1,234.50)"),
+            ("#,##0.00_);(#,##0.00)", 1234.5, "1,234.50 "),
+            ("#,##0.00_);(#,##0.00);\"-\"_)", 0., "- "),
+            ("_(0_)", 1.5, " 2 "),
+            ("0.0?", 1.2, "1.2 "),
+            ("0.0#%", 0.1234, "12.34%"),
+            ("General\"x\"", 1.5, "1.5x"),
+            ("\"Q\"0", 3., "Q3"),
+            ("[Red]General", 1.5, "1.5"),
+            ("0", 1e20, "100000000000000000000"),
+            ("0", -0.4, "0"),
+            ("0.0", 0.15, "0.2"),
+            ("0.0 ?/?", 2.5, "2.5"),
+        ] {
+            assert_eq!(f(code, n), want, "{code} with {n}");
+        }
+        // The fill character and its place, and the section colour.
+        let r = NumberFormat::new("* 0").render(5., DateSystem::From1900);
+        assert_eq!((r.text.as_str(), r.fill), ("5", Some((0, ' '))));
+        let r = NumberFormat::new("0*-").render(5., DateSystem::From1900);
+        assert_eq!((r.text.as_str(), r.fill), ("5", Some((1, '-'))));
+        let r = NumberFormat::new("_($* #,##0.00_);_($* (#,##0.00)")
+            .render(-1234.5, DateSystem::From1900);
+        assert_eq!((r.text.as_str(), r.fill), (" $(1,234.50)", Some((2, ' '))));
+        let red = NumberFormat::new("[Red]0;[Blue]-0;[Green]0");
+        assert_eq!(red.color_for(1.), Some(Color::rgb(0xFF0000)));
+        assert_eq!(red.color_for(-1.), Some(Color::rgb(0x0000FF)));
+        assert_eq!(red.color_for(0.), Some(Color::rgb(0x00FF00)));
+        assert_eq!(
+            NumberFormat::new("[Color10]0").color_for(1.),
+            Some(Color::rgb(0x008000))
+        );
+        assert_eq!(NumberFormat::new("0.00").color_for(1.), None);
+    }
+
+    /// Month and day names in the language a `[$-LCID]` tag asks for, and
+    /// elapsed times padded to their placeholders, as Excel 16.114 shows
+    /// them.
+    #[test]
+    fn locales_and_elapsed_times() {
+        for (code, n, want) in [
+            ("[$-409]mmmm d, yyyy", 45000., "March 15, 2023"),
+            ("[$-407]dddd", 45000., "Mittwoch"),
+            ("[$-407]mmm", 45000., "Mär"),
+            ("[$-407]ddd", 45000., "Mi"),
+            ("[$-40C]mmmm", 45000., "mars"),
+            ("[$-40C]ddd", 45000., "mer."),
+            ("[$-410]mmmm", 45000., "marzo"),
+            ("[$-410]dddd", 45000., "mercoledì"),
+            ("[$-C0A]dddd", 45000., "miércoles"),
+            ("[$-413]mmm", 45000., "mrt"),
+            ("[$-413]dddd", 45000., "woensdag"),
+            ("[$-416]mmmm", 45000., "março"),
+            ("[$-416]dddd", 45000., "quarta-feira"),
+            ("[$-419]mmmm", 45000., "март"),
+            ("[$-411]mmmm", 45000., "3月"),
+            ("[$-41D]dddd", 45000., "onsdag"),
+            ("[$-415]mmmm", 45000., "marzec"),
+            ("[$-415]dddd", 45000., "środa"),
+            ("[$-407]mmmmm", 45000., "M"),
+            ("[$€-407]#,##0.00", 1234.5, "€1,234.50"),
+            (
+                "[$-x-sysdate]dddd, mmmm dd, yyyy",
+                45000.,
+                "Wednesday, March 15, 2023",
+            ),
+            (
+                "[$-F800]dddd, mmmm dd, yyyy",
+                45000.,
+                "Wednesday, March 15, 2023",
+            ),
+            ("[$-F400]h:mm:ss AM/PM", 0.75, "6:00:00 PM"),
+            ("mmmm d, yyyy", 45000., "March 15, 2023"),
+            ("dddd", 45000., "Wednesday"),
+            ("ddd", 45000., "Wed"),
+            ("[h]:mm", 1.5, "36:00"),
+            ("[hh]:mm", 0.5, "12:00"),
+            ("[mm]:ss", 0.0007, "01:00"),
+            ("[mm]:ss", 0.5, "720:00"),
+            ("[ss]", 0.001, "86"),
+            ("[h]", 10.5, "252"),
+            ("h \"h\" m \"m\"", 0.75, "18 h 0 m"),
+            ("dd/mm/yyyy", 45000., "15/03/2023"),
+            ("m/d/yyyy h:mm", 45000.75, "3/15/2023 18:00"),
+            ("h:mm:ss.000", 0.123456789, "2:57:46.667"),
+            ("h:mm:ss A/P", 0.75, "6:00:00 P"),
+            ("yyyy-mm-dd", -1., "#####"),
         ] {
             assert_eq!(f(code, n), want, "{code} with {n}");
         }
