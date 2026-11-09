@@ -46,6 +46,7 @@ pub use links::Followed;
 use links::LinkStep;
 mod notes;
 use notes::NoteStep;
+mod shortcuts;
 
 pub use merges::MergeKind;
 pub use validation::AlertChoice;

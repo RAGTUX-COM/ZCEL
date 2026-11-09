@@ -123,7 +123,7 @@ impl GridState {
     /// Makes a change to links (from `before`) undoable: as part of the
     /// step pushed since the undo stack was `undo_len` long, or as a step
     /// of its own. Does nothing if the links did not change.
-    fn record_links(&mut self, before: LinkStep, undo_len: usize) {
+    pub(super) fn record_links(&mut self, before: LinkStep, undo_len: usize) {
         if self.book.link_snapshot() == before.0 {
             return;
         }

@@ -82,10 +82,11 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 }
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
-    ["cmd", "ctrl"]
-        .into_iter()
-        .map(|m| KeyBinding::new(&format!("{m}-k"), InsertHyperlink, Some(CONTEXT)))
-        .collect()
+    vec![KeyBinding::new(
+        &super::primary("k"),
+        InsertHyperlink,
+        Some(CONTEXT),
+    )]
 }
 
 /// `style` as a linked cell is drawn: in link blue and underlined, unless

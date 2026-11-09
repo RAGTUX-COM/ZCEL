@@ -700,6 +700,20 @@ pub struct DateTime {
     pub second: u32,
 }
 
+/// The local date and time now, for entering today's date or the time.
+pub fn local_now() -> DateTime {
+    use chrono::{Datelike, Timelike};
+    let now = chrono::Local::now().naive_local();
+    DateTime {
+        year: i64::from(now.year()),
+        month: now.month(),
+        day: now.day(),
+        hour: now.hour(),
+        minute: now.minute(),
+        second: now.second(),
+    }
+}
+
 /// Days from 1970-01-01 to a civil date (proleptic Gregorian).
 fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
