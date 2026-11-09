@@ -32,6 +32,8 @@ pub(super) fn view_menu() -> gpui::Menu {
             MenuItem::separator(),
             MenuItem::action("Gridlines", ToggleGridlines),
             MenuItem::action("Show Formulas", ToggleFormulas),
+            MenuItem::separator(),
+            MenuItem::action("Toolbar", super::toolbar::ToggleToolbar),
         ],
     }
 }

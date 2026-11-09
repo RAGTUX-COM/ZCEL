@@ -196,6 +196,7 @@ mod styling;
 mod tabs;
 mod text_input;
 mod theme;
+mod toolbar;
 mod validation;
 
 use formula_aids::ToggleAbsolute;
@@ -394,6 +395,8 @@ pub struct Workbook {
     paste_special: clipboard::PasteSpecialUi,
     /// A popup menu that is open (a context menu or one of the bar's).
     menu: Option<menu::OpenMenu>,
+    /// The toolbar is shown.
+    show_toolbar: bool,
     /// The menus, for the in-window menu bar.
     menu_bar: Vec<gpui::OwnedMenu>,
     find: find::FindBar,
@@ -448,6 +451,7 @@ impl Workbook {
             completion: formula_aids::CompletionUi::default(),
             paste_special: clipboard::PasteSpecialUi::new(cx),
             menu: None,
+            show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
@@ -944,6 +948,7 @@ impl Workbook {
     /// the formula bar and whichever bars are open.
     fn grid_top(&self) -> f32 {
         self.menu_bar_height()
+            + self.toolbar_height()
             + self.bar_height()
             + self.find.height()
             + self.links.height()
@@ -1318,6 +1323,7 @@ impl Workbook {
         let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height)
             - self.menu_bar_height()
+            - self.toolbar_height()
             - self.bar_height()
             - STATUS_H
             - HEADER_H
@@ -1991,6 +1997,9 @@ impl Render for Workbook {
                     this.update(cx, GridState::cancel);
                 }
             }))
+            .on_action(cx.listener(|this, _: &toolbar::ToggleToolbar, _, cx| {
+                this.toggle_toolbar(cx);
+            }))
             .on_action(cx.listener(|this, _: &ContextMenu, window, cx| {
                 // Shift+F10: the cell menu at the active cell.
                 let Some((left, bottom)) = this.below_active_cell() else {
@@ -2133,8 +2142,10 @@ impl Render for Workbook {
         let formula_popups = self.render_formula_popups(cx);
         let paste_special = self.render_paste_special(window, cx);
         let menu_bar = self.render_menu_bar(cx);
+        let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
         root.children(menu_bar)
+            .children(toolbar)
             .child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
