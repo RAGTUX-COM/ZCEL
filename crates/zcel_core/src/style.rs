@@ -417,6 +417,12 @@ pub struct CellStyle {
     pub wrap: bool,
     /// Text is shrunk to fit the cell's width.
     pub shrink: bool,
+    /// The cell may be edited while its sheet is protected (Excel's
+    /// "locked" box unticked). Nothing enforces protection yet; the flag
+    /// is kept for the file.
+    pub unlocked: bool,
+    /// The cell's formula is hidden while its sheet is protected.
+    pub formula_hidden: bool,
     /// How many steps the text is indented from the side it is aligned to.
     pub indent: u8,
     pub rotation: Rotation,
@@ -468,6 +474,8 @@ pub struct StylePatch {
     pub v_align: Option<VAlign>,
     pub wrap: Option<bool>,
     pub shrink: Option<bool>,
+    pub unlocked: Option<bool>,
+    pub formula_hidden: Option<bool>,
     pub indent: Option<u8>,
     pub rotation: Option<Rotation>,
     pub left: Option<Option<Border>>,
@@ -495,6 +503,8 @@ impl StylePatch {
             v_align: Some(style.v_align),
             wrap: Some(style.wrap),
             shrink: Some(style.shrink),
+            unlocked: Some(style.unlocked),
+            formula_hidden: Some(style.formula_hidden),
             indent: Some(style.indent),
             rotation: Some(style.rotation),
             left: Some(style.borders.left),
@@ -562,6 +572,8 @@ impl StylePatch {
         set(&mut style.v_align, self.v_align);
         set(&mut style.wrap, self.wrap);
         set(&mut style.shrink, self.shrink);
+        set(&mut style.unlocked, self.unlocked);
+        set(&mut style.formula_hidden, self.formula_hidden);
         set(&mut style.indent, self.indent);
         set(&mut style.rotation, self.rotation);
         set(&mut style.borders.left, self.left);
@@ -592,6 +604,8 @@ impl StylePatch {
         unset(&mut self.v_align, &newer.v_align);
         unset(&mut self.wrap, &newer.wrap);
         unset(&mut self.shrink, &newer.shrink);
+        unset(&mut self.unlocked, &newer.unlocked);
+        unset(&mut self.formula_hidden, &newer.formula_hidden);
         unset(&mut self.indent, &newer.indent);
         unset(&mut self.rotation, &newer.rotation);
         unset(&mut self.left, &newer.left);
