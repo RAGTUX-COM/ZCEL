@@ -7,12 +7,10 @@ mod fill;
 
 use std::collections::HashMap;
 
-use zcel_core::formula::shift_references;
 use zcel_core::{
     Axis, Book, CellInput, CellRange, CellRef, CellStyle, CellValue, DEFAULT_ROW_POINTS, Direction,
-    Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, MergeError,
-    NumberFormat, RemovedSheet, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
-    delimited,
+    Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
+    RemovedSheet, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
 };
 
 mod find;
@@ -46,8 +44,10 @@ pub use links::Followed;
 use links::LinkStep;
 mod notes;
 use notes::NoteStep;
+mod clipboard;
 mod formula_aids;
 mod shortcuts;
+pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use merges::MergeKind;
@@ -145,9 +145,11 @@ const MAX_UNDO: usize = 100;
 /// setting it had before, in the book's units), or to which lines are
 /// hidden (each line and whether it was hidden before).
 #[derive(Debug, Clone, PartialEq)]
-enum SizeStep {
+pub(crate) enum SizeStep {
     Row(u32, Option<RowHeight>),
     Col(u32, Option<f32>),
+    /// Several columns' widths at once (pasted column widths).
+    Cols(Vec<(u32, Option<f32>)>),
     Hidden(Axis, Vec<(u32, bool)>),
     /// The panes frozen before.
     Frozen(Frozen),
@@ -179,57 +181,6 @@ struct View {
     anchor: CellRef,
     extent: CellRef,
     origin: CellRef,
-}
-
-/// Copied or cut cells, kept so pastes can carry formulas, not just text.
-#[derive(Debug, Clone)]
-struct Clip {
-    /// The sheet copied from; `None` for text from other apps.
-    sheet: Option<SheetId>,
-    source: CellRange,
-    /// Occupied cells and their raw inputs, at their source positions.
-    cells: Vec<(CellRef, String)>,
-    /// Merged ranges inside the source.
-    merges: Vec<CellRange>,
-    /// Paste inputs as-is: true for cuts (which move) and external text.
-    verbatim: bool,
-    cut: bool,
-    /// The text put on the system clipboard, to recognise our own copy.
-    text: String,
-    /// The validation rules of the copied cells, which pasting brings.
-    validations: Vec<zcel_core::ValidationRule>,
-}
-
-impl Clip {
-    /// Cells from tab-separated clipboard text written by another app.
-    fn from_text(text: &str) -> Self {
-        let rows = delimited::parse(text, '\t');
-        let width = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let cells = rows
-            .iter()
-            .enumerate()
-            .flat_map(|(r, row)| {
-                row.iter()
-                    .enumerate()
-                    .filter(|(_, v)| !v.is_empty())
-                    .map(move |(c, v)| {
-                        // Row/column counts come from clipboard text, far below u32::MAX.
-                        (CellRef::new(r as u32, c as u32), v.clone())
-                    })
-            })
-            .collect();
-        let end = CellRef::new(rows.len().max(1) as u32 - 1, width as u32 - 1);
-        Self {
-            sheet: None,
-            source: CellRange::new(CellRef::new(0, 0), end),
-            cells,
-            merges: Vec::new(),
-            verbatim: true,
-            cut: false,
-            text: text.to_owned(),
-            validations: Vec::new(),
-        }
-    }
 }
 
 /// How an in-progress edit was started, which decides what arrow keys do.
@@ -810,7 +761,7 @@ impl GridState {
         self.record_col_resize(col, before);
     }
 
-    fn record_size(&mut self, size: SizeStep) {
+    pub(super) fn record_size(&mut self, size: SizeStep) {
         self.record_size_from(size, self.view());
     }
 
@@ -844,6 +795,15 @@ impl GridState {
                 self.book.set_col_width(sheet, col, before);
                 SizeStep::Col(col, now)
             }
+            SizeStep::Cols(cols) => SizeStep::Cols(
+                cols.into_iter()
+                    .map(|(col, before)| {
+                        let now = self.book.col_width(sheet, col);
+                        self.book.set_col_width(sheet, col, before);
+                        (col, now)
+                    })
+                    .collect(),
+            ),
             SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
             SizeStep::Frozen(before) => {
                 let now = self.book.frozen(sheet);
@@ -2002,198 +1962,6 @@ impl GridState {
 
     /// The range marked by the last copy or cut on the current sheet, until
     /// it is pasted (cut), edited or cleared with Escape.
-    pub fn clip_range(&self) -> Option<CellRange> {
-        self.clip
-            .as_ref()
-            .filter(|c| c.sheet == Some(self.sheet))
-            .map(|c| c.source)
-    }
-
-    /// Copies (or cuts) the selection. Returns the tab-separated displayed
-    /// values for the system clipboard. While editing it is the selected
-    /// text that is copied (and cut out), or nothing without a selection.
-    pub fn copy(&mut self, cut: bool) -> Option<String> {
-        if let Some(e) = &mut self.editor {
-            let text = e.buffer.selected_text().to_owned();
-            if text.is_empty() {
-                return None;
-            }
-            if cut {
-                e.buffer.insert("");
-                e.point = None;
-            }
-            return Some(text);
-        }
-        let source = self.selection();
-        let cells: Vec<(CellRef, String)> = self
-            .book
-            .inputs_in(self.sheet, source)
-            .into_iter()
-            .map(|(at, input)| (at, input.to_owned()))
-            .collect();
-        // Text covers the selection up to its last occupied row and column,
-        // so copying whole columns does not produce a million empty lines.
-        let last_row = cells
-            .iter()
-            .map(|(at, _)| at.row)
-            .max()
-            .unwrap_or(source.start.row);
-        let last_col = cells
-            .iter()
-            .map(|(at, _)| at.col)
-            .max()
-            .unwrap_or(source.start.col);
-        let (book, sheet) = (&self.book, self.sheet);
-        let text = delimited::write(
-            (source.start.row..=last_row).map(|row| {
-                (source.start.col..=last_col).map(move |col| {
-                    book.display(sheet, CellRef::new(row, col))
-                        .unwrap_or_default()
-                })
-            }),
-            '\t',
-            "\n",
-        );
-        let merges = self.merges_inside(source);
-        self.clip = Some(Clip {
-            sheet: Some(self.sheet),
-            source,
-            cells,
-            merges,
-            verbatim: cut,
-            cut,
-            text: text.clone(),
-            validations: self.book.validations_in(self.sheet, source),
-        });
-        Some(text)
-    }
-
-    /// [`GridState::try_paste`], ignoring a refusal.
-    #[cfg(test)]
-    pub fn paste(&mut self, clipboard: Option<&str>) {
-        let _ = self.try_paste(clipboard);
-    }
-
-    /// Pastes at the selection. Our own copies keep formulas, shifting their
-    /// relative references; other text is pasted as typed input. A selection
-    /// that is a whole multiple of the copied block is filled by tiling it.
-    /// While editing, `clipboard` is inserted at the caret, line breaks
-    /// and all but a trailing one.
-    ///
-    /// Merged cells in what was copied are merged where it is pasted, in
-    /// place of those there; a paste that would break a merged cell is
-    /// refused.
-    pub fn try_paste(&mut self, clipboard: Option<&str>) -> Result<(), MergeError> {
-        if let Some(editor) = &mut self.editor {
-            if let Some(text) = clipboard {
-                let text = text.strip_suffix('\n').unwrap_or(text);
-                let text = text.strip_suffix('\r').unwrap_or(text);
-                editor.buffer.insert(&text.replace("\r\n", "\n"));
-                editor.point = None;
-            }
-            return Ok(());
-        }
-        let clip = match (&self.clip, clipboard) {
-            (Some(clip), Some(text)) if clip.text == text => clip.clone(),
-            (Some(clip), None) => clip.clone(),
-            (_, Some(text)) => Clip::from_text(text),
-            (None, None) => return Ok(()),
-        };
-
-        let (rows, cols) = (clip.source.rows(), clip.source.cols());
-        // A merged cell is one cell to paste into, not a block to tile.
-        let target = match self.selection() {
-            s if self.selection_is_cell() => CellRange::single(s.start),
-            s => s,
-        };
-        let tiles = (
-            u64::from(target.rows() / rows),
-            u64::from(target.cols() / cols),
-        );
-        let fits = target.rows().is_multiple_of(rows) && target.cols().is_multiple_of(cols);
-        let small = tiles.0 * tiles.1 * (clip.cells.len() as u64).max(1) <= MAX_TILED_EDITS;
-        let (tile_rows, tile_cols) = if fits && small && !clip.cut {
-            (tiles.0 as u32, tiles.1 as u32)
-        } else {
-            (1, 1)
-        };
-
-        let start = target.start;
-        let dest = CellRange::new(
-            start,
-            start.offset(
-                i64::from(rows * tile_rows) - 1,
-                i64::from(cols * tile_cols) - 1,
-            ),
-        );
-        let merges = self.pasted_merges(&clip, dest, (tile_rows, tile_cols))?;
-        // Order matters: later edits to the same cell win.
-        let sheet = self.sheet;
-        let mut origins = Vec::new();
-        let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
-        if let (true, Some(source_sheet)) = (clip.cut, clip.sheet) {
-            edits.extend(
-                clip.cells
-                    .iter()
-                    .map(|(at, _)| (source_sheet, *at, String::new())),
-            );
-        }
-        edits.extend(
-            self.book
-                .inputs_in(sheet, dest)
-                .into_iter()
-                .map(|(at, _)| (sheet, at, String::new())),
-        );
-        for tile_row in 0..tile_rows {
-            for tile_col in 0..tile_cols {
-                let origin = (
-                    i64::from(start.row) + i64::from(tile_row * rows),
-                    i64::from(start.col) + i64::from(tile_col * cols),
-                );
-                origins.push(start.offset(i64::from(tile_row * rows), i64::from(tile_col * cols)));
-                for (from, input) in &clip.cells {
-                    let row = origin.0 + i64::from(from.row - clip.source.start.row);
-                    let col = origin.1 + i64::from(from.col - clip.source.start.col);
-                    let (Ok(row), Ok(col)) = (u32::try_from(row), u32::try_from(col)) else {
-                        continue;
-                    };
-                    if row >= MAX_ROWS || col >= MAX_COLS {
-                        continue;
-                    }
-                    let to = CellRef::new(row, col);
-                    let input = match input.strip_prefix('=') {
-                        Some(src) if !clip.verbatim => {
-                            let (dr, dc) = (
-                                i64::from(to.row) - i64::from(from.row),
-                                i64::from(to.col) - i64::from(from.col),
-                            );
-                            format!("={}", shift_references(src, dr, dc))
-                        }
-                        _ => input.clone(),
-                    };
-                    edits.push((sheet, to, input));
-                }
-            }
-        }
-        let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
-        let layers = merges.map(|merges| {
-            let previous = FormatLayers::capture(&self.book, sheet);
-            self.book.set_merges(sheet, merges);
-            previous
-        });
-        self.apply_with(edits, layers);
-        self.paste_validations(&clip, dest, &origins, before, undo_len);
-        self.anchor = dest.start;
-        self.active = dest.start;
-        self.extent = dest.end;
-        self.tab_origin = None;
-        if clip.cut {
-            self.clip = None;
-        }
-        self.scroll_into_view(dest.start);
-        Ok(())
-    }
-
     /// Backspace: delete before the caret, or clear the active cell and start
     /// typing into it.
     pub fn backspace(&mut self) {

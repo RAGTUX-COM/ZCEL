@@ -289,10 +289,13 @@ impl GridState {
         before: ValidationStep,
         undo_len: usize,
     ) {
-        let Some(source_sheet) = clip.sheet else {
+        // Text from elsewhere brings no rules and leaves the cells' own.
+        if clip.sheet.is_none() && clip.validations.is_empty() {
             return;
-        };
-        if clip.cut {
+        }
+        if clip.cut
+            && let Some(source_sheet) = clip.sheet
+        {
             self.book.clear_validation(source_sheet, clip.source);
         }
         let offsets: Vec<(i64, i64)> = origins

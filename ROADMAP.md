@@ -453,14 +453,32 @@ clipboard, on all three platforms.
 
 **Clipboard and moving data:**
 
-- **M** Rich clipboard: write TSV, HTML and an internal format carrying inputs,
+- **M** ~~Rich clipboard: write TSV, HTML and an internal format carrying inputs,
   styles, number formats, merges and validation; read HTML and the internal
-  format from other zcel windows. The internal clipboard drops styles today.
-  `zcel/src/state.rs:100-148`
-- **M** Paste Special: values, formulas, formats, transpose, skip blanks,
-  add/subtract/multiply/divide, column widths.
-- **M** Cut should move references. Formulas elsewhere that pointed at the cut
-  cells must follow them. `zcel/src/state.rs:1296-1336`
+  format from other zcel windows. The internal clipboard drops styles today.~~
+  Done 2026-11-09 (`zcel/src/state/clipboard.rs`). A copy keeps inputs,
+  computed values, styles, number formats, column widths, merges and
+  validation; pasting lays styles and formats down a run of alike cells at
+  a time. The copy is shared with the app's other windows through a GPUI
+  global, and its id rides on the system clipboard as metadata, so a paste
+  in another window gets the whole copy as long as the clipboard still
+  holds its text. Gaps: GPUI's clipboard carries text and images only, so
+  no HTML is written or read, and a second zcel process gets text only.
+- **M** ~~Paste Special: values, formulas, formats, transpose, skip blanks,
+  add/subtract/multiply/divide, column widths.~~ Done 2026-11-09. Edit >
+  Paste Special… (Cmd+Ctrl+V) opens a dialog with All, Formulas, Values,
+  Formats, Formulas and number formats, Values and number formats,
+  Validation and Column widths; an operation (a formula there grows by
+  it, as `=(A1)+5`); Skip blanks; Transpose. Paste Values (Cmd+Shift+V),
+  Paste Formats and Paste Transposed are direct commands. Validation rules
+  are not transposed.
+- **M** ~~Cut should move references. Formulas elsewhere that pointed at the cut
+  cells must follow them.~~ Done 2026-11-09.
+  `zcel_core::formula::move_references` rewrites every formula in the book
+  whose references lie wholly inside the cut range, across sheets with the
+  right prefixes; a moved formula follows its moved neighbours and keeps
+  naming its old sheet for cells that stayed. Formulas pointing at cells
+  the paste overwrites are left as they are (Excel makes them `#REF!`).
 - **M** Drag and drop a selection to move or copy it.
 - **S** Double-click the fill handle to fill to the adjacent data; Ctrl+drag to
   toggle copy vs series; weekday and month-name series; custom lists.
