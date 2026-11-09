@@ -601,3 +601,137 @@ fn descriptive_statistics() {
         ("VARPA(A1:A3)", "0.666666666666667"),
     ]);
 }
+
+/// Excel 16.114's results for matrices, combinatorics, number bases and
+/// regression, the last over x = 1..5 and y = 2.1, 3.9, 6.2, 7.8, 10.1.
+#[test]
+fn matrices_combinatorics_bases_and_regression() {
+    let x = "{1;2;3;4;5}";
+    let y = "{2.1;3.9;6.2;7.8;10.1}";
+    check(&[
+        ("MMULT({1,2;3,4},{5,6;7,8})", "{19,22;43,50}"),
+        ("MDETERM({1,2;3,4})", "-2"),
+        ("MDETERM({1,2,3;4,5,6;7,8,10})", "-3"),
+        ("MDETERM({1,2;2,4})", "0"),
+        ("MDETERM({1,2,3;4,5,6})", "#VALUE!"),
+        ("MINVERSE({4,7;2,6})", "{0.6,-0.7;-0.2,0.4}"),
+        ("MINVERSE({1,2;2,4})", "#NUM!"),
+        ("MUNIT(2)", "{1,0;0,1}"),
+        ("MMULT({1,2,3},{1;2;3})", "14"),
+        ("MMULT({1,2},{1,2})", "#VALUE!"),
+        ("COMBIN(8,2)", "28"),
+        ("COMBIN(8,9)", "#NUM!"),
+        ("COMBINA(4,3)", "20"),
+        ("PERMUT(10,3)", "720"),
+        ("PERMUTATIONA(3,2)", "9"),
+        ("ROMAN(1999)", "MCMXCIX"),
+        ("ROMAN(499,1)", "LDVLIV"),
+        ("ROMAN(499,4)", "ID"),
+        ("ROMAN(4000)", "#VALUE!"),
+        ("ROMAN(0)", ""),
+        ("ARABIC(\"MCMXCIX\")", "1999"),
+        ("ARABIC(\"-XIV\")", "-14"),
+        ("ARABIC(\"abc\")", "#VALUE!"),
+        ("BASE(255,16)", "FF"),
+        ("BASE(255,2,10)", "0011111111"),
+        ("BASE(-1,2)", "#NUM!"),
+        ("DECIMAL(\"FF\",16)", "255"),
+        ("DECIMAL(\"zz\",36)", "1295"),
+        ("DECIMAL(\"12\",2)", "#NUM!"),
+        ("SUMX2MY2({1,2,3},{4,5,6})", "-63"),
+        ("SUMX2PY2({1,2,3},{4,5,6})", "91"),
+        ("SUMXMY2({1,2,3},{4,5,6})", "27"),
+        ("SUMXMY2({1,2,3},{4,5})", "#N/A"),
+        ("SERIESSUM(2,1,1,{1,2,3})", "34"),
+        (
+            "ROUND(SERIESSUM(PI()/4,0,2,{1,-0.5,0.041666667,-0.001388889}),6)",
+            "0.707103",
+        ),
+        (&format!("ROUND(CORREL({x},{y}),6)"), "0.998652"),
+        (&format!("ROUND(PEARSON({x},{y}),6)"), "0.998652"),
+        (&format!("ROUND(RSQ({y},{x}),6)"), "0.997305"),
+        (&format!("COVARIANCE.S({x},{y})"), "4.975"),
+        (&format!("COVARIANCE.P({x},{y})"), "3.98"),
+        (&format!("COVAR({x},{y})"), "3.98"),
+        (&format!("SLOPE({y},{x})"), "1.99"),
+        (&format!("ROUND(INTERCEPT({y},{x}),6)"), "0.05"),
+        (&format!("ROUND(STEYX({y},{x}),6)"), "0.188856"),
+        (&format!("FORECAST.LINEAR(6,{y},{x})"), "11.99"),
+        (&format!("FORECAST(6,{y},{x})"), "11.99"),
+        (&format!("ROUND(TREND({y},{x},7),6)"), "13.98"),
+        (&format!("ROUND(GROWTH({y},{x},6),5)"), "16.59543"),
+        (&format!("ROUND(INDEX(LINEST({y},{x}),1),6)"), "1.99"),
+        (&format!("ROUND(INDEX(LINEST({y},{x}),2),6)"), "0.05"),
+        (
+            &format!("ROUND(INDEX(LINEST({y},{x},TRUE,TRUE),3,1),6)"),
+            "0.997305",
+        ),
+        (
+            &format!("ROUND(INDEX(LINEST({y},{x},TRUE,TRUE),3,2),6)"),
+            "0.188856",
+        ),
+        (
+            &format!("ROUND(INDEX(LINEST({y},{x},TRUE,TRUE),4,1),3)"),
+            "1110.308",
+        ),
+        (
+            &format!("ROUND(INDEX(LINEST({y},{x},TRUE,TRUE),5,2),3)"),
+            "0.107",
+        ),
+        (
+            &format!("ROUND(INDEX(LINEST({y},{x},FALSE),1),6)"),
+            "2.003636",
+        ),
+        (&format!("INDEX(LINEST({y},{x},FALSE),2)"), "0"),
+        (&format!("ROUND(INDEX(LOGEST({y},{x}),1),6)"), "1.467315"),
+        (&format!("ROUND(INDEX(LOGEST({y},{x}),2),6)"), "1.662831"),
+        (&format!("CORREL({x},{x})"), "1"),
+        ("CORREL({1,1,1},{1,2,3})", "#DIV/0!"),
+        ("SLOPE({1,2},{1,1})", "#DIV/0!"),
+        (&format!("ROUND(SUMPRODUCT(TREND({y},{x})),6)"), "30.1"),
+        (
+            &format!("ROUND(SUMPRODUCT(TREND({y},{x},{{6;7}},FALSE)),5)"),
+            "26.04727",
+        ),
+        // Two variables: y = 1 + 2a + 3b fits exactly.
+        ("INDEX(LINEST({6;8;11;13},{1,1;2,1;2,2;3,2}),1)", "3"),
+        ("INDEX(LINEST({6;8;11;13},{1,1;2,1;2,2;3,2}),2)", "2"),
+        ("INDEX(LINEST({6;8;11;13},{1,1;2,1;2,2;3,2}),3)", "1"),
+    ]);
+}
+
+/// SUBTOTAL and AGGREGATE over F1:F5 = 3, 5, 7, 9, 11, with B1 an error.
+#[test]
+fn subtotals_and_aggregates() {
+    check(&[
+        ("SUBTOTAL(9,F1:F5)", "35"),
+        ("SUBTOTAL(109,F1:F5)", "35"),
+        ("SUBTOTAL(1,F1:F5)", "7"),
+        ("SUBTOTAL(2,E1:F5)", "5"),
+        ("SUBTOTAL(3,E1:G5)", "14"),
+        ("SUBTOTAL(4,F1:F5)", "11"),
+        ("SUBTOTAL(5,F1:F5)", "3"),
+        ("SUBTOTAL(6,F1:F3)", "105"),
+        ("ROUND(SUBTOTAL(7,F1:F5),6)", "3.162278"),
+        ("ROUND(SUBTOTAL(8,F1:F5),6)", "2.828427"),
+        ("SUBTOTAL(10,F1:F5)", "10"),
+        ("SUBTOTAL(11,F1:F5)", "8"),
+        ("SUBTOTAL(12,F1:F5)", "#VALUE!"),
+        ("SUBTOTAL(9,A1:B1)", "#DIV/0!"),
+        ("SUBTOTAL(9,5)", "#VALUE!"),
+        ("AGGREGATE(9,6,A1:B1)", "1"),
+        ("AGGREGATE(9,0,A1:B1)", "#DIV/0!"),
+        ("AGGREGATE(14,6,F1:F5,2)", "9"),
+        ("AGGREGATE(15,6,F1:F5,1)", "3"),
+        ("AGGREGATE(16,6,F1:F5,0.5)", "7"),
+        ("AGGREGATE(17,6,F1:F5,2)", "7"),
+        ("AGGREGATE(18,6,F1:F5,0.5)", "7"),
+        ("AGGREGATE(19,6,F1:F5,2)", "7"),
+        ("AGGREGATE(12,6,F1:F5)", "7"),
+        ("AGGREGATE(13,6,F1:F5)", "#N/A"),
+        ("AGGREGATE(14,6,F1:F5*2,1)", "22"),
+        ("AGGREGATE(14,6,F1:F5/(F1:F5-7),1)", "4.5"),
+        ("AGGREGATE(1,8,F1:F5)", "#VALUE!"),
+        ("AGGREGATE(20,0,F1:F5)", "#VALUE!"),
+    ]);
+}

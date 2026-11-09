@@ -49,6 +49,7 @@ fn main() -> Result<()> {
         ("semantics.xlsx", semantics),
         ("functions1.xlsx", functions1),
         ("functions2.xlsx", functions2),
+        ("functions3.xlsx", functions3),
         ("dates-1904.xlsx", dates_1904),
         ("hidden-sheets.xlsx", hidden_sheets),
         ("filters.xlsx", filters),
@@ -1113,6 +1114,174 @@ fn functions2(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
         sheet.write_dynamic_formula(row, 6, *formula)?;
     }
     sheet.set_column_width(5, 40)?;
+    Ok(())
+}
+
+/// The third batch of M4 functions: SUBTOTAL and AGGREGATE over hidden
+/// and filtered rows, matrices, combinatorics and number bases, and
+/// regression.
+fn functions3(wb: &mut Workbook) -> std::result::Result<(), XlsxError> {
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Agg")?;
+    title(
+        sheet,
+        "SUBTOTAL, AGGREGATE, matrices, combinatorics, regression",
+    )?;
+    // A2:B9: a filtered list (West rows hidden by the filter) and C2:C9
+    // numbers with rows 4 and 7 hidden by hand; E2:E6 has an error.
+    sheet.write(0, 0, "Region")?;
+    sheet.write(0, 1, "Amount")?;
+    let rows = [
+        ("East", 100.),
+        ("West", 250.),
+        ("East", 75.),
+        ("North", 300.),
+        ("West", 50.),
+        ("South", 125.),
+        ("East", 10.),
+        ("West", 20.),
+    ];
+    for (i, (region, amount)) in rows.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 0, *region)?;
+        sheet.write(row, 1, *amount)?;
+        sheet.write(row, 2, f64::from(row))?;
+        sheet.write(row, 4, f64::from(row) * 1.5)?;
+        if *region == "West" {
+            sheet.set_row_hidden(row)?;
+        }
+    }
+    sheet.autofilter(0, 0, 8, 1)?;
+    sheet.filter_column(
+        0,
+        &FilterCondition::new()
+            .add_list_filter("East")
+            .add_list_filter("North")
+            .add_list_filter("South"),
+    )?;
+    sheet.write(3, 4, "x")?;
+    sheet.write_formula(5, 4, "=1/0")?;
+    // Rows hidden by hand, outside the filter.
+    sheet.write(11, 2, 1.)?;
+    sheet.write(12, 2, 2.)?;
+    sheet.write(13, 2, 3.)?;
+    sheet.write(14, 2, 4.)?;
+    sheet.set_row_hidden(12)?;
+    sheet.set_row_hidden(13)?;
+    // Data for regression: X in M2:M6, Y in N2:N6.
+    for (i, (x, y)) in [(1., 2.1), (2., 3.9), (3., 6.2), (4., 7.8), (5., 10.1)]
+        .iter()
+        .enumerate()
+    {
+        sheet.write(1 + i as u32, 12, *x)?;
+        sheet.write(1 + i as u32, 13, *y)?;
+    }
+    sheet.write_formula(9, 1, "=SUBTOTAL(9,B2:B9)")?;
+    let formulas = [
+        "=SUBTOTAL(9,B2:B9)",
+        "=SUBTOTAL(109,B2:B9)",
+        "=SUBTOTAL(1,B2:B9)",
+        "=SUBTOTAL(2,B2:B9)",
+        "=SUBTOTAL(3,A2:A9)",
+        "=SUBTOTAL(4,B2:B9)",
+        "=SUBTOTAL(5,B2:B9)",
+        "=SUBTOTAL(6,C2:C9)",
+        "=SUBTOTAL(7,B2:B9)",
+        "=SUBTOTAL(8,B2:B9)",
+        "=SUBTOTAL(10,B2:B9)",
+        "=SUBTOTAL(11,B2:B9)",
+        "=SUBTOTAL(9,C12:C15)",
+        "=SUBTOTAL(109,C12:C15)",
+        "=SUBTOTAL(9,B2:B10)",
+        "=SUBTOTAL(9,E2:E9)",
+        "=SUBTOTAL(12,B2:B9)",
+        "=AGGREGATE(9,0,B2:B9)",
+        "=AGGREGATE(9,1,B2:B9)",
+        "=AGGREGATE(9,5,B2:B9)",
+        "=AGGREGATE(9,6,E2:E9)",
+        "=AGGREGATE(9,2,E2:E9)",
+        "=AGGREGATE(9,3,B2:B10)",
+        "=AGGREGATE(9,7,E2:E9)",
+        "=AGGREGATE(14,6,E2:E9,2)",
+        "=AGGREGATE(15,6,E2:E9,1)",
+        "=AGGREGATE(16,6,E2:E9,0.5)",
+        "=AGGREGATE(17,6,E2:E9,2)",
+        "=AGGREGATE(18,6,E2:E9,0.5)",
+        "=AGGREGATE(19,6,E2:E9,2)",
+        "=AGGREGATE(12,6,E2:E9)",
+        "=AGGREGATE(13,6,C2:C9)",
+        "=AGGREGATE(14,6,E2:E9*2,1)",
+        "=AGGREGATE(1,8,B2:B9)",
+        "=AGGREGATE(20,0,B2:B9)",
+        "=MMULT({1,2;3,4},{5,6;7,8})",
+        "=MDETERM({1,2;3,4})",
+        "=MDETERM({1,2,3;4,5,6;7,8,10})",
+        "=MDETERM({1,2;2,4})",
+        "=MDETERM({1,2,3;4,5,6})",
+        "=MINVERSE({4,7;2,6})",
+        "=MINVERSE({1,2;2,4})",
+        "=MUNIT(2)",
+        "=MMULT({1,2,3},{1;2;3})",
+        "=MMULT({1,2},{1,2})",
+        "=COMBIN(8,2)",
+        "=COMBIN(8,9)",
+        "=COMBINA(4,3)",
+        "=PERMUT(10,3)",
+        "=PERMUTATIONA(3,2)",
+        "=ROMAN(1999)",
+        "=ROMAN(499,1)",
+        "=ROMAN(499,4)",
+        "=ROMAN(4000)",
+        "=ROMAN(0)",
+        "=ARABIC(\"MCMXCIX\")",
+        "=ARABIC(\"-XIV\")",
+        "=ARABIC(\"abc\")",
+        "=BASE(255,16)",
+        "=BASE(255,2,10)",
+        "=BASE(-1,2)",
+        "=DECIMAL(\"FF\",16)",
+        "=DECIMAL(\"zz\",36)",
+        "=DECIMAL(\"12\",2)",
+        "=SUMX2MY2({1,2,3},{4,5,6})",
+        "=SUMX2PY2({1,2,3},{4,5,6})",
+        "=SUMXMY2({1,2,3},{4,5,6})",
+        "=SUMXMY2({1,2,3},{4,5})",
+        "=SERIESSUM(2,1,1,{1,2,3})",
+        "=SERIESSUM(PI()/4,0,2,{1,-0.5,0.041666667,-0.001388889})",
+        "=CORREL(M2:M6,N2:N6)",
+        "=PEARSON(M2:M6,N2:N6)",
+        "=RSQ(M2:M6,N2:N6)",
+        "=COVARIANCE.S(M2:M6,N2:N6)",
+        "=COVARIANCE.P(M2:M6,N2:N6)",
+        "=COVAR(M2:M6,N2:N6)",
+        "=SLOPE(N2:N6,M2:M6)",
+        "=INTERCEPT(N2:N6,M2:M6)",
+        "=STEYX(N2:N6,M2:M6)",
+        "=FORECAST.LINEAR(6,N2:N6,M2:M6)",
+        "=FORECAST(6,N2:N6,M2:M6)",
+        "=TREND(N2:N6,M2:M6,7)",
+        "=GROWTH(N2:N6,M2:M6,6)",
+        "=INDEX(LINEST(N2:N6,M2:M6),1)",
+        "=INDEX(LINEST(N2:N6,M2:M6),2)",
+        "=INDEX(LINEST(N2:N6,M2:M6,TRUE,TRUE),3,1)",
+        "=INDEX(LINEST(N2:N6,M2:M6,TRUE,TRUE),3,2)",
+        "=INDEX(LINEST(N2:N6,M2:M6,TRUE,TRUE),4,1)",
+        "=INDEX(LINEST(N2:N6,M2:M6,TRUE,TRUE),5,2)",
+        "=INDEX(LINEST(N2:N6,M2:M6,FALSE),1)",
+        "=INDEX(LOGEST(N2:N6,M2:M6),1)",
+        "=INDEX(LOGEST(N2:N6,M2:M6),2)",
+        "=CORREL(M2:M6,M2:M6)",
+        "=CORREL({1,1,1},{1,2,3})",
+        "=SLOPE({1,2},{1,1})",
+        "=SUMPRODUCT(TREND(N2:N6,M2:M6))",
+        "=SUMPRODUCT(TREND(N2:N6,M2:M6,{6;7},FALSE))",
+    ];
+    for (i, formula) in formulas.iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write(row, 6, *formula)?;
+        sheet.write_dynamic_formula(row, 7, *formula)?;
+    }
+    sheet.set_column_width(6, 44)?;
     Ok(())
 }
 

@@ -765,9 +765,12 @@ fn read_xlsx(path: &Path, package: bool) -> Result<Loaded, Error> {
                         .clone();
                     book.set_cell_format(sheet, *at, Some(format));
                 }
-                for &row in &layout.hidden_rows {
-                    book.set_row_hidden(sheet, row, true);
-                }
+                book.set_lines_hidden(
+                    sheet,
+                    zcel_core::Axis::Rows,
+                    layout.hidden_rows.iter().copied(),
+                    true,
+                );
                 for &col in &layout.hidden_cols {
                     book.set_col_hidden(sheet, col, true);
                 }

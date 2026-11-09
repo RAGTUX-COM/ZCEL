@@ -16,6 +16,116 @@ fn trim(x: f64) -> f64 {
 /// Integers above this lose precision, which GCD and LCM refuse.
 const MAX_EXACT: f64 = 9_007_199_254_740_992.;
 
+/// Binomial coefficient, kept exact as long as the product is.
+fn choose(n: f64, k: f64) -> f64 {
+    let k = k.min(n - k);
+    let mut result = 1f64;
+    for i in 0..k as u64 {
+        result = result * (n - i as f64) / (i as f64 + 1.);
+    }
+    result.round()
+}
+
+/// `n` in Roman numerals, `form` 0 classic to 4 most concise, as ROMAN.
+fn roman(mut n: u32, form: u8) -> String {
+    // Each form adds subtractive pairs that reach further back.
+    const CLASSIC: [(u32, &str); 13] = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    const EXTRA: [&[(u32, &str)]; 5] = [
+        &[],
+        &[(950, "LM"), (450, "LD"), (95, "VC"), (45, "VL")],
+        &[
+            (990, "XM"),
+            (950, "LM"),
+            (490, "XD"),
+            (450, "LD"),
+            (99, "IC"),
+            (95, "VC"),
+            (49, "IL"),
+            (45, "VL"),
+        ],
+        &[
+            (995, "VM"),
+            (990, "XM"),
+            (950, "LM"),
+            (495, "VD"),
+            (490, "XD"),
+            (450, "LD"),
+            (99, "IC"),
+            (95, "VC"),
+            (49, "IL"),
+            (45, "VL"),
+        ],
+        &[
+            (999, "IM"),
+            (995, "VM"),
+            (990, "XM"),
+            (950, "LM"),
+            (499, "ID"),
+            (495, "VD"),
+            (490, "XD"),
+            (450, "LD"),
+            (99, "IC"),
+            (95, "VC"),
+            (49, "IL"),
+            (45, "VL"),
+        ],
+    ];
+    let mut table: Vec<(u32, &str)> = CLASSIC.to_vec();
+    table.extend_from_slice(EXTRA[usize::from(form.min(4))]);
+    table.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    let mut out = String::new();
+    for (value, text) in table {
+        while n >= value {
+            out.push_str(text);
+            n -= value;
+        }
+    }
+    out
+}
+
+/// The value of a Roman numeral, or `None` for text that is not one.
+fn arabic(text: &str) -> Option<f64> {
+    if text.is_empty() {
+        return Some(0.);
+    }
+    let value = |c: char| -> Option<u32> {
+        Some(match c.to_ascii_uppercase() {
+            'I' => 1,
+            'V' => 5,
+            'X' => 10,
+            'L' => 50,
+            'C' => 100,
+            'D' => 500,
+            'M' => 1000,
+            _ => return None,
+        })
+    };
+    let values: Vec<u32> = text.chars().map(value).collect::<Option<_>>()?;
+    let mut total = 0i64;
+    for (i, v) in values.iter().enumerate() {
+        if values.get(i + 1).is_some_and(|next| next > v) {
+            total -= i64::from(*v);
+        } else {
+            total += i64::from(*v);
+        }
+    }
+    Some(total as f64)
+}
+
 fn gcd(mut a: f64, mut b: f64) -> f64 {
     while b != 0. {
         (a, b) = (b, a % b);
@@ -187,6 +297,98 @@ impl Eval<'_> {
                     return Err(CellError::Num);
                 }
                 (1. / x).atanh()
+            }
+            "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" => {
+                let (n, k) = (num(0)?.trunc(), num(1)?.trunc());
+                if n < 0. || k < 0. || (name != "COMBINA" && name != "PERMUTATIONA" && k > n) {
+                    return Err(CellError::Num);
+                }
+                match name {
+                    "COMBIN" => choose(n, k),
+                    // Combinations with repetition: C(n + k - 1, k).
+                    "COMBINA" => {
+                        if n == 0. && k == 0. {
+                            1.
+                        } else if n == 0. {
+                            return Err(CellError::Num);
+                        } else {
+                            choose(n + k - 1., k)
+                        }
+                    }
+                    "PERMUT" => ((n - k + 1.) as u64..=n as u64).map(|i| i as f64).product(),
+                    _ => n.powf(k),
+                }
+            }
+            "ROMAN" => {
+                let n = num(0)?.trunc();
+                let form = match args.get(1) {
+                    Some(Arg::Value(Value::Bool(true))) | None => 0,
+                    Some(Arg::Value(Value::Bool(false))) => 4,
+                    Some(_) => opt(1, 0.)?.trunc() as i64,
+                };
+                if !(0. ..=3999.).contains(&n) || !(0..=4).contains(&form) {
+                    return Err(CellError::Value);
+                }
+                return Ok(Value::Text(roman(n as u32, form as u8)));
+            }
+            "ARABIC" => {
+                let text = self.arg_scalar(&args[0]).to_text()?;
+                let text = text.trim();
+                let (negative, body) = match text.strip_prefix('-') {
+                    Some(rest) => (true, rest),
+                    None => (false, text),
+                };
+                if body.chars().count() > 255 {
+                    return Err(CellError::Value);
+                }
+                let value = arabic(body).ok_or(CellError::Value)?;
+                if negative { -value } else { value }
+            }
+            "BASE" => {
+                let n = num(0)?.trunc();
+                let radix = num(1)?.trunc();
+                let min_length = opt(2, 0.)?.trunc();
+                if !(0. ..2f64.powi(53)).contains(&n)
+                    || !(2. ..=36.).contains(&radix)
+                    || !(0. ..=255.).contains(&min_length)
+                {
+                    return Err(CellError::Num);
+                }
+                let (mut n, radix) = (n as u64, radix as u64);
+                let mut digits = Vec::new();
+                loop {
+                    let d = (n % radix) as u32;
+                    digits.push(std::char::from_digit(d, radix as u32).unwrap_or('0'));
+                    n /= radix;
+                    if n == 0 {
+                        break;
+                    }
+                }
+                while (digits.len() as f64) < min_length {
+                    digits.push('0');
+                }
+                let text: String = digits.iter().rev().collect::<String>().to_ascii_uppercase();
+                return Ok(Value::Text(text));
+            }
+            "DECIMAL" => {
+                let text = self.arg_scalar(&args[0]).to_text()?;
+                let radix = num(1)?.trunc();
+                if !(2. ..=36.).contains(&radix) {
+                    return Err(CellError::Num);
+                }
+                let text = text.trim();
+                if text.is_empty() || text.chars().count() > 255 {
+                    return Err(CellError::Num);
+                }
+                let mut value = 0f64;
+                for c in text.chars() {
+                    let d = c.to_digit(radix as u32).ok_or(CellError::Num)?;
+                    value = value * radix + f64::from(d);
+                }
+                if value >= 2f64.powi(53) {
+                    return Err(CellError::Num);
+                }
+                value
             }
             "DEGREES" => num(0)?.to_degrees(),
             "RADIANS" => num(0)?.to_radians(),

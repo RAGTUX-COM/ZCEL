@@ -76,6 +76,47 @@ impl Eval<'_> {
         Ok(all)
     }
 
+    /// SUMX2MY2, SUMX2PY2, SUMXMY2 over paired arrays, and SERIESSUM.
+    pub(super) fn sums(&self, name: &str, args: &[Arg]) -> Result<Value> {
+        if name == "SERIESSUM" {
+            let num = |i: usize| self.arg_scalar(&args[i]).to_number();
+            let (x, n, m) = (num(0)?, num(1)?, num(2)?);
+            let area = self.area(&args[3])?;
+            let mut sum = 0.;
+            for i in 0..area.rows() * area.cols() {
+                let (r, c) = (i / area.cols(), i % area.cols());
+                let a = match self.area_get(&area, r, c) {
+                    Value::Number(a) => a,
+                    Value::Error(e) => return Err(e),
+                    _ => return Err(CellError::Value),
+                };
+                sum += a * x.powf(n + m * f64::from(i));
+            }
+            return Ok(Value::number(sum));
+        }
+        let (x, y) = (self.area(&args[0])?, self.area(&args[1])?);
+        if x.rows() * x.cols() != y.rows() * y.cols() {
+            return Err(CellError::NA);
+        }
+        let mut sum = 0.;
+        for i in 0..x.rows() * x.cols() {
+            let at =
+                |area: &super::array::Area| self.area_get(area, i / area.cols(), i % area.cols());
+            match (at(&x), at(&y)) {
+                (Value::Error(e), _) | (_, Value::Error(e)) => return Err(e),
+                (Value::Number(a), Value::Number(b)) => {
+                    sum += match name {
+                        "SUMX2MY2" => a * a - b * b,
+                        "SUMX2PY2" => a * a + b * b,
+                        _ => (a - b) * (a - b),
+                    };
+                }
+                _ => {}
+            }
+        }
+        Ok(Value::number(sum))
+    }
+
     pub(super) fn statistics(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let num = |i: usize| self.arg_scalar(&args[i]).to_number();
         Ok(Value::number(match name {

@@ -26,6 +26,17 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "TOCOL" | "TOROW" | "TRIMRANGE" => (1, Some(3)),
         "WRAPROWS" | "WRAPCOLS" => (2, Some(3)),
         "LET" => (3, None),
+        "SUBTOTAL" => (2, None),
+        "AGGREGATE" => (3, None),
+        "MMULT" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "DECIMAL" | "SUMX2MY2"
+        | "SUMX2PY2" | "SUMXMY2" | "CORREL" | "PEARSON" | "RSQ" | "COVARIANCE.S"
+        | "COVARIANCE.P" | "COVAR" | "SLOPE" | "INTERCEPT" | "STEYX" => (2, Some(2)),
+        "MDETERM" | "MINVERSE" | "MUNIT" | "ARABIC" => (1, Some(1)),
+        "ROMAN" => (1, Some(2)),
+        "BASE" => (2, Some(3)),
+        "SERIESSUM" => (4, Some(4)),
+        "FORECAST" | "FORECAST.LINEAR" => (3, Some(3)),
+        "TREND" | "GROWTH" | "LINEST" | "LOGEST" => (1, Some(4)),
         "TEXTBEFORE" | "TEXTAFTER" => (2, Some(6)),
         "XMATCH" => (2, Some(4)),
         "VALUETOTEXT" | "ARRAYTOTEXT" => (1, Some(2)),

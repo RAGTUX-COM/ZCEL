@@ -1808,6 +1808,10 @@ impl CellSource for Book {
     fn sheet_count(&self) -> u32 {
         self.sheets.len() as u32
     }
+
+    fn is_row_hidden(&self, sheet: SheetId, row: u32) -> bool {
+        Book::is_row_hidden(self, sheet, row)
+    }
 }
 
 fn area(range: &CellRange) -> u64 {

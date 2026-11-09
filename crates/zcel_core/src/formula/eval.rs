@@ -11,12 +11,14 @@ use crate::value::{format_general, nearly_equal};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
 use array::{Array, zip};
 
+mod aggregate;
 mod array;
 mod criteria;
 mod dates;
 mod dynamic;
 mod financial;
 mod math;
+mod matrix;
 mod ranges;
 mod reference;
 mod stats;
@@ -79,6 +81,12 @@ pub trait CellSource {
     /// How many sheets the book has, for SHEETS.
     fn sheet_count(&self) -> u32 {
         1
+    }
+
+    /// Whether a row is hidden, which SUBTOTAL and AGGREGATE skip.
+    fn is_row_hidden(&self, sheet: SheetId, row: u32) -> bool {
+        let _ = (sheet, row);
+        false
     }
 
     /// The cells the formula in `at` spills into, itself included, while
@@ -954,6 +962,13 @@ impl Eval<'_> {
                 return self.conditional(name, args);
             }
             "SUMPRODUCT" => return self.sum_product(args),
+            "SUBTOTAL" => return self.subtotal(args),
+            "AGGREGATE" => return self.aggregate(args),
+            "MMULT" | "MDETERM" | "MINVERSE" | "MUNIT" => return self.matrix(name, args),
+            "CORREL" | "PEARSON" | "RSQ" | "COVARIANCE.S" | "COVARIANCE.P" | "COVAR" | "SLOPE"
+            | "INTERCEPT" | "STEYX" | "FORECAST" | "FORECAST.LINEAR" | "TREND" | "GROWTH"
+            | "LINEST" | "LOGEST" => return self.regression(name, args),
+            "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" | "SERIESSUM" => return self.sums(name, args),
             "COUNTBLANK" => return self.count_blank(&args[0]),
             "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "ADDRESS" | "ISFORMULA" => {
                 return self.reference_info(name, args);
@@ -975,7 +990,8 @@ impl Eval<'_> {
             | "TYPE" | "ERROR.TYPE" | "N" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
             | "ATAN2" | "SINH" | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT"
             | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS"
-            | "SQRTPI" => {
+            | "SQRTPI" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "ROMAN" | "ARABIC"
+            | "BASE" | "DECIMAL" => {
                 return self.math(name, args);
             }
             "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
@@ -1498,7 +1514,9 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "ADDRESS" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "ATAN2" | "SINH"
         | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC"
         | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "ISNONTEXT"
-        | "DAYS360" => true,
+        | "DAYS360" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "ROMAN" | "ARABIC"
+        | "BASE" | "DECIMAL" => true,
+        "FORECAST" | "FORECAST.LINEAR" => i == 0,
         "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT" => i == 0,
         "XMATCH" => i == 0,
         "VLOOKUP" | "HLOOKUP" | "MATCH" | "XLOOKUP" | "LOOKUP" | "RANK" | "RANK.EQ"

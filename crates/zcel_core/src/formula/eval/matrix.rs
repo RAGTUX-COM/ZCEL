@@ -1,0 +1,552 @@
+//! Matrix functions (MMULT, MDETERM, MINVERSE, MUNIT) and the regression
+//! functions built on least squares (CORREL, PEARSON, RSQ, COVARIANCE,
+//! SLOPE, INTERCEPT, STEYX, FORECAST, TREND, GROWTH, LINEST, LOGEST).
+
+use super::array::{Area, Array};
+use super::{Arg, Eval, Result, Value};
+use crate::CellError;
+
+/// A dense matrix, row-major.
+#[derive(Debug, Clone)]
+struct Matrix {
+    rows: usize,
+    cols: usize,
+    data: Vec<f64>,
+}
+
+impl Matrix {
+    fn zeros(rows: usize, cols: usize) -> Self {
+        Self {
+            rows,
+            cols,
+            data: vec![0.; rows * cols],
+        }
+    }
+
+    fn get(&self, r: usize, c: usize) -> f64 {
+        self.data[r * self.cols + c]
+    }
+
+    fn set(&mut self, r: usize, c: usize, v: f64) {
+        self.data[r * self.cols + c] = v;
+    }
+
+    fn transpose(&self) -> Self {
+        let mut t = Self::zeros(self.cols, self.rows);
+        for r in 0..self.rows {
+            for c in 0..self.cols {
+                t.set(c, r, self.get(r, c));
+            }
+        }
+        t
+    }
+
+    fn multiply(&self, other: &Self) -> Option<Self> {
+        if self.cols != other.rows {
+            return None;
+        }
+        let mut out = Self::zeros(self.rows, other.cols);
+        for r in 0..self.rows {
+            for c in 0..other.cols {
+                let mut sum = 0.;
+                for k in 0..self.cols {
+                    sum += self.get(r, k) * other.get(k, c);
+                }
+                out.set(r, c, sum);
+            }
+        }
+        Some(out)
+    }
+
+    /// Gaussian elimination with partial pivoting on `[self | rhs]`,
+    /// returning the solution columns, or `None` for a singular matrix.
+    fn solve(&self, rhs: &Self) -> Option<Self> {
+        let n = self.rows;
+        if n != self.cols || rhs.rows != n {
+            return None;
+        }
+        let mut a = self.clone();
+        let mut b = rhs.clone();
+        for col in 0..n {
+            let pivot =
+                (col..n).max_by(|&i, &j| a.get(i, col).abs().total_cmp(&a.get(j, col).abs()))?;
+            if a.get(pivot, col).abs() < 1e-300 {
+                return None;
+            }
+            if pivot != col {
+                for k in 0..n {
+                    let (x, y) = (a.get(col, k), a.get(pivot, k));
+                    a.set(col, k, y);
+                    a.set(pivot, k, x);
+                }
+                for k in 0..b.cols {
+                    let (x, y) = (b.get(col, k), b.get(pivot, k));
+                    b.set(col, k, y);
+                    b.set(pivot, k, x);
+                }
+            }
+            let p = a.get(col, col);
+            for r in 0..n {
+                if r == col {
+                    continue;
+                }
+                let factor = a.get(r, col) / p;
+                if factor == 0. {
+                    continue;
+                }
+                for k in 0..n {
+                    let v = a.get(r, k) - factor * a.get(col, k);
+                    a.set(r, k, v);
+                }
+                for k in 0..b.cols {
+                    let v = b.get(r, k) - factor * b.get(col, k);
+                    b.set(r, k, v);
+                }
+            }
+        }
+        let mut out = Self::zeros(n, b.cols);
+        for r in 0..n {
+            for k in 0..b.cols {
+                out.set(r, k, b.get(r, k) / a.get(r, r));
+            }
+        }
+        Some(out)
+    }
+
+    fn determinant(&self) -> Option<f64> {
+        let n = self.rows;
+        if n != self.cols {
+            return None;
+        }
+        let mut a = self.clone();
+        let mut det = 1.;
+        for col in 0..n {
+            let pivot =
+                (col..n).max_by(|&i, &j| a.get(i, col).abs().total_cmp(&a.get(j, col).abs()))?;
+            let p = a.get(pivot, col);
+            if p == 0. {
+                return Some(0.);
+            }
+            if pivot != col {
+                for k in 0..n {
+                    let (x, y) = (a.get(col, k), a.get(pivot, k));
+                    a.set(col, k, y);
+                    a.set(pivot, k, x);
+                }
+                det = -det;
+            }
+            det *= p;
+            for r in col + 1..n {
+                let factor = a.get(r, col) / p;
+                for k in col..n {
+                    let v = a.get(r, k) - factor * a.get(col, k);
+                    a.set(r, k, v);
+                }
+            }
+        }
+        Some(det)
+    }
+
+    fn identity(n: usize) -> Self {
+        let mut m = Self::zeros(n, n);
+        for i in 0..n {
+            m.set(i, i, 1.);
+        }
+        m
+    }
+
+    fn into_value(self) -> Result<Value> {
+        let array = Array::build(self.rows as u32, self.cols as u32, |r, c| {
+            Value::number(self.get(r as usize, c as usize))
+        })?;
+        Ok(array.into_value())
+    }
+}
+
+impl Eval<'_> {
+    /// Every cell of an area as a number; anything else is `#VALUE!`.
+    fn matrix_of(&self, arg: &Arg) -> Result<Matrix> {
+        let area = self.area(arg)?;
+        let mut m = Matrix::zeros(area.rows() as usize, area.cols() as usize);
+        for r in 0..area.rows() {
+            for c in 0..area.cols() {
+                let v = match self.area_get(&area, r, c) {
+                    Value::Number(n) => n,
+                    Value::Error(e) => return Err(e),
+                    _ => return Err(CellError::Value),
+                };
+                m.set(r as usize, c as usize, v);
+            }
+        }
+        Ok(m)
+    }
+
+    pub(super) fn matrix(&self, name: &str, args: &[Arg]) -> Result<Value> {
+        match name {
+            "MMULT" => {
+                let (a, b) = (self.matrix_of(&args[0])?, self.matrix_of(&args[1])?);
+                a.multiply(&b).ok_or(CellError::Value)?.into_value()
+            }
+            "MDETERM" => {
+                let m = self.matrix_of(&args[0])?;
+                Ok(Value::number(m.determinant().ok_or(CellError::Value)?))
+            }
+            "MINVERSE" => {
+                let m = self.matrix_of(&args[0])?;
+                if m.rows != m.cols {
+                    return Err(CellError::Value);
+                }
+                m.solve(&Matrix::identity(m.rows))
+                    .ok_or(CellError::Num)?
+                    .into_value()
+            }
+            "MUNIT" => {
+                let n = self.arg_scalar(&args[0]).to_number()?.trunc();
+                if n < 1. || n > 4096. {
+                    return Err(CellError::Value);
+                }
+                Matrix::identity(n as usize).into_value()
+            }
+            _ => Err(CellError::Name),
+        }
+    }
+
+    /// The numbers of an area in order, every cell required to be one.
+    fn numbers_of(&self, arg: &Arg) -> Result<Vec<f64>> {
+        let area = self.area(arg)?;
+        let mut out = Vec::with_capacity((area.rows() * area.cols()) as usize);
+        for r in 0..area.rows() {
+            for c in 0..area.cols() {
+                match self.area_get(&area, r, c) {
+                    Value::Number(n) => out.push(n),
+                    Value::Error(e) => return Err(e),
+                    _ => return Err(CellError::Value),
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Two equally long lists of paired numbers; cells where either side
+    /// is not a number are left out, as Excel's statistics do.
+    fn pairs(&self, a: &Arg, b: &Arg) -> Result<(Vec<f64>, Vec<f64>)> {
+        let (x, y) = (self.area(a)?, self.area(b)?);
+        if x.rows() * x.cols() != y.rows() * y.cols() {
+            return Err(CellError::NA);
+        }
+        let get = |area: &Area, i: u32| {
+            let (r, c) = (i / area.cols(), i % area.cols());
+            self.area_get(area, r, c)
+        };
+        let (mut xs, mut ys) = (Vec::new(), Vec::new());
+        for i in 0..x.rows() * x.cols() {
+            match (get(&x, i), get(&y, i)) {
+                (Value::Error(e), _) | (_, Value::Error(e)) => return Err(e),
+                (Value::Number(a), Value::Number(b)) => {
+                    xs.push(a);
+                    ys.push(b);
+                }
+                _ => {}
+            }
+        }
+        Ok((xs, ys))
+    }
+
+    pub(super) fn regression(&self, name: &str, args: &[Arg]) -> Result<Value> {
+        match name {
+            "CORREL" | "PEARSON" | "RSQ" | "COVARIANCE.S" | "COVARIANCE.P" | "COVAR" | "SLOPE"
+            | "INTERCEPT" | "STEYX" => {
+                // The y values come first for SLOPE, INTERCEPT, STEYX and RSQ.
+                let (xs, ys) = match name {
+                    "RSQ" | "SLOPE" | "INTERCEPT" | "STEYX" => {
+                        let (ys, xs) = self.pairs(&args[0], &args[1])?;
+                        (xs, ys)
+                    }
+                    _ => self.pairs(&args[0], &args[1])?,
+                };
+                let n = xs.len() as f64;
+                if xs.is_empty() {
+                    return Err(CellError::Div0);
+                }
+                let (mx, my) = (xs.iter().sum::<f64>() / n, ys.iter().sum::<f64>() / n);
+                let sxy: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
+                let sxx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
+                let syy: f64 = ys.iter().map(|y| (y - my).powi(2)).sum();
+                Ok(Value::number(match name {
+                    "CORREL" | "PEARSON" | "RSQ" => {
+                        if sxx == 0. || syy == 0. {
+                            return Err(CellError::Div0);
+                        }
+                        let r = sxy / (sxx * syy).sqrt();
+                        if name == "RSQ" { r * r } else { r }
+                    }
+                    "COVARIANCE.S" => {
+                        if n < 2. {
+                            return Err(CellError::Div0);
+                        }
+                        sxy / (n - 1.)
+                    }
+                    "COVARIANCE.P" | "COVAR" => sxy / n,
+                    _ => {
+                        if sxx == 0. {
+                            return Err(CellError::Div0);
+                        }
+                        let slope = sxy / sxx;
+                        match name {
+                            "SLOPE" => slope,
+                            "INTERCEPT" => my - slope * mx,
+                            _ => {
+                                if n < 3. {
+                                    return Err(CellError::Div0);
+                                }
+                                ((syy - slope * sxy) / (n - 2.)).sqrt()
+                            }
+                        }
+                    }
+                }))
+            }
+            "FORECAST" | "FORECAST.LINEAR" => {
+                let x = self.arg_scalar(&args[0]).to_number()?;
+                let (ys, xs) = self.pairs(&args[1], &args[2])?;
+                let n = xs.len() as f64;
+                if xs.is_empty() {
+                    return Err(CellError::NA);
+                }
+                let (mx, my) = (xs.iter().sum::<f64>() / n, ys.iter().sum::<f64>() / n);
+                let sxy: f64 = xs.iter().zip(&ys).map(|(a, b)| (a - mx) * (b - my)).sum();
+                let sxx: f64 = xs.iter().map(|a| (a - mx).powi(2)).sum();
+                if sxx == 0. {
+                    return Err(CellError::Div0);
+                }
+                let slope = sxy / sxx;
+                Ok(Value::number(my + slope * (x - mx)))
+            }
+            "TREND" | "GROWTH" | "LINEST" | "LOGEST" => self.fit(name, args),
+            _ => Err(CellError::Name),
+        }
+    }
+
+    /// LINEST, LOGEST, TREND and GROWTH: a least-squares fit of the known
+    /// y values to one or more x variables, exponential for the latter
+    /// two of each pair.
+    fn fit(&self, name: &str, args: &[Arg]) -> Result<Value> {
+        let exponential = matches!(name, "GROWTH" | "LOGEST");
+        let predict = matches!(name, "TREND" | "GROWTH");
+        let y_area = self.area(&args[0])?;
+        let mut ys = self.numbers_of(&args[0])?;
+        let n = ys.len();
+        if n == 0 {
+            return Err(CellError::Value);
+        }
+        if exponential {
+            if ys.iter().any(|y| *y <= 0.) {
+                return Err(CellError::Num);
+            }
+            for y in &mut ys {
+                *y = y.ln();
+            }
+        }
+        // Known x: as many rows (or columns) as y, one column (or row) per
+        // variable; left out, 1..n.
+        let y_down = y_area.cols() == 1;
+        let (xs, vars): (Matrix, usize) = match args.get(1) {
+            Some(Arg::Value(Value::Blank)) | None => {
+                let mut m = Matrix::zeros(n, 1);
+                for i in 0..n {
+                    m.set(i, 0, (i + 1) as f64);
+                }
+                (m, 1)
+            }
+            Some(arg) => {
+                let x_area = self.area(arg)?;
+                let x = self.numbers_of(arg)?;
+                let (rows, cols) = (x_area.rows() as usize, x_area.cols() as usize);
+                // Variables run across when y is a column, down when a row.
+                let (points, vars, by_row) = if y_down || (rows == n && cols != n) {
+                    (rows, cols, true)
+                } else {
+                    (cols, rows, false)
+                };
+                if points != n {
+                    return Err(CellError::Ref);
+                }
+                let mut m = Matrix::zeros(n, vars);
+                for i in 0..n {
+                    for v in 0..vars {
+                        let value = if by_row {
+                            x[i * cols + v]
+                        } else {
+                            x[v * cols + i]
+                        };
+                        m.set(i, v, value);
+                    }
+                }
+                (m, vars)
+            }
+        };
+        let with_const = match args.get(if predict { 3 } else { 2 }) {
+            Some(Arg::Value(Value::Blank)) | None => true,
+            Some(a) => self.arg_scalar(a).to_bool()?,
+        };
+        let stats = !predict
+            && match args.get(3) {
+                Some(Arg::Value(Value::Blank)) | None => false,
+                Some(a) => self.arg_scalar(a).to_bool()?,
+            };
+        // Design matrix with the constant column last.
+        let k = vars + usize::from(with_const);
+        let mut design = Matrix::zeros(n, k);
+        for i in 0..n {
+            for v in 0..vars {
+                design.set(i, v, xs.get(i, v));
+            }
+            if with_const {
+                design.set(i, vars, 1.);
+            }
+        }
+        let mut y = Matrix::zeros(n, 1);
+        for (i, v) in ys.iter().enumerate() {
+            y.set(i, 0, *v);
+        }
+        let dt = design.transpose();
+        let normal = dt.multiply(&design).ok_or(CellError::Value)?;
+        let rhs = dt.multiply(&y).ok_or(CellError::Value)?;
+        let coefficients = normal.solve(&rhs).ok_or(CellError::Div0)?;
+        let coefficient = |v: usize| coefficients.get(v, 0);
+        if predict {
+            // New x: as given, or the known x again.
+            let (new_x, points, new_vars) = match args.get(2) {
+                Some(Arg::Value(Value::Blank)) | None => (xs.clone(), n, vars),
+                Some(arg) => {
+                    let area = self.area(arg)?;
+                    let values = self.numbers_of(arg)?;
+                    let (rows, cols) = (area.rows() as usize, area.cols() as usize);
+                    let (points, new_vars, by_row) = if vars == 1 {
+                        (rows * cols, 1, true)
+                    } else if cols == vars {
+                        (rows, cols, true)
+                    } else if rows == vars {
+                        (cols, rows, false)
+                    } else {
+                        return Err(CellError::Ref);
+                    };
+                    let mut m = Matrix::zeros(points, new_vars);
+                    for i in 0..points {
+                        for v in 0..new_vars {
+                            let value = if by_row {
+                                values[i * new_vars + v]
+                            } else {
+                                values[v * points + i]
+                            };
+                            m.set(i, v, value);
+                        }
+                    }
+                    (m, points, new_vars)
+                }
+            };
+            if new_vars != vars {
+                return Err(CellError::Ref);
+            }
+            let predicted: Vec<f64> = (0..points)
+                .map(|i| {
+                    let mut sum = if with_const { coefficient(vars) } else { 0. };
+                    for v in 0..vars {
+                        sum += coefficient(v) * new_x.get(i, v);
+                    }
+                    if exponential { sum.exp() } else { sum }
+                })
+                .collect();
+            // Shaped like the new x (or the known y) ran.
+            let down = match args.get(2) {
+                Some(Arg::Value(Value::Blank)) | None => y_down,
+                Some(arg) => self.area(arg)?.cols() as usize == vars || vars > 1,
+            };
+            let (rows, cols) = if down { (points, 1) } else { (1, points) };
+            let array = Array::build(rows as u32, cols as u32, |r, c| {
+                Value::number(predicted[(r + c) as usize])
+            })?;
+            return Ok(array.into_value());
+        }
+        // LINEST: coefficients from the last variable to the first, then
+        // the constant; LOGEST exponentiates them.
+        let shown = |v: f64| if exponential { v.exp() } else { v };
+        let width = vars + 1;
+        let mut rows: Vec<Vec<Value>> = Vec::new();
+        let mut first = Vec::with_capacity(width);
+        for v in (0..vars).rev() {
+            first.push(Value::number(shown(coefficient(v))));
+        }
+        first.push(Value::number(if with_const {
+            shown(coefficient(vars))
+        } else if exponential {
+            1.
+        } else {
+            0.
+        }));
+        rows.push(first);
+        if stats {
+            let fitted: Vec<f64> = (0..n)
+                .map(|i| {
+                    let mut sum = if with_const { coefficient(vars) } else { 0. };
+                    for v in 0..vars {
+                        sum += coefficient(v) * xs.get(i, v);
+                    }
+                    sum
+                })
+                .collect();
+            let my = ys.iter().sum::<f64>() / n as f64;
+            let ss_resid: f64 = ys.iter().zip(&fitted).map(|(y, f)| (y - f).powi(2)).sum();
+            let ss_total: f64 = if with_const {
+                ys.iter().map(|y| (y - my).powi(2)).sum()
+            } else {
+                ys.iter().map(|y| y.powi(2)).sum()
+            };
+            let ss_reg = ss_total - ss_resid;
+            let df = n as f64 - k as f64;
+            let r2 = if ss_total == 0. {
+                1.
+            } else {
+                ss_reg / ss_total
+            };
+            let sey = if df > 0. {
+                (ss_resid / df).sqrt()
+            } else {
+                f64::NAN
+            };
+            let f = if df > 0. && ss_resid != 0. {
+                (ss_reg / vars as f64) / (ss_resid / df)
+            } else {
+                f64::NAN
+            };
+            // Standard errors from the inverse of the normal matrix.
+            let inverse = normal.solve(&Matrix::identity(k));
+            let mut errors = Vec::with_capacity(width);
+            for v in (0..vars).rev() {
+                let se = inverse
+                    .as_ref()
+                    .map_or(f64::NAN, |inv| (inv.get(v, v) * sey * sey).sqrt());
+                errors.push(Value::number(se));
+            }
+            errors.push(if with_const {
+                let se = inverse
+                    .as_ref()
+                    .map_or(f64::NAN, |inv| (inv.get(vars, vars) * sey * sey).sqrt());
+                Value::number(se)
+            } else {
+                Value::Error(CellError::NA)
+            });
+            rows.push(errors);
+            let pad = |mut row: Vec<Value>| {
+                row.resize(width, Value::Error(CellError::NA));
+                row
+            };
+            rows.push(pad(vec![Value::number(r2), Value::number(sey)]));
+            rows.push(pad(vec![Value::number(f), Value::number(df)]));
+            rows.push(pad(vec![Value::number(ss_reg), Value::number(ss_resid)]));
+        }
+        let array = Array::build(rows.len() as u32, width as u32, |r, c| {
+            rows[r as usize][c as usize].clone()
+        })?;
+        Ok(array.into_value())
+    }
+}
