@@ -1,9 +1,9 @@
 //! The workbook window: formula bar, grid and status bar.
 
 use gpui::{
-    App, Context, CursorStyle, Div, FocusHandle, Focusable, Menu, MenuItem, MouseButton,
-    MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent, SharedString,
-    Window, actions, div, prelude::*, px,
+    App, Context, CursorStyle, Div, ExternalPaths, FocusHandle, Focusable, Menu, MenuItem,
+    MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent,
+    SharedString, Window, actions, div, prelude::*, px,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -194,6 +194,7 @@ mod name_box;
 mod names;
 mod notes;
 mod panes;
+mod recent;
 mod sort;
 mod styling;
 mod tabs;
@@ -378,6 +379,19 @@ pub struct Workbook {
     path: Option<PathBuf>,
     /// `state.revision()` when last saved or loaded.
     saved_revision: u64,
+    /// The file being read into this window, while it loads.
+    loading: Option<PathBuf>,
+    /// The book is being written to its file.
+    saving: bool,
+    /// When the file was last written, as far as this window knows, to
+    /// notice changes made elsewhere.
+    file_modified: Option<std::time::SystemTime>,
+    /// The task that watches the file for such changes.
+    watcher: Option<gpui::Task<()>>,
+    /// The reload question is on screen.
+    reload_prompt_open: bool,
+    /// Whether the window last showed itself as edited.
+    shown_edited: bool,
     notice: Option<Notice>,
     /// A save-changes prompt is open.
     closing: bool,
@@ -450,6 +464,12 @@ impl Workbook {
             scroll_remainder: (0., 0.),
             path,
             saved_revision: 0,
+            loading: None,
+            saving: false,
+            file_modified: None,
+            watcher: None,
+            reload_prompt_open: false,
+            shown_edited: false,
             notice,
             closing: false,
             title: String::new(),
@@ -492,7 +512,8 @@ impl Workbook {
 
     /// Whether a dialog is open over the grid, which then waits.
     fn is_modal(&self) -> bool {
-        self.validation.is_modal()
+        self.loading.is_some()
+            || self.validation.is_modal()
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
             || self.names.dialog.is_some()
@@ -1930,6 +1951,11 @@ impl Render for Workbook {
             window.set_window_title(&title);
             self.title = title;
         }
+        let edited = self.is_dirty();
+        if edited != self.shown_edited {
+            window.set_window_edited(edited);
+            self.shown_edited = edited;
+        }
         self.close_blurred_name_box(window);
         let grid = self.render_grid(window, cx);
         let root = div()
@@ -1943,6 +1969,9 @@ impl Render for Workbook {
             .text_color(colors::text())
             .text_sm()
             .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.open_dropped(paths, window, cx);
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
@@ -2101,6 +2130,12 @@ impl Render for Workbook {
                 this.open_sort_dialog(window, cx);
             }))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
+            .on_action(
+                cx.listener(|this, action: &recent::OpenRecent, window, cx| {
+                    this.open_path(action.path.clone(), window, cx);
+                }),
+            )
+            .on_action(cx.listener(|_, _: &recent::ClearRecent, _, cx| recent::clear(cx)))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 this.save(false, window, cx).detach();
@@ -2360,8 +2395,23 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings
 }
 
-/// The application menu bar.
+/// Rebuilds the menus (the system's and every window's bar) after the
+/// recent files changed.
+pub fn refresh_menus(cx: &mut App) {
+    cx.set_menus(menus());
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                wb.menu_bar = menu::owned_menus(menus());
+                cx.notify();
+            });
+        }
+    }
+}
+
+/// The application menu bar, with the recent files as they are now.
 pub fn menus() -> Vec<gpui::Menu> {
+    let recent = recent::recent_files();
     vec![
         Menu {
             name: "zcel".into(),
@@ -2372,6 +2422,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             items: vec![
                 MenuItem::action("New", NewWindow),
                 MenuItem::action("Open…", Open),
+                recent::menu(&recent),
                 MenuItem::separator(),
                 MenuItem::action("Close", CloseWindow),
                 MenuItem::action("Save", Save),

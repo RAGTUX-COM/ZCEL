@@ -632,13 +632,29 @@ clipboard, on all three platforms.
 
 **App shell:**
 
-- **M** Load and save off the UI thread with a progress indicator; the window
-  freezes on large files today. `zcel/src/workbook/document.rs:77-218`
-- **S** Recent files, drag a file onto the window, Finder "Open With" through
+- **M** ~~Load and save off the UI thread with a progress indicator; the window
+  freezes on large files today.~~ Done 2026-11-09. Files load on the
+  background executor; the window opens at once with "Opening …" in the
+  status bar and the grid waits until the book arrives. Saves write a
+  clone of the book in the background with "Saving …" shown; edits made
+  meanwhile stay unsaved, and Close waits for the save. The indicator is
+  the status-bar notice (no progress bar: the readers report no
+  progress).
+- **S** ~~Recent files, drag a file onto the window, Finder "Open With" through
   `on_open_urls`, native edited-state in the title bar and proxy icon, file
-  type filters in the open dialog.
+  type filters in the open dialog.~~ Done 2026-11-09 except the last two.
+  File > Open Recent lists the ten last files (kept in the platform's
+  configuration directory, and handed to macOS for its own lists); files
+  dropped on the window open, in the window if it is untouched; files the
+  platform asks to open ("Open With", the Dock) arrive through
+  `on_open_urls`; macOS shows the edited dot via `set_window_edited`. GPUI
+  exposes neither a proxy icon nor file-type filters for its open dialog,
+  so those wait on GPUI.
 - **M** Autosave to a recovery location and restore after a crash.
-- **M** Reload prompt when the file changes on disk.
+- **M** ~~Reload prompt when the file changes on disk.~~ Done 2026-11-09. Each
+  window checks its file's modification time every two seconds; a change
+  made elsewhere asks to Reload or Keep This Version (warning when there
+  are unsaved changes).
 - **S** Sheet tab bar scrolling, drag to reorder tabs, tab context menu, tab
   colours, duplicate and hide sheet.
 - **S** Status bar Average, Min, Max, Numerical Count with a picker.

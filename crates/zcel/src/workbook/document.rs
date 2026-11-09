@@ -1,17 +1,22 @@
 //! File commands for a workbook window: new, open, save, and closing or
-//! quitting with unsaved changes.
+//! quitting with unsaved changes. Files load and save off the UI thread;
+//! a file that changes on disk behind the window is offered for reload.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use gpui::{
-    App, Bounds, Context, Focusable, PathPromptOptions, PromptLevel, Task, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, prelude::*, px, size,
+    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 use zcel_core::Book;
 use zcel_io::{Format, Loaded};
 
-use super::Workbook;
+use super::{Workbook, recent};
 use crate::state::GridState;
+
+/// How often a window looks at its file for changes made elsewhere.
+const WATCH_EVERY: Duration = Duration::from_secs(2);
 
 /// How much a notice should stand out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +66,11 @@ pub enum AfterClose {
     ContinueQuit,
 }
 
+/// The file's modification time, if it can be read.
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
 /// Opens a window for `book`, which came from `path` if it was loaded.
 pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Option<Notice>) {
     let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
@@ -77,7 +87,9 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
             // Redraw in the other colours when the system switches modes.
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();
-            Workbook::new(book, path, notice, cx)
+            let mut wb = Workbook::new(book, path, notice, cx);
+            wb.file_modified = wb.path.as_deref().and_then(modified);
+            wb
         });
         window.focus(&view.focus_handle(cx));
         let weak = view.downgrade();
@@ -87,6 +99,7 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
             })
             .unwrap_or(true)
         });
+        view.update(cx, |wb, cx| wb.watch_file(window, cx));
         view
     });
     if let Err(e) = opened {
@@ -94,14 +107,38 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
     }
 }
 
-/// Opens `path` in a new window, or an empty window explaining the failure.
+/// Opens `path` in a new window: the window appears at once and the file
+/// loads behind it.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
-    match zcel_io::load(&path) {
-        Ok(Loaded { book, report }) => {
-            let notice = load_notice(&path, &report);
-            open_window(cx, book, Some(path), notice);
-        }
-        Err(e) => open_window(cx, Book::new(), None, Some(open_error(&path, &e))),
+    let notice = Notice::info(format!("Opening {}\u{2026}", file_name(&path)));
+    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("zcel".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let opened = cx.open_window(options, |window, cx| {
+        let view = cx.new(|cx| {
+            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                .detach();
+            Workbook::new(Book::new(), None, Some(notice), cx)
+        });
+        window.focus(&view.focus_handle(cx));
+        let weak = view.downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |wb, cx| {
+                wb.confirm_close(AfterClose::Nothing, window, cx)
+            })
+            .unwrap_or(true)
+        });
+        view.update(cx, |wb, cx| wb.load_in_place(path, window, cx));
+        view
+    });
+    if let Err(e) = opened {
+        eprintln!("zcel: could not open a window: {e}");
     }
 }
 
@@ -159,17 +196,31 @@ impl Workbook {
 
     /// A fresh untitled window nobody has typed into, which Open may reuse.
     fn is_pristine(&self) -> bool {
-        self.path.is_none() && self.state.revision() == 0 && self.state.book.is_empty()
+        self.path.is_none()
+            && self.state.revision() == 0
+            && self.state.book.is_empty()
+            && self.loading.is_none()
+    }
+
+    /// A file is being read or written for this window.
+    pub(super) fn is_busy(&self) -> bool {
+        self.loading.is_some() || self.saving
     }
 
     pub(super) fn display_name(&self) -> String {
         self.path
             .as_deref()
+            .or(self.loading.as_deref())
             .map_or_else(|| "Untitled".to_owned(), file_name)
     }
 
     pub(super) fn window_title(&self) -> String {
-        let edited = if self.is_dirty() { " — Edited" } else { "" };
+        // macOS shows a dot in the close button for an edited document.
+        let edited = if self.is_dirty() && !cfg!(target_os = "macos") {
+            " \u{2014} Edited"
+        } else {
+            ""
+        };
         format!("{}{edited}", self.display_name())
     }
 
@@ -178,6 +229,8 @@ impl Workbook {
     }
 
     pub(super) fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // GPUI's dialog cannot be limited to spreadsheet types; a file of
+        // another kind is reported when it fails to load.
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -188,31 +241,144 @@ impl Workbook {
             let Ok(Ok(Some(paths))) = paths.await else {
                 return;
             };
-            let _ = this.update(cx, |wb, cx| {
+            let _ = this.update_in(cx, |wb, window, cx| {
                 for path in paths {
-                    wb.open_path(path, cx);
+                    wb.open_path(path, window, cx);
                 }
             });
         })
         .detach();
     }
 
+    /// Files dropped on the window open, each in its own window (or this
+    /// one, if it is untouched).
+    pub(super) fn open_dropped(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for path in paths.paths() {
+            if path.is_file() {
+                self.open_path(path.clone(), window, cx);
+            }
+        }
+    }
+
     /// Loads `path` into this window if it is untouched, else a new one.
-    fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_pristine() {
             cx.defer(move |cx| open_path_in_new_window(cx, path));
             return;
         }
-        match zcel_io::load(&path) {
-            Ok(Loaded { book, report }) => {
-                self.state = GridState::new(book);
-                self.notice = load_notice(&path, &report);
-                self.path = Some(path);
-                self.saved_revision = self.state.revision();
-            }
-            Err(e) => self.notice = Some(open_error(&path, &e)),
-        }
+        self.load_in_place(path, window, cx);
+    }
+
+    /// Reads `path` off the UI thread and shows it here when it arrives.
+    /// The grid waits meanwhile.
+    fn load_in_place(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.loading = Some(path.clone());
+        self.notice = Some(Notice::info(format!(
+            "Opening {}\u{2026}",
+            file_name(&path)
+        )));
         cx.notify();
+        let load = cx.background_executor().spawn({
+            let path = path.clone();
+            async move { zcel_io::load(&path) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = load.await;
+            let _ = this.update_in(cx, |wb, window, cx| {
+                if wb.loading.as_deref() != Some(path.as_path()) {
+                    return;
+                }
+                wb.loading = None;
+                match loaded {
+                    Ok(Loaded { book, report }) => {
+                        wb.state = GridState::new(book);
+                        wb.notice = load_notice(&path, &report);
+                        wb.file_modified = modified(&path);
+                        wb.path = Some(path.clone());
+                        wb.saved_revision = wb.state.revision();
+                        recent::remember(&path, cx);
+                        wb.watch_file(window, cx);
+                    }
+                    Err(e) => wb.notice = Some(open_error(&path, &e)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Reloads the file from disk, dropping any unsaved changes.
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        self.load_in_place(path, window, cx);
+    }
+
+    /// Watches the window's file for changes made by other programs, and
+    /// offers to reload when it changes.
+    pub(super) fn watch_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone() else {
+            self.watcher = None;
+            return;
+        };
+        let timer = cx.background_executor().clone();
+        self.watcher = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                timer.timer(WATCH_EVERY).await;
+                let changed = this
+                    .update(cx, |wb, _| {
+                        if wb.saving || wb.loading.is_some() || wb.reload_prompt_open {
+                            return false;
+                        }
+                        let now = modified(&path);
+                        now.is_some() && now != wb.file_modified
+                    })
+                    .unwrap_or(false);
+                if changed {
+                    let _ = this.update_in(cx, |wb, window, cx| wb.offer_reload(window, cx));
+                }
+            }
+        }));
+    }
+
+    /// Asks whether to reload a file that changed on disk.
+    fn offer_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        self.reload_prompt_open = true;
+        let name = file_name(&path);
+        let detail = if self.is_dirty() {
+            "Reloading will lose the changes made here since the last save."
+        } else {
+            "Reload to see the changes."
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("\u{201c}{name}\u{201d} was changed by another program."),
+            Some(detail),
+            &["Reload", "Keep This Version"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = answer.await;
+            let _ = this.update_in(cx, |wb, window, cx| {
+                wb.reload_prompt_open = false;
+                if choice == Ok(0) {
+                    wb.reload(window, cx);
+                } else {
+                    // Keeping this version: the next change is what counts.
+                    wb.file_modified = wb.path.as_deref().and_then(modified);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Saves to the current file, or asks for one. Resolves to whether the
@@ -223,13 +389,16 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
+        if self.is_busy() {
+            return Task::ready(false);
+        }
         // A file in a format zcel only reads is saved as .xlsx instead.
         let read_only = |path: &Path| Format::from_path(path).is_ok_and(Format::is_read_only);
         if !choose_path
             && let Some(path) = self.path.clone()
             && !read_only(&path)
         {
-            return Task::ready(self.save_to(path, cx));
+            return self.save_to(path, window, cx);
         }
         let directory = self
             .path
@@ -253,41 +422,82 @@ impl Workbook {
             let Ok(Ok(Some(path))) = chosen.await else {
                 return false;
             };
-            this.update(cx, |wb, cx| wb.save_to(with_default_extension(path), cx))
-                .unwrap_or(false)
+            let saving = this.update_in(cx, |wb, window, cx| {
+                wb.save_to(with_default_extension(path), window, cx)
+            });
+            match saving {
+                Ok(task) => task.await,
+                Err(_) => false,
+            }
         })
     }
 
-    fn save_to(&mut self, path: PathBuf, cx: &mut Context<Self>) -> bool {
+    /// Writes the book to `path` off the UI thread. Edits made meanwhile
+    /// stay unsaved. Resolves to whether the save worked.
+    fn save_to(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
         let name = file_name(&path);
         self.state.store_views();
-        let (book, sheet) = (&self.state.book, self.state.sheet());
-        // Macros in the open file are carried over to the saved one.
-        let saved = match zcel_io::save_as(book, sheet, &path, self.path.as_deref()) {
-            Ok(()) => {
-                let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
-                let mut text = format!("Saved {name}.");
-                if csv && book.sheet_count() > 1 {
-                    text += &format!(
-                        " CSV holds one sheet, so only \u{201c}{}\u{201d} was saved.",
-                        book.sheet_name(sheet)
-                    );
-                }
-                if csv && book.has_formulas(sheet) {
-                    text += " CSV keeps values only, so formulas were saved as their results.";
-                }
-                self.notice = Some(Notice::info(text));
-                self.path = Some(path);
-                self.saved_revision = self.state.revision();
-                true
-            }
-            Err(e) => {
-                self.notice = Some(Notice::error(format!("Couldn't save {name}: {e}")));
-                false
-            }
-        };
+        let book = self.state.book.clone();
+        let sheet = self.state.sheet();
+        let source = self.path.clone();
+        let revision = self.state.revision();
+        self.saving = true;
+        self.notice = Some(Notice::info(format!("Saving {name}\u{2026}")));
         cx.notify();
-        saved
+        let write = cx.background_executor().spawn({
+            let path = path.clone();
+            async move {
+                // Macros in the open file are carried over to the saved one.
+                let result = zcel_io::save_as(&book, sheet, &path, source.as_deref());
+                let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
+                let more_sheets = csv && book.sheet_count() > 1;
+                let formulas = csv && book.has_formulas(sheet);
+                let kept = book.sheet_name(sheet).to_owned();
+                (result, more_sheets, formulas, kept)
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (result, more_sheets, formulas, kept) = write.await;
+            this.update_in(cx, |wb, window, cx| {
+                wb.saving = false;
+                let saved = match result {
+                    Ok(()) => {
+                        let mut text = format!("Saved {name}.");
+                        if more_sheets {
+                            text += &format!(
+                                " CSV holds one sheet, so only \u{201c}{kept}\u{201d} was saved."
+                            );
+                        }
+                        if formulas {
+                            text +=
+                                " CSV keeps values only, so formulas were saved as their results.";
+                        }
+                        wb.notice = Some(Notice::info(text));
+                        wb.file_modified = modified(&path);
+                        let new_path = wb.path.as_deref() != Some(path.as_path());
+                        wb.path = Some(path.clone());
+                        wb.saved_revision = revision;
+                        recent::remember(&path, cx);
+                        if new_path {
+                            wb.watch_file(window, cx);
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        wb.notice = Some(Notice::error(format!("Couldn't save {name}: {e}")));
+                        false
+                    }
+                };
+                cx.notify();
+                saved
+            })
+            .unwrap_or(false)
+        })
     }
 
     /// Cmd/Ctrl+W.
@@ -316,7 +526,7 @@ impl Workbook {
         let answer = window.prompt(
             PromptLevel::Warning,
             &format!(
-                "Do you want to save the changes you made to “{}”?",
+                "Do you want to save the changes you made to \u{201c}{}\u{201d}?",
                 self.display_name()
             ),
             Some("Your changes will be lost if you don't save them."),
