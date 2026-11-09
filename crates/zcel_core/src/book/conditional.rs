@@ -177,8 +177,27 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
         (Expr::SheetRef(s, a), Expr::SheetRef(t, b)) if s == t => {
             range(a, b).map_or(gone, |r| Expr::SheetRef(*s, r))
         }
+        (Expr::SheetSpan(s, t, a), Expr::SheetSpan(s2, t2, b)) if s == s2 && t == t2 => {
+            range(a, b).map_or(gone, |r| Expr::SheetSpan(*s, *t, r))
+        }
         (Expr::Spill(s, a), Expr::Spill(t, b)) if s == t => {
             moved(*a, *b).map_or(gone, |at| Expr::Spill(*s, at))
+        }
+        (Expr::Intersect(l, r), Expr::Intersect(l2, r2)) => Expr::Intersect(
+            Box::new(relocate(l, l2, dr, dc)?),
+            Box::new(relocate(r, r2, dr, dc)?),
+        ),
+        (Expr::RangeOf(l, r), Expr::RangeOf(l2, r2)) => Expr::RangeOf(
+            Box::new(relocate(l, l2, dr, dc)?),
+            Box::new(relocate(r, r2, dr, dc)?),
+        ),
+        (Expr::Union(parts), Expr::Union(parts2)) if parts.len() == parts2.len() => {
+            let parts = parts
+                .iter()
+                .zip(parts2)
+                .map(|(a, b)| relocate(a, b, dr, dc))
+                .collect::<Option<Vec<_>>>()?;
+            Expr::Union(parts)
         }
         (Expr::Unary(op, e), Expr::Unary(op2, f)) if op == op2 => {
             Expr::Unary(*op, Box::new(relocate(e, f, dr, dc)?))
@@ -204,6 +223,7 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
             | Expr::Bool(_)
             | Expr::Error(_)
             | Expr::Name(_)
+            | Expr::SheetName(..)
             | Expr::Array(_)
             | Expr::Empty,
             _,

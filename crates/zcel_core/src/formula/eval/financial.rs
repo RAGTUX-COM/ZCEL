@@ -82,18 +82,8 @@ impl Eval<'_> {
                 self.numbers(std::slice::from_ref(arg), |n| out.push(n))?
             }
             Arg::Value(v) => out.push(v.to_number()?),
-            Arg::Range(sheet, r) => {
-                let mut error = None;
-                self.cells.for_each_in(*sheet, *r, &mut |v| match v {
-                    CellValue::Number(n) => out.push(*n),
-                    CellValue::Error(e) => {
-                        error.get_or_insert(*e);
-                    }
-                    _ => {}
-                });
-                if let Some(e) = error {
-                    return Err(e);
-                }
+            Arg::Range(..) | Arg::Union(_) => {
+                self.numbers(std::slice::from_ref(arg), |n| out.push(n))?
             }
         }
         Ok(out)
@@ -113,6 +103,7 @@ impl Eval<'_> {
                 })
                 .collect(),
             Arg::Value(v) => Ok(vec![v.to_number()?]),
+            Arg::Union(_) => Err(CellError::Value),
             Arg::Range(sheet, r) => {
                 let mut out = Vec::new();
                 for row in r.start.row..=r.end.row {

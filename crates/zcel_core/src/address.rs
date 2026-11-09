@@ -71,6 +71,20 @@ pub fn column_name(mut col: u32) -> String {
     String::from_utf8(name).expect("column names are ASCII")
 }
 
+/// The zero-based index of a column from its letters (`A` → `0`, `aa` →
+/// `26`), or `None` past `XFD` or for anything but letters.
+pub(crate) fn parse_column_name(letters: &str) -> Option<u32> {
+    if letters.is_empty() || !letters.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let mut col: u32 = 0;
+    for c in letters.bytes() {
+        let digit = u32::from(c.to_ascii_uppercase() - b'A' + 1);
+        col = col.checked_mul(26)?.checked_add(digit)?;
+    }
+    (col <= MAX_COLS).then(|| col - 1)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseCellRefError(String);
 
@@ -94,20 +108,12 @@ impl FromStr for CellRef {
             return Err(err());
         }
 
-        let mut col: u32 = 0;
-        for c in letters.bytes() {
-            let digit = u32::from(c.to_ascii_uppercase() - b'A' + 1);
-            col = col
-                .checked_mul(26)
-                .and_then(|v| v.checked_add(digit))
-                .ok_or_else(err)?;
-        }
-
+        let col = parse_column_name(letters).ok_or_else(err)?;
         let row: u32 = digits.parse().map_err(|_| err())?;
-        if row == 0 || row > MAX_ROWS || col > MAX_COLS {
+        if row == 0 || row > MAX_ROWS {
             return Err(err());
         }
-        Ok(CellRef::new(row - 1, col - 1))
+        Ok(CellRef::new(row - 1, col))
     }
 }
 

@@ -219,7 +219,7 @@ impl Eval<'_> {
                 let (sheet, rest) = split_sheet(text).ok_or(CellError::Ref)?;
                 let sheet = match sheet {
                     Some(name) => self.cells.sheet_by_name(&name).ok_or(CellError::Ref)?,
-                    None => self.sheet,
+                    None => self.sheet.get(),
                 };
                 if let Some(range) = parse_area(rest, a1, self.origin) {
                     return Ok(self.resolved(sheet, range));
@@ -235,7 +235,20 @@ impl Eval<'_> {
             }
             "INDEX" => {
                 let args: Vec<Arg> = args.iter().map(|a| self.arg(a)).collect();
-                let area = self.area(&args[0])?;
+                // Of a reference to several areas, `area_num` picks one.
+                let area_num = self.opt_number(&args, 3, 1.)?.trunc();
+                let chosen = match &args[0] {
+                    Arg::Union(areas) => {
+                        if area_num < 1. || area_num > areas.len() as f64 {
+                            return Err(CellError::Ref);
+                        }
+                        let (sheet, r) = areas[area_num as usize - 1];
+                        Arg::Range(sheet, r)
+                    }
+                    _ if area_num != 1. => return Err(CellError::Ref),
+                    arg => arg.clone(),
+                };
+                let area = self.area(&chosen)?;
                 let (rows, cols) = (area.rows(), area.cols());
                 let num = |i: usize| self.opt_number(&args, i, 0.).map(f64::trunc);
                 // With one index, a single row is indexed by column.
@@ -293,6 +306,10 @@ impl Eval<'_> {
                 Array::build(1, r.cols(), |_, i| Value::Number(first + f64::from(i)))?.into_value()
             }
             "ROWS" | "COLUMNS" => {
+                // Several areas have no one size.
+                if matches!(&args[0], Arg::Union(_)) {
+                    return Err(CellError::Ref);
+                }
                 let area = self.area(&args[0])?;
                 let n = if name == "ROWS" {
                     area.rows()

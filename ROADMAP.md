@@ -704,15 +704,28 @@ list.
 **Reference forms the parser rejects today** (these are why formulas get
 lost; see M0):
 
-- **M** Whole columns and rows `A:A`, `1:1`, `A:C`. `zcel_core/src/formula/parse.rs:233-247`
-- **M** 3D references `Sheet1:Sheet3!A1` across a sheet span.
-- **M** Union `(A1,B1)` and intersection `A1:B5 B3:C9`; `Sheet1!Name` syntax;
-  range operator with computed ends `A1:INDEX(...)`.
+- **M** ~~Whole columns and rows `A:A`, `1:1`, `A:C`.~~ Done 2026-11-09.
+  `CellRange::columns`/`rows_span` carry them and display as `A:C` and
+  `2:5`; every text rewriter (shift, insert/delete lines, cut and paste,
+  F4, colouring) understands them through `RangeText` in `parse.rs`.
+- **M** ~~3D references `Sheet1:Sheet3!A1` across a sheet span.~~ Done
+  2026-11-09 as `Expr::SheetSpan`; the book expands the span in tab order
+  for dependencies (`Book::sheets_between`) and evaluation; renaming a
+  sheet rewrites the span, deleting an end sheet gives `#REF!`.
+- **M** ~~Union `(A1,B1)` and intersection `A1:B5 B3:C9`; `Sheet1!Name` syntax;
+  range operator with computed ends `A1:INDEX(...)`.~~ Done 2026-11-09.
+  `Expr::Union`, `Intersect`, `RangeOf` and `SheetName`; unions reach SUM,
+  COUNT, AND, CONCAT, TEXTJOIN, cash flows, INDEX `area_num` and the new
+  AREAS, and are `#VALUE!` elsewhere as in Excel; an empty intersection
+  is `#NULL!`. Checked against Excel 16.114 with a resaved workbook.
 - **S** `@` implicit intersection as an operator (SINGLE exists but is
   unreachable), and show CSE arrays as `{=...}` with fixed ranges. A plain
   (non-dynamic) formula calling an array function, such as `=SEQUENCE(3)`
   written without the dynamic marker, gives `#VALUE!` in Excel and spills
-  in zcel today.
+  in zcel today. *Partly done 2026-11-09:* `@x` parses to SINGLE and
+  round-trips with files as `_xlfn.SINGLE(x)` (Excel shows `@` only
+  around calls, and drops it from legacy formulas). CSE display and
+  legacy implicit intersection remain.
 - **S** Read value metadata (`vm`, `xl/metadata.xml`, `richData`) so a
   cached `#VALUE!` standing in for `#SPILL!`, `#CALC!` or a newer error
   shows as the error it is.
@@ -734,7 +747,8 @@ lost; see M0):
   change from `calcPr`. Rename `#CIRC!` to Excel's behaviour.
 - **S** Manual calculation mode, a public Recalculate All, and F9.
 - **M** Relative defined names and `Sheet1!Name`.
-- **S** Excel limits: 8192 characters, 64 nesting levels, 255 arguments.
+- **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
+  Done 2026-11-09; the parser reports each as a formula error.
 
 **Functions, by expected demand:**
 

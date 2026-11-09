@@ -455,7 +455,7 @@ mod tests {
         s.drag_to(at("A3"));
         assert_eq!(s.selection(), range("A1:A3"));
         s.select_columns(2, false);
-        assert_eq!(s.selection().to_string(), "C1:C1048576", "whole lines stay");
+        assert_eq!(s.selection().to_string(), "C:C", "whole lines stay");
         // Typing goes into the merged cell's anchor.
         s.select(at("C2"), false);
         s.type_text("hi");
@@ -615,7 +615,7 @@ mod tests {
         assert_eq!(s.selection(), range("A1:B2"));
         s.select_rows(1, false);
         assert_eq!(s.active(), at("C2"), "not a merged-away cell");
-        assert_eq!(s.selection().to_string(), "A2:XFD2");
+        assert_eq!(s.selection().to_string(), "2:2");
         s.insert_lines(Axis::Rows).unwrap();
         assert_eq!(merges(&s), ["A1:B3"], "grows");
         s.undo();

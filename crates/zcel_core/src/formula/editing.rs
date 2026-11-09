@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use super::functions::arity;
-use super::parse::{RefText, Spanned, Token, tokenize};
+use super::parse::{RangeText, RefText, Spanned, Token, tokenize};
 use crate::CellRange;
 
 /// A reference in formula text (without its `=`): where it sits, the
@@ -35,18 +35,6 @@ fn tokens_lenient(src: &str) -> Vec<Spanned> {
     }
 }
 
-/// A reference at token `i`, unless it is a function call.
-fn reference_at(tokens: &[Spanned], i: usize) -> Option<RefText> {
-    match tokens.get(i) {
-        Some((Token::Ident(name), _, _))
-            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
-        {
-            RefText::parse(name)
-        }
-        _ => None,
-    }
-}
-
 /// The references in `src`, in order, with their sheet prefixes.
 pub fn reference_spans(src: &str) -> Vec<RefSpan> {
     let tokens = tokens_lenient(src);
@@ -57,23 +45,14 @@ pub fn reference_spans(src: &str) -> Vec<RefSpan> {
             Token::Sheet(name) => (Some(name.clone()), i + 1),
             _ => (None, i),
         };
-        let Some(first) = reference_at(&tokens, first_at) else {
+        let Some((reference, last)) = RangeText::at(&tokens, first_at) else {
             i += 1;
             continue;
-        };
-        let second = match tokens.get(first_at + 1) {
-            Some((Token::Colon, _, _)) => reference_at(&tokens, first_at + 2),
-            _ => None,
-        };
-        let last = if second.is_some() {
-            first_at + 2
-        } else {
-            first_at
         };
         out.push(RefSpan {
             span: tokens[i].1..tokens[last].2,
             sheet,
-            range: CellRange::new(first.at, second.map_or(first.at, |r| r.at)),
+            range: reference.range(),
         });
         i = last + 1;
     }
@@ -93,36 +72,13 @@ pub fn toggle_absolute(src: &str, cursor: usize) -> Option<(String, usize)> {
             Token::Sheet(_) => i + 1,
             _ => i,
         };
-        let Some(first) = reference_at(&tokens, first_at) else {
+        let Some((reference, last)) = RangeText::at(&tokens, first_at) else {
             i += 1;
             continue;
         };
-        let second = match tokens.get(first_at + 1) {
-            Some((Token::Colon, _, _)) => reference_at(&tokens, first_at + 2),
-            _ => None,
-        };
-        let last = if second.is_some() {
-            first_at + 2
-        } else {
-            first_at
-        };
         let (start, end) = (tokens[first_at].1, tokens[last].2);
         if (start..=end).contains(&cursor) {
-            let (col_abs, row_abs) = match (first.col_abs, first.row_abs) {
-                (false, false) => (true, true),
-                (true, true) => (false, true),
-                (false, true) => (true, false),
-                (true, false) => (false, false),
-            };
-            let cycled = |r: RefText| RefText {
-                col_abs,
-                row_abs,
-                ..r
-            };
-            let text = match second {
-                Some(second) => format!("{}:{}", cycled(first), cycled(second)),
-                None => cycled(first).to_string(),
-            };
+            let text = reference.cycled().to_string();
             let mut out = String::with_capacity(src.len() + 4);
             out.push_str(&src[..start]);
             out.push_str(&text);
@@ -207,6 +163,7 @@ const FUNCTION_NAMES: &[&str] = &[
     "ADDRESS",
     "ANCHORARRAY",
     "AND",
+    "AREAS",
     "AVERAGE",
     "AVERAGEA",
     "AVERAGEIF",
@@ -418,7 +375,8 @@ pub fn signature(name: &str) -> Option<Vec<String>> {
             "lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode]"
         }
         "LOOKUP" => "lookup_value, lookup_vector, [result_vector]",
-        "INDEX" => "array, row_num, [column_num]",
+        "INDEX" => "array, row_num, [column_num], [area_num]",
+        "AREAS" => "reference",
         "MATCH" => "lookup_value, lookup_array, [match_type]",
         "OFFSET" => "reference, rows, cols, [height], [width]",
         "INDIRECT" => "ref_text, [a1]",
@@ -555,6 +513,15 @@ mod tests {
         assert_eq!((t.as_str(), c), ("SUM($A$1:$B$2)", 13));
         assert_eq!(toggle_absolute("SUM(1)", 5), None);
         assert_eq!(toggle_absolute("Sheet2!A1", 9).unwrap().0, "Sheet2!$A$1");
+        let (t, c) = toggle_absolute("SUM(A:A)", 6).unwrap();
+        assert_eq!((t.as_str(), c), ("SUM($A:$A)", 9));
+        assert_eq!(toggle_absolute(&t, c).unwrap().0, "SUM(A:A)");
+        assert_eq!(toggle_absolute("SUM(2:2)", 6).unwrap().0, "SUM($2:$2)");
+        let spans = reference_spans("SUM(A:B)+SUM(Data!3:3)");
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].range, CellRange::columns(0, 1));
+        assert_eq!(spans[1].range, CellRange::rows_span(2, 2));
+        assert_eq!(spans[1].sheet.as_deref(), Some("Data"));
     }
 
     #[test]

@@ -8,6 +8,7 @@
 use std::fmt;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
+use crate::address::parse_column_name;
 use crate::value::parse_number;
 use crate::{CellError, CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId, column_name};
 
@@ -46,6 +47,8 @@ pub(super) enum Token {
     Semicolon,
     /// The spill operator, `#` straight after a cell reference as in `A1#`.
     Hash,
+    /// The implicit intersection operator, `@` before a reference.
+    At,
 }
 
 impl Token {
@@ -65,6 +68,7 @@ impl Token {
             Self::RBrace => "\"}\"".to_owned(),
             Self::Semicolon => "\";\"".to_owned(),
             Self::Hash => "\"#\"".to_owned(),
+            Self::At => "\"@\"".to_owned(),
         }
     }
 }
@@ -101,6 +105,7 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
             '{' => Token::LBrace,
             '}' => Token::RBrace,
             ';' => Token::Semicolon,
+            '@' => Token::At,
             // `#` right after a reference, and not starting an error value.
             '#' if matches!(tokens.last(), Some((Token::Ident(_), _, end)) if *end == i)
                 && !CellError::ALL
@@ -192,17 +197,30 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
                 continue;
             }
             c if c.is_alphanumeric() || c == '_' || c == '$' => {
-                let end = src[i..]
-                    .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '$' | '.')))
-                    .map_or(src.len(), |n| i + n);
+                let ident_end = |from: usize| {
+                    src[from..]
+                        .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '$' | '.')))
+                        .map_or(src.len(), |n| from + n)
+                };
+                let end = ident_end(i);
                 let name = src[i..end].to_owned();
                 if src[end..].starts_with('!') {
                     i = end + 1;
                     tokens.push((Token::Sheet(name), start, i));
-                } else {
-                    tokens.push((Token::Ident(name), start, end));
-                    i = end;
+                    continue;
                 }
+                // `Sheet1:Sheet3!A1`: a run of sheets, kept as one prefix.
+                if src[end..].starts_with(':') {
+                    let second = ident_end(end + 1);
+                    if second > end + 1 && src[second..].starts_with('!') {
+                        i = second + 1;
+                        let span = format!("{name}:{}", &src[end + 1..second]);
+                        tokens.push((Token::Sheet(span), start, i));
+                        continue;
+                    }
+                }
+                tokens.push((Token::Ident(name), start, end));
+                i = end;
                 continue;
             }
             _ => match OPS.iter().find(|op| src[i..].starts_with(**op)) {
@@ -275,6 +293,281 @@ impl fmt::Display for RefText {
     }
 }
 
+/// Moves a row or column index by `d` unless it is absolute; `None` if
+/// that leaves the sheet.
+fn shift_line(v: u32, d: i64, abs: bool, max: u32) -> Option<u32> {
+    let v = i64::from(v) + if abs { 0 } else { d };
+    u32::try_from(v).ok().filter(|v| *v < max)
+}
+
+/// One end of a reference as written: a cell, a whole column (`B`, `$B`)
+/// or a whole row (`3`, `$3`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndText {
+    Cell(RefText),
+    Col { col: u32, abs: bool },
+    Row { row: u32, abs: bool },
+}
+
+impl EndText {
+    /// A column `B`/`$B` or a row `3`/`$3`. Cells parse through
+    /// [`RefText`].
+    fn parse_line(s: &str) -> Option<Self> {
+        let (abs, body) = s.strip_prefix('$').map_or((false, s), |b| (true, b));
+        if body.is_empty() {
+            return None;
+        }
+        if let Some(col) = parse_column_name(body) {
+            return Some(Self::Col { col, abs });
+        }
+        if body.bytes().all(|b| b.is_ascii_digit()) {
+            let row: u32 = body.parse().ok()?;
+            if (1..=MAX_ROWS).contains(&row) {
+                return Some(Self::Row { row: row - 1, abs });
+            }
+        }
+        None
+    }
+
+    /// A row from a number token, `2` in `2:5`.
+    fn row_number(n: f64) -> Option<Self> {
+        (n.fract() == 0. && (1. ..=f64::from(MAX_ROWS)).contains(&n)).then(|| Self::Row {
+            row: n as u32 - 1,
+            abs: false,
+        })
+    }
+
+    fn same_kind(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Cell(_), Self::Cell(_))
+                | (Self::Col { .. }, Self::Col { .. })
+                | (Self::Row { .. }, Self::Row { .. })
+        )
+    }
+
+    fn shifted(self, rows: i64, cols: i64) -> Option<Self> {
+        Some(match self {
+            Self::Cell(r) => Self::Cell(r.shifted(rows, cols)?),
+            Self::Col { col, abs } => Self::Col {
+                col: shift_line(col, cols, abs, MAX_COLS)?,
+                abs,
+            },
+            Self::Row { row, abs } => Self::Row {
+                row: shift_line(row, rows, abs, MAX_ROWS)?,
+                abs,
+            },
+        })
+    }
+
+    /// Moved by `(rows, cols)` whether absolute or not, clamped to the sheet.
+    fn translated(self, rows: i64, cols: i64) -> Self {
+        let clamp =
+            |v: u32, d: i64, max: u32| (i64::from(v) + d).clamp(0, i64::from(max) - 1) as u32;
+        match self {
+            Self::Cell(r) => Self::Cell(RefText {
+                at: r.at.offset(rows, cols),
+                ..r
+            }),
+            Self::Col { col, abs } => Self::Col {
+                col: clamp(col, cols, MAX_COLS),
+                abs,
+            },
+            Self::Row { row, abs } => Self::Row {
+                row: clamp(row, rows, MAX_ROWS),
+                abs,
+            },
+        }
+    }
+
+    /// The `$` markers as `(column, row)`; a whole line has one marker.
+    fn markers(self) -> (bool, bool) {
+        match self {
+            Self::Cell(r) => (r.col_abs, r.row_abs),
+            Self::Col { abs, .. } | Self::Row { abs, .. } => (abs, abs),
+        }
+    }
+
+    fn with_markers(self, col_abs: bool, row_abs: bool) -> Self {
+        match self {
+            Self::Cell(r) => Self::Cell(RefText {
+                col_abs,
+                row_abs,
+                ..r
+            }),
+            Self::Col { col, .. } => Self::Col { col, abs: col_abs },
+            Self::Row { row, .. } => Self::Row { row, abs: row_abs },
+        }
+    }
+}
+
+impl fmt::Display for EndText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let dollar = |abs: bool| if abs { "$" } else { "" };
+        match self {
+            Self::Cell(r) => r.fmt(f),
+            Self::Col { col, abs } => write!(f, "{}{}", dollar(*abs), column_name(*col)),
+            Self::Row { row, abs } => write!(f, "{}{}", dollar(*abs), row + 1),
+        }
+    }
+}
+
+/// A reference in formula text: a cell, two cells around a `:`, whole
+/// columns `A:C` or whole rows `2:5`, with their `$` markers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RangeText {
+    first: EndText,
+    second: Option<EndText>,
+}
+
+impl RangeText {
+    /// The reference starting at `tokens[i]`, with the index of its last
+    /// token. A function name is not a reference, and a lone column or
+    /// row (`A`, `3`) is a name or a number: whole lines come in pairs.
+    pub(super) fn at(tokens: &[Spanned], i: usize) -> Option<(Self, usize)> {
+        let cell = |i: usize| match tokens.get(i) {
+            Some((Token::Ident(name), _, _))
+                if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
+            {
+                RefText::parse(name)
+            }
+            _ => None,
+        };
+        let line = |i: usize| match tokens.get(i) {
+            Some((Token::Ident(name), _, _)) => EndText::parse_line(name),
+            Some((Token::Number(n), _, _)) => EndText::row_number(*n),
+            _ => None,
+        };
+        let colon = |i: usize| matches!(tokens.get(i), Some((Token::Colon, _, _)));
+        if let Some(first) = cell(i) {
+            let first = EndText::Cell(first);
+            if colon(i + 1)
+                && let Some(second) = cell(i + 2)
+            {
+                let second = Some(EndText::Cell(second));
+                return Some((Self { first, second }, i + 2));
+            }
+            return Some((
+                Self {
+                    first,
+                    second: None,
+                },
+                i,
+            ));
+        }
+        let first = line(i)?;
+        if !colon(i + 1) {
+            return None;
+        }
+        let second = line(i + 2)?;
+        first.same_kind(second).then_some((
+            Self {
+                first,
+                second: Some(second),
+            },
+            i + 2,
+        ))
+    }
+
+    pub(super) fn range(&self) -> CellRange {
+        match (self.first, self.second) {
+            (EndText::Cell(a), None) => CellRange::single(a.at),
+            (EndText::Cell(a), Some(EndText::Cell(b))) => CellRange::new(a.at, b.at),
+            (EndText::Col { col: a, .. }, Some(EndText::Col { col: b, .. })) => {
+                CellRange::columns(a, b)
+            }
+            (EndText::Row { row: a, .. }, Some(EndText::Row { row: b, .. })) => {
+                CellRange::rows_span(a, b)
+            }
+            _ => unreachable!("both ends of a range are the same kind"),
+        }
+    }
+
+    fn map(self, f: impl Fn(EndText) -> Option<EndText>) -> Option<Self> {
+        let second = match self.second {
+            Some(end) => Some(f(end)?),
+            None => None,
+        };
+        Some(Self {
+            first: f(self.first)?,
+            second,
+        })
+    }
+
+    /// Moves the relative parts by `(rows, cols)`; `None` if any end
+    /// leaves the sheet.
+    fn shifted(self, rows: i64, cols: i64) -> Option<Self> {
+        self.map(|e| e.shifted(rows, cols))
+    }
+
+    /// Moves every part by `(rows, cols)`, as a cut and paste does.
+    fn translated(self, rows: i64, cols: i64) -> Self {
+        self.map(|e| Some(e.translated(rows, cols)))
+            .expect("translation never fails")
+    }
+
+    /// F4: the next state of the `$` markers, from the first end's:
+    /// `A1`, `$A$1`, `A$1`, `$A1`; whole lines alternate between the two
+    /// states they have.
+    pub(super) fn cycled(self) -> Self {
+        let (col_abs, row_abs) = match self.first.markers() {
+            (false, false) => (true, true),
+            (true, true) => (false, true),
+            (false, true) => (true, false),
+            (true, false) => (false, false),
+        };
+        self.map(|e| Some(e.with_markers(col_abs, row_abs)))
+            .expect("marking never fails")
+    }
+
+    /// The reference after rows or columns were inserted or deleted;
+    /// `None` when its cells are gone. Whole lines across the edited axis
+    /// are untouched.
+    fn adjusted(self, edit: &LineEdit) -> Option<Self> {
+        let axis = edit.axis;
+        let coord = |e: EndText| match (e, axis) {
+            (EndText::Cell(r), _) => Some(axis.of(r.at)),
+            (EndText::Col { col, .. }, crate::Axis::Cols) => Some(col),
+            (EndText::Row { row, .. }, crate::Axis::Rows) => Some(row),
+            _ => None,
+        };
+        let with = |e: EndText, line: u32| match e {
+            EndText::Cell(r) => EndText::Cell(RefText {
+                at: axis.with(r.at, line),
+                ..r
+            }),
+            EndText::Col { abs, .. } => EndText::Col { col: line, abs },
+            EndText::Row { abs, .. } => EndText::Row { row: line, abs },
+        };
+        let Some(second) = self.second else {
+            let line = edit.map_line(coord(self.first)?)?;
+            return Some(Self {
+                first: with(self.first, line),
+                second: None,
+            });
+        };
+        let (Some(a), Some(b)) = (coord(self.first), coord(second)) else {
+            return Some(self);
+        };
+        let (lo, hi) = edit.map_span(a.min(b), a.max(b))?;
+        let (a, b) = if a <= b { (lo, hi) } else { (hi, lo) };
+        Some(Self {
+            first: with(self.first, a),
+            second: Some(with(second, b)),
+        })
+    }
+}
+
+impl fmt::Display for RangeText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.first)?;
+        if let Some(second) = &self.second {
+            write!(f, ":{second}")?;
+        }
+        Ok(())
+    }
+}
+
 fn parse_cell_ref(s: &str) -> Option<CellRef> {
     RefText::parse(s).map(|r| r.at)
 }
@@ -307,17 +600,32 @@ pub(crate) fn looks_like_reference(s: &str) -> bool {
 /// A sheet name as written in a formula: bare when it reads as a plain
 /// name, otherwise quoted with `'` (doubling any quotes inside).
 pub fn quote_sheet_name(name: &str) -> String {
-    let plain = name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    if sheet_name_is_plain(name) {
+        name.to_owned()
+    } else {
+        format!("'{}'", name.replace('\'', "''"))
+    }
+}
+
+/// Whether a sheet name can be written in a formula without quotes.
+fn sheet_name_is_plain(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
         && RefText::parse(name).is_none()
+        && EndText::parse_line(name).is_none()
         && !name.eq_ignore_ascii_case("TRUE")
-        && !name.eq_ignore_ascii_case("FALSE");
-    if plain {
-        name.to_owned()
+        && !name.eq_ignore_ascii_case("FALSE")
+}
+
+/// A sheet prefix as written in a formula (without the `!`): one sheet,
+/// or a run `first:last`, quoted as a whole when either needs it.
+fn sheet_prefix(parts: &[&str]) -> String {
+    if parts.iter().all(|p| sheet_name_is_plain(p)) {
+        parts.join(":")
     } else {
-        format!("'{}'", name.replace('\'', "''"))
+        format!("'{}'", parts.join(":").replace('\'', "''"))
     }
 }
 
@@ -336,31 +644,36 @@ pub fn rename_sheet_references(src: &str, old: &str, new: Option<&str>) -> Strin
             i += 1;
             continue;
         };
-        if !name.eq_ignore_ascii_case(old) {
+        // A prefix names one sheet or a run of them, `Sheet1:Sheet3`.
+        let parts: Vec<&str> = name.split(':').collect();
+        if !parts.iter().any(|p| p.eq_ignore_ascii_case(old)) {
             i += 1;
             continue;
         }
         out.push_str(&src[copied..*start]);
         match new {
             Some(new) => {
-                out.push_str(&quote_sheet_name(new));
+                let renamed: Vec<&str> = parts
+                    .iter()
+                    .map(|p| if p.eq_ignore_ascii_case(old) { new } else { p })
+                    .collect();
+                out.push_str(&sheet_prefix(&renamed));
                 out.push('!');
                 copied = *end;
                 i += 1;
             }
             None => {
-                // Swallow the reference (and range end) after the prefix.
-                let mut last = i;
-                if matches!(tokens.get(i + 1), Some((Token::Ident(_), _, _))) {
-                    last = i + 1;
-                    if matches!(tokens.get(i + 2), Some((Token::Colon, _, _)))
-                        && matches!(tokens.get(i + 3), Some((Token::Ident(_), _, _)))
-                    {
-                        last = i + 3;
-                    } else if matches!(tokens.get(i + 2), Some((Token::Hash, _, _))) {
-                        last = i + 2;
-                    }
-                }
+                // Swallow the reference (or name) after the prefix.
+                let last = match RangeText::at(&tokens, i + 1) {
+                    Some((_, last)) => match tokens.get(last + 1) {
+                        Some((Token::Hash, _, _)) => last + 1,
+                        _ => last,
+                    },
+                    None => match tokens.get(i + 1) {
+                        Some((Token::Ident(_), _, _)) => i + 1,
+                        _ => i,
+                    },
+                };
                 out.push_str(CellError::Ref.as_str());
                 copied = tokens[last].2;
                 i = last + 1;
@@ -440,6 +753,105 @@ pub fn spill_refs_from_file(src: &str) -> String {
     out
 }
 
+/// The index of the last token of the operand `@` applies to, starting at
+/// token `i`: a reference (with a sheet prefix, range end or `#`), a name
+/// or a function call with its arguments.
+fn operand_end(tokens: &[Spanned], i: usize) -> Option<usize> {
+    let i = match tokens.get(i)? {
+        (Token::Sheet(_), _, _) => i + 1,
+        _ => i,
+    };
+    match tokens.get(i)? {
+        (Token::Ident(_), _, _) if tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen) => {
+            let mut depth = 0usize;
+            for (j, (token, _, _)) in tokens.iter().enumerate().skip(i + 1) {
+                match token {
+                    Token::LParen => depth += 1,
+                    Token::RParen => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(j);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        (Token::Ident(_), _, _) => {
+            let last = RangeText::at(tokens, i).map_or(i, |(_, last)| last);
+            Some(match tokens.get(last + 1) {
+                Some((Token::Hash, _, _)) => last + 1,
+                _ => last,
+            })
+        }
+        (Token::Number(_), _, _) => RangeText::at(tokens, i).map(|(_, last)| last),
+        _ => None,
+    }
+}
+
+/// Formula text with the implicit intersection operator written as files
+/// store it: `@A1:A3` as `SINGLE(A1:A3)`. Text that does not tokenize is
+/// returned unchanged.
+pub fn implicit_to_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let (Token::At, start, end) = &tokens[i] else {
+            i += 1;
+            continue;
+        };
+        let Some(last) = operand_end(&tokens, i + 1) else {
+            i += 1;
+            continue;
+        };
+        out.push_str(&src[copied..*start]);
+        out.push_str("SINGLE(");
+        out.push_str(&src[*end..tokens[last].2]);
+        out.push(')');
+        copied = tokens[last].2;
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with `SINGLE(A1:A3)`, as files store the implicit
+/// intersection operator, written as `@A1:A3`. Calls on anything but a
+/// reference, name or call stay as they are. Text that does not tokenize
+/// is returned unchanged.
+pub fn implicit_from_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let single = matches!(&tokens[i].0, Token::Ident(n) if n.eq_ignore_ascii_case("SINGLE"))
+            && tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
+        let operand = single
+            .then(|| operand_end(&tokens, i + 2))
+            .flatten()
+            .filter(|last| tokens.get(last + 1).map(|t| &t.0) == Some(&Token::RParen));
+        let Some(last) = operand else {
+            i += 1;
+            continue;
+        };
+        out.push_str(&src[copied..tokens[i].1]);
+        out.push('@');
+        out.push_str(&src[tokens[i + 2].1..tokens[last].2]);
+        copied = tokens[last + 1].2;
+        i = last + 2;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Formula text with function names, references and booleans upper-cased,
 /// as file formats store them. Defined names keep the case they were typed
 /// in, and string literals and spacing are untouched; text that does not
@@ -450,13 +862,28 @@ pub fn canonical(src: &str) -> String {
     };
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
-    for (i, (token, start, end)) in tokens.iter().enumerate() {
+    let mut i = 0;
+    while i < tokens.len() {
+        // Every identifier of a reference, both ends of `a:a` included.
+        if let Some((_, last)) = RangeText::at(&tokens, i) {
+            for (token, start, end) in &tokens[i..=last] {
+                if let Token::Ident(name) = token {
+                    out.push_str(&src[copied..*start]);
+                    out.push_str(&name.to_ascii_uppercase());
+                    copied = *end;
+                }
+            }
+            i = last + 1;
+            continue;
+        }
+        let (token, start, end) = &tokens[i];
+        i += 1;
         let Token::Ident(name) = token else {
             continue;
         };
-        let call = matches!(tokens.get(i + 1), Some((Token::LParen, _, _)));
+        let call = matches!(tokens.get(i), Some((Token::LParen, _, _)));
         let keyword = name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
-        if call || keyword || RefText::parse(name).is_some() {
+        if call || keyword {
             out.push_str(&src[copied..*start]);
             out.push_str(&name.to_ascii_uppercase());
             copied = *end;
@@ -475,40 +902,19 @@ pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
-    let reference = |i: usize| match tokens.get(i) {
-        Some((Token::Ident(name), _, _))
-            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
-        {
-            RefText::parse(name)
-        }
-        _ => None,
-    };
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     let mut i = 0;
     while i < tokens.len() {
-        let Some(first) = reference(i) else {
+        let Some((reference, last)) = RangeText::at(&tokens, i) else {
             i += 1;
             continue;
         };
-        let start = tokens[i].1;
         // A range shifts as a whole: if either end leaves the sheet, so does it.
-        let (text, last) = match (tokens.get(i + 1).map(|t| &t.0), reference(i + 2)) {
-            (Some(Token::Colon), Some(second)) => {
-                let text = match (first.shifted(rows, cols), second.shifted(rows, cols)) {
-                    (Some(a), Some(b)) => format!("{a}:{b}"),
-                    _ => CellError::Ref.to_string(),
-                };
-                (text, i + 2)
-            }
-            _ => {
-                let text = first
-                    .shifted(rows, cols)
-                    .map_or_else(|| CellError::Ref.to_string(), |r| r.to_string());
-                (text, i)
-            }
-        };
-        out.push_str(&src[copied..start]);
+        let text = reference
+            .shifted(rows, cols)
+            .map_or_else(|| CellError::Ref.to_string(), |r| r.to_string());
+        out.push_str(&src[copied..tokens[i].1]);
         out.push_str(&text);
         copied = tokens[last].2;
         i = last + 1;
@@ -532,15 +938,6 @@ pub fn adjust_references(
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
-    let reference = |i: usize| match tokens.get(i) {
-        Some((Token::Ident(name), _, _))
-            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
-        {
-            RefText::parse(name)
-        }
-        _ => None,
-    };
-    let axis = edit.axis;
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     let mut i = 0;
@@ -549,39 +946,15 @@ pub fn adjust_references(
             Token::Sheet(name) => (Some(name.as_str()), i + 1),
             _ => (None, i),
         };
-        let Some(first) = reference(first_at) else {
+        let Some((reference, last)) = RangeText::at(&tokens, first_at) else {
             i += 1;
             continue;
-        };
-        let second = match tokens.get(first_at + 1) {
-            Some((Token::Colon, _, _)) => reference(first_at + 2),
-            _ => None,
-        };
-        let last = if second.is_some() {
-            first_at + 2
-        } else {
-            first_at
         };
         if !on_edited_sheet(sheet) {
             i = last + 1;
             continue;
         }
-        let moved = |r: RefText, line: u32| RefText {
-            at: axis.with(r.at, line),
-            ..r
-        };
-        let text = match second {
-            None => edit
-                .map_line(axis.of(first.at))
-                .map(|line| moved(first, line).to_string()),
-            Some(second) => {
-                let (a, b) = (axis.of(first.at), axis.of(second.at));
-                edit.map_span(a.min(b), a.max(b)).map(|(lo, hi)| {
-                    let (a, b) = if a <= b { (lo, hi) } else { (hi, lo) };
-                    format!("{}:{}", moved(first, a), moved(second, b))
-                })
-            }
-        };
+        let text = reference.adjusted(edit).map(|r| r.to_string());
         // A reference that is gone takes its sheet prefix with it.
         let start = match text {
             Some(_) => tokens[first_at].1,
@@ -618,14 +991,6 @@ pub fn move_references(
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
-    let reference = |i: usize| match tokens.get(i) {
-        Some((Token::Ident(name), _, _))
-            if tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) =>
-        {
-            RefText::parse(name)
-        }
-        _ => None,
-    };
     let prefixed = |prefix: Option<&str>, text: String| match prefix {
         Some(name) => format!("{}!{text}", quote_sheet_name(name)),
         None => text,
@@ -638,31 +1003,16 @@ pub fn move_references(
             Token::Sheet(name) => (Some(name.as_str()), i + 1),
             _ => (None, i),
         };
-        let Some(first) = reference(first_at) else {
+        let Some((reference, last)) = RangeText::at(&tokens, first_at) else {
             i += 1;
             continue;
         };
-        let second = match tokens.get(first_at + 1) {
-            Some((Token::Colon, _, _)) => reference(first_at + 2),
-            _ => None,
-        };
-        let last = if second.is_some() {
-            first_at + 2
-        } else {
-            first_at
-        };
         let (start, end) = (tokens[i].1, tokens[last].2);
-        let inside = |r: RefText| source.contains(r.at);
-        let moved = on_source_sheet(sheet) && inside(first) && second.is_none_or(inside);
+        let range = reference.range();
+        let inside = source.contains(range.start) && source.contains(range.end);
+        let moved = on_source_sheet(sheet) && inside;
         let text = if moved {
-            let shift = |r: RefText| RefText {
-                at: r.at.offset(delta.0, delta.1),
-                ..r
-            };
-            let body = match second {
-                Some(second) => format!("{}:{}", shift(first), shift(second)),
-                None => shift(first).to_string(),
-            };
+            let body = reference.translated(delta.0, delta.1).to_string();
             Some(prefixed(dest_prefix, body))
         } else if sheet.is_none() && stay_prefix.is_some() {
             Some(prefixed(
@@ -686,16 +1036,62 @@ pub fn move_references(
 /// Looks up a sheet by name (case-insensitively) while parsing.
 pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
 
+/// Longest formula text Excel accepts, in characters.
+const MAX_FORMULA_CHARS: usize = 8192;
+/// How deep function calls may nest.
+const MAX_NESTING: usize = 64;
+/// Most arguments one call may take.
+const MAX_ARGS: usize = 255;
+
 struct Parser<'a> {
     tokens: Vec<Spanned>,
     pos: usize,
     end: usize,
     sheets: SheetLookup<'a>,
+    /// How many function calls the parser is inside.
+    depth: usize,
 }
 
 impl Parser<'_> {
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos).map(|(t, _, _)| t)
+    }
+
+    /// Whether whitespace separates the next token from the one before.
+    fn gap_before(&self) -> bool {
+        self.pos > 0
+            && self
+                .tokens
+                .get(self.pos)
+                .is_some_and(|t| t.1 > self.tokens[self.pos - 1].2)
+    }
+
+    /// One end of a whole-column or whole-row reference at token `i`.
+    fn line_end(&self, i: usize) -> Option<EndText> {
+        match self.tokens.get(i) {
+            Some((Token::Ident(name), _, _)) => EndText::parse_line(name),
+            Some((Token::Number(n), _, _)) => EndText::row_number(*n),
+            _ => None,
+        }
+    }
+
+    /// Whole columns `A:C` or rows `2:5` starting at token `i`, consuming
+    /// them when they are there.
+    fn whole_lines(&mut self, i: usize) -> Option<CellRange> {
+        let first = self.line_end(i)?;
+        if !matches!(self.tokens.get(i + 1), Some((Token::Colon, _, _))) {
+            return None;
+        }
+        let second = self.line_end(i + 2)?;
+        let range = match (first, second) {
+            (EndText::Col { col: a, .. }, EndText::Col { col: b, .. }) => CellRange::columns(a, b),
+            (EndText::Row { row: a, .. }, EndText::Row { row: b, .. }) => {
+                CellRange::rows_span(a, b)
+            }
+            _ => return None,
+        };
+        self.pos = i + 3;
+        Some(range)
     }
 
     fn offset(&self) -> usize {
@@ -768,11 +1164,40 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self) -> Result<Expr, FormulaError> {
-        let mut expr = self.primary()?;
+        let mut expr = self.intersection()?;
         while self.eat_op(&["%"]).is_some() {
             expr = Expr::Unary(UnaryOp::Percent, Box::new(expr));
         }
         Ok(expr)
+    }
+
+    /// References with only a space between them intersect: `A1:B5 B3:C9`.
+    fn intersection(&mut self) -> Result<Expr, FormulaError> {
+        let mut expr = self.implicit()?;
+        let starts_reference = |this: &Self| match this.peek() {
+            Some(Token::Ident(_) | Token::Sheet(_) | Token::LParen) => true,
+            // Whole rows, `2:5`.
+            Some(Token::Number(_)) => {
+                matches!(this.tokens.get(this.pos + 1), Some((Token::Colon, _, _)))
+            }
+            _ => false,
+        };
+        while self.gap_before() && starts_reference(self) {
+            let rhs = self.implicit()?;
+            expr = Expr::Intersect(Box::new(expr), Box::new(rhs));
+        }
+        Ok(expr)
+    }
+
+    /// `@` before a reference, name or call: the one value of it in the
+    /// formula's own row or column, which files store as `SINGLE(...)`.
+    fn implicit(&mut self) -> Result<Expr, FormulaError> {
+        if self.peek() == Some(&Token::At) {
+            self.pos += 1;
+            let inner = self.implicit()?;
+            return Ok(Expr::Call("SINGLE".to_owned(), vec![inner]));
+        }
+        self.primary()
     }
 
     fn primary(&mut self) -> Result<Expr, FormulaError> {
@@ -782,13 +1207,22 @@ impl Parser<'_> {
         };
         self.pos += 1;
         match token {
-            Token::Number(n) => Ok(Expr::Number(n)),
+            Token::Number(n) => Ok(match self.whole_lines(self.pos - 1) {
+                Some(rows) => Expr::Range(rows),
+                None => Expr::Number(n),
+            }),
             Token::Text(s) => Ok(Expr::Text(s)),
             Token::Error(e) => Ok(Expr::Error(e)),
             Token::LParen => {
-                let inner = self.expr()?;
+                // `(A1:B2, D4)`: references joined into one.
+                let mut parts = vec![self.expr()?];
+                while self.peek() == Some(&Token::Comma) {
+                    self.pos += 1;
+                    parts.push(self.expr()?);
+                }
                 match self.next() {
-                    Some(Token::RParen) => Ok(inner),
+                    Some(Token::RParen) if parts.len() == 1 => Ok(parts.pop().expect("one part")),
+                    Some(Token::RParen) => Ok(Expr::Union(parts)),
                     _ => err("Missing closing parenthesis", at),
                 }
             }
@@ -800,6 +1234,21 @@ impl Parser<'_> {
                 self.unexpected()
             }
         }
+    }
+
+    /// `expr`, or with a `:` after it a range to a computed end, as in
+    /// `INDEX(A1:A9, 2):B5`.
+    fn range_to(&mut self, expr: Expr) -> Result<Expr, FormulaError> {
+        if self.peek() != Some(&Token::Colon) {
+            return Ok(expr);
+        }
+        self.pos += 1;
+        let end_at = self.offset();
+        if !matches!(self.peek(), Some(Token::Ident(_) | Token::Sheet(_))) {
+            return err("Expected a cell reference after \":\"", end_at);
+        }
+        let end = self.primary()?;
+        Ok(Expr::RangeOf(Box::new(expr), Box::new(end)))
     }
 
     /// An array constant after its `{`: values separated by `,` within a
@@ -843,29 +1292,55 @@ impl Parser<'_> {
         Ok(Expr::Array(rows))
     }
 
-    /// `Sheet2!A1` or `'My Sheet'!A1:B2`, after the sheet prefix.
+    /// `Sheet2!A1`, `'My Sheet'!A1:B2`, `Sheet1:Sheet3!A1` or `Sheet2!Name`,
+    /// after the sheet prefix.
     fn sheet_reference(&mut self, name: &str, at: usize) -> Result<Expr, FormulaError> {
-        let Some(sheet) = (self.sheets)(name) else {
-            return err(format!("There is no sheet named \"{name}\""), at);
-        };
-        let ref_at = self.offset();
-        let range = match self.next() {
-            Some(Token::Ident(text)) => match parse_cell_ref(&text) {
-                Some(start) if self.peek() == Some(&Token::Hash) => {
-                    self.pos += 1;
-                    return Ok(Expr::Spill(Some(sheet), start));
+        let (first, last) = match (self.sheets)(name) {
+            Some(sheet) => (sheet, sheet),
+            None => {
+                // A run of sheets, `Sheet1:Sheet3`.
+                let span = name
+                    .split_once(':')
+                    .and_then(|(a, b)| Some(((self.sheets)(a)?, (self.sheets)(b)?)));
+                match span {
+                    Some(span) => span,
+                    None => return err(format!("There is no sheet named \"{name}\""), at),
                 }
-                Some(start) => self.range_from(start)?,
-                None => return err(format!("Invalid reference \"{text}\""), ref_at),
-            },
-            _ => {
-                return err(
-                    format!("Expected a cell reference after \"{name}!\""),
-                    ref_at,
-                );
             }
         };
-        Ok(Expr::SheetRef(sheet, range))
+        let ref_at = self.offset();
+        let sheet_ref = |range: CellRange| {
+            if first == last {
+                Expr::SheetRef(first, range)
+            } else {
+                Expr::SheetSpan(first, last, range)
+            }
+        };
+        if let Some(range) = self.whole_lines(self.pos) {
+            return Ok(sheet_ref(range));
+        }
+        let Some(Token::Ident(text)) = self.peek().cloned() else {
+            return err(
+                format!("Expected a cell reference after \"{name}!\""),
+                ref_at,
+            );
+        };
+        self.pos += 1;
+        let Some(start) = parse_cell_ref(&text) else {
+            // A defined name on that sheet.
+            if first != last {
+                return err(format!("Invalid reference \"{text}\""), ref_at);
+            }
+            return Ok(Expr::SheetName(first, text));
+        };
+        if self.peek() == Some(&Token::Hash) {
+            self.pos += 1;
+            if first != last {
+                return err("A spill reference cannot span sheets", ref_at);
+            }
+            return Ok(Expr::Spill(Some(first), start));
+        }
+        Ok(sheet_ref(self.range_from(start)?))
     }
 
     /// A single cell, or a range if `:` follows.
@@ -887,29 +1362,57 @@ impl Parser<'_> {
     fn identifier(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
         if self.peek() == Some(&Token::LParen) {
             self.pos += 1;
-            return self.call(name.to_ascii_uppercase(), at);
+            let call = self.call(name.to_ascii_uppercase(), at)?;
+            return self.range_to(call);
         }
         if let Some(start) = parse_cell_ref(&name) {
             if self.peek() == Some(&Token::Hash) {
                 self.pos += 1;
                 return Ok(Expr::Spill(None, start));
             }
-            let single = self.peek() != Some(&Token::Colon);
-            let range = self.range_from(start)?;
-            return Ok(if single {
-                Expr::Ref(start)
-            } else {
-                Expr::Range(range)
-            });
+            if self.peek() != Some(&Token::Colon) {
+                return Ok(Expr::Ref(start));
+            }
+            // `A1:B2`, or a range to a computed end: `A1:INDEX(...)`.
+            let plain_end = match self.tokens.get(self.pos + 1) {
+                Some((Token::Ident(end), _, _))
+                    if self.tokens.get(self.pos + 2).map(|t| &t.0) != Some(&Token::LParen) =>
+                {
+                    parse_cell_ref(end)
+                }
+                _ => None,
+            };
+            if let Some(end) = plain_end {
+                self.pos += 2;
+                return Ok(Expr::Range(CellRange::new(start, end)));
+            }
+            return self.range_to(Expr::Ref(start));
+        }
+        // Whole columns `A:C` and rows `$2:$5`; `A` alone is a name.
+        if let Some(range) = self.whole_lines(self.pos - 1) {
+            return Ok(Expr::Range(range));
         }
         match name.to_ascii_uppercase().as_str() {
             "TRUE" => Ok(Expr::Bool(true)),
             "FALSE" => Ok(Expr::Bool(false)),
-            _ => Ok(Expr::Name(name)),
+            _ => self.range_to(Expr::Name(name)),
         }
     }
 
     fn call(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
+        if self.depth >= MAX_NESTING {
+            return err(
+                format!("Functions can nest at most {MAX_NESTING} levels deep"),
+                at,
+            );
+        }
+        self.depth += 1;
+        let result = self.call_args(name, at);
+        self.depth -= 1;
+        result
+    }
+
+    fn call_args(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
         let mut args = Vec::new();
         if self.peek() == Some(&Token::RParen) {
             self.pos += 1;
@@ -921,6 +1424,12 @@ impl Parser<'_> {
                     _ => self.expr()?,
                 };
                 args.push(arg);
+                if args.len() > MAX_ARGS {
+                    return err(
+                        format!("A function can take at most {MAX_ARGS} arguments"),
+                        at,
+                    );
+                }
                 match self.next() {
                     Some(Token::Comma) => {}
                     Some(Token::RParen) => break,
@@ -956,11 +1465,18 @@ pub fn parse(src: &str) -> Result<Expr, FormulaError> {
 /// Parses formula text, without its leading `=`, resolving sheet names in
 /// references such as `Sheet2!A1` with `sheets`.
 pub fn parse_with(src: &str, sheets: SheetLookup<'_>) -> Result<Expr, FormulaError> {
+    if src.chars().count() > MAX_FORMULA_CHARS {
+        return err(
+            format!("A formula can have at most {MAX_FORMULA_CHARS} characters"),
+            0,
+        );
+    }
     let mut parser = Parser {
         tokens: tokenize(src)?,
         pos: 0,
         end: src.len(),
         sheets,
+        depth: 0,
     };
     if parser.peek().is_none() {
         return err("Formula is empty", 0);
@@ -1097,6 +1613,199 @@ mod tests {
         assert_eq!(p("foo"), Expr::Name("foo".into()));
         assert_eq!(p("XFE1"), Expr::Name("XFE1".into()));
         assert_eq!(p("true"), Expr::Bool(true));
+    }
+
+    #[test]
+    fn whole_columns_rows_union_intersection_and_computed_ranges() {
+        let cols = |a: u32, b: u32| Expr::Range(CellRange::columns(a, b));
+        let rows = |a: u32, b: u32| Expr::Range(CellRange::rows_span(a, b));
+        assert_eq!(p("A:A"), cols(0, 0));
+        assert_eq!(p("$C:A"), cols(0, 2));
+        assert_eq!(p("1:1"), rows(0, 0));
+        assert_eq!(p("$2:5"), rows(1, 4));
+        assert_eq!(p("SUM(B:B)"), Expr::Call("SUM".into(), vec![cols(1, 1)]));
+        assert_eq!(p("A"), Expr::Name("A".into()), "a lone column is a name");
+        assert_eq!(
+            p("(A1:B2,D4)"),
+            Expr::Union(vec![
+                Expr::Range(CellRange::new(a("A1"), a("B2"))),
+                Expr::Ref(a("D4"))
+            ])
+        );
+        assert_eq!(
+            p("A1:B5 B3:C9"),
+            Expr::Intersect(
+                Box::new(Expr::Range(CellRange::new(a("A1"), a("B5")))),
+                Box::new(Expr::Range(CellRange::new(a("B3"), a("C9"))))
+            )
+        );
+        assert_eq!(
+            p("SUM(A:A 2:2)"),
+            Expr::Call(
+                "SUM".into(),
+                vec![Expr::Intersect(Box::new(cols(0, 0)), Box::new(rows(1, 1)))]
+            )
+        );
+        assert_eq!(
+            p("A1:INDEX(B1:B9,3)"),
+            Expr::RangeOf(
+                Box::new(Expr::Ref(a("A1"))),
+                Box::new(Expr::Call(
+                    "INDEX".into(),
+                    vec![
+                        Expr::Range(CellRange::new(a("B1"), a("B9"))),
+                        Expr::Number(3.)
+                    ]
+                ))
+            )
+        );
+        assert_eq!(
+            p("OFFSET(A1,1,0):C5"),
+            Expr::RangeOf(
+                Box::new(Expr::Call(
+                    "OFFSET".into(),
+                    vec![Expr::Ref(a("A1")), Expr::Number(1.), Expr::Number(0.)]
+                )),
+                Box::new(Expr::Ref(a("C5")))
+            )
+        );
+        assert_eq!(
+            p("@A1:A3*2"),
+            bin(
+                BinaryOp::Mul,
+                Expr::Call(
+                    "SINGLE".into(),
+                    vec![Expr::Range(CellRange::new(a("A1"), a("A3")))]
+                ),
+                Expr::Number(2.)
+            )
+        );
+        assert_eq!(
+            p("@Total"),
+            Expr::Call("SINGLE".into(), vec![Expr::Name("Total".into())])
+        );
+        // Spaces that do not sit between two references are just spaces.
+        assert_eq!(
+            p("A1 + 1"),
+            bin(BinaryOp::Add, Expr::Ref(a("A1")), Expr::Number(1.))
+        );
+        assert_eq!(p(" A1 "), Expr::Ref(a("A1")));
+        assert_eq!(parse("1 2").unwrap_err().message, "Unexpected number 2");
+    }
+
+    #[test]
+    fn sheet_spans_and_sheet_qualified_names() {
+        let lookup = |name: &str| match name.to_ascii_lowercase().as_str() {
+            "sheet1" => Some(SheetId(1)),
+            "sheet3" => Some(SheetId(3)),
+            "my sheet" => Some(SheetId(4)),
+            _ => None,
+        };
+        let p = |src: &str| parse_with(src, &lookup);
+        assert_eq!(
+            p("SUM(Sheet1:Sheet3!A1)").unwrap(),
+            Expr::Call(
+                "SUM".into(),
+                vec![Expr::SheetSpan(
+                    SheetId(1),
+                    SheetId(3),
+                    CellRange::single(a("A1"))
+                )]
+            )
+        );
+        assert_eq!(
+            p("'Sheet1:My Sheet'!B2:C3").unwrap(),
+            Expr::SheetSpan(SheetId(1), SheetId(4), CellRange::new(a("B2"), a("C3")))
+        );
+        assert_eq!(
+            p("Sheet1:Sheet3!A:A").unwrap(),
+            Expr::SheetSpan(SheetId(1), SheetId(3), CellRange::columns(0, 0))
+        );
+        assert_eq!(
+            p("Sheet3!2:2").unwrap(),
+            Expr::SheetRef(SheetId(3), CellRange::rows_span(1, 1))
+        );
+        assert_eq!(
+            p("Sheet1!Total*2").unwrap(),
+            bin(
+                BinaryOp::Mul,
+                Expr::SheetName(SheetId(1), "Total".into()),
+                Expr::Number(2.)
+            )
+        );
+        assert_eq!(
+            p("Sheet1:Nope!A1").unwrap_err().message,
+            "There is no sheet named \"Sheet1:Nope\""
+        );
+        assert_eq!(
+            p("Sheet1:Sheet3!A1#").unwrap_err().message,
+            "A spill reference cannot span sheets"
+        );
+        assert_eq!(
+            rename_sheet_references("SUM(Sheet1:Sheet3!A1)", "sheet3", Some("Q 3")),
+            "SUM('Sheet1:Q 3'!A1)"
+        );
+        assert_eq!(
+            rename_sheet_references("SUM(Sheet1:Sheet3!A1)+Sheet1!Total", "Sheet1", None),
+            "SUM(#REF!)+#REF!"
+        );
+    }
+
+    #[test]
+    fn whole_lines_in_rewritten_text() {
+        use crate::Axis;
+        assert_eq!(
+            shift_references("SUM(A:A)+SUM($1:$1)", 2, 3),
+            "SUM(D:D)+SUM($1:$1)"
+        );
+        assert_eq!(shift_references("SUM(A:B 3:3)", 1, -1), "SUM(#REF! 4:4)");
+        assert_eq!(canonical("sum(a:a, b2:c3)"), "SUM(A:A, B2:C3)");
+        let here = |_: Option<&str>| true;
+        let ins_cols = LineEdit::insert(Axis::Cols, 1, 2); // two before column B
+        let del_rows = LineEdit::delete(Axis::Rows, 0, 1); // row 1
+        assert_eq!(
+            adjust_references("SUM(A:C)+SUM(B:B)+SUM(2:2)", &ins_cols, &here),
+            "SUM(A:E)+SUM(D:D)+SUM(2:2)"
+        );
+        assert_eq!(
+            adjust_references("SUM(1:1)+SUM(2:3)+SUM(A:A)", &del_rows, &here),
+            "SUM(#REF!)+SUM(1:2)+SUM(A:A)"
+        );
+        let on_sheet = |p: Option<&str>| p.is_none();
+        let whole = CellRange::columns(0, 0);
+        assert_eq!(
+            move_references("SUM(A:A)+A1", &on_sheet, whole, (0, 2), None, None),
+            "SUM(C:C)+C1"
+        );
+        assert_eq!(
+            implicit_to_file("@A1:A3+@Sheet2!B1#*@INDEX(A1:A3,2)+@Total"),
+            "SINGLE(A1:A3)+SINGLE(Sheet2!B1#)*SINGLE(INDEX(A1:A3,2))+SINGLE(Total)"
+        );
+        assert_eq!(
+            implicit_from_file("SINGLE(A1:A3)+SINGLE(INDEX(A1:A3,2))+SINGLE(1+2)"),
+            "@A1:A3+@INDEX(A1:A3,2)+SINGLE(1+2)"
+        );
+    }
+
+    #[test]
+    fn limits() {
+        let long = format!("\"{}\"", "x".repeat(8200));
+        assert_eq!(
+            parse(&long).unwrap_err().message,
+            "A formula can have at most 8192 characters"
+        );
+        let deep = format!("{}1{}", "ABS(".repeat(65), ")".repeat(65));
+        assert_eq!(
+            parse(&deep).unwrap_err().message,
+            "Functions can nest at most 64 levels deep"
+        );
+        let ok = format!("{}1{}", "ABS(".repeat(64), ")".repeat(64));
+        assert!(parse(&ok).is_ok());
+        let many = format!("SUM({})", vec!["1"; 256].join(","));
+        assert_eq!(
+            parse(&many).unwrap_err().message,
+            "A function can take at most 255 arguments"
+        );
     }
 
     #[test]

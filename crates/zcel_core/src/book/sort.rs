@@ -738,7 +738,7 @@ mod tests {
             .iter()
             .map(|(r, _)| r.to_string())
             .collect();
-        assert_eq!(ranges, ["A3", "C1:C1048576"]);
+        assert_eq!(ranges, ["A3", "C:C"]);
         book.undo_sort(undo);
         assert_eq!(book.format_layers(S), layers);
         assert_eq!(column(&book, "B", 1..=3), ["50%", "0.25", "0.50"]);

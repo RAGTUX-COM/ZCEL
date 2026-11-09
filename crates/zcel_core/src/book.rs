@@ -415,6 +415,20 @@ impl Book {
         self.sheets.iter().map(|s| s.id).collect()
     }
 
+    /// The sheets from `first` to `last` in tab order (either way round),
+    /// both included, as `Sheet1:Sheet3!A1` reads them. A sheet that is
+    /// gone leaves just the two.
+    pub fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {
+        match (self.sheet_index(first), self.sheet_index(last)) {
+            (Some(a), Some(b)) => self.sheets[a.min(b)..=a.max(b)]
+                .iter()
+                .map(|s| s.id)
+                .collect(),
+            _ if first == last => vec![first],
+            _ => vec![first, last],
+        }
+    }
+
     pub fn first_sheet(&self) -> SheetId {
         self.sheets[0].id
     }
@@ -1646,6 +1660,10 @@ impl CellSource for Book {
 
     fn spill_range(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
         self.calc.spills.active_area(Addr { sheet, at })
+    }
+
+    fn sheets_between(&self, first: SheetId, last: SheetId) -> Vec<SheetId> {
+        Book::sheets_between(self, first, last)
     }
 }
 

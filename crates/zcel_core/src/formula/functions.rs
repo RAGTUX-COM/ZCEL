@@ -21,10 +21,11 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         | "TEXT" | "COUNTIF" | "EDATE" | "EOMONTH" | "DAYS" | "CEILING" | "FLOOR" | "MROUND"
         | "QUOTIENT" | "RANDBETWEEN" | "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC"
         | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC" | "QUARTILE.EXC" => (2, Some(2)),
-        "IF" | "INDEX" | "MATCH" | "FIND" | "SEARCH" | "SUMIF" | "AVERAGEIF" | "LOOKUP"
-        | "RANK" | "RANK.EQ" | "RANK.AVG" | "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" => (2, Some(3)),
+        "IF" | "MATCH" | "FIND" | "SEARCH" | "SUMIF" | "AVERAGEIF" | "LOOKUP" | "RANK"
+        | "RANK.EQ" | "RANK.AVG" | "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" => (2, Some(3)),
+        "INDEX" => (2, Some(4)),
         "IRR" | "HYPERLINK" => (1, Some(2)),
-        "TRANSPOSE" | "ANCHORARRAY" | "SINGLE" => (1, Some(1)),
+        "TRANSPOSE" | "ANCHORARRAY" | "SINGLE" | "AREAS" => (1, Some(1)),
         "UNIQUE" => (1, Some(3)),
         "FILTER" => (2, Some(3)),
         "SORT" | "SEQUENCE" => (1, Some(4)),

@@ -179,6 +179,7 @@ impl Eval<'_> {
             Arg::Value(Value::Array(a)) => Area::Array(a.clone()),
             Arg::Value(Value::Error(e)) => return Err(*e),
             Arg::Value(v) => Area::Array(Rc::new(Array::new(1, 1, vec![v.clone()]))),
+            Arg::Union(_) => return Err(CellError::Value),
         })
     }
 

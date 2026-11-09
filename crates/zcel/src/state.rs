@@ -2937,11 +2937,11 @@ mod tests {
         let mut s = state();
         s.scroll_by(20, 0);
         s.select_columns(2, false);
-        assert_eq!(s.selection().to_string(), "C1:C1048576");
+        assert_eq!(s.selection().to_string(), "C:C");
         assert_eq!(s.active(), at("C21"), "active cell stays on screen");
         assert_eq!(s.whole_lines(), (true, false));
         s.select_columns(4, true);
-        assert_eq!(s.selection().to_string(), "C1:E1048576");
+        assert_eq!(s.selection().to_string(), "C:E");
         assert_eq!(
             s.origin().row,
             20,
@@ -2951,10 +2951,10 @@ mod tests {
         assert_eq!(s.origin().row, 20);
 
         s.select_rows(29, false);
-        assert_eq!(s.selection().to_string(), "A30:XFD30");
+        assert_eq!(s.selection().to_string(), "30:30");
         assert_eq!(s.whole_lines(), (false, true));
         s.select_rows(27, true);
-        assert_eq!(s.selection().to_string(), "A28:XFD30");
+        assert_eq!(s.selection().to_string(), "28:30");
     }
 
     #[test]
@@ -3172,7 +3172,7 @@ mod tests {
         assert_eq!(s.input(at("B1")), Some("=SUM(A1:A3)"));
         assert_eq!(
             s.selection().to_string(),
-            "A2:XFD2",
+            "2:2",
             "selection covers the new row"
         );
 
@@ -3188,7 +3188,7 @@ mod tests {
         s.undo();
         assert_eq!(s.input(at("A2")), Some("2"));
         assert_eq!(s.input(at("B1")), Some("=SUM(A1:A2)"));
-        assert_eq!(s.selection().to_string(), "A2:XFD2");
+        assert_eq!(s.selection().to_string(), "2:2");
         s.redo();
         assert_eq!(s.input(at("C1")), Some("=A3"));
         s.redo();
