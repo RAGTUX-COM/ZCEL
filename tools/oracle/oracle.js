@@ -1,0 +1,390 @@
+#!/usr/bin/env osascript -l JavaScript
+// Drives Microsoft Excel for Mac as zcel's compatibility oracle.
+//
+//   oracle.js open FILE             does Excel open FILE without repair?
+//   oracle.js dump FILE [OUT.json]  every cell's value, text and formula
+//   oracle.js resave FILE [OUT]     save FILE through Excel, in place or to OUT
+//   oracle.js quit                  quit Excel, saving nothing
+//
+// Run it through the `oracle` wrapper beside it, which adds a timeout and
+// absolute paths. Files are opened with `open -a`, since Excel's own open
+// command puts up a file dialog for paths outside its sandbox. A modal
+// dialog (a repair prompt, a macro warning) is found through System Events
+// and dismissed, and reported.
+//
+// JXA notes, learned the hard way: read ranges through the specifier form
+// (`ws.usedRange.value2()`, not `ws.usedRange().value2()`); `address` of a
+// range is null, so addresses are computed from `firstRowIndex` and
+// `firstColumnIndex`; `value2` of a range holding error cells comes back
+// collapsed, so such ranges are read row by row and cell by cell;
+// `stringValue` is what the cell displays, which is how errors are read.
+
+ObjC.import("stdlib");
+
+var SETTLE_SECONDS = 30;
+
+function run(argv) {
+  var command = argv[0];
+  var args = argv.slice(1);
+  switch (command) {
+    case "open":
+      return JSON.stringify(openReport(args[0]), null, 1);
+    case "dump":
+      return dump(args[0], args[1]);
+    case "resave":
+      return JSON.stringify(resave(args[0], args[1]), null, 1);
+    case "quit":
+      quitExcel();
+      return "quit";
+    default:
+      fail("usage: oracle.js open|dump|resave FILE [OUT] | quit");
+  }
+}
+
+function fail(message) {
+  var text = $.NSString.alloc.initWithUTF8String("oracle.js: " + message + "\n");
+  var data = text.dataUsingEncoding($.NSUTF8StringEncoding);
+  $.NSFileHandle.fileHandleWithStandardError.writeData(data);
+  $.exit(2);
+}
+
+function quote(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+function basename(path) {
+  return path.split("/").pop();
+}
+
+function excel() {
+  return Application("Microsoft Excel");
+}
+
+// ---- Opening ----------------------------------------------------------------
+
+/// Opens `path` in Excel and waits for its workbook, or for a dialog.
+/// Returns { opened, dialog, buttons, texts } where `dialog` is the text
+/// of any modal Excel put up (which is dismissed).
+function openFile(path) {
+  var name = basename(path);
+  var xl = excel();
+  var shell = Application.currentApplication();
+  shell.includeStandardAdditions = true;
+  // A workbook of the same name already open would be mistaken for ours.
+  closeNamed(name);
+  shell.doShellScript("open -a 'Microsoft Excel' " + quote(path));
+  var deadline = Date.now() + SETTLE_SECONDS * 1000;
+  var result = { opened: false, dialog: null, buttons: [], texts: [] };
+  while (Date.now() < deadline) {
+    var dialog = modalDialog();
+    if (dialog) {
+      result.dialog = dialog.title;
+      result.buttons = dialog.buttons;
+      result.texts = dialog.texts;
+      dismiss(dialog);
+      // A macro warning leaves the file opening; a repair prompt refused
+      // leaves it closed. Give the workbook a moment either way.
+      delay(1.5);
+      result.opened = workbookOpen(name);
+      return result;
+    }
+    if (workbookOpen(name)) {
+      // The window may exist before its cells are readable.
+      delay(0.5);
+      result.opened = true;
+      return result;
+    }
+    delay(0.3);
+  }
+  return result;
+}
+
+function workbookOpen(name) {
+  try {
+    return excel().workbooks.byName(name).exists();
+  } catch (e) {
+    return false;
+  }
+}
+
+function closeNamed(name) {
+  try {
+    if (workbookOpen(name)) {
+      excel().workbooks.byName(name).close({ saving: "no" });
+    }
+  } catch (e) {}
+}
+
+/// The modal dialog or sheet Excel is showing, if any.
+function modalDialog() {
+  var se = Application("System Events");
+  var procs = se.processes.whose({ name: "Microsoft Excel" })();
+  if (procs.length === 0) return null;
+  var windows;
+  try {
+    windows = procs[0].windows();
+  } catch (e) {
+    return null;
+  }
+  for (var i = 0; i < windows.length; i++) {
+    var w = windows[i];
+    var info = inspect(w);
+    if (info) return info;
+  }
+  return null;
+}
+
+/// A window's dialog content, or null for an ordinary document window.
+function inspect(w) {
+  var subrole = "";
+  try {
+    subrole = w.subrole();
+  } catch (e) {}
+  var sheets = [];
+  try {
+    sheets = w.sheets();
+  } catch (e) {}
+  var target = null;
+  if (sheets.length > 0) {
+    target = sheets[0];
+  } else if (subrole === "AXDialog" || subrole === "AXSystemDialog") {
+    target = w;
+  }
+  if (!target) return null;
+  var buttons = [];
+  var texts = [];
+  try {
+    buttons = target.buttons().map(function (b) {
+      return b.name();
+    });
+  } catch (e) {}
+  try {
+    texts = target.staticTexts().map(function (t) {
+      return t.name() || t.value();
+    });
+  } catch (e) {}
+  var title = "";
+  try {
+    title = w.name() || "";
+  } catch (e) {}
+  return { element: target, title: title || texts[0] || "dialog", buttons: buttons, texts: texts };
+}
+
+/// Closes a dialog without agreeing to anything: a repair is declined, a
+/// macro warning disables macros, anything else is cancelled.
+function dismiss(dialog) {
+  var prefer = ["Disable Macros", "No", "Cancel", "Don't Open", "OK"];
+  var element = dialog.element;
+  for (var i = 0; i < prefer.length; i++) {
+    if (dialog.buttons.indexOf(prefer[i]) >= 0) {
+      try {
+        element.buttons.byName(prefer[i]).click();
+        return;
+      } catch (e) {}
+    }
+  }
+  try {
+    Application("System Events").keyCode(53); // Escape
+  } catch (e) {}
+}
+
+/// Whether Excel opens `path` as it is: no repair prompt, no dialog.
+function openReport(path) {
+  var r = openFile(path);
+  var report = {
+    file: path,
+    excel: excel().version(),
+    opened: r.opened,
+    repaired: false,
+    dialog: r.dialog,
+    texts: r.texts,
+    buttons: r.buttons,
+    ok: false,
+  };
+  if (r.dialog) {
+    var all = (r.texts || []).join(" ") + " " + r.dialog;
+    report.repaired = /repair|recover|problem|unreadable|corrupt/i.test(all);
+  }
+  report.ok = r.opened && !r.dialog;
+  closeNamed(basename(path));
+  return report;
+}
+
+// ---- Dumping ----------------------------------------------------------------
+
+/// Every sheet's cells after a full recalculation, as JSON. With `out`
+/// the JSON is written there and the summary returned instead.
+function dump(path, out) {
+  var r = openFile(path);
+  if (!r.opened) {
+    fail("Excel did not open " + path + (r.dialog ? ": " + r.dialog + " " + r.texts.join(" ") : ""));
+  }
+  var xl = excel();
+  var wb = xl.workbooks.byName(basename(path));
+  xl.calculateFull();
+  var doc = {
+    file: path,
+    excel: xl.version(),
+    date1904: wb.date1904(),
+    dialog: r.dialog,
+    sheets: [],
+  };
+  var sheets = wb.worksheets();
+  for (var i = 0; i < sheets.length; i++) {
+    doc.sheets.push(dumpSheet(sheets[i]));
+  }
+  wb.close({ saving: "no" });
+  var json = JSON.stringify(doc, null, 1);
+  if (out) {
+    writeFile(out, json);
+    var cells = doc.sheets.reduce(function (n, s) {
+      return n + s.cells.length;
+    }, 0);
+    return "wrote " + out + ": " + doc.sheets.length + " sheets, " + cells + " cells";
+  }
+  return json;
+}
+
+function dumpSheet(ws) {
+  var sheet = { name: ws.name(), visible: ws.visible(), cells: [] };
+  var used = ws.usedRange;
+  var rows, cols, row0, col0;
+  try {
+    rows = used.rows.length;
+    cols = used.columns.length;
+    row0 = used.firstRowIndex();
+    col0 = used.firstColumnIndex();
+  } catch (e) {
+    return sheet;
+  }
+  if (!rows || !cols) return sheet;
+  var spec = cellName(row0, col0) + ":" + cellName(row0 + rows - 1, col0 + cols - 1);
+  var range = ws.ranges[spec];
+  var texts = grid(range.stringValue(), rows, cols);
+  var formulas = grid(range.formula(), rows, cols);
+  var values = grid(range.value2(), rows, cols);
+  // A range with error cells reads back collapsed; read it in pieces.
+  if (!values) {
+    values = [];
+    for (var r = 0; r < rows; r++) {
+      var rowSpec = cellName(row0 + r, col0) + ":" + cellName(row0 + r, col0 + cols - 1);
+      var rowValues = grid(ws.ranges[rowSpec].value2(), 1, cols);
+      if (!rowValues) {
+        rowValues = [[]];
+        for (var c = 0; c < cols; c++) {
+          rowValues[0].push(scalar(ws.ranges[cellName(row0 + r, col0 + c)].value2()));
+        }
+      }
+      values.push(rowValues[0]);
+    }
+  }
+  for (var r2 = 0; r2 < rows; r2++) {
+    for (var c2 = 0; c2 < cols; c2++) {
+      var text = texts[r2][c2];
+      var formula = formulas[r2][c2];
+      var value = values[r2][c2];
+      var isFormula = typeof formula === "string" && formula.charAt(0) === "=";
+      if (text === "" && value === "" && !isFormula) continue;
+      var cell = { a: cellName(row0 + r2, col0 + c2), v: value, t: text };
+      if (isFormula) {
+        cell.f = formula;
+        var at = ws.ranges[cell.a];
+        try {
+          if (at.hasArray()) {
+            var arr = at.currentArray;
+            var ar0 = arr.firstRowIndex();
+            var ac0 = arr.firstColumnIndex();
+            cell.array =
+              cellName(ar0, ac0) + ":" + cellName(ar0 + arr.rows.length - 1, ac0 + arr.columns.length - 1);
+          }
+        } catch (e) {}
+      }
+      // An error cell's value2 reads as null or "", and its text as the
+      // error; a text cell holding "#N/A" has that as its value too.
+      if ((value === null || value === "") && /^#[A-Z0-9_\/]+[!?]?$/.test(text) && value !== text) {
+        cell.v = null;
+        cell.e = text;
+      }
+      sheet.cells.push(cell);
+    }
+  }
+  return sheet;
+}
+
+/// `data` as a rows-by-cols grid, or null if it did not come back whole.
+function grid(data, rows, cols) {
+  if (rows === 1 && cols === 1) {
+    return [[scalar(data)]];
+  }
+  if (!Array.isArray(data) || data.length !== rows) return null;
+  // One row (or one column) comes back as a flat list.
+  if (rows === 1) return Array.isArray(data[0]) ? (data[0].length === cols ? [data[0]] : null) : data.length === cols ? [data] : null;
+  if (cols === 1) {
+    return data.map(function (v) {
+      return Array.isArray(v) ? v : [v];
+    });
+  }
+  for (var r = 0; r < rows; r++) {
+    if (!Array.isArray(data[r]) || data[r].length !== cols) return null;
+  }
+  return data;
+}
+
+function scalar(v) {
+  return Array.isArray(v) ? v[0] : v;
+}
+
+/// `B3` for the 1-based row 3, column 2.
+function cellName(row, col) {
+  var name = "";
+  var c = col;
+  while (c > 0) {
+    var rem = (c - 1) % 26;
+    name = String.fromCharCode(65 + rem) + name;
+    c = Math.floor((c - 1) / 26);
+  }
+  return name + row;
+}
+
+function writeFile(path, text) {
+  var str = $.NSString.alloc.initWithUTF8String(text);
+  var ok = str.writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+  if (!ok) fail("could not write " + path);
+}
+
+// ---- Saving -----------------------------------------------------------------
+
+/// Saves `path` through Excel: in place, or as `out` (copied there first,
+/// so Excel has the file in hand). The file's format follows its name.
+function resave(path, out) {
+  var shell = Application.currentApplication();
+  shell.includeStandardAdditions = true;
+  var target = out || path;
+  if (out) {
+    shell.doShellScript("cp " + quote(path) + " " + quote(out));
+  }
+  var r = openFile(target);
+  if (!r.opened) {
+    fail("Excel did not open " + target + (r.dialog ? ": " + r.dialog + " " + r.texts.join(" ") : ""));
+  }
+  var xl = excel();
+  var wb = xl.workbooks.byName(basename(target));
+  xl.calculateFull();
+  // An unchanged workbook is not written; mark it changed.
+  wb.saved = false;
+  wb.save();
+  var dialog = modalDialog();
+  var dialogText = null;
+  if (dialog) {
+    dialogText = dialog.title + " " + dialog.texts.join(" ");
+    dismiss(dialog);
+  }
+  wb.close({ saving: "no" });
+  return { file: target, excel: xl.version(), saved: !dialog, dialog: dialogText, openDialog: r.dialog };
+}
+
+function quitExcel() {
+  try {
+    excel().quit({ saving: "no" });
+  } catch (e) {}
+}

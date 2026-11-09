@@ -1,0 +1,66 @@
+# Excel as the oracle
+
+zcel tests against Excel itself where it can. These scripts drive Excel for
+Mac through JavaScript for Automation (JXA) and `osascript`; they need a Mac
+with Excel installed and run outside CI.
+
+```
+tools/oracle/oracle open book.xlsx            # does Excel open it without repair?
+tools/oracle/oracle dump book.xlsx out.json   # every cell's value, text and formula
+tools/oracle/oracle resave book.xlsx [out]    # save through Excel, in place or as `out`
+tools/oracle/oracle quit                      # quit Excel, saving nothing
+```
+
+`just oracle ...` runs the same. `ORACLE_TIMEOUT` (seconds, default 120)
+bounds each run.
+
+## What each command does
+
+**open** launches Excel on the file and waits for either its workbook or a
+dialog. A repair prompt ("We found a problem with some content") means Excel
+would not take the file as written; the prompt is declined and reported with
+`"repaired": true`. A macro warning on an `.xlsm` is answered with "Disable
+Macros" and reported as a dialog that is not a repair. `"ok": true` means
+the file opened with no dialog at all.
+
+**dump** opens the file, forces a full recalculation, and writes JSON:
+
+```json
+{"file": "...", "excel": "16.114.4", "date1904": false,
+ "sheets": [{"name": "Budget", "visible": "sheet visible",
+   "cells": [{"a": "B2", "v": 1200.5, "t": "$1,200.50"},
+             {"a": "B4", "v": 1545.75, "t": "$1,545.75", "f": "=SUM(B2:B3)"},
+             {"a": "C9", "v": null, "t": "#DIV/0!", "f": "=1/0", "e": "#DIV/0!"},
+             {"a": "A10", "v": 5, "t": "5", "f": "=SORT(A2:A7)", "array": "A10:A15"}]}]}
+```
+
+`v` is the raw value (dates as serials, in the workbook's date system), `t`
+what the cell displays, `f` the formula for formula cells, `e` the error
+for error cells (whose `v` is null), and `array` the range of a CSE array
+formula.
+
+**resave** opens the file (copied to `out` first when given), marks it
+changed, and saves it, so the result is Excel's own package with Excel's
+computed values cached in it. This is how `just fixtures` turns the seeds
+from `crates/zcel_io/examples/make_fixtures.rs` into the corpus under
+`crates/zcel_io/tests/fixtures/corpus/`.
+
+## How it works, and what bit us
+
+- Files are opened with `open -a "Microsoft Excel"`. Excel's own `open
+  workbook` command shows a file dialog for paths outside its sandbox and
+  the script hangs.
+- Ranges are read through the JXA specifier form (`ws.usedRange.value2()`);
+  calling the property first (`ws.usedRange().value2()`) fails with "object
+  does not exist". `address` is null in JXA, so addresses come from
+  `firstRowIndex` and `firstColumnIndex` plus the row and column counts.
+- `value2` gives numbers, text and booleans, and dates as serials. For error
+  cells it gives null or an empty string, and a range holding error cells
+  can come back collapsed, so such ranges are read row by row and cell by
+  cell; `stringValue` (what the cell displays) is how errors are read.
+- Dialogs are found through System Events: a sheet attached to a window, or
+  a window whose subrole is a dialog. They are dismissed by button name
+  ("Disable Macros", "No", "Cancel") or Escape.
+- There is no `timeout` on a stock Mac; the wrapper uses `perl -e 'alarm'`.
+- A workbook already open under the same name would be mistaken for the one
+  being opened, so it is closed first.
