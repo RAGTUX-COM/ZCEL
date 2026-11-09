@@ -23,7 +23,7 @@ fn fixture() -> &'static Path {
 
 #[test]
 fn reads_excel_validation() {
-    let book = zcel_io::load(fixture()).unwrap();
+    let book = zcel_io::load(fixture()).unwrap().book;
     let budget = book.first_sheet();
     assert_eq!(book.validations(budget).len(), 5);
 
@@ -59,11 +59,11 @@ fn reads_excel_validation() {
 
 #[test]
 fn excel_validation_survives_a_round_trip_through_zcel() {
-    let book = zcel_io::load(fixture()).unwrap();
+    let book = zcel_io::load(fixture()).unwrap().book;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("resaved.xlsx");
     zcel_io::save(&book, book.first_sheet(), &path).unwrap();
-    let again = zcel_io::load(&path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
     let (s1, s2) = (book.first_sheet(), again.first_sheet());
     assert_eq!(again.validations(s2).len(), book.validations(s1).len());
     for rule in book.validations(s1) {

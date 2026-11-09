@@ -22,7 +22,7 @@ fn fixture() -> &'static Path {
 
 #[test]
 fn reads_an_excel_workbook() {
-    let book = zcel_io::load(fixture()).unwrap();
+    let book = zcel_io::load(fixture()).unwrap().book;
     let names: Vec<&str> = book
         .sheet_ids()
         .iter()
@@ -70,11 +70,11 @@ fn reads_an_excel_workbook() {
 
 #[test]
 fn excel_workbook_survives_a_round_trip_through_zcel() {
-    let book = zcel_io::load(fixture()).unwrap();
+    let book = zcel_io::load(fixture()).unwrap().book;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("resaved.xlsx");
     zcel_io::save(&book, book.first_sheet(), &path).unwrap();
-    let again = zcel_io::load(&path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
 
     for sheet in book.sheet_ids() {
         let name = book.sheet_name(sheet);
@@ -146,7 +146,7 @@ fn merges(book: &zcel_core::Book) -> Vec<String> {
 #[test]
 fn reads_and_keeps_merged_cells() {
     // Nothing is merged in the fixture itself.
-    let plain = zcel_io::load(fixture()).unwrap();
+    let plain = zcel_io::load(fixture()).unwrap().book;
     assert!(
         plain
             .sheet_ids()
@@ -155,7 +155,9 @@ fn reads_and_keeps_merged_cells() {
     );
 
     let dir = tempfile::tempdir().unwrap();
-    let book = zcel_io::load(&fixture_with_merges(dir.path())).unwrap();
+    let book = zcel_io::load(&fixture_with_merges(dir.path()))
+        .unwrap()
+        .book;
     let budget = book.first_sheet();
     assert_eq!(merges(&book), ["A7:D7", "B4:C5"]);
     assert_eq!(book.merge_anchor(budget, at("C5")), at("B4"));
@@ -164,7 +166,7 @@ fn reads_and_keeps_merged_cells() {
 
     let path = dir.path().join("resaved.xlsx");
     zcel_io::save(&book, budget, &path).unwrap();
-    let again = zcel_io::load(&path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
     assert_eq!(merges(&again), ["A7:D7", "B4:C5"]);
     let first = again.first_sheet();
     assert_eq!(again.input(first, at("B4")), Some("=SUM(B2:B3)"));
@@ -208,7 +210,9 @@ fn with_conditional_formats(dir: &Path) -> std::path::PathBuf {
 fn reads_and_keeps_excel_conditional_formatting() {
     use zcel_core::{Color, Comparison, Rule};
     let dir = tempfile::tempdir().unwrap();
-    let book = zcel_io::load(&with_conditional_formats(dir.path())).unwrap();
+    let book = zcel_io::load(&with_conditional_formats(dir.path()))
+        .unwrap()
+        .book;
     let budget = book.first_sheet();
     let rules = book.conditional_rules(budget);
     let kinds: Vec<String> = rules.iter().map(|r| r.rule.to_string()).collect();
@@ -254,6 +258,6 @@ fn reads_and_keeps_excel_conditional_formatting() {
     // Saving keeps the rules, and Excel's formats for them.
     let path = dir.path().join("resaved.xlsx");
     zcel_io::save(&book, budget, &path).unwrap();
-    let again = zcel_io::load(&path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
     assert_eq!(again.conditional_rules(again.first_sheet()), rules);
 }

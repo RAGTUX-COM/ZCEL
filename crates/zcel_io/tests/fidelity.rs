@@ -73,7 +73,7 @@ fn hidden_sheets_stay_hidden() {
             );
         }
     });
-    let book = zcel_io::load(&path).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
     let budget = book.sheet_by_name("Budget").unwrap();
     let data = book.sheet_by_name("Q1 Data").unwrap();
     assert_eq!(book.sheet_visibility(budget), SheetVisibility::Hidden);
@@ -85,7 +85,7 @@ fn hidden_sheets_stay_hidden() {
 
     let saved = dir.path().join("hidden-again.xlsx");
     zcel_io::save(&book, data, &saved).unwrap();
-    let again = zcel_io::load(&saved).unwrap();
+    let again = zcel_io::load(&saved).unwrap().book;
     let budget = again.sheet_by_name("Budget").unwrap();
     assert_eq!(again.sheet_visibility(budget), SheetVisibility::Hidden);
     assert_eq!(again.visible_sheet_ids().len(), 1);
@@ -106,12 +106,12 @@ fn very_hidden_sheets_stay_very_hidden() {
             );
         }
     });
-    let book = zcel_io::load(&path).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
     let data = book.sheet_by_name("Q1 Data").unwrap();
     assert_eq!(book.sheet_visibility(data), SheetVisibility::VeryHidden);
     let saved = dir.path().join("very-hidden-again.xlsx");
     zcel_io::save(&book, book.first_sheet(), &saved).unwrap();
-    let again = zcel_io::load(&saved).unwrap();
+    let again = zcel_io::load(&saved).unwrap().book;
     let data = again.sheet_by_name("Q1 Data").unwrap();
     assert_eq!(again.sheet_visibility(data), SheetVisibility::VeryHidden);
 }
@@ -126,7 +126,7 @@ fn a_file_hiding_every_sheet_keeps_one_visible() {
                 .replace("sheetId=\"2\"", "sheetId=\"2\" state=\"hidden\"");
         }
     });
-    let book = zcel_io::load(&path).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
     assert_eq!(book.visible_sheet_ids().len(), 1);
 }
 
@@ -152,7 +152,7 @@ fn cached_errors_the_reader_library_does_not_know_do_not_stop_loading() {
         assert!(raw.worksheet_range("Budget").is_err());
     }
 
-    let book = zcel_io::load(&path).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
     let s = book.sheet_by_name("Budget").unwrap();
     // Shared strings, numbers, formulas and cross-sheet references all read.
     assert_eq!(book.get(s, at("A1")), Some(&CellValue::Text("Item".into())));
@@ -241,7 +241,7 @@ fn saving_an_xlsm_keeps_its_macros() {
             _ => {}
         },
     );
-    let book = zcel_io::load(&path).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
 
     // Saved in place, the file keeps its project and code names.
     zcel_io::save(&book, book.first_sheet(), &path).unwrap();
@@ -292,7 +292,7 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
             );
         }
     });
-    let book = zcel_io::load(&path).unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
     let s = book.sheet_by_name("Budget").unwrap();
     // The test holds while whole-column references are not understood.
     // Once they are, it needs a formula zcel still cannot parse.
@@ -344,7 +344,7 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
         "{sheet}"
     );
 
-    let again = zcel_io::load(&saved).unwrap();
+    let again = zcel_io::load(&saved).unwrap().book;
     let s = again.sheet_by_name("Budget").unwrap();
     assert_eq!(again.input(s, at("E5")), Some("=SUM(B:B)"));
     assert_eq!(again.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
@@ -365,4 +365,106 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
     assert!(again.kept_formula(s, at("H5")).unwrap().dynamic);
     assert_eq!(again.get(s, at("H6")), Some(&CellValue::Number(4.)));
     assert_eq!(again.get(s, at("I5")), Some(&CellValue::Number(2469.)));
+}
+
+/// Opening a file tells the user, once, what it holds that zcel does not
+/// keep and what the readers did not understand, so nothing is lost in
+/// silence.
+#[test]
+fn loading_reports_what_is_not_kept_or_understood() {
+    use zcel_io::{NotUnderstood, Unsupported, Warning};
+    let dir = tempfile::tempdir().unwrap();
+    let comments = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>A</author></authors>
+        <commentList><comment ref="A1" authorId="0"><text><t>first</t></text></comment>
+        <comment ref="B2" authorId="0"><text><t>second</t></text></comment></commentList></comments>"#;
+    let chart = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>"#;
+    let path = patched(
+        dir.path(),
+        "busy.xlsx",
+        &[
+            ("xl/comments1.xml", comments),
+            ("xl/charts/chart1.xml", chart),
+        ],
+        |name, xml| match name {
+            "[Content_Types].xml" => {
+                *xml = xml.replace(
+                    "</Types>",
+                    "<Override PartName=\"/xl/comments1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml\"/>\
+                     <Override PartName=\"/xl/charts/chart1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/></Types>",
+                );
+            }
+            "xl/workbook.xml" => {
+                *xml = xml.replace(
+                    "<calcPr",
+                    "<definedNames><definedName name=\"Elsewhere\">[1]Sheet1!$A$1</definedName>\
+                     <definedName name=\"Here\">Budget!$B$2</definedName></definedNames><calcPr",
+                );
+            }
+            "xl/worksheets/sheet1.xml" => {
+                *xml = xml.replace(
+                    "</sheetData>",
+                    "</sheetData><autoFilter ref=\"A1:B5\"><filterColumn colId=\"1\"><customFilters>\
+                     <customFilter operator=\"greaterThan\" val=\"100\"/></customFilters></filterColumn></autoFilter>\
+                     <conditionalFormatting sqref=\"B2:B4\"><cfRule type=\"cellIs\" dxfId=\"0\" priority=\"1\" operator=\"greaterThan\"><formula>1000</formula></cfRule>\
+                     <cfRule type=\"someFutureKind\" priority=\"2\"/></conditionalFormatting>\
+                     <hyperlinks><hyperlink ref=\"A2\" location=\"'Q1 Data'!A1\" display=\"Rent\"/></hyperlinks>",
+                );
+            }
+            _ => {}
+        },
+    );
+    let loaded = zcel_io::load(&path).unwrap();
+    let report = &loaded.report;
+    let budget = loaded.book.first_sheet();
+    // What could be read was: the known rule, the hidden rows' filter range
+    // and the name that refers to this file.
+    assert_eq!(loaded.book.conditional_rules(budget).len(), 1);
+    assert!(loaded.book.auto_filter(budget).is_some());
+    assert_eq!(loaded.book.names().len(), 1);
+
+    let unsupported = |what| {
+        report.warnings().iter().find_map(|w| match w {
+            Warning::Unsupported { what: w, count } if *w == what => Some(*count),
+            _ => None,
+        })
+    };
+    assert_eq!(unsupported(Unsupported::Charts), Some(1));
+    assert_eq!(unsupported(Unsupported::Notes), Some(2));
+    assert_eq!(unsupported(Unsupported::Hyperlinks), Some(1));
+    assert_eq!(unsupported(Unsupported::Pictures), None);
+    let not_understood = |what| {
+        report.warnings().iter().find_map(|w| match w {
+            Warning::NotUnderstood {
+                what: w,
+                sheet,
+                count,
+            } if *w == what => Some((sheet.clone(), *count)),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        not_understood(NotUnderstood::ConditionalRules),
+        Some((Some("Budget".to_owned()), 1))
+    );
+    assert_eq!(
+        not_understood(NotUnderstood::Filters),
+        Some((Some("Budget".to_owned()), 1))
+    );
+    assert_eq!(not_understood(NotUnderstood::Names), Some((None, 1)));
+    assert_eq!(
+        report.summary().as_deref(),
+        Some(
+            "1 chart, 2 notes and 1 hyperlink are not kept, so saving drops them. \
+             1 defined name, 1 filter condition and 1 conditional formatting rule \
+             were not understood and left out."
+        )
+    );
+
+    // Files zcel wrote itself, and the plain Excel fixture, have nothing to
+    // report.
+    assert!(zcel_io::load(fixture()).unwrap().report.is_empty());
+    let saved = dir.path().join("plain.xlsx");
+    zcel_io::save(&loaded.book, budget, &saved).unwrap();
+    assert!(zcel_io::load(&saved).unwrap().report.is_empty());
 }

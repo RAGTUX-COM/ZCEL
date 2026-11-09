@@ -8,30 +8,47 @@ use gpui::{
     WindowBounds, WindowOptions, prelude::*, px, size,
 };
 use zcel_core::Book;
-use zcel_io::Format;
+use zcel_io::{Format, Loaded};
 
 use super::Workbook;
 use crate::state::GridState;
+
+/// How much a notice should stand out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    /// Something the user should know before saving, such as content the
+    /// file holds that zcel will drop.
+    Warning,
+    Error,
+}
 
 /// A one-line message in the status bar, cleared by the next edit.
 #[derive(Debug, Clone)]
 pub struct Notice {
     pub text: String,
-    pub is_error: bool,
+    pub level: Level,
 }
 
 impl Notice {
     pub fn info(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            is_error: false,
+            level: Level::Info,
+        }
+    }
+
+    pub fn warning(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            level: Level::Warning,
         }
     }
 
     pub fn error(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            is_error: true,
+            level: Level::Error,
         }
     }
 }
@@ -75,7 +92,10 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
 /// Opens `path` in a new window, or an empty window explaining the failure.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
     match zcel_io::load(&path) {
-        Ok(book) => open_window(cx, book, Some(path), None),
+        Ok(Loaded { book, report }) => {
+            let notice = load_notice(&path, &report);
+            open_window(cx, book, Some(path), notice);
+        }
         Err(e) => open_window(cx, Book::new(), None, Some(open_error(&path, &e))),
     }
 }
@@ -106,6 +126,16 @@ fn file_name(path: &Path) -> String {
 
 fn open_error(path: &Path, e: &zcel_io::Error) -> Notice {
     Notice::error(format!("Couldn't open {}: {e}", file_name(path)))
+}
+
+/// What the status bar says about a file just opened: nothing for a file
+/// zcel holds in full, else what it does not keep or did not understand.
+fn load_notice(path: &Path, report: &zcel_io::LoadReport) -> Option<Notice> {
+    let summary = report.summary()?;
+    Some(Notice::warning(format!(
+        "Opened {} with warnings. {summary}",
+        file_name(path)
+    )))
 }
 
 /// Adds `.xlsx` when the chosen name has no extension at all.
@@ -169,11 +199,11 @@ impl Workbook {
             return;
         }
         match zcel_io::load(&path) {
-            Ok(book) => {
+            Ok(Loaded { book, report }) => {
                 self.state = GridState::new(book);
+                self.notice = load_notice(&path, &report);
                 self.path = Some(path);
                 self.saved_revision = self.state.revision();
-                self.notice = None;
             }
             Err(e) => self.notice = Some(open_error(&path, &e)),
         }
