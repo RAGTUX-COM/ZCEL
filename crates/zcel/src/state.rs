@@ -177,6 +177,35 @@ struct Fitted {
     /// computed for.
     key: (u64, u64, u32),
     rows: Vec<u32>,
+    /// What each cell's text measured, to measure only what changed.
+    measured: HashMap<CellRef, Measured>,
+}
+
+/// A measured height of a cell's text and what it was measured for.
+#[derive(Debug, Clone, Copy)]
+struct Measured {
+    text: u64,
+    style: CellStyle,
+    width: u32,
+    height: f32,
+}
+
+impl Measured {
+    fn of(text: &str, style: &CellStyle, width: f32) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        Self {
+            text: hasher.finish(),
+            style: *style,
+            width: width.to_bits(),
+            height: 0.,
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.text == other.text && self.width == other.width && self.style == other.style
+    }
 }
 
 /// Reversing an insertion or deletion of rows or columns.
@@ -1225,20 +1254,41 @@ impl GridState {
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
             return;
         }
+        let previous = self.fitted.remove(&self.sheet).unwrap_or_default();
+        let mut measured: HashMap<CellRef, Measured> = HashMap::new();
         let mut needed: HashMap<u32, f32> = HashMap::new();
-        if let Some(used) = self.book.used_range(self.sheet) {
-            for (at, value) in self.book.values_in(self.sheet, used) {
+        // Only cells whose style wraps text or sets a font size can need
+        // more than a line, and the book knows where those are without
+        // reading every cell.
+        for range in self.book.tall_style_ranges(self.sheet) {
+            let cells: Box<dyn Iterator<Item = (CellRef, &CellValue)>> = if range.is_single() {
+                Box::new(
+                    self.value(range.start)
+                        .map(|value| (range.start, value))
+                        .into_iter(),
+                )
+            } else {
+                Box::new(self.book.values_in(self.sheet, range))
+            };
+            for (at, value) in cells {
                 let custom = self.row_height_setting(at.row).is_some_and(|h| h.custom);
                 if custom || self.merge_at(at).is_some() {
                     continue;
                 }
                 let style = self.style_at(at);
+                let col_width = self.col_width(at.col) - CELL_CHROME;
                 let Some(height) = Self::content_height(value, &style, |text, width| {
-                    measure(
-                        text,
-                        &style,
-                        width.unwrap_or(self.col_width(at.col) - CELL_CHROME),
-                    )
+                    let width = width.unwrap_or(col_width);
+                    // Measuring shapes the text, which is the slow part:
+                    // a cell measured before is measured again only when
+                    // its text, style or width has changed.
+                    let now = Measured::of(text, &style, width);
+                    let height = match previous.measured.get(&at) {
+                        Some(before) if before.same(&now) => before.height,
+                        _ => measure(text, &style, width),
+                    };
+                    measured.insert(at, Measured { height, ..now });
+                    height
                 }) else {
                     continue;
                 };
@@ -1247,7 +1297,6 @@ impl GridState {
             }
         }
         let default = self.default_row_height();
-        let previous = self.fitted.remove(&self.sheet).unwrap_or_default();
         for row in previous.rows {
             if !needed.contains_key(&row) && self.row_height_setting(row).is_some_and(|h| !h.custom)
             {
@@ -1262,7 +1311,14 @@ impl GridState {
                 self.book.set_row_height(self.sheet, row, setting);
             }
         }
-        self.fitted.insert(self.sheet, Fitted { key, rows });
+        self.fitted.insert(
+            self.sheet,
+            Fitted {
+                key,
+                rows,
+                measured,
+            },
+        );
         self.origin = self.clamp_origin(self.origin);
     }
 

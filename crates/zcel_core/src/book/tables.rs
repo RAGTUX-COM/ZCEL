@@ -310,10 +310,7 @@ impl Book {
                     cell.formula()?
                         .expr
                         .for_each_structured(&mut |_| any = true);
-                    any.then_some(super::Addr {
-                        sheet: data.id,
-                        at: *at,
-                    })
+                    any.then_some(super::Addr { sheet: data.id, at })
                 })
             })
             .collect();

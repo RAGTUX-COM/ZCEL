@@ -1,10 +1,18 @@
 //! Cell styles: layers applied to ranges over styles stored per cell,
 //! kept the same way as number formats.
 
+use std::collections::HashMap;
+
+use super::derived::Derived;
 use super::{Book, Grid, area, cells_of};
 use crate::{
-    Axis, CellRange, CellRef, CellStyle, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
+    Axis, CellRange, CellRef, CellStyle, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
 };
+
+/// The styles stored for single cells, with the cells among them whose
+/// style may make a row taller (see [`Book::tall_style_ranges`]), in
+/// order, worked out when asked for.
+pub(super) type CellStyles = Derived<HashMap<CellRef, CellStyle>, Vec<CellRef>>;
 
 /// Layers up to this many cells, short of whole rows or columns, count
 /// towards the block of cells [`Book::styled_cells`] lists; larger ones are
@@ -52,12 +60,60 @@ impl Book {
             .or_else(|| grid.col_styles.get(&at.col))
             .copied()
             .unwrap_or_default();
-        for (range, patch) in &grid.styles {
-            if range.contains(at) {
-                patch.apply(&mut style);
-            }
+        for &i in grid.styles.hits(at).iter() {
+            grid.styles[i as usize].1.apply(&mut style);
         }
         style
+    }
+
+    /// Ranges that between them hold every cell of the sheet whose style
+    /// may ask for more than a line of the default font: text that wraps,
+    /// or a font size of its own. Some of their cells may not, where a
+    /// later layer undid it, so each cell's style still decides. On most
+    /// sheets this is a handful of ranges, which is what lets a view fit
+    /// rows to their text without reading every cell.
+    pub fn tall_style_ranges(&self, sheet: SheetId) -> Vec<CellRange> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        let tall = |style: &CellStyle| style.wraps() || style.font_size.is_some();
+        let cells = grid.cell_styles.derived(|styles| {
+            let mut cells: Vec<CellRef> = styles
+                .iter()
+                .filter(|(_, style)| tall(style))
+                .map(|(at, _)| *at)
+                .collect();
+            cells.sort_unstable();
+            cells
+        });
+        let mut ranges: Vec<CellRange> = grid
+            .styles
+            .iter()
+            .filter(|(_, patch)| {
+                patch.wrap == Some(true)
+                    || matches!(patch.h_align, Some(HAlign::Justify | HAlign::Distributed))
+                    || matches!(patch.font_size, Some(Some(_)))
+            })
+            .map(|(range, _)| *range)
+            .collect();
+        ranges.extend(
+            grid.row_styles
+                .iter()
+                .filter(|(_, s)| tall(s))
+                .map(|(row, _)| {
+                    CellRange::new(CellRef::new(*row, 0), CellRef::new(*row, MAX_COLS - 1))
+                }),
+        );
+        ranges.extend(
+            grid.col_styles
+                .iter()
+                .filter(|(_, s)| tall(s))
+                .map(|(col, _)| {
+                    CellRange::new(CellRef::new(0, *col), CellRef::new(MAX_ROWS - 1, *col))
+                }),
+        );
+        ranges.extend(cells.iter().map(|at| CellRange::single(*at)));
+        ranges
     }
 
     /// The style every cell of column `col` has unless it or its row says
@@ -128,8 +184,9 @@ impl Book {
             return edit;
         }
         if let Some(grid) = self.grid_mut(sheet) {
+            let styles = &mut *grid.styles;
             // What this layer sets is no longer needed from layers inside it.
-            for (i, (r, older)) in grid.styles.iter_mut().enumerate() {
+            for (i, (r, older)) in styles.iter_mut().enumerate() {
                 if range.contains(r.start) && range.contains(r.end) {
                     let was = (*r, *older);
                     older.hide(&patch);
@@ -138,8 +195,8 @@ impl Book {
                     }
                 }
             }
-            grid.styles.retain(|(_, p)| !p.is_empty());
-            grid.styles.push((range, patch));
+            styles.retain(|(_, p)| !p.is_empty());
+            styles.push((range, patch));
             edit.pushed = true;
         }
         self.appearance_changed();
@@ -152,19 +209,20 @@ impl Book {
         let Some(grid) = self.grid_mut(edit.sheet) else {
             return;
         };
+        let styles = &mut *grid.styles;
         if edit.pushed {
-            grid.styles.pop();
+            styles.pop();
         }
         // Dropped layers go back where they were, lowest index first, so
         // the layers after them shift back into place; then the layers
         // that were only changed are as they were, by their old index.
         for (i, layer, dropped) in &edit.touched {
             if *dropped {
-                grid.styles.insert((*i).min(grid.styles.len()), *layer);
+                styles.insert((*i).min(styles.len()), *layer);
             }
         }
         for (i, layer, dropped) in &edit.touched {
-            if !*dropped && let Some(slot) = grid.styles.get_mut(*i) {
+            if !*dropped && let Some(slot) = styles.get_mut(*i) {
                 *slot = *layer;
             }
         }
@@ -177,7 +235,7 @@ impl Book {
 
     pub fn set_style_layers(&mut self, sheet: SheetId, layers: Vec<(CellRange, StylePatch)>) {
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.styles = layers;
+            grid.styles = layers.into();
         }
     }
 
@@ -255,6 +313,7 @@ pub(super) fn shift_line_styles(grid: &mut Grid, edit: &LineEdit) {
 
 #[cfg(test)]
 mod tests {
+    use crate::book::spatial::tests::Rng;
     use crate::{
         Axis, Book, Border, CellRange, CellRef, CellStyle, Color, HAlign, LineEdit, MAX_ROWS,
         SheetId, StylePatch,
@@ -347,6 +406,38 @@ mod tests {
             .into_iter()
             .map(|at| (at, book.style_at(S, at)))
             .collect()
+    }
+
+    #[test]
+    fn tall_style_ranges_cover_what_wraps_or_has_a_font_size() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        assert!(book.tall_style_ranges(s).is_empty());
+        book.set_style(s, range("A1:B2"), bold(true));
+        assert!(book.tall_style_ranges(s).is_empty(), "bold fits a line");
+        let wrap = StylePatch {
+            wrap: Some(true),
+            ..Default::default()
+        };
+        book.set_style(s, range("C3:C9"), wrap);
+        let wrapped = CellStyle {
+            wrap: true,
+            ..Default::default()
+        };
+        book.set_cell_style(s, at("E5"), Some(wrapped));
+        book.set_cell_style(s, at("E6"), Some(CellStyle::default()));
+        book.set_row_style(s, 11, Some(wrapped));
+        let ranges = book.tall_style_ranges(s);
+        let covers = |cell: &str| ranges.iter().any(|r| r.contains(at(cell)));
+        assert!(covers("C3") && covers("C9") && covers("E5") && covers("Z12"));
+        assert!(!covers("A1") && !covers("E6") && !covers("C10"));
+
+        book.set_cell_style(s, at("E5"), None);
+        let ranges = book.tall_style_ranges(s);
+        assert!(
+            !ranges.iter().any(|r| r.contains(at("E5"))),
+            "follows writes"
+        );
     }
 
     #[test]
@@ -450,6 +541,228 @@ mod tests {
         assert!(book.style_at(S, at("C3")).bold);
         book.undo_lines(undo);
         assert_eq!(styles(&book), before);
+    }
+
+    /// How a cell looks, worked out the way it was before layers were
+    /// indexed: every layer on the sheet checked, in order.
+    fn folded(book: &Book, at: CellRef) -> CellStyle {
+        let grid = book.grid(S).unwrap();
+        let mut style = grid
+            .cell_styles
+            .get(&at)
+            .or_else(|| grid.row_styles.get(&at.row))
+            .or_else(|| grid.col_styles.get(&at.col))
+            .copied()
+            .unwrap_or_default();
+        for (range, patch) in book.style_layers(S) {
+            if range.contains(at) {
+                patch.apply(&mut style);
+            }
+        }
+        style
+    }
+
+    fn random_patch(rng: &mut Rng) -> StylePatch {
+        let color = |rng: &mut Rng| Color::rgb(rng.below(4) * 0x40_0000);
+        if rng.chance(5) {
+            return StylePatch::clear();
+        }
+        let mut patch = StylePatch::default();
+        for _ in 0..1 + rng.below(3) {
+            match rng.below(9) {
+                0 => patch.bold = Some(rng.chance(50)),
+                1 => patch.italic = Some(rng.chance(50)),
+                2 => patch.fill = Some(rng.chance(80).then(|| color(rng))),
+                3 => patch.fill_pattern = Some(crate::FillPattern::Gray125),
+                4 => patch.fill_background = Some(Some(color(rng))),
+                5 => {
+                    patch.h_align =
+                        Some([HAlign::Left, HAlign::Center, HAlign::Right][rng.below(3) as usize])
+                }
+                6 => patch.left = Some(rng.chance(70).then(Border::thin)),
+                7 => patch.indent = Some(rng.below(4) as u8),
+                _ => patch.font_color = Some(Some(color(rng))),
+            }
+        }
+        patch
+    }
+
+    enum Undo {
+        Style(crate::StyleEdit),
+        Lines(Box<crate::LinesUndo>),
+        Sort(crate::SortUndo),
+    }
+
+    /// Random edits of every kind that moves styles, each followed by a
+    /// check of cells near the layers' edges against [`folded`].
+    #[test]
+    fn indexed_styles_match_folding_every_layer() {
+        let mut rng = Rng::new(11);
+        let mut book = Book::new();
+        let mut undo: Vec<Undo> = Vec::new();
+        let mut most = 0;
+        for step in 0..1_500 {
+            match rng.below(100) {
+                0..45 => {
+                    let edit = book.set_style(S, rng.range(), random_patch(&mut rng));
+                    undo.push(Undo::Style(edit));
+                }
+                45..60 => match undo.pop() {
+                    Some(Undo::Style(edit)) => book.undo_style(edit),
+                    Some(Undo::Lines(lines)) => _ = book.undo_lines(*lines),
+                    Some(Undo::Sort(sort)) => _ = book.undo_sort(sort),
+                    None => {}
+                },
+                60..70 => {
+                    let axis = if rng.chance(50) {
+                        Axis::Rows
+                    } else {
+                        Axis::Cols
+                    };
+                    let at = rng.probe(&[]);
+                    let start = if axis == Axis::Rows { at.row } else { at.col };
+                    let count = 1 + rng.below(3);
+                    let edit = if rng.chance(50) {
+                        LineEdit::insert(axis, start, count)
+                    } else {
+                        LineEdit::delete(axis, start.min(axis.size() - count), count)
+                    };
+                    if let Ok(lines) = book.edit_lines(S, edit) {
+                        undo.push(Undo::Lines(Box::new(lines)));
+                    }
+                }
+                70..76 => {
+                    // Rows of numbers sorted, carrying their styles along.
+                    let top = rng.row().min(MAX_ROWS - 12);
+                    for row in top..top + 10 {
+                        let n = rng.below(100).to_string();
+                        book.set_input(S, CellRef::new(row, 1), &n).unwrap();
+                    }
+                    let range = CellRange::new(CellRef::new(top, 0), CellRef::new(top + 9, 3));
+                    if let Ok(sort) = book.sort(S, range, &[crate::SortKey::ascending(1)]) {
+                        undo.push(Undo::Sort(sort));
+                    }
+                }
+                76..86 => {
+                    let at = rng.probe(&[]);
+                    let mut style = CellStyle::default();
+                    random_patch(&mut rng).apply(&mut style);
+                    book.set_cell_style(S, at, rng.chance(80).then_some(style));
+                }
+                86..92 => {
+                    let mut style = CellStyle::default();
+                    random_patch(&mut rng).apply(&mut style);
+                    let at = rng.probe(&[]);
+                    if rng.chance(50) {
+                        book.set_row_style(S, at.row, Some(style));
+                    } else {
+                        book.set_col_style(S, at.col, Some(style));
+                    }
+                }
+                92..95 => {
+                    // Layers put back as undo in the app does, which leaves
+                    // the edits made since without meaning.
+                    let mut layers = book.style_layers(S).to_vec();
+                    layers.truncate(rng.below(layers.len() as u32 + 1) as usize);
+                    book.set_style_layers(S, layers);
+                    undo.clear();
+                }
+                _ => {
+                    // A copy of the sheet looks the same.
+                    let copy = book.clone();
+                    let ranges: Vec<CellRange> =
+                        book.style_layers(S).iter().map(|(r, _)| *r).collect();
+                    for _ in 0..20 {
+                        let at = rng.probe(&ranges);
+                        assert_eq!(copy.style_at(S, at), folded(&book, at));
+                    }
+                }
+            }
+            let ranges: Vec<CellRange> = book.style_layers(S).iter().map(|(r, _)| *r).collect();
+            most = most.max(ranges.len());
+            for _ in 0..40 {
+                let at = rng.probe(&ranges);
+                assert_eq!(
+                    book.style_at(S, at),
+                    folded(&book, at),
+                    "step {step}, at {at}"
+                );
+            }
+        }
+        assert!(most > 40, "the layers piled up ({most})");
+    }
+
+    /// Number format layers are indexed the same way: a cell's format is
+    /// the last layer over it, else the one stored for it.
+    #[test]
+    fn indexed_formats_match_a_scan() {
+        use crate::NumberFormat;
+        let mut rng = Rng::new(3);
+        let mut book = Book::new();
+        let codes = ["0.00", "General", "0%", "yyyy-mm-dd", "@"];
+        let mut undo = Vec::new();
+        for step in 0..1_500 {
+            let code = codes[rng.below(codes.len() as u32) as usize];
+            match rng.below(100) {
+                0..50 => book.set_format(S, rng.range(), NumberFormat::new(code)),
+                50..62 => {
+                    let at = rng.probe(&[]);
+                    book.set_cell_format(S, at, rng.chance(80).then(|| NumberFormat::new(code)));
+                }
+                62..72 => {
+                    let at = rng.probe(&[]);
+                    let input = ["12%", "3.5", "2026-11-09", "x"][rng.below(4) as usize];
+                    book.set_input(S, at, input).unwrap();
+                }
+                72..82 => {
+                    let axis = if rng.chance(50) {
+                        Axis::Rows
+                    } else {
+                        Axis::Cols
+                    };
+                    let at = rng.probe(&[]);
+                    let start = if axis == Axis::Rows { at.row } else { at.col };
+                    let edit = if rng.chance(50) {
+                        LineEdit::insert(axis, start, 1)
+                    } else {
+                        LineEdit::delete(axis, start, 1)
+                    };
+                    if let Ok(lines) = book.edit_lines(S, edit) {
+                        undo.push(lines);
+                    }
+                }
+                82..92 => {
+                    if let Some(lines) = undo.pop() {
+                        book.undo_lines(lines);
+                    }
+                }
+                _ => {
+                    let mut layers = book.format_layers(S).to_vec();
+                    layers.truncate(rng.below(layers.len() as u32 + 1) as usize);
+                    book.set_format_layers(S, layers);
+                    undo.clear();
+                }
+            }
+            let grid = book.grid(S).unwrap();
+            let ranges: Vec<CellRange> = grid.formats.iter().map(|(r, _)| *r).collect();
+            for _ in 0..40 {
+                let at = rng.probe(&ranges);
+                let applied = book
+                    .format_layers(S)
+                    .iter()
+                    .rev()
+                    .find(|(r, _)| r.contains(at))
+                    .map(|(_, f)| f)
+                    .or_else(|| grid.cell_formats.get(&at));
+                assert_eq!(book.applied_format(S, at), applied, "step {step}, at {at}");
+                // Without one, the format the input implies shows, which
+                // the layers have nothing to do with.
+                if let Some(f) = applied {
+                    let shown = Some(f).filter(|f| !f.is_general());
+                    assert_eq!(book.format_at(S, at), shown, "step {step}, at {at}");
+                }
+            }
+        }
     }
 
     #[test]

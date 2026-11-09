@@ -975,9 +975,19 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   more than 20,000 cells (whole columns, a long drag) is summed once it has
   stayed the same for 120 ms, so dragging never adds up a column per mouse
   move.
-- **M** Style, format and merge lookup in O(log n) or O(1): compact layers
-  into a per-cell style index on write, or keep an interval structure.
-  `zcel_core/src/book/styles.rs:15-26`
+- **M** ~~Style, format and merge lookup in O(log n) or O(1): compact layers
+  into a per-cell style index on write, or keep an interval structure.~~
+  Done 2026-11-09 with an interval structure: `book/spatial.rs` holds
+  `Indexed<T>`, a list with an index built lazily from it (256-row tiles
+  cut into bands and runs, built on first use; ranges taller than four
+  tiles, such as whole columns, kept in one list rather than expanded).
+  Any write through the list drops the index, so no mutation can leave
+  it stale. Style layers, format layers, merges, hyperlinks, validation
+  rules and conditional rules use it. A screen of 1,200 cells with
+  100,000 style layers on the sheet went from 103 ms to 45 µs, with
+  10,000 merges from 4 ms to 6 µs; the app's merge layer asks only for
+  the merges on screen. Left linear: the overlap checks when a file with
+  very many merges, links or rules loads, and `styled_cells`.
 - **S** ~~Column offsets via a prefix-sum over custom widths instead of a scan
   per cell.~~ Done 2026-11-09 without the prefix sum: offsets are measured
   from the scroll origin, so `col_span` only needs the custom widths
@@ -990,10 +1000,35 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   the wrapped-row fit looks at; the finished drag is the one change.
   `ZCEL_FRAME_STATS=1` makes the app scroll a row per frame and print how
   long frames take (`zcel/src/workbook/frames.rs`).
-- **M** Wide-range dependents in an interval tree rather than a linear list;
+- **S** ~~Fitting rows to wrapped text read every cell of the sheet and its
+  style after every edit (found while measuring: 22 ms per edit on the
+  million-cell workbook).~~ Done 2026-11-09: `Book::tall_style_ranges`
+  lists the ranges whose style wraps text or sets a font size (layers,
+  row and column styles, and the stored cell styles that do, kept as a
+  list derived from the map and dropped on any write to it,
+  `book/derived.rs`); the fit reads only those cells and measures a
+  cell's text again only when its text, style or width changed.
+- **M** ~~Wide-range dependents in an interval tree rather than a linear list;
   range reads larger than the stored-cell count should iterate the range's
-  intersection with a row index rather than the whole sheet `HashMap`.
-  `zcel_core/src/book.rs:1101-1106`, `spill.rs:294-320`
+  intersection with a row index rather than the whole sheet `HashMap`.~~
+  Done 2026-11-09. Cells live in rows (`book/cells.rs`): each row a
+  vector sorted by column, rows in pages of 64, pages and rows behind
+  `Arc`, so a range read costs the rows it spans plus the cells it finds,
+  the used range is O(1), and cloning a book (every autosave and
+  background save does) copies a pointer per page: 50 ms to 1 µs for a
+  million cells, with an edit copying only the row it touches. Every
+  reference, small or wide, is in one index per sheet (`book/deps.rs`): a
+  segment tree over columns with a centred interval tree over rows in
+  each node, so finding a cell's readers and linking or unlinking a
+  formula are logarithmic; the per-cell expansion of small ranges and
+  the linear `wide` list are gone. Inserting a row moves rows whole and
+  rewrites only the formulas whose text changes. On the million-cell
+  workbook: one edit 12.5 ms to 5 ms, full recalculation 146 ms to 82 ms,
+  inserting a row 1.06 s to 0.21 s, the status bar's sum of a small
+  selection 3.2 ms to 0.2 µs and of a whole column 4.5 ms to 0.9 ms; the
+  book's heap went from 303 MB to 170 MB. Left: inserting a row still
+  re-parses the formulas it rewrites and recalculates every moved one;
+  spill bookkeeping is still a hash map of covered cells.
 - **M** Lookup caching: sorted indexes or hash maps over lookup columns,
   invalidated by the dependency graph; avoid cloning and lower-casing strings
   per comparison.
