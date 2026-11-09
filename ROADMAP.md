@@ -46,8 +46,13 @@ calculation, relative names, LET and LAMBDA with named lambdas, and some
 500 functions including the database, financial, engineering,
 statistical distribution, regular expression, CELL and INFO sets;
 number formats with fractions, conditions, colours, fill and localised
-names. 519 tests pass. M3 landed on 2026-11-09 as seventeen merges and
-M4 the same day as twelve, each batch checked against Excel 16.114.
+names. Speed: a workbook of a million cells with 50,000 formulas opens
+in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
+scrolls at the refresh rate of a 144 Hz display in a window filling the
+screen, and saves in 1.5 s; `just perf-check` holds those to a
+budget and CI runs it. 562 tests pass. M3 landed on 2026-11-09 as
+seventeen merges, M4 the same day as twelve, each batch checked against
+Excel 16.114, and M5 the same day as twelve more.
 
 Not done: editing threaded comments, drawing and editing tables, charts,
 images, pivots, a page setup dialog, protection enforcement, pinch to zoom
@@ -954,6 +959,27 @@ Exit: a 1,000,000-cell workbook with 50,000 formulas opens in under two
 seconds, scrolls at the display refresh rate, and recalculates a single edit
 in under 16 ms, with benchmarks in CI guarding against regression.
 
+Met 2026-11-09, measured on the development Mac (Apple Silicon, 144 Hz
+display) with `just perf-check`, `just bench` and `ZCEL_FRAME_STATS=1`:
+
+| | before M5 | after |
+| --- | --- | --- |
+| open the workbook | 2.4 s | 0.40 s |
+| recalculate one edit | 12.5 ms | 3.5 ms |
+| recalculate everything | 146 ms | 25 ms |
+| a frame while scrolling, window filling the screen | 23 ms | 6.95 ms |
+| 10,000 exact lookups over 100,000 rows | about 100 s | 12 ms |
+| insert a row | 1.06 s | 0.21 s |
+| clone the book (each autosave) | 50 ms | 1 µs |
+| save in place | 1.65 s | 1.45 s |
+
+Saving was not worked on and is the slowest thing left: about half of
+it is writing the package and a third merging it into the file already
+there, and the writer makes up to seven passes over what it generated.
+Also left for later: inserting a row re-parses the formulas it
+rewrites, formulas have a tree each rather than one per filled column,
+and .xls and .ods still go through calamine's dense grid.
+
 - **S** ~~Criterion or divan benchmarks for load, save, full recalculation,
   single-edit recalculation, spill, lookup over 100k rows, and render-model
   construction; `just bench`; a regression check in CI.~~ Done 2026-11-09
@@ -965,7 +991,8 @@ in under 16 ms, with benchmarks in CI guarding against regression.
   one edit 16 ms, a screen of cells 2 ms, full recalculation 500 ms, save
   5 s); CI runs it with the budgets widened fourfold, since shared runners
   are slow and noisy. Baseline on the development Mac before any M5 work:
-  open 2.4 s, save 1.1 s, full recalculation 146 ms, one edit 12.5 ms,
+  open 2.4 s, save 1.1 s to a new file and 1.65 s over an existing one,
+  full recalculation 146 ms, one edit 12.5 ms,
   200 exact lookups over 100k rows 1.9 s, inserting a row 1.06 s, the
   status bar's sums 3 to 4.5 ms per frame.
 - **M** ~~Status bar aggregates computed incrementally or lazily rather than by
@@ -1223,7 +1250,7 @@ contain user-submitted files of unclear provenance):
 
 **The test pyramid we are building toward:**
 
-1. Unit tests inside each crate (today: 348).
+1. Unit tests inside each crate (today: 562 across the workspace).
 2. Snapshot tests of written XML (insta).
 3. Round-trip tests: load, save, load, compare the model (today:
    `tests/corpus.rs` over every corpus file), plus the part-level diff of
@@ -1235,7 +1262,8 @@ contain user-submitted files of unclear provenance):
    zcel's (today: by hand, with `just oracle open` and `just oracle dump`).
 6. Property tests for the parser, addressing and reference adjustment; fuzzing
    for every reader.
-7. Benchmarks with regression thresholds.
+7. Benchmarks with regression thresholds (today: `just bench`, and
+   `just perf-check` in CI).
 
 ## Sequencing summary
 
