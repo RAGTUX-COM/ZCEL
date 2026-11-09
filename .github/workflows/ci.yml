@@ -47,3 +47,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --locked
       - run: cargo test --workspace --locked
+
+  perf:
+    name: performance budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The budget is the roadmap's M5 exit criterion on a desk machine;
+      # shared runners are slower and noisier, so it is widened here to
+      # catch a change that makes something several times slower.
+      - run: cargo run --release --locked -p zcel_io --example perf_check
+        env:
+          ZCEL_PERF_SLACK: 4
+      - run: cargo bench --locked -p zcel_io --no-run

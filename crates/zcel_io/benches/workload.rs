@@ -1,0 +1,137 @@
+//! The workbooks the benchmarks and the performance check measure.
+//!
+//! Shared by `benches/engine.rs` and `examples/perf_check.rs` (through a
+//! `#[path]` module), so both time the same thing.
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+
+use zcel_core::{Book, CellRef, SheetId};
+
+/// Rows of the big sheet: with [`COLS`] columns it holds a million cells.
+pub const ROWS: u32 = 50_000;
+/// Columns of the big sheet, the last of which holds formulas.
+pub const COLS: u32 = 20;
+
+/// The formula of the big sheet's last column on `row` (1-based), without
+/// its `=`: row sums, arithmetic, a text result, a running total that
+/// chains down the column, and a rounded average.
+pub fn row_formula(row: u32) -> String {
+    match row % 5 {
+        0 => format!("SUM(C{row}:S{row})"),
+        1 => format!("C{row}*D{row}-E{row}"),
+        2 => format!("IF(F{row}>500,\"high\",\"low\")"),
+        3 if row > 5 => format!("T{}+G{row}", row - 5),
+        3 => format!("G{row}"),
+        _ => format!("ROUND(AVERAGE(H{row}:K{row}),2)"),
+    }
+}
+
+/// Formulas over whole columns of the big sheet, for a second sheet.
+pub fn summary_formulas() -> Vec<String> {
+    let mut out = Vec::new();
+    for col in ["C", "D", "E", "F", "G"] {
+        out.push(format!("SUM(Data!{col}1:{col}{ROWS})"));
+        out.push(format!("AVERAGE(Data!{col}1:{col}{ROWS})"));
+        out.push(format!("MAX(Data!{col}:{col})"));
+        out.push(format!("COUNTIF(Data!{col}1:{col}{ROWS},\">500\")"));
+    }
+    out.push(format!("SUMIF(Data!B1:B{ROWS},\"cat7\",Data!C1:C{ROWS})"));
+    out.push(format!("VLOOKUP(40000,Data!A1:C{ROWS},3,FALSE)"));
+    out
+}
+
+/// A cheap deterministic number in 0..1000 for a cell.
+pub fn number(row: u32, col: u32) -> f64 {
+    let x = row
+        .wrapping_mul(2_654_435_761)
+        .wrapping_add(col.wrapping_mul(40_503))
+        .rotate_left(13)
+        .wrapping_mul(0x9E37_79B1);
+    f64::from(x % 100_000) / 100.
+}
+
+/// Writes the million-cell workbook (50,000 of them formulas) to `path`
+/// unless it is already there.
+pub fn big_file(dir: &Path) -> PathBuf {
+    let path = dir.join(format!("zcel-bench-{ROWS}x{COLS}-v1.xlsx"));
+    if path.exists() {
+        return path;
+    }
+    std::fs::create_dir_all(dir).expect("bench directory");
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let data = book.add_worksheet();
+    data.set_name("Data").unwrap();
+    for r in 0..ROWS {
+        data.write_number(r, 0, f64::from(r + 1)).unwrap();
+        data.write_string(r, 1, format!("cat{}", r % 100)).unwrap();
+        for c in 2..COLS - 1 {
+            data.write_number(r, c as u16, number(r, c)).unwrap();
+        }
+        data.write_formula(r, (COLS - 1) as u16, row_formula(r + 1).as_str())
+            .unwrap();
+    }
+    let summary = book.add_worksheet();
+    summary.set_name("Summary").unwrap();
+    for (i, f) in summary_formulas().iter().enumerate() {
+        summary.write_formula(i as u32, 0, f.as_str()).unwrap();
+    }
+    // Written beside it first, so an interrupted run leaves no half file.
+    let partial = path.with_extension("partial.xlsx");
+    book.save(&partial).expect("write the bench workbook");
+    std::fs::rename(&partial, &path).expect("move the bench workbook");
+    path
+}
+
+/// The same workbook built in memory, without going through a file.
+pub fn big_book() -> Book {
+    let mut book = Book::new();
+    let data = book.first_sheet();
+    book.rename_sheet(data, "Data").unwrap();
+    let mut edits: Vec<(SheetId, CellRef, String)> = Vec::with_capacity((ROWS * COLS) as usize);
+    for r in 0..ROWS {
+        edits.push((data, CellRef::new(r, 0), (r + 1).to_string()));
+        edits.push((data, CellRef::new(r, 1), format!("cat{}", r % 100)));
+        for c in 2..COLS - 1 {
+            edits.push((data, CellRef::new(r, c), number(r, c).to_string()));
+        }
+        edits.push((
+            data,
+            CellRef::new(r, COLS - 1),
+            format!("={}", row_formula(r + 1)),
+        ));
+    }
+    let summary = book.add_sheet(Some("Summary"), None).unwrap();
+    for (i, f) in summary_formulas().iter().enumerate() {
+        edits.push((summary, CellRef::new(i as u32, 0), format!("={f}")));
+    }
+    book.apply(&edits);
+    book
+}
+
+/// A sheet of `rows` keys and values with `lookups` exact-match lookups
+/// into them, the lookups in column D.
+pub fn lookup_book(rows: u32, lookups: u32, formula: &str) -> Book {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+    for r in 0..rows {
+        // Keys in a scrambled order, so nothing is found near the top.
+        let key = (u64::from(r) * 7919) % u64::from(rows);
+        edits.push((sheet, CellRef::new(r, 0), format!("k{key}")));
+        edits.push((sheet, CellRef::new(r, 1), number(r, 1).to_string()));
+    }
+    for i in 0..lookups {
+        let key = (u64::from(i) * 104_729) % u64::from(rows);
+        edits.push((sheet, CellRef::new(i, 2), format!("k{key}")));
+        edits.push((
+            sheet,
+            CellRef::new(i, 3),
+            formula
+                .replace("{row}", &(i + 1).to_string())
+                .replace("{rows}", &rows.to_string()),
+        ));
+    }
+    book.apply(&edits);
+    book
+}

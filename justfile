@@ -62,6 +62,14 @@ compare *args="crates/zcel_io/tests/fixtures/corpus/*.xls*":
 load-report *args="crates/zcel_io/tests/fixtures/corpus/*.xls*":
     cargo run -q -p zcel_io --example load_report -- {{args}}
 
+# Run the benchmarks, optionally only those matching a name: `just bench lookup`
+bench *args:
+    cargo bench -p zcel_io -- "$@"
+
+# Check the performance budget (open, edit, scroll, save a million cells); fails when it is missed
+perf-check:
+    cargo run -q --release -p zcel_io --example perf_check
+
 # Build the API docs and open them
 doc:
     cargo doc --workspace --no-deps --open

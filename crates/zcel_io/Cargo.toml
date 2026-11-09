@@ -15,5 +15,16 @@ tempfile = "3.27.0"
 zcel_core.workspace = true
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 
+[dev-dependencies]
+divan = "0.1.21"
+
+[[bench]]
+name = "engine"
+harness = false
+
+[[bench]]
+name = "grid"
+harness = false
+
 [lints]
 workspace = true
