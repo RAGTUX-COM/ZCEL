@@ -161,7 +161,120 @@ impl Eval<'_> {
                 Value::Error(e) => return Err(e),
                 _ => Value::Text(String::new()),
             },
+            "TEXTBEFORE" | "TEXTAFTER" => return self.text_around(name == "TEXTBEFORE", args),
+            "VALUETOTEXT" => {
+                let strict = self.opt_number(args, 1, 0.)? == 1.;
+                Value::Text(value_text(&self.arg_scalar(&args[0]), strict))
+            }
+            "ARRAYTOTEXT" => {
+                let strict = self.opt_number(args, 1, 0.)? == 1.;
+                let area = self.area(&args[0])?;
+                let mut out = String::new();
+                if strict {
+                    out.push('{');
+                }
+                for r in 0..area.rows() {
+                    if r > 0 {
+                        out.push_str(if strict { ";" } else { ", " });
+                    }
+                    for c in 0..area.cols() {
+                        if c > 0 {
+                            out.push_str(if strict { "," } else { ", " });
+                        }
+                        out.push_str(&value_text(&self.area_get(&area, r, c), strict));
+                    }
+                }
+                if strict {
+                    out.push('}');
+                }
+                Value::Text(out)
+            }
             _ => return Err(CellError::Name),
         })
+    }
+
+    /// TEXTBEFORE and TEXTAFTER: the text before (or after) the
+    /// `instance_num`th delimiter, counted from the end when negative.
+    /// `match_mode` 1 ignores case; `match_end` 1 lets the end of the text
+    /// (the start, counting back) stand for a delimiter; `if_not_found`
+    /// replaces `#N/A`.
+    fn text_around(&self, before: bool, args: &[Arg]) -> Result<Value> {
+        let text = self.arg_scalar(&args[0]).to_text()?;
+        let delimiters: Vec<String> = match &args[1] {
+            Arg::Value(Value::Array(a)) => a
+                .values()
+                .iter()
+                .map(Value::to_text)
+                .collect::<Result<Vec<_>>>()?,
+            arg => vec![self.arg_scalar(arg).to_text()?],
+        };
+        let instance = self.opt_number(args, 2, 1.)?.trunc();
+        let ignore_case = self.opt_number(args, 3, 0.)? != 0.;
+        let match_end = self.opt_number(args, 4, 0.)? != 0.;
+        if instance == 0. || instance.abs() > text.chars().count() as f64 + 1. {
+            return Err(CellError::Value);
+        }
+        let not_found = || match args.get(5) {
+            Some(Arg::Value(Value::Blank)) | None => Err(CellError::NA),
+            Some(a) => Ok(self.arg_scalar(a)),
+        };
+        let (haystack, needles): (Vec<char>, Vec<Vec<char>>) = if ignore_case {
+            (
+                text.to_lowercase().chars().collect(),
+                delimiters
+                    .iter()
+                    .map(|d| d.to_lowercase().chars().collect())
+                    .collect(),
+            )
+        } else {
+            (
+                text.chars().collect(),
+                delimiters.iter().map(|d| d.chars().collect()).collect(),
+            )
+        };
+        let chars: Vec<char> = text.chars().collect();
+        // Every (start, end) where a delimiter sits, in text order.
+        let mut hits: Vec<(usize, usize)> = Vec::new();
+        for i in 0..=haystack.len() {
+            if let Some(n) = needles.iter().find(|n| haystack[i..].starts_with(n)) {
+                hits.push((i, i + n.len()));
+            }
+        }
+        let from_end = instance < 0.;
+        let wanted = instance.abs() as usize;
+        let hit = if from_end {
+            hits.iter().rev().nth(wanted - 1).copied()
+        } else {
+            hits.get(wanted - 1).copied()
+        };
+        let (start, end) = match hit {
+            Some(hit) => hit,
+            // The far end of the text stands in for a missing delimiter.
+            None if match_end && hits.len() + 1 == wanted => {
+                if from_end {
+                    (0, 0)
+                } else {
+                    (chars.len(), chars.len())
+                }
+            }
+            None => return not_found(),
+        };
+        let out: String = if before {
+            chars[..start].iter().collect()
+        } else {
+            chars[end..].iter().collect()
+        };
+        Ok(Value::Text(out))
+    }
+}
+
+/// A value as VALUETOTEXT writes it: text in quotes (doubled inside) when
+/// `strict`, numbers as General, booleans and errors by name.
+fn value_text(v: &Value, strict: bool) -> String {
+    match v {
+        Value::Text(t) if strict => format!("\"{}\"", t.replace('"', "\"\"")),
+        Value::Blank => String::new(),
+        Value::Error(e) => e.to_string(),
+        v => v.to_text().unwrap_or_default(),
     }
 }

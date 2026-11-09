@@ -1,5 +1,6 @@
 //! Formula evaluation with spreadsheet coercion rules.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -41,10 +42,12 @@ pub trait CellSource {
         self.for_each_cell(sheet, range, &mut |_, v| f(v));
     }
 
-    /// What a defined name stands for in a formula on `sheet`; `None` when
-    /// there is no such name.
-    fn name(&self, sheet: SheetId, name: &str) -> Option<&Expr> {
-        let _ = (sheet, name);
+    /// What a defined name stands for in a formula on `sheet`, in the cell
+    /// `origin` when it is in one (a definition with relative references
+    /// reads from cells placed relative to it); `None` when there is no
+    /// such name.
+    fn name(&self, sheet: SheetId, name: &str, origin: Option<CellRef>) -> Option<Cow<'_, Expr>> {
+        let _ = (sheet, name, origin);
         None
     }
 
@@ -58,6 +61,24 @@ pub trait CellSource {
     fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
         let _ = (sheet, at);
         false
+    }
+
+    /// The cell's formula with its `=`, for FORMULATEXT; `None` for a cell
+    /// without one.
+    fn formula_text(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        let _ = (sheet, at);
+        None
+    }
+
+    /// The 1-based position of a sheet among the tabs, for SHEET.
+    fn sheet_index(&self, sheet: SheetId) -> Option<u32> {
+        let _ = sheet;
+        Some(1)
+    }
+
+    /// How many sheets the book has, for SHEETS.
+    fn sheet_count(&self) -> u32 {
+        1
     }
 
     /// The cells the formula in `at` spills into, itself included, while
@@ -346,7 +367,7 @@ impl Eval<'_> {
     /// from the formula's own sheet. A name that does not exist gives
     /// `#NAME?`, and one that refers to itself `#CIRC!`.
     fn named<T>(&self, name: &str, f: impl FnOnce(&Expr) -> T, error: fn(CellError) -> T) -> T {
-        let Some(definition) = self.cells.name(self.sheet.get(), name) else {
+        let Some(definition) = self.cells.name(self.sheet.get(), name, self.origin) else {
             return error(CellError::Name);
         };
         let depth = self.depth.get();
@@ -354,7 +375,7 @@ impl Eval<'_> {
             return error(CellError::Circular);
         }
         self.depth.set(depth + 1);
-        let out = f(definition);
+        let out = f(&definition);
         self.depth.set(depth);
         out
     }
@@ -794,6 +815,56 @@ impl Eval<'_> {
                 let n = if name == "ROW" { at.row } else { at.col };
                 return Ok(Value::Number(f64::from(n) + 1.));
             }
+            // The sheet of a reference, or named by text; none for its own.
+            "SHEET" => {
+                let sheet = match args.first() {
+                    None => self.sheet.get(),
+                    Some(e) => match self.arg(e) {
+                        Arg::Range(sheet, _) => sheet,
+                        Arg::Union(areas) => areas.first().map(|a| a.0).ok_or(CellError::NA)?,
+                        Arg::Value(Value::Error(e)) => return Err(e),
+                        Arg::Value(Value::Text(name)) => {
+                            self.cells.sheet_by_name(&name).ok_or(CellError::NA)?
+                        }
+                        Arg::Value(_) => return Err(CellError::NA),
+                    },
+                };
+                return Ok(Value::Number(f64::from(
+                    self.cells.sheet_index(sheet).ok_or(CellError::NA)?,
+                )));
+            }
+            "SHEETS" => {
+                return Ok(Value::Number(f64::from(match args.first() {
+                    None => self.cells.sheet_count(),
+                    Some(Expr::SheetSpan(a, b, _)) => {
+                        self.cells.sheets_between(*a, *b).len() as u32
+                    }
+                    Some(e) => match self.arg(e) {
+                        Arg::Range(..) => 1,
+                        Arg::Union(areas) => {
+                            let mut sheets: Vec<SheetId> = areas.iter().map(|a| a.0).collect();
+                            sheets.sort_unstable();
+                            sheets.dedup();
+                            sheets.len() as u32
+                        }
+                        Arg::Value(Value::Error(e)) => return Err(e),
+                        Arg::Value(_) => return Err(CellError::NA),
+                    },
+                })));
+            }
+            "FORMULATEXT" => {
+                let (sheet, r) = match self.arg(&args[0]) {
+                    Arg::Range(sheet, r) => (sheet, r),
+                    Arg::Union(areas) => areas[0],
+                    Arg::Value(Value::Error(e)) => return Err(e),
+                    Arg::Value(_) => return Err(CellError::NA),
+                };
+                let text = self
+                    .cells
+                    .formula_text(sheet, r.start)
+                    .ok_or(CellError::NA)?;
+                return Ok(Value::Text(text));
+            }
             _ => {}
         }
 
@@ -828,7 +899,7 @@ impl Eval<'_> {
     /// Applies a function to evaluated arguments.
     fn apply(&self, name: &str, args: &[Arg]) -> Result<Value> {
         match name {
-            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "MATCH" | "LOOKUP" => {
+            "VLOOKUP" | "HLOOKUP" | "XLOOKUP" | "XMATCH" | "MATCH" | "LOOKUP" => {
                 return self.lookup(name, args);
             }
             "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS"
@@ -845,19 +916,29 @@ impl Eval<'_> {
             "STDEV" | "STDEV.S" | "STDEV.P" | "STDEVP" | "VAR" | "VAR.S" | "VAR.P" | "VARP"
             | "LARGE" | "SMALL" | "RANK" | "RANK.EQ" | "RANK.AVG" | "MODE" | "MODE.SNGL"
             | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC"
-            | "QUARTILE.EXC" | "SUMSQ" | "AVERAGEA" | "MAXA" | "MINA" => {
+            | "QUARTILE.EXC" | "SUMSQ" | "AVERAGEA" | "MAXA" | "MINA" | "GEOMEAN" | "HARMEAN"
+            | "TRIMMEAN" | "AVEDEV" | "DEVSQ" | "KURT" | "SKEW" | "SKEW.P" | "STDEVA"
+            | "STDEVPA" | "VARA" | "VARPA" | "PERCENTRANK" | "PERCENTRANK.INC"
+            | "PERCENTRANK.EXC" | "FREQUENCY" | "MODE.MULT" => {
                 return self.statistics(name, args);
             }
             "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH"
             | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG" | "LOG10" | "LN" | "EXP"
             | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND" | "RANDBETWEEN" | "ISEVEN" | "ISODD"
-            | "TYPE" | "ERROR.TYPE" | "N" => {
+            | "TYPE" | "ERROR.TYPE" | "N" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
+            | "ATAN2" | "SINH" | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT"
+            | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS"
+            | "SQRTPI" => {
                 return self.math(name, args);
             }
             "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
-            | "NUMBERVALUE" | "T" => return self.text(name, args),
+            | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT" | "ARRAYTOTEXT" => {
+                return self.text(name, args);
+            }
             "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" | "WEEKNUM" | "ISOWEEKNUM" | "DATEVALUE"
-            | "TIMEVALUE" => return self.dates(name, args),
+            | "TIMEVALUE" | "DAYS360" | "NETWORKDAYS.INTL" | "WORKDAY.INTL" => {
+                return self.dates(name, args);
+            }
             "FILTER" | "SORT" | "SORTBY" | "UNIQUE" | "SEQUENCE" | "RANDARRAY" | "TRANSPOSE" => {
                 return self.dynamic(name, args);
             }
@@ -1342,6 +1423,7 @@ impl Eval<'_> {
             "ISNA" => Value::Bool(matches!(one(), Value::Error(CellError::NA))),
             "ISERR" => Value::Bool(matches!(one(), Value::Error(e) if e != CellError::NA)),
             "ISLOGICAL" => Value::Bool(matches!(one(), Value::Bool(_))),
+            "ISNONTEXT" => Value::Bool(!matches!(one(), Value::Text(_))),
             _ => return Err(CellError::Name),
         })
     }
@@ -1364,7 +1446,12 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "DOLLAR" | "NUMBERVALUE" | "T" | "N" | "ISEVEN" | "ISODD" | "ERROR.TYPE"
         | "HYPERLINK" | "ISOWEEKNUM" | "WEEKNUM" | "DATEVALUE" | "TIMEVALUE" | "YEARFRAC"
         | "PMT" | "PV" | "FV" | "NPER" | "IPMT" | "PPMT" | "RATE" | "SLN" | "DB" | "DDB"
-        | "ADDRESS" => true,
+        | "ADDRESS" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "ATAN2" | "SINH"
+        | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC"
+        | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "ISNONTEXT"
+        | "DAYS360" => true,
+        "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT" => i == 0,
+        "XMATCH" => i == 0,
         "VLOOKUP" | "HLOOKUP" | "MATCH" | "XLOOKUP" | "LOOKUP" | "RANK" | "RANK.EQ"
         | "RANK.AVG" => i == 0,
         "COUNTIF" | "SUMIF" | "AVERAGEIF" | "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC"

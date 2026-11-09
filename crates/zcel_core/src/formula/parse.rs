@@ -301,6 +301,13 @@ fn shift_line(v: u32, d: i64, abs: bool, max: u32) -> Option<u32> {
     u32::try_from(v).ok().filter(|v| *v < max)
 }
 
+/// Like [`shift_line`], going round the sheet's edges: the row above A1
+/// is the last row, which is how relative parts of defined names work.
+fn shift_line_wrapping(v: u32, d: i64, abs: bool, max: u32) -> u32 {
+    let v = i64::from(v) + if abs { 0 } else { d };
+    v.rem_euclid(i64::from(max)) as u32
+}
+
 /// One end of a reference as written: a cell, a whole column (`B`, `$B`)
 /// or a whole row (`3`, `$3`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,6 +366,35 @@ impl EndText {
                 abs,
             },
         })
+    }
+
+    /// Moves the relative parts by `(rows, cols)`, round the sheet's edges.
+    fn shifted_wrapping(self, rows: i64, cols: i64) -> Self {
+        match self {
+            Self::Cell(r) => Self::Cell(RefText {
+                at: CellRef::new(
+                    shift_line_wrapping(r.at.row, rows, r.row_abs, MAX_ROWS),
+                    shift_line_wrapping(r.at.col, cols, r.col_abs, MAX_COLS),
+                ),
+                ..r
+            }),
+            Self::Col { col, abs } => Self::Col {
+                col: shift_line_wrapping(col, cols, abs, MAX_COLS),
+                abs,
+            },
+            Self::Row { row, abs } => Self::Row {
+                row: shift_line_wrapping(row, rows, abs, MAX_ROWS),
+                abs,
+            },
+        }
+    }
+
+    /// Whether any part of the reference moves with the formula.
+    fn is_relative(self) -> bool {
+        match self {
+            Self::Cell(r) => !(r.col_abs && r.row_abs),
+            Self::Col { abs, .. } | Self::Row { abs, .. } => !abs,
+        }
     }
 
     /// Moved by `(rows, cols)` whether absolute or not, clamped to the sheet.
@@ -499,6 +535,17 @@ impl RangeText {
     /// leaves the sheet.
     fn shifted(self, rows: i64, cols: i64) -> Option<Self> {
         self.map(|e| e.shifted(rows, cols))
+    }
+
+    /// Moves the relative parts by `(rows, cols)` round the sheet's edges.
+    fn shifted_wrapping(self, rows: i64, cols: i64) -> Self {
+        self.map(|e| Some(e.shifted_wrapping(rows, cols)))
+            .expect("wrapping never fails")
+    }
+
+    /// Whether any part of the reference moves with the formula.
+    pub(super) fn is_relative(&self) -> bool {
+        self.first.is_relative() || self.second.is_some_and(EndText::is_relative)
     }
 
     /// Moves every part by `(rows, cols)`, as a cut and paste does.
@@ -926,6 +973,55 @@ pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
     }
     out.push_str(&src[copied..]);
     out
+}
+
+/// Rewrites formula text (without its `=`) as a defined name's definition
+/// reads from a formula in a cell `(rows, cols)` away from A1: relative
+/// parts of references move by that much, going round the sheet's edges
+/// (`A1048576` relative is the row above), while `$`-absolute parts stay.
+/// Text that does not tokenize is returned unchanged.
+pub fn shift_references_wrapping(src: &str, rows: i64, cols: i64) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((reference, last)) = RangeText::at(&tokens, i) else {
+            i += 1;
+            continue;
+        };
+        if reference.is_relative() {
+            out.push_str(&src[copied..tokens[i].1]);
+            out.push_str(&reference.shifted_wrapping(rows, cols).to_string());
+            copied = tokens[last].2;
+        }
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Whether any reference in formula text has a part without `$`, which
+/// in a defined name moves with the formula using the name.
+pub fn has_relative_references(src: &str) -> bool {
+    let Ok(tokens) = tokenize(src) else {
+        return false;
+    };
+    let mut i = 0;
+    while i < tokens.len() {
+        match RangeText::at(&tokens, i) {
+            Some((reference, last)) => {
+                if reference.is_relative() {
+                    return true;
+                }
+                i = last + 1;
+            }
+            None => i += 1,
+        }
+    }
+    false
 }
 
 /// Rewrites formula text (without its `=`) for rows or columns inserted or
@@ -1876,6 +1972,27 @@ mod tests {
         );
         assert_eq!(nodes.len(), spans.len());
         assert!(matches!(nodes[3], Expr::Call(..)));
+    }
+
+    #[test]
+    fn relative_parts_of_names_move_round_the_sheet() {
+        assert_eq!(
+            shift_references_wrapping("Sheet1!A2*$B$1", 4, 1),
+            "Sheet1!B6*$B$1"
+        );
+        assert_eq!(shift_references_wrapping("A1048576+XFD1", 4, 1), "B4+A5");
+        assert_eq!(
+            shift_references_wrapping("SUM($A2:$A3)", 4, 7),
+            "SUM($A6:$A7)"
+        );
+        assert_eq!(
+            shift_references_wrapping("SUM(A:A 2:2)", 4, 7),
+            "SUM(H:H 6:6)"
+        );
+        assert!(has_relative_references("Sheet1!A2"));
+        assert!(has_relative_references("$A2"));
+        assert!(!has_relative_references("$A$2:$B$3+SUM($C:$C)"));
+        assert!(!has_relative_references("3.14"));
     }
 
     #[test]
