@@ -1905,7 +1905,7 @@ impl Parser<'_> {
     }
 
     fn call_args(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
-        let args = self.arg_list(&name, at, name == "LAMBDA")?;
+        let mut args = self.arg_list(&name, at, name == "LAMBDA")?;
         if name == "LAMBDA" {
             // Every argument but the last names a parameter, once.
             let mut seen: Vec<String> = Vec::new();
@@ -1935,6 +1935,8 @@ impl Parser<'_> {
                 );
             }
         }
+        // Kept for as long as the formula is: no room to spare.
+        args.shrink_to_fit();
         Ok(Expr::Call(name, args))
     }
 }

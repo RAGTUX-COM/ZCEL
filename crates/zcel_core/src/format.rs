@@ -12,21 +12,27 @@
 //! 1900-01-01 and, as in other spreadsheets, `60` is the nonexistent
 //! 1900-02-29 so serials stay compatible with existing files.
 
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::Mutex;
 
 use crate::style::Color;
 use crate::value::format_general;
 
-/// A parsed number format.
+/// A parsed number format. A clone shares the parsed form, so giving
+/// every cell of a column its format costs a pointer apiece.
 #[derive(Clone)]
-pub struct NumberFormat {
+pub struct NumberFormat(std::sync::Arc<Parsed>);
+
+/// What a [`NumberFormat`] holds: its code and the sections it parses to.
+struct Parsed {
     code: String,
     sections: Vec<Section>,
 }
 
 impl PartialEq for NumberFormat {
     fn eq(&self, other: &Self) -> bool {
-        self.code == other.code
+        self.0.code == other.0.code
     }
 }
 
@@ -34,13 +40,13 @@ impl Eq for NumberFormat {}
 
 impl fmt::Debug for NumberFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "NumberFormat({:?})", self.code)
+        write!(f, "NumberFormat({:?})", self.0.code)
     }
 }
 
 impl fmt::Display for NumberFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.code)
+        f.write_str(&self.0.code)
     }
 }
 
@@ -750,14 +756,35 @@ fn names_for(locale: Option<u32>) -> &'static Names {
 /// The largest serial a date format can show: 9999-12-31.
 const MAX_DATE_SERIAL: f64 = 2_958_465.0;
 
+/// How many format codes [`NumberFormat::new`] keeps the parsed form of.
+const MAX_KNOWN_FORMATS: usize = 4096;
+
 impl NumberFormat {
+    /// The format a code stands for. A code is parsed the first time it
+    /// is seen and the parsed form shared after that: a book has few
+    /// codes and may put one on every cell.
     pub fn new(code: impl Into<String>) -> Self {
+        static KNOWN: Mutex<Option<HashMap<String, NumberFormat>>> = Mutex::new(None);
         let code = code.into();
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let known = known.get_or_insert_with(HashMap::new);
+        if let Some(format) = known.get(&code) {
+            return format.clone();
+        }
         let sections = split_sections(&code)
             .iter()
             .map(|s| parse_section(s))
             .collect();
-        Self { code, sections }
+        let format = Self(std::sync::Arc::new(Parsed {
+            code: code.clone(),
+            sections,
+        }));
+        // Codes are not forgotten, so only so many are remembered: a
+        // file made to hold a million different ones costs what it did.
+        if known.len() < MAX_KNOWN_FORMATS {
+            known.insert(code, format.clone());
+        }
+        format
     }
 
     pub fn general() -> Self {
@@ -765,21 +792,21 @@ impl NumberFormat {
     }
 
     pub fn code(&self) -> &str {
-        &self.code
+        &self.0.code
     }
 
     pub fn is_general(&self) -> bool {
-        self.sections.first().is_none_or(Section::is_general)
+        self.0.sections.first().is_none_or(Section::is_general)
     }
 
     pub fn is_date(&self) -> bool {
-        self.sections.first().is_some_and(Section::is_date)
+        self.0.sections.first().is_some_and(Section::is_date)
     }
 
     /// Whether this is the Text format (`@`), which shows a number as
     /// typed and, in other spreadsheets, on the left like text.
     pub fn is_text(&self) -> bool {
-        self.sections.first().is_some_and(Section::is_text)
+        self.0.sections.first().is_some_and(Section::is_text)
     }
 
     /// Formats a number for display, dates in the 1900 date system.
@@ -828,9 +855,9 @@ impl NumberFormat {
     /// with conditions) and whether the sign still applies. `None` when
     /// no section takes the number, which Excel shows as `####`.
     fn choose(&self, n: f64) -> Option<(&Section, f64, bool)> {
-        let numeric: Vec<&Section> = self.sections.iter().filter(|s| !s.is_text()).collect();
+        let numeric: Vec<&Section> = self.0.sections.iter().filter(|s| !s.is_text()).collect();
         if numeric.is_empty() {
-            return self.sections.first().map(|s| (s, n, true));
+            return self.0.sections.first().map(|s| (s, n, true));
         }
         if numeric.len() == 1 {
             // One section takes every number; its condition, when it
@@ -877,11 +904,11 @@ impl NumberFormat {
     pub fn with_decimals(&self, delta: i32) -> Option<Self> {
         if self.is_general()
             || self.is_date()
-            || self.sections.first().is_some_and(Section::is_fraction)
+            || self.0.sections.first().is_some_and(Section::is_fraction)
         {
             return None;
         }
-        let sections: Vec<String> = split_sections(&self.code)
+        let sections: Vec<String> = split_sections(&self.0.code)
             .iter()
             .map(|s| adjust_decimals(s, delta))
             .collect();

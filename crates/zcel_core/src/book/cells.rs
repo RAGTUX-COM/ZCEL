@@ -129,10 +129,17 @@ impl Cells {
         match find(row, at.col) {
             Ok(i) => Some(std::mem::replace(&mut row[i].1, cell)),
             Err(i) => {
-                // Rows grow by a quarter rather than doubling: rows are
-                // many and mostly filled once, left to right.
+                // Rows are many and mostly filled once, left to right:
+                // a row of one cell holds exactly one (a sheet with a
+                // single column is all such rows), short rows double,
+                // and longer ones grow by a quarter.
                 if row.len() == row.capacity() {
-                    row.reserve_exact((row.len() / 4).max(4));
+                    let more = match row.len() {
+                        0 => 1,
+                        n if n < 8 => n,
+                        n => n / 4,
+                    };
+                    row.reserve_exact(more);
                 }
                 row.insert(i, (at.col, cell));
                 self.len += 1;
