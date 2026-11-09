@@ -217,6 +217,14 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
                 .collect::<Option<Vec<_>>>()?;
             Expr::Call(name.clone(), args)
         }
+        (Expr::Apply(callee, args), Expr::Apply(callee2, args2)) if args.len() == args2.len() => {
+            let args = args
+                .iter()
+                .zip(args2)
+                .map(|(a, b)| relocate(a, b, dr, dc))
+                .collect::<Option<Vec<_>>>()?;
+            Expr::Apply(Box::new(relocate(callee, callee2, dr, dc)?), args)
+        }
         (
             Expr::Number(_)
             | Expr::Text(_)
@@ -225,6 +233,7 @@ fn relocate(base: &Expr, probe: &Expr, dr: i64, dc: i64) -> Option<Expr> {
             | Expr::Name(_)
             | Expr::SheetName(..)
             | Expr::Array(_)
+            | Expr::Optional(_)
             | Expr::Empty,
             _,
         ) if base == probe => base.clone(),

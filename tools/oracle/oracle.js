@@ -4,6 +4,9 @@
 //   oracle.js open FILE             does Excel open FILE without repair?
 //   oracle.js dump FILE [OUT.json]  every cell's value, text and formula
 //   oracle.js resave FILE [OUT]     save FILE through Excel, in place or to OUT
+//   oracle.js enter FILE OUT E...   have Excel enter formulas, then save as OUT:
+//                                   each entry is `Sheet!A1=formula`, or
+//                                   `Name=formula` for a defined name
 //   oracle.js quit                  quit Excel, saving nothing
 //
 // Run it through the `oracle` wrapper beside it, which adds a timeout and
@@ -35,6 +38,8 @@ function run(argv) {
       return JSON.stringify(resave(args[0], args[1]), null, 1);
     case "convert":
       return JSON.stringify(convert(args[0], args[1]), null, 1);
+    case "enter":
+      return JSON.stringify(enter(args[0], args[1], args.slice(2)), null, 1);
     case "quit":
       quitExcel();
       return "quit";
@@ -431,6 +436,58 @@ function convert(path, out) {
     } catch (e2) {}
   }
   return { file: out, saved: !error && !dialog, error: error, dialog: dialog ? dialog.texts.join(" ") : null };
+}
+
+/// Opens `path`, has Excel itself enter the formulas of `entries`
+/// (`Sheet!A1=formula` for a cell, `Name=formula` for a defined name) so
+/// they are stored the way Excel stores what is typed, and saves as `out`.
+/// Entries Excel rejects are reported, not fatal.
+function enter(path, out, entries) {
+  var shell = Application.currentApplication();
+  shell.includeStandardAdditions = true;
+  shell.doShellScript("cp " + quote(path) + " " + quote(out));
+  var r = openFile(out);
+  if (!r.opened) {
+    fail("Excel did not open " + out + (r.dialog ? ": " + r.dialog + " " + r.texts.join(" ") : ""));
+  }
+  var xl = excel();
+  var wb = xl.workbooks.byName(basename(out));
+  var rejected = [];
+  entries.forEach(function (entry) {
+    var eq = entry.indexOf("=");
+    var target = entry.slice(0, eq);
+    var formula = entry.slice(eq + 1);
+    if (formula.charAt(0) !== "=") {
+      formula = "=" + formula;
+    }
+    try {
+      var bang = target.indexOf("!");
+      if (bang >= 0) {
+        var ws = wb.worksheets.byName(target.slice(0, bang));
+        ws.ranges.byName(target.slice(bang + 1)).formula2 = formula;
+      } else {
+        xl.make({ new: "named item", at: wb, withProperties: { name: target, references: formula } });
+      }
+    } catch (e) {
+      rejected.push({ entry: entry, error: String(e) });
+    }
+    var dialog = modalDialog();
+    if (dialog) {
+      rejected.push({ entry: entry, dialog: dialog.title + " " + dialog.texts.join(" ") });
+      dismiss(dialog);
+    }
+  });
+  xl.calculateFull();
+  wb.saved = false;
+  wb.save();
+  var dialog = modalDialog();
+  var dialogText = null;
+  if (dialog) {
+    dialogText = dialog.title + " " + dialog.texts.join(" ");
+    dismiss(dialog);
+  }
+  wb.close({ saving: "no" });
+  return { file: out, saved: !dialog, dialog: dialogText, rejected: rejected };
 }
 
 function quitExcel() {

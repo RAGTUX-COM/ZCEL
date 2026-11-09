@@ -44,6 +44,16 @@ dynamic-array form when that differs (with `@` where Excel applies
 implicit intersection to a legacy formula), `e` the error for error cells
 (whose `v` is null), and `array` the range of a CSE array formula.
 
+**enter** opens the file, has Excel itself enter formulas and defined names
+(`'Sheet1!A1=SUM(1,2)'` for a cell, `'Name=LAMBDA(x,x+1)'` for a name) and
+saves as `OUT`, so the file holds what Excel stores for what is typed. That
+is how the LAMBDA storage forms were found (`_xlop.y` for an optional
+parameter, `_xleta.SQRT` for a function passed by name), and how
+`corpus/lambda.xlsx` was made. Entries Excel rejects are reported under
+`rejected`; a formula Excel silently refuses leaves its cell empty.
+Defined names cannot be made this way on this Excel (the automation
+interface answers "Parameter error"); openpyxl's `DefinedName` works.
+
 **resave** opens the file (copied to `out` first when given), marks it
 changed, and saves it, so the result is Excel's own package with Excel's
 computed values cached in it. This is how `just fixtures` turns the seeds

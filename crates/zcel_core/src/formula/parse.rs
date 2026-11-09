@@ -50,6 +50,9 @@ pub(super) enum Token {
     Hash,
     /// The implicit intersection operator, `@` before a reference.
     At,
+    /// `[` and `]` around an optional LAMBDA parameter, `[y]`.
+    LBracket,
+    RBracket,
 }
 
 impl Token {
@@ -70,6 +73,8 @@ impl Token {
             Self::Semicolon => "\";\"".to_owned(),
             Self::Hash => "\"#\"".to_owned(),
             Self::At => "\"@\"".to_owned(),
+            Self::LBracket => "\"[\"".to_owned(),
+            Self::RBracket => "\"]\"".to_owned(),
         }
     }
 }
@@ -107,6 +112,8 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
             '}' => Token::RBrace,
             ';' => Token::Semicolon,
             '@' => Token::At,
+            '[' => Token::LBracket,
+            ']' => Token::RBracket,
             // `#` right after a reference, and not starting an error value.
             '#' if matches!(tokens.last(), Some((Token::Ident(_), _, end)) if *end == i)
                 && !CellError::ALL
@@ -914,6 +921,8 @@ pub fn params_to_file(src: &str) -> String {
     };
     // Every parameter name with the span of the call it belongs to.
     let mut params: Vec<(String, usize, usize)> = Vec::new();
+    // Token indexes of the `[` of optional parameters.
+    let mut optional: Vec<usize> = Vec::new();
     for (i, (token, _, _)) in tokens.iter().enumerate() {
         let Token::Ident(name) = token else {
             continue;
@@ -944,8 +953,25 @@ pub fn params_to_file(src: &str) -> String {
         let last = arg_starts.len() - 1;
         for (k, &start) in arg_starts.iter().enumerate() {
             let is_name = k < last && (name.eq_ignore_ascii_case("LAMBDA") || k % 2 == 0);
-            if is_name && let Some((Token::Ident(p), _, _)) = tokens.get(start) {
-                params.push((p.clone(), i, end));
+            if !is_name {
+                continue;
+            }
+            match (
+                tokens.get(start),
+                tokens.get(start + 1),
+                tokens.get(start + 2),
+            ) {
+                (Some((Token::Ident(p), _, _)), _, _) => params.push((p.clone(), i, end)),
+                // `[y]`: an optional parameter, stored as `_xlop.y`.
+                (
+                    Some((Token::LBracket, _, _)),
+                    Some((Token::Ident(p), _, _)),
+                    Some((Token::RBracket, _, _)),
+                ) => {
+                    params.push((p.clone(), i, end));
+                    optional.push(start);
+                }
+                _ => {}
             }
         }
     }
@@ -955,6 +981,16 @@ pub fn params_to_file(src: &str) -> String {
     let mut out = String::with_capacity(src.len() + 8 * params.len());
     let mut copied = 0;
     for (i, (token, start, _)) in tokens.iter().enumerate() {
+        if optional.contains(&i) {
+            let (Token::Ident(p), _, _) = &tokens[i + 1] else {
+                unreachable!("optional parameters were checked");
+            };
+            out.push_str(&src[copied..*start]);
+            out.push_str("_xlop.");
+            out.push_str(p);
+            copied = tokens[i + 2].2;
+            continue;
+        }
         let Token::Ident(name) = token else {
             continue;
         };
@@ -962,13 +998,65 @@ pub fn params_to_file(src: &str) -> String {
         let in_scope = params
             .iter()
             .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to);
-        if in_scope && !is_call && RefText::parse(name).is_none() {
+        if in_scope && !is_call && RefText::parse(name).is_none() && copied <= *start {
             out.push_str(&src[copied..*start]);
             out.push_str("_xlpm.");
             copied = *start;
         }
     }
     out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with a built-in function passed as a value, `MAP(A1:A3,
+/// SQRT)`, written as files store it: `_xleta.SQRT`. A function name
+/// counts when it stands alone as an argument, not called and not part of
+/// a reference. Text that does not tokenize is returned unchanged.
+pub fn eta_to_file(src: &str) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (i, (token, start, _)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        let upper = name.to_ascii_uppercase();
+        let function =
+            functions::is_function(&upper) && !matches!(upper.as_str(), "TRUE" | "FALSE");
+        let argument = i > 0 && matches!(tokens[i - 1].0, Token::LParen | Token::Comma);
+        let alone = matches!(
+            tokens.get(i + 1).map(|t| &t.0),
+            Some(Token::RParen | Token::Comma)
+        );
+        if function && argument && alone && RangeText::at(&tokens, i).is_none() {
+            out.push_str(&src[copied..*start]);
+            out.push_str("_xleta.");
+            copied = *start;
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with `_xlop.y`, as files store an optional LAMBDA
+/// parameter, written as `[y]`.
+pub fn optional_params_from_file(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(at) = rest.find("_xlop.") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "_xlop.".len()..];
+        let end = after
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+            .unwrap_or(after.len());
+        out.push('[');
+        out.push_str(&after[..end]);
+        out.push(']');
+        rest = &after[end..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -1564,8 +1652,28 @@ impl Parser<'_> {
         if self.peek() == Some(&Token::LParen) {
             self.pos += 1;
             let call = self.call(name.to_ascii_uppercase(), at)?;
-            let call = self.node(call, at);
-            return self.range_to(call, at);
+            let mut expr = self.node(call, at);
+            // `LAMBDA(x, x+1)(2)` or `f(1)(2)`: the result called in turn.
+            while self.peek() == Some(&Token::LParen) {
+                let callable = match &expr {
+                    Expr::Call(n, _) => n == "LAMBDA" || !functions::is_function(n),
+                    Expr::Apply(..) => true,
+                    _ => false,
+                };
+                if !callable {
+                    return err(
+                        "Only a LAMBDA, or a name or parameter holding one, can be called",
+                        self.offset(),
+                    );
+                }
+                self.pos += 1;
+                let args = self.nested(|this| this.arg_list("the call", at, false))?;
+                expr = self.node(Expr::Apply(Box::new(expr), args), at);
+            }
+            return self.range_to(expr, at);
+        }
+        if self.peek() == Some(&Token::LBracket) {
+            return err("Structured references are not supported yet", self.offset());
         }
         if let Some(start) = parse_cell_ref(&name) {
             if self.peek() == Some(&Token::Hash) {
@@ -1606,44 +1714,82 @@ impl Parser<'_> {
     }
 
     fn call(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
+        self.nested(|this| this.call_args(name, at))
+    }
+
+    /// Runs `f` one function-call level deeper, within the nesting limit.
+    fn nested<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, FormulaError>,
+    ) -> Result<T, FormulaError> {
         if self.depth >= MAX_NESTING {
             return err(
                 format!("Functions can nest at most {MAX_NESTING} levels deep"),
-                at,
+                self.offset(),
             );
         }
         self.depth += 1;
-        let result = self.call_args(name, at);
+        let result = f(self);
         self.depth -= 1;
         result
     }
 
-    fn call_args(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
+    /// The arguments after an opening parenthesis, through the closing one.
+    /// In a LAMBDA's list, `[y]` is an optional parameter.
+    fn arg_list(&mut self, name: &str, at: usize, lambda: bool) -> Result<Vec<Expr>, FormulaError> {
         let mut args = Vec::new();
         if self.peek() == Some(&Token::RParen) {
             self.pos += 1;
-        } else {
-            loop {
-                // An omitted argument, as in IF(A1,,1).
-                let arg = match self.peek() {
-                    Some(Token::Comma | Token::RParen) => {
-                        let here = self.offset();
-                        self.node(Expr::Empty, here)
-                    }
-                    _ => self.expr()?,
+            return Ok(args);
+        }
+        loop {
+            // An omitted argument, as in IF(A1,,1).
+            let arg = match self.peek() {
+                Some(Token::Comma | Token::RParen) => {
+                    let here = self.offset();
+                    self.node(Expr::Empty, here)
+                }
+                Some(Token::LBracket) if lambda => {
+                    let here = self.offset();
+                    self.pos += 1;
+                    let (Some(Token::Ident(param)), Some(Token::RBracket)) =
+                        (self.next(), self.next())
+                    else {
+                        return err("Expected a parameter name in brackets", here);
+                    };
+                    self.node(Expr::Optional(param), here)
+                }
+                _ => self.expr()?,
+            };
+            args.push(arg);
+            if args.len() > MAX_ARGS {
+                return err(
+                    format!("A function can take at most {MAX_ARGS} arguments"),
+                    at,
+                );
+            }
+            match self.next() {
+                Some(Token::Comma) => {}
+                Some(Token::RParen) => return Ok(args),
+                _ => return err(format!("Missing \")\" after {name} arguments"), at),
+            }
+        }
+    }
+
+    fn call_args(&mut self, name: String, at: usize) -> Result<Expr, FormulaError> {
+        let args = self.arg_list(&name, at, name == "LAMBDA")?;
+        if name == "LAMBDA" {
+            // Every argument but the last names a parameter, once.
+            let mut seen: Vec<String> = Vec::new();
+            for p in &args[..args.len().saturating_sub(1)] {
+                let param = match p {
+                    Expr::Name(n) | Expr::Optional(n) => n.to_ascii_uppercase(),
+                    _ => return err("LAMBDA parameters must be names", at),
                 };
-                args.push(arg);
-                if args.len() > MAX_ARGS {
-                    return err(
-                        format!("A function can take at most {MAX_ARGS} arguments"),
-                        at,
-                    );
+                if seen.contains(&param) {
+                    return err(format!("LAMBDA parameter {param} is repeated"), at);
                 }
-                match self.next() {
-                    Some(Token::Comma) => {}
-                    Some(Token::RParen) => break,
-                    _ => return err(format!("Missing \")\" after {name} arguments"), at),
-                }
+                seen.push(param);
             }
         }
         if let Some((min, max)) = functions::arity(&name) {
@@ -2037,6 +2183,10 @@ mod tests {
                     walk(r, out);
                 }
                 Expr::Call(_, args) => args.iter().for_each(|a| walk(a, out)),
+                Expr::Apply(callee, args) => {
+                    walk(callee, out);
+                    args.iter().for_each(|a| walk(a, out));
+                }
                 _ => {}
             }
             out.push(e);

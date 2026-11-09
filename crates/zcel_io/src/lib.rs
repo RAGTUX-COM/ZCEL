@@ -1010,7 +1010,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         let definition = if name.is_opaque() {
             name.formula().to_owned()
         } else {
-            formula::canonical(name.formula())
+            arrays::to_file(name.formula())
         };
         workbook.define_name(full, &format!("={definition}"))?;
     }

@@ -438,6 +438,10 @@ impl Book {
     /// belong to that sheet.
     pub(super) fn edit_lines_in_names(&mut self, sheet: SheetId, edit: &LineEdit) {
         for i in 0..self.names.len() {
+            // Text kept from another file is not ours to rewrite.
+            if self.names[i].opaque {
+                continue;
+            }
             let scope = self.names[i].scope;
             let on_edited_sheet = |name: Option<&str>| match name {
                 None => scope == Some(sheet),
@@ -474,6 +478,48 @@ mod tests {
             book.set_input(s, at(cell), &(i + 1).to_string()).unwrap();
         }
         (book, s)
+    }
+
+    /// Excel 16.114's results for LAMBDAs held by names, recursion
+    /// included, and for calling a name with a function argument.
+    #[test]
+    fn names_hold_lambdas() {
+        let (mut book, s) = numbers();
+        book.define_name("AddOne", None, "LAMBDA(x,x+1)").unwrap();
+        book.define_name("Twice", None, "LAMBDA(f,v,f(f(v)))")
+            .unwrap();
+        book.define_name("Fct", None, "LAMBDA(n,IF(n<=1,1,n*Fct(n-1)))")
+            .unwrap();
+        book.define_name("Apply", None, "LAMBDA(f,v,f(v))").unwrap();
+        for (cell, formula, shown) in [
+            ("C1", "=AddOne(41)", "42"),
+            ("C2", "=SUM(AddOne(A1:A4))", "14"),
+            ("C3", "=Twice(AddOne,5)", "7"),
+            ("C4", "=AddOne", "#CALC!"),
+            ("C5", "=Fct(5)", "120"),
+            ("C6", "=Fct(10)", "3628800"),
+            ("C7", "=Apply(AddOne,3)", "4"),
+            ("C8", "=Apply(LAMBDA(q,q*q),3)", "9"),
+            ("C9", "=Apply(SQRT,16)", "4"),
+            ("C10", "=SUM(MAP(A1:A3,AddOne))", "9"),
+            ("C11", "=Nope(1)", "#NAME?"),
+            ("C12", "=Loop(1)", "#NUM!"),
+        ] {
+            book.set_input(s, at(cell), formula).unwrap();
+            if formula != "=Loop(1)" {
+                assert_eq!(show(&book, s, cell), shown, "{formula}");
+            }
+        }
+        // Runaway recursion stops with #NUM!.
+        book.define_name("Loop", None, "LAMBDA(n,Loop(n+1))")
+            .unwrap();
+        assert_eq!(show(&book, s, "C12"), "#NUM!");
+        // Redefining a name recalculates its callers.
+        book.define_name("AddOne", None, "LAMBDA(x,x+10)").unwrap();
+        assert_eq!(show(&book, s, "C1"), "51");
+        // AddOne(A1:A4) spills.
+        book.set_input(s, at("D1"), "=AddOne(A1:A4)").unwrap();
+        assert_eq!(show(&book, s, "D4"), "14");
     }
 
     #[test]

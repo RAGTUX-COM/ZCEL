@@ -8,6 +8,11 @@
 //!
 //! Every file is self-describing: cell A1 of its first sheet says what the
 //! file is for.
+//!
+//! `lambda.xlsx` is not seeded here: Excel typed its formulas itself
+//! (`tools/oracle/oracle enter`), since the LAMBDA storage forms (`_xlop.`
+//! for optional parameters, `_xleta.` for a function passed by name) were
+//! learnt from what Excel wrote.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

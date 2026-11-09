@@ -38,7 +38,7 @@ fn kind(v: &Value) -> Option<u8> {
         Value::Number(_) => Some(0),
         Value::Text(_) => Some(1),
         Value::Bool(_) => Some(2),
-        Value::Blank | Value::Error(_) | Value::Array(_) => None,
+        Value::Blank | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => None,
     }
 }
 
@@ -127,7 +127,7 @@ impl Eval<'_> {
             Value::Number(_) => 1,
             Value::Text(_) => 2,
             Value::Bool(_) => 3,
-            Value::Error(_) | Value::Array(_) => 4,
+            Value::Error(_) | Value::Array(_) | Value::Lambda(_) => 4,
         };
         // Blanks sort first, then numbers, text and booleans, as Excel
         // orders mixed data.
@@ -367,6 +367,7 @@ impl Eval<'_> {
             Value::Bool(b) => Criterion::equal_bool(b),
             Value::Text(t) => Criterion::parse(&t),
             Value::Error(e) => return Err(e),
+            Value::Lambda(_) => return Err(CellError::Value),
         })
     }
 

@@ -17,10 +17,10 @@ pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, Spilled, evaluate, evaluate_cell};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
-    FormulaError, SheetLookup, adjust_references, canonical, has_relative_references,
-    implicit_from_file, implicit_to_file, move_references, params_to_file, parse, parse_spanned,
-    parse_with, quote_sheet_name, rename_sheet_references, shift_references,
-    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    FormulaError, SheetLookup, adjust_references, canonical, eta_to_file, has_relative_references,
+    implicit_from_file, implicit_to_file, move_references, optional_params_from_file,
+    params_to_file, parse, parse_spanned, parse_with, quote_sheet_name, rename_sheet_references,
+    shift_references, shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};
@@ -107,6 +107,11 @@ pub enum Expr {
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
     /// A function call; the name is upper-cased.
     Call(String, Vec<Expr>),
+    /// A call of the function an expression computes: a LAMBDA written in
+    /// place, `LAMBDA(x, x+1)(2)`, or the result of another call.
+    Apply(Box<Expr>, Vec<Expr>),
+    /// An optional LAMBDA parameter, `[y]`, in a LAMBDA's parameter list.
+    Optional(String),
 }
 
 impl Expr {
@@ -132,10 +137,23 @@ impl Expr {
                 l.for_each_name(f);
                 r.for_each_name(f);
             }
-            Self::Call(_, args) | Self::Union(args) => {
+            // A call of something that is not a function is a call of a
+            // name (a LAMBDA defined as one) or of a LET or LAMBDA local.
+            Self::Call(name, args) => {
+                if !functions::is_function(name) {
+                    f(None, name);
+                }
                 args.iter().for_each(|a| a.for_each_name(f));
             }
-            Self::Number(_)
+            Self::Union(args) => {
+                args.iter().for_each(|a| a.for_each_name(f));
+            }
+            Self::Apply(callee, args) => {
+                callee.for_each_name(f);
+                args.iter().for_each(|a| a.for_each_name(f));
+            }
+            Self::Optional(_)
+            | Self::Number(_)
             | Self::Text(_)
             | Self::Bool(_)
             | Self::Error(_)
@@ -175,6 +193,10 @@ impl Expr {
             Self::Call(_, args) | Self::Union(args) => {
                 args.iter().for_each(|a| a.collect_spans(out));
             }
+            Self::Apply(callee, args) => {
+                callee.collect_spans(out);
+                args.iter().for_each(|a| a.collect_spans(out));
+            }
             _ => {}
         }
     }
@@ -199,6 +221,10 @@ impl Expr {
             Self::Call(_, args) | Self::Union(args) => {
                 args.iter().for_each(|a| a.collect_references(out));
             }
+            Self::Apply(callee, args) => {
+                callee.collect_references(out);
+                args.iter().for_each(|a| a.collect_references(out));
+            }
             Self::Number(_)
             | Self::Text(_)
             | Self::Bool(_)
@@ -206,6 +232,7 @@ impl Expr {
             | Self::Name(_)
             | Self::SheetName(..)
             | Self::Array(_)
+            | Self::Optional(_)
             | Self::Empty => {}
         }
     }

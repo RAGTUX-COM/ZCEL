@@ -24,9 +24,12 @@ use crate::layout::{attributes, read_entry};
 /// Formula text without the `_xlfn.` and `_xlfn._xlws.` prefixes files put
 /// before functions newer than Excel 2007.
 pub(crate) fn strip_prefixes(text: &str) -> String {
-    text.replace("_xlfn._xlws.", "")
+    let text = text
+        .replace("_xlfn._xlws.", "")
         .replace("_xlfn.", "")
         .replace("_xlpm.", "")
+        .replace("_xleta.", "");
+    formula::optional_params_from_file(&text)
 }
 
 /// Formula text as zcel writes it, from the text in a file.
@@ -44,7 +47,7 @@ pub(crate) fn from_file(text: &str) -> String {
 /// function prefixes.
 pub(crate) fn to_file(src: &str) -> String {
     let src = formula::implicit_to_file(&formula::spill_refs_to_file(&formula::canonical(src)));
-    let src = formula::params_to_file(&src);
+    let src = formula::params_to_file(&formula::eta_to_file(&src));
     // The writer takes a formula ending in `}` for an old-style array
     // formula and drops its braces.
     if src.trim_end().ends_with('}') {
@@ -294,6 +297,19 @@ mod tests {
             ("{1,2;3,4}", "({1,2;3,4})"),
             ("SUM({1,2})", "SUM({1,2})"),
             ("sort(a1:a3)", "SORT(A1:A3)"),
+            // LAMBDA parameters, optional ones, and a function passed by
+            // name, with the prefixes Excel stores them with.
+            (
+                "LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))(5)",
+                "LAMBDA(_xlpm.x,_xlop.y,IF(ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(5)",
+            ),
+            ("MAP(A1:A3,SQRT)", "MAP(A1:A3,_xleta.SQRT)"),
+            ("Apply(SQRT,16)", "APPLY(_xleta.SQRT,16)"),
+            ("SUM(MAP(A1:A3,AddOne))", "SUM(MAP(A1:A3,AddOne))"),
+            (
+                "LET(f,LAMBDA(x,x*2),f(4))",
+                "LET(_xlpm.f,LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.f(4))",
+            ),
         ] {
             assert_eq!(to_file(ours), file);
         }
@@ -303,6 +319,11 @@ mod tests {
             ("SUM(_xlfn.ANCHORARRAY('My data'!B2))", "SUM('My data'!B2#)"),
             ("({1,2;3,4})", "{1,2;3,4}"),
             ("(A1)+(B1)", "(A1)+(B1)"),
+            (
+                "_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.x+_xlpm.y)(1)",
+                "LAMBDA(x,[y],x+y)(1)",
+            ),
+            ("SUM(_xlfn.MAP(A1:A2,_xleta.SUM))", "SUM(MAP(A1:A2,SUM))"),
         ] {
             assert_eq!(from_file(file), ours);
         }
