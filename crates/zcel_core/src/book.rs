@@ -58,6 +58,47 @@ struct Formula {
 enum Content {
     Value(CellValue),
     Formula(Box<Formula>),
+    /// A formula zcel cannot evaluate, showing the value its file stored.
+    Kept(Box<KeptFormula>),
+}
+
+/// A formula read from a file that zcel cannot evaluate, kept as it was so
+/// saving writes it back unchanged. The cell shows the value the file
+/// stored, which never changes until the cell is overwritten.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeptFormula {
+    /// The formula text without its leading `=`, as the file had it apart
+    /// from the function prefixes the file format adds.
+    pub formula: String,
+    /// The value the file stored for the cell.
+    pub value: CellValue,
+    /// The range an array formula covered, starting at the cell, so it is
+    /// written back as one.
+    pub array: Option<CellRange>,
+    /// Whether that array formula was a dynamic one, which spills, rather
+    /// than one entered over a fixed range with Ctrl+Shift+Enter.
+    pub dynamic: bool,
+}
+
+/// What to put in a cell: text as the user would type it, or a formula
+/// kept from a file. What [`Book::apply`] returns to undo an edit, since a
+/// kept formula cannot be typed back.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CellInput {
+    Typed(String),
+    Kept(KeptFormula),
+}
+
+impl From<String> for CellInput {
+    fn from(text: String) -> Self {
+        Self::Typed(text)
+    }
+}
+
+impl From<&str> for CellInput {
+    fn from(text: &str) -> Self {
+        Self::Typed(text.to_owned())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -76,13 +117,29 @@ impl Cell {
         match &self.content {
             Content::Value(v) => v,
             Content::Formula(f) => &f.value,
+            Content::Kept(k) => &k.value,
         }
     }
 
     fn formula(&self) -> Option<&Formula> {
         match &self.content {
             Content::Formula(f) => Some(f),
-            Content::Value(_) => None,
+            Content::Value(_) | Content::Kept(_) => None,
+        }
+    }
+
+    fn kept(&self) -> Option<&KeptFormula> {
+        match &self.content {
+            Content::Kept(k) => Some(k),
+            Content::Value(_) | Content::Formula(_) => None,
+        }
+    }
+
+    /// The input that puts this cell back.
+    fn to_input(&self) -> CellInput {
+        match self.kept() {
+            Some(k) => CellInput::Kept(k.clone()),
+            None => CellInput::Typed(self.input.clone()),
         }
     }
 }
@@ -513,9 +570,17 @@ impl Book {
         self.cell(Addr { sheet, at }).is_some()
     }
 
+    /// Whether the cell holds a formula zcel evaluates. A kept formula
+    /// (see [`Book::kept_formula`]) is not one.
     pub fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
         self.cell(Addr { sheet, at })
             .is_some_and(|c| c.formula().is_some())
+    }
+
+    /// The formula a file stored in the cell that zcel cannot evaluate, if
+    /// that is what the cell holds. Its input is `=` followed by the text.
+    pub fn kept_formula(&self, sheet: SheetId, at: CellRef) -> Option<&KeptFormula> {
+        self.cell(Addr { sheet, at }).and_then(Cell::kept)
     }
 
     pub fn has_formulas(&self, sheet: SheetId) -> bool {
@@ -556,7 +621,8 @@ impl Book {
     }
 
     /// Writes many cells at once, recalculating once at the end, and returns
-    /// what each cell held before (`""` for empty) so the batch can be undone.
+    /// what each cell held before (`""` for empty) so the batch can be undone
+    /// with [`Book::apply_inputs`].
     ///
     /// Unlike [`Book::set_input`] this never fails: a formula with a syntax
     /// error is stored as text, which is what pasted data needs. Edits to
@@ -564,7 +630,20 @@ impl Book {
     pub fn apply(
         &mut self,
         edits: &[(SheetId, CellRef, String)],
-    ) -> Vec<(SheetId, CellRef, String)> {
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
+        let edits: Vec<(SheetId, CellRef, CellInput)> = edits
+            .iter()
+            .map(|(sheet, at, input)| (*sheet, *at, CellInput::Typed(input.clone())))
+            .collect();
+        self.apply_inputs(&edits)
+    }
+
+    /// Like [`Book::apply`], also taking formulas kept from a file, which is
+    /// how a batch it returned is undone or redone.
+    pub fn apply_inputs(
+        &mut self,
+        edits: &[(SheetId, CellRef, CellInput)],
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
         let mut previous = Vec::with_capacity(edits.len());
         let mut changed = Vec::with_capacity(edits.len());
         for (sheet, at, input) in edits {
@@ -575,10 +654,21 @@ impl Book {
                 sheet: *sheet,
                 at: *at,
             };
-            let old = self.input(*sheet, *at).unwrap_or_default().to_owned();
+            let old = self
+                .cell(addr)
+                .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
             previous.push((*sheet, *at, old));
-            let content = self.lenient_content(input);
-            self.write(addr, input, content);
+            match input {
+                CellInput::Typed(input) => {
+                    let content = self.lenient_content(input);
+                    self.write(addr, input, content);
+                }
+                CellInput::Kept(kept) => {
+                    let input = format!("={}", kept.formula);
+                    let content = Some((Content::Kept(Box::new(kept.clone())), None));
+                    self.write(addr, &input, content);
+                }
+            }
             changed.push(addr);
         }
         self.recalculate(&changed);
@@ -1268,7 +1358,7 @@ mod tests {
         assert_eq!(show(&book, "A2"), "=1+");
         assert_eq!(show(&book, "B1"), "#VALUE!");
         // Undoing restores the original values, even for repeated cells.
-        book.apply(&previous);
+        book.apply_inputs(&previous);
         assert_eq!(book.input(S, at("A1")), Some("1"));
         assert_eq!(book.input(S, at("A2")), None);
         assert_eq!(show(&book, "B1"), "1");
@@ -1727,5 +1817,69 @@ mod tests {
         assert_eq!(b.first_visible_sheet(), s2);
         assert_eq!(b.remove_sheet(s1), Ok(()));
         assert_eq!(b.sheet_ids(), vec![s2]);
+    }
+
+    fn kept(formula: &str, value: CellValue) -> CellInput {
+        CellInput::Kept(KeptFormula {
+            formula: formula.to_owned(),
+            value,
+            array: None,
+            dynamic: false,
+        })
+    }
+
+    #[test]
+    fn a_kept_formula_shows_its_stored_value_and_feeds_other_formulas() {
+        let mut book = book(&[("B1", "=A1*2")]);
+        let previous =
+            book.apply_inputs(&[(S, at("A1"), kept("A:A B1:B9", CellValue::Number(21.)))]);
+        assert_eq!(
+            previous,
+            vec![(S, at("A1"), CellInput::Typed(String::new()))]
+        );
+        assert_eq!(book.input(S, at("A1")), Some("=A:A B1:B9"));
+        assert_eq!(book.get(S, at("A1")), Some(&CellValue::Number(21.)));
+        assert_eq!(book.display(S, at("A1")).as_deref(), Some("21"));
+        assert_eq!(book.get(S, at("B1")), Some(&CellValue::Number(42.)));
+        assert!(!book.is_formula(S, at("A1")));
+        assert_eq!(
+            book.kept_formula(S, at("A1")).map(|k| k.formula.as_str()),
+            Some("A:A B1:B9")
+        );
+        // Nothing recalculates it: it is a constant with formula text.
+        book.set_input(S, at("B2"), "5").unwrap();
+        assert_eq!(book.get(S, at("A1")), Some(&CellValue::Number(21.)));
+    }
+
+    #[test]
+    fn overwriting_a_kept_formula_undoes_back_to_it() {
+        let mut book = Book::new();
+        let kept_input = kept("Sheet1:Sheet3!A1", CellValue::Text("x".into()));
+        book.apply_inputs(&[(S, at("A1"), kept_input.clone())]);
+        let previous = book.apply(&[(S, at("A1"), "7".to_owned())]);
+        assert_eq!(previous, vec![(S, at("A1"), kept_input)]);
+        assert_eq!(book.get(S, at("A1")), Some(&CellValue::Number(7.)));
+        assert!(book.kept_formula(S, at("A1")).is_none());
+        let redo = book.apply_inputs(&previous);
+        assert_eq!(redo, vec![(S, at("A1"), CellInput::Typed("7".into()))]);
+        assert_eq!(book.input(S, at("A1")), Some("=Sheet1:Sheet3!A1"));
+        assert_eq!(book.get(S, at("A1")), Some(&CellValue::Text("x".into())));
+        // Clearing it undoes the same way.
+        let previous = book.apply(&[(S, at("A1"), String::new())]);
+        assert!(!book.is_occupied(S, at("A1")));
+        book.apply_inputs(&previous);
+        assert!(book.kept_formula(S, at("A1")).is_some());
+    }
+
+    #[test]
+    fn sorting_moves_a_kept_formula_as_it_is() {
+        let mut book = book(&[("A1", "b"), ("A2", "a")]);
+        book.apply_inputs(&[(S, at("B1"), kept("A:A", CellValue::Number(1.)))]);
+        let range = CellRange::new(at("A1"), at("B2"));
+        book.sort(S, range, &[SortKey::ascending(0)]).unwrap();
+        assert_eq!(book.input(S, at("A1")), Some("a"));
+        assert_eq!(book.input(S, at("B2")), Some("=A:A"));
+        assert_eq!(book.get(S, at("B2")), Some(&CellValue::Number(1.)));
+        assert!(book.kept_formula(S, at("B2")).is_some());
     }
 }

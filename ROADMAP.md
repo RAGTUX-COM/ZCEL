@@ -69,11 +69,18 @@ the test suite compares zcel's results against values computed by Excel.
 
 **Stop losing formulas:**
 
-- **M** Keep formulas zcel cannot parse. Store the original formula text and
-  Excel's cached value as an opaque cell; display the cached value, refuse to
-  edit without confirmation, and write the text back unchanged. Today any
-  formula using `A:A`, `Sheet1:Sheet3!A1`, `Table1[Col]`, `@`, union or
-  intersection becomes a constant on the next save. `zcel_io/src/lib.rs:229`
+- **M** ~~Keep formulas zcel cannot parse.~~ Done 2026-11-08. A formula the
+  parser rejects (`A:A`, `Sheet1:Sheet3!A1`, `Table1[Col]`, `@`, union,
+  intersection) is loaded as a kept formula (`KeptFormula`, reached through
+  `Book::kept_formula`): the cell shows the file's cached value, other
+  formulas read that value, the formula bar shows the text, the status bar
+  says why, and editing the cell asks first. Saving writes the text back
+  unchanged, as a fixed or dynamic array formula over its range when it was
+  one; Excel opens the result without repair and recalculates it. Undo and
+  redo restore kept cells exactly (`CellInput`). Known gaps: renaming a
+  sheet, inserting or deleting rows and columns, and the fill handle do not
+  rewrite references inside kept text, and copying a kept cell pastes its
+  text as text.
 - **M** A load report. Every reader currently stops silently on the first
   malformed element and returns `None`, which is swallowed. Collect warnings
   ("3 conditional formatting rules were not understood") and show them once

@@ -15,7 +15,7 @@ use std::path::Path;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{Format as XlsxFormat, Formula, Worksheet};
-use zcel_core::{Book, CellRange, CellRef, CellValue, SheetId, formula};
+use zcel_core::{Book, CellRange, CellRef, CellValue, KeptFormula, SheetId, formula};
 use zip::ZipArchive;
 
 use crate::Error;
@@ -51,13 +51,21 @@ pub(crate) fn to_file(src: &str) -> String {
     }
 }
 
-/// The array formulas of each worksheet, by sheet name: the ranges their
-/// results take, each starting at the formula's cell.
-pub(crate) fn read_array_ranges(path: &Path) -> HashMap<String, Vec<CellRange>> {
+/// An array formula in a file: the range its results take, starting at
+/// the formula's cell, and whether it is a dynamic array (a cell with
+/// `cm` metadata) rather than one entered over a fixed range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ArrayFormula {
+    pub range: CellRange,
+    pub dynamic: bool,
+}
+
+/// The array formulas of each worksheet, by sheet name.
+pub(crate) fn read_array_ranges(path: &Path) -> HashMap<String, Vec<ArrayFormula>> {
     read_ranges(path).unwrap_or_default()
 }
 
-fn read_ranges(path: &Path) -> Option<HashMap<String, Vec<CellRange>>> {
+fn read_ranges(path: &Path) -> Option<HashMap<String, Vec<ArrayFormula>>> {
     let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
     let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
     let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
@@ -107,18 +115,24 @@ fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
     }
 }
 
-fn sheet_ranges(xml: impl std::io::BufRead) -> Vec<CellRange> {
+fn sheet_ranges(xml: impl std::io::BufRead) -> Vec<ArrayFormula> {
     let mut reader = Reader::from_reader(xml);
     let mut buf = Vec::new();
     let mut out = Vec::new();
+    // Whether the cell being read carries cell metadata (`cm`), which is
+    // what marks its array formula as dynamic.
+    let mut dynamic = false;
     loop {
         match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "c" => {
+                dynamic = attributes(&e).contains_key("cm");
+            }
             Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "f" => {
                 let a = attributes(&e);
                 if a.get("t").map(String::as_str) == Some("array")
                     && let Some(range) = a.get("ref").and_then(|r| parse_range(r))
                 {
-                    out.push(range);
+                    out.push(ArrayFormula { range, dynamic });
                 }
             }
             Ok(Event::Eof) | Err(_) => return out,
@@ -172,6 +186,39 @@ pub(crate) fn write_formula(
         }
         None => {
             worksheet.write_formula_with_format(row, col, f, &format)?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes a formula kept from a file as it was, with the value the file
+/// stored, over the range it covered when it was an array formula, dynamic
+/// or fixed as it was. The cells it covered are written as the values they
+/// held.
+pub(crate) fn write_kept(
+    kept: &KeptFormula,
+    at: CellRef,
+    worksheet: &mut Worksheet,
+    format: &XlsxFormat,
+) -> Result<(), Error> {
+    // Not canonicalised: the text goes back as it came, apart from the
+    // function prefixes the writer adds.
+    let text = formula::spill_refs_to_file(&kept.formula);
+    let f = Formula::new(format!("={text}")).set_result(kept.value.to_string());
+    // MAX_COLS is 16 384, so every column fits in a u16.
+    let (row, col) = (at.row, at.col as u16);
+    match kept.array {
+        Some(area) if area.start == at && kept.dynamic => {
+            let (end_row, end_col) = (area.end.row, area.end.col as u16);
+            worksheet
+                .write_dynamic_array_formula_with_format(row, col, end_row, end_col, f, format)?;
+        }
+        Some(area) if area.start == at => {
+            let (end_row, end_col) = (area.end.row, area.end.col as u16);
+            worksheet.write_array_formula_with_format(row, col, end_row, end_col, f, format)?;
+        }
+        _ => {
+            worksheet.write_formula_with_format(row, col, f, format)?;
         }
     }
     Ok(())

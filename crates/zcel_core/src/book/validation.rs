@@ -296,7 +296,7 @@ impl Book {
         let passes = if in_place {
             let previous = self.apply(&[(sheet, at, input.to_owned())]);
             let passes = self.passes(sheet, at, &rule, self.get(sheet, at));
-            self.apply(&previous);
+            self.apply_inputs(&previous);
             passes
         } else {
             let value = CellValue::parse_input(input);
