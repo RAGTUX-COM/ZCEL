@@ -24,9 +24,20 @@ enum Drag {
     Cells,
     /// Extending a whole-row or whole-column selection over headers.
     Lines,
-    /// Dragging the fill handle; `target` is where releasing would fill.
+    /// Dragging the fill handle; `target` is where releasing would fill,
+    /// and `copy` (Ctrl held) copies the cells instead of continuing
+    /// their series.
     Fill {
         target: CellRange,
+        copy: bool,
+    },
+    /// Dragging the selection by its edge to move it (or with Alt, copy
+    /// it): `grab` is the dragged cell's offset within the selection and
+    /// `target` where releasing would drop it.
+    Move {
+        grab: (u32, u32),
+        target: CellRange,
+        copy: bool,
     },
     /// Dragging a scrollbar's thumb: `bar` as it was when the drag began
     /// (so the thumb keeps still under the pointer while the sheet's extent
@@ -218,6 +229,8 @@ const RESIZE_HANDLE_W: f32 = 6.;
 const FILL_HANDLE: f32 = 7.;
 /// Thickness of the bar drawn on a header beside hidden rows or columns.
 const HIDDEN_MARK_W: f32 = 3.;
+/// How far inside the selection's border a press picks it up to move.
+const MOVE_EDGE: f32 = 5.;
 /// Height of the column headers: that of a default row.
 const HEADER_H: f32 = crate::state::DEFAULT_ROW_H;
 /// Height of a line of text in the grid's font (`text_sm`).
@@ -286,6 +299,10 @@ actions!(
         DeleteColumns,
         InsertLines,
         DeleteLines,
+        InsertCellsDown,
+        InsertCellsRight,
+        DeleteCellsUp,
+        DeleteCellsLeft,
         HideRows,
         UnhideRows,
         HideColumns,
@@ -444,6 +461,8 @@ pub struct Workbook {
     conditional: conditional::ConditionalUi,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
+    /// The pointer rests on the selection's edge, where a drag moves it.
+    on_move_edge: bool,
 }
 
 impl Focusable for Workbook {
@@ -469,6 +488,7 @@ impl Workbook {
             notice,
             closing: false,
             title: String::new(),
+            on_move_edge: false,
             renaming: None,
             rename_focus: cx.focus_handle(),
             name_box: None,
@@ -603,6 +623,21 @@ impl Workbook {
             self.text_mouse_down(Surface::Cell, event, window, cx);
             return;
         }
+        // Picking the selection up by its edge drags it to a new place.
+        if !was_editing
+            && !extend
+            && event.click_count == 1
+            && self.on_selection_edge(event.position)
+        {
+            let s = self.state.selection();
+            self.drag = Drag::Move {
+                grab: (cell.row - s.start.row, cell.col - s.start.col),
+                target: s,
+                copy: event.modifiers.alt,
+            };
+            cx.notify();
+            return;
+        }
         self.update(cx, |s| s.click(cell, extend));
         if event.click_count >= 2 && !extend && !was_editing {
             self.edit_active(GridState::begin_edit, window, cx);
@@ -625,10 +660,30 @@ impl Workbook {
         if event.pressed_button != Some(MouseButton::Left) {
             return;
         }
-        if let Drag::Fill { .. } = self.drag {
+        if let Drag::Fill { copy, .. } = self.drag {
             // Re-render even for the same target: the view may have scrolled.
             self.drag = Drag::Fill {
                 target: self.state.fill_preview(cell),
+                copy: copy || event.modifiers.control,
+            };
+            cx.notify();
+            return;
+        }
+        if let Drag::Move { grab, copy, .. } = self.drag {
+            let s = self.state.selection();
+            let start = CellRef::new(
+                cell.row.saturating_sub(grab.0).min(MAX_ROWS - s.rows()),
+                cell.col.saturating_sub(grab.1).min(MAX_COLS - s.cols()),
+            );
+            let target = CellRange::new(
+                start,
+                start.offset(i64::from(s.rows()) - 1, i64::from(s.cols()) - 1),
+            );
+            self.state.fill_preview(cell);
+            self.drag = Drag::Move {
+                grab,
+                target,
+                copy: copy || event.modifiers.alt,
             };
             cx.notify();
             return;
@@ -643,25 +698,69 @@ impl Workbook {
 
     fn fill_handle_mouse_down(
         &mut self,
-        _: &MouseDownEvent,
+        event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
         window.focus(&self.focus);
-        if self.state.editor().is_none() {
-            self.drag = Drag::Fill {
-                target: self.state.selection(),
-            };
-            cx.notify();
+        if self.state.editor().is_some() {
+            return;
         }
+        // A double-click fills down as far as the data beside the selection.
+        if event.click_count >= 2 {
+            self.drag = Drag::None;
+            if let Some(target) = self.state.fill_to_adjacent() {
+                let series = !event.modifiers.control;
+                self.refusable(cx, |s| s.try_fill_to_with(target, series));
+            }
+            return;
+        }
+        self.drag = Drag::Fill {
+            target: self.state.selection(),
+            copy: event.modifiers.control,
+        };
+        cx.notify();
     }
 
-    /// Mouse release: a fill-handle drag fills, a resize becomes one undo
-    /// step; other drags just end.
-    fn end_drag(&mut self, cx: &mut Context<Self>) {
+    /// Whether `position` (in the window) lies on the edge of the
+    /// selection as drawn, where a press picks it up to move.
+    fn on_selection_edge(&self, position: gpui::Point<gpui::Pixels>) -> bool {
+        let s = self.state.selection();
+        if self.state.editor().is_some()
+            || !self.cell_on_screen(s.start)
+            || !self.cell_on_screen(s.end)
+        {
+            return false;
+        }
+        let (x, y) = (f32::from(position.x), f32::from(position.y));
+        let left = HEADER_W + self.col_x(s.start.col);
+        let right = HEADER_W + self.col_x(s.end.col) + self.state.col_width(s.end.col);
+        let top = self.grid_top() + HEADER_H + self.row_y(s.start.row);
+        let bottom =
+            self.grid_top() + HEADER_H + self.row_y(s.end.row) + self.state.row_height(s.end.row);
+        let inside =
+            (left - 1.0..=right + 1.0).contains(&x) && (top - 1.0..=bottom + 1.0).contains(&y);
+        let near_edge = x - left < MOVE_EDGE
+            || right - x < MOVE_EDGE
+            || y - top < MOVE_EDGE
+            || bottom - y < MOVE_EDGE;
+        inside && near_edge
+    }
+
+    /// Mouse release: a fill-handle drag fills, a move drag moves, a
+    /// resize becomes one undo step; other drags just end. `control` and
+    /// `alt` are the modifiers held at release, which decide copying.
+    fn end_drag(&mut self, (control, alt): (bool, bool), cx: &mut Context<Self>) {
         match std::mem::replace(&mut self.drag, Drag::None) {
-            Drag::Fill { target } => self.refusable(cx, |s| s.try_fill_to(target)),
+            Drag::Fill { target, copy } => {
+                let series = !(copy || control);
+                self.refusable(cx, |s| s.try_fill_to_with(target, series));
+            }
+            Drag::Move { target, copy, .. } => {
+                let copy = copy || alt;
+                self.refusable(cx, |s| s.move_selection(target.start, copy));
+            }
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -744,10 +843,15 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if event.pressed_button != Some(MouseButton::Left) {
-            if matches!(self.drag, Drag::Fill { .. }) {
+            if matches!(self.drag, Drag::Fill { .. } | Drag::Move { .. }) {
                 cx.notify();
             }
             self.drag = Drag::None;
+            let on_edge = self.on_selection_edge(event.position);
+            if on_edge != self.on_move_edge {
+                self.on_move_edge = on_edge;
+                cx.notify();
+            }
             return;
         }
         if let Drag::Text(surface) = self.drag {
@@ -1360,7 +1464,8 @@ impl Workbook {
 
         // Dashed outlines float above the cells, clipped to the cell area.
         let fill_target = match self.drag {
-            Drag::Fill { target } if target != selection => Some(target),
+            Drag::Fill { target, .. } if target != selection => Some(target),
+            Drag::Move { target, .. } if target != selection => Some(target),
             _ => None,
         };
         // The array spilling over the active cell gets a thin outline.
@@ -1691,10 +1796,21 @@ impl Render for Workbook {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.end_drag(cx)),
+                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                    this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
+                }),
             )
             .when(matches!(self.drag, Drag::Fill { .. }), |d| {
                 d.cursor(CursorStyle::Crosshair)
+            })
+            .when(matches!(self.drag, Drag::Move { copy: true, .. }), |d| {
+                d.cursor(CursorStyle::DragCopy)
+            })
+            .when(matches!(self.drag, Drag::Move { copy: false, .. }), |d| {
+                d.cursor(CursorStyle::ClosedHand)
+            })
+            .when(self.on_move_edge && self.drag == Drag::None, |d| {
+                d.cursor(CursorStyle::OpenHand)
             });
 
         let root = handlers!(root, cx, {
@@ -1835,6 +1951,18 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &DeleteColumns, _, cx| {
                 this.edit_lines(false, Some(Axis::Cols), cx);
+            }))
+            .on_action(cx.listener(|this, _: &InsertCellsDown, _, cx| {
+                this.refusable(cx, |s| s.shift_cells(true, Axis::Rows));
+            }))
+            .on_action(cx.listener(|this, _: &InsertCellsRight, _, cx| {
+                this.refusable(cx, |s| s.shift_cells(true, Axis::Cols));
+            }))
+            .on_action(cx.listener(|this, _: &DeleteCellsUp, _, cx| {
+                this.refusable(cx, |s| s.shift_cells(false, Axis::Rows));
+            }))
+            .on_action(cx.listener(|this, _: &DeleteCellsLeft, _, cx| {
+                this.refusable(cx, |s| s.shift_cells(false, Axis::Cols));
             }))
             .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
             .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
@@ -2100,6 +2228,11 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Insert Columns Left", InsertColumns),
                 MenuItem::action("Delete Rows", DeleteRows),
                 MenuItem::action("Delete Columns", DeleteColumns),
+                MenuItem::separator(),
+                MenuItem::action("Insert Cells, Shift Down", InsertCellsDown),
+                MenuItem::action("Insert Cells, Shift Right", InsertCellsRight),
+                MenuItem::action("Delete Cells, Shift Up", DeleteCellsUp),
+                MenuItem::action("Delete Cells, Shift Left", DeleteCellsLeft),
             ],
         },
         Menu {

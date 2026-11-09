@@ -479,9 +479,20 @@ clipboard, on all three platforms.
   right prefixes; a moved formula follows its moved neighbours and keeps
   naming its old sheet for cells that stayed. Formulas pointing at cells
   the paste overwrites are left as they are (Excel makes them `#REF!`).
-- **M** Drag and drop a selection to move or copy it.
-- **S** Double-click the fill handle to fill to the adjacent data; Ctrl+drag to
-  toggle copy vs series; weekday and month-name series; custom lists.
+- **M** ~~Drag and drop a selection to move or copy it.~~ Done 2026-11-09.
+  The pointer turns to a hand on the selection's edge; dragging there
+  shows the drop outline and moves the cells with everything a cut and
+  paste carries (styles, merges, validation, following references); Alt
+  copies instead. No prompt before overwriting what is at the drop.
+- **S** ~~Double-click the fill handle to fill to the adjacent data; Ctrl+drag to
+  toggle copy vs series; weekday and month-name series; custom lists.~~ Done
+  2026-11-09. A double-click fills down as far as the data in the column
+  beside the selection (left first, else right); Ctrl at press or release
+  copies instead of continuing the series. `zcel_core::fill` steps words
+  through lists (`Mon`, `January`, keeping the typed case, with the step
+  between the first two), with the days and months built in and
+  `GridState::set_custom_lists` for others; there is no UI to edit the
+  lists yet.
 - **S** ~~Ctrl+Enter to fill the selection; Ctrl+; and Ctrl+Shift+; for date and
   time; Shift+Space and Ctrl+Space; Ctrl+End, Ctrl+Shift+Home/End,
   Shift+PageUp/Down; Ctrl+Shift+1..6 number formats; Ctrl+1 Format Cells.~~
@@ -495,7 +506,13 @@ clipboard, on all three platforms.
   Shift+PageUp/Down extend; Ctrl+Shift+~ and 1 to 6 apply General, Number,
   Time, Date, Currency, Percent and Scientific. Ctrl+1 waits for the
   Format Cells dialog below.
-- **M** Insert and delete cells with shift right or down.
+- **M** ~~Insert and delete cells with shift right or down.~~ Done 2026-11-09.
+  Sheet > Insert Cells, Shift Down / Shift Right and Delete Cells, Shift
+  Up / Shift Left move the rest of the selection's lanes as a cut and
+  paste would (formatting and references included), as one undo step;
+  whole rows or columns selected insert or delete lines instead.
+  References to deleted cells point at what moved into their place rather
+  than becoming `#REF!`.
 - **S** ~~Clear All, Clear Contents, Clear Formats as separate commands.~~ Done
   2026-11-09. Edit > Clear > All / Contents / Formats. Clear All takes
   contents, styles, number formats, merges, conditional formats, notes and

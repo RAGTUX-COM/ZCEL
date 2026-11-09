@@ -5,8 +5,10 @@
 //! same kind. Runs of two or more numbers or dates continue their linear
 //! trend, a lone date steps by a day, text ending in a number counts on,
 //! and everything else (including formulas, whose references the caller
-//! adjusts) repeats. The whole source block repeats as a pattern, with each
-//! run carrying on from where it left off in the previous repetition.
+//! adjusts) repeats, except words from a list (the days of the week and the
+//! months, or custom lists) which step through their list. The whole source
+//! block repeats as a pattern, with each run carrying on from where it left
+//! off in the previous repetition.
 
 use crate::format::{DateSystem, date_serial, serial_to_datetime};
 use crate::{CellValue, format_general};
@@ -29,6 +31,9 @@ pub enum Seed {
         n: u64,
         width: usize,
     },
+    /// Other text, which steps through a list when it is in one (`Mon`,
+    /// `January`) and otherwise repeats.
+    Word(String),
 }
 
 impl Seed {
@@ -44,7 +49,9 @@ impl Seed {
         match value {
             Some(CellValue::Number(n)) if is_date => Self::Date(*n),
             Some(CellValue::Number(n)) => Self::Number(*n),
-            Some(CellValue::Text(_)) => counted(input).unwrap_or(Self::Copy),
+            Some(CellValue::Text(_)) => {
+                counted(input).unwrap_or_else(|| Self::Word(input.to_owned()))
+            }
             _ => Self::Copy,
         }
     }
@@ -101,6 +108,91 @@ enum Trend {
         b: f64,
         width: usize,
     },
+    /// Entry `start + step·x` of a list, wrapping around, in the case of
+    /// the first source cell.
+    List {
+        list: usize,
+        start: i64,
+        step: i64,
+        case: Case,
+    },
+}
+
+/// How list entries are written in the source cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    AsListed,
+    Upper,
+    Lower,
+}
+
+impl Case {
+    fn of(word: &str) -> Self {
+        let letters: Vec<char> = word.chars().filter(|c| c.is_alphabetic()).collect();
+        if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {
+            Self::Upper
+        } else if letters.iter().all(|c| c.is_lowercase()) {
+            Self::Lower
+        } else {
+            Self::AsListed
+        }
+    }
+
+    fn apply(self, entry: &str) -> String {
+        match self {
+            Self::AsListed => entry.to_owned(),
+            Self::Upper => entry.to_uppercase(),
+            Self::Lower => entry.to_lowercase(),
+        }
+    }
+}
+
+/// The lists autofill steps through unless told others: the days of the
+/// week and the months, short and long.
+pub fn default_lists() -> Vec<Vec<String>> {
+    [
+        &["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][..],
+        &[
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ][..],
+        &[
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ][..],
+        &[
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ][..],
+    ]
+    .iter()
+    .map(|list| list.iter().map(|s| (*s).to_owned()).collect())
+    .collect()
+}
+
+/// The list `word` is in (ignoring case) and its place there. The
+/// first list that has it wins, so `May` is a short month name.
+fn list_position(lists: &[Vec<String>], word: &str) -> Option<(usize, usize)> {
+    let word = word.trim();
+    lists.iter().enumerate().find_map(|(i, list)| {
+        list.iter()
+            .position(|entry| entry.eq_ignore_ascii_case(word))
+            .map(|pos| (i, pos))
+    })
 }
 
 /// A run of source cells that extends together.
@@ -120,6 +212,8 @@ pub struct Series {
     run_of: Vec<usize>,
     /// The date system the date seeds' serials are in.
     system: DateSystem,
+    /// The lists words step through.
+    lists: Vec<Vec<String>>,
 }
 
 impl Series {
@@ -130,21 +224,27 @@ impl Series {
         Self::new_in(seeds, DateSystem::From1900)
     }
 
-    /// Like [`Series::new`], with date seeds as serials in `system`.
+    /// Like [`Series::new`], with date seeds as serials in `system` and
+    /// the default lists.
     pub fn new_in(seeds: Vec<Seed>, system: DateSystem) -> Self {
+        Self::with_lists(seeds, system, &default_lists())
+    }
+
+    /// Like [`Series::new_in`], stepping words through `lists`.
+    pub fn with_lists(seeds: Vec<Seed>, system: DateSystem, lists: &[Vec<String>]) -> Self {
         let mut runs: Vec<Run> = Vec::new();
         let mut run_of = Vec::with_capacity(seeds.len());
         let mut i = 0;
         while i < seeds.len() {
             let len = 1 + seeds[i + 1..]
                 .iter()
-                .take_while(|s| same_run(&seeds[i], s))
+                .take_while(|s| same_run(&seeds[i], s, lists))
                 .count();
             run_of.extend(std::iter::repeat_n(runs.len(), len));
             runs.push(Run {
                 start: i,
                 len,
-                trend: trend(&seeds[i..i + len], system),
+                trend: trend(&seeds[i..i + len], system, lists),
             });
             i += len;
         }
@@ -153,6 +253,7 @@ impl Series {
             runs,
             run_of,
             system,
+            lists: lists.to_vec(),
         }
     }
 
@@ -169,6 +270,7 @@ impl Series {
             }],
             run_of: vec![0; len],
             system: DateSystem::From1900,
+            lists: Vec::new(),
         }
     }
 
@@ -189,6 +291,16 @@ impl Series {
                 _ => Filled::Copy,
             },
             Trend::Linear { a, b } => Filled::Number(round(a + b * x)),
+            Trend::List {
+                list,
+                start,
+                step,
+                case,
+            } => {
+                let entries = &self.lists[*list];
+                let i = (start + step * x as i64).rem_euclid(entries.len() as i64) as usize;
+                Filled::Text(case.apply(&entries[i]))
+            }
             Trend::Months {
                 year,
                 month,
@@ -221,15 +333,19 @@ impl Series {
 }
 
 /// Whether `next` continues the run that `first` starts.
-fn same_run(first: &Seed, next: &Seed) -> bool {
+fn same_run(first: &Seed, next: &Seed, lists: &[Vec<String>]) -> bool {
     match (first, next) {
         (Seed::Number(_), Seed::Number(_)) | (Seed::Date(_), Seed::Date(_)) => true,
         (Seed::Counted { prefix: a, .. }, Seed::Counted { prefix: b, .. }) => a == b,
+        (Seed::Word(a), Seed::Word(b)) => {
+            matches!((list_position(lists, a), list_position(lists, b)),
+                (Some((la, _)), Some((lb, _))) if la == lb)
+        }
         _ => false,
     }
 }
 
-fn trend(run: &[Seed], system: DateSystem) -> Trend {
+fn trend(run: &[Seed], system: DateSystem, lists: &[Vec<String>]) -> Trend {
     let numbers: Vec<f64> = run
         .iter()
         .filter_map(|s| match s {
@@ -254,6 +370,34 @@ fn trend(run: &[Seed], system: DateSystem) -> Trend {
                 width: *width,
             }
         }
+        Seed::Word(word) => match list_position(lists, word) {
+            Some((list, start)) => {
+                let len = lists[list].len() as i64;
+                let positions: Vec<i64> = run
+                    .iter()
+                    .filter_map(|s| match s {
+                        Seed::Word(w) => list_position(lists, w).map(|(_, p)| p as i64),
+                        _ => None,
+                    })
+                    .collect();
+                // The step between the first two, around the list; a
+                // step of a whole list is a step of one.
+                let step = match positions.get(1) {
+                    Some(second) => {
+                        let d = (second - positions[0]).rem_euclid(len);
+                        if d == 0 { 1 } else { d }
+                    }
+                    None => 1,
+                };
+                Trend::List {
+                    list,
+                    start: start as i64,
+                    step,
+                    case: Case::of(word),
+                }
+            }
+            None => Trend::Repeat,
+        },
         _ => Trend::Repeat,
     }
 }
@@ -323,6 +467,38 @@ mod tests {
 
     fn num(n: f64) -> Seed {
         Seed::Number(n)
+    }
+
+    fn word(s: &str) -> Seed {
+        Seed::Word(s.to_owned())
+    }
+
+    #[test]
+    fn words_from_lists_step_through_them_in_their_case() {
+        let s = Series::new(vec![word("Mon")]);
+        assert_eq!(s.at(1), (0, Filled::Text("Tue".into())));
+        assert_eq!(s.at(7), (0, Filled::Text("Mon".into())));
+        assert_eq!(s.at(-1), (0, Filled::Text("Sun".into())));
+        let s = Series::new(vec![word("JAN"), word("MAR")]);
+        assert_eq!(s.at(2), (0, Filled::Text("MAY".into())));
+        assert_eq!(s.at(3), (1, Filled::Text("JUL".into())));
+        let s = Series::new(vec![word("december")]);
+        assert_eq!(s.at(1), (0, Filled::Text("january".into())));
+        // Words from different lists each carry on their own run; words
+        // from none repeat.
+        let s = Series::new(vec![word("Mon"), word("Jan")]);
+        assert_eq!(s.at(2), (0, Filled::Text("Tue".into())));
+        assert_eq!(s.at(3), (1, Filled::Text("Feb".into())));
+        let s = Series::new(vec![word("apple")]);
+        assert_eq!(s.at(1), (0, Filled::Copy));
+        // A custom list.
+        let lists = vec![vec!["Low".to_owned(), "Mid".to_owned(), "High".to_owned()]];
+        let s = Series::with_lists(vec![word("High")], DateSystem::From1900, &lists);
+        assert_eq!(s.at(1), (0, Filled::Text("Low".into())));
+        assert_eq!(
+            Seed::of("Mon", Some(&CellValue::Text("Mon".into())), false),
+            word("Mon")
+        );
     }
 
     fn text(s: &str) -> Seed {
@@ -447,6 +623,6 @@ mod tests {
             Seed::of("TRUE", Some(&CellValue::Bool(true)), false),
             Seed::Copy
         );
-        assert_eq!(text("plain"), Seed::Copy);
+        assert_eq!(text("plain"), Seed::Word("plain".into()));
     }
 }

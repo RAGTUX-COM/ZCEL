@@ -183,11 +183,46 @@ impl GridState {
         self.fill_target(cell)
     }
 
+    /// The lists the fill handle steps words through, in place of the
+    /// days and months. Nothing in the window sets them yet.
+    #[allow(dead_code)]
+    pub fn set_custom_lists(&mut self, lists: Vec<Vec<String>>) {
+        self.custom_lists = lists;
+    }
+
+    /// A double-click on the fill handle: the selection extended down as
+    /// far as the data in the column beside it (the left neighbour if it
+    /// has data at the top row, else the right), or `None` when there is
+    /// nowhere to fill.
+    pub fn fill_to_adjacent(&self) -> Option<CellRange> {
+        let s = self.selection();
+        let occupied = |row: u32, col: u32| self.is_occupied(CellRef::new(row, col));
+        let beside = if s.start.col > 0 && occupied(s.start.row, s.start.col - 1) {
+            s.start.col - 1
+        } else if s.end.col + 1 < MAX_COLS && occupied(s.start.row, s.end.col + 1) {
+            s.end.col + 1
+        } else {
+            return None;
+        };
+        let mut last = s.end.row;
+        while last + 1 < MAX_ROWS && occupied(last + 1, beside) {
+            last += 1;
+        }
+        (last > s.end.row).then(|| CellRange::new(s.start, CellRef::new(last, s.end.col)))
+    }
+
     /// Ends a fill-handle drag at `target` (from [`GridState::fill_target`]):
     /// continues the selection's series into the new cells, or clears the
     /// selected cells left outside a smaller target. Either is one undoable
     /// step, and `target` becomes the selection.
+    #[cfg(test)]
     pub fn fill_to(&mut self, target: CellRange) {
+        self.fill_to_with(target, true);
+    }
+
+    /// [`GridState::fill_to`], copying the cells instead of continuing
+    /// their series when `series` is off (Ctrl held on the handle).
+    pub fn fill_to_with(&mut self, target: CellRange, series: bool) {
         if !self.commit() {
             return;
         }
@@ -236,7 +271,7 @@ impl GridState {
                 source: s,
                 dest,
                 vertical,
-                series: true,
+                series,
             });
         }
         self.anchor = target.start;
@@ -307,7 +342,7 @@ impl GridState {
         let mut style_runs: Vec<(u32, u32, u32, CellStyle)> = Vec::new();
         for (across, cells, seeds) in lanes {
             let series = if fill.series {
-                Series::new_in(seeds, book.date_system())
+                Series::with_lists(seeds, book.date_system(), &self.custom_lists)
             } else {
                 Series::repeat(seeds)
             };
@@ -639,5 +674,32 @@ mod tests {
         let revision = s.revision();
         s.fill_to(s.fill_target(at("A3")));
         assert_eq!(s.revision(), revision);
+    }
+
+    #[test]
+    fn double_click_fills_beside_the_data_and_ctrl_copies() {
+        let mut s = state(&[]);
+        for row in 0..5 {
+            s.set_cell(CellRef::new(row, 0), "x").unwrap();
+        }
+        s.set_cell(at("B1"), "Mon").unwrap();
+        s.select(at("B1"), false);
+        let target = s.fill_to_adjacent().unwrap();
+        assert_eq!(target, CellRange::new(at("B1"), at("B5")));
+        s.fill_to(target);
+        assert_eq!(s.input(at("B3")), Some("Wed"));
+        assert_eq!(s.input(at("B5")), Some("Fri"));
+        s.select(at("D1"), false);
+        assert_eq!(s.fill_to_adjacent(), None, "nothing beside D1");
+        // Ctrl: copies instead of continuing the series.
+        s.set_cell(at("C1"), "1").unwrap();
+        s.select(at("C1"), false);
+        s.fill_to_with(CellRange::new(at("C1"), at("C3")), false);
+        assert_eq!(s.input(at("C3")), Some("1"));
+        s.set_custom_lists(vec![vec!["Low".into(), "High".into()]]);
+        s.set_cell(at("E1"), "Low").unwrap();
+        s.select(at("E1"), false);
+        s.fill_to(CellRange::new(at("E1"), at("E2")));
+        assert_eq!(s.input(at("E2")), Some("High"));
     }
 }
