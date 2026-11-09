@@ -277,7 +277,7 @@ impl Workbook {
             .bg(rgb(0xffffff))
             .border_r_1()
             .border_b_1()
-            .border_color(colors::grid_line())
+            .border_color(self.gridline_color())
             .when_some(style.fill.map(super::styling::color), |d, fill| {
                 d.bg(fill).border_color(fill)
             })
@@ -318,7 +318,8 @@ impl Workbook {
                 .border_color(colors::accent())
         });
 
-        let content = match (self.state.editor(), self.state.value(anchor)) {
+        let shown = self.shown_value(anchor);
+        let content = match (self.state.editor(), shown.as_deref()) {
             (Some(editor), _) if is_active => Some(
                 div()
                     .size_full()

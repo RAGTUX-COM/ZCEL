@@ -5,6 +5,7 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent,
     SharedString, Window, actions, div, prelude::*, px, rgb,
 };
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use zcel_core::{
@@ -248,6 +249,8 @@ actions!(
         FreezeTopRow,
         FreezeFirstColumn,
         UnfreezePanes,
+        ToggleGridlines,
+        ToggleFormulas,
         FormatGeneral,
         FormatNumber,
         FormatCurrency,
@@ -888,7 +891,7 @@ impl Workbook {
             .flex_none()
             .flex()
             .border_b_1()
-            .border_color(colors::grid_line())
+            .border_color(self.gridline_color())
             // A fill covers the cell's gridlines.
             .when_some(style.fill.map(styling::color), |d, fill| {
                 d.bg(fill).border_color(fill)
@@ -924,9 +927,10 @@ impl Workbook {
                 .child(with_caret(editor.buffer.split_at_cursor()));
         }
 
-        let Some(value) = self.state.value(cell).filter(|_| !hide_value) else {
+        let Some(value) = self.shown_value(cell).filter(|_| !hide_value) else {
             return base;
         };
+        let value = &*value;
         if layout.spill.is_some() {
             // Drawn by the row on top of its neighbours; see `render_grid`.
             return base;
@@ -960,6 +964,28 @@ impl Workbook {
         }
     }
 
+    /// A cell's value as the sheet shows it: in Show Formulas mode, what
+    /// was typed into the cell, as text (so General alignment puts it on
+    /// the left and no number format applies, as in Excel).
+    pub(crate) fn shown_value(&self, cell: CellRef) -> Option<Cow<'_, CellValue>> {
+        if self.state.show_formulas() {
+            let input = self.state.input(cell)?;
+            Some(Cow::Owned(CellValue::Text(input.to_owned())))
+        } else {
+            self.state.value(cell).map(Cow::Borrowed)
+        }
+    }
+
+    /// The colour of the lines between cells: the sheet's gridlines, or
+    /// nothing when it hides them.
+    pub(crate) fn gridline_color(&self) -> gpui::Hsla {
+        if self.state.show_gridlines() {
+            colors::grid_line().into()
+        } else {
+            gpui::transparent_black()
+        }
+    }
+
     /// How each visible cell of `row` draws: long text spills across the
     /// empty cells beside it (the way its alignment points), which then
     /// hide their gridlines. A cell spilled over from the left is taken,
@@ -971,7 +997,8 @@ impl Workbook {
         let widths: Vec<f32> = cols.iter().map(|&col| self.state.col_width(col)).collect();
         for (i, &col) in cols.iter().enumerate() {
             let cell = CellRef::new(row, col);
-            let Some(CellValue::Text(text)) = self.state.value(cell) else {
+            let shown = self.shown_value(cell);
+            let Some(CellValue::Text(text)) = shown.as_deref() else {
                 continue;
             };
             let style = self.state.style_at(cell);
@@ -1081,7 +1108,7 @@ impl Workbook {
                 .filter_map(|(col, l)| Some((col, l.spill?)))
                 .map(|(col, spill)| {
                     let cell = CellRef::new(row, col);
-                    let text = self.state.value(cell).map(ToString::to_string);
+                    let text = self.shown_value(cell).map(|value| value.to_string());
                     let style = self.state.style_at(cell);
                     let x = self.state.col_offset(col) - self.state.col_offset(spill.from)
                         + styling::text_x(&style, self.state.col_width(col), spill.text_width);
@@ -1536,6 +1563,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     // Not Cmd+H on macOS, which hides the app.
     bindings.push(KeyBinding::new("cmd-alt-f", Replace, ctx));
     bindings.push(KeyBinding::new("ctrl-h", Replace, ctx));
+    bindings.push(KeyBinding::new("ctrl-`", ToggleFormulas, ctx));
     bindings.push(KeyBinding::new("cmd-q", Quit, None));
     bindings
 }

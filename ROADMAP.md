@@ -203,8 +203,18 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   text no longer spills.
 - **M** Scrollbars, horizontal and vertical, with proportional thumbs over
   the used range plus a margin.
-- **S** Gridlines toggle and Show Formulas mode; read `showGridLines` from
-  `sheetView`.
+- **S** ~~Gridlines toggle and Show Formulas mode; read `showGridLines` from
+  `sheetView`.~~ Done 2026-11-09. Both are per-sheet settings in `Book`
+  (`show_gridlines`, `show_formulas`), read from the first `sheetView`'s
+  `showGridLines` and `showFormulas` and written back (the writer has no
+  Show Formulas setting, so `zcel_io` patches the attribute into the
+  sheet part the way it patches `date1904`; Excel 16.114 opens the
+  result without complaint). View > Gridlines and View > Show Formulas
+  (Ctrl+`) toggle them, marking the document changed like freezing
+  does. Without gridlines the cells' lines are transparent; with Show
+  Formulas every cell shows what was typed, as left-aligned text with
+  no number format, dates as serials. Excel also widens columns in
+  that mode, which zcel does not.
 - **S** Remaining built-in number format ids (5-8, 41-44, 47 and the locale
   ids) and the `@` text format on read. `zcel_io/src/layout.rs:147-175`
 - **S** Pattern fills (read as their foreground colour at least), diagonal

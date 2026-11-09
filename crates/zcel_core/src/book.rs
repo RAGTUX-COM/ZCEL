@@ -202,6 +202,11 @@ struct Grid {
     hidden_cols: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
+    /// The sheet draws no gridlines (`showGridLines="0"`).
+    gridlines_hidden: bool,
+    /// The sheet shows formulas and the inputs of other cells in place
+    /// of their values (`showFormulas="1"`).
+    show_formulas: bool,
     /// Merged ranges, which never overlap.
     merges: Vec<CellRange>,
     /// Data validation rules, whose cells never overlap.
@@ -1068,6 +1073,30 @@ impl Book {
     pub fn set_frozen(&mut self, sheet: SheetId, frozen: Frozen) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.frozen = frozen;
+        }
+    }
+
+    /// Whether `sheet` draws gridlines between its cells. Sheets do
+    /// unless told not to.
+    pub fn show_gridlines(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.gridlines_hidden)
+    }
+
+    pub fn set_show_gridlines(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.gridlines_hidden = !show;
+        }
+    }
+
+    /// Whether `sheet` shows the formulas and inputs of its cells in
+    /// place of their values.
+    pub fn show_formulas(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_some_and(|g| g.show_formulas)
+    }
+
+    pub fn set_show_formulas(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.show_formulas = show;
         }
     }
 
