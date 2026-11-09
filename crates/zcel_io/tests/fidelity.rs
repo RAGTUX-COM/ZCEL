@@ -421,7 +421,16 @@ fn loading_reports_what_is_not_kept_or_understood() {
     // and the name that refers to this file.
     assert_eq!(loaded.book.conditional_rules(budget).len(), 1);
     assert!(loaded.book.auto_filter(budget).is_some());
-    assert_eq!(loaded.book.names().len(), 1);
+    // The name that refers to another workbook is kept as text.
+    assert_eq!(loaded.book.names().len(), 2);
+    let elsewhere = loaded
+        .book
+        .names()
+        .iter()
+        .find(|n| n.name() == "Elsewhere")
+        .unwrap();
+    assert!(elsewhere.is_opaque());
+    assert_eq!(elsewhere.formula(), "[1]Sheet1!$A$1");
 
     let unsupported = |what| {
         report.warnings().iter().find_map(|w| match w {
@@ -458,12 +467,11 @@ fn loading_reports_what_is_not_kept_or_understood() {
         not_understood(NotUnderstood::Filters),
         Some((Some("Budget".to_owned()), 1))
     );
-    assert_eq!(not_understood(NotUnderstood::Names), Some((None, 1)));
     assert_eq!(
         report.summary().as_deref(),
         Some(
             "1 chart and 2 notes are kept in the file but not shown. \
-             1 defined name, 1 filter condition and 1 conditional formatting rule \
+             1 filter condition and 1 conditional formatting rule \
              were not understood and left out."
         )
     );

@@ -20,6 +20,9 @@ pub struct FileName {
     pub sheet: Option<String>,
     /// The definition, without a leading `=`.
     pub formula: String,
+    /// Hidden from name lists.
+    pub hidden: bool,
+    pub comment: Option<String>,
 }
 
 /// The date system the workbook part declares: `<workbookPr date1904="1"/>`
@@ -84,8 +87,15 @@ fn defined_names(xml: &str) -> Vec<FileName> {
     let mut reader = Reader::from_str(xml);
     let mut sheets: Vec<String> = Vec::new();
     let mut out = Vec::new();
-    // The name being read and the sheet index it belongs to.
-    let mut open: Option<(String, Option<usize>, String)> = None;
+    // The name being read: its attributes, sheet index and text so far.
+    struct Open {
+        name: String,
+        local: Option<usize>,
+        hidden: bool,
+        comment: Option<String>,
+        text: String,
+    }
+    let mut open: Option<Open> = None;
     loop {
         match reader.read_event() {
             Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "sheet" => {
@@ -94,24 +104,39 @@ fn defined_names(xml: &str) -> Vec<FileName> {
             Ok(Event::Start(e)) if e.local_name().as_ref() == "definedName" => {
                 let mut a = attributes(&e);
                 let local = a.get("localSheetId").and_then(|v| v.parse().ok());
-                open = a.remove("name").map(|name| (name, local, String::new()));
+                let hidden = a.get("hidden").is_some_and(|v| v == "1" || v == "true");
+                let comment = a.remove("comment").filter(|c| !c.is_empty());
+                open = a.remove("name").map(|name| Open {
+                    name,
+                    local,
+                    hidden,
+                    comment,
+                    text: String::new(),
+                });
             }
             Ok(Event::Text(t)) => {
-                if let Some((_, _, text)) = &mut open {
-                    text.push_str(&t.xml10_content());
+                if let Some(open) = &mut open {
+                    open.text.push_str(&t.xml10_content());
                 }
             }
             Ok(Event::GeneralRef(r)) => {
-                if let Some((_, _, text)) = &mut open {
+                if let Some(open) = &mut open {
                     if let Ok(Some(c)) = r.resolve_char_ref() {
-                        text.push(c);
+                        open.text.push(c);
                     } else if let Some(s) = resolve_predefined_entity(&r.xml10_content()) {
-                        text.push_str(s);
+                        open.text.push_str(s);
                     }
                 }
             }
             Ok(Event::End(e)) if e.local_name().as_ref() == "definedName" => {
-                let Some((name, local, text)) = open.take() else {
+                let Some(Open {
+                    name,
+                    local,
+                    hidden,
+                    comment,
+                    text,
+                }) = open.take()
+                else {
                     continue;
                 };
                 let sheet = match local {
@@ -126,6 +151,8 @@ fn defined_names(xml: &str) -> Vec<FileName> {
                     name,
                     sheet,
                     formula,
+                    hidden,
+                    comment,
                 });
             }
             Ok(Event::Eof) | Err(_) => return out,
@@ -155,11 +182,16 @@ mod tests {
             name: name.into(),
             sheet: sheet.map(Into::into),
             formula: formula.into(),
+            hidden: false,
+            comment: None,
         };
         assert_eq!(
             defined_names(xml),
             [
-                name("_xlnm._FilterDatabase", Some("Budget"), "Budget!$A$1:$B$4"),
+                FileName {
+                    hidden: true,
+                    ..name("_xlnm._FilterDatabase", Some("Budget"), "Budget!$A$1:$B$4")
+                },
                 name("Label", None, "\"Q1 & Q2\"&Budget!$A$1"),
                 name("Rate", Some("Q1 Data"), "'Q1 Data'!$B$1"),
             ]

@@ -337,8 +337,14 @@ a part-level diff of the two packages shows only the parts zcel edited.
   unknown rule types. `zcel_io/src/conditional.rs:107-160`
 - **M** AutoFilter custom, top-10, dynamic date, colour and icon filters, and
   `sortState`. `zcel_io/src/layout.rs:261-308`
-- **S** Defined names: keep `hidden` and `comment`, keep the `_xlnm` built-ins,
-  keep external names as opaque strings.
+- **S** ~~Defined names: keep `hidden` and `comment`, keep the `_xlnm` built-ins,
+  keep external names as opaque strings.~~ Done 2026-11-09. `DefinedName`
+  carries `hidden` and `comment`, read from the file and written back
+  through `package::with_name_details`; a definition zcel cannot parse
+  (another workbook, an unknown function) is kept by
+  `Book::define_opaque_name` as text that stands for `#REF!` and is saved
+  as it was; the `_xlnm` built-ins other than the filter range come
+  through package pass-through with their sheet index remapped.
 - **S** Theme colours. Resolve to RGB for display but remember the theme
   index and tint so saving does not convert every themed colour to a literal.
 - **S** Row and column default styles (`<col style>`, `<row s>`), and

@@ -24,6 +24,12 @@ pub struct DefinedName {
     /// The definition as written, without its `=`.
     formula: String,
     expr: Expr,
+    /// The definition is kept as text only (it refers to another workbook,
+    /// or zcel cannot read it); the name stands for `#REF!`.
+    opaque: bool,
+    /// Hidden from name lists, as files can mark a name.
+    hidden: bool,
+    comment: Option<String>,
 }
 
 impl DefinedName {
@@ -40,6 +46,20 @@ impl DefinedName {
     /// The definition, without its `=`.
     pub fn formula(&self) -> &str {
         &self.formula
+    }
+
+    /// Whether the definition is kept as text zcel cannot read.
+    pub fn is_opaque(&self) -> bool {
+        self.opaque
+    }
+
+    /// Whether files hide the name from name lists.
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub fn comment(&self) -> Option<&str> {
+        self.comment.as_deref()
     }
 
     fn is(&self, name: &str, scope: Option<SheetId>) -> bool {
@@ -136,16 +156,72 @@ impl Book {
             scope,
             formula: src.to_owned(),
             expr,
+            opaque: false,
+            hidden: false,
+            comment: None,
         };
-        let previous = match self.names.iter_mut().find(|n| n.is(name, scope)) {
-            Some(slot) => Some(std::mem::replace(slot, defined).formula),
+        Ok(self.place_name(defined))
+    }
+
+    /// Puts a name in, keeping the hidden flag and comment of the one it
+    /// replaces, and returns that one's definition.
+    fn place_name(&mut self, mut defined: DefinedName) -> Option<String> {
+        let previous = match self
+            .names
+            .iter_mut()
+            .find(|n| n.is(&defined.name, defined.scope))
+        {
+            Some(slot) => {
+                defined.hidden = slot.hidden;
+                defined.comment = slot.comment.take();
+                Some(std::mem::replace(slot, defined).formula)
+            }
             None => {
                 self.names.push(defined);
                 None
             }
         };
         self.names_changed(Vec::new());
-        Ok(previous)
+        previous
+    }
+
+    /// Defines `name` as text zcel does not read: a reference to another
+    /// workbook, say. The name stands for `#REF!` but is saved as it was.
+    pub fn define_opaque_name(
+        &mut self,
+        name: &str,
+        scope: Option<SheetId>,
+        formula: &str,
+    ) -> Result<Option<String>, NameError> {
+        check_name(name)?;
+        if scope.is_some_and(|s| !self.contains_sheet(s)) {
+            return Err(NameError::NoSuchSheet);
+        }
+        let src = formula.strip_prefix('=').unwrap_or(formula);
+        Ok(self.place_name(DefinedName {
+            name: name.to_owned(),
+            scope,
+            formula: src.to_owned(),
+            expr: Expr::Error(CellError::Ref),
+            opaque: true,
+            hidden: false,
+            comment: None,
+        }))
+    }
+
+    /// Sets whether files hide the name, and its comment. Does nothing for
+    /// a name that is not defined in `scope`.
+    pub fn set_name_details(
+        &mut self,
+        name: &str,
+        scope: Option<SheetId>,
+        hidden: bool,
+        comment: Option<&str>,
+    ) {
+        if let Some(n) = self.names.iter_mut().find(|n| n.is(name, scope)) {
+            n.hidden = hidden;
+            n.comment = comment.map(str::to_owned);
+        }
     }
 
     /// Removes `name` from exactly `scope`, returning its definition.
@@ -282,6 +358,9 @@ impl Book {
     /// Reparses a definition after its text was rewritten. Text that no
     /// longer parses stands for `#REF!`.
     fn reparse_name(&mut self, i: usize) {
+        if self.names[i].opaque {
+            return;
+        }
         let src = &self.names[i].formula;
         let expr = formula::parse_with(src, &|n| self.sheet_by_name(n))
             .unwrap_or(Expr::Error(CellError::Ref));
@@ -346,6 +425,40 @@ mod tests {
             book.set_input(s, at(cell), &(i + 1).to_string()).unwrap();
         }
         (book, s)
+    }
+
+    #[test]
+    fn opaque_names_are_kept_as_text_and_stand_for_ref() {
+        let (mut book, s) = numbers();
+        book.define_opaque_name("Elsewhere", None, "[1]Sheet1!$A$1")
+            .unwrap();
+        book.set_name_details("Elsewhere", None, true, Some("from another file"));
+        let name = book
+            .names()
+            .iter()
+            .find(|n| n.name() == "Elsewhere")
+            .unwrap();
+        assert!(name.is_opaque() && name.hidden());
+        assert_eq!(name.comment(), Some("from another file"));
+        assert_eq!(name.formula(), "[1]Sheet1!$A$1");
+        book.set_input(s, at("B1"), "=Elsewhere").unwrap();
+        assert_eq!(show(&book, s, "B1"), "#REF!");
+        assert_eq!(book.name_target(s, "Elsewhere"), None);
+        // Row edits and renames leave the text alone.
+        book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(book.name_formula("Elsewhere", None), Some("[1]Sheet1!$A$1"));
+        // Redefining keeps the flag and comment; a readable definition
+        // makes the name usable again.
+        book.define_name("Elsewhere", None, "Sheet1!$A$2").unwrap();
+        let name = book
+            .names()
+            .iter()
+            .find(|n| n.name() == "Elsewhere")
+            .unwrap();
+        assert!(!name.is_opaque() && name.hidden());
+        assert_eq!(show(&book, s, "B2"), "1");
+        assert!(book.define_opaque_name("1bad", None, "x").is_err());
     }
 
     #[test]
