@@ -24,8 +24,8 @@ pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, col
 pub use book::{
     AutoFilter, Book, CellInput, ColumnFilter, DEFAULT_ROW_POINTS, DefinedName, FilterSnapshot,
     Hyperlink, KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError,
-    NameError, RemovedSheet, RowHeight, SheetError, SheetVisibility, SortError, SortKey, SortUndo,
-    StyleEdit, ValidationRule, ValidationSnapshot, compare_values,
+    NameError, RemovedSheet, RowHeight, SheetError, SheetView, SheetVisibility, SortError, SortKey,
+    SortUndo, StyleEdit, ValidationRule, ValidationSnapshot, compare_values,
 };
 
 pub use book::{ConditionalEval, RuleError};

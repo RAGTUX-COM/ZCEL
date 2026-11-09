@@ -51,6 +51,26 @@ pub(crate) fn read_date_system(path: &Path) -> DateSystem {
     }
 }
 
+/// The index of the sheet the workbook part says was in front
+/// (`<workbookView activeTab>`); `None` when it does not say.
+pub(crate) fn read_active_tab(path: &Path) -> Option<usize> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
+    let mut reader = Reader::from_str(&workbook);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "workbookView" => {
+                return attributes(&e).get("activeTab")?.parse().ok();
+            }
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "sheets" => {
+                return None;
+            }
+            Ok(Event::Eof) | Err(_) => return None,
+            _ => {}
+        }
+    }
+}
+
 /// Defined names in the package at `path`, or `None` if it cannot be read.
 pub fn read_defined_names(path: &Path) -> Option<Vec<FileName>> {
     let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;

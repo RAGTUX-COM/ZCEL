@@ -25,6 +25,7 @@ mod names;
 mod sort;
 mod spill;
 mod validation;
+mod views;
 
 pub use conditional::{ConditionalEval, RuleError};
 pub use filter::{AutoFilter, ColumnFilter, FilterSnapshot};
@@ -33,6 +34,7 @@ pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use validation::{ValidationRule, ValidationSnapshot};
+pub use views::SheetView;
 
 /// Ranges up to this many cells are expanded into the per-cell dependency
 /// index; larger ones are kept in a list that is scanned on each change.
@@ -229,6 +231,10 @@ struct SheetData {
     /// The `sheetId` the file this sheet was loaded from gave it, so a
     /// save can find its part in that file again whatever it is named now.
     file_id: Option<u32>,
+    /// The colour of its tab, when it has one.
+    tab_color: Option<crate::Color>,
+    /// Where it was left, when known (see `views.rs`).
+    view: Option<SheetView>,
 }
 
 /// A sheet taken out of a book by [`Book::take_sheet`], with everything
@@ -356,6 +362,8 @@ pub struct Book {
     calc: calc::Calc,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
+    /// The sheet that was in front when the book was loaded or last saved.
+    active_sheet: Option<SheetId>,
 }
 
 impl Default for Book {
@@ -374,6 +382,8 @@ impl Book {
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
+                tab_color: None,
+                view: None,
             }],
             next_id: 1,
             date_system: DateSystem::From1900,
@@ -381,6 +391,7 @@ impl Book {
             wide: Vec::new(),
             names: Vec::new(),
             calc: calc::Calc::default(),
+            active_sheet: None,
         }
     }
 
@@ -450,6 +461,8 @@ impl Book {
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
+                tab_color: None,
+                view: None,
             },
         );
         Ok(id)

@@ -123,6 +123,11 @@ fn snapshot(book: &Book, sheet: SheetId) -> Vec<String> {
     out.push(format!("validations {}", book.validations(sheet).len()));
     out.push(format!("conditional {:?}", book.conditional_rules(sheet)));
     out.push(format!("visibility {:?}", book.sheet_visibility(sheet)));
+    out.push(format!(
+        "tab {:?} view {:?}",
+        book.tab_color(sheet),
+        book.sheet_view(sheet)
+    ));
     out
 }
 

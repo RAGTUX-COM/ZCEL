@@ -244,6 +244,7 @@ impl Workbook {
 
     fn save_to(&mut self, path: PathBuf, cx: &mut Context<Self>) -> bool {
         let name = file_name(&path);
+        self.state.store_views();
         let (book, sheet) = (&self.state.book, self.state.sheet());
         // Macros in the open file are carried over to the saved one.
         let saved = match zcel_io::save_as(book, sheet, &path, self.path.as_deref()) {
