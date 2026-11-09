@@ -3,9 +3,7 @@
 //! package, which calamine does not expose.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+use std::io::BufRead;
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -13,7 +11,9 @@ use zcel_core::{
     AutoFilter, CellRange, CellRef, CellStyle, Color, ColumnFilter, Condition, Criteria,
     DynamicKind, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetView, SortState,
 };
-use zip::ZipArchive;
+
+use crate::archive::Archive;
+use crate::cells::{RowRecord, SheetRead};
 
 /// Column ranges wider than this are styling for "every other column", not
 /// widths someone set, and are skipped.
@@ -64,22 +64,34 @@ pub struct SheetLayout {
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
 /// cannot be read; layout is optional, so callers carry on without it.
-pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let entries = sheet_entries(&mut zip)?;
-    let styles_xml = read_entry(&mut zip, "xl/styles.xml").unwrap_or_default();
+/// `cells` holds what reading each sheet's cells found in its
+/// `<sheetData>`, which the worksheet part no longer has.
+pub(crate) fn read_layout(
+    archive: &Archive,
+    cells: &mut HashMap<String, SheetRead>,
+) -> Option<HashMap<String, SheetLayout>> {
+    let entries = archive.sheet_entries()?;
+    let styles_xml = archive.read_entry("xl/styles.xml").unwrap_or_default();
     let styles = style_formats(&styles_xml);
-    let theme = read_entry(&mut zip, "xl/theme/theme1.xml");
+    let theme = archive.read_entry("xl/theme/theme1.xml");
     let looks = crate::styles::cell_styles(&styles_xml, theme.as_deref());
     let palette = crate::styles::Palette::new(&styles_xml, theme.as_deref());
     let dxfs = crate::styles::dxf_styles(&styles_xml, &palette);
 
     let mut layouts = HashMap::new();
     for (name, entry) in entries {
-        let Ok(file) = zip.by_name(&entry) else {
+        let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let mut layout = sheet_layout(BufReader::new(file), &styles, &looks);
+        let mut layout = sheet_layout(xml.as_bytes(), &styles, &looks);
+        if let Some(read) = cells.remove(&name) {
+            for row in &read.rows {
+                layout.add_row(row, &looks);
+            }
+            for &(at, style) in &read.styles {
+                layout.add_cell(at, style, &styles, &looks);
+            }
+        }
         layout.tab_color = layout
             .tab_color_attrs
             .as_ref()
@@ -106,41 +118,46 @@ pub fn read_layout(path: &Path) -> Option<HashMap<String, SheetLayout>> {
     Some(layouts)
 }
 
-/// Each sheet's name and the zip entry holding it, in tab order, from the
-/// workbook part and its relationships.
-pub(crate) fn sheet_entries(zip: &mut ZipArchive<File>) -> Option<Vec<(String, String)>> {
-    let workbook = read_entry(zip, "xl/workbook.xml")?;
-    let rels = read_entry(zip, "xl/_rels/workbook.xml.rels")?;
-    let targets: HashMap<String, String> = elements(&rels, "Relationship")
-        .into_iter()
-        .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
-        .collect();
-    let mut entries = Vec::new();
-    for mut sheet in elements(&workbook, "sheet") {
-        let Some(name) = sheet.remove("name") else {
-            continue;
-        };
-        // The relationship id attribute is namespaced, usually `r:id`.
-        let Some(target) = sheet
-            .iter()
-            .find(|(k, _)| k.ends_with(":id"))
-            .and_then(|(_, id)| targets.get(id))
-        else {
-            continue;
-        };
-        let entry = match target.strip_prefix('/') {
-            Some(absolute) => absolute.to_owned(),
-            None => format!("xl/{target}"),
-        };
-        entries.push((name, entry));
+impl SheetLayout {
+    /// Takes in a `<row>`'s hidden flag, style and height.
+    fn add_row(&mut self, row: &RowRecord, looks: &[CellStyle]) {
+        let index = row.row - 1;
+        if row.hidden {
+            self.hidden_rows.push(index);
+        }
+        if row.custom_format
+            && let Some(look) = row
+                .style
+                .and_then(|i| looks.get(i))
+                .filter(|l| !l.is_default())
+        {
+            self.row_styles.push((index, *look));
+        }
+        if let Some(points) = row.height {
+            let height = RowHeight {
+                points,
+                custom: row.custom_height,
+            };
+            self.row_heights.push((index, height));
+        }
     }
-    Some(entries)
-}
 
-pub(crate) fn read_entry(zip: &mut ZipArchive<File>, name: &str) -> Option<String> {
-    let mut text = String::new();
-    zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
-    Some(text)
+    /// Takes in the number format and look of a cell with cell format
+    /// `style`.
+    fn add_cell(
+        &mut self,
+        at: CellRef,
+        style: usize,
+        styles: &[Option<String>],
+        looks: &[CellStyle],
+    ) {
+        if let Some(code) = styles.get(style).and_then(Option::as_ref) {
+            self.formats.push((at, code.clone()));
+        }
+        if let Some(look) = looks.get(style).filter(|l| !l.is_default()) {
+            self.styles.push((at, *look));
+        }
+    }
 }
 
 pub(crate) fn attributes(e: &BytesStart<'_>) -> HashMap<String, String> {
@@ -390,49 +407,19 @@ fn sheet_layout(
                         }
                     }
                 }
+                // Loading reads these with the cells and leaves them out of
+                // the part; a whole worksheet part still has them.
                 "row" => {
-                    let attrs = attributes(&e);
-                    let on = |key: &str| {
-                        matches!(attrs.get(key).map(String::as_str), Some("1" | "true"))
-                    };
-                    let row = attrs.get("r").and_then(|r| r.parse::<u32>().ok());
-                    if let Some(row @ 1..) = row {
-                        if on("hidden") {
-                            layout.hidden_rows.push(row - 1);
-                        }
-                        if on("customFormat")
-                            && let Some(look) = attrs
-                                .get("s")
-                                .and_then(|s| s.parse::<usize>().ok())
-                                .and_then(|i| looks.get(i))
-                                .filter(|l| !l.is_default())
-                        {
-                            layout.row_styles.push((row - 1, *look));
-                        }
-                        let points = attrs
-                            .get("ht")
-                            .and_then(|h| h.parse::<f32>().ok())
-                            .filter(|h| *h >= 0.);
-                        if let Some(points) = points {
-                            let height = RowHeight {
-                                points,
-                                custom: on("customHeight"),
-                            };
-                            layout.row_heights.push((row - 1, height));
-                        }
+                    if let Some(row) = RowRecord::of(&e) {
+                        layout.add_row(&row, looks);
                     }
                 }
                 "c" => {
                     let attrs = attributes(&e);
                     let style = attrs.get("s").and_then(|s| s.parse::<usize>().ok());
-                    let code = style.and_then(|s| styles.get(s)).and_then(Option::as_ref);
                     let at = attrs.get("r").and_then(|r| r.parse::<CellRef>().ok());
-                    if let (Some(code), Some(at)) = (code, at) {
-                        layout.formats.push((at, code.clone()));
-                    }
-                    let look = style.and_then(|s| looks.get(s)).filter(|l| !l.is_default());
-                    if let (Some(look), Some(at)) = (look, at) {
-                        layout.styles.push((at, *look));
+                    if let (Some(style), Some(at)) = (style, at) {
+                        layout.add_cell(at, style, styles, looks);
                     }
                 }
                 _ => {}

@@ -1,158 +1,862 @@
-//! Cell values read straight from a worksheet part. calamine reads them
-//! normally; this is the fallback for a sheet it refuses, such as one whose
-//! cached values include an error it does not know (`#SPILL!`, `#CALC!`).
+//! Worksheet cells read straight from the package, in one pass over each
+//! sheet's XML as it inflates, with no grid or list of every cell built on
+//! the way. Each cell is read as calamine reads it, so a file loads as it
+//! did when calamine read its cells: the same shared strings (rich text
+//! runs joined, phonetic guides left out, `_xHHHH_` escapes decoded), the
+//! same values for each `t` type, shared formulas expanded the way it
+//! expands them, and positions implied for cells without an `r`.
+//!
+//! The pass also notes what other readers need from `<sheetData>`: each
+//! cell's style, the rows' heights and flags, and the worksheet as it is
+//! without its cells, which is all the rest of loading reads.
 
-use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::io::BufRead;
 use std::path::Path;
 
-use quick_xml::Reader;
-use quick_xml::escape::resolve_predefined_entity;
-use quick_xml::events::Event;
-use zcel_core::{CellError, CellRef};
-use zip::ZipArchive;
+use quick_xml::events::{BytesRef, BytesStart, Event};
+use quick_xml::{Reader, Writer};
+use zcel_core::{CellError, CellRange, CellRef, CellValue};
 
-use crate::layout::{attributes, read_entry, sheet_entries};
-use crate::text_input;
+use crate::archive::Archive;
+use crate::{cell_at, text_input};
 
-/// Every occupied cell of the sheet named `sheet`, as typed input, or
-/// `None` if the package or the sheet cannot be found.
-pub(crate) fn read_inputs(path: &Path, sheet: &str) -> Option<Vec<(CellRef, String)>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let entry = sheet_entries(&mut zip)?
-        .into_iter()
-        .find(|(name, _)| name == sheet)?
-        .1;
-    let strings = read_entry(&mut zip, "xl/sharedStrings.xml")
-        .map(|xml| shared_strings(&xml))
-        .unwrap_or_default();
-    let file = zip.by_name(&entry).ok()?;
-    Some(sheet_inputs(BufReader::new(file), &strings))
+/// The shared strings of a workbook.
+#[derive(Debug, Default)]
+pub(crate) struct SharedStrings {
+    texts: Vec<String>,
+    /// The typed input of each, made when first needed: most strings are
+    /// shared by many cells.
+    inputs: Vec<OnceCell<String>>,
+    /// How many are made of more than one formatting run.
+    pub(crate) rich: usize,
 }
 
-/// The texts of `<sst>`, in order; rich text runs are joined and phonetic
-/// guides skipped.
-fn shared_strings(xml: &str) -> Vec<String> {
-    let mut reader = Reader::from_str(xml);
-    let mut out = Vec::new();
-    let mut current: Option<String> = None;
-    let mut in_phonetic = 0u32;
-    let mut in_text = false;
+impl SharedStrings {
+    fn new(texts: Vec<String>, rich: usize) -> Self {
+        let inputs = texts.iter().map(|_| OnceCell::new()).collect();
+        Self {
+            texts,
+            inputs,
+            rich,
+        }
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<&str> {
+        self.texts.get(index).map(String::as_str)
+    }
+
+    /// The input that types string `index` as text.
+    fn input(&self, index: usize) -> Option<&str> {
+        let text = self.texts.get(index)?;
+        Some(self.inputs[index].get_or_init(|| text_input(text)))
+    }
+}
+
+/// Reads the shared strings part, if there is one.
+pub(crate) fn read_shared_strings(archive: &Archive, part: &str) -> SharedStrings {
+    archive
+        .stream(part, |source| {
+            let mut reader = xml_reader(source);
+            let mut buf = Vec::new();
+            let mut texts = Vec::new();
+            let mut rich = 0;
+            loop {
+                buf.clear();
+                match reader.read_event_into(&mut buf) {
+                    Ok(Event::Start(e)) if e.local_name().as_ref() == "si" => {
+                        let closing = e.name().as_ref().to_owned();
+                        let (text, runs) = read_string(&mut reader, &closing);
+                        if runs > 1 {
+                            rich += 1;
+                        }
+                        texts.push(text);
+                    }
+                    Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => {
+                        texts.push(String::new());
+                    }
+                    Ok(Event::Eof) | Err(_) => break,
+                    _ => {}
+                }
+            }
+            SharedStrings::new(texts, rich)
+        })
+        .unwrap_or_default()
+}
+
+fn xml_reader<R: BufRead>(source: R) -> Reader<R> {
+    let mut reader = Reader::from_reader(source);
+    let config = reader.config_mut();
+    config.check_end_names = false;
+    config.check_comments = false;
+    config.trim_text(false);
+    reader
+}
+
+/// The text of a string item (`<si>` or `<is>`) whose start tag is named
+/// `closing`, and how many formatting runs it has. Every `<t>` outside a
+/// phonetic guide counts, trimmed of ASCII whitespace unless it keeps it
+/// with `xml:space="preserve"`.
+fn read_string<R: BufRead>(reader: &mut Reader<R>, closing: &str) -> (String, usize) {
+    let mut buf = Vec::new();
+    let mut text: Option<String> = None;
+    let mut runs = 0;
+    let mut phonetic = false;
     loop {
-        match reader.read_event() {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                "si" => current = Some(String::new()),
-                "rPh" => in_phonetic += 1,
-                "t" if in_phonetic == 0 => in_text = true,
-                _ => {}
-            },
-            Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => out.push(String::new()),
-            Ok(Event::Text(t)) => {
-                if let (true, Some(s)) = (in_text, &mut current) {
-                    s.push_str(&t.xml10_content());
+        buf.clear();
+        let (start, empty) = match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => (e, false),
+            Ok(Event::Empty(e)) => (e, true),
+            Ok(Event::End(e)) => {
+                if e.name().as_ref() == closing {
+                    return (text.unwrap_or_default(), runs);
+                }
+                if e.local_name().as_ref() == "rPh" {
+                    phonetic = false;
+                }
+                continue;
+            }
+            Ok(Event::Eof) | Err(_) => return (text.unwrap_or_default(), runs),
+            _ => continue,
+        };
+        match start.local_name().as_ref() {
+            "r" => {
+                if !empty {
+                    runs += 1;
+                }
+                text.get_or_insert_with(String::new);
+            }
+            "rPh" => phonetic = !empty,
+            "t" if !phonetic => {
+                let preserve = attribute(&start, "xml:space").as_deref() == Some("preserve");
+                let raw = if empty {
+                    String::new()
+                } else {
+                    element_text(reader, "t", &mut Vec::new())
+                };
+                let value = if preserve {
+                    unescape_excel(&raw).into_owned()
+                } else {
+                    unescape_excel(raw.trim_matches([' ', '\t', '\r', '\n'])).into_owned()
+                };
+                match &mut text {
+                    Some(s) => s.push_str(&value),
+                    None => text = Some(value),
                 }
             }
-            Ok(Event::GeneralRef(r)) => {
-                if let (true, Some(s)) = (in_text, &mut current) {
-                    push_reference(s, &r);
-                }
-            }
-            Ok(Event::End(e)) => match e.local_name().as_ref() {
-                "si" => out.push(current.take().unwrap_or_default()),
-                "rPh" => in_phonetic = in_phonetic.saturating_sub(1),
-                "t" => in_text = false,
-                _ => {}
-            },
+            _ => {}
+        }
+    }
+}
+
+/// The text inside the element whose start tag, with local name `local`,
+/// was just read, with entities resolved and line ends normalized.
+fn element_text<R: BufRead>(reader: &mut Reader<R>, local: &str, buf: &mut Vec<u8>) -> String {
+    let mut out = String::new();
+    loop {
+        buf.clear();
+        match reader.read_event_into(buf) {
+            Ok(Event::Text(t)) => out.push_str(&t.xml10_content()),
+            Ok(Event::CData(t)) => out.push_str(&t.xml10_content()),
+            Ok(Event::GeneralRef(r)) => push_reference(&mut out, &r),
+            Ok(Event::End(e)) if e.local_name().as_ref() == local => return out,
             Ok(Event::Eof) | Err(_) => return out,
             _ => {}
         }
     }
 }
 
-fn push_reference(s: &mut String, r: &quick_xml::events::BytesRef<'_>) {
+fn push_reference(s: &mut String, r: &BytesRef<'_>) {
     if let Ok(Some(c)) = r.resolve_char_ref() {
         s.push(c);
-    } else if let Some(text) = resolve_predefined_entity(&r.xml10_content()) {
+    } else if let Some(text) = quick_xml::escape::resolve_predefined_entity(&r.xml10_content()) {
         s.push_str(text);
     }
 }
 
-/// Each `<c>` of `<sheetData>` with a value, as typed input.
-fn sheet_inputs(source: impl BufRead, strings: &[String]) -> Vec<(CellRef, String)> {
-    let mut reader = Reader::from_reader(source);
-    let mut buf = Vec::new();
-    let mut out = Vec::new();
-    // The open cell: its reference, its `t` attribute and its value so far.
-    let mut cell: Option<(CellRef, Option<String>, String)> = None;
-    let mut in_inline = false;
-    let mut in_phonetic = 0u32;
-    let mut in_value = false;
-    loop {
-        let event = reader.read_event_into(&mut buf);
-        match event {
-            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "c" => {
-                let mut attrs = attributes(&e);
-                cell = attrs
-                    .get("r")
-                    .and_then(|r| r.parse::<CellRef>().ok())
-                    .map(|at| (at, attrs.remove("t"), String::new()));
-            }
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                "v" => in_value = true,
-                "is" => in_inline = true,
-                "rPh" => in_phonetic += 1,
-                "t" if in_inline && in_phonetic == 0 => in_value = true,
-                _ => {}
-            },
-            Ok(Event::Text(t)) => {
-                if let (true, Some((_, _, value))) = (in_value, &mut cell) {
-                    value.push_str(&t.xml10_content());
-                }
-            }
-            Ok(Event::GeneralRef(r)) => {
-                if let (true, Some((_, _, value))) = (in_value, &mut cell) {
-                    push_reference(value, &r);
-                }
-            }
-            Ok(Event::End(e)) => match e.local_name().as_ref() {
-                "v" | "t" => in_value = false,
-                "is" => in_inline = false,
-                "rPh" => in_phonetic = in_phonetic.saturating_sub(1),
-                "c" => {
-                    if let Some((at, kind, value)) = cell.take()
-                        && let Some(input) = input(kind.as_deref(), &value, strings)
-                    {
-                        out.push((at, input));
-                    }
-                }
-                "sheetData" => return out,
-                _ => {}
-            },
-            Ok(Event::Eof) | Err(_) => return out,
-            _ => {}
+/// The raw value of the attribute named `key`.
+fn attribute<'a>(e: &'a BytesStart<'_>, key: &str) -> Option<Cow<'a, str>> {
+    e.attributes()
+        .with_checks(false)
+        .flatten()
+        .find(|a| a.key.as_ref() == key)
+        .map(|a| a.value)
+}
+
+/// Text with Excel's escapes decoded: `_x000D_` is a carriage return, the
+/// four hex digits a UTF-16 unit (so a character outside the BMP is a
+/// pair of them), and `_x005F_` escapes a literal underscore.
+pub(crate) fn unescape_excel(text: &str) -> Cow<'_, str> {
+    const LEN: usize = 7;
+    let escape_at = |at: usize| -> Option<u16> {
+        let bytes = text.as_bytes().get(at..at + LEN)?;
+        if bytes[0] != b'_' || bytes[1] != b'x' || bytes[6] != b'_' {
+            return None;
         }
-        buf.clear();
+        let hex = std::str::from_utf8(&bytes[2..6]).ok()?;
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u16::from_str_radix(hex, 16).ok()
+    };
+    let next_escape = |mut from: usize| -> Option<(usize, u16)> {
+        while let Some(offset) = text[from..].find('_') {
+            let at = from + offset;
+            if let Some(unit) = escape_at(at) {
+                return Some((at, unit));
+            }
+            from = at + 1;
+        }
+        None
+    };
+    let Some((mut at, mut unit)) = next_escape(0) else {
+        return Cow::Borrowed(text);
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    loop {
+        out.push_str(&text[copied..at]);
+        at += LEN;
+        match unit {
+            0xD800..=0xDBFF => match escape_at(at) {
+                Some(low @ 0xDC00..=0xDFFF) => {
+                    let c =
+                        0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
+                    out.push(char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER));
+                    at += LEN;
+                }
+                _ => out.push(char::REPLACEMENT_CHARACTER),
+            },
+            0xDC00..=0xDFFF => out.push(char::REPLACEMENT_CHARACTER),
+            _ => out.push(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER)),
+        }
+        copied = at;
+        match next_escape(at) {
+            Some(next) => (at, unit) = next,
+            None => break,
+        }
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
+}
+
+/// A cell's stored value, as calamine reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Value<'a> {
+    /// A number and the text it was written as.
+    Number(f64, &'a str),
+    /// Shared string `index`.
+    Shared(usize),
+    /// Text: an inline string, a formula's string result, or a date in
+    /// ISO form (`t="d"`), which loads as the text it is.
+    Text(String),
+    Bool(bool),
+    Error(CellError),
+}
+
+/// One `<c>` of a worksheet.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CellRecord<'a> {
+    /// Zero-based, and not yet checked against the sheet's size.
+    pub row: u32,
+    pub col: u32,
+    pub value: Option<Value<'a>>,
+    /// The formula text as the file has it, a shared formula's follower
+    /// shifted from its master.
+    pub formula: Option<String>,
+    /// The range of the array formula the cell holds (`<f t="array">`).
+    pub array: Option<CellRange>,
+    /// The cell carries cell metadata (`cm`), which marks its array
+    /// formula as a dynamic one.
+    pub dynamic: bool,
+    /// The value metadata (`vm`) of an error cell, which says which of
+    /// the newer errors it really holds.
+    pub error_metadata: Option<u32>,
+    /// The cell's style (`s`), as the file numbers cell formats.
+    pub style: Option<usize>,
+}
+
+impl CellRecord<'_> {
+    /// The cell's position, if it is on the sheet.
+    pub(crate) fn at(&self) -> Option<CellRef> {
+        cell_at(self.row as usize, self.col as usize)
     }
 }
 
-/// Typed input for a cell of type `kind` (the `t` attribute) whose value
-/// text is `raw`, following what calamine gives for the same cell.
-fn input(kind: Option<&str>, raw: &str, strings: &[String]) -> Option<String> {
-    let raw = raw.trim();
-    match kind {
-        Some("s") => strings
-            .get(raw.parse::<usize>().ok()?)
-            .map(|s| text_input(s)),
-        Some("str" | "inlineStr" | "d") => (!raw.is_empty()).then(|| text_input(raw)),
-        Some("b") => Some(if raw == "1" || raw.eq_ignore_ascii_case("true") {
-            "TRUE".to_owned()
-        } else {
-            "FALSE".to_owned()
-        }),
-        // An error zcel does not know at all is kept as `#N/A`.
-        Some("e") => Some(CellError::parse(raw).unwrap_or(CellError::NA).to_string()),
-        _ => raw.parse::<f64>().ok().map(|n| n.to_string()),
+/// A `<row>` with something the layout keeps: whether it is hidden, its
+/// style and its height.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct RowRecord {
+    /// One-based, as the file numbers rows.
+    pub row: u32,
+    pub hidden: bool,
+    pub custom_format: bool,
+    pub style: Option<usize>,
+    pub height: Option<f32>,
+    pub custom_height: bool,
+}
+
+impl RowRecord {
+    /// The row's attributes, or `None` when it has no number or nothing
+    /// the layout keeps.
+    pub(crate) fn of(e: &BytesStart<'_>) -> Option<Self> {
+        let mut row = Self::default();
+        let mut number = None;
+        let on = |v: &str| matches!(v, "1" | "true");
+        for a in e.attributes().with_checks(false).flatten() {
+            let value = &*a.value;
+            match a.key.as_ref() {
+                "r" => number = value.parse::<u32>().ok(),
+                "hidden" => row.hidden = on(value),
+                "customFormat" => row.custom_format = on(value),
+                "s" => row.style = value.parse().ok(),
+                "ht" => row.height = value.parse::<f32>().ok().filter(|h| *h >= 0.),
+                "customHeight" => row.custom_height = on(value),
+                _ => {}
+            }
+        }
+        row.row = number.filter(|r| *r >= 1)?;
+        (row.hidden || row.custom_format || row.height.is_some()).then_some(row)
     }
+}
+
+/// What reading a worksheet's cells leaves for the other readers.
+#[derive(Debug, Default)]
+pub(crate) struct SheetRead {
+    /// The worksheet without the rows of its `<sheetData>`.
+    pub skeleton: String,
+    pub rows: Vec<RowRecord>,
+    /// The style of each cell that names one.
+    pub styles: Vec<(CellRef, usize)>,
+}
+
+/// A shared formula's master: its text and the top left of its range,
+/// which calamine shifts followers from.
+struct Master {
+    formula: String,
+    start: (u32, u32),
+}
+
+/// Reads a worksheet, calling `visit` with each cell that has a value or
+/// a formula, in the order the file has them. Stops at the first error
+/// `visit` returns.
+pub(crate) fn read_sheet<E>(
+    source: &mut dyn BufRead,
+    strings: &SharedStrings,
+    visit: &mut dyn FnMut(&CellRecord<'_>) -> Result<(), E>,
+) -> Result<SheetRead, E> {
+    let mut reader = xml_reader(source);
+    let mut writer = Writer::new(Vec::new());
+    let mut out = SheetRead::default();
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        let event = match reader.read_event_into(&mut buf) {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(event) => event,
+        };
+        let data = matches!(&event, Event::Start(e) if e.local_name().as_ref() == "sheetData");
+        let _ = writer.write_event(event.borrow());
+        if data {
+            let end = read_data(&mut reader, strings, &mut out, visit)?;
+            if let Some(end) = end {
+                let _ = writer.write_event(Event::End(quick_xml::events::BytesEnd::new(end)));
+            }
+        }
+    }
+    out.skeleton = String::from_utf8(writer.into_inner()).unwrap_or_default();
+    Ok(out)
+}
+
+/// The rows of `<sheetData>`, up to its end tag, whose name it returns.
+fn read_data<R: BufRead, E>(
+    reader: &mut Reader<R>,
+    strings: &SharedStrings,
+    out: &mut SheetRead,
+    visit: &mut dyn FnMut(&CellRecord<'_>) -> Result<(), E>,
+) -> Result<Option<String>, E> {
+    let mut buf = Vec::new();
+    let mut cell = CellReader::default();
+    // Where a cell without an `r` sits, as calamine counts: the row from
+    // the last `<row r>` or the rows since, the column one past the last
+    // cell's.
+    let (mut row, mut col) = (0u32, 0u32);
+    loop {
+        buf.clear();
+        let (start, empty) = match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) => (e, false),
+            Ok(Event::Empty(e)) => (e, true),
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                "row" => {
+                    row = row.saturating_add(1);
+                    col = 0;
+                    continue;
+                }
+                "sheetData" => return Ok(Some(e.name().as_ref().to_owned())),
+                _ => continue,
+            },
+            Ok(Event::Eof) | Err(_) => return Ok(None),
+            _ => continue,
+        };
+        match start.local_name().as_ref() {
+            "row" => {
+                if let Some(r) = attribute(&start, "r").and_then(|r| r.parse::<u32>().ok())
+                    && r >= 1
+                {
+                    row = r - 1;
+                }
+                out.rows.extend(RowRecord::of(&start));
+                if empty {
+                    row = row.saturating_add(1);
+                    col = 0;
+                }
+            }
+            "c" => {
+                let record = cell.read(reader, &start, empty, (row, col), strings);
+                col = record.col.saturating_add(1);
+                if let (Some(style), Some(at)) = (record.style, record.at()) {
+                    out.styles.push((at, style));
+                }
+                if record.value.is_some() || record.formula.is_some() || record.array.is_some() {
+                    visit(&record)?;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A cell's `t` attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// No `t`, which means a number.
+    Default,
+    Number,
+    Shared,
+    Bool,
+    Error,
+    Str,
+    Date,
+    Inline,
+    /// A type calamine does not know.
+    Other,
+}
+
+impl Kind {
+    fn of(t: &str) -> Self {
+        match t {
+            "n" => Self::Number,
+            "s" => Self::Shared,
+            "b" => Self::Bool,
+            "e" => Self::Error,
+            "str" => Self::Str,
+            "d" => Self::Date,
+            "inlineStr" | "is" => Self::Inline,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// What a cell's value is, decided once the cell ends: as in calamine,
+/// the last of `<v>`, `<is>` and `<f>` sets it, and `<f>` to nothing.
+enum Read {
+    None,
+    /// Plain `<v>` text, in [`CellReader::value`].
+    Raw,
+    /// `<v>` text that may hold entities.
+    Text(String),
+    Inline(String),
+}
+
+/// Reads `<c>` elements, keeping what one cell leaves for the next:
+/// shared formula masters and reusable buffers.
+#[derive(Default)]
+struct CellReader {
+    masters: HashMap<usize, Master>,
+    value: String,
+    buf: Vec<u8>,
+    inner: Vec<u8>,
+}
+
+impl CellReader {
+    fn read<'s, R: BufRead>(
+        &'s mut self,
+        reader: &mut Reader<R>,
+        start: &BytesStart<'_>,
+        empty: bool,
+        implied: (u32, u32),
+        strings: &SharedStrings,
+    ) -> CellRecord<'s> {
+        let mut record = CellRecord {
+            row: implied.0,
+            col: implied.1,
+            value: None,
+            formula: None,
+            array: None,
+            dynamic: false,
+            error_metadata: None,
+            style: None,
+        };
+        let mut kind = Kind::Default;
+        let mut vm = None;
+        for a in start.attributes().with_checks(false).flatten() {
+            let value = &*a.value;
+            match a.key.as_ref() {
+                "r" => {
+                    if let Some((row, col)) = position(value) {
+                        record.row = row;
+                        record.col = col;
+                    }
+                }
+                "s" => record.style = value.parse().ok(),
+                "t" => kind = Kind::of(value),
+                "cm" => record.dynamic = true,
+                "vm" => vm = value.parse::<u32>().ok(),
+                _ => {}
+            }
+        }
+        if kind == Kind::Error {
+            record.error_metadata = vm;
+        }
+        if empty {
+            return record;
+        }
+        let at = (record.row, record.col);
+        let mut read = Read::None;
+        let mut buf = std::mem::take(&mut self.buf);
+        let mut inner = std::mem::take(&mut self.inner);
+        self.value.clear();
+        loop {
+            buf.clear();
+            let (child, child_empty) = match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) => (e, false),
+                Ok(Event::Empty(e)) => (e, true),
+                Ok(Event::End(e)) if e.local_name().as_ref() == "c" => break,
+                Ok(Event::Eof) | Err(_) => break,
+                _ => continue,
+            };
+            match child.local_name().as_ref() {
+                "v" => {
+                    self.value.clear();
+                    read = match kind {
+                        Kind::Inline => {
+                            if !child_empty {
+                                skip(reader, "v", &mut inner);
+                            }
+                            Read::None
+                        }
+                        // Plain ASCII: calamine takes the first text as it is.
+                        Kind::Default | Kind::Number | Kind::Shared | Kind::Bool | Kind::Error => {
+                            if !child_empty {
+                                first_text(reader, &mut inner, &mut self.value);
+                            }
+                            Read::Raw
+                        }
+                        Kind::Str | Kind::Date | Kind::Other => Read::Text(if child_empty {
+                            String::new()
+                        } else {
+                            element_text(reader, "v", &mut inner)
+                        }),
+                    };
+                }
+                "is" => {
+                    let text = if child_empty {
+                        String::new()
+                    } else {
+                        let name = child.name().as_ref().to_owned();
+                        read_string(reader, &name).0
+                    };
+                    read = Read::Inline(text);
+                }
+                "f" => {
+                    let text = if child_empty {
+                        String::new()
+                    } else {
+                        element_text(reader, "f", &mut inner)
+                    };
+                    if let Some(formula) = self.formula(&child, text, at, &mut record.array) {
+                        record.formula = Some(formula);
+                    }
+                    read = Read::None;
+                }
+                local => {
+                    if !child_empty {
+                        let local = local.to_owned();
+                        skip(reader, &local, &mut inner);
+                    }
+                }
+            }
+        }
+        self.buf = buf;
+        self.inner = inner;
+        record.value = match read {
+            Read::None => None,
+            Read::Inline(text) => Some(Value::Text(text)),
+            Read::Text(text) => typed_text(kind, text),
+            Read::Raw => raw_value(kind, &self.value, strings),
+        };
+        record
+    }
+
+    /// The text of a `<f>`, a shared formula's follower shifted from its
+    /// master, noting an array formula's range in `array`. `None` when the
+    /// cell has no formula after all.
+    fn formula(
+        &mut self,
+        f: &BytesStart<'_>,
+        text: String,
+        at: (u32, u32),
+        array: &mut Option<CellRange>,
+    ) -> Option<String> {
+        let (mut t, mut si, mut range) = (None, None, None);
+        for a in f.attributes().with_checks(false).flatten() {
+            match a.key.as_ref() {
+                "t" => t = Some(a.value),
+                "si" => si = Some(a.value),
+                "ref" => range = Some(a.value),
+                _ => {}
+            }
+        }
+        match t.as_deref() {
+            Some("shared") => {
+                let index: usize = si?.parse().ok()?;
+                match range {
+                    Some(range) => {
+                        let start = dimension_start(&range)?;
+                        self.masters.insert(
+                            index,
+                            Master {
+                                formula: text.clone(),
+                                start,
+                            },
+                        );
+                        Some(text)
+                    }
+                    None => {
+                        let master = self.masters.get(&index)?;
+                        calamine::expand_shared_formula(&master.formula, master.start, at).ok()
+                    }
+                }
+            }
+            Some("array") => {
+                *array = range.as_deref().and_then(array_range);
+                Some(text)
+            }
+            _ => Some(text),
+        }
+    }
+}
+
+/// The value of `<v>` text that may hold entities, by the cell's type.
+fn typed_text(kind: Kind, text: String) -> Option<Value<'static>> {
+    match kind {
+        Kind::Str => Some(Value::Text(unescape_excel(&text).into_owned())),
+        Kind::Date => Some(Value::Text(text)),
+        // A type calamine does not know fails its sheet, whose cells were
+        // then read leniently: as a number, if it is one.
+        _ => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .map(|n| Value::Number(n, "")),
+    }
+}
+
+/// The value of plain `<v>` text `raw`, by the cell's type.
+fn raw_value<'a>(kind: Kind, raw: &'a str, strings: &SharedStrings) -> Option<Value<'a>> {
+    if raw.is_empty() {
+        return None;
+    }
+    match kind {
+        Kind::Shared => {
+            // calamine takes a string index it cannot read as the first.
+            let index = raw.parse::<usize>().unwrap_or(0);
+            strings.get(index).map(|_| Value::Shared(index))
+        }
+        Kind::Bool => match raw.trim() {
+            "" => None,
+            v => Some(Value::Bool(v == "1" || v.eq_ignore_ascii_case("true"))),
+        },
+        // An error zcel does not know at all is kept as `#N/A`.
+        Kind::Error => Some(Value::Error(
+            CellError::parse(raw.trim()).unwrap_or(CellError::NA),
+        )),
+        _ => match raw.parse::<f64>() {
+            Ok(n) => Some(Value::Number(n, raw)),
+            // Without a type, text that is not a number is text.
+            Err(_) if kind == Kind::Default => Some(Value::Text(raw.to_owned())),
+            Err(_) => None,
+        },
+    }
+}
+
+/// Reads the first text of the `<v>` whose start tag was just read into
+/// `out`, and skips the rest of it.
+fn first_text<R: BufRead>(reader: &mut Reader<R>, buf: &mut Vec<u8>, out: &mut String) {
+    buf.clear();
+    match reader.read_event_into(buf) {
+        Ok(Event::Text(t)) => out.push_str(&t),
+        Ok(Event::End(_)) | Ok(Event::Eof) | Err(_) => return,
+        _ => {}
+    }
+    skip(reader, "v", buf);
+}
+
+/// Skips to the end of the element whose start tag, with local name
+/// `local`, was just read.
+fn skip<R: BufRead>(reader: &mut Reader<R>, local: &str, buf: &mut Vec<u8>) {
+    let mut depth = 0u32;
+    loop {
+        buf.clear();
+        match reader.read_event_into(buf) {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == local => depth += 1,
+            Ok(Event::End(e)) if e.local_name().as_ref() == local => {
+                if depth == 0 {
+                    return;
+                }
+                depth -= 1;
+            }
+            Ok(Event::Eof) | Err(_) => return,
+            _ => {}
+        }
+    }
+}
+
+/// A cell reference (`B7`) as zero-based `(row, col)`, without checking
+/// it against the sheet's size.
+pub(crate) fn position(r: &str) -> Option<(u32, u32)> {
+    let bytes = r.as_bytes();
+    let letters = bytes.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    if letters == 0 || letters > 4 {
+        return None;
+    }
+    let digits = &bytes[letters..];
+    if digits.is_empty() || digits.len() > 9 || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let col = bytes[..letters].iter().fold(0u32, |n, b| {
+        n * 26 + u32::from(b.to_ascii_uppercase() - b'A') + 1
+    });
+    let row = digits
+        .iter()
+        .fold(0u32, |n, b| n * 10 + u32::from(b - b'0'));
+    Some((row.checked_sub(1)?, col - 1))
+}
+
+/// The top left of a range (`A1:B9`) a shared formula's master names.
+fn dimension_start(range: &str) -> Option<(u32, u32)> {
+    position(range.split(':').next()?)
+}
+
+/// The range of an array formula's `ref`.
+fn array_range(text: &str) -> Option<CellRange> {
+    let (a, b) = text.split_once(':').unwrap_or((text, text));
+    let cell = |s: &str| s.replace('$', "").parse::<CellRef>().ok();
+    Some(CellRange::new(cell(a)?, cell(b)?))
+}
+
+/// The typed input and value of a cell's stored value, as loading puts it
+/// in the book.
+pub(crate) enum Stored<'a> {
+    /// A constant: the input that types it and the value it gives.
+    Value(Cow<'a, str>, CellValue),
+    /// Input whose value only parsing it gives: numbers too large to be
+    /// numbers here, which become text.
+    Typed(String),
+}
+
+impl Stored<'_> {
+    /// The input, as [`zcel_core::Book::apply_inputs`] would store it.
+    pub(crate) fn input(&self) -> &str {
+        match self {
+            Self::Value(input, _) => input,
+            Self::Typed(input) => input,
+        }
+    }
+}
+
+/// What `value` stores.
+pub(crate) fn stored<'a>(value: &'a Value<'_>, strings: &'a SharedStrings) -> Stored<'a> {
+    match value {
+        Value::Number(n, raw) => {
+            if !n.is_finite() {
+                return Stored::Typed(n.to_string());
+            }
+            let input = if is_shortest(raw) {
+                Cow::Borrowed(*raw)
+            } else {
+                Cow::Owned(n.to_string())
+            };
+            Stored::Value(input, CellValue::Number(*n))
+        }
+        Value::Shared(i) => {
+            let input = strings.input(*i).unwrap_or_default();
+            let text = strings.get(*i).unwrap_or_default();
+            Stored::Value(Cow::Borrowed(input), CellValue::Text(text.to_owned()))
+        }
+        Value::Text(s) => Stored::Value(Cow::Owned(text_input(s)), CellValue::Text(s.clone())),
+        Value::Bool(b) => Stored::Value(
+            Cow::Borrowed(if *b { "TRUE" } else { "FALSE" }),
+            CellValue::Bool(*b),
+        ),
+        Value::Error(e) => Stored::Value(Cow::Borrowed(e.as_str()), CellValue::Error(*e)),
+    }
+}
+
+/// Whether `raw` is how Rust writes the number it reads as, so it can be
+/// stored as it is: plain decimal digits, no exponent, no leading zeros
+/// or trailing fractional zeros, and at most 15 significant digits, few
+/// enough that no shorter text reads as the same number.
+fn is_shortest(raw: &str) -> bool {
+    let digits = raw.strip_prefix('-').unwrap_or(raw);
+    let (int, frac) = match digits.split_once('.') {
+        Some((int, frac)) => {
+            if frac.is_empty() || frac.ends_with('0') {
+                return false;
+            }
+            (int, frac)
+        }
+        None => (digits, ""),
+    };
+    let plain = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if int.is_empty() || !plain(int) || !plain(frac) || (int.len() > 1 && int.starts_with('0')) {
+        return false;
+    }
+    let significant = int.trim_start_matches('0').len()
+        + if int.trim_start_matches('0').is_empty() {
+            frac.trim_start_matches('0').len()
+        } else {
+            frac.len()
+        };
+    significant <= 15 && raw != "-0"
+}
+
+/// Every occupied cell of the sheet named `sheet` in the package at
+/// `path`, as typed input, or `None` if the package or the sheet cannot
+/// be found. For the comparison with cached values, which reads a sheet
+/// calamine refuses this way.
+pub(crate) fn read_inputs(path: &Path, sheet: &str) -> Option<Vec<(CellRef, String)>> {
+    let archive = Archive::open(path).ok()?;
+    let entry = archive
+        .sheet_entries()?
+        .into_iter()
+        .find(|(name, _)| name == sheet)?
+        .1;
+    let strings = read_shared_strings(&archive, "xl/sharedStrings.xml");
+    let mut out = Vec::new();
+    archive
+        .stream(&entry, |source| {
+            read_sheet::<()>(source, &strings, &mut |cell| {
+                if let (Some(at), Some(value)) = (cell.at(), &cell.value) {
+                    out.push((at, stored(value, &strings).input().to_owned()));
+                }
+                Ok(())
+            })
+        })?
+        .ok()?;
+    Some(out)
 }
 
 #[cfg(test)]
@@ -163,14 +867,84 @@ mod tests {
         s.parse().unwrap()
     }
 
+    fn strings_of(xml: &str) -> SharedStrings {
+        let mut reader = xml_reader(xml.as_bytes());
+        let mut texts = Vec::new();
+        let mut rich = 0;
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) if e.local_name().as_ref() == "si" => {
+                    let closing = e.name().as_ref().to_owned();
+                    let (text, runs) = read_string(&mut reader, &closing);
+                    rich += usize::from(runs > 1);
+                    texts.push(text);
+                }
+                Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => texts.push(String::new()),
+                Ok(Event::Eof) | Err(_) => break,
+                _ => {}
+            }
+        }
+        SharedStrings::new(texts, rich)
+    }
+
+    /// Each cell of a worksheet as `(cell, input, formula)`, and what the
+    /// pass left for the other readers.
+    fn cells_of(
+        xml: &str,
+        strings: &SharedStrings,
+    ) -> (Vec<(CellRef, String, Option<String>)>, SheetRead) {
+        let mut cells = Vec::new();
+        let read = read_sheet::<()>(&mut xml.as_bytes(), strings, &mut |cell| {
+            let input = cell
+                .value
+                .as_ref()
+                .map(|v| stored(v, strings).input().to_owned())
+                .unwrap_or_default();
+            cells.push((cell.at().unwrap(), input, cell.formula.clone()));
+            Ok(())
+        })
+        .unwrap();
+        (cells, read)
+    }
+
+    #[test]
+    fn reads_shared_strings_as_calamine_does() {
+        let strings = strings_of(
+            r#"<sst><si><t>Item</t></si><si><r><t xml:space="preserve">Two </t></r><r><rPr/><t>runs</t></r><rPh><t>skip</t></rPh></si><si><t>a &amp; b &#x41;</t></si><si/><si><t xml:space="preserve"> kept </t></si><si><t> trimmed
+</t></si><si><t>line_x000D__x000A_break _x005F_x0041_</t></si><si><t>&#x1F600;_xD83D__xDE00_</t></si></sst>"#,
+        );
+        let texts: Vec<&str> = (0..8).map(|i| strings.get(i).unwrap()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Item",
+                "Two runs",
+                "a & b A",
+                "",
+                " kept ",
+                "trimmed",
+                "line\r\nbreak _x0041_",
+                "\u{1F600}\u{1F600}"
+            ]
+        );
+        assert_eq!(strings.rich, 1);
+    }
+
+    #[test]
+    fn rich_strings_have_more_than_one_run() {
+        let xml = r#"<sst><si><t>plain</t></si><si><r><t>one run</t></r></si><si><r><t>two</t></r><r><rPr><b/></rPr><t> runs</t></r></si></sst>"#;
+        assert_eq!(strings_of(xml).rich, 1);
+    }
+
     #[test]
     fn reads_every_kind_of_cell_value() {
-        let strings = shared_strings(
-            r#"<sst><si><t>Item</t></si><si><r><t>Two </t></r><r><rPr/><t>runs</t></r><rPh><t>skip</t></rPh></si><si><t>a &amp; b &#x41;</t></si><si/></sst>"#,
+        let strings = strings_of(
+            r#"<sst><si><t>Item</t></si><si><t>=not a formula</t></si><si><t>12</t></si></sst>"#,
         );
-        assert_eq!(strings, ["Item", "Two runs", "a & b A", ""]);
-        let sheet = r#"<worksheet><sheetData>
-            <row r="1">
+        let sheet = r#"<worksheet><dimension ref="A1:N1"/><sheetData>
+            <row r="1" spans="1:14">
               <c r="A1" t="s"><v>0</v></c>
               <c r="B1" t="s"><v>1</v></c>
               <c r="C1"><v>1200.5</v></c>
@@ -182,16 +956,20 @@ mod tests {
               <c r="I1" t="inlineStr"><is><t>in &lt;line&gt;</t></is></c>
               <c r="J1" s="3"/>
               <c r="K1" t="str"><f>""</f><v></v></c>
-              <c r="L1" t="e"><v>#FIELD!</v></c>
-              <c r="L2" t="e"><v>#NULL!</v></c>
-              <c r="L3" t="e"><v>#FUTURE!</v></c>
+              <c r="L1" t="e"><v>#FUTURE!</v></c>
               <c r="M1" t="d"><v>2026-11-08</v></c>
-              <c r="N1"><v>12</v></c>
+              <c r="N1" t="s"><v>2</v></c>
+              <c r="O1"><v>0.30000000000000004</v></c>
+              <c r="P1"><v>1E-3</v></c>
+              <c r="Q1"><v>007</v></c>
+              <c r="R1"><v>TRUE</v></c>
+              <c r="S1" t="str"><v> padded </v></c>
             </row></sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>"#;
-        let cells = sheet_inputs(sheet.as_bytes(), &strings);
-        let want: Vec<(CellRef, String)> = [
+        let (cells, read) = cells_of(sheet, &strings);
+        let inputs: Vec<(CellRef, &str)> = cells.iter().map(|(a, i, _)| (*a, i.as_str())).collect();
+        let want: Vec<(CellRef, &str)> = [
             ("A1", "Item"),
-            ("B1", "Two runs"),
+            ("B1", "'=not a formula"),
             ("C1", "1200.5"),
             ("D1", "7"),
             ("E1", "TRUE"),
@@ -199,15 +977,154 @@ mod tests {
             ("G1", "#N/A"),
             ("H1", "Item!"),
             ("I1", "in <line>"),
-            ("L1", "#FIELD!"),
-            ("L2", "#NULL!"),
-            ("L3", "#N/A"),
+            ("K1", "'"),
+            ("L1", "#N/A"),
             ("M1", "'2026-11-08"),
-            ("N1", "12"),
+            ("N1", "'12"),
+            ("O1", "0.30000000000000004"),
+            ("P1", "0.001"),
+            ("Q1", "7"),
+            ("R1", "'TRUE"),
+            ("S1", " padded "),
         ]
         .iter()
-        .map(|(a, v)| (at(a), (*v).to_owned()))
+        .map(|(a, v)| (at(a), *v))
         .collect();
-        assert_eq!(cells, want);
+        assert_eq!(inputs, want);
+        assert_eq!(cells[5].2.as_deref(), Some("SORT(X1:X3)"));
+        assert_eq!(read.styles, [(at("J1"), 3)]);
+        assert_eq!(
+            read.skeleton,
+            r#"<worksheet><dimension ref="A1:N1"/><sheetData></sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>"#
+        );
+    }
+
+    #[test]
+    fn shared_formulas_follow_their_master() {
+        let sheet = r#"<worksheet><sheetData>
+            <row r="2"><c r="B2"><f t="shared" ref="B2:B4" si="0">A2*$C$1+SUM(A$1:A2)</f><v>1</v></c></row>
+            <row r="3"><c r="B3"><f t="shared" si="0"/><v>2</v></c></row>
+            <row r="4"><c r="B4"><f t="shared" si="0"></f><v>3</v></c><c r="C4"><f t="shared" si="7"/><v>9</v></c></row>
+            </sheetData></worksheet>"#;
+        let (cells, _) = cells_of(sheet, &SharedStrings::default());
+        let formulas: Vec<(CellRef, Option<&str>)> =
+            cells.iter().map(|(a, _, f)| (*a, f.as_deref())).collect();
+        assert_eq!(
+            formulas,
+            [
+                (at("B2"), Some("A2*$C$1+SUM(A$1:A2)")),
+                (at("B3"), Some("A3*$C$1+SUM(A$1:A3)")),
+                (at("B4"), Some("A4*$C$1+SUM(A$1:A4)")),
+                // A follower whose master is missing keeps its value only.
+                (at("C4"), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn cells_without_a_reference_follow_the_one_before() {
+        let sheet = r#"<worksheet><sheetData>
+            <row r="3"><c><v>1</v></c><c><v>2</v></c><c r="E3"><v>3</v></c><c><v>4</v></c></row>
+            <row><c><v>5</v></c></row>
+            <row r="9"/>
+            <row><c t="inlineStr"><is><r><t>a</t></r><r><t>b</t></r></is></c></row>
+            </sheetData></worksheet>"#;
+        let (cells, _) = cells_of(sheet, &SharedStrings::default());
+        let got: Vec<(CellRef, &str)> = cells.iter().map(|(a, i, _)| (*a, i.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                (at("A3"), "1"),
+                (at("B3"), "2"),
+                (at("E3"), "3"),
+                (at("F3"), "4"),
+                (at("A4"), "5"),
+                (at("A10"), "ab"),
+            ]
+        );
+    }
+
+    #[test]
+    fn array_formulas_rows_and_metadata_are_noted() {
+        let sheet = r#"<worksheet><sheetData>
+            <row r="1" ht="30" customHeight="1" hidden="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">SEQUENCE(3)</f><v>1</v></c></row>
+            <row r="2" s="4" customFormat="1"><c r="A2" t="e" vm="2"><v>#VALUE!</v></c></row>
+            <row r="3" spans="1:1"><c r="A3"><v>3</v></c></row>
+            </sheetData></worksheet>"#;
+        let mut seen = Vec::new();
+        let read = read_sheet::<()>(
+            &mut sheet.as_bytes(),
+            &SharedStrings::default(),
+            &mut |cell| {
+                seen.push(cell.clone().into_static());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(seen[0].array, Some(CellRange::new(at("A1"), at("A3"))));
+        assert!(seen[0].dynamic);
+        assert_eq!(seen[1].error_metadata, Some(2));
+        assert_eq!(seen[2].error_metadata, None);
+        assert_eq!(
+            read.rows,
+            [
+                RowRecord {
+                    row: 1,
+                    hidden: true,
+                    height: Some(30.),
+                    custom_height: true,
+                    ..RowRecord::default()
+                },
+                RowRecord {
+                    row: 2,
+                    custom_format: true,
+                    style: Some(4),
+                    ..RowRecord::default()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn far_apart_cells_take_no_room_between_them() {
+        let sheet = r#"<worksheet><dimension ref="A1:XFD1048576"/><sheetData>
+            <row r="1"><c r="A1"><v>1</v></c></row>
+            <row r="1048576"><c r="XFD1048576"><v>2</v></c></row>
+            </sheetData></worksheet>"#;
+        let (cells, _) = cells_of(sheet, &SharedStrings::default());
+        assert_eq!(cells.len(), 2);
+        assert_eq!(cells[1].0, CellRef::new(1_048_575, 16_383));
+    }
+
+    #[test]
+    fn numbers_are_stored_as_written_when_that_is_how_they_read() {
+        for (raw, shortest) in [
+            ("1", true),
+            ("-12.5", true),
+            ("0.001", true),
+            ("123456789012345", true),
+            ("1234567890123456", false),
+            ("0.30000000000000004", false),
+            ("1.50", false),
+            ("01", false),
+            ("1e3", false),
+            ("1.", false),
+            (".5", false),
+            ("-0", false),
+        ] {
+            assert_eq!(is_shortest(raw), shortest, "{raw}");
+            if shortest {
+                assert_eq!(raw.parse::<f64>().unwrap().to_string(), raw);
+            }
+        }
+    }
+
+    impl CellRecord<'_> {
+        fn into_static(self) -> CellRecord<'static> {
+            CellRecord {
+                value: None,
+                ..self
+            }
+        }
     }
 }

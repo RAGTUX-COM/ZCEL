@@ -4,9 +4,7 @@
 //! from the worksheet parts.
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::BufRead;
-use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
@@ -17,9 +15,9 @@ use rust_xlsxwriter::{
 };
 use zcel_core::validation::{ErrorStyle, ValidationKind, ValidationOp};
 use zcel_core::{Book, CellRange, CellRef, DataValidation, MAX_COLS, MAX_ROWS, SheetId, formula};
-use zip::ZipArchive;
 
-use crate::layout::{attributes, read_entry};
+use crate::archive::Archive;
+use crate::layout::attributes;
 use crate::report::{LoadReport, NotUnderstood};
 
 /// Longest alert and input titles Excel accepts, in UTF-16 units.
@@ -37,10 +35,9 @@ pub struct FileValidation {
 
 /// Every worksheet's rules, by sheet name, or `None` if the package
 /// cannot be read.
-pub fn read_validations(path: &Path) -> Option<HashMap<String, Vec<FileValidation>>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?;
-    let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?;
+pub(crate) fn read_validations(archive: &Archive) -> Option<HashMap<String, Vec<FileValidation>>> {
+    let workbook = archive.read_entry("xl/workbook.xml")?;
+    let rels = archive.read_entry("xl/_rels/workbook.xml.rels")?;
     let targets: HashMap<String, String> = elements(&rels, "Relationship")
         .into_iter()
         .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
@@ -61,10 +58,10 @@ pub fn read_validations(path: &Path) -> Option<HashMap<String, Vec<FileValidatio
             Some(absolute) => absolute.to_owned(),
             None => format!("xl/{target}"),
         };
-        let Ok(file) = zip.by_name(&entry) else {
+        let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let rules = sheet_validations(std::io::BufReader::new(file));
+        let rules = sheet_validations(xml.as_bytes());
         if !rules.is_empty() {
             out.insert(name.clone(), rules);
         }
@@ -72,12 +69,17 @@ pub fn read_validations(path: &Path) -> Option<HashMap<String, Vec<FileValidatio
     Some(out)
 }
 
-/// Adds the rules read from `path` to the book's sheets (`sheets` pairs
-/// each sheet's name in the file with its id). Rules whose formulas we
-/// cannot parse, such as references to other workbooks, are left out
+/// Adds the rules read from the package to the book's sheets (`sheets`
+/// pairs each sheet's name in the file with its id). Rules whose formulas
+/// we cannot parse, such as references to other workbooks, are left out
 /// and reported.
-pub fn load(path: &Path, book: &mut Book, sheets: &[(String, SheetId)], report: &mut LoadReport) {
-    let Some(mut rules) = read_validations(path) else {
+pub(crate) fn load(
+    archive: &Archive,
+    book: &mut Book,
+    sheets: &[(String, SheetId)],
+    report: &mut LoadReport,
+) {
+    let Some(mut rules) = read_validations(archive) else {
         report.unreadable("data validation");
         return;
     };

@@ -1,0 +1,456 @@
+//! The zip package an xlsx file is, opened once for everything loading
+//! reads from it. The file is read into memory a single time, each part is
+//! inflated at most once, and the archive is refused when it is larger
+//! than any workbook zcel can hold, which is what a zip bomb looks like.
+//!
+//! The limits are checked against the sizes the archive declares when it
+//! is opened, and again against the bytes each entry actually inflates
+//! to, since a crafted archive can declare anything.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::fmt;
+use std::io::{BufRead, BufReader, Cursor, Read};
+use std::path::Path;
+use std::rc::Rc;
+
+use zip::ZipArchive;
+
+use crate::Error;
+use crate::layout::elements;
+
+/// Most entries a package may have. A workbook has a part per sheet,
+/// drawing, chart, table and comment list and a few more for the book;
+/// even very large ones stay in the thousands.
+pub const MAX_ENTRIES: usize = 100_000;
+
+/// Most bytes the entries of a package may inflate to, all together. A
+/// sheet that fills this much XML holds far more cells than the book can
+/// keep in memory.
+pub const MAX_UNCOMPRESSED: u64 = 4 << 30;
+
+/// Highest ratio of an entry's inflated size to its compressed size, for
+/// entries larger than [`RATIO_FLOOR`]. Real worksheet XML compresses
+/// between 3 and 30 times; deflate tops out near 1,032, which is where
+/// zip bombs sit.
+pub const MAX_RATIO: u64 = 400;
+
+/// Entries that inflate to no more than this are not held to
+/// [`MAX_RATIO`]: a small part of repeated markup can compress very well,
+/// and cannot exhaust memory however well it compresses.
+pub const RATIO_FLOOR: u64 = 32 << 20;
+
+/// Which limit a package went past (see [`Error::PackageTooLarge`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageLimit {
+    /// It has this many entries, more than [`MAX_ENTRIES`].
+    Entries(usize),
+    /// Its entries inflate to more than [`MAX_UNCOMPRESSED`] bytes.
+    Uncompressed,
+    /// This entry inflates to more than [`MAX_RATIO`] times its size.
+    Ratio(String),
+    /// This entry inflates to more bytes than the archive says it holds.
+    Undeclared(String),
+}
+
+impl fmt::Display for PackageLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Entries(n) => write!(
+                f,
+                "the file holds {n} parts, more than the {MAX_ENTRIES} zcel opens"
+            ),
+            Self::Uncompressed => write!(
+                f,
+                "the file unpacks to more than {} GB, more than zcel opens",
+                MAX_UNCOMPRESSED >> 30
+            ),
+            Self::Ratio(name) => write!(
+                f,
+                "{name} unpacks to more than {MAX_RATIO} times its packed size, \
+                 which is how a zip bomb looks"
+            ),
+            Self::Undeclared(name) => write!(
+                f,
+                "{name} unpacks to more than the file says it holds, \
+                 which is how a zip bomb looks"
+            ),
+        }
+    }
+}
+
+/// An opened package.
+pub(crate) struct Archive {
+    zip: RefCell<ZipArchive<Cursor<Vec<u8>>>>,
+    /// Entry indexes by name lowercased with `/` separators, for parts a
+    /// relationship names in another case, which calamine finds too.
+    folded: HashMap<String, usize>,
+    /// Parts read as text so far; `None` for one that is missing or not
+    /// UTF-8.
+    texts: RefCell<HashMap<String, Option<Rc<str>>>>,
+    /// Worksheets whose cells were read already, as they are without the
+    /// rows of their `<sheetData>`, which is all the other readers need.
+    skeletons: RefCell<HashMap<String, Rc<str>>>,
+    /// Bytes inflated so far.
+    inflated: Cell<u64>,
+    /// The first limit an entry went past while inflating.
+    exceeded: RefCell<Option<PackageLimit>>,
+    sheets: OnceCell<Option<Vec<(String, String)>>>,
+}
+
+impl Archive {
+    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
+        Self::from_bytes(std::fs::read(path)?)
+    }
+
+    /// Opens the package held in `bytes`, refusing one past the limits.
+    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Result<Self, Error> {
+        let zip = ZipArchive::new(Cursor::new(bytes))
+            .map_err(|e| Error::from(calamine::Error::Xlsx(calamine::XlsxError::Zip(e))))?;
+        check_declared(&zip)?;
+        let folded = zip
+            .file_names()
+            .enumerate()
+            .filter_map(|(i, name)| Some((fold(&name.ok()?), i)))
+            .collect();
+        Ok(Self {
+            zip: RefCell::new(zip),
+            folded,
+            texts: RefCell::default(),
+            skeletons: RefCell::default(),
+            inflated: Cell::new(0),
+            exceeded: RefCell::new(None),
+            sheets: OnceCell::new(),
+        })
+    }
+
+    /// Fails if an entry went past a limit while inflating. Readers that
+    /// met it saw the part as missing, so loading must not carry on.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        match self.exceeded.borrow().clone() {
+            Some(limit) => Err(Error::PackageTooLarge(limit)),
+            None => Ok(()),
+        }
+    }
+
+    /// The names of every entry.
+    pub(crate) fn names(&self) -> Vec<String> {
+        self.zip
+            .borrow()
+            .file_names()
+            .filter_map(|n| n.ok().map(|n| n.into_owned()))
+            .collect()
+    }
+
+    fn index_of(&self, name: &str) -> Option<usize> {
+        self.zip
+            .borrow()
+            .index_for_name(name)
+            .or_else(|| self.folded.get(&fold(name)).copied())
+    }
+
+    /// Calls `read` with the entry's inflated bytes as they stream out,
+    /// and returns what it returns; `None` if there is no such entry.
+    pub(crate) fn stream<T>(
+        &self,
+        name: &str,
+        read: impl FnOnce(&mut dyn BufRead) -> T,
+    ) -> Option<T> {
+        let index = self.index_of(name)?;
+        let mut zip = self.zip.borrow_mut();
+        let file = zip.by_index(index).ok()?;
+        let entry = Limited {
+            declared: file.size(),
+            compressed: file.compressed_size(),
+            name: file.name().map(|n| n.into_owned()).unwrap_or_default(),
+            inner: file,
+            read: 0,
+            archive: self,
+        };
+        let mut reader = BufReader::with_capacity(64 << 10, entry);
+        Some(read(&mut reader))
+    }
+
+    /// The part as text: for a worksheet whose cells were read, without
+    /// them. `None` if there is no such part or it is not UTF-8.
+    pub(crate) fn read_entry(&self, name: &str) -> Option<Rc<str>> {
+        if let Some(xml) = self.skeletons.borrow().get(name) {
+            return Some(xml.clone());
+        }
+        if let Some(text) = self.texts.borrow().get(name) {
+            return text.clone();
+        }
+        let text = self
+            .stream(name, |r| {
+                let mut bytes = Vec::new();
+                r.read_to_end(&mut bytes).ok()?;
+                String::from_utf8(bytes).ok()
+            })
+            .flatten()
+            .map(Rc::from);
+        self.texts
+            .borrow_mut()
+            .insert(name.to_owned(), text.clone());
+        text
+    }
+
+    /// Records what a worksheet is without its cells, once they are read,
+    /// for the readers that come after.
+    pub(crate) fn set_skeleton(&self, name: &str, xml: String) {
+        self.skeletons
+            .borrow_mut()
+            .insert(name.to_owned(), xml.into());
+    }
+
+    /// Each sheet's name and the entry holding it, in tab order, from the
+    /// workbook part and its relationships.
+    pub(crate) fn sheet_entries(&self) -> Option<Vec<(String, String)>> {
+        self.sheets
+            .get_or_init(|| {
+                let workbook = self.read_entry("xl/workbook.xml")?;
+                let rels = self.read_entry("xl/_rels/workbook.xml.rels")?;
+                let targets: HashMap<String, String> = elements(&rels, "Relationship")
+                    .into_iter()
+                    .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
+                    .collect();
+                let mut entries = Vec::new();
+                for mut sheet in elements(&workbook, "sheet") {
+                    let Some(name) = sheet.remove("name") else {
+                        continue;
+                    };
+                    // The relationship id attribute is namespaced, usually `r:id`.
+                    let Some(target) = sheet
+                        .iter()
+                        .find(|(k, _)| k.ends_with(":id"))
+                        .and_then(|(_, id)| targets.get(id))
+                    else {
+                        continue;
+                    };
+                    let entry = match target.strip_prefix('/') {
+                        Some(absolute) => absolute.to_owned(),
+                        None => format!("xl/{target}"),
+                    };
+                    entries.push((name, entry));
+                }
+                Some(entries)
+            })
+            .clone()
+    }
+
+    fn exceed(&self, limit: PackageLimit) -> std::io::Error {
+        let message = limit.to_string();
+        self.exceeded.borrow_mut().get_or_insert(limit);
+        std::io::Error::other(message)
+    }
+}
+
+/// A name as [`Archive::folded`] keys it.
+fn fold(name: &str) -> String {
+    name.replace('\\', "/").to_ascii_lowercase()
+}
+
+/// Refuses an archive whose declared entries go past the limits, before
+/// anything is inflated.
+pub(crate) fn check_declared<R: Read + std::io::Seek>(zip: &ZipArchive<R>) -> Result<(), Error> {
+    if zip.len() > MAX_ENTRIES {
+        return Err(Error::PackageTooLarge(PackageLimit::Entries(zip.len())));
+    }
+    let mut total: u64 = 0;
+    for i in 0..zip.len() {
+        let Ok(entry) = zip.by_index_data(i) else {
+            continue;
+        };
+        let size = entry.size();
+        total = total.saturating_add(size);
+        if total > MAX_UNCOMPRESSED {
+            return Err(Error::PackageTooLarge(PackageLimit::Uncompressed));
+        }
+        if over_ratio(size, entry.compressed_size()) {
+            let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
+            return Err(Error::PackageTooLarge(PackageLimit::Ratio(name)));
+        }
+    }
+    Ok(())
+}
+
+/// Checks the zip archive in `bytes`, if it is one, against the limits.
+pub(crate) fn check_bytes(bytes: &[u8]) -> Result<(), Error> {
+    match ZipArchive::new(Cursor::new(bytes)) {
+        Ok(zip) => check_declared(&zip),
+        Err(_) => Ok(()),
+    }
+}
+
+fn over_ratio(size: u64, compressed: u64) -> bool {
+    size > RATIO_FLOOR && size > compressed.saturating_mul(MAX_RATIO)
+}
+
+/// An entry being inflated, held to the limits byte by byte.
+struct Limited<'a, R> {
+    inner: R,
+    name: String,
+    declared: u64,
+    compressed: u64,
+    read: u64,
+    archive: &'a Archive,
+}
+
+impl<R: Read> Read for Limited<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        // The zip reader stops at the declared size itself, with an error
+        // that would otherwise look like a damaged part.
+        let n = self.inner.read(buf).map_err(|e| {
+            let past_declared = e.kind() == std::io::ErrorKind::InvalidData
+                && e.to_string().contains("declared uncompressed size");
+            if past_declared {
+                self.archive
+                    .exceed(PackageLimit::Undeclared(self.name.clone()))
+            } else {
+                e
+            }
+        })?;
+        let added = n as u64;
+        self.read += added;
+        let total = self.archive.inflated.get() + added;
+        self.archive.inflated.set(total);
+        if self.read > self.declared {
+            return Err(self
+                .archive
+                .exceed(PackageLimit::Undeclared(self.name.clone())));
+        }
+        if total > MAX_UNCOMPRESSED {
+            return Err(self.archive.exceed(PackageLimit::Uncompressed));
+        }
+        if over_ratio(self.read, self.compressed) {
+            return Err(self.archive.exceed(PackageLimit::Ratio(self.name.clone())));
+        }
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in entries {
+            out.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            out.write_all(bytes).unwrap();
+        }
+        out.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn reads_parts_once_and_finds_them_in_any_case() {
+        let bytes = zip_of(&[("xl/workbook.xml", b"<workbook/>"), ("xl/Other.xml", b"x")]);
+        let archive = Archive::from_bytes(bytes).unwrap();
+        assert_eq!(
+            archive.read_entry("xl/workbook.xml").as_deref(),
+            Some("<workbook/>")
+        );
+        assert_eq!(archive.read_entry("xl/other.xml").as_deref(), Some("x"));
+        assert_eq!(archive.read_entry("xl/missing.xml"), None);
+        let inflated = archive.inflated.get();
+        archive.read_entry("xl/workbook.xml");
+        assert_eq!(archive.inflated.get(), inflated, "the part was kept");
+        archive.check().unwrap();
+    }
+
+    #[test]
+    fn refuses_too_many_entries() {
+        let names: Vec<String> = (0..=MAX_ENTRIES).map(|i| format!("p{i}")).collect();
+        let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+        let err = Archive::from_bytes(zip_of(&entries)).err().unwrap();
+        assert!(matches!(
+            err,
+            Error::PackageTooLarge(PackageLimit::Entries(n)) if n == MAX_ENTRIES + 1
+        ));
+        assert!(err.to_string().contains("parts"), "{err}");
+    }
+
+    #[test]
+    fn refuses_an_entry_that_compresses_like_a_bomb() {
+        // Zeros deflate about a thousand times over.
+        let zeros = vec![0u8; (RATIO_FLOOR + (1 << 20)) as usize];
+        let err = Archive::from_bytes(zip_of(&[("xl/worksheets/sheet1.xml", &zeros)]))
+            .err()
+            .unwrap();
+        assert_eq!(
+            err.to_string(),
+            "xl/worksheets/sheet1.xml unpacks to more than 400 times its packed size, \
+             which is how a zip bomb looks"
+        );
+        // Below the floor the same ratio is fine.
+        let small = vec![0u8; 1 << 20];
+        Archive::from_bytes(zip_of(&[("a.xml", &small)])).unwrap();
+    }
+
+    /// The archive with the inflated size its central directory declares
+    /// for every entry replaced by `size`, and the compressed size by
+    /// `compressed` when given, keeping the data as it is.
+    fn declaring(mut bytes: Vec<u8>, size: u32, compressed: Option<u32>) -> Vec<u8> {
+        let mut i = 0;
+        while i + 46 <= bytes.len() {
+            // Local headers hold the sizes 4 bytes earlier than central
+            // directory entries do.
+            let at = match bytes[i..i + 4] {
+                [0x50, 0x4b, 0x03, 0x04] => i + 14,
+                [0x50, 0x4b, 0x01, 0x02] => i + 16,
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            if let Some(compressed) = compressed {
+                bytes[at + 4..at + 8].copy_from_slice(&compressed.to_le_bytes());
+            }
+            bytes[at + 8..at + 12].copy_from_slice(&size.to_le_bytes());
+            i += 30;
+        }
+        bytes
+    }
+
+    #[test]
+    fn holds_entries_to_what_they_declare_while_inflating() {
+        let text = "<sst>".to_owned() + &"<si><t>x</t></si>".repeat(1000) + "</sst>";
+        let bytes = declaring(
+            zip_of(&[("xl/sharedStrings.xml", text.as_bytes())]),
+            100,
+            None,
+        );
+        let archive = Archive::from_bytes(bytes).unwrap();
+        assert_eq!(archive.read_entry("xl/sharedStrings.xml"), None);
+        let err = archive.check().err().unwrap();
+        assert!(matches!(
+            &err,
+            Error::PackageTooLarge(PackageLimit::Undeclared(name)) if name == "xl/sharedStrings.xml"
+        ));
+        assert!(err.to_string().contains("more than the file says"), "{err}");
+    }
+
+    #[test]
+    fn refuses_a_total_past_the_limit_from_declared_sizes() {
+        // Five entries each declaring a gigabyte, holding almost nothing.
+        let entries: Vec<(String, Vec<u8>)> = (0..5)
+            .map(|i| (format!("p{i}.xml"), vec![b'x'; 10]))
+            .collect();
+        let refs: Vec<(&str, &[u8])> = entries
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
+        let bytes = declaring(zip_of(&refs), 1 << 30, Some(1 << 27));
+        let err = Archive::from_bytes(bytes).err().unwrap();
+        assert!(matches!(
+            err,
+            Error::PackageTooLarge(PackageLimit::Uncompressed)
+        ));
+        assert_eq!(
+            err.to_string(),
+            "the file unpacks to more than 4 GB, more than zcel opens"
+        );
+    }
+}

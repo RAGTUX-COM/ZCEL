@@ -5,37 +5,45 @@
 //! whose `errorType` field says which error it really is.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use zcel_core::{CellError, CellRef};
-use zip::ZipArchive;
 
-use crate::layout::{attributes, read_entry, sheet_entries};
+use crate::archive::Archive;
+use crate::layout::attributes;
 
-/// The error each `vm`-tagged error cell really holds, by sheet name.
+/// The error behind each `vm` index the package's error cells use; empty
+/// when it has none of the newer errors.
+pub(crate) fn errors_by_vm(archive: &Archive) -> HashMap<u32, CellError> {
+    let read = || {
+        let metadata = archive.read_entry("xl/metadata.xml")?;
+        let structures = archive.read_entry("xl/richData/rdrichvaluestructure.xml")?;
+        let values = archive.read_entry("xl/richData/rdrichvalue.xml")?;
+        Some(error_by_vm(&metadata, &structures, &values))
+    };
+    read().unwrap_or_default()
+}
+
+/// The error each `vm`-tagged error cell of the package at `path` really
+/// holds, by sheet name.
 pub(crate) fn read_error_metadata(path: &Path) -> HashMap<String, HashMap<CellRef, CellError>> {
     read(path).unwrap_or_default()
 }
 
 fn read(path: &Path) -> Option<HashMap<String, HashMap<CellRef, CellError>>> {
-    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
-    let metadata = read_entry(&mut zip, "xl/metadata.xml")?;
-    let structures = read_entry(&mut zip, "xl/richData/rdrichvaluestructure.xml")?;
-    let values = read_entry(&mut zip, "xl/richData/rdrichvalue.xml")?;
-    let errors = error_by_vm(&metadata, &structures, &values);
+    let archive = Archive::open(path).ok()?;
+    let errors = errors_by_vm(&archive);
     if errors.is_empty() {
         return None;
     }
     let mut out = HashMap::new();
-    for (name, entry) in sheet_entries(&mut zip)? {
-        let Ok(file) = zip.by_name(&entry) else {
+    for (name, entry) in archive.sheet_entries()? {
+        let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let cells: HashMap<CellRef, CellError> = tagged_cells(BufReader::new(file))
+        let cells: HashMap<CellRef, CellError> = tagged_cells(xml.as_bytes())
             .into_iter()
             .filter_map(|(at, vm)| Some((at, *errors.get(&vm)?)))
             .collect();
@@ -236,18 +244,6 @@ fn tagged_cells(source: impl std::io::BufRead) -> Vec<(CellRef, u32)> {
             _ => {}
         }
         buf.clear();
-    }
-}
-
-/// Reads the error each `#VALUE!` input really stands for, patching the
-/// inputs of one sheet in place.
-pub(crate) fn patch_inputs(inputs: &mut [(CellRef, String)], errors: &HashMap<CellRef, CellError>) {
-    for (at, input) in inputs {
-        if input == CellError::Value.as_str()
-            && let Some(e) = errors.get(at)
-        {
-            *input = e.to_string();
-        }
     }
 }
 
