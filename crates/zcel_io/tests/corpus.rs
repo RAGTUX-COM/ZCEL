@@ -97,6 +97,21 @@ fn snapshot(book: &Book, sheet: SheetId) -> Vec<String> {
         "hidden rows {:?}",
         book.hidden_rows(sheet).collect::<Vec<_>>()
     ));
+    // Heights are written in whole pixels of 0.75 points and always as
+    // custom, and one equal to the default is not written at all, so
+    // what survives is the height each row takes.
+    let heights: Vec<(u32, f32)> = book
+        .row_heights(sheet)
+        .map(|(row, _)| (row, (book.row_points(sheet, row) / 0.75).round()))
+        .filter(|(row, px)| {
+            *px != (book.default_row_height(sheet) / 0.75).round()
+                || book.row_height(sheet, *row).is_some_and(|h| !h.custom)
+        })
+        .collect();
+    out.push(format!(
+        "default row height {:?} row heights {heights:?}",
+        (book.default_row_height(sheet) / 0.75).round()
+    ));
     out.push(format!("filter {:?}", book.auto_filter(sheet)));
     out.push(format!("validations {}", book.validations(sheet).len()));
     out.push(format!("conditional {:?}", book.conditional_rules(sheet)));
@@ -176,8 +191,43 @@ fn saving_and_loading_again_keeps_what_the_book_holds() {
     }
 }
 
+/// The styles file as Excel saved it: a wrapped cell, resized rows, a
+/// sheet default and a hidden row, all read.
+#[test]
+fn the_styles_file_has_wrap_text_and_row_heights() {
+    use zcel_core::{HAlign, Rotation, RowHeight};
+    let path = corpus()
+        .into_iter()
+        .find(|p| name(p) == "styles.xlsx")
+        .unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let sheet = book.first_sheet();
+    let at = |s: &str| s.parse::<CellRef>().unwrap();
+    let style = |s: &str| book.style_at(sheet, at(s));
+    assert!(style("B18").wrap, "wrap text");
+    assert!(!style("B17").wrap);
+    assert_eq!(style("B19").indent, 2, "indent 2");
+    assert_eq!(style("B19").h_align, HAlign::Left);
+    assert_eq!(style("B20").rotation, Rotation::Degrees(45), "rotated 45");
+    assert_eq!(style("B21").rotation, Rotation::Stacked, "vertical text");
+    assert!(style("B22").shrink, "shrink");
+    // The seed set the default to 18 and rows 18 and 32 to 40 and 30;
+    // Excel keeps heights in whole pixels, so 40 became 39.75.
+    assert_eq!(book.default_row_height(sheet), 18.);
+    assert_eq!(book.row_height(sheet, 17), Some(RowHeight::custom(39.75)));
+    assert_eq!(book.row_height(sheet, 31), Some(RowHeight::custom(30.)));
+    assert_eq!(book.row_height(sheet, 0), Some(RowHeight::custom(18.)));
+    assert_eq!(
+        book.row_points(sheet, 29),
+        18.,
+        "rows without one take the default"
+    );
+    assert!(book.is_row_hidden(sheet, 32));
+}
+
 /// The 1904 file is what this corpus has for the other date system; the
 /// rest are on 1900.
+
 #[test]
 fn the_1904_file_is_on_the_1904_date_system() {
     for path in corpus() {

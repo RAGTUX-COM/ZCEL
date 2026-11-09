@@ -1,8 +1,8 @@
 //! Reading and writing workbooks as CSV or xlsx.
 //!
 //! xlsx files keep every worksheet, with defined names, number formats,
-//! cell styles, conditional formats, data validation, column widths,
-//! merged cells and dynamic arrays. CSV holds one sheet of values only:
+//! cell styles, conditional formats, data validation, column widths, row
+//! heights, merged cells and dynamic arrays. CSV holds one sheet of values only:
 //! saving writes what cells display, and loading treats every field as
 //! data, never as a formula.
 
@@ -408,6 +408,10 @@ fn read_xlsx(path: &Path) -> Result<Loaded, Error> {
                 for &(col, width) in &layout.widths {
                     book.set_col_width(sheet, col, Some(width));
                 }
+                for &(row, height) in &layout.row_heights {
+                    book.set_row_height(sheet, row, Some(height));
+                }
+                book.set_default_row_height(sheet, layout.default_row_height);
                 book.set_frozen(sheet, layout.frozen);
                 for (at, code) in &layout.formats {
                     let format = parsed
@@ -492,6 +496,17 @@ fn write_xlsx(book: &Book, macros: Option<&macros::Macros>) -> Result<Vec<u8>, E
             let pixels = (f64::from(width) * 7.).round() as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
+        // The writer stores heights in whole pixels of 0.75 points, as
+        // Excel does, and marks every height it writes as custom: a
+        // fitted height comes back as a custom one.
+        let default_height = book.default_row_height(sheet);
+        if default_height != zcel_core::DEFAULT_ROW_POINTS {
+            worksheet.set_default_row_height(f64::from(default_height));
+        }
+        for (row, height) in book.row_heights(sheet) {
+            worksheet.set_row_height(row, f64::from(height.points))?;
+        }
+
         write_filter(book, sheet, worksheet)?;
         validation::write(book, sheet, worksheet)?;
         conditional::write_conditional_formats(book, sheet, worksheet)?;

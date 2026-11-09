@@ -95,6 +95,7 @@ impl GridState {
             data: None,
             names: None,
             validation: None,
+            size: None,
             view: self.view(),
         });
         self.redo.clear();
@@ -131,6 +132,16 @@ impl GridState {
         };
         self.set_style(StylePatch {
             h_align: Some(align),
+            ..StylePatch::default()
+        });
+    }
+
+    /// Wraps the selection's text onto more lines inside its cells, or
+    /// stops wrapping it when the active cell wraps.
+    pub fn toggle_wrap(&mut self) {
+        let wrap = !self.own_style(self.active).wrap;
+        self.set_style(StylePatch {
+            wrap: Some(wrap),
             ..StylePatch::default()
         });
     }
@@ -207,7 +218,7 @@ mod tests {
 
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_viewport(10, 500.);
+        s.set_viewport(10. * crate::state::DEFAULT_ROW_H, 500.);
         s
     }
 
@@ -295,8 +306,15 @@ mod tests {
         s.set_all_borders(None);
         assert!(s.style_at(at("A1")).borders.is_empty());
 
+        s.toggle_wrap();
+        assert!(s.style_at(at("B2")).wrap);
+        s.toggle_wrap();
+        assert!(!s.style_at(at("C3")).wrap, "off when the active cell wraps");
+        s.toggle_wrap();
+
         s.clear_formatting();
         assert!(s.style_at(at("B2")).is_default());
+
         assert_eq!(
             s.display(at("A1")).as_deref(),
             Some("0.125"),

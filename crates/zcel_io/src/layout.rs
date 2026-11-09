@@ -1,6 +1,6 @@
-//! Column widths, cell number formats and styles, hidden rows, the
-//! AutoFilter and frozen panes from an xlsx package, which calamine does
-//! not expose.
+//! Column widths, row heights, cell number formats and styles, hidden
+//! rows, the AutoFilter and frozen panes from an xlsx package, which
+//! calamine does not expose.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -9,7 +9,7 @@ use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
-use zcel_core::{AutoFilter, CellRange, CellRef, CellStyle, ColumnFilter, Frozen};
+use zcel_core::{AutoFilter, CellRange, CellRef, CellStyle, ColumnFilter, Frozen, RowHeight};
 use zip::ZipArchive;
 
 /// Column ranges wider than this are styling for "every other column", not
@@ -21,6 +21,10 @@ const MAX_SPAN: u32 = 256;
 pub struct SheetLayout {
     /// Column widths in characters, as stored in the file.
     pub widths: Vec<(u32, f32)>,
+    /// Heights of the zero-based rows that have one, in points.
+    pub row_heights: Vec<(u32, RowHeight)>,
+    /// The height of the other rows, in points, when the sheet says.
+    pub default_row_height: Option<f32>,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
@@ -238,14 +242,34 @@ fn sheet_layout(
                         layout.frozen = frozen_pane(&attributes(&e), top_left);
                     }
                 }
+                "sheetFormatPr" => {
+                    layout.default_row_height = attributes(&e)
+                        .get("defaultRowHeight")
+                        .and_then(|h| h.parse::<f32>().ok())
+                        .filter(|h| *h > 0.);
+                }
                 "col" => layout.widths.extend(col_widths(&attributes(&e))),
                 "row" => {
                     let attrs = attributes(&e);
-                    let hidden =
-                        matches!(attrs.get("hidden").map(String::as_str), Some("1" | "true"));
+                    let on = |key: &str| {
+                        matches!(attrs.get(key).map(String::as_str), Some("1" | "true"))
+                    };
                     let row = attrs.get("r").and_then(|r| r.parse::<u32>().ok());
-                    if let (true, Some(row @ 1..)) = (hidden, row) {
-                        layout.hidden_rows.push(row - 1);
+                    if let Some(row @ 1..) = row {
+                        if on("hidden") {
+                            layout.hidden_rows.push(row - 1);
+                        }
+                        let points = attrs
+                            .get("ht")
+                            .and_then(|h| h.parse::<f32>().ok())
+                            .filter(|h| *h >= 0.);
+                        if let Some(points) = points {
+                            let height = RowHeight {
+                                points,
+                                custom: on("customHeight"),
+                            };
+                            layout.row_heights.push((row - 1, height));
+                        }
                     }
                 }
                 "c" => {
@@ -465,6 +489,41 @@ mod tests {
             Frozen::NONE,
             "only the first view counts"
         );
+    }
+
+    #[test]
+    fn reads_row_heights_and_the_sheet_default() {
+        // As Excel writes them: a sheet default, a row someone resized, a
+        // row fitted to its wrapped text, and a hidden row.
+        let xml = r#"<worksheet>
+            <sheetFormatPr baseColWidth="10" defaultRowHeight="18" customHeight="1"/>
+            <sheetData>
+            <row r="1" spans="1:2" ht="18" customHeight="1"><c r="A1"/></row>
+            <row r="18" spans="1:2" ht="39.75" customHeight="1"/>
+            <row r="20" ht="30"/>
+            <row r="21" ht="15" hidden="1" customHeight="1"/>
+            <row r="22"/>
+            </sheetData></worksheet>"#;
+        let layout = sheet_layout(xml.as_bytes(), &[], &[]);
+        assert_eq!(layout.default_row_height, Some(18.));
+        assert_eq!(
+            layout.row_heights,
+            [
+                (0, RowHeight::custom(18.)),
+                (17, RowHeight::custom(39.75)),
+                (19, RowHeight::fitted(30.)),
+                (20, RowHeight::custom(15.)),
+            ]
+        );
+        assert_eq!(layout.hidden_rows, [20]);
+        let plain = sheet_layout(
+            r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData/></worksheet>"#
+                .as_bytes(),
+            &[],
+            &[],
+        );
+        assert_eq!(plain.default_row_height, Some(15.));
+        assert!(plain.row_heights.is_empty());
     }
 
     #[test]

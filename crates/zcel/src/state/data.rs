@@ -162,6 +162,7 @@ impl GridState {
             data: Some(step),
             names: None,
             validation: None,
+            size: None,
             view,
         });
         self.redo.clear();
@@ -293,8 +294,11 @@ mod tests {
             }),
         );
         assert!(s.is_row_hidden(3));
-        assert_eq!(s.rows_on_screen(4), [0, 1, 2, 4]);
-        assert_eq!(s.rows_below_origin(4), 3);
+        assert_eq!(
+            s.rows_on_screen(4. * crate::state::DEFAULT_ROW_H),
+            [0, 1, 2, 4]
+        );
+        assert_eq!(s.row_offset(4), 3. * crate::state::DEFAULT_ROW_H);
 
         s.select(at("B3"), false);
         s.arrow(Direction::Down, false);

@@ -16,8 +16,8 @@ use zcel_core::{
 use super::document::Notice;
 use super::styling::{color, styled_text};
 use super::{
-    BAR_H, Backspace, CELL_H, Cancel, Confirm, Copy, Cut, Delete, End, Home, JumpLeft, JumpRight,
-    MoveLeft, MoveRight, Paste, SelectAll, TabNext, TabPrev, Workbook, colors, with_caret,
+    BAR_H, Backspace, Cancel, Confirm, Copy, Cut, Delete, End, Home, JumpLeft, JumpRight, MoveLeft,
+    MoveRight, Paste, SelectAll, TabNext, TabPrev, Workbook, colors, with_caret,
 };
 
 actions!(
@@ -442,6 +442,7 @@ impl Workbook {
             return (Vec::new(), false);
         };
         let width = self.state.col_width(cell.col);
+        let height = self.state.row_height(cell.row);
         let mut extras = Vec::new();
         if let Some(bar) = look.bar {
             extras.push(
@@ -449,7 +450,7 @@ impl Workbook {
                     .absolute()
                     .left(px(1.))
                     .top(px(3.))
-                    .h(px(CELL_H - 7.))
+                    .h(px((height - 7.).max(1.)))
                     .w(px((width - 3.) * bar.fraction))
                     .bg(color(bar.color))
                     .opacity(0.8),
@@ -462,7 +463,7 @@ impl Workbook {
                     .absolute()
                     .left(px(3.))
                     .top_0()
-                    .h(px(CELL_H - 1.))
+                    .h(px(height - 1.))
                     .flex()
                     .items_center()
                     .text_color(rgb(c))

@@ -425,6 +425,7 @@ impl GridState {
             data: None,
             names: None,
             validation: None,
+            size: None,
             view,
         });
         self.redo.clear();
@@ -442,7 +443,7 @@ mod tests {
 
     fn state(cells: &[(&str, &str)]) -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_viewport(20, 1000.);
+        s.set_viewport(20. * crate::state::DEFAULT_ROW_H, 1000.);
         for (cell, input) in cells {
             s.set_cell(at(cell), input).unwrap();
         }

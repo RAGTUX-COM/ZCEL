@@ -115,7 +115,7 @@ mod tests {
 
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_viewport(10, 500.);
+        s.set_viewport(10. * crate::state::DEFAULT_ROW_H, 500.);
         s
     }
 

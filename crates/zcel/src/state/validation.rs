@@ -252,6 +252,7 @@ impl GridState {
             data: None,
             names: None,
             validation: Some(before),
+            size: None,
             view: self.view(),
         });
         self.redo.clear();

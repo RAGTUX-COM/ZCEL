@@ -22,10 +22,12 @@ mod value;
 
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
-    AutoFilter, Book, CellInput, ColumnFilter, DefinedName, FilterSnapshot, KeptFormula, LinesUndo,
-    MAX_MERGE_CELLS, MergeError, NameError, SheetError, SheetVisibility, SortError, SortKey,
-    SortUndo, ValidationRule, ValidationSnapshot, compare_values,
+    AutoFilter, Book, CellInput, ColumnFilter, DEFAULT_ROW_POINTS, DefinedName, FilterSnapshot,
+    KeptFormula, LinesUndo, MAX_MERGE_CELLS, MergeError, NameError, RowHeight, SheetError,
+    SheetVisibility, SortError, SortKey, SortUndo, ValidationRule, ValidationSnapshot,
+    compare_values,
 };
+
 pub use book::{ConditionalEval, RuleError};
 pub use conditional::{
     BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet, IconStyle,
@@ -39,6 +41,8 @@ pub use panes::Frozen;
 pub use range::CellRange;
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
-pub use style::{Border, BorderStyle, Borders, CellStyle, Color, HAlign, Side, StylePatch, VAlign};
+pub use style::{
+    Border, BorderStyle, Borders, CellStyle, Color, HAlign, Rotation, Side, StylePatch, VAlign,
+};
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

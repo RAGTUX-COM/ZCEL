@@ -37,6 +37,37 @@ const INDEXED_RANGE_CELLS: u64 = 64;
 /// Longest sheet name other spreadsheets accept.
 const MAX_SHEET_NAME: usize = 31;
 
+/// Height of a row nobody has resized, in points as files store heights:
+/// the common spreadsheet default for an 11-point font.
+pub const DEFAULT_ROW_POINTS: f32 = 15.;
+
+/// A row's height, in points as files store it (a point is 1/72 inch;
+/// 15 points is the usual default).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowHeight {
+    pub points: f32,
+    /// Someone set this height. A height that is not custom was fitted
+    /// to the row's contents (wrapped text, say) and is fitted again when
+    /// they change.
+    pub custom: bool,
+}
+
+impl RowHeight {
+    pub const fn custom(points: f32) -> Self {
+        Self {
+            points,
+            custom: true,
+        }
+    }
+
+    pub const fn fitted(points: f32) -> Self {
+        Self {
+            points,
+            custom: false,
+        }
+    }
+}
+
 /// A cell on a particular sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct Addr {
@@ -158,6 +189,11 @@ struct Grid {
     cell_styles: HashMap<CellRef, CellStyle>,
     /// Columns with a width set, in characters (see [`Book::col_width`]).
     col_widths: BTreeMap<u32, f32>,
+    /// Rows with a height set, in points (see [`Book::row_height`]).
+    row_heights: BTreeMap<u32, RowHeight>,
+    /// Height of the rows without one of their own, in points, when the
+    /// sheet's default is not [`DEFAULT_ROW_POINTS`].
+    default_row_height: Option<f32>,
     /// Rows that take no space on screen: filtered out, or hidden in a file.
     hidden_rows: BTreeSet<u32>,
     filter: Option<AutoFilter>,
@@ -255,6 +291,7 @@ struct Layout {
     styles: Vec<(CellRange, StylePatch)>,
     cell_styles: HashMap<CellRef, CellStyle>,
     col_widths: BTreeMap<u32, f32>,
+    row_heights: BTreeMap<u32, RowHeight>,
     hidden_rows: BTreeSet<u32>,
     filter: Option<AutoFilter>,
     frozen: Frozen,
@@ -957,6 +994,64 @@ impl Book {
             .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
     }
 
+    // ---- Row heights -----------------------------------------------------
+
+    /// A row's height, if one was set, in points as files store them.
+    /// Views turn points into pixels at their own scale.
+    pub fn row_height(&self, sheet: SheetId, row: u32) -> Option<RowHeight> {
+        self.grid(sheet)?.row_heights.get(&row).copied()
+    }
+
+    /// Sets (or with `None`, resets) a row's height.
+    pub fn set_row_height(&mut self, sheet: SheetId, row: u32, height: Option<RowHeight>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            match height {
+                Some(h) => grid.row_heights.insert(row, h),
+                None => grid.row_heights.remove(&row),
+            };
+        }
+    }
+
+    /// Every row with a height set, in row order.
+    pub fn row_heights(&self, sheet: SheetId) -> impl Iterator<Item = (u32, RowHeight)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.row_heights.iter().map(|(r, h)| (*r, *h)))
+    }
+
+    /// The rows with a height set in `rows`, in row order.
+    pub fn row_heights_in(
+        &self,
+        sheet: SheetId,
+        rows: std::ops::Range<u32>,
+    ) -> impl Iterator<Item = (u32, RowHeight)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(move |g| g.row_heights.range(rows.clone()).map(|(r, h)| (*r, *h)))
+    }
+
+    /// The height of the sheet's rows that have none of their own, in
+    /// points: the sheet's own default, or [`DEFAULT_ROW_POINTS`].
+    pub fn default_row_height(&self, sheet: SheetId) -> f32 {
+        self.grid(sheet)
+            .and_then(|g| g.default_row_height)
+            .unwrap_or(DEFAULT_ROW_POINTS)
+    }
+
+    /// Sets the height of the rows without one of their own (`None` for
+    /// [`DEFAULT_ROW_POINTS`]).
+    pub fn set_default_row_height(&mut self, sheet: SheetId, points: Option<f32>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.default_row_height = points.filter(|p| *p != DEFAULT_ROW_POINTS);
+        }
+    }
+
+    /// The height a row takes, in points: its own, or the sheet's default.
+    pub fn row_points(&self, sheet: SheetId, row: u32) -> f32 {
+        self.row_height(sheet, row)
+            .map_or_else(|| self.default_row_height(sheet), |h| h.points)
+    }
+
     /// The rows and columns of `sheet` that stay in view while the rest
     /// scrolls.
     pub fn frozen(&self, sheet: SheetId) -> Frozen {
@@ -1000,6 +1095,7 @@ impl Book {
             styles: grid.styles.clone(),
             cell_styles: grid.cell_styles.clone(),
             col_widths: grid.col_widths.clone(),
+            row_heights: grid.row_heights.clone(),
             hidden_rows: grid.hidden_rows.clone(),
             filter: grid.filter.clone(),
             frozen: grid.frozen,
@@ -1045,6 +1141,7 @@ impl Book {
             grid.styles = layout.styles;
             grid.cell_styles = layout.cell_styles;
             grid.col_widths = layout.col_widths;
+            grid.row_heights = layout.row_heights;
             grid.hidden_rows = layout.hidden_rows;
             grid.filter = layout.filter;
             grid.frozen = layout.frozen;
@@ -1099,11 +1196,19 @@ impl Book {
                 .into_iter()
                 .filter_map(|(at, s)| Some((edit.map_cell(at)?, s)))
                 .collect();
-            if edit.axis == Axis::Cols {
-                grid.col_widths = std::mem::take(&mut grid.col_widths)
-                    .into_iter()
-                    .filter_map(|(col, w)| Some((edit.map_line(col)?, w)))
-                    .collect();
+            match edit.axis {
+                Axis::Cols => {
+                    grid.col_widths = std::mem::take(&mut grid.col_widths)
+                        .into_iter()
+                        .filter_map(|(col, w)| Some((edit.map_line(col)?, w)))
+                        .collect();
+                }
+                Axis::Rows => {
+                    grid.row_heights = std::mem::take(&mut grid.row_heights)
+                        .into_iter()
+                        .filter_map(|(row, h)| Some((edit.map_line(row)?, h)))
+                        .collect();
+                }
             }
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);
@@ -1675,7 +1780,10 @@ mod tests {
             out.push(format!("{:?}", grid.formats));
             let mut cell_formats: Vec<_> = grid.cell_formats.iter().collect();
             cell_formats.sort_unstable_by_key(|(at, _)| **at);
-            out.push(format!("{cell_formats:?} {:?}", grid.col_widths));
+            out.push(format!(
+                "{cell_formats:?} {:?} {:?}",
+                grid.col_widths, grid.row_heights
+            ));
         }
         out
     }
@@ -1742,6 +1850,8 @@ mod tests {
             NumberFormat::new("0.0"),
         );
         book.set_col_width(S, 2, Some(20.));
+        book.set_row_height(S, 0, Some(RowHeight::custom(30.)));
+        book.set_row_height(S, 3, Some(RowHeight::fitted(45.)));
         let before = snapshot(&book);
 
         let undo = book
@@ -1761,6 +1871,13 @@ mod tests {
         );
         assert_eq!(book.format_layers(S)[0].0.to_string(), "A2");
         assert_eq!(book.len(S), 6);
+        assert_eq!(book.row_height(S, 0), Some(RowHeight::custom(30.)));
+        assert_eq!(
+            book.row_height(S, 1),
+            Some(RowHeight::fitted(45.)),
+            "moved up"
+        );
+        assert_eq!(book.row_height(S, 3), None);
 
         let (sheet, edit) = book.undo_lines(undo);
         assert_eq!(snapshot(&book), before);
@@ -1781,6 +1898,50 @@ mod tests {
         assert_eq!(book.col_width(S, 2), None);
         book.undo_lines(undo);
         assert_eq!(snapshot(&book), before);
+    }
+
+    #[test]
+    fn row_heights_are_per_sheet_and_follow_inserted_rows() {
+        let mut book = book(&[("A1", "1")]);
+        let other = book.add_sheet(None, None).unwrap();
+        assert_eq!(book.row_height(S, 0), None);
+        assert_eq!(book.row_points(S, 0), DEFAULT_ROW_POINTS);
+        book.set_default_row_height(S, Some(18.));
+        assert_eq!(book.default_row_height(S), 18.);
+        assert_eq!(
+            book.default_row_height(other),
+            DEFAULT_ROW_POINTS,
+            "per sheet"
+        );
+        book.set_row_height(S, 2, Some(RowHeight::custom(30.)));
+        assert_eq!(book.row_points(S, 2), 30.);
+        assert_eq!(book.row_points(S, 1), 18.);
+        assert_eq!(book.row_height(other, 2), None);
+
+        let undo = book
+            .edit_lines(S, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(book.row_height(S, 4), Some(RowHeight::custom(30.)));
+        assert_eq!(book.row_height(S, 2), None);
+        assert_eq!(
+            book.row_heights_in(S, 0..3).count(),
+            0,
+            "only rows with a height set are listed"
+        );
+        assert_eq!(
+            book.row_heights_in(S, 0..5).collect::<Vec<_>>(),
+            [(4, RowHeight::custom(30.))]
+        );
+        // Column edits leave row heights alone.
+        book.edit_lines(S, LineEdit::insert(Axis::Cols, 0, 1))
+            .unwrap();
+        assert_eq!(book.row_height(S, 4), Some(RowHeight::custom(30.)));
+        book.undo_lines(undo);
+        assert_eq!(book.row_height(S, 2), Some(RowHeight::custom(30.)));
+        book.set_row_height(S, 2, None);
+        assert_eq!(book.row_heights(S).count(), 0);
+        book.set_default_row_height(S, Some(DEFAULT_ROW_POINTS));
+        assert_eq!(book.default_row_height(S), DEFAULT_ROW_POINTS);
     }
 
     #[test]
