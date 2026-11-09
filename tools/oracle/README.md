@@ -8,6 +8,7 @@ with Excel installed and run outside CI.
 tools/oracle/oracle open book.xlsx            # does Excel open it without repair?
 tools/oracle/oracle dump book.xlsx out.json   # every cell's value, text and formula
 tools/oracle/oracle resave book.xlsx [out]    # save through Excel, in place or as `out`
+tools/oracle/oracle convert book.xlsx out.xls   # save as .xls or .xlsb (Excel has no .ods here)
 tools/oracle/oracle quit                      # quit Excel, saving nothing
 ```
 

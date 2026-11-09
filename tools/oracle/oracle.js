@@ -33,6 +33,8 @@ function run(argv) {
       return dump(args[0], args[1]);
     case "resave":
       return JSON.stringify(resave(args[0], args[1]), null, 1);
+    case "convert":
+      return JSON.stringify(convert(args[0], args[1]), null, 1);
     case "quit":
       quitExcel();
       return "quit";
@@ -381,6 +383,46 @@ function resave(path, out) {
   }
   wb.close({ saving: "no" });
   return { file: target, excel: xl.version(), saved: !dialog, dialog: dialogText, openDialog: r.dialog };
+}
+
+/// Opens `path` and saves it as `out`, in the format its extension names
+/// (xls, xlsb or ods): files zcel reads but does not write.
+function convert(path, out) {
+  var kind = out.split(".").pop().toLowerCase();
+  var formats = {
+    xls: "Excel98to2004 file format",
+    xlsb: "Excel binary file format",
+    ods: "open document spreadsheet file format",
+  };
+  var format = formats[kind];
+  if (!format) {
+    fail("unknown format " + kind + "; use xls, xlsb or ods");
+  }
+  var r = openFile(path);
+  if (!r.opened) {
+    fail("Excel did not open " + path);
+  }
+  var xl = excel();
+  var wb = xl.workbooks.byName(basename(path));
+  var error = null;
+  try {
+    wb.saveWorkbookAs({ filename: out, fileFormat: format, overwrite: true });
+  } catch (e) {
+    error = String(e);
+  }
+  var dialog = modalDialog();
+  if (dialog) {
+    dismiss(dialog);
+  }
+  // Saving as renames the open workbook.
+  try {
+    xl.workbooks.byName(basename(out)).close({ saving: "no" });
+  } catch (e) {
+    try {
+      wb.close({ saving: "no" });
+    } catch (e2) {}
+  }
+  return { file: out, saved: !error && !dialog, error: error, dialog: dialog ? dialog.texts.join(" ") : null };
 }
 
 function quitExcel() {

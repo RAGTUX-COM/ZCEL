@@ -218,7 +218,12 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        if !choose_path && let Some(path) = self.path.clone() {
+        // A file in a format zcel only reads is saved as .xlsx instead.
+        let read_only = |path: &Path| Format::from_path(path).is_ok_and(Format::is_read_only);
+        if !choose_path
+            && let Some(path) = self.path.clone()
+            && !read_only(&path)
+        {
             return Task::ready(self.save_to(path, cx));
         }
         let directory = self
@@ -229,6 +234,12 @@ impl Workbook {
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default();
         let suggested = match &self.path {
+            Some(path) if read_only(path) => {
+                format!(
+                    "{}.xlsx",
+                    path.file_stem().unwrap_or_default().to_string_lossy()
+                )
+            }
             Some(path) => file_name(path),
             None => "Untitled.xlsx".to_owned(),
         };
