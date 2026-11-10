@@ -415,6 +415,10 @@ impl Painter<'_> {
     /// whether those hide its value.
     fn look(&self, at: CellRef) -> (CellStyle, bool) {
         let mut style = self.book.style_at(self.sheet, at);
+        // A table's style lies under what the cell has of its own.
+        if let Some(table) = self.book.table_look(self.sheet, at) {
+            crate::under_table_look(&mut style, &table);
+        }
         let mut hide = false;
         if let Some(look) = self.book.conditional_look(&self.conditional, at) {
             look.style.apply(&mut style);
