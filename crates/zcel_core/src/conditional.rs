@@ -335,6 +335,63 @@ pub enum IconStyle {
 }
 
 impl IconStyle {
+    /// The icon a cell draws for icon `index` (lowest first) of this
+    /// style, as a glyph and its colour (`0xRRGGBB`), for the grid and print.
+    pub fn glyph(self, index: usize) -> (&'static str, u32) {
+        const RED: u32 = 0xE0393E;
+        const YELLOW: u32 = 0xF2B705;
+        const GREEN: u32 = 0x2E9E44;
+        const GRAY: u32 = 0x7F7F7F;
+        const BLACK: u32 = 0x404040;
+        const BLUE: u32 = 0x4472C4;
+        let pick = |glyphs: &[&'static str], colors: &[u32]| {
+            let i = index.min(glyphs.len() - 1);
+            (glyphs[i], colors[i.min(colors.len() - 1)])
+        };
+        match self {
+            Self::Arrows3 => pick(&["\u{2193}", "\u{2192}", "\u{2191}"], &[RED, YELLOW, GREEN]),
+            Self::ArrowsGray3 => pick(&["\u{2193}", "\u{2192}", "\u{2191}"], &[GRAY]),
+            Self::Flags3 => pick(&["\u{2691}"; 3], &[RED, YELLOW, GREEN]),
+            Self::TrafficLights3 | Self::TrafficLightsRimmed3 => {
+                pick(&["\u{25cf}"; 3], &[RED, YELLOW, GREEN])
+            }
+            Self::Signs3 => pick(&["\u{25c6}", "\u{25b2}", "\u{25cf}"], &[RED, YELLOW, GREEN]),
+            Self::Symbols3 | Self::SymbolsUncircled3 => {
+                pick(&["\u{2716}", "!", "\u{2714}"], &[RED, YELLOW, GREEN])
+            }
+            Self::Arrows4 => pick(
+                &["\u{2193}", "\u{2198}", "\u{2197}", "\u{2191}"],
+                &[RED, YELLOW, YELLOW, GREEN],
+            ),
+            Self::ArrowsGray4 => pick(&["\u{2193}", "\u{2198}", "\u{2197}", "\u{2191}"], &[GRAY]),
+            Self::RedToBlack4 => pick(&["\u{25cf}"; 4], &[BLACK, GRAY, 0xF4A6A6, RED]),
+            Self::Rating4 => pick(&["\u{2581}", "\u{2583}", "\u{2585}", "\u{2587}"], &[BLUE]),
+            Self::TrafficLights4 => pick(&["\u{25cf}"; 4], &[BLACK, RED, YELLOW, GREEN]),
+            Self::Arrows5 => pick(
+                &["\u{2193}", "\u{2198}", "\u{2192}", "\u{2197}", "\u{2191}"],
+                &[RED, YELLOW, YELLOW, YELLOW, GREEN],
+            ),
+            Self::ArrowsGray5 => pick(
+                &["\u{2193}", "\u{2198}", "\u{2192}", "\u{2197}", "\u{2191}"],
+                &[GRAY],
+            ),
+            Self::Rating5 => pick(
+                &["\u{2581}", "\u{2582}", "\u{2584}", "\u{2586}", "\u{2588}"],
+                &[BLUE],
+            ),
+            Self::Triangles3 => pick(&["\u{25bc}", "\u{25ac}", "\u{25b2}"], &[RED, YELLOW, GREEN]),
+            Self::Stars3 => pick(&["\u{2606}", "\u{2bea}", "\u{2605}"], &[YELLOW]),
+            Self::Boxes5 => pick(
+                &["\u{25a1}", "\u{25a3}", "\u{25a3}", "\u{25a3}", "\u{25a0}"],
+                &[BLUE],
+            ),
+            Self::Quarters5 => pick(
+                &["\u{25cb}", "\u{25d4}", "\u{25d1}", "\u{25d5}", "\u{25cf}"],
+                &[BLACK],
+            ),
+        }
+    }
+
     pub const ALL: [(Self, &'static str); 20] = [
         (Self::Arrows3, "3Arrows"),
         (Self::ArrowsGray3, "3ArrowsGray"),

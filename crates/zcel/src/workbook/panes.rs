@@ -33,6 +33,7 @@ pub(super) fn view_menu() -> gpui::Menu {
         ]
         .into_iter()
         .chain(super::split::menu_items())
+        .chain([super::breaks::menu_item()])
         .chain([
             MenuItem::separator(),
             MenuItem::action("Gridlines", ToggleGridlines),

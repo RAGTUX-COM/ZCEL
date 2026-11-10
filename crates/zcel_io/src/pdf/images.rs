@@ -1,6 +1,8 @@
 //! Pictures in a PDF: a JPEG goes in as it is, a PNG is decoded to plain
-//! samples (with its transparency as a soft mask). Other kinds are not
-//! drawn.
+//! samples (with its transparency as a soft mask). GIF, BMP, TIFF and WebP
+//! are decoded by the `image` crate the window already builds for GPUI
+//! (with only those decoders asked for, it adds nothing to the build) and
+//! go in as samples the same way; the first frame of an animation.
 
 use std::io::Read;
 
@@ -28,8 +30,32 @@ pub(super) fn image(picture: &Picture) -> Option<Image> {
     match picture.format {
         PictureFormat::Jpeg => jpeg(picture),
         PictureFormat::Png => png(&picture.bytes),
+        PictureFormat::Gif | PictureFormat::Bmp | PictureFormat::Tiff | PictureFormat::Webp => {
+            decoded(&picture.bytes)
+        }
         _ => None,
     }
+}
+
+/// A picture of another kind, decoded to eight-bit RGB samples and a soft
+/// mask when any pixel lets the page through.
+fn decoded(bytes: &[u8]) -> Option<Image> {
+    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+    let mut alpha = Vec::with_capacity((width * height) as usize);
+    for pixel in rgba.pixels() {
+        rgb.extend_from_slice(&pixel.0[..3]);
+        alpha.push(pixel.0[3]);
+    }
+    let opaque = alpha.iter().all(|a| *a == 255);
+    Some(Image {
+        width,
+        height,
+        space: "/DeviceRGB",
+        data: Data::Raw(rgb),
+        alpha: (!opaque).then_some(alpha),
+    })
 }
 
 fn jpeg(picture: &Picture) -> Option<Image> {
@@ -287,6 +313,26 @@ mod tests {
             png(&make_png(2, 2, 8, 6, &[0, 1, 2], &[])).is_none(),
             "cut short"
         );
+    }
+
+    #[test]
+    fn gif_and_bmp_pictures_decode_to_samples() {
+        let mut pixels = image::RgbaImage::new(2, 1);
+        pixels.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        pixels.put_pixel(1, 0, image::Rgba([0, 0, 255, 0]));
+        for format in [image::ImageFormat::Gif, image::ImageFormat::Bmp] {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgba8(pixels.clone())
+                .write_to(&mut bytes, format)
+                .unwrap();
+            let decoded = decoded(bytes.get_ref()).expect("decodes");
+            assert_eq!((decoded.width, decoded.height), (2, 1));
+            let Data::Raw(samples) = &decoded.data else {
+                panic!("samples");
+            };
+            assert_eq!(&samples[..3], &[255, 0, 0], "{format:?}");
+            assert_eq!(decoded.alpha.as_ref().map(|a| a[1]), Some(0), "{format:?}");
+        }
     }
 
     #[test]

@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 725 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 732 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1394,18 +1394,24 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   page it reaches, so one across a page break shows partly on each
   page, and the printed extent of a sheet takes them in; charts and
   sparklines go out as vector shapes and text, JPEG pictures as they
-  are and PNG ones decoded with their transparency. Gaps: pictures of
-  other kinds (GIF, BMP, TIFF, WebP, SVG) are left out of the page;
-  rotated text prints level and rich text as one run; no
-  complex-script shaping or right-to-left text; CFF-outline fonts are
-  passed over for TrueType ones; data bars and icon sets do not print;
-  only the odd-page header and footer can be edited; header pictures
-  are kept, not drawn; no page-break view in the grid; one sheet is
-  printed at a time, not a selection or the workbook; dates in headers
-  print as `yyyy-mm-dd`; columns print at Windows Excel's widths, so
-  Excel for Mac breaks pages somewhat differently; changing the page
-  setup is not undoable; the Print button reaching a printer was not
-  tried, nor the Linux and Windows print commands.
+  are, PNG ones decoded with their transparency, and GIF, BMP, TIFF
+  and WebP ones through the `image` crate's decoders. A second round
+  the same day added: rotated and stacked text turned in the PDF (a
+  page item of its own, written with a text matrix); data bars and
+  icon sets; printing the selection or the whole workbook from a
+  choice in the preview, the workbook's pages numbered straight on as
+  Excel numbers them; View > Page Breaks, which draws automatic breaks
+  dashed and manual ones solid in the cell area, paginating once per
+  change; and the first-page and even-page headers and footers in Page
+  Setup. Gaps: SVG pictures are left out of the page; rotated text is
+  level in the preview (GPUI cannot turn glyphs) though turned in the
+  PDF; rich text prints as one run; no complex-script shaping or
+  right-to-left text; CFF-outline fonts are passed over for TrueType
+  ones; header pictures are kept, not drawn; dates in headers print as
+  `yyyy-mm-dd`; columns print at Windows Excel's widths, so Excel for
+  Mac breaks pages somewhat differently; changing the page setup is
+  not undoable; the Print button reaching a printer was not tried, nor
+  the Linux and Windows print commands.
 - **L** ~~Split panes with independent scrolling, and multiple windows on one
   workbook.~~ Done 2026-11-09. Splitting: View > Split cuts the view at
   the active cell (into quarters when that is the view's top left),
@@ -1435,12 +1441,14 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   book being copy-on-write and history steps shared by `Rc`. Gaps:
   Freeze Panes on a split freezes from the sheet's first row and
   column, so rows scrolled out above the top pane are frozen too where
-  Excel would hide them; undo puts back the selection, not the panes;
-  no split boxes at the scrollbar ends; a split does not follow
-  inserted or deleted rows and columns; dragging a drawing past a
-  split bar was not checked, nor Quit with two windows on an unsaved
-  book; with two windows open a reload after an outside change
-  replaces the book in both.
+  Excel would hide them; no split boxes at the scrollbar ends;
+  dragging a drawing past a split bar was not checked; with two
+  windows open a reload after an outside change replaces the book in
+  both. Settled with Excel: a split stays where it is when rows or
+  columns are inserted, so zcel leaves it too, and undo has no panes
+  to put back. Quit with several windows on an unsaved book was run on
+  screen and fixed: it asks once, Cancel keeps every window, and Quit
+  now runs deferred so the key window is not skipped.
 - **M** Rich text runs in cells (read, render, write; editing later).
 - **M** Sheet and workbook protection enforced in the UI; encrypted files
   rejected with a clear message.

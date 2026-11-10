@@ -21,7 +21,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use fonts::FontBook;
-use zcel_core::print::{HeaderContext, Item, PageLayout, PageSetup, layout_page, paginate};
+use zcel_core::print::{
+    HeaderContext, Item, PageLayout, PageSetup, PrintWhat, layout_page, paginate, part_context,
+    print_job,
+};
 use zcel_core::{Book, Picture, SheetId};
 
 use crate::Error;
@@ -40,6 +43,38 @@ pub fn layout_pages(
         .collect()
 }
 
+/// The pages printing `what` makes, with `sheet` in front, laid out in
+/// the system's fonts: one sheet's, the selection's, or every visible
+/// sheet's in tab order, numbered straight on.
+pub fn layout_job(
+    book: &Book,
+    sheet: SheetId,
+    what: PrintWhat,
+    context: &HeaderContext,
+) -> Vec<PageLayout> {
+    let fonts = FontBook::system();
+    let parts = print_job(book, sheet, what);
+    parts
+        .iter()
+        .flat_map(|part| {
+            let ctx = part_context(book, &parts, part, context);
+            (0..part.pagination.pages.len())
+                .map(move |i| {
+                    layout_page(
+                        book,
+                        part.sheet,
+                        &part.setup,
+                        &part.pagination,
+                        i,
+                        fonts,
+                        &ctx,
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Writes the pages `sheet` prints to a PDF file at `path`. Returns how
 /// many pages it has; with none, nothing is written.
 pub fn export_pdf(
@@ -48,11 +83,28 @@ pub fn export_pdf(
     context: &HeaderContext,
     path: &Path,
 ) -> Result<usize, Error> {
-    let pages = layout_pages(book, sheet, book.page_setup(sheet), context);
+    export_job(book, sheet, PrintWhat::Sheet, context, path)
+}
+
+/// Writes the pages printing `what` makes (see [`layout_job`]) to a PDF
+/// file at `path`. Returns how many pages it has; with none, nothing is
+/// written.
+pub fn export_job(
+    book: &Book,
+    sheet: SheetId,
+    what: PrintWhat,
+    context: &HeaderContext,
+    path: &Path,
+) -> Result<usize, Error> {
+    let pages = layout_job(book, sheet, what, context);
     if pages.is_empty() {
         return Ok(0);
     }
-    let bytes = write_pdf(&pages, FontBook::system(), book.sheet_name(sheet));
+    let title = match what {
+        PrintWhat::Workbook if !context.file.is_empty() => context.file.clone(),
+        _ => book.sheet_name(sheet).to_owned(),
+    };
+    let bytes = write_pdf(&pages, FontBook::system(), &title);
     crate::replace_file(path, &bytes)?;
     Ok(pages.len())
 }
@@ -220,57 +272,110 @@ fn content(
                 font,
                 color,
                 clip,
-            } => {
-                let runs = fonts.runs(text, font);
-                if runs.iter().all(|r| r.face.is_none()) {
-                    continue;
-                }
-                out.push_str("q\n");
-                if let Some(c) = clip {
-                    let _ = writeln!(
-                        out,
-                        "{} {} {} {} re W n",
-                        num(c.x),
-                        num(h - c.y - c.h),
-                        num(c.w),
-                        num(c.h)
-                    );
-                }
-                let _ = writeln!(out, "BT {} rg", rgb(*color));
-                let mut at = *x;
-                for run in &runs {
-                    let Some(face) = run.face else {
-                        at += run.width;
-                        continue;
-                    };
-                    let use_ = used.entry(face).or_default();
-                    let mut hex = String::with_capacity(run.glyphs.len() * 4);
-                    for &(gid, c) in &run.glyphs {
-                        use_.glyphs.insert(gid);
-                        use_.text.entry(gid).or_insert(c);
-                        let _ = write!(hex, "{gid:04X}");
-                    }
-                    let skew = if run.fake_italic { "0.2" } else { "0" };
-                    if run.fake_bold {
-                        let _ =
-                            write!(out, "2 Tr {} w {} RG ", num(font.size * 0.035), rgb(*color));
-                    } else {
-                        out.push_str("0 Tr ");
-                    }
-                    let _ = writeln!(
-                        out,
-                        "/F{face} {} Tf 1 0 {skew} 1 {} {} Tm <{hex}> Tj",
-                        num(font.size),
-                        num(at),
-                        num(h - baseline)
-                    );
-                    at += run.width;
-                }
-                out.push_str("ET\nQ\n");
-            }
+            } => set_text(
+                &mut out,
+                fonts,
+                used,
+                h,
+                (*x, *baseline),
+                (text, font, *color),
+                clip.as_ref(),
+                0.,
+            ),
+            Item::Turned {
+                x,
+                baseline,
+                text,
+                font,
+                color,
+                clip,
+                degrees,
+                ..
+            } => set_text(
+                &mut out,
+                fonts,
+                used,
+                h,
+                (*x, *baseline),
+                (text, font, *color),
+                Some(clip),
+                *degrees,
+            ),
         }
     }
     out
+}
+
+/// One line of text starting at `(x, baseline)` (from the page's top),
+/// turned `degrees` counter-clockwise about its start, cut off outside
+/// `clip`: a run of glyphs per face, each placed by a text matrix.
+#[allow(clippy::too_many_arguments)]
+fn set_text(
+    out: &mut String,
+    fonts: &FontBook,
+    used: &mut BTreeMap<usize, FaceUse>,
+    h: f32,
+    (x, baseline): (f32, f32),
+    (text, font, color): (&str, &zcel_core::print::Font, u32),
+    clip: Option<&zcel_core::print::Rect>,
+    degrees: f32,
+) {
+    let runs = fonts.runs(text, font);
+    if runs.iter().all(|r| r.face.is_none()) {
+        return;
+    }
+    out.push_str("q\n");
+    if let Some(c) = clip {
+        let _ = writeln!(
+            out,
+            "{} {} {} {} re W n",
+            num(c.x),
+            num(h - c.y - c.h),
+            num(c.w),
+            num(c.h)
+        );
+    }
+    let _ = writeln!(out, "BT {} rg", rgb(color));
+    let angle = degrees.to_radians();
+    let (sin, cos) = (angle.sin(), angle.cos());
+    let mut at = 0.;
+    for run in &runs {
+        let Some(face) = run.face else {
+            at += run.width;
+            continue;
+        };
+        let use_ = used.entry(face).or_default();
+        let mut hex = String::with_capacity(run.glyphs.len() * 4);
+        for &(gid, c) in &run.glyphs {
+            use_.glyphs.insert(gid);
+            use_.text.entry(gid).or_insert(c);
+            let _ = write!(hex, "{gid:04X}");
+        }
+        if run.fake_bold {
+            let _ = write!(out, "2 Tr {} w {} RG ", num(font.size * 0.035), rgb(color));
+        } else {
+            out.push_str("0 Tr ");
+        }
+        // A level line slants a face with no italic; a turned one does not.
+        let skew = if run.fake_italic && degrees == 0. {
+            0.2
+        } else {
+            0.
+        };
+        let _ = writeln!(
+            out,
+            "/F{face} {} Tf {} {} {} {} {} {} Tm <{hex}> Tj",
+            num(font.size),
+            num(cos),
+            num(sin),
+            num(skew * cos - sin),
+            num(skew * sin + cos),
+            num(x + at * cos),
+            num(h - baseline + at * sin)
+        );
+        at += run.width;
+    }
+    out.push_str("ET\nQ\n");
 }
 
 /// A PDF document under construction: objects by number, from 1.

@@ -131,6 +131,20 @@ pub enum Item {
         stroke: Option<(u32, f32)>,
         clip: Rect,
     },
+    /// A line of text turned `degrees` counter-clockwise about its start
+    /// on the baseline, cut off outside `clip`; `bounds` is the box it
+    /// takes turned, for a drawer that can only set text level to put it
+    /// there.
+    Turned {
+        x: f32,
+        baseline: f32,
+        text: String,
+        font: Font,
+        color: u32,
+        clip: Rect,
+        degrees: f32,
+        bounds: Rect,
+    },
     /// A picture stretched over `rect`, cut off outside `clip`.
     Image {
         rect: Rect,
@@ -378,10 +392,12 @@ pub fn layout_page(
             &mut out.items,
         );
     }
-    let number = setup.first_page_number.unwrap_or(1) as i64 + index as i64;
+    // A sheet's own first page number wins over the job's running count.
+    let (first, pages) = context.run_on.unwrap_or((1, pagination.pages.len() as i64));
+    let number = setup.first_page_number.map_or(first, i64::from) + index as i64;
     let context = HeaderContext {
         page: number,
-        pages: pagination.pages.len() as i64,
+        pages,
         ..context.clone()
     };
     header_footer(
@@ -443,13 +459,31 @@ impl Painter<'_> {
                 let at = CellRef::new(row, col);
                 // A merged block is filled as its first cell is.
                 let from = self.book.merge_at(self.sheet, at).map_or(at, |m| m.start);
-                let Some(fill) = self.look(from).0.shown_fill() else {
-                    continue;
-                };
-                items.push(Item::Fill {
-                    rect: Rect { x, y, w, h }.intersect(&region.clip),
-                    color: fill.to_rgb(),
-                });
+                if let Some(fill) = self.look(from).0.shown_fill() {
+                    items.push(Item::Fill {
+                        rect: Rect { x, y, w, h }.intersect(&region.clip),
+                        color: fill.to_rgb(),
+                    });
+                }
+                // A data bar covers its share of the cell, inset a little.
+                if let Some(bar) = self
+                    .book
+                    .conditional_look(&self.conditional, at)
+                    .and_then(|l| l.bar)
+                    .filter(|b| b.fraction > 0.)
+                {
+                    let inset = 1.5 * self.scale;
+                    let rect = Rect {
+                        x: x + inset,
+                        y: y + inset,
+                        w: ((w - 2. * inset) * bar.fraction.min(1.)).max(0.),
+                        h: (h - 2. * inset).max(0.),
+                    };
+                    items.push(Item::Fill {
+                        rect: rect.intersect(&region.clip),
+                        color: bar.color.to_rgb(),
+                    });
+                }
             }
         }
     }
@@ -631,9 +665,6 @@ impl Painter<'_> {
             return;
         }
         let (style, hidden) = self.look(at);
-        if hidden {
-            return;
-        }
         let Some(value) = self.shown(at) else {
             return;
         };
@@ -650,6 +681,32 @@ impl Painter<'_> {
                 w: cover.right() - x,
                 h: cover.bottom() - y,
             };
+        }
+        // An icon set's icon sits at the cell's left, whether or not the
+        // value shows beside it.
+        if let Some(icon) = self
+            .book
+            .conditional_look(&self.conditional, at)
+            .and_then(|l| l.icon)
+        {
+            let (glyph, rgb) = icon.style.glyph(icon.index);
+            let font = Font {
+                bold: false,
+                italic: false,
+                ..self.font(&style)
+            };
+            let descent = self.measure.descent(&font);
+            items.push(Item::Text {
+                x: cell.x + CELL_PAD * self.scale,
+                baseline: cell.bottom() - BOTTOM_PAD * self.scale - descent,
+                text: glyph.to_owned(),
+                font,
+                color: self.color(rgb),
+                clip: Some(cell.intersect(&region.clip)),
+            });
+        }
+        if hidden {
+            return;
         }
         let pad = CELL_PAD * self.scale;
         let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
@@ -706,17 +763,38 @@ impl Painter<'_> {
             };
             text = format!("{left}{}{right}", c.to_string().repeat(count));
         }
-        let lines: Vec<String> = if wraps {
+        let mut lines: Vec<String> = if wraps {
             wrap(&text, room, &font, self.measure)
         } else {
             vec![text]
         };
-        let align = match (style.h_align, &value) {
+        let mut align = match (style.h_align, &value) {
             (HAlign::General, CellValue::Number(_)) => HAlign::Right,
             (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => HAlign::Center,
             (HAlign::General | HAlign::Justify | HAlign::Distributed, _) => HAlign::Left,
             (other, _) => other,
         };
+        match style.rotation {
+            crate::Rotation::Degrees(degrees) => {
+                let text = lines.join(" ");
+                let clip = cell.intersect(&region.clip);
+                let turned = Turned {
+                    degrees,
+                    align,
+                    cell,
+                    clip,
+                    color,
+                };
+                self.turned(&text, &font, &style, turned, items);
+                return;
+            }
+            // Letters one above the other, centred.
+            crate::Rotation::Stacked => {
+                lines = lines.join(" ").chars().map(String::from).collect();
+                align = HAlign::Center;
+            }
+            crate::Rotation::None => {}
+        }
         // Text too wide runs over empty neighbours in the way it is
         // aligned, as on screen; anything else is cut at the cell.
         let widest = lines
@@ -792,6 +870,55 @@ impl Painter<'_> {
         }
     }
 
+    /// Text turned in its cell: the box the turned line takes is placed as
+    /// the cell's alignment says, and the line starts at its corner.
+    fn turned(&self, text: &str, font: &Font, style: &CellStyle, t: Turned, items: &mut Vec<Item>) {
+        let wide = self.measure.width(text, font);
+        let ascent = self.measure.ascent(font);
+        let descent = self.measure.descent(font);
+        let high = ascent + descent;
+        let angle = f32::from(t.degrees).to_radians();
+        let (sin, cos) = (angle.sin(), angle.cos());
+        let box_w = wide * cos + high * sin.abs();
+        let box_h = wide * sin.abs() + high * cos;
+        let pad = CELL_PAD * self.scale;
+        let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
+        let cell = t.cell;
+        let x0 = match t.align {
+            HAlign::Right => cell.right() - pad - indent - box_w,
+            HAlign::Center => cell.x + (cell.w - box_w) / 2.,
+            _ => cell.x + pad + indent,
+        };
+        let y0 = match style.v_align {
+            VAlign::Top => cell.y + BOTTOM_PAD * self.scale,
+            VAlign::Center => cell.y + (cell.h - box_h) / 2.,
+            _ => cell.bottom() - BOTTOM_PAD * self.scale - box_h,
+        };
+        // The corner of the line's box under its start: rising text starts
+        // at the box's bottom, falling text at its left. The baseline is
+        // the descent above it, turned.
+        let (bx, by) = if t.degrees > 0 {
+            (x0 + high * sin, y0 + box_h)
+        } else {
+            (x0, y0 + high * cos)
+        };
+        items.push(Item::Turned {
+            x: bx - descent * sin,
+            baseline: by - descent * cos,
+            text: text.to_owned(),
+            font: font.clone(),
+            color: t.color,
+            clip: t.clip,
+            degrees: f32::from(t.degrees),
+            bounds: Rect {
+                x: x0,
+                y: y0,
+                w: box_w,
+                h: box_h,
+            },
+        });
+    }
+
     /// Column letters above and row numbers beside the cells.
     fn headings(
         &self,
@@ -851,6 +978,15 @@ impl Painter<'_> {
             );
         }
     }
+}
+
+/// Where turned text goes in its cell.
+struct Turned {
+    degrees: i16,
+    align: HAlign,
+    cell: Rect,
+    clip: Rect,
+    color: u32,
 }
 
 /// Underlining and strikethrough for a line of text.
@@ -1006,8 +1142,7 @@ fn fit_number(
                 format!("0.{}E+00", "0".repeat(d))
             };
             let sci = NumberFormat::new(code).format(n);
-            // `0E+00` comes back without its exponent; never print that.
-            if sci.contains('E') && fits(&sci) {
+            if fits(&sci) {
                 return sci;
             }
         }
@@ -1379,6 +1514,97 @@ mod tests {
             .cover(CellRange::new(CellRef::new(2, 1), CellRef::new(9, 9)))
             .unwrap();
         assert!((cover.right() - r.clip.right()).abs() < 0.01);
+    }
+
+    #[test]
+    fn turned_text_data_bars_and_icons_print() {
+        use crate::{ConditionalRule, DataBar, IconSet, IconStyle, Rotation, Rule};
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "Upright")
+            .unwrap();
+        book.set_style(
+            sheet,
+            CellRange::single(CellRef::new(0, 0)),
+            StylePatch {
+                rotation: Some(Rotation::Degrees(90)),
+                ..StylePatch::default()
+            },
+        );
+        for r in 1..4 {
+            book.set_input(sheet, CellRef::new(r, 0), &(r * 10).to_string())
+                .unwrap();
+        }
+        let range = CellRange::new(CellRef::new(1, 0), CellRef::new(3, 0));
+        book.set_conditional_rules(
+            sheet,
+            vec![
+                ConditionalRule::new(
+                    vec![range],
+                    Rule::DataBar(DataBar::new(crate::Color::rgb(0x638EC6))),
+                    StylePatch::default(),
+                ),
+                ConditionalRule::new(
+                    vec![range],
+                    Rule::IconSet(IconSet::new(IconStyle::Arrows3)),
+                    StylePatch::default(),
+                ),
+            ],
+        );
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let turned = layout.items.iter().find_map(|i| match i {
+            Item::Turned {
+                text,
+                degrees,
+                bounds,
+                ..
+            } => Some((text.clone(), *degrees, *bounds)),
+            _ => None,
+        });
+        let (text, degrees, bounds) = turned.expect("the heading is turned");
+        assert_eq!((text.as_str(), degrees), ("Upright", 90.));
+        assert!(bounds.h > bounds.w, "standing up: {bounds:?}");
+        let bars = layout
+            .items
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i,
+                    Item::Fill {
+                        color: 0x638EC6,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(bars, 3);
+        let t = texts(&layout);
+        for arrow in ["\u{2193}", "\u{2192}", "\u{2191}"] {
+            assert!(t.iter().any(|t| t.0 == arrow), "{arrow}");
+        }
+    }
+
+    #[test]
+    fn general_numbers_too_wide_go_scientific_then_hashes() {
+        let font = Font {
+            family: "x".into(),
+            size: 10.,
+            bold: false,
+            italic: false,
+        };
+        let fit = |room| {
+            fit_number(
+                123_456_789.,
+                None,
+                crate::DateSystem::From1900,
+                &font,
+                room,
+                &ApproxMeasure,
+            )
+        };
+        assert_eq!(fit(45.), "123456789");
+        assert_eq!(fit(30.), "1E+08");
+        assert_eq!(fit(12.), "##");
     }
 
     #[test]

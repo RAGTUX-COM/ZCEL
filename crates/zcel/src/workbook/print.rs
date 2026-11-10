@@ -138,6 +138,84 @@ pub(super) struct PageSetupDialog {
     texts: Vec<TextBuffer>,
     field: Field,
     error: Option<String>,
+    /// Which pages' header and footer the fields edit.
+    hf_pages: HfPages,
+}
+
+/// The pages a header and footer are for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HfPages {
+    /// Odd pages, or every page when the others share them.
+    Odd,
+    First,
+    Even,
+}
+
+impl PageSetupDialog {
+    /// The header and footer strings of `pages`, to edit.
+    fn hf_strings(&self, pages: HfPages) -> (String, String) {
+        let h = &self.setup.header_footer;
+        match pages {
+            HfPages::Odd => (h.odd_header.clone(), h.odd_footer.clone()),
+            HfPages::First => (h.first_header.clone(), h.first_footer.clone()),
+            HfPages::Even => (h.even_header.clone(), h.even_footer.clone()),
+        }
+    }
+
+    /// The header and footer the fields hold now.
+    fn hf_fields(&self) -> (String, String) {
+        let sections = |a: Field, b: Field, c: Field| {
+            join_sections(&[
+                self.texts[a.index()].text().to_owned(),
+                self.texts[b.index()].text().to_owned(),
+                self.texts[c.index()].text().to_owned(),
+            ])
+        };
+        (
+            sections(Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight),
+            sections(Field::FooterLeft, Field::FooterCenter, Field::FooterRight),
+        )
+    }
+
+    fn set_hf(setup: &mut PageSetup, pages: HfPages, (header, footer): (String, String)) {
+        let h = &mut setup.header_footer;
+        let (into_header, into_footer) = match pages {
+            HfPages::Odd => (&mut h.odd_header, &mut h.odd_footer),
+            HfPages::First => (&mut h.first_header, &mut h.first_footer),
+            HfPages::Even => (&mut h.even_header, &mut h.even_footer),
+        };
+        *into_header = header;
+        *into_footer = footer;
+    }
+
+    /// Edits the header and footer of `pages`, keeping what the fields
+    /// held for the pages edited until now.
+    fn edit_hf(&mut self, pages: HfPages) {
+        let now = self.hf_fields();
+        Self::set_hf(&mut self.setup, self.hf_pages, now);
+        self.hf_pages = pages;
+        let (header, footer) = self.hf_strings(pages);
+        let fields = [
+            (
+                Field::HeaderLeft,
+                Field::HeaderCenter,
+                Field::HeaderRight,
+                header,
+            ),
+            (
+                Field::FooterLeft,
+                Field::FooterCenter,
+                Field::FooterRight,
+                footer,
+            ),
+        ];
+        for (a, b, c, text) in fields {
+            let [l, m, r] = split_sections(&text);
+            self.texts[a.index()] = TextBuffer::new(&l);
+            self.texts[b.index()] = TextBuffer::new(&m);
+            self.texts[c.index()] = TextBuffer::new(&r);
+        }
+    }
 }
 
 /// A number as a field shows it.
@@ -202,6 +280,7 @@ impl PageSetupDialog {
             texts,
             field: Field::Scale,
             error: None,
+            hf_pages: HfPages::Odd,
         }
     }
 
@@ -275,17 +354,7 @@ impl PageSetupDialog {
         {
             return Err("The margins leave no room on the page".to_owned());
         }
-        let sections = |a: Field, b: Field, c: Field| {
-            join_sections(&[
-                self.texts[a.index()].text().to_owned(),
-                self.texts[b.index()].text().to_owned(),
-                self.texts[c.index()].text().to_owned(),
-            ])
-        };
-        s.header_footer.odd_header =
-            sections(Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight);
-        s.header_footer.odd_footer =
-            sections(Field::FooterLeft, Field::FooterCenter, Field::FooterRight);
+        Self::set_hf(&mut s, self.hf_pages, self.hf_fields());
         let name = self.sheet_name.clone();
         let own = |sheet: &str| sheet.eq_ignore_ascii_case(&name);
         s.print_area = match self.text(Field::PrintArea) {
@@ -438,6 +507,21 @@ impl Workbook {
         }
         if std::env::var_os("ZCEL_PRINT_PREVIEW").is_some_and(|v| v == "1") {
             self.open_preview(window, cx);
+            // `ZCEL_PRINT_WHAT=workbook` (or `selection`) picks what prints.
+            match std::env::var("ZCEL_PRINT_WHAT").as_deref() {
+                Ok("workbook") => self.print_what(zcel_core::print::PrintWhat::Workbook, cx),
+                Ok("selection") => {
+                    let range = self.state.selection();
+                    self.print_what(zcel_core::print::PrintWhat::Selection(range), cx);
+                }
+                _ => {}
+            }
+        }
+        // `ZCEL_PAGE_BREAKS=1`: View > Page Breaks on.
+        if std::env::var_os("ZCEL_PAGE_BREAKS").is_some_and(|v| v == "1") {
+            self.page_breaks.shown = true;
+            // This frame's grid is already built: draw again after it.
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         // `ZCEL_NEW_WINDOW=1`: a second window on the book.
         if std::env::var_os("ZCEL_NEW_WINDOW").is_some_and(|v| v == "1") {
@@ -544,8 +628,9 @@ impl Workbook {
         .detach();
     }
 
-    /// Writes the sheet's pages to `path` off the UI thread, then with
-    /// `print` hands them to the system to print.
+    /// Writes the pages to `path` off the UI thread, then with `print`
+    /// hands them to the system to print: what the preview has chosen to
+    /// print when it is open, else the sheet shown.
     pub(super) fn export_to(
         &mut self,
         path: PathBuf,
@@ -556,6 +641,11 @@ impl Workbook {
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let context = header_context(self, sheet);
+        let what = self
+            .print_ui
+            .preview
+            .as_ref()
+            .map_or(zcel_core::print::PrintWhat::Sheet, |p| p.what);
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -568,7 +658,7 @@ impl Workbook {
         let write = cx.background_executor().spawn({
             let path = path.clone();
             async move {
-                let pages = zcel_io::export_pdf(&book, sheet, &context, &path);
+                let pages = zcel_io::export_job(&book, sheet, what, &context, &path);
                 let printed = match (&pages, print) {
                     (Ok(n), true) if *n > 0 => Some(send_to_printer(&path)),
                     _ => None,
@@ -871,10 +961,67 @@ impl Workbook {
                     .map(|l| div().flex_1().text_color(colors::muted()).child(l)),
             )
         };
+        // Which pages the fields edit, when the first or even pages have
+        // their own.
+        let h = &s.header_footer;
+        let mut pages = vec![(
+            if h.different_odd_even {
+                "Odd pages"
+            } else {
+                "All pages"
+            },
+            HfPages::Odd,
+        )];
+        if h.different_first {
+            pages.push(("First page", HfPages::First));
+        }
+        if h.different_odd_even {
+            pages.push(("Even pages", HfPages::Even));
+        }
+        let page_choices: Vec<Div> = pages
+            .into_iter()
+            .map(|(label, p)| {
+                dialog::choice(label, d.hf_pages == p, cx, move |this, _, cx| {
+                    this.edit_page_setup(cx, |d| d.edit_hf(p));
+                })
+            })
+            .collect();
+        let differences = div()
+            .flex()
+            .gap_4()
+            .child(dialog::checkbox(
+                "Different first page",
+                h.different_first,
+                cx,
+                |this, _, cx| {
+                    this.edit_page_setup(cx, |d| {
+                        d.setup.header_footer.different_first ^= true;
+                        if !d.setup.header_footer.different_first && d.hf_pages == HfPages::First {
+                            d.edit_hf(HfPages::Odd);
+                        }
+                    });
+                },
+            ))
+            .child(dialog::checkbox(
+                "Different odd and even pages",
+                h.different_odd_even,
+                cx,
+                |this, _, cx| {
+                    this.edit_page_setup(cx, |d| {
+                        d.setup.header_footer.different_odd_even ^= true;
+                        if !d.setup.header_footer.different_odd_even && d.hf_pages == HfPages::Even
+                        {
+                            d.edit_hf(HfPages::Odd);
+                        }
+                    });
+                },
+            ));
         div()
             .flex()
             .flex_col()
             .gap_1()
+            .child(differences)
+            .child(div().flex().gap_1().children(page_choices))
             .child(dialog::section("Header"))
             .child(labels())
             .child(three([Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight], self, cx))
@@ -1198,6 +1345,26 @@ mod tests {
         type_into(&mut d, Field::TitleRows, "");
         type_into(&mut d, Field::PrintArea, "Other!A1:B2");
         assert!(d.result().is_err());
+    }
+
+    #[test]
+    fn first_and_even_page_headers_edit_apart() {
+        let mut setup = PageSetup::default();
+        setup.header_footer.odd_header = "&COdd".into();
+        setup.header_footer.different_first = true;
+        setup.header_footer.different_odd_even = true;
+        let mut d = dialog(setup);
+        assert_eq!(d.texts[Field::HeaderCenter.index()].text(), "Odd");
+        d.edit_hf(HfPages::First);
+        type_into(&mut d, Field::HeaderCenter, "Cover");
+        d.edit_hf(HfPages::Even);
+        type_into(&mut d, Field::FooterRight, "&P");
+        let s = d.result().unwrap();
+        let h = &s.header_footer;
+        assert_eq!(h.odd_header, "&COdd");
+        assert_eq!(h.first_header, "&CCover");
+        assert_eq!(h.even_footer, "&R&P");
+        assert!(h.even_header.is_empty());
     }
 
     #[test]

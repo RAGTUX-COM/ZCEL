@@ -37,7 +37,9 @@ fn main() {
             }
         })
         .detach();
-        cx.on_action(|_: &Quit, cx| workbook::quit(cx));
+        // Out of the key press's window update, which would hide that
+        // window (and its unsaved changes) from the windows quitting asks.
+        cx.on_action(|_: &Quit, cx| cx.defer(workbook::quit));
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();
