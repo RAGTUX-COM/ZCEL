@@ -8,6 +8,9 @@
 //                                   each entry is `Sheet!A1=formula`,
 //                                   `Name=formula` for a defined name, or
 //                                   `fmt:Sheet!A1=0.00` for a number format
+//   oracle.js pages FILE [OUT.pdf]  each sheet's page setup and page breaks as
+//                                   Excel paginates them, and with OUT.pdf
+//                                   the active sheet saved as a PDF
 //   oracle.js quit                  quit Excel, saving nothing
 //
 // Run it through the `oracle` wrapper beside it, which adds a timeout and
@@ -41,6 +44,8 @@ function run(argv) {
       return JSON.stringify(convert(args[0], args[1]), null, 1);
     case "enter":
       return JSON.stringify(enter(args[0], args[1], args.slice(2)), null, 1);
+    case "pages":
+      return JSON.stringify(pages(args[0], args[1]), null, 1);
     case "quit":
       quitExcel();
       return "quit";
@@ -498,6 +503,83 @@ function enter(path, out, entries) {
   }
   wb.close({ saving: "no" });
   return { file: out, saved: !dialog, dialog: dialogText, rejected: rejected };
+}
+
+// ---- Printing ---------------------------------------------------------------
+
+/// Each sheet's page setup and the page breaks Excel puts in it (manual
+/// and automatic), with the rows and columns that start new pages; with
+/// `pdf`, the active sheet saved as a PDF there.
+function pages(path, pdf) {
+  var r = openFile(path);
+  if (!r.opened) {
+    fail("Excel did not open " + path + (r.dialog ? ": " + r.dialog + " " + r.texts.join(" ") : ""));
+  }
+  var xl = excel();
+  var wb = xl.workbooks.byName(basename(path));
+  var out = { file: path, excel: xl.version(), sheets: [] };
+  var sheets = wb.worksheets();
+  for (var i = 0; i < sheets.length; i++) {
+    var ws = sheets[i];
+    var sheet = { name: ws.name(), setup: {}, rowBreaks: [], colBreaks: [] };
+    try {
+      var ps = ws.pageSetupObject;
+      var keys = [
+        "printArea", "printTitleRows", "printTitleColumns", "zoom", "fitToPagesWide",
+        "fitToPagesTall", "paperSize", "pageOrientation", "leftMargin", "rightMargin",
+        "topMargin", "bottomMargin", "headerMargin", "footerMargin", "centerHeader",
+        "printGridlines", "printHeadings", "order",
+      ];
+      keys.forEach(function (k) {
+        try {
+          sheet.setup[k] = ps[k]();
+        } catch (e) {}
+      });
+    } catch (e) {
+      sheet.setupError = String(e);
+    }
+    // Row and column breaks: the first row (column) of each new page.
+    try {
+      var hb = ws.horizontalPageBreaks();
+      for (var h = 0; h < hb.length; h++) {
+        var loc = hb[h].location;
+        sheet.rowBreaks.push({ row: loc.firstRowIndex(), type: String(hb[h].type()) });
+      }
+    } catch (e) {
+      sheet.rowError = String(e);
+    }
+    try {
+      var vb = ws.verticalPageBreaks();
+      for (var v = 0; v < vb.length; v++) {
+        var vloc = vb[v].location;
+        sheet.colBreaks.push({ col: vloc.firstColumnIndex(), type: String(vb[v].type()) });
+      }
+    } catch (e) {
+      sheet.colError = String(e);
+    }
+    out.sheets.push(sheet);
+  }
+  if (pdf) {
+    try {
+      wb.saveWorkbookAs({ filename: pdf, fileFormat: "PDF file format", overwrite: true });
+      out.pdf = pdf;
+    } catch (e) {
+      out.pdfError = String(e);
+    }
+    var dialog = modalDialog();
+    if (dialog) {
+      out.pdfDialog = dialog.title + " " + dialog.texts.join(" ");
+      dismiss(dialog);
+    }
+  }
+  try {
+    wb.close({ saving: "no" });
+  } catch (e) {
+    try {
+      xl.activeWorkbook.close({ saving: "no" });
+    } catch (e2) {}
+  }
+  return out;
 }
 
 function quitExcel() {
