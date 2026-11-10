@@ -717,6 +717,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             report.not_understood(NotUnderstood::Names, None, 1);
         }
     }
+    book.set_table_looks(tables::read_table_looks(&archive));
     let external_books = tables::read_external_books(&archive);
     book.set_external_books(external_books.clone());
     let book_name = |index: &str| -> Option<String> {
@@ -1235,6 +1236,11 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
                 arrays::write_kept(kept, at, worksheet, &format)?;
                 continue;
             }
+            // A table's headers are its column names, stored as text.
+            if let Some(text) = package::header_text(book, sheet, at) {
+                worksheet.write_string_with_format(row, col, text, &format)?;
+                continue;
+            }
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
                     let mut format_of = |cell| format_of(book, sheet, cell);
@@ -1314,6 +1320,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.auto_filter(s))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
+    let bytes = package::with_tables(&bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {

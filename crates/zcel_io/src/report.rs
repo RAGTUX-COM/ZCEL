@@ -12,7 +12,6 @@ pub enum Unsupported {
     Charts,
     Pictures,
     Shapes,
-    Tables,
     PivotTables,
     Sparklines,
     ExternalLinks,
@@ -51,7 +50,6 @@ impl Unsupported {
             Self::Charts => noun("chart", "charts"),
             Self::Pictures => noun("picture", "pictures"),
             Self::Shapes => noun("shape", "shapes"),
-            Self::Tables => noun("table", "tables"),
             Self::PivotTables => noun("pivot table", "pivot tables"),
             Self::Sparklines => noun("sparkline group", "sparkline groups"),
             Self::ExternalLinks => noun("link to another workbook", "links to other workbooks"),
@@ -437,13 +435,13 @@ mod tests {
         );
 
         let mut one = LoadReport::new();
-        one.unsupported(Unsupported::Tables, 1);
+        one.unsupported(Unsupported::PivotTables, 1);
         one.kept_formulas(1);
         one.sheet_renamed("Bad:Name", "Sheet3");
         assert_eq!(
             one.summary().as_deref(),
             Some(
-                "1 table is kept in the file but not shown. \
+                "1 pivot table is kept in the file but not shown. \
                  1 formula zcel cannot calculate shows the value saved in the file. \
                  The sheet \u{201c}Bad:Name\u{201d} was renamed to \u{201c}Sheet3\u{201d}."
             )

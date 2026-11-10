@@ -47,7 +47,9 @@ mod validation;
 pub use links::Followed;
 use links::LinkStep;
 mod notes;
+mod tables;
 use notes::NoteStep;
+pub use tables::TableOption;
 mod clipboard;
 mod formula_aids;
 mod shortcuts;
@@ -368,6 +370,9 @@ pub struct GridState {
     conditional: std::cell::RefCell<conditional::LookCache>,
     /// What the status bar last added up (see `stats.rs`).
     stats: std::cell::RefCell<stats::StatsCache>,
+    /// Table styles and stripes of the cells drawn, until the sheet
+    /// changes (see `tables.rs`).
+    table_looks: std::cell::RefCell<tables::TableLookCache>,
 }
 
 impl GridState {
@@ -429,6 +434,7 @@ impl GridState {
             validating: validation::Validating::default(),
             conditional: Default::default(),
             stats: Default::default(),
+            table_looks: Default::default(),
         };
         state.origin = state.clamp_origin(state.origin);
         state
@@ -1990,6 +1996,8 @@ impl GridState {
             // in the same undo step.
             let wrap = text.contains('\n') && !self.style_at(at).wraps();
             self.apply(vec![(sheet, at, text)]);
+            // A table beside the cell grows over it.
+            self.after_table_edit(sheet, at);
             if wrap {
                 let previous = FormatLayers::capture(&self.book, sheet);
                 let patch = StylePatch {

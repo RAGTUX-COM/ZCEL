@@ -13,6 +13,9 @@ use crate::{
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
 mod styles;
+mod table_edit;
+mod table_presets;
+mod table_styles;
 mod tables;
 pub use styles::StyleEdit;
 
@@ -38,13 +41,19 @@ mod views;
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
 pub use filter::{
-    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterSnapshot, SortState,
+    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope,
+    FilterSnapshot, SortState,
 };
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use notes::{Note, NoteSnapshot, Reply};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use table_edit::{TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, valid_table_name};
+pub use table_styles::{
+    OFFICE_THEME, TableElement, TableFormat, TableLooks, TableStyleDef, builtin_table_styles,
+    table_cell_look, under_table_look,
+};
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
@@ -409,6 +418,9 @@ pub struct Book {
     tables: Vec<tables::Table>,
     /// Other workbooks' cells, as the file cached them.
     externals: Vec<tables::ExternalBook>,
+    /// The theme and table styles tables are drawn with, and the styles
+    /// resolved from them (see `table_styles.rs`).
+    table_looks: derived::Derived<table_styles::TableLooks, table_styles::ResolvedStyles>,
     /// Indexes over ranges that lookups search, dropped as the cells in
     /// them change (see `Book::take`, `Book::set_result` and
     /// `Book::forget_spilled_lookups`).
@@ -438,6 +450,7 @@ impl Book {
             date_system: DateSystem::From1900,
             tables: Vec::new(),
             externals: Vec::new(),
+            table_looks: derived::Derived::default(),
             dependents: deps::Readers::default(),
             names: Vec::new(),
             calc: calc::Calc::default(),
@@ -982,7 +995,9 @@ impl Book {
         let content = self.content_of(input)?;
         let addr = Addr { sheet, at };
         self.write(addr, input, content);
-        self.recalculate(&[addr]);
+        let mut changed = vec![addr];
+        changed.extend(self.follow_table_headers(&[addr]));
+        self.recalculate(&changed);
         Ok(())
     }
 
@@ -1048,6 +1063,8 @@ impl Book {
             }
             changed.push(addr);
         }
+        // Header cells name their table's columns.
+        changed.extend(self.follow_table_headers(&changed));
         self.recalculate(&changed);
         // Undo must restore in reverse so repeated cells end at their oldest value.
         previous.reverse();
@@ -1487,11 +1504,15 @@ impl Book {
         self.edit_lines_in_names(sheet, &edit);
         let validations = self.edit_lines_in_validations(sheet, &edit);
         let tables = self.tables.clone();
-        self.edit_lines_in_tables(sheet, &edit);
+        let headers = self.edit_lines_in_tables(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
+        touched.extend(self.name_table_headers(sheet, headers));
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
             touched.extend(self.relink_name_users());
+        }
+        if tables.iter().any(|t| t.sheet == sheet) {
+            touched.extend(self.relink_structured());
         }
         self.recalculate(&touched);
         Ok(LinesUndo {
@@ -1545,6 +1566,9 @@ impl Book {
         }
         if !self.names.is_empty() {
             touched.extend(self.relink_name_users());
+        }
+        if self.tables.iter().any(|t| t.sheet == sheet) {
+            touched.extend(self.relink_structured());
         }
         self.recalculate(&touched);
         (sheet, edit)

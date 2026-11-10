@@ -176,6 +176,62 @@ impl Color {
     }
 }
 
+/// `rgb` lightened (positive `tint`) or darkened (negative), the way
+/// spreadsheet themes shade their colours.
+pub fn tint_rgb(rgb: u32, tint: f64) -> u32 {
+    if tint == 0. {
+        return rgb;
+    }
+    let channel = |shift: u32| f64::from((rgb >> shift) & 0xff) / 255.;
+    let (r, g, b) = (channel(16), channel(8), channel(0));
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.;
+    let d = max - min;
+    let (h, s) = if d == 0. {
+        (0., 0.)
+    } else {
+        let s = if l > 0.5 {
+            d / (2. - max - min)
+        } else {
+            d / (max + min)
+        };
+        let h = if max == r {
+            (g - b) / d + if g < b { 6. } else { 0. }
+        } else if max == g {
+            (b - r) / d + 2.
+        } else {
+            (r - g) / d + 4.
+        };
+        (h / 6., s)
+    };
+    let l = if tint < 0. {
+        l * (1. + tint)
+    } else {
+        l * (1. - tint) + tint
+    };
+    let hue = |p: f64, q: f64, mut t: f64| {
+        t = t.rem_euclid(1.);
+        if t < 1. / 6. {
+            p + (q - p) * 6. * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2. / 3. {
+            p + (q - p) * (2. / 3. - t) * 6.
+        } else {
+            p
+        }
+    };
+    let (r, g, b) = if s == 0. {
+        (l, l, l)
+    } else {
+        let q = if l < 0.5 { l * (1. + s) } else { l + s - l * s };
+        let p = 2. * l - q;
+        (hue(p, q, h + 1. / 3.), hue(p, q, h), hue(p, q, h - 1. / 3.))
+    };
+    let byte = |v: f64| (v.clamp(0., 1.) * 255.).round() as u32;
+    (byte(r) << 16) | (byte(g) << 8) | byte(b)
+}
+
 /// Where text sits across a cell. General puts text on the left, numbers
 /// on the right and booleans and errors in the middle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

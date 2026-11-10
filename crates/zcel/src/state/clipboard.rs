@@ -566,6 +566,7 @@ impl GridState {
                     edits.extend(first.edits);
                     first.edits = edits;
                     first.names.extend(step.names);
+                    first.data = first.data.or(step.data);
                     first.formats = first.formats.or(step.formats);
                     first.validation = first.validation.or(step.validation);
                     first.links = first.links.or(step.links);

@@ -34,6 +34,9 @@ use zcel_core::{
 use crate::archive::Archive;
 use crate::{Error, Format};
 
+mod tables;
+pub(crate) use tables::{header_text, with_tables};
+
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
 const WORKSHEET_REL: &str =
@@ -385,7 +388,8 @@ pub(crate) fn merge(
                 let owns_notes = !has_rel("/threadedComment")
                     && (gen_xml.contains("<legacyDrawing ") || has_rel("/comments"));
                 let mut owned_types = vec!["/hyperlink"];
-                let mut also_owned: Vec<&str> = Vec::new();
+                // Tables are the book's; `tables::prepare` sorts them out.
+                let mut also_owned: Vec<&str> = vec!["tableParts"];
                 if owns_notes {
                     owned_types.extend(["/comments", "/vmlDrawing"]);
                     also_owned.push("legacyDrawing");
@@ -401,6 +405,24 @@ pub(crate) fn merge(
                         }
                     }
                 }
+                let had_rels = orig_rels.is_some();
+                let mut gen_xml = gen_xml;
+                let (orig_rels, sheet_tables) = tables::prepare(
+                    &mut tables::Merge {
+                        orig: &mut orig,
+                        built: &mut built,
+                        taken: &mut taken,
+                        replaced: &mut replaced,
+                        removed: &mut removed,
+                        added: &mut added,
+                        types: &mut types,
+                        renumber: &renumber,
+                        offset,
+                    },
+                    orig_rels.as_deref(),
+                    gen_rels.as_mut(),
+                    &mut gen_xml,
+                )?;
                 if let Some(gen_rels) = &mut gen_rels {
                     bring_sheet_parts(
                         gen_rels, &mut built, &gen_types, &mut taken, &removed, &mut types,
@@ -413,7 +435,8 @@ pub(crate) fn merge(
                     &gen_xml,
                     &owned_types,
                 )?;
-                match (rels_xml, orig_rels.is_some()) {
+                let (gen_xml, rels_xml) = tables::finish(sheet_tables, gen_xml, rels_xml)?;
+                match (rels_xml, had_rels) {
                     (Some(xml), true) => {
                         replaced.insert(rels_name, xml.into_bytes());
                     }
@@ -429,9 +452,26 @@ pub(crate) fn merge(
             // A chartsheet or dialog sheet has no cells; it stays as it is.
             Some(_) => {}
             None => {
-                added.push((p.part.clone(), gen_xml.into_bytes()));
+                let mut gen_xml = gen_xml;
+                let mut rels_xml = None;
                 if let Some(xml) = text(&mut built, &rels_part(&gen_sheet.part)) {
                     let mut gen_rels = Rels::parse(&xml).ok_or_else(|| malformed(&p.part))?;
+                    let (_, sheet_tables) = tables::prepare(
+                        &mut tables::Merge {
+                            orig: &mut orig,
+                            built: &mut built,
+                            taken: &mut taken,
+                            replaced: &mut replaced,
+                            removed: &mut removed,
+                            added: &mut added,
+                            types: &mut types,
+                            renumber: &renumber,
+                            offset,
+                        },
+                        None,
+                        Some(&mut gen_rels),
+                        &mut gen_xml,
+                    )?;
                     bring_sheet_parts(
                         &mut gen_rels,
                         &mut built,
@@ -441,7 +481,12 @@ pub(crate) fn merge(
                         &mut types,
                         &mut added,
                     )?;
-                    added.push((rels_part(&p.part), gen_rels.to_xml().into_bytes()));
+                    let rels = (!gen_rels.doc.children.is_empty()).then(|| gen_rels.to_xml());
+                    (gen_xml, rels_xml) = tables::finish(sheet_tables, gen_xml, rels)?;
+                }
+                added.push((p.part.clone(), gen_xml.into_bytes()));
+                if let Some(xml) = rels_xml {
+                    added.push((rels_part(&p.part), xml.into_bytes()));
                 }
             }
         }

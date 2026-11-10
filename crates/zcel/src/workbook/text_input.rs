@@ -41,6 +41,8 @@ pub(super) enum TextTarget {
     /// A field of the filter menu.
     Filter(filter::FilterField),
     Conditional(conditional::Field),
+    /// The table dialog's field.
+    Table,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -134,6 +136,7 @@ impl Workbook {
             TextTarget::Filter(filter::FilterField::Count),
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
+            TextTarget::Table,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -153,6 +156,7 @@ impl Workbook {
             TextTarget::Names => &self.names.focus,
             TextTarget::Filter(_) => &self.filter_focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
+            TextTarget::Table => &self.tables.focus,
         }
     }
 
@@ -175,6 +179,7 @@ impl Workbook {
                 .filter(|m| m.field_is(field))
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
+            TextTarget::Table => self.tables.buffer_ref(),
         }
     }
 
@@ -223,6 +228,11 @@ impl Workbook {
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
+            TextTarget::Table => {
+                if let Some(b) = self.tables.buffer() {
+                    f(b);
+                }
+            }
         }
         cx.notify();
     }

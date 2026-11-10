@@ -1,8 +1,8 @@
 //! Sorting and filtering the current sheet, each as one undoable step.
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, CellValue, Color, ColumnFilter, FilterSnapshot, NumberFormat,
-    SheetId, SortError, SortKey, SortUndo, column_name,
+    AutoFilter, CellRange, CellRef, CellValue, Color, ColumnFilter, FilterScope, FilterSnapshot,
+    NumberFormat, SheetId, SortError, SortKey, SortUndo, column_name,
 };
 
 /// What a filtered column mostly holds, which decides the conditions its
@@ -25,12 +25,30 @@ pub(super) enum DataStep {
     RedoSort(SheetId, CellRange, Vec<SortKey>),
     /// Put back the sheet's filter and hidden rows.
     Filter(SheetId, FilterSnapshot),
+    /// Put back the book's tables, and a sheet's filter and hidden rows.
+    Tables(Box<super::tables::TablesUndo>),
 }
 
 impl GridState {
     /// The current sheet's AutoFilter, if it has one.
     pub fn auto_filter(&self) -> Option<&AutoFilter> {
         self.book.auto_filter(self.sheet)
+    }
+
+    /// The filter `scope` names on the current sheet.
+    pub fn filter_in(&self, scope: &FilterScope) -> Option<&AutoFilter> {
+        self.book.filter_in(self.sheet, scope)
+    }
+
+    /// Every filter on the current sheet with header buttons: its own and
+    /// its tables'.
+    pub fn filters_on_sheet(&self) -> Vec<(FilterScope, &AutoFilter)> {
+        self.book.filters_on(self.sheet)
+    }
+
+    /// The filter covering `at` on the current sheet, if any.
+    pub fn filter_at(&self, at: CellRef) -> Option<(FilterScope, &AutoFilter)> {
+        self.book.filter_at(self.sheet, at)
     }
 
     /// Sorts by the active cell's column, as one undoable step. Inside a
@@ -44,9 +62,15 @@ impl GridState {
         let col = self.active.col;
         let (selection, single) = (self.selection(), self.selection_is_cell());
         let in_filter = self
-            .auto_filter()
-            .filter(|f| single && f.range.contains(self.active))
-            .map(|f| f.data());
+            .book
+            .table_at(self.sheet, self.active)
+            .filter(|_| single)
+            .map(|t| t.data_range())
+            .or_else(|| {
+                self.auto_filter()
+                    .filter(|f| single && f.range.contains(self.active))
+                    .map(|f| f.data())
+            });
         let range = match in_filter {
             Some(data) => data.ok_or("There are no rows under the headings to sort")?,
             None if single => {
@@ -75,6 +99,13 @@ impl GridState {
     /// like headings.
     pub fn sort_scope(&self) -> Option<(CellRange, bool)> {
         let (selection, single) = (self.selection(), self.selection_is_cell());
+        if let Some(table) = self
+            .book
+            .table_at(self.sheet, self.active)
+            .filter(|_| single)
+        {
+            return Some((table.filter_range(), table.header_rows > 0));
+        }
         if let Some(filter) = self
             .auto_filter()
             .filter(|f| single && f.range.contains(self.active))
@@ -149,17 +180,28 @@ impl GridState {
     }
 
     /// Sorts the filter's rows by `col`, from its heading's menu.
+    #[cfg(test)]
     pub fn sort_filter_column(&mut self, col: u32, descending: bool) -> Result<(), &'static str> {
+        self.sort_filter_column_in(&FilterScope::Sheet, col, descending)
+    }
+
+    /// [`GridState::sort_filter_column`] for the filter `scope` names.
+    pub fn sort_filter_column_in(
+        &mut self,
+        scope: &FilterScope,
+        col: u32,
+        descending: bool,
+    ) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
         }
         let data = self
-            .auto_filter()
+            .filter_in(scope)
             .and_then(AutoFilter::data)
             .ok_or("There are no rows under the headings to sort")?;
         self.sort_range(data, vec![sort_key(col, descending)])?;
         // Files remember the sort for the sort dialog.
-        if let Some(mut filter) = self.auto_filter().cloned() {
+        if let Some(mut filter) = self.filter_in(scope).cloned() {
             let key = CellRange::new(
                 CellRef::new(data.start.row, col),
                 CellRef::new(data.end.row, col),
@@ -168,7 +210,7 @@ impl GridState {
                 range: data,
                 keys: vec![(key, descending)],
             });
-            self.book.set_auto_filter(self.sheet, Some(filter));
+            self.book.set_filter_in(self.sheet, scope, Some(filter));
         }
         Ok(())
     }
@@ -189,10 +231,14 @@ impl GridState {
     }
 
     /// Turns the sheet's AutoFilter on (over the data around the active
-    /// cell, or the selection) or off, as one undoable step.
+    /// cell, or the selection) or off, as one undoable step. In a table
+    /// this shows or hides the table's filter buttons.
     pub fn toggle_filter(&mut self) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
+        }
+        if self.book.table_at(self.sheet, self.active).is_some() {
+            return self.toggle_table_option(super::TableOption::FilterButtons);
         }
         let (sheet, view) = (self.sheet, self.view());
         let before = self.book.filter_snapshot(sheet);
@@ -213,14 +259,26 @@ impl GridState {
     }
 
     /// The values a filter column can show, and whether it has blanks.
+    #[cfg(test)]
     pub fn filter_values(&self, col: u32) -> (Vec<String>, bool) {
         self.book.filter_values(self.sheet, col)
     }
 
+    /// [`GridState::filter_values`] for the filter `scope` names.
+    pub fn filter_values_in(&self, scope: &FilterScope, col: u32) -> (Vec<String>, bool) {
+        self.book.filter_values_in(self.sheet, scope, col)
+    }
+
     /// What `col` of the filter mostly holds: dates when most of its
     /// numbers show as dates, numbers, or text.
+    #[cfg(test)]
     pub fn filter_column_kind(&self, col: u32) -> FilterKind {
-        let Some(data) = self.auto_filter().and_then(AutoFilter::data) else {
+        self.filter_column_kind_in(&FilterScope::Sheet, col)
+    }
+
+    /// [`GridState::filter_column_kind`] for the filter `scope` names.
+    pub fn filter_column_kind_in(&self, scope: &FilterScope, col: u32) -> FilterKind {
+        let Some(data) = self.filter_in(scope).and_then(AutoFilter::data) else {
             return FilterKind::Text;
         };
         let (mut numbers, mut dates, mut texts) = (0usize, 0usize, 0usize);
@@ -250,14 +308,28 @@ impl GridState {
 
     /// Filters a column of the AutoFilter (or with `None` shows all its
     /// values), as one undoable step.
+    #[cfg(test)]
     pub fn set_column_filter(&mut self, col: u32, filter: Option<ColumnFilter>) {
+        self.set_column_filter_in(&FilterScope::Sheet, col, filter);
+    }
+
+    /// [`GridState::set_column_filter`] for the filter `scope` names.
+    pub fn set_column_filter_in(
+        &mut self,
+        scope: &FilterScope,
+        col: u32,
+        filter: Option<ColumnFilter>,
+    ) {
         if !self.commit() {
             return;
         }
         let (sheet, view) = (self.sheet, self.view());
-        let before = self.book.filter_snapshot(sheet);
-        self.book.set_column_filter(sheet, col, filter);
-        self.record(DataStep::Filter(sheet, before), view);
+        let step = match scope {
+            FilterScope::Sheet => DataStep::Filter(sheet, self.book.filter_snapshot(sheet)),
+            FilterScope::Table(_) => DataStep::Tables(Box::new(self.tables_undo())),
+        };
+        self.book.set_column_filter_in(sheet, scope, col, filter);
+        self.record(step, view);
     }
 
     /// The data around the active cell, or `None` when it and its
@@ -279,7 +351,7 @@ impl GridState {
             .then(|| CellRange::new(range.start, end))
     }
 
-    fn record(&mut self, step: DataStep, view: super::View) {
+    pub(super) fn record(&mut self, step: DataStep, view: super::View) {
         self.revision += 1;
         // Keep the top of the view on a row that shows.
         self.origin = self.clamp_origin(self.origin);
@@ -316,6 +388,7 @@ impl GridState {
                 self.book.restore_filter(sheet, snapshot);
                 Some(DataStep::Filter(sheet, current))
             }
+            DataStep::Tables(undo) => Some(DataStep::Tables(Box::new(self.restore_tables(*undo)))),
         }
     }
 }

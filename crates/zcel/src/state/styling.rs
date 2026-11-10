@@ -58,10 +58,14 @@ pub enum FontToggle {
 }
 
 impl GridState {
-    /// How a cell on the current sheet looks: its own style with what
-    /// conditional formats lay over it.
+    /// How a cell on the current sheet looks: its own style over its
+    /// table's, with what conditional formats lay over it.
     pub fn style_at(&self, at: CellRef) -> CellStyle {
         let mut style = self.book.style_at(self.sheet, at);
+        // A table's style shows where the cell sets nothing itself.
+        if let Some(look) = self.table_look(at) {
+            zcel_core::under_table_look(&mut style, &look);
+        }
         if let Some(look) = self.conditional_look(at) {
             look.style.apply(&mut style);
         }

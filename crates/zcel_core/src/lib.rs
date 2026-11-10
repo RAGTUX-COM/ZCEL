@@ -29,6 +29,11 @@ pub use book::{
     SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn, TableError,
     TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
 };
+pub use book::{
+    FilterScope, OFFICE_THEME, TOTALS_FUNCTIONS, TableElement, TableFormat, TableInput, TableLooks,
+    TableStyleDef, TotalsCell, TotalsFunction, builtin_table_styles, table_cell_look,
+    under_table_look, valid_table_name,
+};
 
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use conditional::{
