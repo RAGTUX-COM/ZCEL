@@ -57,7 +57,7 @@ several windows on a workbook, sheet and workbook protection, and
 page setup, print preview, printing and PDF export of all of it.
 752 tests pass. M3 landed on 2026-11-09 as seventeen merges, M4 the
 same day as twelve, each batch checked against Excel 16.114, M5 the
-same day as twelve more, and M6 the same day as sixteen.
+same day as twelve more, and M6 the same day as fourteen.
 
 Not done: editing threaded comments, making and editing charts, pivot
 layouts other than the compact one, an accessibility tree, pinch to
