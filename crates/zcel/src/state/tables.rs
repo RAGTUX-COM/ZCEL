@@ -149,17 +149,8 @@ impl GridState {
         self.push_change(Change {
             edits: inverse,
             formats: previous.map(FormatStep::Layers),
-            lines: None,
             data: Some(DataStep::Tables(Box::new(before))),
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            drawings: None,
-            sparklines: None,
-            size: None,
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
         Ok(())
     }

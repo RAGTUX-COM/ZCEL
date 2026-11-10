@@ -96,7 +96,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 /// The allowances Protect Sheet lists, with how each is named.
 type Allowance = (&'static str, fn(&mut SheetProtection) -> &mut bool);
 
-const ALLOWANCES: [Allowance; 13] = [
+const ALLOWANCES: [Allowance; 14] = [
     ("Select locked cells", |p| &mut p.select_locked_cells),
     ("Select unlocked cells", |p| &mut p.select_unlocked_cells),
     ("Format cells", |p| &mut p.format_cells),
@@ -109,6 +109,7 @@ const ALLOWANCES: [Allowance; 13] = [
     ("Delete rows", |p| &mut p.delete_rows),
     ("Sort", |p| &mut p.sort),
     ("Use AutoFilter", |p| &mut p.auto_filter),
+    ("Use pivot tables", |p| &mut p.pivot_tables),
     ("Edit objects", |p| &mut p.edit_objects),
 ];
 

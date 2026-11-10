@@ -14,8 +14,14 @@ use crate::layout::attributes;
 use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `drawn_charts`
-/// is how many charts were read into the book and can be drawn.
-pub(crate) fn survey(archive: &Archive, drawn_charts: usize, report: &mut LoadReport) {
+/// is how many charts were read into the book and can be drawn, and
+/// `read_pivots` how many pivot tables were read into it.
+pub(crate) fn survey(
+    archive: &Archive,
+    drawn_charts: usize,
+    read_pivots: usize,
+    report: &mut LoadReport,
+) {
     // Parts counted by their content type.
     let types = archive
         .read_entry("[Content_Types].xml")
@@ -41,7 +47,8 @@ pub(crate) fn survey(archive: &Archive, drawn_charts: usize, report: &mut LoadRe
     );
     report.unsupported(
         Unsupported::PivotTables,
-        count(&["spreadsheetml.pivotTable+xml"]),
+        // The ones read into the book are shown; any other is only kept.
+        count(&["spreadsheetml.pivotTable+xml"]).saturating_sub(read_pivots),
     );
     report.unsupported(
         Unsupported::ExternalLinks,

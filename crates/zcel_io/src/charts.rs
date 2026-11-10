@@ -12,17 +12,17 @@ use zcel_core::chart::{
 /// An element of a chart part: its local name, attributes, children and
 /// the text directly inside it.
 #[derive(Debug, Default)]
-struct Node {
-    name: String,
-    attrs: Vec<(String, String)>,
-    children: Vec<Node>,
-    text: String,
+pub(crate) struct Node {
+    pub(crate) name: String,
+    pub(crate) attrs: Vec<(String, String)>,
+    pub(crate) children: Vec<Node>,
+    pub(crate) text: String,
     /// For a formula (`f`): its place among the part's formulas.
     slot: u32,
 }
 
 impl Node {
-    fn parse(xml: &str) -> Option<Self> {
+    pub(crate) fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         let mut stack: Vec<Node> = vec![Node::default()];
         let mut formulas = 0;
@@ -60,20 +60,20 @@ impl Node {
         (stack.len() == 1).then(|| stack.pop())?
     }
 
-    fn child(&self, name: &str) -> Option<&Node> {
+    pub(crate) fn child(&self, name: &str) -> Option<&Node> {
         self.children.iter().find(|c| c.name == name)
     }
 
-    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> + 'a {
+    pub(crate) fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> + 'a {
         self.children.iter().filter(move |c| c.name == name)
     }
 
     /// The descendant reached by following `path` child by child.
-    fn at(&self, path: &[&str]) -> Option<&Node> {
+    pub(crate) fn at(&self, path: &[&str]) -> Option<&Node> {
         path.iter().try_fold(self, |node, name| node.child(name))
     }
 
-    fn attr(&self, key: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, key: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|(k, _)| k == key)
@@ -81,12 +81,12 @@ impl Node {
     }
 
     /// The `val` of the child `name`, as chart parts write most settings.
-    fn val(&self, name: &str) -> Option<&str> {
+    pub(crate) fn val(&self, name: &str) -> Option<&str> {
         self.child(name)?.attr("val")
     }
 
     /// A boolean child: present without a `val` means true.
-    fn flag(&self, name: &str) -> Option<bool> {
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
         self.child(name)
             .map(|c| !matches!(c.attr("val"), Some("0" | "false")))
     }

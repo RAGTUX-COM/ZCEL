@@ -27,6 +27,7 @@ const DELETE_COLUMNS: &str = "Columns with locked cells can't be deleted on a pr
 const SORT: &str = "Sorting locked cells isn't allowed on this protected sheet.";
 const FILTER: &str = "Filtering isn't allowed on this protected sheet.";
 const TABLE: &str = "Tables can't be changed on a protected sheet.";
+const PIVOTS: &str = "Pivot tables can't be changed or refreshed on this protected sheet.";
 const VALIDATION: &str = "Data validation can't be changed on a protected sheet.";
 const LINKS: &str = "Hyperlinks can't be inserted on this protected sheet.";
 const OBJECTS: &str = "Notes, pictures, charts and sparklines can't be changed on this \
@@ -42,6 +43,13 @@ impl GridState {
     pub(super) fn protection_refusal(&self, change: &Change) -> Option<&'static str> {
         if change.sheet.is_some() && self.book.structure_locked() {
             return Some(STRUCTURE);
+        }
+        // Pivot tables write their own cells, locked or not, where the
+        // sheet allows using them.
+        if change.pivots.is_some()
+            && let Some(p) = self.book.active_protection(change.view.sheet)
+        {
+            return (!p.pivot_tables).then_some(PIVOTS);
         }
         if change
             .edits

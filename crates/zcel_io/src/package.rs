@@ -38,6 +38,7 @@ mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
 pub(crate) mod drawings;
+pub(crate) mod pivots;
 pub(crate) mod sparklines;
 
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;

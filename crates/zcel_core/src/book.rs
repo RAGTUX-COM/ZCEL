@@ -36,6 +36,8 @@ mod load;
 mod merges;
 mod names;
 mod notes;
+mod pivot_styles;
+mod pivots;
 mod print;
 mod sort;
 mod sparklines;
@@ -58,6 +60,11 @@ pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use notes::{Note, NoteSnapshot, Reply};
+pub use pivot_styles::{pivot_cell_look, under_pivot_look};
+pub use pivots::{
+    Aggregate, DataField, PivotError, PivotField, PivotLine, PivotOutput, PivotSnapshot,
+    PivotSource, PivotStyleInfo, PivotTable,
+};
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
@@ -415,6 +422,8 @@ pub struct LinesUndo {
     drawings: DrawingSnapshot,
     /// Every sheet's sparklines before the edit moved them.
     sparklines: SparklineSnapshot,
+    /// Pivot tables before the edit moved them.
+    pivots: PivotSnapshot,
 }
 
 impl LinesUndo {
@@ -484,6 +493,8 @@ pub struct Book {
     lookups: formula::LookupCache,
     /// The last id given to a drawing.
     next_drawing: u32,
+    /// Pivot tables, in the order the file has them.
+    pivots: Vec<PivotTable>,
 }
 
 impl Default for Book {
@@ -518,6 +529,7 @@ impl Book {
             active_sheet: None,
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
+            pivots: Vec::new(),
         }
     }
 
@@ -682,6 +694,7 @@ impl Book {
         self.rename_sheet_in_links(&old, Some(name));
         self.rename_sheet_in_charts(&old, Some(name));
         self.rename_sheet_in_sparklines(&old, Some(name));
+        self.rename_sheet_in_pivots(&old, name);
         self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
@@ -1578,6 +1591,8 @@ impl Book {
         self.edit_lines_in_charts(sheet, &edit);
         let sparklines = self.sparkline_snapshot();
         self.edit_lines_in_sparklines(sheet, &edit);
+        let pivots = self.pivot_snapshot();
+        self.edit_lines_in_pivots(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         touched.extend(self.name_table_headers(sheet, headers));
         // Formulas that moved, or read names that moved, follow the names.
@@ -1598,6 +1613,7 @@ impl Book {
             tables,
             drawings,
             sparklines,
+            pivots,
         })
     }
 
@@ -1614,6 +1630,7 @@ impl Book {
             tables,
             drawings,
             sparklines,
+            pivots,
         } = undo;
         self.names = names;
         self.tables = tables;
@@ -1640,6 +1657,7 @@ impl Book {
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
+        self.restore_pivots(pivots);
         for (addr, cell) in before {
             self.put(addr, cell);
             touched.push(addr);
