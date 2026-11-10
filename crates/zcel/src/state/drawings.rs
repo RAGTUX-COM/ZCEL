@@ -1,0 +1,494 @@
+//! Drawings in the grid: where each one sits on screen, which one is
+//! selected, and moving, resizing, deleting and inserting them as
+//! undoable steps.
+
+use std::sync::Arc;
+
+use zcel_core::{
+    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows, Marker,
+    Picture,
+};
+
+use super::{Change, GridState};
+
+/// Drawings to put back, reversing a step that changed them.
+#[derive(Debug, Clone)]
+pub(super) struct DrawingStep(DrawingSnapshot);
+
+impl DrawingStep {
+    pub(super) fn capture(state: &GridState) -> Self {
+        Self(state.book.drawing_snapshot())
+    }
+
+    /// Puts these drawings back and returns the ones they replaced.
+    pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
+        Self(book.restore_drawings(self.0))
+    }
+}
+
+/// A rectangle in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// A corner or edge of a selected drawing, dragged to resize it: which
+/// way it pulls along each axis (-1 the near side, 1 the far side).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Handle {
+    pub dx: i8,
+    pub dy: i8,
+}
+
+impl Handle {
+    /// The eight handles, corners first.
+    pub const ALL: [Self; 8] = [
+        Self { dx: -1, dy: -1 },
+        Self { dx: 1, dy: -1 },
+        Self { dx: -1, dy: 1 },
+        Self { dx: 1, dy: 1 },
+        Self { dx: 0, dy: -1 },
+        Self { dx: 0, dy: 1 },
+        Self { dx: -1, dy: 0 },
+        Self { dx: 1, dy: 0 },
+    ];
+
+    /// `rect` with this handle pulled by (`dx`, `dy`) pixels. A corner
+    /// keeps the shape's proportions when `keep_shape` is set; nothing
+    /// gets smaller than `min` a side.
+    pub fn pull(self, rect: Rect, (dx, dy): (f32, f32), keep_shape: bool, min: f32) -> Rect {
+        let mut w = (rect.w + f32::from(self.dx) * dx).max(min);
+        let mut h = (rect.h + f32::from(self.dy) * dy).max(min);
+        if keep_shape && self.dx != 0 && self.dy != 0 && rect.w > 0. && rect.h > 0. {
+            // The axis pulled further decides.
+            let scale = (w / rect.w).max(h / rect.h);
+            (w, h) = (rect.w * scale, rect.h * scale);
+        }
+        Rect {
+            x: if self.dx < 0 {
+                rect.x + rect.w - w
+            } else {
+                rect.x
+            },
+            y: if self.dy < 0 {
+                rect.y + rect.h - h
+            } else {
+                rect.y
+            },
+            w,
+            h,
+        }
+    }
+}
+
+/// The largest a picture is inserted at, in pixels at 100%.
+const MAX_INSERTED: f32 = 640.;
+
+impl GridState {
+    /// The current sheet's drawings, back to front.
+    pub fn drawings(&self) -> impl DoubleEndedIterator<Item = &Drawing> {
+        self.book.drawings(self.sheet)
+    }
+
+    /// The drawing that is selected, if one is.
+    pub fn selected_drawing(&self) -> Option<&Drawing> {
+        self.book.drawing(self.sheet, self.drawing?)
+    }
+
+    /// Selects a drawing of the current sheet (ending any entry first), or
+    /// none.
+    pub fn select_drawing(&mut self, id: Option<DrawingId>) {
+        if id.is_some() && !self.commit() {
+            return;
+        }
+        self.drawing = id.filter(|id| self.book.drawing(self.sheet, *id).is_some());
+    }
+
+    fn emu_to_pixels(&self, emu: i64) -> f32 {
+        emu as f32 / EMU_PER_PIXEL as f32 * self.zoom()
+    }
+
+    fn pixels_to_emu(&self, pixels: f32) -> i64 {
+        (f64::from(pixels / self.zoom()) * EMU_PER_PIXEL as f64).round() as i64
+    }
+
+    /// A column's width and a row's height in the pixels Excel gives
+    /// them at 100%, which is what a marker's offset is measured in: seven
+    /// to a character, and 96 to the inch.
+    fn excel_size(&self, col: u32, row: u32) -> (f32, f32) {
+        let chars = self
+            .book
+            .col_width(self.sheet, col)
+            .unwrap_or(super::DEFAULT_COL_CHARS);
+        (
+            (chars * 7.).round().max(1.),
+            (self.book.row_points(self.sheet, row) * 96. / 72.).max(1.),
+        )
+    }
+
+    /// Where a point in the cells is on the sheet, in pixels from its
+    /// top-left corner. The offset counts as a share of the cell, so a
+    /// drawing ending halfway across a column ends there whatever font
+    /// the columns are measured in; a point past the end of its cell sits
+    /// at the end.
+    fn marker_position(&self, m: Marker) -> (f32, f32) {
+        let (w, h) = self.excel_size(m.col, m.row);
+        let share = |emu: i64, of: f32| (emu as f32 / EMU_PER_PIXEL as f32 / of).clamp(0., 1.);
+        (
+            self.col_span(0, m.col) + share(m.col_off, w) * self.shown_col_width(m.col),
+            self.row_span(0, m.row) + share(m.row_off, h) * self.shown_row_height(m.row),
+        )
+    }
+
+    /// The point in the cells at a position on the sheet, in pixels.
+    fn marker_at(&self, x: f32, y: f32) -> Marker {
+        let (col, col_off) = line_at(x.max(0.), zcel_core::MAX_COLS, |c| self.shown_col_width(c));
+        let (row, row_off) = line_at(y.max(0.), zcel_core::MAX_ROWS, |r| self.shown_row_height(r));
+        let (w, h) = self.excel_size(col, row);
+        let emu = |off: f32, shown: f32, of: f32| {
+            (f64::from(off / shown.max(f32::EPSILON) * of) * EMU_PER_PIXEL as f64).round() as i64
+        };
+        Marker::new(
+            col,
+            emu(col_off, self.shown_col_width(col), w),
+            row,
+            emu(row_off, self.shown_row_height(row), h),
+        )
+    }
+
+    /// Where an anchor puts its drawing on the sheet, in pixels from the
+    /// sheet's top-left corner at the current zoom.
+    pub fn anchor_rect(&self, anchor: &Anchor) -> Rect {
+        let sized = |(x, y): (f32, f32), size: (i64, i64)| Rect {
+            x,
+            y,
+            w: self.emu_to_pixels(size.0),
+            h: self.emu_to_pixels(size.1),
+        };
+        match *anchor {
+            Anchor::TwoCell {
+                from,
+                size: Some(size),
+                follows: Follows::Move,
+                ..
+            } => sized(self.marker_position(from), size),
+            Anchor::TwoCell { from, to, .. } => {
+                let (x, y) = self.marker_position(from);
+                let (right, bottom) = self.marker_position(to);
+                Rect {
+                    x,
+                    y,
+                    w: (right - x).max(0.),
+                    h: (bottom - y).max(0.),
+                }
+            }
+            Anchor::OneCell { from, size } => sized(self.marker_position(from), size),
+            Anchor::Absolute { pos, size } => {
+                sized((self.emu_to_pixels(pos.0), self.emu_to_pixels(pos.1)), size)
+            }
+        }
+    }
+
+    /// The anchor of the same kind as `anchor` that puts a drawing at
+    /// `rect` on the sheet.
+    pub fn anchor_at(&self, anchor: &Anchor, rect: Rect) -> Anchor {
+        let size = (self.pixels_to_emu(rect.w), self.pixels_to_emu(rect.h));
+        match *anchor {
+            Anchor::TwoCell {
+                follows, size: own, ..
+            } => Anchor::TwoCell {
+                from: self.marker_at(rect.x, rect.y),
+                to: self.marker_at(rect.x + rect.w, rect.y + rect.h),
+                follows,
+                size: own.map(|_| size),
+            },
+            Anchor::OneCell { .. } => Anchor::OneCell {
+                from: self.marker_at(rect.x, rect.y),
+                size,
+            },
+            Anchor::Absolute { .. } => Anchor::Absolute {
+                pos: (self.pixels_to_emu(rect.x), self.pixels_to_emu(rect.y)),
+                size,
+            },
+        }
+    }
+
+    /// Whether a drawing stays put along each axis when the sheet scrolls:
+    /// it does when its corner is in a frozen column or row.
+    pub fn drawing_frozen(&self, anchor: &Anchor) -> (bool, bool) {
+        let frozen = self.frozen();
+        anchor.from().map_or((false, false), |from| {
+            (from.col < frozen.cols, from.row < frozen.rows)
+        })
+    }
+
+    /// How far the scrolling part of the sheet is scrolled, in pixels:
+    /// what to take off a sheet position to get one in the cell area.
+    pub fn scrolled(&self) -> (f32, f32) {
+        let frozen = self.frozen();
+        (
+            self.col_span(frozen.cols, self.origin.col),
+            self.row_span(frozen.rows, self.origin.row),
+        )
+    }
+
+    /// Where a drawing is in the cell area, in pixels from its top-left
+    /// corner: its place on the sheet, less the scrolling of its pane.
+    pub fn drawing_rect(&self, anchor: &Anchor) -> Rect {
+        let rect = self.anchor_rect(anchor);
+        let (still_x, still_y) = self.drawing_frozen(anchor);
+        let (sx, sy) = self.scrolled();
+        Rect {
+            x: rect.x - if still_x { 0. } else { sx },
+            y: rect.y - if still_y { 0. } else { sy },
+            ..rect
+        }
+    }
+
+    /// Moves or resizes a drawing to `rect`, in sheet pixels, as one
+    /// undoable step.
+    pub fn place_drawing(&mut self, id: DrawingId, rect: Rect) {
+        let Some(drawing) = self.book.drawing(self.sheet, id) else {
+            return;
+        };
+        let rect = Rect {
+            x: rect.x.max(0.),
+            y: rect.y.max(0.),
+            ..rect
+        };
+        let anchor = self.anchor_at(&drawing.anchor, rect);
+        if anchor == drawing.anchor {
+            return;
+        }
+        let before = DrawingStep::capture(self);
+        self.book.set_drawing_anchor(self.sheet, id, anchor);
+        self.record_drawings(before);
+    }
+
+    /// Moves the selected drawing by a pixel step (arrow keys).
+    pub fn nudge_drawing(&mut self, dx: f32, dy: f32) {
+        if let Some(drawing) = self.selected_drawing() {
+            let (id, rect) = (drawing.id, self.anchor_rect(&drawing.anchor));
+            self.place_drawing(
+                id,
+                Rect {
+                    x: rect.x + dx,
+                    y: rect.y + dy,
+                    ..rect
+                },
+            );
+        }
+    }
+
+    /// Takes the selected drawing off the sheet, as one undoable step.
+    /// Says whether there was one.
+    pub fn delete_drawing(&mut self) -> bool {
+        let Some(id) = self.selected_drawing().map(|d| d.id) else {
+            return false;
+        };
+        let before = DrawingStep::capture(self);
+        self.book.remove_drawing(self.sheet, id);
+        self.drawing = None;
+        self.record_drawings(before);
+        true
+    }
+
+    /// Brings the selected drawing in front of the others, or sends it
+    /// behind them, as one undoable step.
+    pub fn reorder_drawing(&mut self, to_front: bool) {
+        let Some(id) = self.selected_drawing().map(|d| d.id) else {
+            return;
+        };
+        let before = DrawingStep::capture(self);
+        self.book.reorder_drawing(self.sheet, id, to_front);
+        self.record_drawings(before);
+    }
+
+    /// Puts a picture on the sheet with its corner at the active cell, at
+    /// its natural size (a pixel of the image to a pixel at 100%) unless
+    /// that is very large, and selects it. One undoable step.
+    pub fn insert_picture(&mut self, picture: Picture, description: Option<String>) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let (w, h) = picture
+            .pixel_size()
+            .map_or((200., 200.), |(w, h)| (w as f32, h as f32));
+        let scale = (MAX_INSERTED / w.max(h)).min(1.);
+        let (w, h) = (w * scale * self.zoom(), h * scale * self.zoom());
+        let active = self.active();
+        let rect = Rect {
+            x: self.col_span(0, active.col),
+            y: self.row_span(0, active.row),
+            w,
+            h,
+        };
+        // A picture moves with its cell and keeps its size, as in Excel.
+        let like = Anchor::TwoCell {
+            from: Marker::default(),
+            to: Marker::default(),
+            follows: Follows::Move,
+            size: Some((0, 0)),
+        };
+        let anchor = self.anchor_at(&like, rect);
+        let before = DrawingStep::capture(self);
+        let id = self.book.add_drawing(
+            self.sheet,
+            anchor,
+            DrawingKind::Picture(Arc::new(picture)),
+            description,
+        );
+        self.drawing = id;
+        self.record_drawings(before);
+        id.is_some()
+    }
+
+    /// Makes a change to drawings (from `before`) an undoable step. Does
+    /// nothing if they did not change.
+    fn record_drawings(&mut self, before: DrawingStep) {
+        if self.book.drawing_snapshot() == before.0 {
+            return;
+        }
+        self.revision += 1;
+        self.push_change(Change {
+            drawings: Some(before),
+            ..Change::at(self.view())
+        });
+    }
+}
+
+/// The line holding position `at` along an axis of `count` lines whose
+/// sizes `size` gives, and how far into it the position is. Lines of no
+/// size (hidden ones) are passed over.
+fn line_at(at: f32, count: u32, size: impl Fn(u32) -> f32) -> (u32, f32) {
+    let mut start = 0.;
+    for line in 0..count {
+        let len = size(line);
+        if at < start + len {
+            return (line, at - start);
+        }
+        start += len;
+    }
+    (count - 1, 0.)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::{Book, CellRef};
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    /// A 3 by 2 PNG, as far as its header goes.
+    fn png() -> Picture {
+        let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        bytes.extend([0, 0, 0, 30, 0, 0, 0, 20]);
+        Picture::from_bytes(bytes, None).unwrap()
+    }
+
+    fn state() -> GridState {
+        let mut state = GridState::new(Book::new());
+        state.set_viewport(400., 600.);
+        state
+    }
+
+    #[test]
+    fn a_picture_is_inserted_at_the_active_cell_and_undone() {
+        let mut state = state();
+        state.select(at("C4"), false);
+        assert!(state.insert_picture(png(), Some("dots".into())));
+        let drawing = state.selected_drawing().unwrap().clone();
+        assert_eq!(drawing.name, "Picture 1");
+        let rect = state.anchor_rect(&drawing.anchor);
+        assert_eq!(rect.x, state.col_span(0, 2));
+        assert_eq!(rect.y, state.row_span(0, 3));
+        assert!((rect.w - 30.).abs() < 0.01 && (rect.h - 20.).abs() < 0.01);
+        assert_eq!(drawing.anchor.from(), Some(Marker::new(2, 0, 3, 0)));
+        state.undo();
+        assert_eq!(state.drawings().count(), 0);
+        assert!(state.selected_drawing().is_none());
+        state.redo();
+        assert_eq!(state.drawings().count(), 1);
+    }
+
+    #[test]
+    fn drawings_are_moved_resized_hit_and_deleted() {
+        let mut state = state();
+        state.insert_picture(png(), None);
+        let id = state.selected_drawing().unwrap().id;
+        let to = Rect {
+            x: 130.5,
+            y: 47.,
+            w: 60.,
+            h: 40.,
+        };
+        state.place_drawing(id, to);
+        let got = state.anchor_rect(&state.selected_drawing().unwrap().anchor);
+        for (a, b) in [(got.x, to.x), (got.y, to.y), (got.w, to.w), (got.h, to.h)] {
+            assert!((a - b).abs() < 0.01, "{got:?}");
+        }
+        // Selecting a cell lets go of the drawing.
+        state.select(at("A1"), false);
+        assert!(state.selected_drawing().is_none());
+        assert!(!state.delete_drawing());
+        state.select_drawing(Some(id));
+        state.nudge_drawing(-1000., 3.);
+        let nudged = state.anchor_rect(&state.selected_drawing().unwrap().anchor);
+        assert_eq!(nudged.x, 0., "stops at the sheet's edge");
+        assert!((nudged.y - 50.).abs() < 0.01);
+        assert!(state.delete_drawing());
+        assert_eq!(state.drawings().count(), 0);
+        state.undo();
+        assert_eq!(state.drawings().count(), 1);
+        state.undo();
+        state.undo();
+        let back = state.anchor_rect(&state.drawings().next().unwrap().anchor);
+        assert_eq!((back.x, back.y), (0., 0.));
+    }
+
+    #[test]
+    fn drawings_scroll_with_the_sheet_unless_frozen() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_picture(png(), None);
+        let anchor = state.selected_drawing().unwrap().anchor;
+        let home = state.drawing_rect(&anchor);
+        state.scroll_by(3, 1);
+        let scrolled = state.drawing_rect(&anchor);
+        assert_eq!(scrolled.x, home.x - state.col_span(0, 1));
+        assert_eq!(scrolled.y, home.y - state.row_span(0, 3));
+        // Zooming scales where it sits and how large it is.
+        state.scroll_by(-3, -1);
+        state.set_zoom(2.);
+        let zoomed = state.drawing_rect(&anchor);
+        assert!((zoomed.w - 2. * home.w).abs() < 0.01);
+        assert_eq!(zoomed.x, state.col_span(0, 1));
+    }
+
+    #[test]
+    fn handles_resize_from_their_side() {
+        let rect = Rect {
+            x: 100.,
+            y: 100.,
+            w: 80.,
+            h: 40.,
+        };
+        let right = Handle { dx: 1, dy: 0 }.pull(rect, (20., 99.), false, 8.);
+        assert_eq!((right.x, right.w, right.h), (100., 100., 40.));
+        let top_left = Handle { dx: -1, dy: -1 }.pull(rect, (-20., -5.), false, 8.);
+        assert_eq!(
+            (top_left.x, top_left.y, top_left.w, top_left.h),
+            (80., 95., 100., 45.)
+        );
+        // A corner keeps the proportions when asked.
+        let kept = Handle { dx: 1, dy: 1 }.pull(rect, (40., 0.), true, 8.);
+        assert_eq!((kept.w, kept.h), (120., 60.));
+        let small = Handle { dx: 1, dy: 1 }.pull(rect, (-500., -500.), false, 8.);
+        assert_eq!((small.w, small.h), (8., 8.));
+    }
+}

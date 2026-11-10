@@ -22,6 +22,7 @@ mod conditional;
 mod deps;
 use deps::FastMap;
 mod derived;
+mod drawings;
 mod filter;
 mod hidden;
 mod links;
@@ -38,6 +39,10 @@ mod views;
 
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
+pub use drawings::{
+    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
+    LoadedDrawing, Marker, Picture, PictureFormat,
+};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterSnapshot, SortState,
 };
@@ -253,6 +258,8 @@ struct Grid {
     links: Indexed<(CellRange, Hyperlink)>,
     /// Notes, by the cell they sit on.
     notes: BTreeMap<CellRef, Note>,
+    /// Pictures and other objects floating over the cells.
+    drawings: Drawings,
     /// Data validation rules, whose cells never overlap.
     validations: Indexed<ValidationRule>,
     /// Conditional formats, highest priority first.
@@ -355,6 +362,9 @@ pub struct LinesUndo {
     validations: ValidationSnapshot,
     /// Tables before the edit moved them.
     tables: Vec<tables::Table>,
+    /// Every sheet's drawings before the edit moved them and the ranges
+    /// their charts read.
+    drawings: DrawingSnapshot,
 }
 
 impl LinesUndo {
@@ -417,6 +427,8 @@ pub struct Book {
     /// them change (see `Book::take`, `Book::set_result` and
     /// `Book::forget_spilled_lookups`).
     lookups: formula::LookupCache,
+    /// The last id given to a drawing.
+    next_drawing: u32,
 }
 
 impl Default for Book {
@@ -448,6 +460,7 @@ impl Book {
             settings: calc::CalcSettings::default(),
             active_sheet: None,
             lookups: formula::LookupCache::new(),
+            next_drawing: 0,
         }
     }
 
@@ -610,6 +623,7 @@ impl Book {
         self.rename_sheet_in_names(sheet, &old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
+        self.rename_sheet_in_charts(&old, Some(name));
         self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
@@ -745,6 +759,7 @@ impl Book {
         // The copy has no part in the file the original came from.
         data.file_id = None;
         data.visibility = SheetVisibility::Visible;
+        drawings::detach(&mut data.grid);
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
@@ -1493,6 +1508,8 @@ impl Book {
         let validations = self.edit_lines_in_validations(sheet, &edit);
         let tables = self.tables.clone();
         self.edit_lines_in_tables(sheet, &edit);
+        let drawings = self.drawing_snapshot();
+        self.edit_lines_in_charts(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
@@ -1507,6 +1524,7 @@ impl Book {
             names,
             validations,
             tables,
+            drawings,
         })
     }
 
@@ -1521,6 +1539,7 @@ impl Book {
             names,
             validations,
             tables,
+            drawings,
         } = undo;
         self.names = names;
         self.tables = tables;
@@ -1545,6 +1564,7 @@ impl Book {
             grid.conditional = layout.conditional;
             grid.page = layout.page;
         }
+        self.restore_drawings(drawings);
         for (addr, cell) in before {
             self.put(addr, cell);
             touched.push(addr);
@@ -1625,6 +1645,7 @@ impl Book {
             merges::shift_lines(grid, &edit);
             links::shift_lines(grid, &edit);
             notes::shift_lines(grid, &edit);
+            drawings::shift_lines(grid, &edit);
             styles::shift_line_styles(grid, &edit);
             print::shift_lines(grid, &edit);
         }

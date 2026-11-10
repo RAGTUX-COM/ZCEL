@@ -34,6 +34,8 @@ use zcel_core::{
 use crate::archive::Archive;
 use crate::{Error, Format};
 
+pub(crate) mod drawings;
+
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
 const WORKSHEET_REL: &str =

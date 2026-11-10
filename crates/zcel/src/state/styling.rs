@@ -98,17 +98,8 @@ impl GridState {
         }
         self.revision += 1;
         self.push_change(Change {
-            edits: Vec::new(),
             formats: Some(super::FormatStep::Layers(previous)),
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view: self.view(),
+            ..Change::at(self.view())
         });
         true
     }
@@ -123,17 +114,8 @@ impl GridState {
         let edit = self.book.set_style(self.sheet, self.selection(), patch);
         self.revision += 1;
         self.push_change(Change {
-            edits: Vec::new(),
             formats: Some(super::FormatStep::Style(super::StyleStep::Undo(edit))),
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
     }
 

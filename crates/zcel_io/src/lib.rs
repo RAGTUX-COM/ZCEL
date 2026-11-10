@@ -9,6 +9,7 @@
 mod archive;
 mod arrays;
 mod cells;
+mod charts;
 mod compare;
 mod conditional;
 mod layout;
@@ -244,7 +245,8 @@ pub fn save_as(
                 .then(|| std::fs::read(source.unwrap_or(path)).ok())
                 .flatten()
                 .filter(|bytes| package::is_package(bytes));
-            match original {
+            let merged = original.is_some();
+            let package = match original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(&original)?;
@@ -255,7 +257,8 @@ pub fn save_as(
                 }
                 None if format == Format::Xlsm => return Err(Error::NoMacros),
                 None => generated,
-            }
+            };
+            package::drawings::apply(package, book, merged)?
         }
     };
     replace_file(path, &bytes)
@@ -845,6 +848,37 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("notes"),
     }
+    let mut drawn_charts = 0;
+    match package::drawings::read(&archive) {
+        Some(drawings) => {
+            // A picture linked to a file elsewhere has no image to show.
+            let unseen = drawings
+                .values()
+                .flatten()
+                .filter(
+                    |d| matches!(&d.kind, zcel_core::DrawingKind::Other(kind) if &**kind == "pic"),
+                )
+                .count();
+            report.unsupported(Unsupported::Pictures, unseen);
+            drawn_charts = drawings
+                .values()
+                .flatten()
+                .filter(|d| match &d.kind {
+                    zcel_core::DrawingKind::Chart(chart) => !chart
+                        .plots
+                        .iter()
+                        .any(|p| matches!(p.kind, zcel_core::chart::PlotKind::Other(_))),
+                    _ => false,
+                })
+                .count();
+            for (name, drawings) in drawings {
+                if let Some(sheet) = sheet_named(&name) {
+                    book.load_drawings(sheet, drawings);
+                }
+            }
+        }
+        None => report.unreadable("drawings"),
+    }
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {
@@ -915,7 +949,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, strings.rich, &mut report);
+    survey::survey(&archive, strings.rich, drawn_charts, &mut report);
     archive.check()?;
     report.finish();
     Ok(Loaded { book, report })

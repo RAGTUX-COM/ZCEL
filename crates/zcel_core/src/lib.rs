@@ -5,6 +5,7 @@
 
 mod address;
 mod book;
+pub mod chart;
 pub mod conditional;
 pub mod delimited;
 mod editor;
@@ -31,6 +32,10 @@ pub use book::{
     TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
 };
 
+pub use book::{
+    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
+    LoadedDrawing, Marker, Picture, PictureFormat,
+};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use conditional::{
     BarAxis, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet,

@@ -1,0 +1,580 @@
+//! Drawings in the window: pictures drawn over the cells where their
+//! anchors put them, a placeholder for the objects zcel keeps but cannot
+//! draw, selection with handles, dragging to move and resize, and
+//! inserting a picture from a file.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
+    Point, Window, actions, canvas, div, prelude::*, px,
+};
+use zcel_core::chart::{Align, Mark};
+use zcel_core::{Drawing, DrawingId, DrawingKind, Picture, PictureFormat};
+
+use super::document::Notice;
+use super::theme::colors;
+use super::{Drag, Workbook};
+use crate::state::{GridState, Handle, Rect};
+
+actions!(
+    zcel,
+    [InsertPicture, BringToFront, SendToBack, DeleteDrawing]
+);
+
+/// Side of a resize handle, in pixels.
+const HANDLE: f32 = 7.;
+/// The smallest a drawing can be dragged to, in pixels.
+const MIN_SIDE: f32 = 8.;
+
+/// What a chart's layout was made for: the book's revision and the
+/// chart's width and height in pixels at 100%.
+type LaidOutFor = (u64, u32, u32);
+
+/// The images of the pictures drawn, decoded once each.
+#[derive(Default)]
+pub(super) struct DrawingUi {
+    images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
+    /// Each chart on screen laid out, with the revision of the book and
+    /// the size (in pixels at 100%) the layout was made for.
+    charts: HashMap<DrawingId, (LaidOutFor, Rc<[Mark]>)>,
+}
+
+impl DrawingUi {
+    /// The image GPUI draws for a picture, if it can draw its format.
+    fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
+        if let Some((_, image)) = self.images.iter().find(|(p, _)| Arc::ptr_eq(p, picture)) {
+            return Some(image.clone());
+        }
+        let format = match picture.format {
+            PictureFormat::Png => gpui::ImageFormat::Png,
+            PictureFormat::Jpeg => gpui::ImageFormat::Jpeg,
+            PictureFormat::Gif => gpui::ImageFormat::Gif,
+            PictureFormat::Bmp => gpui::ImageFormat::Bmp,
+            PictureFormat::Tiff => gpui::ImageFormat::Tiff,
+            PictureFormat::Webp => gpui::ImageFormat::Webp,
+            PictureFormat::Svg => gpui::ImageFormat::Svg,
+            PictureFormat::Emf | PictureFormat::Wmf => return None,
+        };
+        // Pictures no sheet holds any more are let go.
+        self.images.retain(|(p, _)| Arc::strong_count(p) > 1);
+        let image = Arc::new(gpui::Image::from_bytes(format, picture.bytes.to_vec()));
+        self.images.push((picture.clone(), image.clone()));
+        Some(image)
+    }
+}
+
+pub(super) fn menu_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::separator(),
+        MenuItem::action("Picture…", InsertPicture),
+    ]
+}
+
+impl Workbook {
+    pub(super) fn on_drawing_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &InsertPicture, window, cx| {
+            this.insert_picture(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &BringToFront, _, cx| {
+            this.update(cx, |s| s.reorder_drawing(true));
+        }))
+        .on_action(cx.listener(|this, _: &SendToBack, _, cx| {
+            this.update(cx, |s| s.reorder_drawing(false));
+        }))
+        .on_action(cx.listener(|this, _: &DeleteDrawing, _, cx| {
+            this.update(cx, |s| {
+                s.delete_drawing();
+            });
+        }))
+    }
+
+    /// A rectangle on the sheet as the cell area shows it, for a drawing
+    /// with `anchor`'s scrolling.
+    fn on_screen(&self, drawing: &Drawing, sheet: Rect) -> Rect {
+        let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
+        let (sx, sy) = self.state.scrolled();
+        Rect {
+            x: sheet.x - if still_x { 0. } else { sx },
+            y: sheet.y - if still_y { 0. } else { sy },
+            ..sheet
+        }
+    }
+
+    /// The sheet's drawings, back to front, each clipped to the pane its
+    /// corner is in so that scrolled ones pass under frozen cells.
+    pub(super) fn drawing_layer(
+        &mut self,
+        (w, h): (f32, f32),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        if self.state.drawings().next().is_none() {
+            self.drawings.charts.clear();
+            return Vec::new();
+        }
+        let (fw, fh) = (self.state.frozen_width(), self.state.frozen_height());
+        let selected = self.state.selected_drawing().map(|d| d.id);
+        let dragged = match self.drag {
+            Drag::Drawing { id, now, .. } => Some((id, now)),
+            _ => None,
+        };
+        let drawings: Vec<Drawing> = self.state.drawings().cloned().collect();
+        let mut out = Vec::new();
+        for drawing in drawings {
+            let rect = match dragged {
+                Some((id, now)) if id == drawing.id => self.on_screen(&drawing, now),
+                _ => self.state.drawing_rect(&drawing.anchor),
+            };
+            let (still_x, still_y) = self.state.drawing_frozen(&drawing.anchor);
+            let (left, top) = (if still_x { 0. } else { fw }, if still_y { 0. } else { fh });
+            if rect.x > w || rect.y > h || rect.x + rect.w < left || rect.y + rect.h < top {
+                continue;
+            }
+            let id = drawing.id;
+            let content = match &drawing.kind {
+                DrawingKind::Picture(picture) => self.drawings.image(picture).map(|image| {
+                    // Painted outright: an `img` element keeps the
+                    // image's own proportions whatever size it is given.
+                    canvas(
+                        move |_, window, cx| image.use_render_image(window, cx),
+                        |bounds, data, window, _| {
+                            if let Some(data) = data {
+                                let _ = window.paint_image(
+                                    bounds,
+                                    gpui::Corners::default(),
+                                    data,
+                                    0,
+                                    false,
+                                );
+                            }
+                        },
+                    )
+                    .size_full()
+                    .into_any_element()
+                }),
+                DrawingKind::Chart(chart) => {
+                    let zoom = self.state.zoom();
+                    let key = (
+                        self.state.revision(),
+                        (rect.w / zoom).round() as u32,
+                        (rect.h / zoom).round() as u32,
+                    );
+                    let marks = match self.drawings.charts.get(&id) {
+                        Some((cached, marks)) if *cached == key => marks.clone(),
+                        _ => {
+                            let data = self.state.book.chart_data(self.state.sheet(), chart);
+                            let measure = |text: &str, size: f32, bold: bool| {
+                                f32::from(chart_line(window, text, size, bold, 0).width)
+                            };
+                            let size = (key.1 as f32, key.2 as f32);
+                            let marks: Rc<[Mark]> =
+                                zcel_core::chart::layout(chart, &data, size, &measure).into();
+                            self.drawings.charts.insert(id, (key, marks.clone()));
+                            marks
+                        }
+                    };
+                    Some(chart_canvas(marks, zoom).into_any_element())
+                }
+                DrawingKind::Other(_) => None,
+            }
+            .unwrap_or_else(|| placeholder(&drawing).into_any_element());
+            let mut frame = div()
+                .absolute()
+                .left(px(rect.x - left))
+                .top(px(rect.y - top))
+                .w(px(rect.w))
+                .h(px(rect.h))
+                .occlude()
+                .cursor(CursorStyle::OpenHand)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.drawing_mouse_down(id, None, event, window, cx);
+                    }),
+                )
+                // The frame hides the window's own handlers from the
+                // pointer while it is over it, which is where a drag of
+                // it runs and ends.
+                .on_mouse_move(cx.listener(Self::on_mouse_move))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                        this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.update(cx, |s| s.select_drawing(Some(id)));
+                        this.open_menu(
+                            vec![
+                                MenuItem::action("Bring to Front", BringToFront),
+                                MenuItem::action("Send to Back", SendToBack),
+                                MenuItem::separator(),
+                                MenuItem::action("Delete", DeleteDrawing),
+                            ],
+                            event.position,
+                            cx,
+                        );
+                    }),
+                )
+                .child(content);
+            if selected == Some(id) {
+                frame = frame
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .border_1()
+                            .border_color(colors::accent()),
+                    )
+                    .children(Handle::ALL.map(|handle| {
+                        let at = |pull: i8, len: f32| match pull {
+                            -1 => -HANDLE / 2.,
+                            0 => (len - HANDLE) / 2.,
+                            _ => len - HANDLE / 2.,
+                        };
+                        div()
+                            .absolute()
+                            .left(px(at(handle.dx, rect.w)))
+                            .top(px(at(handle.dy, rect.h)))
+                            .w(px(HANDLE))
+                            .h(px(HANDLE))
+                            .bg(colors::cell_bg())
+                            .border_1()
+                            .border_color(colors::accent())
+                            .occlude()
+                            .cursor(match (handle.dx, handle.dy) {
+                                (0, _) => CursorStyle::ResizeUpDown,
+                                (_, 0) => CursorStyle::ResizeLeftRight,
+                                (dx, dy) if dx == dy => CursorStyle::ResizeUpLeftDownRight,
+                                _ => CursorStyle::ResizeUpRightDownLeft,
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                    this.drawing_mouse_down(id, Some(handle), event, window, cx);
+                                }),
+                            )
+                            .on_mouse_move(cx.listener(Self::on_mouse_move))
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                                    let keys = (event.modifiers.control, event.modifiers.alt);
+                                    this.end_drag(keys, cx);
+                                }),
+                            )
+                    }));
+            }
+            // One clip per drawing keeps the stacking order across panes.
+            out.push(
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px((w - left).max(0.)))
+                    .h(px((h - top).max(0.)))
+                    .overflow_hidden()
+                    .child(frame),
+            );
+        }
+        out
+    }
+
+    /// Selects the drawing and starts dragging it, or one of its handles.
+    fn drawing_mouse_down(
+        &mut self,
+        id: DrawingId,
+        handle: Option<Handle>,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        if self.is_modal() {
+            return;
+        }
+        window.focus(&self.focus);
+        self.close_menu(cx);
+        self.update(cx, |s| s.select_drawing(Some(id)));
+        let Some(drawing) = self.state.selected_drawing() else {
+            return;
+        };
+        let from = self.state.anchor_rect(&drawing.anchor);
+        self.drag = Drag::Drawing {
+            id,
+            handle,
+            grab: (f32::from(event.position.x), f32::from(event.position.y)),
+            from,
+            now: from,
+        };
+        cx.notify();
+    }
+
+    /// Follows the pointer with the drawing being dragged. Says whether
+    /// one is.
+    pub(super) fn drag_drawing(
+        &mut self,
+        position: Point<Pixels>,
+        shift: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Drag::Drawing {
+            id,
+            handle,
+            grab,
+            from,
+            ..
+        } = self.drag
+        else {
+            return false;
+        };
+        let delta = (
+            f32::from(position.x) - grab.0,
+            f32::from(position.y) - grab.1,
+        );
+        let now = match handle {
+            // A picture keeps its proportions from a corner unless Shift
+            // is held; anything else keeps them only while it is.
+            Some(handle) => {
+                let picture = self
+                    .state
+                    .book
+                    .drawing(self.state.sheet(), id)
+                    .is_some_and(|d| matches!(d.kind, DrawingKind::Picture(_)));
+                handle.pull(from, delta, picture != shift, MIN_SIDE)
+            }
+            None => Rect {
+                x: (from.x + delta.0).max(0.),
+                y: (from.y + delta.1).max(0.),
+                ..from
+            },
+        };
+        self.drag = Drag::Drawing {
+            id,
+            handle,
+            grab,
+            from,
+            now,
+        };
+        cx.notify();
+        true
+    }
+
+    /// Drops the drawing being dragged where it is.
+    pub(super) fn drop_drawing(&mut self, id: DrawingId, now: Rect, cx: &mut Context<Self>) {
+        self.update(cx, |s| s.place_drawing(id, now));
+    }
+
+    /// Asks for image files and puts each on the sheet at the active cell.
+    fn insert_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Insert".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let _ = this.update(cx, |wb, cx| {
+                for path in paths {
+                    wb.insert_picture_file(path, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Puts the image in `path` on the sheet at the active cell.
+    pub(super) fn insert_picture_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let extension = path.extension().and_then(|e| e.to_str());
+        let picture = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                Picture::from_bytes(bytes, extension)
+                    .ok_or_else(|| "it is not an image zcel can show".to_owned())
+            });
+        match picture {
+            Ok(picture) => {
+                self.update(cx, |s: &mut GridState| {
+                    s.insert_picture(picture, None);
+                });
+            }
+            Err(e) => {
+                self.notice = Some(Notice::error(format!("Couldn't insert {name}: {e}")));
+                cx.notify();
+            }
+        }
+    }
+}
+
+/// One line of a chart's text, shaped at `size` pixels in `color`.
+fn chart_line(window: &Window, text: &str, size: f32, bold: bool, color: u32) -> gpui::ShapedLine {
+    let mut font = window.text_style().font();
+    if bold {
+        font.weight = gpui::FontWeight::BOLD;
+    }
+    // Shaping takes one line at a time.
+    let text = text.replace('\n', " ");
+    let run = gpui::TextRun {
+        len: text.len(),
+        font,
+        color: gpui::rgb(color).into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.into(), px(size), &[run], None)
+}
+
+/// The canvas that paints a chart's marks, `zoom` times their size.
+fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let at = |x: f32, y: f32| {
+                gpui::point(
+                    bounds.origin.x + px(x * zoom),
+                    bounds.origin.y + px(y * zoom),
+                )
+            };
+            let mask = gpui::ContentMask { bounds };
+            window.with_content_mask(Some(mask), |window| {
+                for mark in marks.iter() {
+                    match mark {
+                        Mark::Rect {
+                            x,
+                            y,
+                            w,
+                            h,
+                            fill,
+                            stroke,
+                        } => {
+                            let rect = gpui::Bounds::new(
+                                at(*x, *y),
+                                gpui::size(px(w * zoom), px(h * zoom)),
+                            );
+                            if let Some(fill) = fill {
+                                window.paint_quad(gpui::fill(rect, gpui::rgb(*fill)));
+                            }
+                            if let Some((color, width)) = stroke {
+                                window.paint_quad(gpui::outline(
+                                    rect,
+                                    gpui::rgb(*color),
+                                    gpui::BorderStyle::Solid,
+                                ));
+                                let _ = width;
+                            }
+                        }
+                        Mark::Line {
+                            points,
+                            color,
+                            width,
+                        } => {
+                            let mut path = gpui::PathBuilder::stroke(px(width * zoom));
+                            for (i, (x, y)) in points.iter().enumerate() {
+                                if i == 0 {
+                                    path.move_to(at(*x, *y));
+                                } else {
+                                    path.line_to(at(*x, *y));
+                                }
+                            }
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, gpui::rgb(*color));
+                            }
+                        }
+                        Mark::Polygon { points, fill } => {
+                            let mut path = gpui::PathBuilder::fill();
+                            for (i, (x, y)) in points.iter().enumerate() {
+                                if i == 0 {
+                                    path.move_to(at(*x, *y));
+                                } else {
+                                    path.line_to(at(*x, *y));
+                                }
+                            }
+                            path.close();
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, gpui::rgb(*fill));
+                            }
+                        }
+                        Mark::Text {
+                            x,
+                            y,
+                            text,
+                            size,
+                            bold,
+                            color,
+                            align,
+                        } => {
+                            let line = chart_line(window, text, size * zoom, *bold, *color);
+                            let width = f32::from(line.width) / zoom;
+                            let left = match align {
+                                Align::Start => *x,
+                                Align::Center => x - width / 2.,
+                                Align::End => x - width,
+                            };
+                            let line_height = px(size * zoom * 1.3);
+                            let _ = line.paint(at(left, *y), line_height, window, cx);
+                        }
+                    }
+                }
+            });
+        },
+    )
+    .size_full()
+}
+
+/// Whether a dropped or chosen file is a picture, by its extension.
+pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .and_then(PictureFormat::from_extension)
+        .is_some()
+}
+
+/// What stands in for an object zcel keeps but cannot draw: an outline
+/// with its name.
+fn placeholder(drawing: &Drawing) -> Div {
+    let what = match &drawing.kind {
+        DrawingKind::Picture(_) => "Picture",
+        DrawingKind::Chart(_) => "Chart",
+        DrawingKind::Other(kind) => match &**kind {
+            "graphicFrame" => "Chart",
+            "pic" => "Linked picture",
+            _ => "Shape",
+        },
+    };
+    let label = if drawing.name.is_empty() {
+        what.to_owned()
+    } else {
+        format!("{} ({what}, not drawn)", drawing.name)
+    };
+    div()
+        .size_full()
+        .overflow_hidden()
+        .border_1()
+        .border_dashed()
+        .border_color(colors::muted())
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_xs()
+        .text_color(colors::muted())
+        .child(label)
+}

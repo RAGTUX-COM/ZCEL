@@ -456,15 +456,7 @@ impl GridState {
         self.push_change(Change {
             edits: inverse,
             formats: formats.map(super::FormatStep::Layers),
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
     }
 }
