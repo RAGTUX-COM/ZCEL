@@ -62,20 +62,11 @@ pub(super) struct DrawingUi {
 
 impl DrawingUi {
     /// The image GPUI draws for a picture, if it can draw its format.
-    fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
+    pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
         if let Some((_, image)) = self.images.iter().find(|(p, _)| Arc::ptr_eq(p, picture)) {
             return Some(image.clone());
         }
-        let format = match picture.format {
-            PictureFormat::Png => gpui::ImageFormat::Png,
-            PictureFormat::Jpeg => gpui::ImageFormat::Jpeg,
-            PictureFormat::Gif => gpui::ImageFormat::Gif,
-            PictureFormat::Bmp => gpui::ImageFormat::Bmp,
-            PictureFormat::Tiff => gpui::ImageFormat::Tiff,
-            PictureFormat::Webp => gpui::ImageFormat::Webp,
-            PictureFormat::Svg => gpui::ImageFormat::Svg,
-            PictureFormat::Emf | PictureFormat::Wmf => return None,
-        };
+        let format = gpui_format(picture.format)?;
         // Pictures no sheet holds any more are let go.
         self.images.retain(|(p, _)| Arc::strong_count(p) > 1);
         let image = Arc::new(gpui::Image::from_bytes(format, picture.bytes.to_vec()));
@@ -131,6 +122,19 @@ impl Workbook {
                 s.delete_drawing();
             });
         }))
+    }
+
+    /// The selected drawing as an image for the clipboard, when it is a
+    /// picture of a kind other applications take.
+    pub(super) fn selected_picture_image(&self) -> Option<gpui::Image> {
+        if self.state.editor().is_some() {
+            return None;
+        }
+        let DrawingKind::Picture(picture) = &self.state.selected_drawing()?.kind else {
+            return None;
+        };
+        let format = gpui_format(picture.format)?;
+        Some(gpui::Image::from_bytes(format, picture.bytes.to_vec()))
     }
 
     /// Draws the selected numbers as sparklines, saying why not if it
@@ -666,6 +670,20 @@ fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
         },
     )
     .size_full()
+}
+
+/// The format GPUI knows a picture's by, for the kinds it can draw.
+fn gpui_format(format: PictureFormat) -> Option<gpui::ImageFormat> {
+    Some(match format {
+        PictureFormat::Png => gpui::ImageFormat::Png,
+        PictureFormat::Jpeg => gpui::ImageFormat::Jpeg,
+        PictureFormat::Gif => gpui::ImageFormat::Gif,
+        PictureFormat::Bmp => gpui::ImageFormat::Bmp,
+        PictureFormat::Tiff => gpui::ImageFormat::Tiff,
+        PictureFormat::Webp => gpui::ImageFormat::Webp,
+        PictureFormat::Svg => gpui::ImageFormat::Svg,
+        PictureFormat::Emf | PictureFormat::Wmf => return None,
+    })
 }
 
 /// Whether a dropped or chosen file is a picture, by its extension.

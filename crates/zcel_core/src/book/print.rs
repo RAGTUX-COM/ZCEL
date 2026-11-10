@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use super::{Book, Grid};
 use crate::print::PageSetup;
-use crate::{CellRange, CellRef, LineEdit, SheetId};
+use crate::{CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
 
 fn default_setup() -> &'static PageSetup {
     static DEFAULT: OnceLock<PageSetup> = OnceLock::new();
@@ -67,7 +67,95 @@ impl Book {
                 add(*range);
             }
         }
+        // A table prints whole, its empty cells too.
+        for table in self.tables.iter().filter(|t| t.sheet == sheet) {
+            add(table.range);
+        }
+        // What floats over the cells or is drawn in them prints too.
+        for group in grid.sparklines.groups() {
+            for sparkline in &group.sparklines {
+                add(CellRange::single(sparkline.at));
+            }
+        }
+        for drawing in grid.drawings.iter() {
+            if let Some(end) = self.drawing_end(sheet, &drawing.anchor) {
+                add(CellRange::single(end));
+            }
+        }
         extent.map(|e| CellRange::new(CellRef::new(0, 0), e.end))
+    }
+
+    /// The last cell a drawing reaches into, going by the sizes Excel
+    /// gives the columns and rows.
+    fn drawing_end(&self, sheet: SheetId, anchor: &crate::Anchor) -> Option<CellRef> {
+        use crate::{Anchor, EMU_PER_PIXEL, Follows};
+        // The line `size` pixels on from `start` pixels into line `line`.
+        let walk = |mut line: u32, start: f32, size: f32, px: &dyn Fn(u32) -> f32, max: u32| {
+            let mut left = start + size;
+            while line + 1 < max && left > px(line) {
+                left -= px(line);
+                line += 1;
+            }
+            line
+        };
+        let col_px = |c: u32| {
+            if self.is_col_hidden(sheet, c) {
+                0.
+            } else {
+                self.col_width(sheet, c).map_or(64., |w| (w * 7.).round())
+            }
+        };
+        let row_px = |r: u32| {
+            if self.is_row_hidden(sheet, r) {
+                0.
+            } else {
+                self.row_points(sheet, r) * 96. / 72.
+            }
+        };
+        let px = |emu: i64| emu as f32 / EMU_PER_PIXEL as f32;
+        let sized = |from: crate::Marker, size: (i64, i64)| {
+            CellRef::new(
+                walk(
+                    from.row,
+                    px(from.row_off),
+                    px(size.1) - 1.,
+                    &row_px,
+                    MAX_ROWS,
+                ),
+                walk(
+                    from.col,
+                    px(from.col_off),
+                    px(size.0) - 1.,
+                    &col_px,
+                    MAX_COLS,
+                ),
+            )
+        };
+        Some(match *anchor {
+            Anchor::TwoCell {
+                from,
+                size: Some(size),
+                follows: Follows::Move,
+                ..
+            }
+            | Anchor::OneCell { from, size } => sized(from, size),
+            // A corner at the very start of a cell does not reach into it.
+            Anchor::TwoCell { from, to, .. } => CellRef::new(
+                if to.row_off == 0 && to.row > from.row {
+                    to.row - 1
+                } else {
+                    to.row
+                },
+                if to.col_off == 0 && to.col > from.col {
+                    to.col - 1
+                } else {
+                    to.col
+                },
+            ),
+            Anchor::Absolute { pos, size } => {
+                sized(crate::Marker::default(), (pos.0 + size.0, pos.1 + size.1))
+            }
+        })
     }
 }
 

@@ -7,15 +7,16 @@
 //! `set=Sheet!A1:text`, `note=Sheet!A1:text`, `picture=Sheet!A1:file.png`
 //! (a picture with its corner at the cell), `nodrawings=Sheet` (every
 //! drawing taken off the sheet), `insertrows=Sheet:3` (a blank row before
-//! row 3), `table=Sheet!A1:C4` (a table with headers), `totals=Table:on`
-//! (or `off`), `rows=Sheet!3:2` (insert two rows before row 3),
-//! `unlist=Table` (convert to a range), and
+//! row 3), and
 //! `page=Sheet:setting;setting...` to change how a sheet prints, with
 //! settings `landscape`, `portrait`, `paper=9`, `scale=75`, `fit=1x0`
 //! (pages wide by tall), `margins=l,r,t,b,h,f` (inches), `area=A1:D40`,
 //! `titles=1:2` (rows) or `titles=A:A` (columns), `rowbreak=20`,
 //! `colbreak=5`, `header=&CPage &P`, `footer=&L&D`, `gridlines`,
-//! `headings`, `center`, `order=over` and `first=3`.
+//! `headings`, `center`, `order=over` and `first=3`; and for tables,
+//! `table=Sheet!A1:C4` (a table with headers), `totals=Table:on` (or
+//! `off`), `rows=Sheet!3:2` (insert two rows before row 3) and
+//! `unlist=Table` (convert to a range).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -65,6 +66,15 @@ fn main() -> ExitCode {
                 let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
                 let cell = cell.parse().map_err(|_| "bad cell")?;
                 book.set_note(sheet, cell, Some(zcel_core::Note::new(text, Some("zcel"))));
+                Ok(())
+            }),
+            "page" => rest.split_once(':').map_or(Ok(()), |(name, settings)| {
+                let sheet = book.sheet_by_name(name).ok_or("no such sheet")?;
+                let mut setup = book.page_setup(sheet).clone();
+                for setting in settings.split(';') {
+                    page_setting(&mut setup, setting)?;
+                }
+                book.set_page_setup(sheet, setup);
                 Ok(())
             }),
             "table" => (|| {
@@ -118,15 +128,6 @@ fn main() -> ExitCode {
                 }
                 Ok(())
             })(),
-            "page" => rest.split_once(':').map_or(Ok(()), |(name, settings)| {
-                let sheet = book.sheet_by_name(name).ok_or("no such sheet")?;
-                let mut setup = book.page_setup(sheet).clone();
-                for setting in settings.split(';') {
-                    page_setting(&mut setup, setting)?;
-                }
-                book.set_page_setup(sheet, setup);
-                Ok(())
-            }),
             "picture" => rest.split_once(':').map_or(Ok(()), |(at, file)| {
                 use zcel_core::{Anchor, DrawingKind, Marker, Picture};
                 let (sheet, cell) = at.split_once('!').ok_or("Sheet!A1 expected")?;

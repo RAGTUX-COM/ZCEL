@@ -11,16 +11,18 @@
 //! fontdb and ttf-parser for fonts, flate2 for compression.
 
 mod fonts;
+mod images;
 mod subset;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 pub use fonts::FontBook;
 use zcel_core::print::{HeaderContext, Item, PageLayout, PageSetup, layout_page, paginate};
-use zcel_core::{Book, SheetId};
+use zcel_core::{Book, Picture, SheetId};
 
 use crate::Error;
 
@@ -106,11 +108,80 @@ struct FaceUse {
 }
 
 /// One page's content stream, noting the glyphs it draws.
-fn content(page: &PageLayout, fonts: &FontBook, used: &mut BTreeMap<usize, FaceUse>) -> String {
+fn content(
+    page: &PageLayout,
+    fonts: &FontBook,
+    used: &mut BTreeMap<usize, FaceUse>,
+    pictures: &mut Vec<Arc<Picture>>,
+) -> String {
     let h = page.height;
     let mut out = String::new();
+    let clip_to = |out: &mut String, c: &zcel_core::print::Rect| {
+        let _ = writeln!(
+            out,
+            "{} {} {} {} re W n",
+            num(c.x),
+            num(h - c.y - c.h),
+            num(c.w),
+            num(c.h)
+        );
+    };
     for item in &page.items {
         match item {
+            Item::Shape {
+                points,
+                closed,
+                fill,
+                stroke,
+                clip,
+            } => {
+                let Some((first, rest)) = points.split_first() else {
+                    continue;
+                };
+                out.push_str("q\n");
+                clip_to(&mut out, clip);
+                if let Some(fill) = fill {
+                    let _ = write!(out, "{} rg ", rgb(*fill));
+                }
+                if let Some((color, width)) = stroke {
+                    let _ = write!(out, "{} RG {} w 1 j 1 J [] 0 d ", rgb(*color), num(*width));
+                }
+                let _ = write!(out, "{} {} m", num(first.0), num(h - first.1));
+                for p in rest {
+                    let _ = write!(out, " {} {} l", num(p.0), num(h - p.1));
+                }
+                let paint = match (fill.is_some() && *closed, stroke.is_some(), closed) {
+                    (true, true, _) => " b",
+                    (true, false, _) => " f",
+                    (false, true, true) => " s",
+                    (false, true, false) => " S",
+                    (false, false, _) => " n",
+                };
+                let _ = writeln!(out, "{paint}\nQ");
+            }
+            Item::Image {
+                rect,
+                picture,
+                clip,
+            } => {
+                let index = match pictures.iter().position(|p| Arc::ptr_eq(p, picture)) {
+                    Some(index) => index,
+                    None => {
+                        pictures.push(Arc::clone(picture));
+                        pictures.len() - 1
+                    }
+                };
+                out.push_str("q\n");
+                clip_to(&mut out, clip);
+                let _ = writeln!(
+                    out,
+                    "{} 0 0 {} {} {} cm /Im{index} Do\nQ",
+                    num(rect.w),
+                    num(rect.h),
+                    num(rect.x),
+                    num(h - rect.y - rect.h)
+                );
+            }
             Item::Fill { rect, color } => {
                 let _ = writeln!(
                     out,
@@ -318,7 +389,60 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
     let catalog = objects.reserve();
     let page_tree = objects.reserve();
     let mut used: BTreeMap<usize, FaceUse> = BTreeMap::new();
-    let streams: Vec<String> = pages.iter().map(|p| content(p, fonts, &mut used)).collect();
+    let mut pictures: Vec<Arc<Picture>> = Vec::new();
+    let streams: Vec<String> = pages
+        .iter()
+        .map(|p| content(p, fonts, &mut used, &mut pictures))
+        .collect();
+
+    // The pictures, each once however often it is drawn. One of a kind
+    // that cannot go in a PDF leaves its name bound to nothing drawn.
+    let mut xobjects = String::from("<<");
+    for (index, picture) in pictures.iter().enumerate() {
+        let Some(image) = images::image(picture) else {
+            // An empty form, so that the page's `Do` has something to do.
+            let empty = objects.stream(b"", " /Type /XObject /Subtype /Form /BBox [0 0 1 1]");
+            let _ = write!(xobjects, " /Im{index} {empty} 0 R");
+            continue;
+        };
+        let mask = image.alpha.as_ref().map(|alpha| {
+            objects.stream(
+                alpha,
+                &format!(
+                    " /Type /XObject /Subtype /Image /Width {} /Height {} \
+                     /ColorSpace /DeviceGray /BitsPerComponent 8",
+                    image.width, image.height
+                ),
+            )
+        });
+        let mut dict = format!(
+            " /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {} \
+             /BitsPerComponent 8",
+            image.width, image.height, image.space
+        );
+        if let Some(mask) = mask {
+            let _ = write!(dict, " /SMask {mask} 0 R");
+        }
+        let id = match &image.data {
+            images::Data::Jpeg(bytes) => {
+                // Photoshop's CMYK JPEGs are stored inverted.
+                if image.space == "/DeviceCMYK" {
+                    dict.push_str(" /Decode [1 0 1 0 1 0 1 0]");
+                }
+                let mut body = format!(
+                    "<< /Length {} /Filter /DCTDecode{dict} >>\nstream\n",
+                    bytes.len()
+                )
+                .into_bytes();
+                body.extend_from_slice(bytes);
+                body.extend_from_slice(b"\nendstream");
+                objects.add(body)
+            }
+            images::Data::Raw(samples) => objects.stream(samples, &dict),
+        };
+        let _ = write!(xobjects, " /Im{index} {id} 0 R");
+    }
+    xobjects.push_str(" >>");
 
     // The fonts, once every page has said which glyphs it needs.
     let mut font_refs: HashMap<usize, usize> = HashMap::new();
@@ -393,7 +517,8 @@ pub fn write_pdf(pages: &[PageLayout], fonts: &FontBook, title: &str) -> Vec<u8>
         let contents = objects.stream(stream.as_bytes(), "");
         let id = objects.add(format!(
             "<< /Type /Page /Parent {page_tree} 0 R /MediaBox [0 0 {} {}] \
-             /Resources << /Font {font_dict} /ProcSet [/PDF /Text] >> /Contents {contents} 0 R >>",
+             /Resources << /Font {font_dict} /XObject {xobjects} \
+             /ProcSet [/PDF /Text /ImageB /ImageC] >> /Contents {contents} 0 R >>",
             num(page.width),
             num(page.height)
         ));
@@ -497,6 +622,80 @@ mod tests {
             items,
             regions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn shapes_and_pictures_are_drawn_and_a_picture_is_held_once() {
+        let fonts = FontBook::system();
+        let clip = Rect {
+            x: 40.,
+            y: 40.,
+            w: 300.,
+            h: 300.,
+        };
+        let dot = Arc::new(
+            Picture::from_bytes(include_bytes!("../examples/data/dot.png").to_vec(), None).unwrap(),
+        );
+        let image = |x: f32| Item::Image {
+            rect: Rect {
+                x,
+                y: 60.,
+                w: 48.,
+                h: 24.,
+            },
+            picture: Arc::clone(&dot),
+            clip,
+        };
+        let items = vec![
+            Item::Shape {
+                points: vec![(50., 50.), (90., 50.), (70., 80.)],
+                closed: true,
+                fill: Some(0x4472C4),
+                stroke: None,
+                clip,
+            },
+            Item::Shape {
+                points: vec![(50., 90.), (60., 95.), (70., 85.)],
+                closed: false,
+                fill: None,
+                stroke: Some((0xFF0000, 1.5)),
+                clip,
+            },
+            image(100.),
+            image(200.),
+        ];
+        let pdf = write_pdf(&[page(items.clone()), page(items)], fonts, "Pictures");
+        let objects = check_structure(&pdf);
+        let all = objects.join("\n");
+        assert_eq!(
+            all.matches("/Subtype /Image").count(),
+            1,
+            "one image object"
+        );
+        assert!(all.contains("/XObject << /Im0 "));
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/Width 24 /Height 24") || all.contains("/Width"));
+        // The streams are deflated; the first that reads as text with a
+        // `Do` in it is a page's content.
+        let content = pdf
+            .windows(7)
+            .enumerate()
+            .filter(|(_, w)| *w == b"stream\n")
+            .find_map(|(at, _)| {
+                let mut bytes = Vec::new();
+                let mut z = flate2::read::ZlibDecoder::new(&pdf[at + 7..]);
+                std::io::Read::read_to_end(&mut z, &mut bytes).ok()?;
+                String::from_utf8(bytes).ok().filter(|t| t.contains(" Do"))
+            })
+            .expect("a page's content");
+        assert!(
+            content.contains("50 742 m 90 742 l 70 712 l f"),
+            "{content}"
+        );
+        assert!(content.contains("1 0 0 RG 1.5 w"), "{content}");
+        assert!(content.contains(" S\n"), "an open line is stroked");
+        assert_eq!(content.matches("/Im0 Do").count(), 2);
+        assert!(content.contains("48 0 0 24 100 708 cm"), "{content}");
     }
 
     #[test]

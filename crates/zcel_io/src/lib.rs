@@ -1397,8 +1397,8 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.auto_filter(s))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
-    let bytes = package::with_tables(&bytes, book)?;
     let bytes = print::with_print_settings(&bytes, book)?;
+    let bytes = package::with_tables(&bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {

@@ -586,8 +586,8 @@ impl Workbook {
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
             || self.calc_ui.dialog.is_some()
-            || self.tables.is_modal()
             || self.print_ui.is_modal()
+            || self.tables.is_modal()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -2395,9 +2395,9 @@ impl Render for Workbook {
         let root = self.link_actions(root, cx);
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
-        let root = self.table_actions(root, cx);
         let root = self.print_actions(root, cx);
         self.print_start_up(window, cx);
+        let root = self.table_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
@@ -2414,9 +2414,9 @@ impl Render for Workbook {
         let name_manager = self.render_name_manager(window, cx);
         let sort_dialog = self.render_sort_dialog(window, cx);
         let calc_dialog = self.render_calc_dialog(window, cx);
-        let table_popups = self.render_table_popups(window, cx);
         let preview = self.render_preview(window, cx);
         let page_setup = self.render_page_setup(window, cx);
+        let table_popups = self.render_table_popups(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2440,9 +2440,9 @@ impl Render for Workbook {
             .children(name_manager)
             .children(sort_dialog)
             .children(calc_dialog)
-            .children(table_popups)
             .children(preview)
             .children(page_setup)
+            .children(table_popups)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2578,8 +2578,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
-    bindings.extend(tables::key_bindings());
     bindings.extend(print::key_bindings());
+    bindings.extend(tables::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
