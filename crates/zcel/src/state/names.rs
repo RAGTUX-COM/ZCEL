@@ -200,17 +200,8 @@ impl GridState {
 
     fn record_name(&mut self, step: NameStep) {
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
-            lines: None,
-            data: None,
             names: vec![step],
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view: self.view(),
+            ..Change::at(self.view())
         });
         self.revision += 1;
     }

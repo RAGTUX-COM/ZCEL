@@ -46,7 +46,10 @@ mod merges;
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
+mod drawings;
 mod notes;
+use drawings::DrawingStep;
+pub use drawings::{Handle, Rect};
 use notes::NoteStep;
 mod clipboard;
 mod formula_aids;
@@ -109,6 +112,8 @@ struct Change {
     links: Option<LinkStep>,
     /// Notes, to put back.
     notes: Option<NoteStep>,
+    /// Drawings, to put back.
+    drawings: Option<DrawingStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -116,6 +121,27 @@ struct Change {
     sheet: Option<SheetStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
+}
+
+impl Change {
+    /// A step that changes nothing yet, made on the sheet and selection
+    /// in `view`.
+    fn at(view: View) -> Self {
+        Self {
+            edits: Vec::new(),
+            formats: None,
+            lines: None,
+            data: None,
+            names: Vec::new(),
+            validation: None,
+            links: None,
+            notes: None,
+            drawings: None,
+            size: None,
+            sheet: None,
+            view,
+        }
+    }
 }
 
 /// Reversing a change to a sheet's formatting: either all of its layers
@@ -324,6 +350,8 @@ pub struct GridState {
     /// The cell that receives input. It stays put while a selection is extended,
     /// and Enter/Tab move it around inside a multi-cell selection.
     active: CellRef,
+    /// The drawing that is selected, on the sheet on screen.
+    drawing: Option<zcel_core::DrawingId>,
     /// The fixed corner of the selection.
     anchor: CellRef,
     /// The far corner of the selection, moved by shift-navigation.
@@ -410,6 +438,7 @@ impl GridState {
             views,
             active: start.active,
             anchor: start.anchor,
+            drawing: None,
             extent: start.extent,
             editor: None,
             tab_origin: None,
@@ -512,6 +541,7 @@ impl GridState {
         self.extent = view.extent;
         self.origin = self.clamp_origin(view.origin);
         self.tab_origin = None;
+        self.drawing = None;
     }
 
     // ---- Sheets ------------------------------------------------------------
@@ -561,17 +591,8 @@ impl GridState {
         if let Ok(sheet) = self.book.add_sheet(None, Some(self.sheet)) {
             self.revision += 1;
             self.push_change(Change {
-                edits: Vec::new(),
-                formats: None,
-                lines: None,
-                data: None,
-                names: Vec::new(),
-                validation: None,
-                links: None,
-                notes: None,
-                size: None,
                 sheet: Some(SheetStep::Added(sheet)),
-                view,
+                ..Change::at(view)
             });
             self.switch_sheet(sheet);
         }
@@ -581,17 +602,8 @@ impl GridState {
     fn record_sheet(&mut self, step: SheetStep, view: View) {
         self.revision += 1;
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
             sheet: Some(step),
-            view,
+            ..Change::at(view)
         });
     }
 
@@ -699,17 +711,8 @@ impl GridState {
         self.book.rename_sheet(self.sheet, name)?;
         self.revision += 1;
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
             sheet: Some(SheetStep::Renamed(self.sheet, old)),
-            view: self.view(),
+            ..Change::at(self.view())
         });
         Ok(())
     }
@@ -854,16 +857,7 @@ impl GridState {
                 self.revision += 1;
                 self.push_change(Change {
                     edits: inverse,
-                    formats: None,
-                    lines: None,
-                    data: None,
-                    names: Vec::new(),
-                    validation: None,
-                    links: None,
-                    notes: None,
-                    size: None,
-                    sheet: None,
-                    view,
+                    ..Change::at(view)
                 });
             }
             Err(e) => {
@@ -1082,17 +1076,8 @@ impl GridState {
     /// Records a size or hidden-lines step made from `view`.
     fn record_size_from(&mut self, size: SizeStep, view: View) {
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
             size: Some(size),
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
     }
 
@@ -1521,6 +1506,7 @@ impl GridState {
         }
         let previous = self.extent;
         self.extent = cell;
+        self.drawing = None;
         if !extend {
             let anchor = self.merge_anchor(cell);
             self.active = anchor;
@@ -1599,6 +1585,11 @@ impl GridState {
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
+        // A selected drawing is what the arrows move, a pixel a press.
+        if self.drawing.is_some() && self.editor.is_none() {
+            self.nudge_drawing(dc as f32, dr as f32);
+            return;
+        }
         if let Some(editor) = &mut self.editor {
             if editor.kind == EditKind::Enter
                 && (editor.point.is_some() || editor.wants_reference())
@@ -2008,6 +1999,7 @@ impl GridState {
     /// Escape: drop the edit, leaving the cell unchanged, or else clear the
     /// copy marquee.
     pub fn cancel(&mut self) {
+        self.drawing = None;
         self.go_home_to_edit();
         if self.editor.is_none() {
             self.clip = None;
@@ -2068,15 +2060,7 @@ impl GridState {
         self.push_change(Change {
             edits: inverse,
             formats: formats.map(FormatStep::Layers),
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
     }
 
@@ -2089,17 +2073,8 @@ impl GridState {
         self.book.set_format(self.sheet, self.selection(), format);
         self.revision += 1;
         self.push_change(Change {
-            edits: Vec::new(),
             formats: Some(FormatStep::Layers(previous)),
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view: self.view(),
+            ..Change::at(self.view())
         });
     }
 
@@ -2167,17 +2142,8 @@ impl GridState {
         // The marked cells may have moved or gone.
         self.clip = None;
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
             lines: Some(LinesStep::Undo(Box::new(undo))),
-            data: None,
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
         Ok(())
     }
@@ -2256,6 +2222,7 @@ impl GridState {
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let links = change.links.map(|step| step.restore(&mut self.book));
         let notes = change.notes.map(|step| step.restore(&mut self.book));
+        let drawings = change.drawings.map(|step| step.restore(&mut self.book));
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -2284,6 +2251,7 @@ impl GridState {
             validation,
             links,
             notes,
+            drawings,
             size,
             sheet: sheet_step,
             view,
@@ -2339,6 +2307,9 @@ impl GridState {
     /// Backspace: delete before the caret, or clear the active cell and start
     /// typing into it.
     pub fn backspace(&mut self) {
+        if self.editor.is_none() && self.delete_drawing() {
+            return;
+        }
         match &mut self.editor {
             Some(e) => {
                 e.buffer.backspace();
@@ -2351,6 +2322,9 @@ impl GridState {
 
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
+        if self.editor.is_none() && self.delete_drawing() {
+            return;
+        }
         match &mut self.editor {
             Some(e) => {
                 e.buffer.delete();

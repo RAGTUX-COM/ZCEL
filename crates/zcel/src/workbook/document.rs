@@ -304,6 +304,11 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         for path in paths.paths() {
+            // A dropped image goes on the sheet; anything else opens.
+            if path.is_file() && super::drawings::is_picture_file(path) {
+                self.insert_picture_file(path.clone(), cx);
+                continue;
+            }
             if path.is_file() {
                 self.open_path(path.clone(), window, cx);
             }

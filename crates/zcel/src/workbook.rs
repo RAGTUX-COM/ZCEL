@@ -57,6 +57,16 @@ enum Drag {
         sheet: zcel_core::SheetId,
         target: usize,
     },
+    /// Dragging a drawing, or one of a selected drawing's handles: the
+    /// pointer where the drag began, the drawing's place on the sheet
+    /// then, and its place now.
+    Drawing {
+        id: zcel_core::DrawingId,
+        handle: Option<crate::state::Handle>,
+        grab: (f32, f32),
+        from: crate::state::Rect,
+        now: crate::state::Rect,
+    },
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -190,6 +200,7 @@ mod clipboard;
 mod conditional;
 mod dialog;
 mod document;
+mod drawings;
 mod filter;
 mod find;
 mod format_cells;
@@ -475,6 +486,8 @@ pub struct Workbook {
     frame_stats: frames::FrameStats,
     /// Where the zoom slider's track starts, from the last frame.
     zoom_track_left: Option<f32>,
+    /// The pictures drawn over the cells.
+    drawings: drawings::DrawingUi,
 }
 
 impl Focusable for Workbook {
@@ -516,6 +529,7 @@ impl Workbook {
             stats_due: None,
             frame_stats: Default::default(),
             zoom_track_left: None,
+            drawings: drawings::DrawingUi::default(),
             renaming: None,
             rename_focus: cx.focus_handle(),
             name_box: None,
@@ -826,6 +840,7 @@ impl Workbook {
                 self.refusable(cx, |s| s.move_selection(target.start, copy));
             }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
+            Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
@@ -921,6 +936,9 @@ impl Workbook {
         }
         if let Drag::Text(surface) = self.drag {
             self.text_drag_to(surface, event.position, window, cx);
+            return;
+        }
+        if self.drag_drawing(event.position, event.modifiers.shift, cx) {
             return;
         }
         if let Drag::Scroll {
@@ -1612,6 +1630,7 @@ impl Workbook {
             );
         }
 
+        let drawing_layer = self.drawing_layer((grid_w, grid_h), cx);
         // Dashed outlines float above the cells, clipped to the cell area.
         let fill_target = match self.drag {
             Drag::Fill { target, .. } if target != selection => Some(target),
@@ -1660,6 +1679,7 @@ impl Workbook {
                     .size_full()
                     .overflow_hidden()
                     .child(self.text_layer(Surface::Grid, cx))
+                    .children(drawing_layer)
                     .children(outlines)
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
@@ -2161,6 +2181,7 @@ impl Render for Workbook {
             Redo => GridState::redo,
         });
 
+        let root = Self::on_drawing_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
@@ -2602,6 +2623,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             ])
             .chain(links::menu_items())
             .chain(notes::menu_items())
+            .chain(drawings::menu_items())
             .chain(names::menu_items())
             .collect(),
         },

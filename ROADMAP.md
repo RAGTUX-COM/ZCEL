@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 562 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 579 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1158,7 +1158,40 @@ unchanged, tables and charts render, and the user can print or export a PDF.
 
 - **L** Tables (ListObjects) with banding, filter buttons, totals row and
   structured references (the parser half is in M4).
-- **L** Images in drawings: render anchored pictures, insert, move, resize.
+- **L** ~~Images in drawings: render anchored pictures, insert, move, resize.~~
+  Done 2026-11-09. `Book` keeps each sheet's drawings back to front
+  (`zcel_core/src/book/drawings.rs`): an anchor (two cells, one cell or
+  absolute, in EMU, with what it does when cells move), a name,
+  alternative text and a kind, which is a picture holding its image
+  bytes or, for charts, shapes and the rest, just what the element is.
+  Anchors follow inserted and deleted rows and columns, a copied sheet
+  takes its pictures along, and every change is undoable. Files:
+  `zcel_io/src/package/drawings.rs` reads each sheet's drawing part and
+  the images it embeds (one image part is held once), and each drawing
+  keeps the anchor element it was read from, so a save writes untouched
+  ones back byte for byte, rewrites only the corners of one that moved
+  (wrapped `mc:AlternateContent` anchors included), leaves out deleted
+  ones, and adds an anchor, an image part, a relationship and a content
+  type for a new picture; a sheet with no drawing part gets one, in a
+  loaded file or a new book. In the window (`workbook/drawings.rs`):
+  pictures are drawn over the cells at their anchors, scroll and zoom
+  with the sheet and stay put in frozen panes; a click selects one, a
+  drag moves it, eight handles resize it (a picture keeps its
+  proportions from a corner unless Shift is held), arrows nudge it,
+  Delete removes it, a right-click offers Bring to Front, Send to Back
+  and Delete; Edit > Picture… and dropping an image file on the window
+  insert one at the active cell. PNG, JPEG, GIF, BMP, TIFF, WebP and SVG
+  are drawn; anything zcel keeps but cannot draw (EMF and WMF pictures,
+  shapes, and charts until the next item) shows as a dashed outline with
+  its name and can still be moved or deleted. Excel opens files with
+  moved, deleted and inserted pictures without repair and keeps them
+  through its own save. Gaps: pictures cannot be copied, cut or pasted
+  (GPUI's clipboard does carry images, so paste is within reach); no
+  cropping, rotation, effects or alternative-text editing; marker
+  offsets are scaled to the cell, so a picture sized in pixels covers
+  fewer cells than in Excel where zcel's columns are wider; a copied
+  sheet leaves charts and shapes behind; linked (not embedded) pictures
+  are reported, not shown.
 - **L** Charts: render the common chart types (column, bar, line, pie,
   scatter, area) from `chart*.xml`; editing after rendering is stable.
 - **M** Sparklines (x14).
