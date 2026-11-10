@@ -135,17 +135,8 @@ impl GridState {
         }
         self.revision += 1;
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
-            lines: None,
-            data: None,
-            names: Vec::new(),
-            validation: None,
             links: Some(before),
-            notes: None,
-            size: None,
-            sheet: None,
-            view: self.view(),
+            ..Change::at(self.view())
         });
     }
 }

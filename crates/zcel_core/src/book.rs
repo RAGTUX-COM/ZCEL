@@ -22,6 +22,7 @@ mod conditional;
 mod deps;
 use deps::FastMap;
 mod derived;
+mod drawings;
 mod filter;
 mod hidden;
 mod links;
@@ -37,6 +38,10 @@ mod views;
 
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
+pub use drawings::{
+    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
+    LoadedDrawing, Marker, Picture, PictureFormat,
+};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterSnapshot, SortState,
 };
@@ -252,6 +257,8 @@ struct Grid {
     links: Indexed<(CellRange, Hyperlink)>,
     /// Notes, by the cell they sit on.
     notes: BTreeMap<CellRef, Note>,
+    /// Pictures and other objects floating over the cells.
+    drawings: Drawings,
     /// Data validation rules, whose cells never overlap.
     validations: Indexed<ValidationRule>,
     /// Conditional formats, highest priority first.
@@ -383,6 +390,7 @@ struct Layout {
     merges: Indexed<CellRange>,
     links: Indexed<(CellRange, Hyperlink)>,
     notes: BTreeMap<CellRef, Note>,
+    drawings: Drawings,
     conditional: Indexed<ConditionalRule>,
 }
 
@@ -413,6 +421,8 @@ pub struct Book {
     /// them change (see `Book::take`, `Book::set_result` and
     /// `Book::forget_spilled_lookups`).
     lookups: formula::LookupCache,
+    /// The last id given to a drawing.
+    next_drawing: u32,
 }
 
 impl Default for Book {
@@ -444,6 +454,7 @@ impl Book {
             settings: calc::CalcSettings::default(),
             active_sheet: None,
             lookups: formula::LookupCache::new(),
+            next_drawing: 0,
         }
     }
 
@@ -741,6 +752,7 @@ impl Book {
         // The copy has no part in the file the original came from.
         data.file_id = None;
         data.visibility = SheetVisibility::Visible;
+        drawings::detach(&mut data.grid);
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
@@ -1481,6 +1493,7 @@ impl Book {
             merges: grid.merges.clone(),
             links: grid.links.clone(),
             notes: grid.notes.clone(),
+            drawings: grid.drawings.clone(),
             conditional: grid.conditional.clone(),
         };
         let names = self.names.clone();
@@ -1537,6 +1550,7 @@ impl Book {
             grid.merges = layout.merges;
             grid.links = layout.links;
             grid.notes = layout.notes;
+            grid.drawings = layout.drawings;
             grid.conditional = layout.conditional;
         }
         for (addr, cell) in before {
@@ -1619,6 +1633,7 @@ impl Book {
             merges::shift_lines(grid, &edit);
             links::shift_lines(grid, &edit);
             notes::shift_lines(grid, &edit);
+            drawings::shift_lines(grid, &edit);
             styles::shift_line_styles(grid, &edit);
         }
 

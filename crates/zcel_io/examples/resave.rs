@@ -4,7 +4,9 @@
 //!     cargo run -p zcel_io --example resave -- in.xlsx out.xlsx [edit...]
 //!
 //! Edits, applied in order: `rename=Old:New`, `add=Name`, `delete=Name`,
-//! `set=Sheet!A1:text`, `note=Sheet!A1:text`.
+//! `set=Sheet!A1:text`, `note=Sheet!A1:text`, `picture=Sheet!A1:file.png`
+//! (a picture with its corner at the cell), `nodrawings=Sheet` (every
+//! drawing taken off the sheet).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -56,6 +58,32 @@ fn main() -> ExitCode {
                 book.set_note(sheet, cell, Some(zcel_core::Note::new(text, Some("zcel"))));
                 Ok(())
             }),
+            "picture" => rest.split_once(':').map_or(Ok(()), |(at, file)| {
+                use zcel_core::{Anchor, DrawingKind, Marker, Picture};
+                let (sheet, cell) = at.split_once('!').ok_or("Sheet!A1 expected")?;
+                let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
+                let cell: zcel_core::CellRef = cell.parse().map_err(|_| "bad cell")?;
+                let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+                let picture =
+                    Picture::from_bytes(bytes, file.rsplit('.').next()).ok_or("not an image")?;
+                let (w, h) = picture.pixel_size().unwrap_or((96, 96));
+                let px = zcel_core::EMU_PER_PIXEL;
+                let anchor = Anchor::OneCell {
+                    from: Marker::new(cell.col, 0, cell.row, 0),
+                    size: (i64::from(w) * px, i64::from(h) * px),
+                };
+                book.add_drawing(sheet, anchor, DrawingKind::Picture(picture.into()), None);
+                Ok(())
+            }),
+            "nodrawings" => book
+                .sheet_by_name(rest)
+                .ok_or_else(|| "no such sheet".to_owned())
+                .map(|sheet| {
+                    let ids: Vec<_> = book.drawings(sheet).map(|d| d.id).collect();
+                    for id in ids {
+                        book.remove_drawing(sheet, id);
+                    }
+                }),
             _ => Err(format!("unknown edit {kind}")),
         };
         if let Err(e) = result {

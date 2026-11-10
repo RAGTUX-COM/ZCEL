@@ -57,14 +57,13 @@ pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadRe
             .collect()
     };
 
-    // Shapes and pictures sit in drawings; charts are their own parts.
-    let (mut shapes, mut pictures) = (0, 0);
+    // Shapes sit in drawings; charts are their own parts. Pictures are
+    // read into the book, which reports the ones it could not take.
+    let mut shapes = 0;
     for name in part_names("xl/drawings/") {
         shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
-        pictures += count_elements(archive, &name, &["pic"]);
     }
     report.unsupported(Unsupported::Shapes, shapes);
-    report.unsupported(Unsupported::Pictures, pictures);
 
     report.unsupported(Unsupported::RichText, rich_strings);
 
