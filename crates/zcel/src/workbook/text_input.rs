@@ -45,6 +45,8 @@ pub(super) enum TextTarget {
     PageSetup,
     /// The table dialog's field.
     Table,
+    /// A protection dialog's password field.
+    Protection,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -140,6 +142,7 @@ impl Workbook {
             TextTarget::Conditional(conditional::Field::Second),
             TextTarget::PageSetup,
             TextTarget::Table,
+            TextTarget::Protection,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -161,6 +164,7 @@ impl Workbook {
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
             TextTarget::PageSetup => &self.print_ui.focus,
             TextTarget::Table => &self.tables.focus,
+            TextTarget::Protection => &self.protection.focus,
         }
     }
 
@@ -185,6 +189,7 @@ impl Workbook {
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
             TextTarget::PageSetup => self.print_ui.dialog.as_ref().map(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
+            TextTarget::Protection => self.protection.buffer_ref(),
         }
     }
 
@@ -240,6 +245,11 @@ impl Workbook {
             }
             TextTarget::Table => {
                 if let Some(b) = self.tables.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Protection => {
+                if let Some(b) = self.protection.buffer() {
                     f(b);
                 }
             }
@@ -456,7 +466,12 @@ impl Workbook {
                     .when(selected, |d| d.bg(colors::text_selection()))
                     .when(composing, |d| d.text_decoration_1())
                     .when_some(color, |d, c| d.text_color(c))
-                    .child(SharedString::from(text[a..b].to_owned()));
+                    .child(SharedString::from(if target == TextTarget::Protection {
+                        // Passwords show as bullets.
+                        "\u{2022}".repeat(text[a..b].chars().count())
+                    } else {
+                        text[a..b].to_owned()
+                    }));
                 row = row.child(span);
             }
             if cursor == Some(end) {

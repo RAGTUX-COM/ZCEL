@@ -19,6 +19,7 @@ mod names;
 mod package;
 mod pdf;
 mod print;
+mod protection;
 mod report;
 mod rich;
 mod styles;
@@ -64,6 +65,14 @@ pub enum Error {
     /// The file is a zip archive larger than any workbook zcel can hold,
     /// as a zip bomb is.
     PackageTooLarge(PackageLimit),
+    /// The workbook is encrypted with a password to open it: an OLE
+    /// compound file holding an `EncryptedPackage`, not a zip.
+    Encrypted,
+    /// The file is an Excel 97-2003 workbook under another extension.
+    LegacyWorkbook,
+    /// The file is neither a zip package nor a compound file: damaged, or
+    /// not a workbook at all.
+    Corrupt(String),
 }
 
 impl fmt::Display for Error {
@@ -87,6 +96,17 @@ impl fmt::Display for Error {
                 )
             }
             Self::PackageTooLarge(limit) => write!(f, "{limit}"),
+            Self::Encrypted => f.write_str(
+                "the workbook is encrypted with a password, which zcel can't open yet; remove \
+                 the password in Excel and open it again",
+            ),
+            Self::LegacyWorkbook => f.write_str(
+                "the file is an Excel 97-2003 workbook with an .xlsx name; rename it to .xls to \
+                 open it",
+            ),
+            Self::Corrupt(detail) => {
+                write!(f, "the file is damaged or is not a workbook ({detail})")
+            }
         }
     }
 }
@@ -178,7 +198,12 @@ pub struct Loaded {
 /// what the file holds that the book does not, and what was not
 /// understood; it is empty for a file zcel holds in full.
 pub fn load(path: &Path) -> Result<Loaded, Error> {
-    match Format::from_path(path)? {
+    let format = Format::from_path(path)?;
+    // An encrypted workbook is a compound file whatever its extension.
+    if format != Format::Csv && is_encrypted(path)? {
+        return Err(Error::Encrypted);
+    }
+    match format {
         Format::Csv => {
             let bytes = std::fs::read(path)?;
             let mut book = read_csv(&decode_text(&bytes))?;
@@ -198,6 +223,33 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
             Ok(loaded)
         }
     }
+}
+
+/// The signature that starts an OLE compound file, the container of old
+/// .xls workbooks and of encrypted ones.
+const COMPOUND_FILE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
+fn is_compound_file(path: &Path) -> Result<bool, Error> {
+    use std::io::Read;
+    let mut head = [0u8; 8];
+    let mut file = std::fs::File::open(path)?;
+    let n = file.read(&mut head)?;
+    Ok(n == 8 && head == COMPOUND_FILE)
+}
+
+/// Whether the file at `path` is an encrypted Office document: a compound
+/// file with an `EncryptedPackage` stream (named in UTF-16 in its
+/// directory).
+fn is_encrypted(path: &Path) -> Result<bool, Error> {
+    if !is_compound_file(path)? {
+        return Ok(false);
+    }
+    let bytes = std::fs::read(path)?;
+    let name: Vec<u8> = "EncryptedPackage"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    Ok(bytes.windows(name.len()).any(|w| w == name.as_slice()))
 }
 
 /// Writes a CSV or xlsx file, chosen by extension. CSV holds one sheet, so
@@ -672,12 +724,13 @@ impl Arrays {
 fn read_package(path: &Path) -> Result<Loaded, Error> {
     let archive = match Archive::open(path) {
         Ok(archive) => archive,
-        // Not a zip archive (or an encrypted one): calamine says what it
-        // is, as it did when it read every file.
+        // Not a zip archive: an old workbook, or not a workbook at all.
         Err(Error::Xlsx(e)) => {
-            return Err(calamine::open_workbook_auto(path)
-                .err()
-                .map_or(Error::Xlsx(e), Error::from));
+            return Err(if is_compound_file(path)? {
+                Error::LegacyWorkbook
+            } else {
+                Error::Corrupt(e)
+            });
         }
         Err(e) => return Err(e),
     };
@@ -832,6 +885,8 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         .map(|(file, &sheet)| (file.name.as_str(), file.entry.as_str(), sheet))
         .collect();
     merges::read_merges(&archive, &parts, &mut book, &mut report);
+    // After the cells, so each sheet's part is read without them.
+    protection::read(&archive, &mut book, &sheet_named);
     let print_names = print::load(&archive, &mut book, &named);
     report.not_understood(NotUnderstood::Names, None, print_names);
     validation::load(&archive, &mut book, &named, &mut report);
@@ -1399,6 +1454,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
     let bytes = package::with_filters(&bytes, &filters)?;
     let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = package::with_tables(&bytes, book)?;
+    let bytes = protection::with_protection(&bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {

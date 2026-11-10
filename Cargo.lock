@@ -7110,8 +7110,12 @@ dependencies = [
 name = "zcel_core"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "chrono",
+ "getrandom 0.2.17",
+ "md-5",
  "regex",
+ "sha2 0.10.9",
 ]
 
 [[package]]

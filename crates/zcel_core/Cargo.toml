@@ -13,3 +13,7 @@ workspace = true
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 regex = "1.13.1"
+base64 = "0.22.1"
+getrandom = "0.2.17"
+md-5 = "0.10.6"
+sha2 = "0.10.9"

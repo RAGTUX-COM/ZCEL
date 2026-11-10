@@ -62,6 +62,8 @@ const VBA_PROJECT: &str = "xl/vbaProject.bin";
 /// Worksheet elements the book models, which the generated sheet supplies.
 const OWNED_SHEET_ELEMENTS: &[&str] = &[
     "dimension",
+    "sheetProtection",
+    "protectedRanges",
     "sheetFormatPr",
     "cols",
     "sheetData",
@@ -631,6 +633,14 @@ pub(crate) fn merge(
     workbook_replacements.insert("workbookPr", workbook_pr);
     workbook_replacements.insert("bookViews", book_views);
     workbook_replacements.insert("calcPr", calc_pr);
+    // Protection is the book's, as the generated part has it.
+    workbook_replacements.insert(
+        "workbookProtection",
+        gen_workbook
+            .children_named("workbookProtection")
+            .map(|c| c.xml.clone())
+            .collect(),
+    );
     let mut root = orig_workbook.root.clone();
     add_namespaces(&mut root, &gen_workbook.root);
     let body = merge_children(
@@ -2627,7 +2637,6 @@ mod tests {
                 "sheetFormatPr",
                 "cols",
                 "sheetData",
-                "sheetProtection",
                 "mergeCells",
                 "conditionalFormatting",
                 "dataValidations",
@@ -2687,10 +2696,11 @@ mod tests {
             r#"<drawing r:id="rId3"/>"#,
             r#"<legacyDrawing r:id="rId4"/>"#,
             r#"<tableParts count="1"><tablePart r:id="rId5"/></tableParts>"#,
-            r#"<sheetProtection sheet="1"/>"#,
         ] {
             assert!(merged.contains(kept), "{kept}");
         }
+        // Protection is the book's: the generated sheet has none.
+        assert!(!merged.contains("sheetProtection"));
     }
 
     #[test]

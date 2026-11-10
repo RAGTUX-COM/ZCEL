@@ -37,6 +37,7 @@ pub use book::{
     TableStyleDef, TotalsCell, TotalsFunction, builtin_table_styles, table_cell_look,
     under_table_look, valid_table_name,
 };
+pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,

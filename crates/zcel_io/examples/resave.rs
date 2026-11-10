@@ -16,7 +16,9 @@
 //! `headings`, `center`, `order=over` and `first=3`; and for tables,
 //! `table=Sheet!A1:C4` (a table with headers), `totals=Table:on` (or
 //! `off`), `rows=Sheet!3:2` (insert two rows before row 3) and
-//! `unlist=Table` (convert to a range).
+//! `unlist=Table` (convert to a range); and for protection,
+//! `protect=Sheet:password` (as Protect Sheet does by default; the
+//! password may be empty) and `protectbook=password` (lock the structure).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -162,6 +164,24 @@ fn main() -> ExitCode {
                         book.remove_drawing(sheet, id);
                     }
                 }),
+            "protect" => rest.split_once(':').map_or(Ok(()), |(name, password)| {
+                let sheet = book.sheet_by_name(name).ok_or("no such sheet")?;
+                let protection = zcel_core::SheetProtection {
+                    password: (!password.is_empty())
+                        .then(|| zcel_core::PasswordHash::new(password)),
+                    ..zcel_core::SheetProtection::default()
+                };
+                book.set_sheet_protection(sheet, Some(protection));
+                Ok(())
+            }),
+            "protectbook" => {
+                book.set_workbook_protection(Some(zcel_core::WorkbookProtection {
+                    structure: true,
+                    windows: false,
+                    password: (!rest.is_empty()).then(|| zcel_core::PasswordHash::new(rest)),
+                }));
+                Ok(())
+            }
             _ => Err(format!("unknown edit {kind}")),
         };
         if let Err(e) = result {

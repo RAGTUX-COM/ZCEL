@@ -744,8 +744,9 @@ impl GridState {
         if special.what.styles() || special.what.number_formats() {
             self.paste_formats(&clip, &origins, dest, special);
         }
+        let refusals = self.refusal_count();
         self.apply_with(edits, layers);
-        if !rich.is_empty() {
+        if !rich.is_empty() && self.refusal_count() == refusals {
             let mut inverse = self.book.apply_inputs(&rich);
             if let Some(change) = self.undo.last_mut() {
                 inverse.append(&mut change.edits);
