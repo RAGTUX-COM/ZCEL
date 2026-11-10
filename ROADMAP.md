@@ -1538,8 +1538,16 @@ Exit: a user on macOS, Linux or Windows can download a signed build, double-
 click an `.xlsx` to open it in zcel, and read what zcel does and does not
 support.
 
-- **M** macOS `.app` bundle with Info.plist, icon, file type associations and
-  `on_open_urls`; **L** including Developer ID signing and notarisation.
+- **M** ~~macOS `.app` bundle with Info.plist, icon, file type associations and
+  `on_open_urls`;~~ Done 2026-11-10: `just bundle` (`tools/bundle/macos.sh`,
+  stock macOS tools only) builds `target/release/bundle/zcel.app`, optionally
+  a zip or dmg, signed ad-hoc unless `ZCEL_CODESIGN_IDENTITY` names an
+  identity. Bundle id `org.zcel.zcel`; document types at rank Alternate,
+  Editor for xlsx, xlsm, csv and tsv, Viewer for xls, xlsb and ods. Files a
+  launch is asked to open now replace the empty Untitled window. The icon is
+  a placeholder drawn by `tools/bundle/make_icon.py`. Gaps: host
+  architecture only (no universal binary), Finder's Open With untested.
+  **L** including Developer ID signing and notarisation (needs a certificate).
 - **M** Linux: `.desktop` file, icon, MIME association, AppImage or Flatpak,
   and a Nix package derivation (the `shell.nix` is a dev shell only).
 - **M** Windows: icon and resources, an installer (MSI or Inno), SmartScreen

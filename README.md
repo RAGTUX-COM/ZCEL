@@ -25,6 +25,25 @@ With [just](https://github.com/casey/just) installed, `just` lists shortcuts
 for these and more: `just run book.xlsx`, `just test`, `just lint`, and
 `just ci` to run everything CI checks.
 
+### macOS app bundle
+
+```sh
+just bundle          # or tools/bundle/macos.sh
+just bundle --zip    # also pack it as a zip (--dmg for a disk image)
+open target/release/bundle/zcel.app
+```
+
+`tools/bundle/macos.sh` builds the release binary and wraps it in
+`target/release/bundle/zcel.app` with an icon and the document types zcel
+handles, so Finder offers it under "Open With" for .xlsx, .xlsm, .csv and
+.tsv (to edit) and .xls, .xlsb and .ods (to view) without taking them over
+from Excel or Numbers. It needs only the tools macOS ships with. The bundle
+is signed ad-hoc, which runs on the Mac that built it; set
+`ZCEL_CODESIGN_IDENTITY` to a Developer ID identity to sign it for others
+(notarisation is not automated yet), or `ZCEL_CODESIGN=0` to skip signing.
+The icon is a placeholder drawn by `tools/bundle/make_icon.py` into
+`assets/icon/zcel-1024.png`.
+
 ## Testing against Excel
 
 Excel is the oracle for file compatibility. `crates/zcel_io/tests/fixtures/corpus/`
