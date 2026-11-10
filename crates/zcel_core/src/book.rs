@@ -31,6 +31,7 @@ mod merges;
 mod names;
 mod notes;
 mod sort;
+mod sparklines;
 mod spatial;
 mod spill;
 mod validation;
@@ -50,6 +51,10 @@ pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use notes::{Note, NoteSnapshot, Reply};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use sparklines::{
+    AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
+    SparklineSnapshot, Sparklines, layout as sparkline_layout,
+};
 pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, TableStyleInfo};
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
@@ -259,6 +264,8 @@ struct Grid {
     notes: BTreeMap<CellRef, Note>,
     /// Pictures and other objects floating over the cells.
     drawings: Drawings,
+    /// The small charts inside cells.
+    sparklines: Sparklines,
     /// Data validation rules, whose cells never overlap.
     validations: Indexed<ValidationRule>,
     /// Conditional formats, highest priority first.
@@ -362,6 +369,8 @@ pub struct LinesUndo {
     /// Every sheet's drawings before the edit moved them and the ranges
     /// their charts read.
     drawings: DrawingSnapshot,
+    /// Every sheet's sparklines before the edit moved them.
+    sparklines: SparklineSnapshot,
 }
 
 impl LinesUndo {
@@ -620,6 +629,7 @@ impl Book {
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
         self.rename_sheet_in_charts(&old, Some(name));
+        self.rename_sheet_in_sparklines(&old, Some(name));
         self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
@@ -1505,6 +1515,8 @@ impl Book {
         self.edit_lines_in_tables(sheet, &edit);
         let drawings = self.drawing_snapshot();
         self.edit_lines_in_charts(sheet, &edit);
+        let sparklines = self.sparkline_snapshot();
+        self.edit_lines_in_sparklines(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
@@ -1520,6 +1532,7 @@ impl Book {
             validations,
             tables,
             drawings,
+            sparklines,
         })
     }
 
@@ -1535,6 +1548,7 @@ impl Book {
             validations,
             tables,
             drawings,
+            sparklines,
         } = undo;
         self.names = names;
         self.tables = tables;
@@ -1559,6 +1573,7 @@ impl Book {
             grid.conditional = layout.conditional;
         }
         self.restore_drawings(drawings);
+        self.restore_sparklines(sparklines);
         for (addr, cell) in before {
             self.put(addr, cell);
             touched.push(addr);

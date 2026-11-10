@@ -842,6 +842,21 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("notes"),
     }
+    {
+        let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
+        let theme = archive.read_entry("xl/theme/theme1.xml");
+        let palette = styles::Palette::new(&styles, theme.as_deref());
+        match package::sparklines::read(&archive, &palette) {
+            Some(groups) => {
+                for (name, groups) in groups {
+                    if let Some(sheet) = sheet_named(&name) {
+                        book.set_sparkline_groups(sheet, groups);
+                    }
+                }
+            }
+            None => report.unreadable("sparklines"),
+        }
+    }
     let mut drawn_charts = 0;
     match package::drawings::read(&archive) {
         Some(drawings) => {
@@ -1336,6 +1351,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.hyperlinks(s))
         .collect();
     let bytes = package::with_hyperlinks(&bytes, &links)?;
+    let bytes = package::sparklines::with_sparklines(bytes, book)?;
     let views: Vec<Option<zcel_core::SheetView>> = book
         .sheet_ids()
         .iter()
