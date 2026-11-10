@@ -7122,6 +7122,7 @@ dependencies = [
  "divan",
  "flate2",
  "fontdb 0.23.0",
+ "image",
  "quick-xml 0.42.0",
  "rust_xlsxwriter",
  "tempfile",

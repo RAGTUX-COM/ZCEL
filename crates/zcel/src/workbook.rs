@@ -200,6 +200,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
+mod breaks;
 mod calc;
 mod clipboard;
 mod conditional;
@@ -462,6 +463,8 @@ pub struct Workbook {
     calc_ui: calc::CalcUi,
     /// Page Setup, the print preview and printing.
     print_ui: print::PrintUi,
+    /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
+    page_breaks: breaks::PageBreaks,
     /// The other windows on this book, when there are any (see
     /// `windows.rs`), and what this window last handed them.
     siblings: Option<windows::Siblings>,
@@ -563,6 +566,7 @@ impl Workbook {
             sort_ui: sort::SortUi::new(cx),
             calc_ui: calc::CalcUi::new(cx),
             print_ui: print::PrintUi::new(cx),
+            page_breaks: Default::default(),
             siblings: None,
             synced: (0, 0, 0, false),
             synced_saved: None,
@@ -1578,6 +1582,7 @@ impl Workbook {
                 .cols_on_screen(grid_w - self.state.frozen_width()),
         ];
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
+        let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
         let selection = self.state.selection();
 
         let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
@@ -1737,6 +1742,7 @@ impl Workbook {
                     .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
                     .children(sparkline_layer)
                     .children(drawing_layer)
+                    .children(break_lines)
                     .children(outlines)
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
@@ -2427,6 +2433,7 @@ impl Render for Workbook {
         let root = Self::on_freeze_actions(root, cx);
         let root = Self::on_split_actions(root, cx);
         let root = Self::on_window_actions(root, cx);
+        let root = Self::on_break_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
 
         let root = self.find_actions(root, cx);

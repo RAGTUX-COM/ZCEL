@@ -199,6 +199,16 @@ pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
 
 /// Quits, first asking about each window with unsaved changes in turn.
 pub fn quit(cx: &mut App) {
+    // A question already on screen is answered first.
+    for handle in cx.windows() {
+        let Some(handle) = handle.downcast::<Workbook>() else {
+            continue;
+        };
+        if handle.read(cx).is_ok_and(|wb| wb.closing) {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+            return;
+        }
+    }
     for handle in cx.windows() {
         let Some(handle) = handle.downcast::<Workbook>() else {
             continue;
@@ -600,8 +610,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Other windows on the book stay open with its changes.
-        if self.leave_siblings(cx) {
+        // Closing one of several windows on a book leaves the others
+        // open with its changes. Quitting asks here, once, for them all.
+        if then == AfterClose::Nothing && self.leave_siblings(cx) {
             return true;
         }
         if !self.is_dirty() {
@@ -636,7 +647,14 @@ impl Workbook {
                     .is_ok(),
                 _ => false,
             };
-            let _ = this.update(cx, |wb, _| wb.closing = false);
+            // The other windows on the book learn it is saved (or its
+            // changes let go), so quitting does not ask them again.
+            let _ = this.update(cx, |wb, cx| {
+                wb.closing = false;
+                if close {
+                    wb.sync_siblings(cx);
+                }
+            });
             if close {
                 let _ = cx.update(|window, cx| {
                     window.remove_window();

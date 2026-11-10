@@ -9,6 +9,7 @@
 //! laid out is in points (72 to the inch).
 
 mod headers;
+mod job;
 mod layout;
 mod objects;
 mod paginate;
@@ -16,6 +17,7 @@ mod paginate;
 use std::collections::BTreeSet;
 
 pub use headers::{HeaderContext, HeaderRun, join_sections, render_section, split_sections};
+pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
 pub use layout::{ApproxMeasure, Dash, Font, Item, Measure, PageLayout, Rect, Region, layout_page};
 pub use paginate::{Geometry, Page, Pagination, paginate, paginate_with};
 

@@ -567,6 +567,32 @@ mod tests {
     }
 
     #[test]
+    fn a_split_stays_put_through_inserted_and_deleted_lines_and_their_undo() {
+        // As in Excel, whose panes keep their rows and columns, and their
+        // bars their places, when lines go in or out above or left of them.
+        let mut s = state();
+        s.select(at("C5"), false);
+        s.split_view();
+        s.in_pane(PaneId::TopLeft, |s| s.scroll_by(1, 0));
+        // Work in the top-left pane, on cells it shows, so nothing scrolls
+        // to show them.
+        s.activate_pane(PaneId::TopLeft);
+        let before = s.split().unwrap();
+        s.select(at("A3"), false);
+        s.insert_lines(zcel_core::Axis::Rows).unwrap();
+        s.select_columns(0, false);
+        s.insert_lines(zcel_core::Axis::Cols).unwrap();
+        assert_eq!(s.split(), Some(before));
+        s.select(at("A3"), false);
+        s.delete_lines(zcel_core::Axis::Rows).unwrap();
+        assert_eq!(s.split(), Some(before));
+        s.undo();
+        s.undo();
+        s.undo();
+        assert_eq!(s.split(), Some(before), "undo leaves the panes as they are");
+    }
+
+    #[test]
     fn freezing_a_split_freezes_at_its_bars() {
         let mut s = state();
         s.select(at("C5"), false);

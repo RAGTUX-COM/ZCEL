@@ -30,7 +30,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
-pub use pdf::{FontBook, export_pdf, layout_pages, write_pdf};
+pub use pdf::{FontBook, export_job, export_pdf, layout_job, layout_pages, write_pdf};
 
 use archive::Archive;
 use calamine::{Data, Reader};

@@ -3,8 +3,11 @@
 //! written from and in the same font files, with buttons to step through
 //! them, change the page setup, export a PDF and print.
 //!
-//! Pagination happens when the preview opens or the setup changes; a page
-//! is laid out when it is shown, so a sheet of many pages opens quickly.
+//! What prints is a choice in the toolbar: the sheet shown, the selection
+//! on it, or the whole workbook (every visible sheet, pages numbered
+//! straight on). Pagination happens when the preview opens or the setup
+//! or the choice changes; a page is laid out when it is shown, so a sheet
+//! of many pages opens quickly.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -16,7 +19,8 @@ use gpui::{
     Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use zcel_core::print::{
-    Dash, HeaderContext, Item, PageLayout, PageSetup, Pagination, layout_page, paginate,
+    Dash, HeaderContext, Item, JobPart, PageLayout, PrintWhat, job_page, job_pages, layout_page,
+    part_context, print_job,
 };
 use zcel_core::{Color, SheetId};
 use zcel_io::FontBook;
@@ -35,8 +39,9 @@ const GUTTER: f32 = 20.;
 /// The preview, open on a sheet.
 pub(super) struct Preview {
     sheet: SheetId,
-    setup: PageSetup,
-    pagination: Pagination,
+    /// What prints: the sheet, the selection or the workbook.
+    pub(super) what: PrintWhat,
+    parts: Vec<JobPart>,
     context: HeaderContext,
     page: usize,
     /// The page shown, laid out.
@@ -45,7 +50,7 @@ pub(super) struct Preview {
 
 impl Preview {
     fn pages(&self) -> usize {
-        self.pagination.pages.len()
+        job_pages(&self.parts)
     }
 }
 
@@ -99,9 +104,9 @@ impl Workbook {
             return;
         }
         let sheet = self.state.sheet();
-        let setup = self.state.page_setup().clone();
-        let pagination = paginate(&self.state.book, sheet, &setup);
-        if pagination.pages.is_empty() {
+        let what = PrintWhat::Sheet;
+        let parts = print_job(&self.state.book, sheet, what);
+        if parts.is_empty() {
             self.notice = Some(super::document::Notice::warning(
                 "There is nothing on this sheet to print",
             ));
@@ -110,9 +115,9 @@ impl Workbook {
         }
         self.print_ui.preview = Some(Preview {
             sheet,
+            what,
             context: super::print::header_context(self, sheet),
-            setup,
-            pagination,
+            parts,
             page: 0,
             laid: None,
         });
@@ -122,15 +127,22 @@ impl Workbook {
 
     /// Paginates the preview again after the setup changed.
     pub(super) fn refresh_preview(&mut self, cx: &mut Context<Self>) {
-        let setup = self.state.page_setup().clone();
         let Some(p) = &mut self.print_ui.preview else {
             return;
         };
-        p.pagination = paginate(&self.state.book, p.sheet, &setup);
-        p.setup = setup;
+        p.parts = print_job(&self.state.book, p.sheet, p.what);
         p.page = p.page.min(p.pages().saturating_sub(1));
         p.laid = None;
         cx.notify();
+    }
+
+    /// The toolbar's choice of what prints.
+    pub(super) fn print_what(&mut self, what: PrintWhat, cx: &mut Context<Self>) {
+        if let Some(p) = &mut self.print_ui.preview {
+            p.what = what;
+            p.page = 0;
+        }
+        self.refresh_preview(cx);
     }
 
     fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -155,14 +167,16 @@ impl Workbook {
         {
             return Some(laid.clone());
         }
+        let (part, index) = job_page(&p.parts, p.page)?;
+        let context = part_context(&self.state.book, &p.parts, part, &p.context);
         let laid = Rc::new(layout_page(
             &self.state.book,
-            p.sheet,
-            &p.setup,
-            &p.pagination,
-            p.page,
+            part.sheet,
+            &part.setup,
+            &part.pagination,
+            index,
             FontBook::system(),
-            &p.context,
+            &context,
         ));
         p.laid = Some((p.page, laid.clone()));
         Some(laid)
@@ -193,14 +207,30 @@ impl Workbook {
                 pictures.push((picture.clone(), image));
             }
         }
+        let selection = self.state.selection();
         let p = self.print_ui.preview.as_ref()?;
         let (number, count) = (p.page + 1, p.pages());
-        let scale = p.pagination.scale;
-        let paper = p.setup.paper_points();
+        let (part, _) = job_page(&p.parts, p.page)?;
+        let (setup, scale) = (part.setup.clone(), part.pagination.scale);
+        let paper = setup.paper_points();
+        let what = p.what;
+        let choices: Vec<Div> = [
+            ("Sheet", PrintWhat::Sheet),
+            ("Selection", PrintWhat::Selection(selection)),
+            ("Workbook", PrintWhat::Workbook),
+        ]
+        .into_iter()
+        .map(|(label, choice)| {
+            let chosen = std::mem::discriminant(&choice) == std::mem::discriminant(&what);
+            dialog::choice(label, chosen, cx, move |this, _, cx| {
+                this.print_what(choice, cx);
+            })
+        })
+        .collect();
         let fonts: Vec<(zcel_core::print::Font, gpui::Font)> = {
             let mut seen: Vec<zcel_core::print::Font> = Vec::new();
             for item in &page.items {
-                if let Item::Text { font, .. } = item
+                if let Item::Text { font, .. } | Item::Turned { font, .. } = item
                     && !seen.iter().any(|f| {
                         f.family == font.family && f.bold == font.bold && f.italic == font.italic
                     })
@@ -245,9 +275,9 @@ impl Workbook {
                     .text_color(colors::muted())
                     .child(SharedString::from(format!(
                         "{} \u{00b7} {} \u{00b7} {:.0}%",
-                        zcel_core::print::paper_size(p.setup.paper)
+                        zcel_core::print::paper_size(setup.paper)
                             .map_or("Custom paper", |p| p.name),
-                        match p.setup.orientation {
+                        match setup.orientation {
                             zcel_core::print::Orientation::Portrait => "Portrait",
                             zcel_core::print::Orientation::Landscape => "Landscape",
                         },
@@ -255,6 +285,7 @@ impl Workbook {
                     ))),
             )
             .child(div().flex_1())
+            .child(div().flex().gap_1().children(choices))
             .child(dialog::button(
                 "Page Setup\u{2026}",
                 cx,
@@ -496,6 +527,51 @@ fn paint_page(
                     let mask =
                         clip.map(|c| Bounds::new(at(c.x, c.y), size(px(c.w * k), px(c.h * k))));
                     window.with_content_mask(mask.map(|bounds| ContentMask { bounds }), |window| {
+                        let _ = line.paint(origin, height, window, cx);
+                    });
+                }
+                // GPUI 0.2 sets text level only (it can turn paths and
+                // pictures, not glyphs), so turned text is drawn level,
+                // centred where it lies turned; the PDF turns it.
+                Item::Turned {
+                    text,
+                    font,
+                    color,
+                    clip,
+                    bounds,
+                    ..
+                } => {
+                    if text.is_empty() || font.size * k < 1. {
+                        continue;
+                    }
+                    let gfont = fonts
+                        .iter()
+                        .find(|(f, _)| {
+                            f.family == font.family
+                                && f.bold == font.bold
+                                && f.italic == font.italic
+                        })
+                        .map_or_else(|| gpui::font(font.family.clone()), |(_, g)| g.clone());
+                    let run = gpui::TextRun {
+                        len: text.len(),
+                        font: gfont,
+                        color: hsla(*color),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let line = window.text_system().shape_line(
+                        SharedString::from(text.clone()),
+                        px(font.size * k),
+                        &[run],
+                        None,
+                    );
+                    let height = line.ascent + line.descent;
+                    let centre = at(bounds.x + bounds.w / 2., bounds.y + bounds.h / 2.);
+                    let origin = point(centre.x - line.width / 2., centre.y - height / 2.);
+                    let mask =
+                        Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
+                    window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                         let _ = line.paint(origin, height, window, cx);
                     });
                 }
