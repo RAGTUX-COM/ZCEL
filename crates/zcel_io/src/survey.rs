@@ -13,13 +13,11 @@ use crate::archive::Archive;
 use crate::layout::attributes;
 use crate::report::{LoadReport, Unsupported};
 
-/// Adds what the package holds that zcel does not model. `rich_strings`
-/// is how many shared strings have more than one formatting run, which
-/// reading them counted, and `drawn_charts` how many charts were read
-/// into the book and can be drawn.
+/// Adds what the package holds that zcel does not model. `drawn_charts`
+/// is how many charts were read into the book and can be drawn, and
+/// `read_pivots` how many pivot tables were read into it.
 pub(crate) fn survey(
     archive: &Archive,
-    rich_strings: usize,
     drawn_charts: usize,
     read_pivots: usize,
     report: &mut LoadReport,
@@ -73,8 +71,6 @@ pub(crate) fn survey(
         shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
     }
     report.unsupported(Unsupported::Shapes, shapes);
-
-    report.unsupported(Unsupported::RichText, rich_strings);
 
     // The workbook part: protection.
     let workbook = archive.read_entry("xl/workbook.xml").unwrap_or_default();

@@ -12,6 +12,7 @@ use crate::{
 };
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
+mod rich;
 mod styles;
 mod table_edit;
 mod table_presets;
@@ -24,6 +25,7 @@ mod cells;
 mod conditional;
 mod deps;
 use deps::FastMap;
+use rich::rich_content;
 mod derived;
 mod drawings;
 mod filter;
@@ -139,6 +141,15 @@ enum Content {
     Formula(Box<Formula>),
     /// A formula zcel cannot evaluate, showing the value its file stored.
     Kept(Box<KeptFormula>),
+    /// Text in runs of their own fonts (see `rich.rs`); its value is the
+    /// runs' text joined.
+    Rich(Box<RichValue>),
+}
+
+#[derive(Debug, Clone)]
+struct RichValue {
+    value: CellValue,
+    text: crate::RichText,
 }
 
 /// A formula read from a file that zcel cannot evaluate, kept as it was so
@@ -173,6 +184,8 @@ pub enum CellInput {
         rows: u32,
         cols: u32,
     },
+    /// Text in formatting runs.
+    Rich(crate::RichText),
 }
 
 impl From<String> for CellInput {
@@ -204,20 +217,28 @@ impl Cell {
             Content::Value(v) => v,
             Content::Formula(f) => &f.value,
             Content::Kept(k) => &k.value,
+            Content::Rich(r) => &r.value,
         }
     }
 
     fn formula(&self) -> Option<&Formula> {
         match &self.content {
             Content::Formula(f) => Some(f),
-            Content::Value(_) | Content::Kept(_) => None,
+            Content::Value(_) | Content::Kept(_) | Content::Rich(_) => None,
         }
     }
 
     fn kept(&self) -> Option<&KeptFormula> {
         match &self.content {
             Content::Kept(k) => Some(k),
-            Content::Value(_) | Content::Formula(_) => None,
+            Content::Value(_) | Content::Formula(_) | Content::Rich(_) => None,
+        }
+    }
+
+    fn rich(&self) -> Option<&crate::RichText> {
+        match &self.content {
+            Content::Rich(r) => Some(&r.text),
+            _ => None,
         }
     }
 
@@ -233,6 +254,7 @@ impl Cell {
                     cols,
                 }
             }
+            Content::Rich(r) => CellInput::Rich(r.text.clone()),
             Content::Formula(_) | Content::Value(_) => CellInput::Typed(self.input.clone()),
         }
     }
@@ -1092,6 +1114,10 @@ impl Book {
                     let input = format!("={}", kept.formula);
                     let content = Some((Content::Kept(Box::new(kept.clone())), None));
                     self.write(addr, &input, content);
+                }
+                CellInput::Rich(rich) => {
+                    let (input, content) = rich_content(rich);
+                    self.write(addr, &input, Some((content, None)));
                 }
                 CellInput::Array {
                     formula,
@@ -1980,7 +2006,7 @@ impl CellSource for Book {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
             Content::Formula(_) | Content::Kept(_) => Some(cell.input.clone()),
-            Content::Value(_) => None,
+            Content::Value(_) | Content::Rich(_) => None,
         }
     }
 

@@ -2,7 +2,8 @@
 //! sheet's XML as it inflates, with no grid or list of every cell built on
 //! the way. Each cell is read as calamine reads it, so a file loads as it
 //! did when calamine read its cells: the same shared strings (rich text
-//! runs joined, phonetic guides left out, `_xHHHH_` escapes decoded), the
+//! runs joined, phonetic guides left out, `_xHHHH_` escapes decoded, with
+//! the runs and guides kept beside the text for the book), the
 //! same values for each `t` type, shared formulas expanded the way it
 //! expands them, and positions implied for cells without an `r`.
 //!
@@ -18,7 +19,7 @@ use std::path::Path;
 
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, Writer};
-use zcel_core::{CellError, CellRange, CellRef, CellValue};
+use zcel_core::{CellError, CellRange, CellRef, CellValue, RichText, RunFont, TextRun, VertAlign};
 
 use crate::archive::Archive;
 use crate::{cell_at, text_input};
@@ -30,22 +31,30 @@ pub(crate) struct SharedStrings {
     /// The typed input of each, made when first needed: most strings are
     /// shared by many cells.
     inputs: Vec<OnceCell<String>>,
-    /// How many are made of more than one formatting run.
-    pub(crate) rich: usize,
+    /// The runs of those written in runs, or with phonetic guides.
+    rich: HashMap<usize, RichText>,
+    /// Resolves the colours of runs, inline strings' included.
+    palette: crate::styles::Palette,
 }
 
 impl SharedStrings {
-    fn new(texts: Vec<String>, rich: usize) -> Self {
+    fn new(texts: Vec<String>, rich: HashMap<usize, RichText>) -> Self {
         let inputs = texts.iter().map(|_| OnceCell::new()).collect();
         Self {
             texts,
             inputs,
             rich,
+            palette: crate::styles::Palette::default(),
         }
     }
 
     pub(crate) fn get(&self, index: usize) -> Option<&str> {
         self.texts.get(index).map(String::as_str)
+    }
+
+    /// The runs of string `index`, if it has any.
+    pub(crate) fn rich(&self, index: usize) -> Option<&RichText> {
+        self.rich.get(&index)
     }
 
     /// The input that types string `index` as text.
@@ -55,35 +64,45 @@ impl SharedStrings {
     }
 }
 
-/// Reads the shared strings part, if there is one.
+/// Reads the shared strings part, if there is one, with the colours of
+/// their runs taken from the package's styles and theme.
 pub(crate) fn read_shared_strings(archive: &Archive, part: &str) -> SharedStrings {
-    archive
-        .stream(part, |source| {
-            let mut reader = xml_reader(source);
-            let mut buf = Vec::new();
-            let mut texts = Vec::new();
-            let mut rich = 0;
-            loop {
-                buf.clear();
-                match reader.read_event_into(&mut buf) {
-                    Ok(Event::Start(e)) if e.local_name().as_ref() == "si" => {
-                        let closing = e.name().as_ref().to_owned();
-                        let (text, runs) = read_string(&mut reader, &closing);
-                        if runs > 1 {
-                            rich += 1;
-                        }
-                        texts.push(text);
-                    }
-                    Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => {
-                        texts.push(String::new());
-                    }
-                    Ok(Event::Eof) | Err(_) => break,
-                    _ => {}
+    let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
+    let theme = archive.read_entry("xl/theme/theme1.xml");
+    let palette = crate::styles::Palette::new(&styles, theme.as_deref());
+    let mut strings = archive
+        .stream(part, |source| read_strings(xml_reader(source), &palette))
+        .unwrap_or_default();
+    strings.palette = palette;
+    strings
+}
+
+fn read_strings<R: BufRead>(
+    mut reader: Reader<R>,
+    palette: &crate::styles::Palette,
+) -> SharedStrings {
+    let mut buf = Vec::new();
+    let mut texts = Vec::new();
+    let mut rich = HashMap::new();
+    loop {
+        buf.clear();
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "si" => {
+                let closing = e.name().as_ref().to_owned();
+                let (text, runs) = read_string(&mut reader, &closing, palette);
+                if let Some(runs) = runs {
+                    rich.insert(texts.len(), runs);
                 }
+                texts.push(text);
             }
-            SharedStrings::new(texts, rich)
-        })
-        .unwrap_or_default()
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => {
+                texts.push(String::new());
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    SharedStrings::new(texts, rich)
 }
 
 fn xml_reader<R: BufRead>(source: R) -> Reader<R> {
@@ -96,40 +115,94 @@ fn xml_reader<R: BufRead>(source: R) -> Reader<R> {
 }
 
 /// The text of a string item (`<si>` or `<is>`) whose start tag is named
-/// `closing`, and how many formatting runs it has. Every `<t>` outside a
-/// phonetic guide counts, trimmed of ASCII whitespace unless it keeps it
-/// with `xml:space="preserve"`.
-fn read_string<R: BufRead>(reader: &mut Reader<R>, closing: &str) -> (String, usize) {
+/// `closing`, and its runs when it is written in runs or has phonetic
+/// guides. Every `<t>` outside a phonetic guide counts, trimmed of ASCII
+/// whitespace unless it keeps it with `xml:space="preserve"`.
+fn read_string<R: BufRead>(
+    reader: &mut Reader<R>,
+    closing: &str,
+    palette: &crate::styles::Palette,
+) -> (String, Option<RichText>) {
     let mut buf = Vec::new();
     let mut text: Option<String> = None;
-    let mut runs = 0;
-    let mut phonetic = false;
+    let mut rich = RichText::default();
+    let mut any_runs = false;
+    // The run being read, and whether its font is being read.
+    let mut run: Option<TextRun> = None;
+    let mut in_font = false;
+    let finish = |text: Option<String>, rich: RichText, any_runs: bool| {
+        let text = text.unwrap_or_default();
+        let rich = (any_runs || !rich.phonetic.is_empty()).then(|| {
+            let mut rich = rich;
+            if rich.runs.is_empty() {
+                rich.runs.push(TextRun {
+                    text: text.clone(),
+                    font: None,
+                });
+            }
+            rich
+        });
+        (text, rich)
+    };
     loop {
         buf.clear();
         let (start, empty) = match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => (e, false),
-            Ok(Event::Empty(e)) => (e, true),
+            Ok(Event::Start(e)) => (e.into_owned(), false),
+            Ok(Event::Empty(e)) => (e.into_owned(), true),
             Ok(Event::End(e)) => {
                 if e.name().as_ref() == closing {
-                    return (text.unwrap_or_default(), runs);
+                    return finish(text, rich, any_runs);
                 }
-                if e.local_name().as_ref() == "rPh" {
-                    phonetic = false;
+                match e.local_name().as_ref() {
+                    "r" => rich.runs.extend(run.take()),
+                    "rPr" => in_font = false,
+                    _ => {}
                 }
                 continue;
             }
-            Ok(Event::Eof) | Err(_) => return (text.unwrap_or_default(), runs),
+            Ok(Event::Eof) | Err(_) => return finish(text, rich, any_runs),
             _ => continue,
         };
-        match start.local_name().as_ref() {
-            "r" => {
-                if !empty {
-                    runs += 1;
-                }
-                text.get_or_insert_with(String::new);
+        let name = start.local_name().as_ref().to_owned();
+        if in_font {
+            if let Some(font) = run.as_mut().and_then(|r| r.font.as_mut()) {
+                run_font_part(font, &name, &start, palette);
             }
-            "rPh" => phonetic = !empty,
-            "t" if !phonetic => {
+            if !empty {
+                skip(reader, &name, &mut Vec::new());
+            }
+            continue;
+        }
+        match name.as_str() {
+            "r" => {
+                any_runs = true;
+                text.get_or_insert_with(String::new);
+                if !empty {
+                    run = Some(TextRun::default());
+                }
+            }
+            "rPr" => {
+                if let Some(r) = &mut run {
+                    r.font = Some(RunFont::default());
+                }
+                in_font = !empty;
+            }
+            "rPh" | "phoneticPr" => {
+                // Kept as written; the guide's text is not the cell's.
+                let mut writer = Writer::new(Vec::new());
+                let event = if empty {
+                    Event::Empty(start.borrow())
+                } else {
+                    Event::Start(start.borrow())
+                };
+                let _ = writer.write_event(event);
+                if !empty {
+                    copy_until(reader, &name, &mut writer);
+                }
+                rich.phonetic
+                    .push_str(&String::from_utf8(writer.into_inner()).unwrap_or_default());
+            }
+            "t" => {
                 let preserve = attribute(&start, "xml:space").as_deref() == Some("preserve");
                 let raw = if empty {
                     String::new()
@@ -141,12 +214,103 @@ fn read_string<R: BufRead>(reader: &mut Reader<R>, closing: &str) -> (String, us
                 } else {
                     unescape_excel(raw.trim_matches([' ', '\t', '\r', '\n'])).into_owned()
                 };
+                if let Some(r) = &mut run {
+                    r.text.push_str(&value);
+                }
                 match &mut text {
                     Some(s) => s.push_str(&value),
                     None => text = Some(value),
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Takes in one element of a run's `<rPr>`.
+fn run_font_part(
+    font: &mut RunFont,
+    name: &str,
+    e: &BytesStart<'_>,
+    palette: &crate::styles::Palette,
+) {
+    let a = crate::layout::attributes(e);
+    let on = || a.get("val").is_none_or(|v| v != "0" && v != "false");
+    match name {
+        "b" => font.bold = on(),
+        "i" => font.italic = on(),
+        "strike" => font.strikethrough = on(),
+        "u" => {
+            let kind = a.get("val").map(String::as_str);
+            font.underline = match kind {
+                None | Some("single" | "singleAccounting") => zcel_core::Underline::Single,
+                Some("double" | "doubleAccounting") => zcel_core::Underline::Double,
+                _ => zcel_core::Underline::None,
+            };
+            // The accounting kinds draw as the plain ones and are written
+            // back as they were.
+            if matches!(kind, Some("singleAccounting" | "doubleAccounting")) {
+                push_raw(font, e);
+            }
+        }
+        "vertAlign" => {
+            font.vert_align = a
+                .get("val")
+                .and_then(|v| VertAlign::from_name(v))
+                .unwrap_or_default();
+        }
+        "sz" => {
+            font.size = a
+                .get("val")
+                .and_then(|v| v.parse::<f32>().ok())
+                .map(zcel_core::FontSize::from_points);
+        }
+        "rFont" => font.family = a.get("val").map(|v| zcel_core::FontFamily::named(v)),
+        "color" => match palette.color(&a) {
+            Some(c) if !a.contains_key("indexed") || a.len() == 1 => font.color = Some(c),
+            _ => push_raw(font, e),
+        },
+        _ => push_raw(font, e),
+    }
+}
+
+/// Keeps an empty element of a run's font as written.
+fn push_raw(font: &mut RunFont, e: &BytesStart<'_>) {
+    let mut writer = Writer::new(Vec::new());
+    let _ = writer.write_event(Event::Empty(e.borrow()));
+    font.file_extras
+        .push_str(&String::from_utf8(writer.into_inner()).unwrap_or_default());
+}
+
+/// Copies events up to the end of the element named `local` into `writer`.
+fn copy_until<R: BufRead>(reader: &mut Reader<R>, local: &str, writer: &mut Writer<Vec<u8>>) {
+    let mut buf = Vec::new();
+    let mut depth = 0usize;
+    loop {
+        buf.clear();
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Eof) | Err(_) => return,
+            Ok(event) => {
+                let done = match &event {
+                    Event::Start(e) if e.local_name().as_ref() == local => {
+                        depth += 1;
+                        false
+                    }
+                    Event::End(e) if e.local_name().as_ref() == local => {
+                        if depth == 0 {
+                            true
+                        } else {
+                            depth -= 1;
+                            false
+                        }
+                    }
+                    _ => false,
+                };
+                let _ = writer.write_event(event);
+                if done {
+                    return;
+                }
+            }
         }
     }
 }
@@ -276,6 +440,8 @@ pub(crate) struct CellRecord<'a> {
     pub error_metadata: Option<u32>,
     /// The cell's style (`s`), as the file numbers cell formats.
     pub style: Option<usize>,
+    /// The runs of an inline string written in runs.
+    pub rich: Option<RichText>,
 }
 
 impl CellRecord<'_> {
@@ -498,6 +664,7 @@ impl CellReader {
             dynamic: false,
             error_metadata: None,
             style: None,
+            rich: None,
         };
         let mut kind = Kind::Default;
         let mut vm = None;
@@ -566,7 +733,9 @@ impl CellReader {
                         String::new()
                     } else {
                         let name = child.name().as_ref().to_owned();
-                        read_string(reader, &name).0
+                        let (text, runs) = read_string(reader, &name, &strings.palette);
+                        record.rich = runs;
+                        text
                     };
                     read = Read::Inline(text);
                 }
@@ -868,25 +1037,10 @@ mod tests {
     }
 
     fn strings_of(xml: &str) -> SharedStrings {
-        let mut reader = xml_reader(xml.as_bytes());
-        let mut texts = Vec::new();
-        let mut rich = 0;
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            match reader.read_event_into(&mut buf) {
-                Ok(Event::Start(e)) if e.local_name().as_ref() == "si" => {
-                    let closing = e.name().as_ref().to_owned();
-                    let (text, runs) = read_string(&mut reader, &closing);
-                    rich += usize::from(runs > 1);
-                    texts.push(text);
-                }
-                Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => texts.push(String::new()),
-                Ok(Event::Eof) | Err(_) => break,
-                _ => {}
-            }
-        }
-        SharedStrings::new(texts, rich)
+        read_strings(
+            xml_reader(xml.as_bytes()),
+            &crate::styles::Palette::default(),
+        )
     }
 
     /// Each cell of a worksheet as `(cell, input, formula)`, and what the
@@ -929,13 +1083,32 @@ mod tests {
                 "\u{1F600}\u{1F600}"
             ]
         );
-        assert_eq!(strings.rich, 1);
+        let two = strings.rich(1).unwrap();
+        assert_eq!(two.runs.len(), 2);
+        assert_eq!(two.text(), "Two runs");
+        assert_eq!(two.phonetic, "<rPh><t>skip</t></rPh>");
+        assert!(strings.rich(0).is_none());
     }
 
     #[test]
-    fn rich_strings_have_more_than_one_run() {
-        let xml = r#"<sst><si><t>plain</t></si><si><r><t>one run</t></r></si><si><r><t>two</t></r><r><rPr><b/></rPr><t> runs</t></r></si></sst>"#;
-        assert_eq!(strings_of(xml).rich, 1);
+    fn runs_keep_their_fonts_and_what_zcel_does_not_model() {
+        let xml = r#"<sst><si><t>plain</t></si><si><r><rPr><b/><i val="0"/><strike/><u val="doubleAccounting"/><vertAlign val="superscript"/><sz val="14"/><color rgb="FFFF0000"/><rFont val="Arial"/><family val="2"/><scheme val="minor"/></rPr><t>x</t></r><r><t xml:space="preserve"> 2</t></r></si></sst>"#;
+        let strings = strings_of(xml);
+        assert!(strings.rich(0).is_none());
+        let rich = strings.rich(1).unwrap();
+        let font = rich.runs[0].font.as_ref().unwrap();
+        assert!(font.bold && !font.italic && font.strikethrough);
+        assert_eq!(font.underline, zcel_core::Underline::Double);
+        assert_eq!(font.vert_align, VertAlign::Superscript);
+        assert_eq!(font.size.map(|s| s.points()), Some(14.));
+        assert_eq!(font.color.map(|c| c.to_rgb()), Some(0xFF0000));
+        assert_eq!(font.family.map(|f| f.name()), Some("Arial"));
+        assert_eq!(
+            font.file_extras,
+            r#"<u val="doubleAccounting"/><family val="2"/><scheme val="minor"/>"#
+        );
+        assert_eq!(rich.runs[1].font, None);
+        assert_eq!(rich.text(), "x 2");
     }
 
     #[test]

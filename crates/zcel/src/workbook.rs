@@ -225,6 +225,7 @@ mod preview;
 mod print;
 mod recent;
 mod recovery;
+mod rich;
 mod sort;
 mod split;
 mod status;
@@ -1312,6 +1313,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let selection = self.state.selection();
+        let at = cell;
         let is_active = cell == self.state.active();
         let selected = selection.contains(cell) && !selection.is_single();
         let linked = self.state.link_target(cell).is_some();
@@ -1437,6 +1439,17 @@ impl Workbook {
                     )
                     .child(SharedString::from(right.to_owned())),
             );
+        }
+        // Text in runs draws each run in its own font.
+        if let Some(rich) = self.shown_rich(at) {
+            return if wraps {
+                cell.child(
+                    styling::wrapped_block(&style, value)
+                        .child(rich::rich_block(rich, &style, window)),
+                )
+            } else {
+                cell.child(rich::rich_line(rich, &style))
+            };
         }
         let text = SharedString::from(text);
         if wraps {
@@ -1622,7 +1635,7 @@ impl Workbook {
                 .filter_map(|(col, l)| Some((col, l.spill?)))
                 .map(|(col, spill)| {
                     let cell = CellRef::new(row, col);
-                    let text = self.shown_value(cell).map(|value| value.to_string());
+                    let text_of = self.shown_value(cell).map(|value| value.to_string());
                     let style = self.shown_style(cell);
                     let x = self.state.col_offset(col) - self.state.col_offset(spill.from)
                         + styling::text_x(&style, self.state.col_width(col), spill.text_width);
@@ -1635,8 +1648,11 @@ impl Workbook {
                         .w(px(spill.text_width + 1.))
                         .h(px(self.state.row_height(row)))
                         .flex()
-                        .whitespace_nowrap()
-                        .child(SharedString::from(text.unwrap_or_default()));
+                        .whitespace_nowrap();
+                    let text = match self.shown_rich(cell) {
+                        Some(rich) => text.child(rich::rich_line(rich, &style)),
+                        None => text.child(SharedString::from(text_of.unwrap_or_default())),
+                    };
                     div()
                         .absolute()
                         .top_0()

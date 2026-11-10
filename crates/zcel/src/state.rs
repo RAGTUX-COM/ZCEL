@@ -49,6 +49,8 @@ use links::LinkStep;
 mod drawings;
 mod notes;
 mod pivots;
+#[cfg(test)]
+mod rich;
 mod sparklines;
 mod tables;
 use drawings::DrawingStep;

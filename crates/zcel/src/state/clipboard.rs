@@ -45,6 +45,8 @@ pub struct Clip {
     pub(super) text: String,
     /// The validation rules of the copied cells, which pasting brings.
     pub(super) validations: Vec<ValidationRule>,
+    /// The runs of copied cells holding rich text, which pasting brings.
+    pub(super) rich: Vec<(CellRef, zcel_core::RichText)>,
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -82,6 +84,7 @@ impl Clip {
             cut: false,
             text: text.to_owned(),
             validations: Vec::new(),
+            rich: Vec::new(),
         }
     }
 
@@ -135,6 +138,11 @@ impl Clip {
             text: self.text.clone(),
             // Rules do not turn with the cells.
             validations: Vec::new(),
+            rich: self
+                .rich
+                .iter()
+                .map(|(at, r)| (flip(*at), r.clone()))
+                .collect(),
         }
     }
 }
@@ -427,6 +435,10 @@ impl GridState {
             .map(|col| (col, book.col_width(sheet, col)))
             .collect();
         let merges = self.merges_inside(source);
+        let rich = cells
+            .iter()
+            .filter_map(|(at, _)| Some((*at, book.rich_text(sheet, *at)?.clone())))
+            .collect();
         self.clip = Some(Clip {
             id: NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed),
             sheet: Some(sheet),
@@ -441,6 +453,7 @@ impl GridState {
             cut,
             text: text.clone(),
             validations: book.validations_in(sheet, source),
+            rich,
         });
         text
     }
@@ -694,6 +707,28 @@ impl GridState {
         if special.what.inputs() {
             edits.extend(self.pasted_inputs(&clip, &origins, dest, special));
         }
+        // Rich text keeps its runs, unless only values are pasted or the
+        // paste computes with them.
+        let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> = if special.what.inputs()
+            && !special.what.values()
+            && special.operation == Operation::None
+        {
+            origins
+                .iter()
+                .flat_map(|origin| {
+                    clip.rich.iter().filter_map(move |(from, text)| {
+                        let row = origin.row + (from.row - clip.source.start.row);
+                        let col = origin.col + (from.col - clip.source.start.col);
+                        (row < MAX_ROWS && col < MAX_COLS).then(|| {
+                            let to = CellRef::new(row, col);
+                            (sheet, to, zcel_core::CellInput::Rich(text.clone()))
+                        })
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
         let wants_layers = merges.is_some()
@@ -710,6 +745,13 @@ impl GridState {
             self.paste_formats(&clip, &origins, dest, special);
         }
         self.apply_with(edits, layers);
+        if !rich.is_empty() {
+            let mut inverse = self.book.apply_inputs(&rich);
+            if let Some(change) = self.undo.last_mut() {
+                inverse.append(&mut change.edits);
+                change.edits = inverse;
+            }
+        }
         if special.what.validation() {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }

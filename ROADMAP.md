@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 732 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 741 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1449,7 +1449,29 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   to put back. Quit with several windows on an unsaved book was run on
   screen and fixed: it asks once, Cancel keeps every window, and Quit
   now runs deferred so the key window is not skipped.
-- **M** Rich text runs in cells (read, render, write; editing later).
+- **M** ~~Rich text runs in cells (read, render, write; editing later).~~
+  Done 2026-11-09. `zcel_core::rich` has `RichText` (runs, with
+  phonetic guides kept as raw XML) and `RunFont` (font name, size,
+  bold, italic, single and double underline with the accounting kinds
+  kept as written, strike, colour by theme and tint or by rgb,
+  superscript and subscript; what zcel does not model in a run's
+  properties is kept as written). Cells hold `Content::Rich`, undo
+  uses `CellInput::Rich`, and `Book::rich_text` reads them. Shared and
+  inline strings are read with their runs, and written by replacing a
+  placeholder `<si>` with the runs in Excel's `rPr` order
+  (`zcel_io/src/rich.rs`); Excel's runs come back byte for byte. The
+  grid draws each run in its own font, size and colour on one
+  baseline, raised and lowered runs smaller (`workbook/rich.rs`);
+  wrapped cells are one paragraph of styled runs; print layout,
+  preview and PDF draw a piece per run. Copy, paste, cut, fill, sort
+  and row and column edits carry the runs; Paste Values and typing
+  over the cell drop them, as Excel does. Gaps: in wrapped cells runs
+  do not change size and super and subscripts are not raised; a run
+  larger than the cell's font does not make the row taller unless the
+  file stored the height; no editing of runs in the cell editor;
+  indexed run colours are written back as rgb; phonetic guides
+  survive a save but are not shown, and that survival was not checked
+  in Excel for want of a fixture.
 - **M** Sheet and workbook protection enforced in the UI; encrypted files
   rejected with a clear message.
 - **L** Accessibility tree once GPUI exposes one. Still waiting, checked

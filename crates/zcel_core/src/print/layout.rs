@@ -574,6 +574,44 @@ impl Painter<'_> {
         }
     }
 
+    /// The pieces of `range` of a rich cell's `text`, one per run it
+    /// crosses: the text, the style it prints in, how far it is raised
+    /// (negative: lowered), its width and its font.
+    fn rich_pieces(
+        &self,
+        rich: &crate::RichText,
+        style: &CellStyle,
+        range: std::ops::Range<usize>,
+        text: &str,
+    ) -> Vec<(String, CellStyle, f32, f32, Font)> {
+        let mut out = Vec::new();
+        for (span, run_font) in rich.spans() {
+            let (a, b) = (span.start.max(range.start), span.end.min(range.end));
+            if a >= b || !text.is_char_boundary(a) || !text.is_char_boundary(b) {
+                continue;
+            }
+            let run_style = run_font.map_or(*style, |f| f.over(style));
+            let mut font = self.font(&run_style);
+            let rise = match run_font.map(|f| f.vert_align) {
+                Some(crate::VertAlign::Superscript) => font.size * 0.33,
+                Some(crate::VertAlign::Subscript) => -font.size * 0.12,
+                _ => 0.,
+            };
+            if rise != 0. {
+                font.size *= 0.7;
+            }
+            let piece = text[a..b].to_owned();
+            // Spaces at a run's end count, where a measure might not.
+            let width = if piece.ends_with(' ') {
+                self.measure.width(&format!("{piece}x"), &font) - self.measure.width("x", &font)
+            } else {
+                self.measure.width(&piece, &font)
+            };
+            out.push((piece, run_style, rise, width, font));
+        }
+        out
+    }
+
     /// What a cell prints: its value as the sheet shows it.
     fn shown(&self, at: CellRef) -> Option<CellValue> {
         if self.book.show_formulas(self.sheet) {
@@ -766,7 +804,7 @@ impl Painter<'_> {
         let mut lines: Vec<String> = if wraps {
             wrap(&text, room, &font, self.measure)
         } else {
-            vec![text]
+            vec![text.clone()]
         };
         let mut align = match (style.h_align, &value) {
             (HAlign::General, CellValue::Number(_)) => HAlign::Right,
@@ -840,6 +878,48 @@ impl Painter<'_> {
             VAlign::Center => cell.y + (cell.h - block) / 2.,
             _ => cell.bottom() - BOTTOM_PAD * self.scale - block,
         };
+        // Text in runs prints each run in its own font.
+        let rich = (is_text && !self.book.show_formulas(self.sheet))
+            .then(|| self.book.rich_text(self.sheet, at))
+            .flatten();
+        if let Some(rich) = rich {
+            let mut from = 0;
+            for (i, line) in lines.iter().enumerate() {
+                let start = text[from..].find(line.as_str()).map_or(from, |p| from + p);
+                let end = start + line.len();
+                from = end;
+                let pieces = self.rich_pieces(rich, &style, start..end, &text);
+                let wide: f32 = pieces.iter().map(|p| p.3).sum();
+                let mut x = match align {
+                    HAlign::Right => cell.right() - pad - indent - wide,
+                    HAlign::Center => cell.x + (cell.w - wide) / 2.,
+                    _ => cell.x + pad + indent,
+                };
+                let baseline = top + ascent + line_h * i as f32;
+                for (piece, run_style, rise, piece_w, piece_font) in pieces {
+                    let piece_color =
+                        self.color(run_style.font_color.map_or(color, |c| c.to_rgb()));
+                    items.push(Item::Text {
+                        x,
+                        baseline: baseline - rise,
+                        text: piece,
+                        font: piece_font.clone(),
+                        color: piece_color,
+                        clip: Some(clip),
+                    });
+                    decorate(
+                        items,
+                        &run_style,
+                        (x, baseline - rise, piece_w),
+                        piece_font.size,
+                        piece_color,
+                        Some(clip),
+                    );
+                    x += piece_w;
+                }
+            }
+            return;
+        }
         for (i, line) in lines.iter().enumerate() {
             if line.is_empty() {
                 continue;
@@ -1605,6 +1685,60 @@ mod tests {
         assert_eq!(fit(45.), "123456789");
         assert_eq!(fit(30.), "1E+08");
         assert_eq!(fit(12.), "##");
+    }
+
+    #[test]
+    fn rich_text_prints_run_by_run() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let rich = crate::RichText {
+            runs: vec![
+                crate::TextRun {
+                    text: "E=mc".into(),
+                    font: None,
+                },
+                crate::TextRun {
+                    text: "2".into(),
+                    font: Some(crate::RunFont {
+                        vert_align: crate::VertAlign::Superscript,
+                        bold: true,
+                        color: Some(Color::rgb(0xFF0000)),
+                        ..crate::RunFont::default()
+                    }),
+                },
+            ],
+            phonetic: String::new(),
+        };
+        book.load_rich(s, CellRef::new(0, 0), &rich);
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let pieces: Vec<&Item> = layout
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Text { text, .. } if text == "E=mc" || text == "2"))
+            .collect();
+        let [
+            Item::Text {
+                x: x1,
+                baseline: b1,
+                font: f1,
+                ..
+            },
+            Item::Text {
+                x: x2,
+                baseline: b2,
+                font: f2,
+                color,
+                ..
+            },
+        ] = pieces[..]
+        else {
+            panic!("two pieces: {pieces:?}");
+        };
+        assert!(x2 > x1, "the second run follows the first");
+        assert!(b2 < b1, "raised");
+        assert!(f2.bold && !f1.bold);
+        assert!(f2.size < f1.size, "smaller");
+        assert_eq!(*color, 0xFF0000);
     }
 
     #[test]
