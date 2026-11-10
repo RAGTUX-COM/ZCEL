@@ -9,6 +9,7 @@ tools/oracle/oracle open book.xlsx            # does Excel open it without repai
 tools/oracle/oracle dump book.xlsx out.json   # every cell's value, text and formula
 tools/oracle/oracle resave book.xlsx [out]    # save through Excel, in place or as `out`
 tools/oracle/oracle convert book.xlsx out.xls   # save as .xls or .xlsb (Excel has no .ods here)
+tools/oracle/oracle pages book.xlsx [out.pdf]  # page setup and page breaks per sheet, and the book as a PDF
 tools/oracle/oracle quit                      # quit Excel, saving nothing
 ```
 
@@ -54,6 +55,21 @@ parameter, `_xleta.SQRT` for a function passed by name), and how
 `rejected`; a formula Excel silently refuses leaves its cell empty.
 Defined names cannot be made this way on this Excel (the automation
 interface answers "Parameter error"); openpyxl's `DefinedName` works.
+
+**pages** opens the file and reports each sheet's page setup as Excel
+reads it (print area, titles, zoom or fit, paper, orientation, margins in
+points, gridlines, headings, page order) and the rows and columns that
+start its pages, then with `out.pdf` saves the whole workbook as a PDF
+(its pages numbered across the workbook). Only the first one or two
+breaks of each kind are reliable: past them the automation interface
+answers with consecutive rows that are not breaks, and a list of column
+breaks ends with one past the last printed column. Excel for Mac lays
+pages out with a 6-pixel digit at 72 pixels to the inch and 14-point
+default rows (Calibri 11), not the 7-pixel digit at 96 the file format
+defines, so compare with `cargo run -p zcel_io --example export_pdf --
+book.xlsx out.pdf Sheet --mac`, which paginates with Excel for Mac's
+measures. With no printer set up, Excel paginates for the sheet's paper
+but writes the PDF on Letter.
 
 **resave** opens the file (copied to `out` first when given), marks it
 changed, and saves it, so the result is Excel's own package with Excel's

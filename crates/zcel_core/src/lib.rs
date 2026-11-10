@@ -13,6 +13,7 @@ pub mod format;
 pub mod formula;
 mod lines;
 mod panes;
+pub mod print;
 mod range;
 mod search;
 mod sheet_id;

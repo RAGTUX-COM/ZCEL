@@ -20,8 +20,7 @@ pub enum Unsupported {
     FormControls,
     /// Strings with formatting runs inside them.
     RichText,
-    /// Sheets with page setup, headers and footers, page breaks or a print
-    /// area.
+    /// Sheets with pictures in their headers or footers.
     PrintSettings,
     /// Protected sheets.
     SheetProtection,
@@ -61,7 +60,7 @@ impl Unsupported {
                 "string with mixed formatting",
                 "strings with mixed formatting",
             ),
-            Self::PrintSettings => sheets("print settings"),
+            Self::PrintSettings => sheets("pictures in headers and footers"),
             Self::SheetProtection => sheets("protection"),
             Self::WorkbookProtection => "workbook protection".to_owned(),
         }
@@ -415,7 +414,7 @@ mod tests {
         assert_eq!(
             report.summary().as_deref(),
             Some(
-                "2 charts, 1 shape and print settings on 1 sheet are kept in the file but not shown. \
+                "2 charts, 1 shape and pictures in headers and footers on 1 sheet are kept in the file but not shown. \
                  4 conditional formatting rules and 1 defined name were not understood and left out. \
                  12 formulas zcel cannot calculate show the values saved in the file. \
                  Column widths and styles could not be read."
@@ -427,7 +426,7 @@ mod tests {
             [
                 "2 charts are kept in the file but not shown",
                 "1 shape is kept in the file but not shown",
-                "print settings on 1 sheet are kept in the file but not shown",
+                "pictures in headers and footers on 1 sheet are kept in the file but not shown",
                 "3 conditional formatting rules on \u{201c}Budget\u{201d} were not understood and left out",
                 "1 conditional formatting rule on \u{201c}Data\u{201d} was not understood and left out",
                 "1 defined name was not understood and left out",

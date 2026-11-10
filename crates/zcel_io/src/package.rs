@@ -74,7 +74,7 @@ const OWNED_SHEET_EXTENSIONS: &[&str] = &[
 ];
 
 /// The order the schema gives a worksheet's children.
-const WORKSHEET_ORDER: &[&str] = &[
+pub(crate) const WORKSHEET_ORDER: &[&str] = &[
     "sheetPr",
     "dimension",
     "sheetViews",
@@ -117,7 +117,7 @@ const WORKSHEET_ORDER: &[&str] = &[
 ];
 
 /// The order the schema gives the workbook's children.
-const WORKBOOK_ORDER: &[&str] = &[
+pub(crate) const WORKBOOK_ORDER: &[&str] = &[
     "fileVersion",
     "fileSharing",
     "workbookPr",
@@ -472,8 +472,8 @@ pub(crate) fn merge(
         .child("definedNames")
         .map(|d| children(&d.xml).into_iter().map(|c| c.xml).collect())
         .unwrap_or_default();
-    // Built-in names (print areas and titles) are the original's to keep,
-    // except the filter range, which the writer defines itself.
+    // Built-in names are the original's to keep, except the filter range,
+    // print areas and print titles, which the book writes itself.
     for child in orig_workbook
         .children_named("definedNames")
         .flat_map(|d| children(&d.xml))
@@ -482,7 +482,10 @@ pub(crate) fn merge(
             continue;
         };
         let name = tag.get("name").unwrap_or_default();
-        if !name.starts_with("_xlnm.") || name == "_xlnm._FilterDatabase" {
+        if !name.starts_with("_xlnm.")
+            || name == "_xlnm._FilterDatabase"
+            || crate::print::is_print_name(&name)
+        {
             continue;
         }
         match tag.get("localSheetId") {
@@ -737,6 +740,9 @@ fn merge_sheet(
         "sheetPr",
         merge_sheet_pr(orig.child("sheetPr"), built.child("sheetPr")),
     );
+    for (name, elements) in crate::print::merge_elements(orig, &built) {
+        replace.insert(name, elements);
+    }
     replace.insert(
         "sheetViews",
         merge_sheet_views(orig.child("sheetViews"), built.child("sheetViews")),
@@ -758,7 +764,7 @@ fn merge_sheet(
 }
 
 /// The original's sheet properties (code name, tab colour, outline and
-/// page setup properties) with the generated filter mode.
+/// page setup properties) with the generated filter mode and fit to page.
 fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
     match (orig, built) {
         (None, None) => Vec::new(),
@@ -774,7 +780,12 @@ fn merge_sheet_pr(orig: Option<&Child>, built: Option<&Child>) -> Vec<String> {
                 Some(v) => tag.set("filterMode", v),
                 None => tag.remove("filterMode"),
             }
-            vec![tag.to_xml(inner)]
+            let fit = built.is_some_and(|g| g.xml.contains("fitToPage=\"1\""));
+            let inner = crate::print::with_fit_to_page(inner, fit);
+            if inner.is_empty() && tag.attrs.is_empty() {
+                return Vec::new();
+            }
+            vec![tag.to_xml(&inner)]
         }
     }
 }
@@ -903,7 +914,7 @@ fn merge_styles(
 /// given elements (none to drop them), in place of the first original of
 /// that name or, when there was none, at the place `order` gives the name.
 /// Children `order` does not know stay where they were.
-fn merge_children(
+pub(crate) fn merge_children(
     original: &[Child],
     replace: &BTreeMap<&str, Vec<String>>,
     order: &[&str],
@@ -2467,7 +2478,7 @@ fn merge_sheet_rels(
 
 /// The archive with `replaced` entries rewritten, `removed` left out and
 /// `added` appended, every other entry copied as it is.
-fn rewrite_zip(
+pub(crate) fn rewrite_zip(
     zip: &mut Zip<'_>,
     mut replaced: HashMap<String, Vec<u8>>,
     removed: &HashSet<String>,
@@ -2589,10 +2600,11 @@ mod tests {
             Some("xr xr2 x14ac")
         );
         // Sheet properties keep the code name and tab colour; the filter
-        // mode goes with the filter.
+        // mode goes with the filter, fitting to pages with the book's
+        // page setup.
         assert_eq!(
             doc.child("sheetPr").unwrap().xml,
-            r#"<sheetPr codeName="Budget"><tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/></sheetPr>"#
+            r#"<sheetPr codeName="Budget"><tabColor rgb="FFFF0000"/></sheetPr>"#
         );
         // The view keeps its zoom, takes the generated gridlines and pane.
         let views = doc.child("sheetViews").unwrap().xml.clone();
@@ -2620,8 +2632,9 @@ mod tests {
         assert!(ext.contains("sparklineGroups"), "{ext}");
         assert!(ext.contains("x14:dataValidations"), "{ext}");
         assert!(!ext.contains("x14:conditionalFormattings"), "{ext}");
+        // The page setup is the book's, but its printer settings stay.
         for kept in [
-            r#"<pageSetup orientation="landscape" r:id="rId2"/>"#,
+            r#"<pageSetup r:id="rId2"/>"#,
             r#"<drawing r:id="rId3"/>"#,
             r#"<legacyDrawing r:id="rId4"/>"#,
             r#"<tableParts count="1"><tablePart r:id="rId5"/></tableParts>"#,

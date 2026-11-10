@@ -68,30 +68,13 @@ pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadRe
 
     report.unsupported(Unsupported::RichText, rich_strings);
 
-    // The workbook part: protection, and print areas and titles by sheet.
+    // The workbook part: protection.
     let workbook = archive.read_entry("xl/workbook.xml").unwrap_or_default();
     if !elements(&workbook, "workbookProtection").is_empty() {
         report.unsupported(Unsupported::WorkbookProtection, 1);
     }
-    let sheet_names: Vec<String> = elements(&workbook, "sheet")
-        .into_iter()
-        .filter_map(|mut a| a.remove("name"))
-        .collect();
+    // Print settings are the book's; pictures in headers are not.
     let mut printing: Vec<String> = Vec::new();
-    for a in elements(&workbook, "definedName") {
-        let is_print = a
-            .get("name")
-            .is_some_and(|n| n == "_xlnm.Print_Area" || n == "_xlnm.Print_Titles");
-        let sheet = a
-            .get("localSheetId")
-            .and_then(|i| i.parse::<usize>().ok())
-            .and_then(|i| sheet_names.get(i));
-        if let (true, Some(sheet)) = (is_print, sheet)
-            && !printing.contains(sheet)
-        {
-            printing.push(sheet.clone());
-        }
-    }
 
     // Each worksheet part.
     let (mut sparklines, mut protected, mut objects, mut controls) = (0, 0, 0, 0);
@@ -122,8 +105,7 @@ struct SheetSurvey {
     protected: bool,
     objects: usize,
     controls: usize,
-    /// Page setup beyond the defaults, header or footer text, or page
-    /// breaks.
+    /// Pictures in the header or footer (`&G`, `<legacyDrawingHF>`).
     printing: bool,
 }
 
@@ -131,9 +113,9 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
     let mut out = SheetSurvey::default();
-    // Inside `<headerFooter>`, where any child element is header or footer
-    // text.
+    // Inside `<headerFooter>`, where text holding `&G` places a picture.
     let mut in_header_footer = false;
+    let mut after_amp = false;
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e) | Event::Empty(e)) => {
@@ -143,22 +125,20 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
                     "sheetProtection" => out.protected = true,
                     "oleObject" => out.objects += 1,
                     "control" => out.controls += 1,
-                    "brk" => out.printing = true,
+                    "legacyDrawingHF" | "drawingHF" => out.printing = true,
                     "headerFooter" => in_header_footer = true,
-                    "pageSetup" => {
-                        let a = attributes(&e);
-                        let scaled = a.get("scale").is_some_and(|s| s != "100");
-                        let fitted = ["fitToWidth", "fitToHeight"]
-                            .iter()
-                            .any(|k| a.get(*k).is_some_and(|v| v != "1"));
-                        let landscape = a.get("orientation").is_some_and(|o| o == "landscape");
-                        if scaled || fitted || landscape {
-                            out.printing = true;
-                        }
-                    }
-                    _ if in_header_footer => out.printing = true,
                     _ => {}
                 }
+            }
+            // `&G` arrives as an `&amp;` reference and then text from `G`.
+            Ok(Event::GeneralRef(r)) if in_header_footer => {
+                after_amp = &*r == "amp";
+            }
+            Ok(Event::Text(t)) if in_header_footer => {
+                if after_amp && t.starts_with("G") {
+                    out.printing = true;
+                }
+                after_amp = false;
             }
             Ok(Event::End(e)) if e.local_name().as_ref() == "headerFooter" => {
                 in_header_footer = false;
@@ -221,7 +201,7 @@ mod tests {
             <hyperlinks><hyperlink ref="A1" r:id="rId1"/><hyperlink ref="A2" location="Sheet2!A1"/></hyperlinks>
             <pageMargins left="0.7"/>
             <pageSetup orientation="portrait" scale="100"/>
-            <headerFooter><oddHeader>&amp;C Report</oddHeader></headerFooter>
+            <headerFooter><oddHeader>&amp;C Report &amp;G</oddHeader></headerFooter>
             <extLst><ext><x14:sparklineGroups><x14:sparklineGroup/><x14:sparklineGroup/></x14:sparklineGroups></ext></extLst>
             </worksheet>"#;
         assert_eq!(
@@ -236,8 +216,9 @@ mod tests {
         );
         let plain = r#"<worksheet><sheetData/><pageMargins left="0.7"/><pageSetup orientation="portrait"/><headerFooter/></worksheet>"#;
         assert_eq!(scan_sheet(plain.as_bytes()), SheetSurvey::default());
-        let landscape =
-            r#"<worksheet><sheetData/><pageSetup orientation="landscape"/></worksheet>"#;
-        assert!(scan_sheet(landscape.as_bytes()).printing);
+        let modelled = r#"<worksheet><sheetData/><pageSetup orientation="landscape"/><headerFooter><oddHeader>&amp;CPage &amp;P</oddHeader></headerFooter><rowBreaks><brk id="3" man="1"/></rowBreaks></worksheet>"#;
+        assert!(!scan_sheet(modelled.as_bytes()).printing);
+        let pictured = r#"<worksheet><sheetData/><legacyDrawingHF r:id="rId1"/></worksheet>"#;
+        assert!(scan_sheet(pictured.as_bytes()).printing);
     }
 }

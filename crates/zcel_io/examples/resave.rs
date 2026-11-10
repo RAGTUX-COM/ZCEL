@@ -4,7 +4,13 @@
 //!     cargo run -p zcel_io --example resave -- in.xlsx out.xlsx [edit...]
 //!
 //! Edits, applied in order: `rename=Old:New`, `add=Name`, `delete=Name`,
-//! `set=Sheet!A1:text`, `note=Sheet!A1:text`.
+//! `set=Sheet!A1:text`, `note=Sheet!A1:text`, and
+//! `page=Sheet:setting;setting...` to change how a sheet prints, with
+//! settings `landscape`, `portrait`, `paper=9`, `scale=75`, `fit=1x0`
+//! (pages wide by tall), `margins=l,r,t,b,h,f` (inches), `area=A1:D40`,
+//! `titles=1:2` (rows) or `titles=A:A` (columns), `rowbreak=20`,
+//! `colbreak=5`, `header=&CPage &P`, `footer=&L&D`, `gridlines`,
+//! `headings`, `center`, `order=over` and `first=3`.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -56,6 +62,15 @@ fn main() -> ExitCode {
                 book.set_note(sheet, cell, Some(zcel_core::Note::new(text, Some("zcel"))));
                 Ok(())
             }),
+            "page" => rest.split_once(':').map_or(Ok(()), |(name, settings)| {
+                let sheet = book.sheet_by_name(name).ok_or("no such sheet")?;
+                let mut setup = book.page_setup(sheet).clone();
+                for setting in settings.split(';') {
+                    page_setting(&mut setup, setting)?;
+                }
+                book.set_page_setup(sheet, setup);
+                Ok(())
+            }),
             _ => Err(format!("unknown edit {kind}")),
         };
         if let Err(e) = result {
@@ -70,4 +85,72 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Applies one `page=` setting.
+fn page_setting(setup: &mut zcel_core::print::PageSetup, setting: &str) -> Result<(), String> {
+    use zcel_core::print::{Orientation, PageOrder, parse_range};
+    let (key, value) = setting.split_once('=').unwrap_or((setting, ""));
+    let number = |v: &str| {
+        v.parse::<u32>()
+            .map_err(|_| format!("bad number in {setting}"))
+    };
+    match key {
+        "landscape" => setup.orientation = Orientation::Landscape,
+        "portrait" => setup.orientation = Orientation::Portrait,
+        "paper" => setup.paper = number(value)?,
+        "scale" => {
+            setup.scale = number(value)? as u16;
+            setup.fit_to_page = false;
+        }
+        "fit" => {
+            let (w, h) = value.split_once('x').ok_or("fit=WxH expected")?;
+            setup.fit_to_page = true;
+            setup.fit_width = number(w)?;
+            setup.fit_height = number(h)?;
+        }
+        "margins" => {
+            let v: Vec<f64> = value.split(',').filter_map(|m| m.parse().ok()).collect();
+            let [left, right, top, bottom, header, footer] = v[..] else {
+                return Err("margins=l,r,t,b,h,f expected".into());
+            };
+            setup.margins = zcel_core::print::Margins {
+                left,
+                right,
+                top,
+                bottom,
+                header,
+                footer,
+            };
+        }
+        "area" => {
+            setup.print_area = value
+                .split(',')
+                .map(|r| parse_range(r).ok_or(format!("bad range {r}")))
+                .collect::<Result<_, _>>()?;
+        }
+        "titles" => {
+            let r = parse_range(value).ok_or(format!("bad range {value}"))?;
+            if let Some(rows) = zcel_core::print::rows_of(r) {
+                setup.title_rows = Some(rows);
+            } else if let Some(cols) = zcel_core::print::cols_of(r) {
+                setup.title_cols = Some(cols);
+            }
+        }
+        "rowbreak" => {
+            setup.row_breaks.insert(number(value)? - 1);
+        }
+        "colbreak" => {
+            setup.col_breaks.insert(number(value)? - 1);
+        }
+        "header" => setup.header_footer.odd_header = value.to_owned(),
+        "footer" => setup.header_footer.odd_footer = value.to_owned(),
+        "gridlines" => setup.gridlines = true,
+        "headings" => setup.headings = true,
+        "center" => setup.center_horizontally = true,
+        "order" => setup.page_order = PageOrder::OverThenDown,
+        "first" => setup.first_page_number = Some(number(value)? as i32),
+        _ => return Err(format!("unknown page setting {key}")),
+    }
+    Ok(())
 }

@@ -1,0 +1,195 @@
+//! Print settings through a file: read from the corpus, edited, saved
+//! into the file and from scratch, and read back the same; what the book
+//! does not model (the printer settings part) stays bound in.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use zcel_core::print::{Orientation, PageSetup, parse_range};
+
+fn print_xlsx() -> PathBuf {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/corpus/print.xlsx"
+    ))
+    .to_path_buf()
+}
+
+fn entry(path: &Path, name: &str) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut text = String::new();
+    zip.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+#[test]
+fn the_corpus_file_reads_as_excel_saved_it() {
+    let loaded = zcel_io::load(&print_xlsx()).unwrap();
+    let book = &loaded.book;
+    let setup = book.page_setup(book.first_sheet());
+    assert_eq!(setup.orientation, Orientation::Landscape);
+    assert_eq!(setup.header_footer.odd_header, "&CReport &P of &N");
+    assert_eq!(setup.header_footer.odd_footer, "&L&D&RConfidential");
+    assert_eq!(setup.print_area, vec![parse_range("A1:B21").unwrap()]);
+    assert_eq!(setup.title_rows, Some((0, 0)));
+    assert_eq!(setup.margins.left, 0.7);
+    let report = loaded.report.summary().unwrap_or_default();
+    assert!(!report.contains("print"), "{report}");
+}
+
+#[test]
+fn an_edited_setup_saves_into_the_file_and_reads_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_io::load(&print_xlsx()).unwrap().book;
+    let sheet = book.first_sheet();
+    book.rename_sheet(sheet, "Q1 Print").unwrap();
+    let mut setup = book.page_setup(sheet).clone();
+    setup.paper = 9;
+    setup.orientation = Orientation::Portrait;
+    setup.fit_to_page = true;
+    setup.fit_width = 1;
+    setup.fit_height = 0;
+    setup.margins.left = 0.25;
+    setup.gridlines = true;
+    setup.center_horizontally = true;
+    setup.print_area = vec![
+        parse_range("A1:B10").unwrap(),
+        parse_range("A12:B21").unwrap(),
+    ];
+    setup.title_cols = Some((0, 0));
+    setup.row_breaks = [5].into();
+    setup.header_footer.odd_footer = "&LPage &P & more".into();
+    setup.first_page_number = Some(3);
+    book.set_page_setup(sheet, setup.clone());
+    let saved = dir.path().join("edited.xlsx");
+    zcel_io::save_as(&book, sheet, &saved, Some(&print_xlsx())).unwrap();
+
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(again.page_setup(again.first_sheet()), &setup);
+    let workbook = entry(&saved, "xl/workbook.xml").unwrap();
+    assert_eq!(
+        workbook.matches("_xlnm.Print_Area").count(),
+        1,
+        "{workbook}"
+    );
+    assert!(
+        workbook.contains("'Q1 Print'!$A$1:$B$10,'Q1 Print'!$A$12:$B$21"),
+        "{workbook}"
+    );
+    assert!(
+        workbook.contains("'Q1 Print'!$A:$A,'Q1 Print'!$1:$1"),
+        "{workbook}"
+    );
+    let sheet_xml = entry(&saved, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(
+        sheet_xml.contains(r#"<pageSetUpPr fitToPage="1"/>"#),
+        "{sheet_xml}"
+    );
+    // The printer resolution Excel stored stays.
+    assert!(sheet_xml.contains(r#"horizontalDpi="200""#), "{sheet_xml}");
+    assert!(sheet_xml.contains(r#"<brk id="5" max="16383" man="1"/>"#));
+    assert!(sheet_xml.contains("&amp;LPage &amp;P &amp; more"));
+}
+
+#[test]
+fn clearing_the_setup_drops_what_the_file_had() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_io::load(&print_xlsx()).unwrap().book;
+    let sheet = book.first_sheet();
+    book.set_page_setup(sheet, PageSetup::default());
+    let saved = dir.path().join("cleared.xlsx");
+    zcel_io::save_as(&book, sheet, &saved, Some(&print_xlsx())).unwrap();
+    let workbook = entry(&saved, "xl/workbook.xml").unwrap();
+    assert!(!workbook.contains("_xlnm.Print"), "{workbook}");
+    let sheet_xml = entry(&saved, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(!sheet_xml.contains("headerFooter"), "{sheet_xml}");
+    assert!(!sheet_xml.contains("landscape"), "{sheet_xml}");
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert!(again.page_setup(again.first_sheet()).is_default());
+}
+
+#[test]
+fn a_new_book_writes_its_setup_from_scratch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_core::Book::new();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, "A1".parse().unwrap(), "x").unwrap();
+    book.add_sheet(Some("Plain"), None).unwrap();
+    let setup = PageSetup {
+        orientation: Orientation::Landscape,
+        scale: 75,
+        headings: true,
+        title_rows: Some((0, 1)),
+        col_breaks: [3].into(),
+        ..PageSetup::default()
+    };
+    book.set_page_setup(sheet, setup.clone());
+    let saved = dir.path().join("new.xlsx");
+    zcel_io::save(&book, sheet, &saved).unwrap();
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(again.page_setup(again.first_sheet()), &setup);
+    let plain = again.sheet_by_name("Plain").unwrap();
+    assert!(again.page_setup(plain).is_default());
+}
+
+#[test]
+fn printer_settings_stay_bound_to_the_page_setup() {
+    // print.xlsx with a printer settings part, bound in as Excel does.
+    let dir = tempfile::tempdir().unwrap();
+    let source = print_xlsx();
+    let with_printer = dir.path().join("printer.xlsx");
+    {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&source).unwrap()).unwrap();
+        let mut out = zip::ZipWriter::new(std::fs::File::create(&with_printer).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for i in 0..zip.len() {
+            let mut e = zip.by_index(i).unwrap();
+            let name = e.name().unwrap().into_owned();
+            let mut text = String::new();
+            e.read_to_string(&mut text).unwrap();
+            if name == "xl/worksheets/sheet1.xml" {
+                text = text.replace(
+                    r#"verticalDpi="200"/>"#,
+                    r#"verticalDpi="200" r:id="rId1"/>"#,
+                );
+            }
+            if name == "[Content_Types].xml" {
+                text = text.replace(
+                    "<Default Extension=\"xml\"",
+                    "<Default Extension=\"bin\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings\"/><Default Extension=\"xml\"",
+                );
+            }
+            out.start_file(name, options).unwrap();
+            out.write_all(text.as_bytes()).unwrap();
+        }
+        out.start_file("xl/worksheets/_rels/sheet1.xml.rels", options)
+            .unwrap();
+        out.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/printerSettings" Target="../printerSettings/printerSettings1.bin"/></Relationships>"#)
+            .unwrap();
+        out.start_file("xl/printerSettings/printerSettings1.bin", options)
+            .unwrap();
+        out.write_all(&[1, 2, 3, 4]).unwrap();
+        out.finish().unwrap();
+    }
+    let mut book = zcel_io::load(&with_printer).unwrap().book;
+    let sheet = book.first_sheet();
+    let mut setup = book.page_setup(sheet).clone();
+    setup.orientation = Orientation::Portrait;
+    book.set_page_setup(sheet, setup);
+    let saved = dir.path().join("saved.xlsx");
+    zcel_io::save_as(&book, sheet, &saved, Some(&with_printer)).unwrap();
+    let sheet_xml = entry(&saved, "xl/worksheets/sheet1.xml").unwrap();
+    assert!(sheet_xml.contains(r#"r:id="rId1""#), "{sheet_xml}");
+    assert!(!sheet_xml.contains("landscape"));
+    let rels = entry(&saved, "xl/worksheets/_rels/sheet1.xml.rels").unwrap();
+    assert!(rels.contains("printerSettings1.bin"), "{rels}");
+    assert!(entry(&saved, "xl/worksheets/_rels/sheet1.xml.rels").is_some());
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&saved).unwrap()).unwrap();
+    let mut bin = Vec::new();
+    zip.by_name("xl/printerSettings/printerSettings1.bin")
+        .unwrap()
+        .read_to_end(&mut bin)
+        .unwrap();
+    assert_eq!(bin, [1, 2, 3, 4]);
+}

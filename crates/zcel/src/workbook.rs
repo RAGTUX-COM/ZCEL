@@ -203,6 +203,8 @@ mod names;
 mod notes;
 mod panes;
 mod plain;
+mod preview;
+mod print;
 mod recent;
 mod recovery;
 mod sort;
@@ -439,6 +441,8 @@ pub struct Workbook {
     /// The Sort dialog.
     sort_ui: sort::SortUi,
     calc_ui: calc::CalcUi,
+    /// Page Setup, the print preview and printing.
+    print_ui: print::PrintUi,
     /// A popup menu that is open (a context menu or one of the bar's).
     menu: Option<menu::OpenMenu>,
     /// The toolbar is shown.
@@ -528,6 +532,7 @@ impl Workbook {
             names: names::NamesUi::new(cx),
             sort_ui: sort::SortUi::new(cx),
             calc_ui: calc::CalcUi::new(cx),
+            print_ui: print::PrintUi::new(cx),
             menu: None,
             show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
@@ -562,6 +567,7 @@ impl Workbook {
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
             || self.calc_ui.dialog.is_some()
+            || self.print_ui.is_modal()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -2342,6 +2348,8 @@ impl Render for Workbook {
         let root = self.link_actions(root, cx);
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
+        let root = self.print_actions(root, cx);
+        self.print_start_up(window, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
@@ -2358,6 +2366,8 @@ impl Render for Workbook {
         let name_manager = self.render_name_manager(window, cx);
         let sort_dialog = self.render_sort_dialog(window, cx);
         let calc_dialog = self.render_calc_dialog(window, cx);
+        let preview = self.render_preview(window, cx);
+        let page_setup = self.render_page_setup(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2381,6 +2391,8 @@ impl Render for Workbook {
             .children(name_manager)
             .children(sort_dialog)
             .children(calc_dialog)
+            .children(preview)
+            .children(page_setup)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2516,6 +2528,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(validation::key_bindings());
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
+    bindings.extend(print::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
@@ -2565,7 +2578,10 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Close", CloseWindow),
                 MenuItem::action("Save", Save),
                 MenuItem::action("Save As…", SaveAs),
-            ],
+            ]
+            .into_iter()
+            .chain(print::menu_items())
+            .collect(),
         },
         Menu {
             name: "Edit".into(),

@@ -29,6 +29,7 @@ mod load;
 mod merges;
 mod names;
 mod notes;
+mod print;
 mod sort;
 mod spatial;
 mod spill;
@@ -256,6 +257,8 @@ struct Grid {
     validations: Indexed<ValidationRule>,
     /// Conditional formats, highest priority first.
     conditional: Indexed<ConditionalRule>,
+    /// How the sheet prints, when not the default (see `print.rs`).
+    page: Option<Box<crate::print::PageSetup>>,
 }
 
 #[derive(Debug, Clone)]
@@ -384,6 +387,7 @@ struct Layout {
     links: Indexed<(CellRange, Hyperlink)>,
     notes: BTreeMap<CellRef, Note>,
     conditional: Indexed<ConditionalRule>,
+    page: Option<Box<crate::print::PageSetup>>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -1482,6 +1486,7 @@ impl Book {
             links: grid.links.clone(),
             notes: grid.notes.clone(),
             conditional: grid.conditional.clone(),
+            page: grid.page.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -1538,6 +1543,7 @@ impl Book {
             grid.links = layout.links;
             grid.notes = layout.notes;
             grid.conditional = layout.conditional;
+            grid.page = layout.page;
         }
         for (addr, cell) in before {
             self.put(addr, cell);
@@ -1620,6 +1626,7 @@ impl Book {
             links::shift_lines(grid, &edit);
             notes::shift_lines(grid, &edit);
             styles::shift_line_styles(grid, &edit);
+            print::shift_lines(grid, &edit);
         }
 
         // Cells move as they are, whole rows at a time; formulas that move

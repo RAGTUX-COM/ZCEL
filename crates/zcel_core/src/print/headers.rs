@@ -1,0 +1,337 @@
+//! Header and footer strings: their three sections and the `&` codes
+//! inside them, turned into runs of text for a page.
+//!
+//! Codes (ECMA-376 part 1, 18.8.27): `&L`, `&C`, `&R` start the left,
+//! centre and right sections; `&P` (optionally `&P+2`, `&P-1`) is the page
+//! number, `&N` the number of pages, `&D` the date, `&T` the time, `&F`
+//! the file's name, `&Z` its folder, `&A` the sheet's name and `&G` a
+//! picture; `&B`, `&I`, `&U`, `&E` (double underline) and `&S` switch
+//! bold, italic, underlining and strikethrough; `&"Font,Style"` picks a
+//! font, `&12` a size and `&KRRGGBB` a colour; `&&` is an ampersand.
+
+/// What the fields of a header stand for on one page.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HeaderContext {
+    pub page: i64,
+    pub pages: i64,
+    pub sheet: String,
+    /// The file's name, without its folder.
+    pub file: String,
+    /// The folder the file is in.
+    pub path: String,
+    pub date: String,
+    pub time: String,
+}
+
+impl HeaderContext {
+    /// The fields for printing `sheet` of the file at `path` now, with
+    /// the date as `yyyy-mm-dd` and the time as `h:mm AM/PM`, as
+    /// Ctrl+; and Ctrl+Shift+; type them. The page numbers are filled in
+    /// page by page.
+    pub fn now(sheet: &str, path: Option<&std::path::Path>) -> Self {
+        use chrono::{Datelike, Timelike};
+        let now = chrono::Local::now().naive_local();
+        let (hour, meridiem) = match now.hour() {
+            0 => (12, "AM"),
+            h @ 1..=11 => (h, "AM"),
+            12 => (12, "PM"),
+            h => (h - 12, "PM"),
+        };
+        Self {
+            page: 1,
+            pages: 1,
+            sheet: sheet.to_owned(),
+            file: path
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: path
+                .and_then(|p| p.parent())
+                .map(|d| {
+                    let mut d = d.display().to_string();
+                    if !d.is_empty() && !d.ends_with(std::path::MAIN_SEPARATOR) {
+                        d.push(std::path::MAIN_SEPARATOR);
+                    }
+                    d
+                })
+                .unwrap_or_default(),
+            date: format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day()),
+            time: format!("{hour}:{:02} {meridiem}", now.minute()),
+        }
+    }
+}
+
+/// A stretch of header text in one format.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HeaderRun {
+    pub text: String,
+    /// The font the run names, when it names one.
+    pub family: Option<String>,
+    /// The size in points it names.
+    pub size: Option<f32>,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    /// `0xRRGGBB`.
+    pub color: Option<u32>,
+}
+
+impl HeaderRun {
+    fn same_format(&self, other: &Self) -> bool {
+        self.family == other.family
+            && self.size == other.size
+            && self.bold == other.bold
+            && self.italic == other.italic
+            && self.underline == other.underline
+            && self.strike == other.strike
+            && self.color == other.color
+    }
+}
+
+/// How many characters of code follow `&K` (a colour as `RRGGBB`, or a
+/// theme colour and tint as `TTSNNN`).
+const COLOR_CODE: usize = 6;
+
+/// The left, centre and right sections of a header string, each with its
+/// own codes. Text before any section code is the centre's, as Excel
+/// reads it.
+pub fn split_sections(raw: &str) -> [String; 3] {
+    let mut sections: [String; 3] = Default::default();
+    let mut current = 1;
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c != '&' || i + 1 >= chars.len() {
+            sections[current].push(c);
+            i += 1;
+            continue;
+        }
+        let next = chars[i + 1];
+        match next {
+            'L' | 'l' => current = 0,
+            'C' | 'c' => current = 1,
+            'R' | 'r' => current = 2,
+            '"' => {
+                // A font name runs to the closing quote.
+                let end = chars[i + 2..]
+                    .iter()
+                    .position(|&c| c == '"')
+                    .map_or(chars.len(), |p| i + 2 + p + 1);
+                sections[current].extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            'K' | 'k' => {
+                let end = (i + 2 + COLOR_CODE).min(chars.len());
+                sections[current].extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            _ => {
+                sections[current].push('&');
+                sections[current].push(next);
+            }
+        }
+        i += 2;
+    }
+    sections
+}
+
+/// A header string from its three sections, leaving out empty ones.
+pub fn join_sections(sections: &[String; 3]) -> String {
+    let mut out = String::new();
+    for (code, text) in ["&L", "&C", "&R"].iter().zip(sections) {
+        if !text.is_empty() {
+            out.push_str(code);
+            out.push_str(text);
+        }
+    }
+    out
+}
+
+/// One section's text with its fields filled in for a page, as lines of
+/// runs.
+pub fn render_section(section: &str, ctx: &HeaderContext) -> Vec<Vec<HeaderRun>> {
+    let mut lines: Vec<Vec<HeaderRun>> = vec![Vec::new()];
+    let mut format = HeaderRun::default();
+    let chars: Vec<char> = section.chars().collect();
+    let push = |lines: &mut Vec<Vec<HeaderRun>>, format: &HeaderRun, text: &str| {
+        if text.is_empty() {
+            return;
+        }
+        let line = lines.last_mut().expect("there is always a line");
+        match line.last_mut() {
+            Some(last) if last.same_format(format) => last.text.push_str(text),
+            _ => line.push(HeaderRun {
+                text: text.to_owned(),
+                ..format.clone()
+            }),
+        }
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\r' {
+            i += 1;
+            continue;
+        }
+        if c == '\n' {
+            lines.push(Vec::new());
+            i += 1;
+            continue;
+        }
+        if c != '&' || i + 1 >= chars.len() {
+            push(&mut lines, &format, &c.to_string());
+            i += 1;
+            continue;
+        }
+        let code = chars[i + 1];
+        i += 2;
+        match code {
+            '&' => push(&mut lines, &format, "&"),
+            'P' | 'p' => {
+                // `&P+2` and `&P-1` number pages from an offset.
+                let mut page = ctx.page;
+                if i < chars.len() && (chars[i] == '+' || chars[i] == '-') {
+                    let digits: String = chars[i + 1..]
+                        .iter()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    if let Ok(n) = digits.parse::<i64>() {
+                        page += if chars[i] == '+' { n } else { -n };
+                        i += 1 + digits.len();
+                    }
+                }
+                push(&mut lines, &format, &page.to_string());
+            }
+            'N' | 'n' => push(&mut lines, &format, &ctx.pages.to_string()),
+            'D' | 'd' => push(&mut lines, &format, &ctx.date),
+            'T' | 't' => push(&mut lines, &format, &ctx.time),
+            'F' | 'f' => push(&mut lines, &format, &ctx.file),
+            'Z' | 'z' => push(&mut lines, &format, &ctx.path),
+            'A' | 'a' => push(&mut lines, &format, &ctx.sheet),
+            'B' | 'b' => format.bold = !format.bold,
+            'I' | 'i' => format.italic = !format.italic,
+            'U' | 'u' | 'E' | 'e' => format.underline = !format.underline,
+            'S' | 's' => format.strike = !format.strike,
+            '"' => {
+                let end = chars[i..]
+                    .iter()
+                    .position(|&c| c == '"')
+                    .map_or(chars.len(), |p| i + p);
+                let spec: String = chars[i..end].iter().collect();
+                i = (end + 1).min(chars.len());
+                let (family, style) = spec.split_once(',').unwrap_or((&spec, ""));
+                let family = family.trim();
+                if !family.is_empty() && family != "-" {
+                    format.family = Some(family.to_owned());
+                }
+                let style = style.to_ascii_lowercase();
+                if !style.is_empty() {
+                    format.bold = style.contains("bold");
+                    format.italic = style.contains("italic") || style.contains("oblique");
+                }
+            }
+            'K' | 'k' => {
+                let end = (i + COLOR_CODE).min(chars.len());
+                let hex: String = chars[i..end].iter().collect();
+                if let Ok(rgb) = u32::from_str_radix(&hex, 16)
+                    && hex.len() == COLOR_CODE
+                {
+                    format.color = Some(rgb);
+                }
+                i = end;
+            }
+            // A picture, outline, shadow, superscript and subscript: not
+            // drawn.
+            'G' | 'g' | 'O' | 'o' | 'H' | 'h' | 'X' | 'x' | 'Y' | 'y' => {}
+            d if d.is_ascii_digit() => {
+                let mut digits = d.to_string();
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    digits.push(chars[i]);
+                    i += 1;
+                }
+                if let Ok(size) = digits.parse::<f32>()
+                    && size > 0.
+                {
+                    format.size = Some(size);
+                }
+            }
+            // An unknown code prints as it is.
+            other => push(&mut lines, &format, &format!("&{other}")),
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx() -> HeaderContext {
+        HeaderContext {
+            page: 2,
+            pages: 5,
+            sheet: "Budget".into(),
+            file: "book.xlsx".into(),
+            path: "/tmp/".into(),
+            date: "2026-11-09".into(),
+            time: "9:30 AM".into(),
+        }
+    }
+
+    fn text(lines: &[Vec<HeaderRun>]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.iter().map(|r| r.text.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn sections_split_and_join() {
+        let raw = "&L&D&RConfidential";
+        let s = split_sections(raw);
+        assert_eq!(s, ["&D".to_owned(), String::new(), "Confidential".into()]);
+        assert_eq!(join_sections(&s), raw);
+        // Text before a section code is the centre's.
+        assert_eq!(split_sections("Report &P")[1], "Report &P");
+        // A colour code starting with C is not the centre section.
+        assert_eq!(split_sections("&L&KCC0000Red")[0], "&KCC0000Red");
+        assert_eq!(
+            split_sections("&R&\"Arial,Bold\"Left?")[2],
+            "&\"Arial,Bold\"Left?"
+        );
+        assert_eq!(split_sections("A && B")[1], "A && B");
+    }
+
+    #[test]
+    fn fields_fill_in() {
+        let ctx = ctx();
+        assert_eq!(
+            text(&render_section("Page &P of &N", &ctx)),
+            ["Page 2 of 5"]
+        );
+        assert_eq!(text(&render_section("&P+10", &ctx)), ["12"]);
+        assert_eq!(
+            text(&render_section("&A &F &D &T", &ctx)),
+            ["Budget book.xlsx 2026-11-09 9:30 AM"]
+        );
+        assert_eq!(text(&render_section("R&&D", &ctx)), ["R&D"]);
+        assert_eq!(text(&render_section("one\ntwo", &ctx)), ["one", "two"]);
+        assert_eq!(text(&render_section("&G", &ctx)), [""]);
+    }
+
+    #[test]
+    fn formats_switch_runs() {
+        let lines = render_section("a&Bb&B&\"Times New Roman,Italic\"&14c&KFF0000d", &ctx());
+        let runs = &lines[0];
+        assert_eq!(runs.len(), 4);
+        assert!(!runs[0].bold && runs[1].bold && !runs[2].bold);
+        assert_eq!(runs[2].family.as_deref(), Some("Times New Roman"));
+        assert!(runs[2].italic);
+        assert_eq!(runs[2].size, Some(14.));
+        assert_eq!(runs[3].color, Some(0xFF0000));
+    }
+}
