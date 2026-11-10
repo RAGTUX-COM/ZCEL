@@ -115,7 +115,9 @@ pub(crate) fn survey(
             printing.push(name);
         }
     }
-    report.unsupported(Unsupported::Sparklines, sparklines);
+    // Sparklines are read into the book; the count is kept for the scan's
+    // own test.
+    let _ = sparklines;
     report.unsupported(Unsupported::EmbeddedObjects, objects);
     report.unsupported(Unsupported::FormControls, controls);
     report.unsupported(Unsupported::PrintSettings, printing.len());

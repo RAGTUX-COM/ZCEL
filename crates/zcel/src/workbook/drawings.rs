@@ -13,7 +13,9 @@ use gpui::{
     Point, Window, actions, canvas, div, prelude::*, px,
 };
 use zcel_core::chart::{Align, Mark};
-use zcel_core::{Drawing, DrawingId, DrawingKind, Picture, PictureFormat};
+use zcel_core::{
+    CellRange, CellRef, Drawing, DrawingId, DrawingKind, Picture, PictureFormat, SparklineKind,
+};
 
 use super::document::Notice;
 use super::theme::colors;
@@ -22,7 +24,16 @@ use crate::state::{GridState, Handle, Rect};
 
 actions!(
     zcel,
-    [InsertPicture, BringToFront, SendToBack, DeleteDrawing]
+    [
+        InsertPicture,
+        BringToFront,
+        SendToBack,
+        DeleteDrawing,
+        LineSparklines,
+        ColumnSparklines,
+        WinLossSparklines,
+        ClearSparklines
+    ]
 );
 
 /// Side of a resize handle, in pixels.
@@ -34,6 +45,9 @@ const MIN_SIDE: f32 = 8.;
 /// chart's width and height in pixels at 100%.
 type LaidOutFor = (u64, u32, u32);
 
+/// A sparkline's cell with the cell's width and height in pixels at 100%.
+type SparklineKey = (CellRef, u32, u32);
+
 /// The images of the pictures drawn, decoded once each.
 #[derive(Default)]
 pub(super) struct DrawingUi {
@@ -41,6 +55,9 @@ pub(super) struct DrawingUi {
     /// Each chart on screen laid out, with the revision of the book and
     /// the size (in pixels at 100%) the layout was made for.
     charts: HashMap<DrawingId, (LaidOutFor, Rc<[Mark]>)>,
+    /// The sparklines on screen laid out, by cell and cell size (in
+    /// pixels at 100%), for the revision of the book they were made at.
+    sparklines: (u64, HashMap<SparklineKey, Rc<[Mark]>>),
 }
 
 impl DrawingUi {
@@ -71,6 +88,16 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::action("Picture…", InsertPicture),
+        MenuItem::submenu(gpui::Menu {
+            name: "Sparklines".into(),
+            items: vec![
+                MenuItem::action("Line", LineSparklines),
+                MenuItem::action("Column", ColumnSparklines),
+                MenuItem::action("Win/Loss", WinLossSparklines),
+                MenuItem::separator(),
+                MenuItem::action("Clear", ClearSparklines),
+            ],
+        }),
     ]
 }
 
@@ -85,11 +112,112 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &SendToBack, _, cx| {
             this.update(cx, |s| s.reorder_drawing(false));
         }))
+        .on_action(cx.listener(|this, _: &LineSparklines, _, cx| {
+            this.insert_sparklines(SparklineKind::Line, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ColumnSparklines, _, cx| {
+            this.insert_sparklines(SparklineKind::Column, cx);
+        }))
+        .on_action(cx.listener(|this, _: &WinLossSparklines, _, cx| {
+            this.insert_sparklines(SparklineKind::WinLoss, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ClearSparklines, _, cx| {
+            this.update(cx, |s| {
+                s.clear_sparklines();
+            });
+        }))
         .on_action(cx.listener(|this, _: &DeleteDrawing, _, cx| {
             this.update(cx, |s| {
                 s.delete_drawing();
             });
         }))
+    }
+
+    /// Draws the selected numbers as sparklines, saying why not if it
+    /// cannot.
+    fn insert_sparklines(&mut self, kind: SparklineKind, cx: &mut Context<Self>) {
+        if self.is_modal() {
+            return;
+        }
+        let mut refused = None;
+        self.update(cx, |s| refused = s.insert_sparklines(kind).err());
+        if let Some(why) = refused {
+            self.notice = Some(Notice::error(why));
+            cx.notify();
+        }
+    }
+
+    /// The sparklines of the cells on screen, each painted in its cell.
+    pub(super) fn sparkline_layer(&mut self, (w, h): (f32, f32)) -> Vec<gpui::AnyElement> {
+        let sheet = self.state.sheet();
+        let Some(sparklines) = self.state.book.sparklines(sheet).filter(|s| !s.is_empty()) else {
+            self.drawings.sparklines.1.clear();
+            return Vec::new();
+        };
+        // Layouts hold until the book changes.
+        if self.drawings.sparklines.0 != self.state.revision() {
+            self.drawings.sparklines = (self.state.revision(), HashMap::new());
+        }
+        let origin = self.state.origin();
+        let last_row = self
+            .state
+            .rows_on_screen(h)
+            .last()
+            .copied()
+            .unwrap_or(origin.row);
+        let last_col = (origin.col + self.state.visible_cols() + 1).min(zcel_core::MAX_COLS - 1);
+        let shown = CellRange::new(CellRef::new(0, 0), CellRef::new(last_row, last_col));
+        let zoom = self.state.zoom();
+        let mut out = Vec::new();
+        for (group, sparkline) in sparklines.in_range(shown) {
+            let cell = sparkline.at;
+            if !self.cell_on_screen(cell) {
+                continue;
+            }
+            let (x, y) = (self.col_x(cell.col), self.row_y(cell.row));
+            if x > w || y > h {
+                continue;
+            }
+            // A merged cell's sparkline has all of it.
+            let (cw, ch) = match self.state.merge_at(cell) {
+                Some(merge) => (
+                    self.state.col_span(merge.start.col, merge.end.col + 1),
+                    self.state.row_span(merge.start.row, merge.end.row + 1),
+                ),
+                None => (
+                    self.state.col_width(cell.col),
+                    self.state.row_height(cell.row),
+                ),
+            };
+            let key = (cell, (cw / zoom).round() as u32, (ch / zoom).round() as u32);
+            let marks = match self.drawings.sparklines.1.get(&key) {
+                Some(marks) => marks.clone(),
+                None => {
+                    let values = self.state.book.sparkline_values(sheet, group, sparkline);
+                    let shared = self.state.book.sparkline_group_range(sheet, group);
+                    let marks: Rc<[Mark]> = zcel_core::sparkline_layout(
+                        group,
+                        &values,
+                        shared,
+                        (key.1 as f32, key.2 as f32),
+                    )
+                    .into();
+                    self.drawings.sparklines.1.insert(key, marks.clone());
+                    marks
+                }
+            };
+            out.push(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(cw))
+                    .h(px(ch))
+                    .child(chart_canvas(marks, zoom))
+                    .into_any_element(),
+            );
+        }
+        out
     }
 
     /// A rectangle on the sheet as the cell area shows it, for a drawing

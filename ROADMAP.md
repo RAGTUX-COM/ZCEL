@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 594 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 604 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1227,7 +1227,29 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   do not follow cells that are moved by dragging or cut and paste, nor
   a deleted sheet; the caches in a chart part go stale until Excel
   refreshes them on open.
-- **M** Sparklines (x14).
+- **M** ~~Sparklines (x14).~~ Done 2026-11-09. `Book` keeps each sheet's
+  sparkline groups (`zcel_core/src/book/sparklines.rs`): kind (line,
+  column, win/loss), the eight colours with their theme and tint, line
+  weight, which points are picked out (markers, high, low, first, last,
+  negative), the axis line, hidden cells, right to left, what an empty
+  cell does, each end of the value axis (own, the group's, or set), the
+  date range, and for each sparkline its cell and the range it reads,
+  with a lookup by cell so that drawing a screen of them does not walk
+  the sheet's. Cells and ranges follow inserted and deleted rows and
+  columns and renamed sheets, with undo. Files: the
+  `x14:sparklineGroups` extension is read and now written by the book
+  (`zcel_io/src/package/sparklines.rs`), in a loaded file beside the
+  extensions it keeps and in a new one. In the window each sparkline is
+  painted in its cell (a merged cell whole) from the numbers as they
+  are, laid out again only when the book changes; Edit > Sparklines
+  puts a line, column or win/loss group beside the selected rows (or
+  under a selected column) and Clear takes them off the selection, both
+  undoable. Excel opens the files and keeps the groups through its own
+  save. Gaps: no dialog for a group's options or colours (what a file
+  sets is drawn and kept); points are evenly spaced even with a date
+  axis; sparklines are not copied, filled or sorted with their cells
+  and do not print yet; a copied sheet's sparklines still read the
+  sheet they were copied from.
 - **L** Pivot tables: preserve first (M2), then render the cached result,
   then refresh, then edit.
 - **L** Page setup dialog, print preview, print and PDF export with page
