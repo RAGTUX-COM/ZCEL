@@ -259,7 +259,8 @@ pub fn save_as(
                 None if format == Format::Xlsm => return Err(Error::NoMacros),
                 None => generated,
             };
-            package::drawings::apply(package, book, merged)?
+            let package = package::drawings::apply(package, book, merged)?;
+            package::pivots::apply(package, book)?
         }
     };
     replace_file(path, &bytes)
@@ -865,6 +866,14 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
             None => report.unreadable("sparklines"),
         }
     }
+    let mut read_pivots = 0;
+    match package::pivots::read(&archive, &sheet_named) {
+        Some(pivots) => {
+            read_pivots = pivots.len();
+            book.set_pivot_tables(pivots);
+        }
+        None => report.unreadable("pivot tables"),
+    }
     let mut drawn_charts = 0;
     match package::drawings::read(&archive) {
         Some(drawings) => {
@@ -967,7 +976,13 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, strings.rich, drawn_charts, &mut report);
+    survey::survey(
+        &archive,
+        strings.rich,
+        drawn_charts,
+        read_pivots,
+        &mut report,
+    );
     archive.check()?;
     report.finish();
     Ok(Loaded { book, report })

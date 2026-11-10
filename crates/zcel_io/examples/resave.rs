@@ -172,6 +172,68 @@ fn main() -> ExitCode {
                     .map(drop)
                     .map_err(|e| format!("{e:?}"))
             }),
+            // `pivot=refresh`, `pivot=swap` (rows and columns exchanged),
+            // `pivot=remove`, or `pivot=new:Sheet!A1:E13>Sheet!H2` (a
+            // table of the first column by the sum of the last).
+            "pivot" => (|| -> Result<(), String> {
+                if rest == "swap" {
+                    book.arrange_pivot(0, |p| std::mem::swap(&mut p.rows, &mut p.cols));
+                } else if rest == "remove" {
+                    book.remove_pivot_table(0).ok_or("no pivot table")?;
+                    return Ok(());
+                } else if let Some(spec) = rest.strip_prefix("new:") {
+                    let (from, to) = spec.split_once('>').ok_or("source>target expected")?;
+                    let cell = |text: &str| -> Result<(zcel_core::SheetId, String), String> {
+                        let (sheet, rest) = text.split_once('!').ok_or("Sheet!A1 expected")?;
+                        let id = book.sheet_by_name(sheet).ok_or("no such sheet")?;
+                        Ok((id, rest.to_owned()))
+                    };
+                    let (source_sheet, range) = cell(from)?;
+                    let (a, b) = range.split_once(':').ok_or("a range expected")?;
+                    let range = zcel_core::CellRange::new(
+                        a.parse().map_err(|_| "bad cell")?,
+                        b.parse().map_err(|_| "bad cell")?,
+                    );
+                    let (sheet, target) = cell(to)?;
+                    let mut pivot = zcel_core::PivotTable::new(
+                        book.fresh_pivot_name(),
+                        sheet,
+                        target.parse().map_err(|_| "bad cell")?,
+                    );
+                    pivot.source = zcel_core::PivotSource {
+                        sheet: Some(book.sheet_name(source_sheet).to_owned()),
+                        range: Some(range),
+                        name: None,
+                    };
+                    pivot.fields = (range.start.col..=range.end.col)
+                        .map(|col| zcel_core::PivotField {
+                            name: book
+                                .display(
+                                    source_sheet,
+                                    zcel_core::CellRef::new(range.start.row, col),
+                                )
+                                .unwrap_or_default(),
+                            subtotal: true,
+                            ..Default::default()
+                        })
+                        .collect();
+                    let last = pivot.fields.len() - 1;
+                    pivot.rows = vec![0];
+                    pivot.data = vec![zcel_core::DataField {
+                        field: last,
+                        name: format!("Sum of {}", pivot.fields[last].name),
+                        function: zcel_core::Aggregate::Sum,
+                    }];
+                    let index = book.add_pivot_table(pivot);
+                    return book
+                        .refresh_pivot(index)
+                        .map(drop)
+                        .map_err(|e| e.to_string());
+                } else if rest != "refresh" {
+                    return Err("refresh, swap, remove or new:... expected".to_owned());
+                }
+                book.refresh_pivot(0).map(drop).map_err(|e| e.to_string())
+            })(),
             "nodrawings" => book
                 .sheet_by_name(rest)
                 .ok_or_else(|| "no such sheet".to_owned())
