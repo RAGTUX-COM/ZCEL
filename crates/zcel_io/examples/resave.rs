@@ -7,7 +7,8 @@
 //! `set=Sheet!A1:text`, `note=Sheet!A1:text`, `picture=Sheet!A1:file.png`
 //! (a picture with its corner at the cell), `nodrawings=Sheet` (every
 //! drawing taken off the sheet), `insertrows=Sheet:3` (a blank row before
-//! row 3), and
+//! row 3), `split=Sheet:x,y,A1` (the view split with bars `x` and `y`
+//! twentieths of a point from its edge, the top-left pane at A1), and
 //! `page=Sheet:setting;setting...` to change how a sheet prints, with
 //! settings `landscape`, `portrait`, `paper=9`, `scale=75`, `fit=1x0`
 //! (pages wide by tall), `margins=l,r,t,b,h,f` (inches), `area=A1:D40`,
@@ -68,6 +69,24 @@ fn main() -> ExitCode {
                 let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
                 let cell = cell.parse().map_err(|_| "bad cell")?;
                 book.set_note(sheet, cell, Some(zcel_core::Note::new(text, Some("zcel"))));
+                Ok(())
+            }),
+            "split" => rest.split_once(':').map_or(Ok(()), |(name, spec)| {
+                let sheet = book.sheet_by_name(name).ok_or("no such sheet")?;
+                let parts: Vec<&str> = spec.split(',').collect();
+                let [x, y, at] = parts[..] else {
+                    return Err("split=Sheet:x,y,A1 expected".into());
+                };
+                let twips = |v: &str| v.parse::<u32>().map_err(|_| format!("bad number {v}"));
+                book.set_sheet_split(
+                    sheet,
+                    Some(zcel_core::PaneSplit {
+                        x: twips(x)?,
+                        y: twips(y)?,
+                        top_left: at.parse().map_err(|_| "bad cell")?,
+                        active: zcel_core::PaneId::BottomRight,
+                    }),
+                );
                 Ok(())
             }),
             "page" => rest.split_once(':').map_or(Ok(()), |(name, settings)| {

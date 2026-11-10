@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 692 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 704 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1350,8 +1350,41 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   Excel for Mac breaks pages somewhat differently; changing the page
   setup is not undoable; the Print button reaching a printer was not
   tried, nor the Linux and Windows print commands.
-- **L** Split panes with independent scrolling, and multiple windows on one
-  workbook.
+- **L** ~~Split panes with independent scrolling, and multiple windows on one
+  workbook.~~ Done 2026-11-09. Splitting: View > Split cuts the view at
+  the active cell (into quarters when that is the view's top left),
+  View > Remove Split undoes it, and the bars are dragged to move them
+  or off an edge to remove them. Panes side by side share rows and
+  panes one above the other share columns; the pane last clicked is
+  the active one, which the keyboard scrolls, and the wheel scrolls
+  the pane under the pointer. Freeze Panes on a split view freezes at
+  the bars. `zcel/src/state/split.rs` leaves the rest of the state as
+  it was: entering a pane files away the scroll of the one left and
+  takes up the new pane's origin and viewport, and the window
+  (`workbook/split.rs`) draws each pane as a whole grid clipped to its
+  place, so cells, the entry, outlines, drawings, sparklines and
+  tables show in every pane scrolled to them. Files: the unfrozen
+  `<pane>` is read into `Book::sheet_split` and written back (`xSplit`
+  and `ySplit` in twentieths of a point, `topLeftCell`, `activePane`
+  and a selection per pane); the bars land after the same rows and
+  columns as in Excel, which opens the saved files without repair and
+  reports the split where zcel put it. Windows: Window > New Window
+  opens another window on the same book with its own sheet,
+  selection, scroll, split and zoom; an edit, an undo or a save in one
+  shows in the others at once; titles read `name:1`, `name:2`; closing
+  one leaves the others, and the last asks about unsaved changes. Each
+  window keeps its own `GridState` (the view) and the document (the
+  book, the undo and redo history, the revision, the range marked for
+  copying) is handed between them after every command, cheaply, the
+  book being copy-on-write and history steps shared by `Rc`. Gaps:
+  Freeze Panes on a split freezes from the sheet's first row and
+  column, so rows scrolled out above the top pane are frozen too where
+  Excel would hide them; undo puts back the selection, not the panes;
+  no split boxes at the scrollbar ends; a split does not follow
+  inserted or deleted rows and columns; dragging a drawing past a
+  split bar was not checked, nor Quit with two windows on an unsaved
+  book; with two windows open a reload after an outside change
+  replaces the book in both.
 - **M** Rich text runs in cells (read, render, write; editing later).
 - **M** Sheet and workbook protection enforced in the UI; encrypted files
   rejected with a clear message.

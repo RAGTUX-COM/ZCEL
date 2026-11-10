@@ -333,7 +333,7 @@ pub(super) struct PrintUi {
     pub(super) preview_focus: FocusHandle,
     /// Whether the start-up checks (`ZCEL_PRINT_PREVIEW`,
     /// `ZCEL_EXPORT_PDF`) have run.
-    started: bool,
+    pub(super) started: bool,
     /// The dialog was opened from the preview, which it returns to.
     from_preview: bool,
 }
@@ -438,6 +438,10 @@ impl Workbook {
         }
         if std::env::var_os("ZCEL_PRINT_PREVIEW").is_some_and(|v| v == "1") {
             self.open_preview(window, cx);
+        }
+        // `ZCEL_NEW_WINDOW=1`: a second window on the book.
+        if std::env::var_os("ZCEL_NEW_WINDOW").is_some_and(|v| v == "1") {
+            self.open_sibling(cx);
         }
         if let Some(tab) = std::env::var_os("ZCEL_PAGE_SETUP") {
             self.open_page_setup(window, cx);

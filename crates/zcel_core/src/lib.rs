@@ -56,7 +56,7 @@ pub use editor::TextBuffer;
 pub use format::{DateSystem, NumberFormat, Rendered};
 pub use formula::{FormulaError, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
-pub use panes::Frozen;
+pub use panes::{Frozen, PaneId, PaneSplit};
 pub use range::CellRange;
 pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
