@@ -67,6 +67,10 @@ impl Book {
                 add(*range);
             }
         }
+        // A table prints whole, its empty cells too.
+        for table in self.tables.iter().filter(|t| t.sheet == sheet) {
+            add(table.range);
+        }
         // What floats over the cells or is drawn in them prints too.
         for group in grid.sparklines.groups() {
             for sparkline in &group.sparklines {

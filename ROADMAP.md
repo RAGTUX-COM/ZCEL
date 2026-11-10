@@ -1229,9 +1229,11 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   shapes, and charts until the next item) shows as a dashed outline with
   its name and can still be moved or deleted. Excel opens files with
   moved, deleted and inserted pictures without repair and keeps them
-  through its own save. Gaps: pictures cannot be copied, cut or pasted
-  (GPUI's clipboard does carry images, so paste is within reach); no
-  cropping, rotation, effects or alternative-text editing; marker
+  through its own save. A selected picture is copied and cut to the
+  system clipboard as an image, and an image on the clipboard is pasted
+  as a picture at the active cell. Gaps: a copied picture is pasted at
+  its natural size, not the size it was shown at; charts and shapes
+  cannot be copied; no cropping, rotation, effects or alternative-text editing; marker
   offsets are scaled to the cell, so a picture sized in pixels covers
   fewer cells than in Excel where zcel's columns are wider; a copied
   sheet leaves charts and shapes behind; linked (not embedded) pictures
@@ -1337,8 +1339,8 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   page, and the printed extent of a sheet takes them in; charts and
   sparklines go out as vector shapes and text, JPEG pictures as they
   are and PNG ones decoded with their transparency. Gaps: pictures of
-  other kinds (GIF, BMP, TIFF, WebP, SVG) are left out of the page; a
-  table prints without its table style; rotated text prints level and rich text as one run; no
+  other kinds (GIF, BMP, TIFF, WebP, SVG) are left out of the page;
+  rotated text prints level and rich text as one run; no
   complex-script shaping or right-to-left text; CFF-outline fonts are
   passed over for TrueType ones; data bars and icon sets do not print;
   only the odd-page header and footer can be edited; header pictures
