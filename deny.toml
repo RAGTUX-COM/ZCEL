@@ -1,0 +1,48 @@
+# cargo-deny configuration: `just deny`, and the `deny` job in CI.
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# Vulnerabilities, unsound and yanked crates fail the check anywhere in the
+# graph. "Unmaintained" notices only fail for crates we depend on directly:
+# today every one of them (async-std, instant, paste, pin-utils,
+# proc-macro-error2, rustls-pemfile, ttf-parser, rustybuzz, zvariant...)
+# arrives through gpui or image, where we cannot replace it.
+unmaintained = "workspace"
+# Anything listed here needs a reason and a date.
+ignore = [
+    # ttf-parser unmaintained (2026-11-10). zcel_io's PDF font code uses it
+    # directly, but usvg (via fontdb and rustybuzz) needs it too, so moving our
+    # few calls to skrifa would not drop it. Revisit when usvg moves.
+    { id = "RUSTSEC-2026-0192", reason = "needed by usvg; see comment" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    # LLVM's old licence, for libfuzzer-sys (pulled in by image's AVIF encoder).
+    "NCSA",
+    # File-level copyleft, compatible with distributing a binary: cbindgen
+    # (gpui's build), dwrote (fonts on Windows), option-ext (dirs).
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

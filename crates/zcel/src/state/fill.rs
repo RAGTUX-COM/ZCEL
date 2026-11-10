@@ -220,7 +220,7 @@ impl GridState {
         self.fill_to_with(target, true);
     }
 
-    /// [`GridState::fill_to`], copying the cells instead of continuing
+    /// `Self::fill_to`, copying the cells instead of continuing
     /// their series when `series` is off (Ctrl held on the handle).
     pub fn fill_to_with(&mut self, target: CellRange, series: bool) {
         if !self.commit() {
