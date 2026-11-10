@@ -67,6 +67,11 @@ enum Drag {
         from: crate::state::Rect,
         now: crate::state::Rect,
     },
+    /// Dragging a split bar: the one between left and right panes when
+    /// `down`, else the one between top and bottom.
+    Split {
+        down: bool,
+    },
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -219,6 +224,7 @@ mod print;
 mod recent;
 mod recovery;
 mod sort;
+mod split;
 mod status;
 mod styling;
 mod tabs;
@@ -226,6 +232,7 @@ mod text_input;
 mod theme;
 mod toolbar;
 mod validation;
+mod windows;
 
 use formula_aids::ToggleAbsolute;
 use text_input::Surface;
@@ -454,6 +461,12 @@ pub struct Workbook {
     calc_ui: calc::CalcUi,
     /// Page Setup, the print preview and printing.
     print_ui: print::PrintUi,
+    /// The other windows on this book, when there are any (see
+    /// `windows.rs`), and what this window last handed them.
+    siblings: Option<windows::Siblings>,
+    synced: (u64, usize, usize, bool),
+    synced_saved: Option<windows::Saved>,
+    entity_id: gpui::EntityId,
     /// A popup menu that is open (a context menu or one of the bar's).
     menu: Option<menu::OpenMenu>,
     /// The toolbar is shown.
@@ -547,6 +560,10 @@ impl Workbook {
             sort_ui: sort::SortUi::new(cx),
             calc_ui: calc::CalcUi::new(cx),
             print_ui: print::PrintUi::new(cx),
+            siblings: None,
+            synced: (0, 0, 0, false),
+            synced_saved: None,
+            entity_id: cx.entity_id(),
             menu: None,
             show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
@@ -601,6 +618,7 @@ impl Workbook {
         if self.state.revision() != revision {
             self.notice = None;
         }
+        self.sync_siblings(cx);
         cx.notify();
     }
 
@@ -817,7 +835,8 @@ impl Workbook {
         {
             return false;
         }
-        let (x, y) = (f32::from(position.x), f32::from(position.y));
+        let (dx, dy) = self.pane_shift();
+        let (x, y) = (f32::from(position.x) - dx, f32::from(position.y) - dy);
         let left = HEADER_W + self.col_x(s.start.col);
         let right = HEADER_W + self.col_x(s.end.col) + self.state.col_width(s.end.col);
         let top = self.grid_top() + HEADER_H + self.row_y(s.start.row);
@@ -942,6 +961,9 @@ impl Workbook {
         }
         if let Drag::Text(surface) = self.drag {
             self.text_drag_to(surface, event.position, window, cx);
+            return;
+        }
+        if self.drag_split(event, window, cx) {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx) {
@@ -1504,13 +1526,29 @@ impl Workbook {
             - self.notes.height()
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
-        // Where the cell area starts, from the top of the window.
-        let top = self.grid_top();
         // Rows whose text wraps take the height that text needs.
         self.state.fit_wrapped_rows(|text, style, width| {
             styling::wrapped_height(window, text, style, width)
         });
+        match self.state.split() {
+            None => self.render_grid_area(None, window, cx).flex_1(),
+            Some(split) => self.render_split(split, window, cx),
+        }
+    }
 
+    /// The headers, cells and everything over them for the pane entered
+    /// (`pane`), or for the whole view when it is not split.
+    fn render_grid_area(
+        &mut self,
+        pane: Option<zcel_core::PaneId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let bounds = self.state.pane_bounds(self.state.entered_pane());
+        let (grid_w, grid_h) = (self.state.viewport_width(), self.state.viewport_height());
+        // Where the cell area starts, from the top of the window.
+        let top = self.grid_top() + bounds.top;
+        let active = pane.is_none_or(|p| p == self.state.active_pane());
         let frozen = self.state.frozen();
         // Frozen rows first, as many as fit, then the scrolling ones from
         // the origin, the last one partly. Hidden rows take no space;
@@ -1665,12 +1703,20 @@ impl Workbook {
         let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
 
         div()
-            .flex_1()
             .relative()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll_wheel(cx.listener(move |this, event, window, cx| match pane {
+                // The wheel scrolls the pane under the pointer.
+                Some(pane) => {
+                    let was = this.state.entered_pane();
+                    this.state.enter_pane(pane);
+                    this.on_scroll(event, window, cx);
+                    this.state.enter_pane(was);
+                }
+                None => this.on_scroll(event, window, cx),
+            }))
             .child(plain::plain_layer(painted))
             .child(column_headers)
             .children(body)
@@ -1683,7 +1729,7 @@ impl Workbook {
                     .left(px(HEADER_W))
                     .size_full()
                     .overflow_hidden()
-                    .child(self.text_layer(Surface::Grid, cx))
+                    .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(outlines)
@@ -1692,9 +1738,15 @@ impl Workbook {
                     .children(self.note_marks((grid_w, grid_h)))
                     .children(fill_handle),
             )
-            // Over the drawings, which would otherwise cover them.
-            .child(self.scrollbar(Axis::Rows, (top + HEADER_H, grid_h), cx))
-            .child(self.scrollbar(Axis::Cols, (HEADER_W, grid_w), cx))
+            // Over the drawings, which would otherwise cover them. Panes
+            // side by side share the right one's bar, panes one above the
+            // other the bottom one's.
+            .when(pane.is_none_or(|p| p.is_right()), |d| {
+                d.child(self.scrollbar(Axis::Rows, (top + HEADER_H, grid_h), cx))
+            })
+            .when(pane.is_none_or(|p| p.is_bottom()), |d| {
+                d.child(self.scrollbar(Axis::Cols, (HEADER_W + bounds.left, grid_w), cx))
+            })
     }
 
     /// The scrollbar along `axis`, lying over the far edge of the cell
@@ -2080,6 +2132,8 @@ macro_rules! handlers {
 
 impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Edits made here outside a command reach the other windows.
+        self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
         styling::set_zoom(self.state.zoom());
         let title = self.window_title();
@@ -2364,6 +2418,8 @@ impl Render for Workbook {
                 this.close_window(window, cx);
             }));
         let root = Self::on_freeze_actions(root, cx);
+        let root = Self::on_split_actions(root, cx);
+        let root = Self::on_window_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
 
         let root = self.find_actions(root, cx);
@@ -2726,6 +2782,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .chain(validation::menu_items())
             .collect(),
         },
+        windows::window_menu(),
     ]
 }
 

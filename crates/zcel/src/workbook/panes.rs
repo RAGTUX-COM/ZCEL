@@ -30,12 +30,16 @@ pub(super) fn view_menu() -> gpui::Menu {
             MenuItem::action("Freeze First Column", FreezeFirstColumn),
             MenuItem::action("Unfreeze Panes", UnfreezePanes),
             MenuItem::separator(),
+        ]
+        .into_iter()
+        .chain(super::split::menu_items())
+        .chain([
+            MenuItem::separator(),
             MenuItem::action("Gridlines", ToggleGridlines),
             MenuItem::action("Show Formulas", ToggleFormulas),
             MenuItem::separator(),
             MenuItem::action("Toolbar", super::toolbar::ToggleToolbar),
-        ]
-        .into_iter()
+        ])
         .chain(super::status::menu_items())
         .collect(),
     }

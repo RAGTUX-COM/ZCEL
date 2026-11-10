@@ -49,6 +49,17 @@ impl Book {
         }
     }
 
+    /// How the sheet's view was split into panes, if it was.
+    pub fn sheet_split(&self, sheet: SheetId) -> Option<crate::PaneSplit> {
+        self.grid(sheet).and_then(|g| g.split)
+    }
+
+    pub fn set_sheet_split(&mut self, sheet: SheetId, split: Option<crate::PaneSplit>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.split = split;
+        }
+    }
+
     /// The sheet that was in front, if known and still there.
     pub fn active_sheet(&self) -> Option<SheetId> {
         self.active_sheet.filter(|s| self.contains_sheet(*s))

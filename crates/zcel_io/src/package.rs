@@ -814,26 +814,19 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
     for (k, v) in &gen_tag.attrs {
         tag.set(k, v.clone());
     }
-    for k in ["showGridLines", "showFormulas", "tabSelected"] {
+    for k in [
+        "showGridLines",
+        "showFormulas",
+        "tabSelected",
+        "topLeftCell",
+    ] {
         if !gen_tag.has(k) {
             tag.remove(k);
         }
     }
     let has_pane = |cs: &[Child]| cs.iter().any(|c| local(&c.name) == "pane");
-    // A draggable split, which the book does not model, stays as it was.
-    let has_split = |cs: &[Child]| {
-        cs.iter().any(|c| {
-            local(&c.name) == "pane"
-                && Tag::parse(&c.xml)
-                    .and_then(|t| t.get("state"))
-                    .is_none_or(|s| s == "split")
-        })
-    };
-    let inner = if has_pane(&gen_children) {
-        gen_children
-    } else if has_split(&orig_children) {
-        orig_children
-    } else if !gen_children.is_empty() {
+    // Frozen and split panes are the book's.
+    let inner = if !gen_children.is_empty() {
         gen_children
     } else if has_pane(&orig_children) {
         // Unfrozen: the selections referred to panes that are gone.

@@ -81,6 +81,10 @@ impl GridState {
     /// Freezes the rows above and the columns left of the active cell. At
     /// A1 this unfreezes.
     pub fn freeze_panes(&mut self) -> Result<(), FreezeError> {
+        // A split freezes at its bars.
+        if let Some(at) = self.split_to_freeze() {
+            return self.set_frozen(Frozen::at(at));
+        }
         self.set_frozen(Frozen::at(self.active))
     }
 
@@ -103,6 +107,9 @@ impl GridState {
     fn set_frozen(&mut self, frozen: Frozen) -> Result<(), FreezeError> {
         if !self.commit() {
             return Ok(());
+        }
+        if !frozen.is_none() {
+            self.remove_split();
         }
         let width = self.col_span(0, frozen.cols);
         let height = self.row_span(0, frozen.rows);

@@ -40,6 +40,8 @@ pub struct SheetLayout {
     pub auto_filter: Option<AutoFilter>,
     /// Rows and columns frozen in the sheet's first view.
     pub frozen: Frozen,
+    /// The first view's split into panes that scroll on their own.
+    pub split: Option<zcel_core::PaneSplit>,
     /// The first view draws no gridlines.
     pub gridlines_hidden: bool,
     /// The first view shows formulas in place of values.
@@ -354,6 +356,7 @@ fn sheet_layout(
                     let attrs = attributes(&e);
                     if let Some(scrolled_to) = view.take() {
                         layout.frozen = frozen_pane(&attrs, scrolled_to);
+                        layout.split = split_pane(&attrs, scrolled_to);
                     }
                     if in_first_view {
                         pane_active = attrs.get("activePane").cloned();
@@ -634,6 +637,30 @@ fn frozen_pane(pane: &HashMap<String, String>, top_left: CellRef) -> Frozen {
     )
 }
 
+/// The split a `<pane>` that is not frozen makes, in a sheet view whose
+/// top-left pane is scrolled to `top_left`.
+fn split_pane(pane: &HashMap<String, String>, top_left: CellRef) -> Option<zcel_core::PaneSplit> {
+    if pane.get("state").is_some_and(|s| s != "split") {
+        return None;
+    }
+    let twips = |key: &str| {
+        pane.get(key)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|n| n.is_finite() && *n > 0.)
+            .map_or(0, |n| n.round().min(f64::from(u32::MAX)) as u32)
+    };
+    let (x, y) = (twips("xSplit"), twips("ySplit"));
+    (x > 0 || y > 0).then(|| zcel_core::PaneSplit {
+        x,
+        y,
+        top_left,
+        active: pane
+            .get("activePane")
+            .and_then(|p| zcel_core::PaneId::from_file(p))
+            .unwrap_or_default(),
+    })
+}
+
 /// Whether a `<col>` element's attribute is on.
 fn col_flag(col: &HashMap<String, String>, key: &str) -> bool {
     matches!(col.get(key).map(String::as_str), Some("1" | "true"))
@@ -754,6 +781,33 @@ mod tests {
             ]
         );
         assert_eq!(layout.frozen, Frozen::NONE);
+    }
+
+    #[test]
+    fn reads_split_panes_from_the_first_view() {
+        let layout = |views: &str| {
+            let xml =
+                format!("<worksheet><sheetViews>{views}</sheetViews><sheetData/></worksheet>");
+            sheet_layout(xml.as_bytes(), &[], &[])
+        };
+        let split = layout(
+            r#"<sheetView topLeftCell="B3" workbookViewId="0"><pane xSplit="3000" ySplit="4500" topLeftCell="F20" activePane="bottomRight"/><selection pane="bottomRight" activeCell="G22" sqref="G22"/></sheetView>"#,
+        );
+        assert_eq!(
+            split.split,
+            Some(zcel_core::PaneSplit {
+                x: 3000,
+                y: 4500,
+                top_left: "B3".parse().unwrap(),
+                active: zcel_core::PaneId::BottomRight,
+            })
+        );
+        let view = split.view.unwrap();
+        assert_eq!(view.top_left, "F20".parse().unwrap());
+        assert_eq!(view.active, "G22".parse().unwrap());
+        let frozen =
+            layout(r#"<sheetView><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView>"#);
+        assert_eq!(frozen.split, None);
     }
 
     #[test]
