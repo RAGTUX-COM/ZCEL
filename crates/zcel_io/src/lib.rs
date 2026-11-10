@@ -9,6 +9,7 @@
 mod archive;
 mod arrays;
 mod cells;
+mod charts;
 mod compare;
 mod conditional;
 mod layout;
@@ -841,6 +842,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("notes"),
     }
+    let mut drawn_charts = 0;
     match package::drawings::read(&archive) {
         Some(drawings) => {
             // A picture linked to a file elsewhere has no image to show.
@@ -852,6 +854,17 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 )
                 .count();
             report.unsupported(Unsupported::Pictures, unseen);
+            drawn_charts = drawings
+                .values()
+                .flatten()
+                .filter(|d| match &d.kind {
+                    zcel_core::DrawingKind::Chart(chart) => !chart
+                        .plots
+                        .iter()
+                        .any(|p| matches!(p.kind, zcel_core::chart::PlotKind::Other(_))),
+                    _ => false,
+                })
+                .count();
             for (name, drawings) in drawings {
                 if let Some(sheet) = sheet_named(&name) {
                     book.load_drawings(sheet, drawings);
@@ -930,7 +943,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, strings.rich, &mut report);
+    survey::survey(&archive, strings.rich, drawn_charts, &mut report);
     archive.check()?;
     report.finish();
     Ok(Loaded { book, report })

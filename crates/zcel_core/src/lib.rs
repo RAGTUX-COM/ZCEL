@@ -5,6 +5,7 @@
 
 mod address;
 mod book;
+pub mod chart;
 pub mod conditional;
 pub mod delimited;
 mod editor;

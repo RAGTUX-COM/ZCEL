@@ -359,6 +359,9 @@ pub struct LinesUndo {
     validations: ValidationSnapshot,
     /// Tables before the edit moved them.
     tables: Vec<tables::Table>,
+    /// Every sheet's drawings before the edit moved them and the ranges
+    /// their charts read.
+    drawings: DrawingSnapshot,
 }
 
 impl LinesUndo {
@@ -390,7 +393,6 @@ struct Layout {
     merges: Indexed<CellRange>,
     links: Indexed<(CellRange, Hyperlink)>,
     notes: BTreeMap<CellRef, Note>,
-    drawings: Drawings,
     conditional: Indexed<ConditionalRule>,
 }
 
@@ -617,6 +619,7 @@ impl Book {
         self.rename_sheet_in_names(sheet, &old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
+        self.rename_sheet_in_charts(&old, Some(name));
         self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
@@ -1493,7 +1496,6 @@ impl Book {
             merges: grid.merges.clone(),
             links: grid.links.clone(),
             notes: grid.notes.clone(),
-            drawings: grid.drawings.clone(),
             conditional: grid.conditional.clone(),
         };
         let names = self.names.clone();
@@ -1501,6 +1503,8 @@ impl Book {
         let validations = self.edit_lines_in_validations(sheet, &edit);
         let tables = self.tables.clone();
         self.edit_lines_in_tables(sheet, &edit);
+        let drawings = self.drawing_snapshot();
+        self.edit_lines_in_charts(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
@@ -1515,6 +1519,7 @@ impl Book {
             names,
             validations,
             tables,
+            drawings,
         })
     }
 
@@ -1529,6 +1534,7 @@ impl Book {
             names,
             validations,
             tables,
+            drawings,
         } = undo;
         self.names = names;
         self.tables = tables;
@@ -1550,9 +1556,9 @@ impl Book {
             grid.merges = layout.merges;
             grid.links = layout.links;
             grid.notes = layout.notes;
-            grid.drawings = layout.drawings;
             grid.conditional = layout.conditional;
         }
+        self.restore_drawings(drawings);
         for (addr, cell) in before {
             self.put(addr, cell);
             touched.push(addr);

@@ -1,11 +1,13 @@
 //! Drawings: the pictures, charts and shapes that float over a sheet's
 //! cells, each anchored to the cells under it. A picture holds its image;
-//! anything else (charts, shapes, connectors, groups, controls) is only
-//! known to be there, so a save keeps it where the file had it.
+//! a chart holds what its part describes (see `chart.rs`); anything else
+//! (shapes, connectors, groups, controls) is only known to be there, so a
+//! save keeps it where the file had it.
 
 use std::sync::Arc;
 
 use super::{Book, Grid};
+use crate::chart::Chart;
 use crate::{Axis, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
@@ -261,6 +263,7 @@ impl Picture {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawingKind {
     Picture(Arc<Picture>),
+    Chart(Arc<Chart>),
     /// Something zcel does not draw: the element's name in the file
     /// (`sp`, `grpSp`, `cxnSp`, `graphicFrame`...).
     Other(Box<str>),
@@ -371,6 +374,7 @@ impl Book {
         let grid = self.grid_mut(sheet)?;
         let word = match &kind {
             DrawingKind::Picture(_) => "Picture",
+            DrawingKind::Chart(_) => "Chart",
             DrawingKind::Other(_) => "Shape",
         };
         let number = (1..)
@@ -428,6 +432,47 @@ impl Book {
             .items
             .iter_mut()
             .find(|d| d.id == id)
+    }
+
+    /// Puts every formula of every chart in the book through `rewrite`,
+    /// which is given the sheet the chart is on.
+    fn rewrite_chart_formulas(&mut self, rewrite: &dyn Fn(SheetId, &str) -> String) {
+        let mut changes = Vec::new();
+        for data in &self.sheets {
+            for (index, drawing) in data.grid.drawings.items.iter().enumerate() {
+                if let DrawingKind::Chart(chart) = &drawing.kind
+                    && let Some(chart) = chart.with_formulas(&|f| rewrite(data.id, f))
+                {
+                    changes.push((data.id, index, chart));
+                }
+            }
+        }
+        for (sheet, index, chart) in changes {
+            if let Some(grid) = self.grid_mut(sheet) {
+                grid.drawings.items[index].kind = DrawingKind::Chart(Arc::new(chart));
+            }
+        }
+    }
+
+    /// Moves the ranges charts read with the rows and columns of `sheet`.
+    pub(super) fn edit_lines_in_charts(&mut self, sheet: SheetId, edit: &LineEdit) {
+        let on_sheet: Vec<(SheetId, String)> =
+            self.sheets.iter().map(|s| (s.id, s.name.clone())).collect();
+        self.rewrite_chart_formulas(&|chart_sheet, formula| {
+            crate::formula::adjust_references(formula, edit, &|name| match name {
+                None => chart_sheet == sheet,
+                Some(name) => on_sheet
+                    .iter()
+                    .any(|(id, n)| *id == sheet && n.eq_ignore_ascii_case(name)),
+            })
+        });
+    }
+
+    /// Follows a sheet's new name in the ranges charts read.
+    pub(super) fn rename_sheet_in_charts(&mut self, old: &str, new: Option<&str>) {
+        self.rewrite_chart_formulas(&|_, formula| {
+            crate::formula::rename_sheet_references(formula, old, new)
+        });
     }
 
     /// Every sheet's drawings, to put back with [`Book::restore_drawings`].

@@ -1630,7 +1630,7 @@ impl Workbook {
             );
         }
 
-        let drawing_layer = self.drawing_layer((grid_w, grid_h), cx);
+        let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
         let fill_target = match self.drag {
             Drag::Fill { target, .. } if target != selection => Some(target),
@@ -1669,8 +1669,6 @@ impl Workbook {
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
-            .child(self.scrollbar(Axis::Rows, (top + HEADER_H, grid_h), cx))
-            .child(self.scrollbar(Axis::Cols, (HEADER_W, grid_w), cx))
             .child(
                 div()
                     .absolute()
@@ -1686,6 +1684,9 @@ impl Workbook {
                     .children(self.note_marks((grid_w, grid_h)))
                     .children(fill_handle),
             )
+            // Over the drawings, which would otherwise cover them.
+            .child(self.scrollbar(Axis::Rows, (top + HEADER_H, grid_h), cx))
+            .child(self.scrollbar(Axis::Cols, (HEADER_W, grid_w), cx))
     }
 
     /// The scrollbar along `axis`, lying over the far edge of the cell

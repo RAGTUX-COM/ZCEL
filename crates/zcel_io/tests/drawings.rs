@@ -227,3 +227,77 @@ fn a_new_book_and_a_new_sheet_get_drawing_parts() {
         again.drawings(sheets[0]).next().map(|d| d.anchor)
     );
 }
+
+#[test]
+fn charts_are_read_and_their_ranges_follow_edits_into_the_file() {
+    use zcel_core::chart::PlotKind;
+    use zcel_core::{Axis, LineEdit};
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("charts.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = first(&book);
+    let charts: Vec<_> = book
+        .drawings(sheet)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(chart) => Some(chart.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(charts.len(), 2);
+    assert!(matches!(
+        charts[0].plots[0].kind,
+        PlotKind::Bar {
+            horizontal: false,
+            ..
+        }
+    ));
+    assert!(matches!(charts[1].plots[0].kind, PlotKind::Line { .. }));
+    let data = book.chart_data(sheet, &charts[0]);
+    assert_eq!(data.title.as_deref(), Some("Columns"));
+    assert_eq!(
+        data.plots[0][0].categories,
+        ["Jan", "Feb", "Mar", "Apr", "May"]
+    );
+    assert_eq!(
+        data.plots[0][0].values,
+        [Some(10.), Some(40.), Some(50.), Some(20.), Some(10.)]
+    );
+
+    // Untouched, the chart parts are saved as they were; after a row goes
+    // in above the data and the sheet is renamed, the ranges say so.
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    assert_eq!(
+        part(&out, "xl/charts/chart1.xml"),
+        part(&source, "xl/charts/chart1.xml")
+    );
+    book.edit_lines(sheet, LineEdit::insert(Axis::Rows, 0, 1))
+        .unwrap();
+    book.rename_sheet(sheet, "Q1 & Q2").unwrap();
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let xml = text(&out, "xl/charts/chart1.xml");
+    assert!(
+        xml.contains("<c:f>'Q1 &amp; Q2'!$B$3:$B$7</c:f>"),
+        "values moved"
+    );
+    assert!(
+        xml.contains("<c:f>'Q1 &amp; Q2'!$A$3:$A$7</c:f>"),
+        "categories moved"
+    );
+    assert!(!xml.contains("Charts!"));
+    assert!(text(&out, "xl/charts/chart2.xml").contains("$C$3:$C$7"));
+
+    let again = zcel_io::load(&out).unwrap().book;
+    let sheet = first(&again);
+    let chart = again
+        .drawings(sheet)
+        .find_map(|d| match &d.kind {
+            DrawingKind::Chart(chart) => Some(chart.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        again.chart_data(sheet, &chart).plots[0][0].values,
+        data.plots[0][0].values
+    );
+}

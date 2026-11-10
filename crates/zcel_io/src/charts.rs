@@ -1,0 +1,652 @@
+//! Reading a chart part into what zcel draws of it: the plots and their
+//! series, the title, the legend and the axes. Everything else in the
+//! part stays in the file, which a save carries through untouched.
+
+use quick_xml::Reader;
+use quick_xml::events::Event;
+
+use zcel_core::chart::{
+    AxisOptions, Chart, Datum, Grouping, LegendPos, Plot, PlotKind, Series, Source,
+};
+
+/// An element of a chart part: its local name, attributes, children and
+/// the text directly inside it.
+#[derive(Debug, Default)]
+struct Node {
+    name: String,
+    attrs: Vec<(String, String)>,
+    children: Vec<Node>,
+    text: String,
+    /// For a formula (`f`): its place among the part's formulas.
+    slot: u32,
+}
+
+impl Node {
+    fn parse(xml: &str) -> Option<Self> {
+        let mut reader = Reader::from_str(xml);
+        let mut stack: Vec<Node> = vec![Node::default()];
+        let mut formulas = 0;
+        let mut open = |e: &quick_xml::events::BytesStart<'_>| Node {
+            slot: if e.local_name().as_ref() == "f" {
+                formulas += 1;
+                formulas - 1
+            } else {
+                0
+            },
+            name: e.local_name().as_ref().to_owned(),
+            attrs: crate::layout::attributes(e)
+                .into_iter()
+                .map(|(key, value)| (crate::package::local(&key).to_owned(), value))
+                .collect(),
+            ..Node::default()
+        };
+        loop {
+            match reader.read_event().ok()? {
+                Event::Start(e) => stack.push(open(&e)),
+                Event::Empty(e) => stack.last_mut()?.children.push(open(&e)),
+                Event::Text(t) => stack.last_mut()?.text.push_str(&t.xml10_content()),
+                Event::CData(t) => stack.last_mut()?.text.push_str(&t.xml10_content()),
+                Event::GeneralRef(r) => {
+                    crate::cells::push_reference(&mut stack.last_mut()?.text, &r);
+                }
+                Event::End(_) => {
+                    let node = stack.pop()?;
+                    stack.last_mut()?.children.push(node);
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+        (stack.len() == 1).then(|| stack.pop())?
+    }
+
+    fn child(&self, name: &str) -> Option<&Node> {
+        self.children.iter().find(|c| c.name == name)
+    }
+
+    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> + 'a {
+        self.children.iter().filter(move |c| c.name == name)
+    }
+
+    /// The descendant reached by following `path` child by child.
+    fn at(&self, path: &[&str]) -> Option<&Node> {
+        path.iter().try_fold(self, |node, name| node.child(name))
+    }
+
+    fn attr(&self, key: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// The `val` of the child `name`, as chart parts write most settings.
+    fn val(&self, name: &str) -> Option<&str> {
+        self.child(name)?.attr("val")
+    }
+
+    /// A boolean child: present without a `val` means true.
+    fn flag(&self, name: &str) -> Option<bool> {
+        self.child(name)
+            .map(|c| !matches!(c.attr("val"), Some("0" | "false")))
+    }
+
+    /// All the text of the runs under this node, paragraphs joined by
+    /// spaces.
+    fn rich_text(&self) -> String {
+        fn collect(node: &Node, out: &mut Vec<String>) {
+            if node.name == "p" {
+                let text: String = node
+                    .children
+                    .iter()
+                    .filter(|c| c.name == "r" || c.name == "fld")
+                    .filter_map(|r| r.child("t"))
+                    .map(|t| t.text.as_str())
+                    .collect();
+                if !text.is_empty() {
+                    out.push(text);
+                }
+            } else {
+                for child in &node.children {
+                    collect(child, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        collect(self, &mut out);
+        out.join(" ")
+    }
+}
+
+/// The chart a chart part describes. `accents` are the theme's accent
+/// colours, which the chart's automatic and scheme colours come from.
+/// `None` if the part is not a chart zcel can read at all.
+pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
+    let root = Node::parse(xml)?;
+    let space = root.child("chartSpace")?;
+    let chart = space.child("chart")?;
+    let area = chart.child("plotArea")?;
+    let mut plots = Vec::new();
+    for node in &area.children {
+        let grouping = match node.val("grouping") {
+            Some("stacked") => Grouping::Stacked,
+            Some("percentStacked") => Grouping::PercentStacked,
+            _ => Grouping::Standard,
+        };
+        let kind = match node.name.as_str() {
+            "barChart" | "bar3DChart" => PlotKind::Bar {
+                horizontal: node.val("barDir") == Some("bar"),
+                grouping,
+                gap: node
+                    .val("gapWidth")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(150.)
+                    / 100.,
+            },
+            "lineChart" | "line3DChart" => PlotKind::Line {
+                grouping,
+                markers: node.flag("marker").unwrap_or(false),
+            },
+            "areaChart" | "area3DChart" => PlotKind::Area { grouping },
+            "pieChart" | "pie3DChart" | "doughnutChart" => PlotKind::Pie {
+                hole: if node.name == "doughnutChart" {
+                    node.val("holeSize")
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .unwrap_or(50.)
+                        / 100.
+                } else {
+                    0.
+                },
+                first_angle: node
+                    .val("firstSliceAng")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0.),
+            },
+            "scatterChart" => {
+                let style = node.val("scatterStyle").unwrap_or("lineMarker");
+                PlotKind::Scatter {
+                    lines: style != "marker",
+                    markers: !matches!(style, "line" | "smooth"),
+                }
+            }
+            name if name.ends_with("Chart") => PlotKind::Other(name.to_owned()),
+            _ => continue,
+        };
+        let pie = matches!(kind, PlotKind::Pie { .. });
+        plots.push(Plot {
+            series: node.all("ser").map(|s| series(s, &accents)).collect(),
+            // Pies vary their slices unless told not to.
+            vary_colors: node.flag("varyColors").unwrap_or(pie),
+            kind,
+        });
+    }
+    let axis = |node: &Node| AxisOptions {
+        title: node
+            .child("title")
+            .map(Node::rich_text)
+            .filter(|t| !t.is_empty()),
+        deleted: node.flag("delete").unwrap_or(false),
+        min: node
+            .at(&["scaling", "min"])
+            .and_then(|n| n.attr("val")?.parse().ok()),
+        max: node
+            .at(&["scaling", "max"])
+            .and_then(|n| n.attr("val")?.parse().ok()),
+        major_unit: node.val("majorUnit").and_then(|v| v.parse().ok()),
+        gridlines: node.child("majorGridlines").is_some(),
+        format: node
+            .child("numFmt")
+            .filter(|f| !matches!(f.attr("sourceLinked"), Some("1" | "true")))
+            .and_then(|f| f.attr("formatCode"))
+            .map(str::to_owned),
+        reversed: node
+            .at(&["scaling", "orientation"])
+            .and_then(|o| o.attr("val"))
+            == Some("maxMin"),
+    };
+    // The category axis is the first that is not a value axis; a scatter
+    // chart has two value axes, the one along the bottom standing in.
+    let value_axes: Vec<&Node> = area.all("valAx").collect();
+    let category = area
+        .children
+        .iter()
+        .find(|n| matches!(n.name.as_str(), "catAx" | "dateAx" | "serAx"));
+    let scatter = plots
+        .first()
+        .is_some_and(|p| matches!(p.kind, PlotKind::Scatter { .. }));
+    let (category_axis, value_axis) = if scatter {
+        let bottom = |n: &&&Node| matches!(n.val("axPos"), Some("b" | "t"));
+        (
+            value_axes.iter().find(bottom).map(|n| axis(n)),
+            value_axes.iter().find(|n| !bottom(n)).map(|n| axis(n)),
+        )
+    } else {
+        (category.map(axis), value_axes.first().map(|n| axis(n)))
+    };
+    let title = chart.child("title").map(|t| {
+        t.at(&["tx", "strRef"])
+            .map(source)
+            .unwrap_or_else(|| literal(&t.rich_text()))
+    });
+    let mut chart = Chart {
+        title: title.filter(|t| t.formula.is_some() || !t.cached.is_empty()),
+        auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
+        plots,
+        legend: chart.child("legend").map(|l| match l.val("legendPos") {
+            Some("l") => LegendPos::Left,
+            Some("t") => LegendPos::Top,
+            Some("b") => LegendPos::Bottom,
+            _ => LegendPos::Right,
+        }),
+        category_axis: category_axis.unwrap_or_default(),
+        value_axis: value_axis.unwrap_or_default(),
+        accents,
+        visible_only: chart.flag("plotVisOnly").unwrap_or(true),
+        other_formulas: Vec::new(),
+    };
+    // The formulas nothing above took: they are kept to follow the cells.
+    let taken: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
+    fn formulas(node: &Node, out: &mut Vec<(u32, String)>) {
+        if node.name == "f" {
+            out.push((node.slot, node.text.trim().to_owned()));
+        }
+        for child in &node.children {
+            formulas(child, out);
+        }
+    }
+    let mut all = Vec::new();
+    formulas(&root, &mut all);
+    all.retain(|(slot, _)| !taken.contains(slot));
+    chart.other_formulas = all;
+    Some(chart)
+}
+
+/// `xml`, a chart part, with the formulas `formulas` gives by slot in
+/// place of the ones it has there. `None` if nothing differs.
+pub(crate) fn with_formulas(xml: &str, formulas: &[(u32, &str)]) -> Option<String> {
+    let mut out = String::with_capacity(xml.len());
+    let (mut rest, mut slot, mut changed) = (xml, 0u32, false);
+    // Each `<c:f>text</c:f>` in turn; the prefix is whatever the part uses.
+    while let Some(open) = find_formula(rest) {
+        let (start, end) = open;
+        out.push_str(&rest[..start]);
+        let old = &rest[start..end];
+        match formulas.iter().find(|(s, _)| *s == slot) {
+            Some((_, new)) if crate::package::inner_text(&format!("<f>{old}</f>")) != *new => {
+                // Quotes stay as they are, as Excel writes them.
+                out.push_str(
+                    &new.replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;"),
+                );
+                changed = true;
+            }
+            _ => out.push_str(old),
+        }
+        rest = &rest[end..];
+        slot += 1;
+    }
+    out.push_str(rest);
+    changed.then_some(out)
+}
+
+/// Where the text of the next formula element in `xml` starts and ends.
+fn find_formula(xml: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    loop {
+        let at = from + xml[from..].find("f>")?;
+        let open = xml[..at].rfind('<')?;
+        let name = &xml[open + 1..at];
+        // `<c:f>` or `<f>`, not `</c:f>` nor a longer name ending in f.
+        if name.is_empty() || (name.ends_with(':') && !name.contains(['/', ' '])) {
+            let start = at + 2;
+            let end = start + xml[start..].find("</")?;
+            return Some((start, end));
+        }
+        from = at + 2;
+    }
+}
+
+/// Text written in the chart rather than read from cells.
+fn literal(text: &str) -> Source {
+    Source {
+        cached: if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Some(Datum::Text(text.to_owned()))]
+        },
+        ..Source::default()
+    }
+}
+
+/// A reference with its cache (`strRef`, `numRef`, `multiLvlStrRef`), or
+/// literal data (`strLit`, `numLit`).
+fn source(node: &Node) -> Source {
+    let cache = node
+        .children
+        .iter()
+        .find(|c| matches!(c.name.as_str(), "strCache" | "numCache"))
+        // Several levels of labels: the innermost is the first.
+        .or_else(|| node.at(&["multiLvlStrCache", "lvl"]))
+        .or_else(|| matches!(node.name.as_str(), "strLit" | "numLit").then_some(node));
+    let numeric = cache.is_some_and(|c| c.name.starts_with("num"));
+    let mut cached = Vec::new();
+    if let Some(cache) = cache {
+        let count = cache
+            .val("ptCount")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0)
+            // A file can claim any count; the points say how many matter.
+            .min(1 << 20);
+        cached.resize(count, None);
+        for pt in cache.all("pt") {
+            let Some(index) = pt.attr("idx").and_then(|i| i.parse::<usize>().ok()) else {
+                continue;
+            };
+            let Some(text) = pt.child("v").map(|v| v.text.clone()) else {
+                continue;
+            };
+            if index >= cached.len() {
+                if index >= 1 << 20 {
+                    continue;
+                }
+                cached.resize(index + 1, None);
+            }
+            cached[index] = Some(match text.trim().parse::<f64>() {
+                Ok(n) if numeric => Datum::Number(n),
+                _ => Datum::Text(text),
+            });
+        }
+    }
+    Source {
+        formula: node.child("f").map(|f| f.text.trim().to_owned()),
+        slot: node.child("f").map(|f| f.slot),
+        cached,
+        format: cache
+            .and_then(|c| c.child("formatCode"))
+            .map(|f| f.text.clone()),
+    }
+}
+
+/// The data under `tx`, `cat`, `val`, `xVal` or `yVal`.
+fn data(node: &Node) -> Option<Source> {
+    if let Some(v) = node.child("v") {
+        return Some(literal(&v.text));
+    }
+    node.children
+        .iter()
+        .find(|c| {
+            matches!(
+                c.name.as_str(),
+                "strRef" | "numRef" | "multiLvlStrRef" | "strLit" | "numLit"
+            )
+        })
+        .map(source)
+}
+
+/// The colour a fill names: an RGB value, or one of the theme's accents,
+/// with the lightening and darkening the file asks of it.
+fn color(fill: &Node, accents: &[u32; 6]) -> Option<u32> {
+    let (node, base) = if let Some(rgb) = fill.child("srgbClr") {
+        (rgb, u32::from_str_radix(rgb.attr("val")?, 16).ok()?)
+    } else {
+        let scheme = fill.child("schemeClr")?;
+        let base = match scheme.attr("val")? {
+            "accent1" => accents[0],
+            "accent2" => accents[1],
+            "accent3" => accents[2],
+            "accent4" => accents[3],
+            "accent5" => accents[4],
+            "accent6" => accents[5],
+            "tx1" | "dk1" => 0x000000,
+            "bg1" | "lt1" => 0xFFFFFF,
+            "tx2" | "dk2" => 0x44546A,
+            "bg2" | "lt2" => 0xE7E6E6,
+            _ => return None,
+        };
+        (scheme, base)
+    };
+    let share = |name: &str| {
+        node.val(name)
+            .and_then(|v| v.parse::<f32>().ok())
+            .map(|v| v / 100_000.)
+    };
+    let (scale, lift) = (share("lumMod").unwrap_or(1.), share("lumOff").unwrap_or(0.));
+    let (shade, tint) = (share("shade"), share("tint"));
+    let channel = |shift: u32| {
+        let mut c = ((base >> shift) & 0xff) as f32;
+        c = c * scale + 255. * lift;
+        if let Some(shade) = shade {
+            c *= shade;
+        }
+        if let Some(tint) = tint {
+            c = c * tint + 255. * (1. - tint);
+        }
+        (c.round().clamp(0., 255.) as u32) << shift
+    };
+    Some(channel(16) | channel(8) | channel(0))
+}
+
+fn series(node: &Node, accents: &[u32; 6]) -> Series {
+    let shape = node.child("spPr");
+    let line = shape.and_then(|s| s.child("ln"));
+    Series {
+        index: node
+            .val("idx")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_default(),
+        name: node.child("tx").and_then(data),
+        categories: node
+            .child("cat")
+            .or_else(|| node.child("xVal"))
+            .and_then(data),
+        values: node
+            .child("val")
+            .or_else(|| node.child("yVal"))
+            .and_then(data),
+        fill: shape
+            .and_then(|s| s.child("solidFill"))
+            .and_then(|f| color(f, accents)),
+        line: line
+            .and_then(|l| l.child("solidFill"))
+            .and_then(|f| color(f, accents)),
+        no_line: line.is_some_and(|l| l.child("noFill").is_some()),
+        // EMU to points.
+        line_width: line
+            .and_then(|l| l.attr("w")?.parse::<f32>().ok())
+            .map(|w| w / 12_700.),
+        markers: node
+            .at(&["marker", "symbol"])
+            .and_then(|s| s.attr("val"))
+            .map(|symbol| symbol != "none"),
+        point_fills: node
+            .all("dPt")
+            .filter_map(|pt| {
+                let index = pt.val("idx")?.parse().ok()?;
+                let fill = color(pt.at(&["spPr", "solidFill"])?, accents)?;
+                Some((index, fill))
+            })
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::chart::OFFICE_ACCENTS;
+
+    const HEAD: &str = r#"<?xml version="1.0"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#;
+
+    fn chart(body: &str) -> Chart {
+        read(
+            &format!("{HEAD}<c:chart>{body}</c:chart></c:chartSpace>"),
+            OFFICE_ACCENTS,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_column_chart_is_read_with_its_series_axes_and_legend() {
+        let chart = chart(
+            r#"<c:title><c:tx><c:rich><a:p><a:r><a:t>Sales &amp; </a:t></a:r><a:r><a:t>costs</a:t></a:r></a:p></c:rich></c:tx></c:title>
+            <c:autoTitleDeleted val="0"/>
+            <c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:varyColors val="0"/>
+              <c:ser><c:idx val="3"/><c:tx><c:strRef><c:f>Data!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>North</c:v></c:pt></c:strCache></c:strRef></c:tx>
+                <c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="19050"><a:solidFill><a:schemeClr val="accent2"><a:lumMod val="50000"/></a:schemeClr></a:solidFill></a:ln></c:spPr>
+                <c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c:spPr></c:dPt>
+                <c:cat><c:strRef><c:f>Data!$A$2:$A$4</c:f><c:strCache><c:ptCount val="3"/><c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="2"><c:v>Mar</c:v></c:pt></c:strCache></c:strRef></c:cat>
+                <c:val><c:numRef><c:f>Data!$B$2:$B$4</c:f><c:numCache><c:formatCode>0.0</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>1.5</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:val>
+              </c:ser><c:gapWidth val="80"/></c:barChart>
+              <c:catAx><c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Month</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
+              <c:valAx><c:scaling><c:max val="10"/><c:min val="-2"/></c:scaling><c:delete val="1"/><c:majorGridlines/><c:numFmt formatCode="0%" sourceLinked="0"/><c:majorUnit val="4"/></c:valAx>
+            </c:plotArea><c:legend><c:legendPos val="b"/></c:legend><c:plotVisOnly val="0"/>"#,
+        );
+        assert_eq!(
+            chart.title.as_ref().map(|t| &t.cached),
+            Some(&vec![Some(Datum::Text("Sales & costs".to_owned()))])
+        );
+        assert_eq!(chart.legend, Some(LegendPos::Bottom));
+        assert!(!chart.visible_only);
+        assert_eq!(
+            chart.plots[0].kind,
+            PlotKind::Bar {
+                horizontal: false,
+                grouping: Grouping::Stacked,
+                gap: 0.8
+            }
+        );
+        let series = &chart.plots[0].series[0];
+        assert_eq!(series.index, 3);
+        let slots: Vec<u32> = chart.formulas().iter().map(|(slot, _)| *slot).collect();
+        assert_eq!(slots, [0, 1, 2]);
+        assert_eq!(series.fill, Some(0xFF0000));
+        assert_eq!(series.line, Some(0x773F19), "accent 2 at half its light");
+        assert_eq!(series.line_width, Some(1.5));
+        assert_eq!(series.point_fills, [(1, 0x00FF00)]);
+        let name = series.name.as_ref().unwrap();
+        assert_eq!(name.formula.as_deref(), Some("Data!$B$1"));
+        let cats = series.categories.as_ref().unwrap();
+        assert_eq!(
+            cats.cached,
+            [
+                Some(Datum::Text("Jan".to_owned())),
+                None,
+                Some(Datum::Text("Mar".to_owned()))
+            ]
+        );
+        let values = series.values.as_ref().unwrap();
+        assert_eq!(values.format.as_deref(), Some("0.0"));
+        assert_eq!(
+            values.cached,
+            [Some(Datum::Number(1.5)), Some(Datum::Number(2.)), None]
+        );
+        assert_eq!(chart.category_axis.title.as_deref(), Some("Month"));
+        assert!(chart.category_axis.reversed && !chart.category_axis.deleted);
+        let value = &chart.value_axis;
+        assert_eq!(
+            (value.min, value.max, value.major_unit),
+            (Some(-2.), Some(10.), Some(4.))
+        );
+        assert!(value.deleted && value.gridlines);
+        assert_eq!(value.format.as_deref(), Some("0%"));
+    }
+
+    #[test]
+    fn the_other_kinds_are_told_apart() {
+        let kind = |body: &str| {
+            chart(&format!("<c:plotArea>{body}</c:plotArea>")).plots[0]
+                .kind
+                .clone()
+        };
+        assert_eq!(
+            kind(
+                r#"<c:barChart><c:barDir val="bar"/><c:grouping val="percentStacked"/></c:barChart>"#
+            ),
+            PlotKind::Bar {
+                horizontal: true,
+                grouping: Grouping::PercentStacked,
+                gap: 1.5
+            }
+        );
+        assert_eq!(
+            kind(r#"<c:lineChart><c:grouping val="standard"/><c:marker val="1"/></c:lineChart>"#),
+            PlotKind::Line {
+                grouping: Grouping::Standard,
+                markers: true
+            }
+        );
+        assert_eq!(
+            kind(
+                r#"<c:doughnutChart><c:firstSliceAng val="90"/><c:holeSize val="60"/></c:doughnutChart>"#
+            ),
+            PlotKind::Pie {
+                hole: 0.6,
+                first_angle: 90.
+            }
+        );
+        assert_eq!(
+            kind(r#"<c:scatterChart><c:scatterStyle val="marker"/></c:scatterChart>"#),
+            PlotKind::Scatter {
+                lines: false,
+                markers: true
+            }
+        );
+        assert_eq!(
+            kind("<c:radarChart/>"),
+            PlotKind::Other("radarChart".to_owned())
+        );
+        // A pie varies its slices unless told otherwise; a series can hide
+        // its markers and its line; a scatter series has x and y values.
+        let pie = chart("<c:plotArea><c:pieChart/></c:plotArea>");
+        assert!(pie.plots[0].vary_colors);
+        let scatter = chart(
+            r#"<c:plotArea><c:scatterChart><c:ser><c:tx><c:v>Points</c:v></c:tx><c:spPr><a:ln><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker><c:xVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:xVal><c:yVal><c:numRef><c:f>A!$B:$B</c:f></c:numRef></c:yVal></c:ser></c:scatterChart>
+            <c:valAx><c:axPos val="b"/><c:title><c:tx><c:rich><a:p><a:r><a:t>x</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx><c:valAx><c:axPos val="l"/><c:majorGridlines/></c:valAx></c:plotArea>"#,
+        );
+        let series = &scatter.plots[0].series[0];
+        assert!(series.no_line);
+        assert_eq!(series.markers, Some(false));
+        assert_eq!(
+            series.name.as_ref().map(|n| &n.cached),
+            Some(&vec![Some(Datum::Text("Points".to_owned()))])
+        );
+        assert_eq!(
+            series.categories.as_ref().map(|c| &c.cached),
+            Some(&vec![Some(Datum::Number(1.)), Some(Datum::Number(2.))])
+        );
+        assert_eq!(
+            series.values.as_ref().and_then(|v| v.formula.as_deref()),
+            Some("A!$B:$B")
+        );
+        assert_eq!(scatter.category_axis.title.as_deref(), Some("x"));
+        assert!(scatter.value_axis.gridlines && !scatter.category_axis.gridlines);
+        // Its formulas are numbered as the file has them, and one zcel
+        // makes no use of is kept track of.
+        let with_bars = chart(
+            r#"<c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:f>A!$B$1</c:f></c:strRef></c:tx><c:errBars><c:plus><c:numRef><c:f>A!$D$2:$D$4</c:f></c:numRef></c:plus></c:errBars><c:val><c:numRef><c:f>A!$B$2:$B$4</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea>"#,
+        );
+        assert_eq!(with_bars.other_formulas, [(1, "A!$D$2:$D$4".to_owned())]);
+        assert_eq!(
+            with_bars.plots[0].series[0].values.as_ref().unwrap().slot,
+            Some(2)
+        );
+        assert!(read("<nothing/>", OFFICE_ACCENTS).is_none());
+        assert!(read("<c:chartSpace", OFFICE_ACCENTS).is_none());
+    }
+
+    #[test]
+    fn changed_formulas_are_written_back_in_their_places() {
+        let xml = "<c:ser><c:tx><c:strRef><c:f>A!$B$1</c:f></c:strRef></c:tx><c:val><c:numRef>\
+                   <c:f>A!$B$2:$B$4</c:f><c:numCache><c:formatCode>0</c:formatCode></c:numCache>\
+                   </c:numRef></c:val><c:perf>x</c:perf></c:ser>";
+        assert_eq!(
+            with_formulas(xml, &[(0, "A!$B$1"), (1, "A!$B$2:$B$4")]),
+            None
+        );
+        let moved = with_formulas(xml, &[(1, "'R&D'!$C$2:$C$9")]).unwrap();
+        assert!(moved.contains("<c:f>A!$B$1</c:f>"));
+        assert!(moved.contains("<c:f>'R&amp;D'!$C$2:$C$9</c:f><c:numCache>"));
+        assert!(moved.ends_with("<c:perf>x</c:perf></c:ser>"));
+        assert_eq!(moved.matches("<c:f>").count(), 2);
+    }
+}
