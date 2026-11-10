@@ -66,6 +66,10 @@ impl GridState {
         if let Some(look) = self.table_look(at) {
             zcel_core::under_table_look(&mut style, &look);
         }
+        // So does a pivot table's.
+        if let Some(look) = self.book.pivot_look(self.sheet, at) {
+            zcel_core::under_pivot_look(&mut style, &look);
+        }
         if let Some(look) = self.conditional_look(at) {
             look.style.apply(&mut style);
         }

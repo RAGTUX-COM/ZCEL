@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 704 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 723 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1296,8 +1296,64 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   axis; sparklines are not copied, filled or sorted with their cells;
   a copied sheet's sparklines still read the
   sheet they were copied from.
-- **L** Pivot tables: preserve first (M2), then render the cached result,
-  then refresh, then edit.
+- **L** ~~Pivot tables: preserve first (M2), then render the cached result,
+  then refresh, then edit.~~ Done 2026-11-09 for the compact layout.
+  `Book` keeps each pivot table (`zcel_core/src/book/pivots.rs`): the
+  cells it fills, where its records come from (a range, a defined name
+  or a table), its fields with their items in the table's order and the
+  hidden ones, which fields are rows, columns, filters and values (with
+  the function of each: sum, count, average, max, min, product, count
+  of numbers, standard deviations and variances), grand totals, style,
+  and what each line and column of its body is. Tables and their
+  sources follow inserted and deleted rows and columns and renamed
+  sheets. Rendering: the cells are the file's; the look is the table's
+  style, for which Excel's 84 built-in pivot styles are generated
+  beside the table styles (`tools/table_styles/generate.py`; pivot
+  presets number their formats from 0 where table presets count from
+  1, settled against the colours Excel displays) and applied by region
+  in `book/pivot_styles.rs`: header rows, the label column, lines that
+  head a group, subtotals, stripes, grand total row and column; the
+  fixture shows as Excel shows it, on screen and in print. Refresh
+  (`Book::refresh_pivot`) works the table out again from its source as
+  Excel's compact form lays it out: row fields down one column with
+  each level indented under the one before and its subtotal on its own
+  line, one or two column fields across the top with the outer one's
+  totals, several value fields side by side, filters, hidden items,
+  new items after the ones the table had, the table growing and
+  shrinking and refusing to grow over cells that hold something. On
+  `corpus/pivot.xlsx`, a table Excel itself refreshed and saved, a
+  refresh in zcel gives Excel's cells exactly, and files zcel changed
+  (data edited and refreshed, rows and columns exchanged, a new table)
+  come back from Excel's own refresh with the cells zcel worked out.
+  Files (`zcel_io/src/package/pivots.rs`): an untouched table keeps its
+  parts byte for byte; one zcel refreshed or moved has its location
+  and source rewritten in place and its cache marked `refreshOnLoad`,
+  so Excel rebuilds its records rather than trust ones that are
+  behind; one whose fields were rearranged, or that was made in zcel,
+  is written as a definition with just the layout, which Excel fills
+  in on opening; a removed table loses its parts and a cache nothing
+  else reads; a book never saved before gets them too. Excel opens
+  all of these without repair. Editing: a PivotTable menu with Insert
+  PivotTable (from the selected data, on a new sheet), Fields… (a
+  dialog placing each column of the data in rows, columns, values with
+  a function, or filters, and the two grand totals), Refresh (Alt+F5),
+  Refresh All and Convert to Values; every command is one undo step,
+  and typing into a pivot table's cells is refused. Excel's scripting
+  interface would not make a pivot cache, so the fixture began as a
+  hand-written minimal definition that Excel rebuilt and saved. Gaps:
+  the outline and tabular layouts, values listed down the rows,
+  several value fields under column fields, more than two column
+  fields, calculated and grouped fields, values shown as a share or a
+  difference, and sources outside the workbook are read, shown and
+  kept but refused a refresh with the reason; a filter is set to an
+  item only in the file (the dialog places filter fields, it does not
+  pick their item); no sorting or filtering of items from the table,
+  no drill-down, no slicers or pivot charts; columns are not widened
+  to fit after a refresh; a rearranged table's definition loses what
+  zcel does not model in it (number formats per field, custom
+  captions) until Excel rebuilds it; only typing is refused inside a
+  table so far, pasting, filling and clearing over one are not;
+  refreshing does not happen on its own when the data changes.
 - **L** ~~Page setup dialog, print preview, print and PDF export with page
   breaks, headers and footers, print area and titles, scaling.~~ Done
   2026-11-09. `zcel_core::print` holds each sheet's `PageSetup`: paper,

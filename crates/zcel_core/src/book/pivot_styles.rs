@@ -1,0 +1,300 @@
+//! How a pivot table looks: what its style does to each of its cells.
+//! The styles are the built-in pivot styles and a file's own, kept with
+//! the table styles (see `table_styles.rs`); the parts of a pivot table
+//! they format are its header rows, its label column, the lines that
+//! head a group, subtotals and the grand totals.
+
+use super::Book;
+use super::pivots::{PivotLine, PivotTable};
+use super::table_styles::{Region, TableElement as E, TableStyleDef, lay, settle_text};
+use crate::{CellRef, SheetId, StylePatch};
+
+impl Book {
+    /// What the style of the pivot table around `at` does to that cell.
+    pub fn pivot_look(&self, sheet: SheetId, at: CellRef) -> Option<StylePatch> {
+        // Most sheets have none: nothing to look through.
+        if self.pivot_tables().is_empty() {
+            return None;
+        }
+        let pivot = &self.pivot_tables()[self.pivot_at(sheet, at)?];
+        // With no style (or one zcel does not have) there is still the
+        // indent of the labels.
+        let style = pivot
+            .style
+            .name
+            .as_deref()
+            .and_then(|name| self.table_style(name))
+            .unwrap_or_default();
+        Some(pivot_cell_look(pivot, &style, at))
+    }
+}
+
+/// The look `style` gives the cell `at` of `pivot`.
+pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -> StylePatch {
+    let r = pivot.range;
+    let whole = Region {
+        top: r.start.row,
+        bottom: r.end.row,
+        left: r.start.col,
+        right: r.end.col,
+    };
+    let body_top = r.start.row + pivot.header_rows;
+    let body_left = r.start.col + pivot.label_cols;
+    let row = |row: u32| Region {
+        top: row,
+        bottom: row,
+        ..whole
+    };
+    let col = |col: u32| Region {
+        left: col,
+        right: col,
+        ..whole
+    };
+    // The line of the body the cell is on, and the column of it.
+    let line = at
+        .row
+        .checked_sub(body_top)
+        .and_then(|i| pivot.lines.get(i as usize));
+    let column = at
+        .col
+        .checked_sub(body_left)
+        .and_then(|i| pivot.columns.get(i as usize));
+    let grand_row = matches!(pivot.lines.last(), Some(PivotLine::Grand));
+    let body_bottom = if grand_row && r.end.row > body_top {
+        r.end.row - 1
+    } else {
+        r.end.row
+    };
+    let nth = |level: u8, kinds: [E; 3]| kinds.get(usize::from(level)).copied();
+    let depth = pivot.rows.len() as u8;
+    // The parts the cell is in, lowest precedence first.
+    let mut parts: Vec<(E, Region)> = vec![(E::WholeTable, whole)];
+    if pivot.style.col_stripes && at.col >= body_left && at.row >= body_top {
+        let kind = if (at.col - body_left).is_multiple_of(2) {
+            E::FirstColumnStripe
+        } else {
+            E::SecondColumnStripe
+        };
+        parts.push((
+            kind,
+            Region {
+                top: body_top,
+                bottom: body_bottom,
+                ..col(at.col)
+            },
+        ));
+    }
+    if pivot.style.row_stripes && at.row >= body_top && at.row <= body_bottom {
+        let kind = if (at.row - body_top).is_multiple_of(2) {
+            E::FirstRowStripe
+        } else {
+            E::SecondRowStripe
+        };
+        parts.push((kind, row(at.row)));
+    }
+    if pivot.style.row_headers && body_left > r.start.col {
+        parts.push((
+            E::FirstColumn,
+            Region {
+                top: body_top,
+                right: body_left - 1,
+                ..whole
+            },
+        ));
+    }
+    if pivot.style.col_headers && body_top > r.start.row {
+        parts.push((
+            E::HeaderRow,
+            Region {
+                bottom: body_top - 1,
+                ..whole
+            },
+        ));
+        parts.push((
+            E::FirstHeaderCell,
+            Region {
+                bottom: r.start.row,
+                right: r.start.col,
+                ..whole
+            },
+        ));
+    }
+    match line {
+        // A line that heads the lines under it.
+        Some(PivotLine::Item { level }) if level + 1 < depth => {
+            if let Some(kind) = nth(
+                *level,
+                [
+                    E::FirstRowSubheading,
+                    E::SecondRowSubheading,
+                    E::ThirdRowSubheading,
+                ],
+            ) {
+                parts.push((kind, row(at.row)));
+            }
+        }
+        Some(PivotLine::Subtotal { level }) => {
+            if let Some(kind) = nth(
+                *level,
+                [
+                    E::FirstSubtotalRow,
+                    E::SecondSubtotalRow,
+                    E::ThirdSubtotalRow,
+                ],
+            ) {
+                parts.push((kind, row(at.row)));
+            }
+        }
+        _ => {}
+    }
+    if let Some(PivotLine::Subtotal { level }) = column
+        && let Some(kind) = nth(
+            *level,
+            [
+                E::FirstSubtotalColumn,
+                E::SecondSubtotalColumn,
+                E::ThirdSubtotalColumn,
+            ],
+        )
+    {
+        parts.push((kind, col(at.col)));
+    }
+    if pivot.style.last_column && matches!(column, Some(PivotLine::Grand)) {
+        parts.push((E::LastColumn, col(at.col)));
+    }
+    if matches!(line, Some(PivotLine::Grand)) {
+        parts.push((E::TotalRow, row(at.row)));
+    }
+    let mut out = StylePatch::default();
+    for (kind, region) in parts {
+        for (_, _, format) in style.elements.iter().filter(|(k, _, _)| *k == kind) {
+            lay(&mut out, format, &region, at);
+        }
+    }
+    settle_text(&mut out);
+    // A label sits indented by its depth: the table's layout says how
+    // far, whatever the cell had when the file was written.
+    if at.col < body_left && at.row >= body_top {
+        out.indent = Some(match line {
+            Some(PivotLine::Item { level }) => *level,
+            _ => 0,
+        });
+    }
+    out
+}
+
+/// `style` (a cell's own) with what its pivot table's `look` gives it
+/// where the cell sets nothing itself.
+pub fn under_pivot_look(style: &mut crate::CellStyle, look: &StylePatch) {
+    super::table_styles::under_table_look(style, look);
+    if let Some(indent) = look.indent {
+        style.indent = indent;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CellRange, Color};
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    /// The pivot table of `pivot.xlsx`: A3:D17, two header rows, regions
+    /// heading three products each, a grand total row and column.
+    fn pivot(book: &Book) -> PivotTable {
+        let mut pivot = PivotTable::new("Sales", book.first_sheet(), at("A3"));
+        pivot.range = CellRange::new(at("A3"), at("D17"));
+        pivot.header_rows = 2;
+        pivot.rows = vec![0, 1];
+        pivot.cols = vec![2];
+        let group = [
+            PivotLine::Item { level: 0 },
+            PivotLine::Item { level: 1 },
+            PivotLine::Item { level: 1 },
+            PivotLine::Item { level: 1 },
+        ];
+        pivot.lines = [group, group, group].concat();
+        pivot.lines.push(PivotLine::Grand);
+        pivot.columns = vec![
+            PivotLine::Item { level: 0 },
+            PivotLine::Item { level: 0 },
+            PivotLine::Grand,
+        ];
+        pivot
+    }
+
+    #[test]
+    fn the_default_style_looks_as_excel_shows_it() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.add_pivot_table(pivot(&book));
+        let look = |cell: &str| book.pivot_look(sheet, at(cell)).unwrap();
+        let fill = |cell: &str| look(cell).fill.flatten().map(Color::to_rgb);
+        let bold = |cell: &str| look(cell).bold == Some(true);
+        // What Excel displays for the fixture: the header rows and the
+        // grand total row filled and bold, the lines that head a group
+        // bold on white, the rest plain.
+        // Accent 1 at four fifths of the way to white: 220,230,241 in the
+        // fixture's theme, this in the Office theme a new book has.
+        for cell in ["A3", "B3", "A4", "B4", "D4", "A17", "B17", "D17"] {
+            assert!(bold(cell), "{cell}");
+            assert_eq!(fill(cell), Some(0xDAE3F3), "{cell}");
+        }
+        for cell in ["A5", "B5", "D5", "A9"] {
+            assert!(bold(cell) && fill(cell).is_none(), "{cell}");
+        }
+        for cell in ["A6", "B6", "D6", "C12"] {
+            assert!(!bold(cell) && fill(cell).is_none(), "{cell}");
+        }
+        assert!(book.pivot_look(sheet, at("E5")).is_none());
+        // The header's line is under its last row, the total's above it.
+        assert!(look("B4").bottom.flatten().is_some());
+        assert!(look("B3").bottom.flatten().is_none());
+        assert!(look("B17").top.flatten().is_some());
+    }
+
+    #[test]
+    fn stripes_and_other_styles_apply_where_the_table_says() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let mut p = pivot(&book);
+        p.style.name = Some("PivotStyleMedium9".to_owned());
+        p.style.row_stripes = true;
+        book.add_pivot_table(p);
+        let look = |cell: &str| book.pivot_look(sheet, at(cell)).unwrap();
+        // A dark header with light text, as Medium 9 has.
+        let header = look("B4");
+        assert!(header.fill.flatten().is_some());
+        assert!(header.font_color.flatten().is_some());
+        // Light 16 shades every other line of the body.
+        book.arrange_pivot(0, |p| p.style.name = Some("PivotStyleLight16".to_owned()));
+        let look = |cell: &str| book.pivot_look(sheet, at(cell)).unwrap();
+        assert!(look("B6").fill.flatten().is_none());
+        assert!(look("B7").fill.flatten().is_some(), "stripes alternate");
+        // No style, or a name nothing answers to: nothing but the indents.
+        let mut book = Book::new();
+        let mut p = pivot(&book);
+        p.style.name = None;
+        book.add_pivot_table(p);
+        let plain = StylePatch::default();
+        assert_eq!(book.pivot_look(book.first_sheet(), at("B4")), Some(plain));
+        book.arrange_pivot(0, |p| p.style.name = Some("NoSuchStyle".to_owned()));
+        assert_eq!(book.pivot_look(book.first_sheet(), at("B4")), Some(plain));
+        // A label's indent is the table's to say, over the cell's own.
+        let mut own = crate::CellStyle {
+            indent: 3,
+            ..crate::CellStyle::default()
+        };
+        let look = book.pivot_look(book.first_sheet(), at("A5")).unwrap();
+        under_pivot_look(&mut own, &look);
+        assert_eq!(own.indent, 0);
+        assert_eq!(
+            book.pivot_look(book.first_sheet(), at("A6"))
+                .unwrap()
+                .indent,
+            Some(1)
+        );
+    }
+}

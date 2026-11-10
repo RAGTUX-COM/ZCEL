@@ -1,0 +1,268 @@
+//! Pivot tables through a load, a refresh and a save, against the
+//! workbook Excel made (`corpus/pivot.xlsx`).
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use zcel_core::{Aggregate, Book, CellRef, DataField, PivotField, PivotSource, PivotTable};
+
+fn corpus(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/corpus")
+        .join(name)
+}
+
+fn part(path: &Path, name: &str) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut text = String::new();
+    zip.by_name(name).ok()?.read_to_string(&mut text).unwrap();
+    Some(text)
+}
+
+fn at(s: &str) -> CellRef {
+    s.parse().unwrap()
+}
+
+/// What every cell of a pivot table's range shows.
+fn shown(book: &Book, index: usize) -> Vec<String> {
+    let pivot = &book.pivot_tables()[index];
+    let mut out = Vec::new();
+    for row in pivot.range.start.row..=pivot.range.end.row {
+        for col in pivot.range.start.col..=pivot.range.end.col {
+            out.push(
+                book.display(pivot.sheet, CellRef::new(row, col))
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    out
+}
+
+#[test]
+fn excels_pivot_table_is_read_and_a_refresh_gives_what_excel_gave() {
+    let loaded = zcel_io::load(&corpus("pivot.xlsx")).unwrap();
+    assert!(loaded.report.is_empty(), "{:?}", loaded.report.summary());
+    let mut book = loaded.book;
+    let [pivot] = book.pivot_tables() else {
+        panic!("one pivot table");
+    };
+    assert_eq!(pivot.name, "Sales");
+    assert_eq!(pivot.range.to_string(), "A3:D17");
+    assert_eq!(book.sheet_name(pivot.sheet), "Pivot");
+    assert_eq!(pivot.source.sheet.as_deref(), Some("Data"));
+    assert_eq!(
+        (pivot.rows.clone(), pivot.cols.clone()),
+        (vec![0, 1], vec![2])
+    );
+    assert_eq!(pivot.data[0].name, "Sum of Amount");
+    assert_eq!(pivot.style.name.as_deref(), Some("PivotStyleLight16"));
+    assert!(pivot.compact && pivot.unsupported.is_none());
+
+    // The cells Excel filled in are the cells a refresh works out.
+    let excel = shown(&book, 0);
+    assert!(excel.contains(&"Grand Total".to_owned()));
+    assert!(excel.contains(&"975".to_owned()));
+    book.refresh_pivot(0).unwrap();
+    assert_eq!(book.pivot_tables()[0].range.to_string(), "A3:D17");
+    assert_eq!(shown(&book, 0), excel);
+}
+
+#[test]
+fn an_untouched_table_keeps_its_parts_and_a_refreshed_one_is_marked() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    for name in [
+        "xl/pivotTables/pivotTable1.xml",
+        "xl/pivotCache/pivotCacheDefinition1.xml",
+        "xl/pivotCache/pivotCacheRecords1.xml",
+    ] {
+        assert_eq!(part(&out, name), part(&source, name), "{name}");
+    }
+
+    // More data, the source grown to take it in, a refresh.
+    let data = book.sheet_by_name("Data").unwrap();
+    for (col, text) in ["West", "Apples", "Q3", "500", "40"].iter().enumerate() {
+        book.set_input(data, CellRef::new(13, col as u32), text)
+            .unwrap();
+    }
+    book.arrange_pivot(0, |p| {
+        p.source.range = Some(zcel_core::CellRange::new(at("A1"), at("E14")));
+        p.rearranged = false;
+    });
+    book.refresh_pivot(0).unwrap();
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let table = part(&out, "xl/pivotTables/pivotTable1.xml").unwrap();
+    assert!(
+        table.contains(r#"<location ref="A3:E19" "#),
+        "the table grew"
+    );
+    assert!(table.contains("<rowItems"), "the rest is as Excel had it");
+    let cache = part(&out, "xl/pivotCache/pivotCacheDefinition1.xml").unwrap();
+    assert!(cache.contains(r#"<worksheetSource ref="A1:E14" sheet="Data"/>"#));
+    assert!(cache.contains(r#"refreshOnLoad="1""#));
+
+    let again = zcel_io::load(&out).unwrap().book;
+    assert_eq!(again.pivot_tables()[0].range.to_string(), "A3:E19");
+    assert_eq!(shown(&again, 0), shown(&book, 0));
+    assert_eq!(
+        again
+            .display(again.pivot_tables()[0].sheet, at("E19"))
+            .as_deref(),
+        Some("1475")
+    );
+}
+
+#[test]
+fn a_rearranged_a_new_and_a_removed_table_are_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let data = book.sheet_by_name("Data").unwrap();
+    // Products down the side, regions across, the average of units.
+    book.arrange_pivot(0, |p| {
+        p.rows = vec![1];
+        p.cols = vec![0];
+        p.data = vec![DataField {
+            field: 4,
+            name: "Average of Units".to_owned(),
+            function: Aggregate::Average,
+        }];
+    });
+    book.refresh_pivot(0).unwrap();
+    // A second table, made here, on the data's own sheet.
+    let mut made = PivotTable::new(book.fresh_pivot_name(), data, at("H2"));
+    made.source = PivotSource {
+        sheet: Some("Data".to_owned()),
+        range: Some(zcel_core::CellRange::new(at("A1"), at("E13"))),
+        name: None,
+    };
+    made.fields = ["Region", "Product", "Quarter", "Amount", "Units"]
+        .map(|name| PivotField {
+            name: name.to_owned(),
+            subtotal: true,
+            ..PivotField::default()
+        })
+        .to_vec();
+    made.rows = vec![2];
+    made.data = vec![DataField {
+        field: 3,
+        name: "Sum of Amount".to_owned(),
+        function: Aggregate::Sum,
+    }];
+    let index = book.add_pivot_table(made);
+    book.refresh_pivot(index).unwrap();
+    assert_eq!(book.display(data, at("I5")).as_deref(), Some("975"));
+
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let table = part(&out, "xl/pivotTables/pivotTable1.xml").unwrap();
+    assert!(table.contains(r#"<dataField name="Average of Units" fld="4" subtotal="average""#));
+    assert!(
+        table.contains(r#"cacheId="13""#),
+        "its cache is the one it had"
+    );
+    let workbook = part(&out, "xl/workbook.xml").unwrap();
+    assert_eq!(workbook.matches("<pivotCache ").count(), 2);
+    assert!(part(&out, "xl/pivotTables/pivotTable2.xml").is_some());
+    assert!(part(&out, "xl/pivotCache/pivotCacheDefinition2.xml").is_some());
+    let types = part(&out, "[Content_Types].xml").unwrap();
+    assert_eq!(types.matches("pivotTable+xml").count(), 2);
+
+    let mut again = zcel_io::load(&out).unwrap().book;
+    assert_eq!(again.pivot_tables().len(), 2);
+    let read = again
+        .pivot_tables()
+        .iter()
+        .find(|p| p.name == "PivotTable1")
+        .unwrap();
+    assert_eq!(read.range.to_string(), "H2:I5");
+    assert_eq!(read.rows, [2]);
+    let sales = |book: &Book| {
+        let index = book
+            .pivot_tables()
+            .iter()
+            .position(|p| p.name == "Sales")
+            .unwrap();
+        shown(book, index)
+    };
+    assert_eq!(sales(&again), sales(&book));
+
+    // Taking the first away removes its parts and its cache; the other
+    // stays, and saving in place writes nothing twice.
+    let first = again
+        .pivot_tables()
+        .iter()
+        .position(|p| p.name == "Sales")
+        .unwrap();
+    again.remove_pivot_table(first);
+    zcel_io::save(&again, sheet, &out).unwrap();
+    assert!(part(&out, "xl/pivotTables/pivotTable1.xml").is_none());
+    assert!(part(&out, "xl/pivotCache/pivotCacheDefinition1.xml").is_none());
+    assert!(part(&out, "xl/pivotCache/pivotCacheRecords1.xml").is_none());
+    let workbook = part(&out, "xl/workbook.xml").unwrap();
+    assert_eq!(workbook.matches("<pivotCache ").count(), 1);
+    let last = zcel_io::load(&out).unwrap().book;
+    assert_eq!(last.pivot_tables().len(), 1);
+    assert_eq!(last.pivot_tables()[0].name, "PivotTable1");
+
+    // And in a book that was never a file.
+    let mut fresh = Book::new();
+    let s = fresh.first_sheet();
+    for (cell, text) in [
+        ("A1", "Kind"),
+        ("B1", "N"),
+        ("A2", "x"),
+        ("B2", "1"),
+        ("A3", "y"),
+        ("B3", "2"),
+    ] {
+        fresh.set_input(s, at(cell), text).unwrap();
+    }
+    let mut made = PivotTable::new("P", s, at("D1"));
+    made.source.range = Some(zcel_core::CellRange::new(at("A1"), at("B3")));
+    made.source.sheet = Some("Sheet1".to_owned());
+    made.fields = ["Kind", "N"]
+        .map(|name| PivotField {
+            name: name.to_owned(),
+            subtotal: true,
+            ..PivotField::default()
+        })
+        .to_vec();
+    made.rows = vec![0];
+    made.data = vec![DataField {
+        field: 1,
+        name: "Sum of N".to_owned(),
+        function: Aggregate::Sum,
+    }];
+    let index = fresh.add_pivot_table(made);
+    fresh.refresh_pivot(index).unwrap();
+    let path = dir.path().join("fresh.xlsx");
+    zcel_io::save(&fresh, s, &path).unwrap();
+    let read = zcel_io::load(&path).unwrap().book;
+    assert_eq!(read.pivot_tables().len(), 1);
+    assert_eq!(read.display(s, at("E4")).as_deref(), Some("3"));
+}
+
+/// For checking by hand against a file Excel has just refreshed and
+/// saved: `ZCEL_PIVOT_FILE=book.xlsx cargo test -p zcel_io --test pivots
+/// -- --ignored`. Every pivot table zcel can refresh must come out as the
+/// file has it.
+#[test]
+#[ignore = "needs a file from Excel, named by ZCEL_PIVOT_FILE"]
+fn a_refresh_matches_the_file_excel_saved() {
+    let path = std::env::var("ZCEL_PIVOT_FILE").expect("ZCEL_PIVOT_FILE");
+    let mut book = zcel_io::load(Path::new(&path)).unwrap().book;
+    assert!(!book.pivot_tables().is_empty());
+    for index in 0..book.pivot_tables().len() {
+        let excel = shown(&book, index);
+        let range = book.pivot_tables()[index].range;
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(book.pivot_tables()[index].range, range);
+        assert_eq!(shown(&book, index), excel, "table {index}");
+    }
+}

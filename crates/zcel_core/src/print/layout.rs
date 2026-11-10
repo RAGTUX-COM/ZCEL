@@ -419,6 +419,9 @@ impl Painter<'_> {
         if let Some(table) = self.book.table_look(self.sheet, at) {
             crate::under_table_look(&mut style, &table);
         }
+        if let Some(pivot) = self.book.pivot_look(self.sheet, at) {
+            crate::under_pivot_look(&mut style, &pivot);
+        }
         let mut hide = false;
         if let Some(look) = self.book.conditional_look(&self.conditional, at) {
             look.style.apply(&mut style);
