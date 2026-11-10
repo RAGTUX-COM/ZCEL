@@ -1,5 +1,6 @@
 //! Frozen panes: rows at the top and columns at the left of a sheet that
-//! stay in view while the rest of it scrolls.
+//! stay in view while the rest of it scrolls; and split panes, a view cut
+//! into two or four parts that each scroll on their own.
 
 use crate::{Axis, CellRef, LineEdit, MAX_COLS, MAX_ROWS};
 
@@ -57,6 +58,71 @@ impl Frozen {
             Axis::Cols => Self::new(self.rows, line),
         }
     }
+}
+
+/// One part of a view cut by a split.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PaneId {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    #[default]
+    BottomRight,
+}
+
+impl PaneId {
+    /// The name a file gives the pane (`activePane`, `<selection pane>`).
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::TopLeft => "topLeft",
+            Self::TopRight => "topRight",
+            Self::BottomLeft => "bottomLeft",
+            Self::BottomRight => "bottomRight",
+        }
+    }
+
+    pub fn from_file(name: &str) -> Option<Self> {
+        Some(match name {
+            "topLeft" => Self::TopLeft,
+            "topRight" => Self::TopRight,
+            "bottomLeft" => Self::BottomLeft,
+            "bottomRight" => Self::BottomRight,
+            _ => return None,
+        })
+    }
+
+    pub fn is_right(self) -> bool {
+        matches!(self, Self::TopRight | Self::BottomRight)
+    }
+
+    pub fn is_bottom(self) -> bool {
+        matches!(self, Self::BottomLeft | Self::BottomRight)
+    }
+
+    pub fn of(right: bool, bottom: bool) -> Self {
+        match (right, bottom) {
+            (false, false) => Self::TopLeft,
+            (true, false) => Self::TopRight,
+            (false, true) => Self::BottomLeft,
+            (true, true) => Self::BottomRight,
+        }
+    }
+}
+
+/// A sheet's view split into panes that scroll on their own, as a file
+/// stores it: where the split bars are, in twentieths of a point from the
+/// view's edge (row and column headings included, 0 for no bar), and
+/// where the top-left pane is scrolled to. The bottom-right pane's place
+/// is the view's own scroll position ([`crate::SheetView::top_left`]).
+/// Panes side by side share rows; panes one above the other share columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PaneSplit {
+    pub x: u32,
+    pub y: u32,
+    /// The first row of the top panes and first column of the left ones.
+    pub top_left: CellRef,
+    /// The pane last worked in.
+    pub active: PaneId,
 }
 
 #[cfg(test)]

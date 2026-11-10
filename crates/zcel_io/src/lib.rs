@@ -17,6 +17,7 @@ mod merges;
 mod metadata;
 mod names;
 mod package;
+mod panes;
 mod pdf;
 mod print;
 mod report;
@@ -952,6 +953,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 }
                 book.set_tab_color(sheet, layout.tab_color);
                 book.set_sheet_view(sheet, layout.view);
+                book.set_sheet_split(sheet, layout.split);
                 // CELL reads formats, styles and widths, applied just now.
                 book.calculate_now();
             }
@@ -1391,6 +1393,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.sheet_view(s))
         .collect();
     let bytes = package::with_views(&bytes, &views)?;
+    let bytes = panes::with_splits(&bytes, book)?;
     let filters: Vec<Option<&zcel_core::AutoFilter>> = book
         .sheet_ids()
         .iter()

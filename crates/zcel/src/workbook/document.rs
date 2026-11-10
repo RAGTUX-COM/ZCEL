@@ -73,6 +73,18 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 /// Opens a window for `book`, which came from `path` if it was loaded.
 pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Option<Notice>) {
+    open_window_with(cx, move |cx| {
+        let mut wb = Workbook::new(book, path, notice, cx);
+        wb.file_modified = wb.path.as_deref().and_then(modified);
+        wb
+    });
+}
+
+/// Opens a window for the workbook `make` builds.
+pub(super) fn open_window_with(
+    cx: &mut App,
+    make: impl FnOnce(&mut Context<Workbook>) -> Workbook + 'static,
+) {
     let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -87,9 +99,7 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
             // Redraw in the other colours when the system switches modes.
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();
-            let mut wb = Workbook::new(book, path, notice, cx);
-            wb.file_modified = wb.path.as_deref().and_then(modified);
-            wb
+            make(cx)
         });
         window.focus(&view.focus_handle(cx));
         let weak = view.downgrade();
@@ -196,7 +206,12 @@ pub fn quit(cx: &mut App) {
         if handle.read(cx).is_ok_and(|wb| wb.is_dirty()) {
             let _ = handle.update(cx, |wb, window, cx| {
                 window.activate_window();
-                wb.confirm_close(AfterClose::ContinueQuit, window, cx);
+                // Another window on the same book closes at once; the
+                // question waits for the last.
+                if wb.confirm_close(AfterClose::ContinueQuit, window, cx) {
+                    window.remove_window();
+                    cx.defer(quit);
+                }
             });
             return;
         }
@@ -266,7 +281,7 @@ impl Workbook {
         } else {
             ""
         };
-        format!("{}{edited}", self.display_name())
+        format!("{}{}{edited}", self.display_name(), self.window_number())
     }
 
     pub(super) fn new_window(&mut self, cx: &mut Context<Self>) {
@@ -396,7 +411,12 @@ impl Workbook {
                 timer.timer(WATCH_EVERY).await;
                 let changed = this
                     .update(cx, |wb, _| {
-                        if wb.saving || wb.loading.is_some() || wb.reload_prompt_open {
+                        // One window on a book asks for them all.
+                        if wb.saving
+                            || wb.loading.is_some()
+                            || wb.reload_prompt_open
+                            || !wb.leads_siblings()
+                        {
                             return false;
                         }
                         let now = modified(&path);
@@ -580,6 +600,10 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Other windows on the book stay open with its changes.
+        if self.leave_siblings(cx) {
+            return true;
+        }
         if !self.is_dirty() {
             self.clear_recovery();
             return true;
