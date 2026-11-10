@@ -1,0 +1,269 @@
+# Changelog
+
+All notable changes to zcel are recorded in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) as described in the
+"Versioning" section below.
+
+## Versioning
+
+zcel is an application, not a library, so its version describes what users
+and their files can rely on.
+
+- **Before 1.0**, a minor release (0.x to 0.x+1) may change or remove
+  behaviour, and says so under `### Changed` or `### Removed`. A patch
+  release (0.x.y to 0.x.y+1) holds fixes only.
+- **The public interface** is:
+  - the file formats zcel reads and writes, and how faithfully it keeps
+    them. A release must never newly corrupt or drop data that an earlier
+    release preserved on save; such a regression is treated as breaking
+    and blocks the release until it is fixed;
+  - the command-line arguments (the files to open);
+  - keyboard shortcuts and menu commands;
+  - settings and environment overrides: `ZCEL_APPEARANCE`,
+    `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR` and
+    `ZCEL_MENU_BAR` in the app, and `ZCEL_CODESIGN` and
+    `ZCEL_CODESIGN_IDENTITY` for the bundle script. Variables meant for
+    debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
+    `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
+    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`,
+    `ZCEL_PIVOT_FILE`) may change at any time.
+- **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
+  `publish = false`, so their APIs are internal and change freely.
+- **The minimum supported Rust version** (`rust-version` in `Cargo.toml`,
+  currently 1.88) may rise in a minor release, and the changelog notes it
+  when it does.
+- **1.0** comes when the milestones in [ROADMAP.md](ROADMAP.md) are done.
+- **Tags** are `vX.Y.Z` and match `[workspace.package] version` in
+  `Cargo.toml`; pre-releases are tagged `vX.Y.Z-rc.N`.
+
+## Releasing
+
+1. Move the entries under `## [Unreleased]` to a new
+   `## [X.Y.Z] - YYYY-MM-DD` heading below it, leave an empty
+   `## [Unreleased]` above, and update the link references at the end.
+2. Bump `version` under `[workspace.package]` in `Cargo.toml`, then run
+   `cargo update -w` so `Cargo.lock` follows.
+3. Commit, tag the commit `vX.Y.Z` and push the tag.
+4. The `Release` workflow (`.github/workflows/release.yml`) builds the
+   macOS, Linux and Windows artefacts and publishes a GitHub release whose
+   notes are that version's section of this file.
+
+## [Unreleased]
+
+Nothing has been released yet; this is everything to date.
+
+### Added
+
+**Grid and editing**
+
+- An editable grid with Excel's editing modes, a formula bar, point mode
+  for picking references with the arrow keys or the mouse, and undo and
+  redo of every edit (100 steps, including sheet, pane and style changes).
+- A cell editor with text selection, word and line moves, mouse caret
+  placement, Alt+Enter line breaks, a multi-line formula bar and
+  input-method text in the cell and every field.
+- Formula aids: coloured references, pointing at other sheets, function
+  completion with an argument hint, F4 to cycle absolute and relative
+  references, and column AutoComplete.
+- Copy, cut and paste with references adjusted, a rich clipboard shared
+  across windows, and Paste Special (values, formats, operations, column
+  widths); cut moves the references to the cells it moves.
+- Fill down and right, the fill handle (double-click to fill to the end of
+  the data, Ctrl and list series), and drag and drop of selections to move
+  or copy them.
+- Insert and delete rows, columns and cells (with shift right or down),
+  multiple sheets with cross-sheet formulas, and find and replace.
+- Keyboard shortcuts that follow the platform (Cmd on macOS, Ctrl
+  elsewhere), including Ctrl+Enter, Ctrl+;, Shift/Ctrl+Space, Ctrl+End,
+  Ctrl+Shift+1 to 6 and the Clear commands.
+- Column resizing, row heights (dragged, auto-fitted, undoable), hidden
+  rows and columns with header markers, and per-sheet gridline and Show
+  Formulas toggles.
+- Text overflow into empty neighbours as Excel does it, for left, right
+  and centred text.
+- Merged cells (Merge & Center, Merge Across, Merge Cells, Unmerge) that
+  selection, navigation, copy and paste treat as one cell.
+- Hyperlinks inserted from a link bar and followed with Cmd+click, and cell
+  notes shown on hover and editable.
+- Freeze panes, split panes that scroll on their own, and several windows
+  on one workbook, each with its own view, sharing the book and its undo
+  history.
+- Sheet tabs that scroll, reorder by dragging, take colours, and can be
+  duplicated and hidden; zoom from 25% to 400% with keys, the wheel and a
+  status-bar slider; status-bar statistics with a picker.
+
+**Formulas and calculation**
+
+- A formula engine with dependency-tracked, incremental recalculation;
+  volatile functions (NOW, TODAY, RAND, OFFSET, INDIRECT), with the cells
+  OFFSET and INDIRECT reach tracked as dependencies.
+- Dynamic arrays: array constants and arithmetic, formulas that spill (with
+  `#SPILL!` when blocked) and spill references such as `A1#`.
+- Every reference form: whole columns and rows, 3D sheet spans, unions,
+  intersections, sheet-qualified and relative defined names, computed range
+  ends, the `@` operator, structured references into tables and external
+  workbook references read from the file's caches.
+- Legacy formulas keep their meaning with implicit intersection, and
+  Ctrl+Shift+Enter array formulas keep their shape.
+- Excel's calculation semantics: 15-digit equality and near-zero snapping,
+  the 1900 leap day, the 1904 date system, text coerced to numbers, and
+  Excel's criteria and binary-search lookup rules.
+- Circular references show 0 with a status-bar warning or iterate to a
+  settled value; manual calculation with F9.
+- LET and LAMBDA, with named lambdas, optional parameters, MAP, REDUCE,
+  SCAN, BYROW, BYCOL and MAKEARRAY.
+
+**Functions**
+
+- Some 500 worksheet functions, checked against values Excel computed:
+  lookup and reference, logical, text, maths, date and time, information
+  and statistics.
+- Dynamic array and array-shaping functions: FILTER, SORT, SORTBY, UNIQUE,
+  SEQUENCE, RANDARRAY, TRANSPOSE, TEXTSPLIT, VSTACK, HSTACK, TAKE, DROP,
+  CHOOSEROWS, CHOOSECOLS, EXPAND, TOCOL, TOROW, WRAPROWS, WRAPCOLS and
+  TRIMRANGE.
+- SUBTOTAL and AGGREGATE over hidden rows, matrix functions, combinatorics,
+  number bases and least-squares regression (LINEST, LOGEST, TREND, GROWTH
+  and others).
+- Database functions, financial functions including bonds and securities,
+  engineering functions and the probability distributions.
+- REGEXTEST, REGEXEXTRACT and REGEXREPLACE; CELL and INFO; HYPERLINK.
+
+**Data tools**
+
+- Sort with a multi-key dialog (header detection, case sensitivity, sort by
+  colour); sorting moves styles, rich text and validation with their rows.
+- AutoFilter with value lists, a search box, number, text and date
+  conditions, top-N, dynamic, colour and icon filters.
+- Data validation for whole numbers, decimals, lists (with a dropdown),
+  dates, times, text lengths and custom formulas, with input messages and
+  Stop, Warning and Information alerts.
+- Conditional formatting: value, text, formula, top/bottom, average,
+  duplicate, blank, error and date rules, colour scales, data bars and icon
+  sets, with a rule manager that adds, edits and clears rules.
+- Defined names (book-wide and per sheet), an editable name box with a
+  dropdown, and a Name Manager dialog.
+
+**Formatting**
+
+- Cell styles: font family and size, bold, italic, single and double
+  underline, strikethrough, font and fill colours, pattern fills, borders
+  (including diagonal), alignment (including justified and distributed),
+  wrap text, indent, rotation and shrink-to-fit.
+- A tabbed Format Cells dialog with custom formats, a colour palette,
+  per-side borders and protection flags, and a formatting toolbar above
+  the formula bar.
+- Number formats and date serials, with every built-in format id,
+  fractions, conditional sections, colours, fill, interleaved literals,
+  engineering notation and localised format names.
+- Rich text runs inside a cell, drawn in the grid and in print and carried
+  by copy, fill and sort (editing runs in the cell editor is not yet
+  possible).
+- Light and dark themes following the system appearance.
+
+**Tables and pivot tables**
+
+- Tables drawn in their 60 built-in or the file's own styles, with filter
+  buttons and totals rows, created and edited from a Table menu (Cmd+T):
+  header and totals toggles, banding, a style gallery, resize, rename,
+  convert to range, and growth when typing beside or under a table.
+- Pivot tables in the compact layout: drawn in Excel's 84 pivot styles,
+  refreshed from their data as Excel lays them out, rearranged and created
+  from a Fields dialog, and written so that Excel rebuilds them on opening.
+  Other layouts and calculated or grouped fields are kept but cannot be
+  refreshed.
+
+**Charts, pictures and sparklines**
+
+- Column, bar, line, area, pie, doughnut and scatter charts drawn from the
+  cells they read, following edits to those cells and to rows, columns and
+  sheet names. Charts cannot yet be created or edited in zcel.
+- Pictures drawn at their anchors, selected, moved, resized, inserted (from
+  the menu, by dropping an image file or from the clipboard) and deleted;
+  PNG, JPEG, GIF, BMP, TIFF, WebP and SVG are drawn.
+- Line, column and win/loss sparklines drawn in their cells, kept current
+  with edits, and inserted and cleared from the Edit menu.
+
+**Printing and PDF**
+
+- A Page Setup dialog (page, margins, header and footer, sheet), print
+  areas, title rows and columns, and manual page breaks.
+- Pagination that matches Excel's breaks, a print preview, printing through
+  the system, and PDF export with embedded font subsets; tables, pictures,
+  charts, sparklines, data bars, icon sets and rotated text all print.
+- Printing the selection, the sheet or the whole workbook, and View > Page
+  Breaks to show where pages break.
+
+**Protection**
+
+- Sheet and workbook protection read, written and enforced for every
+  change, with Protect and Unprotect commands whose passwords are hashed
+  and checked as Excel does it.
+- Encrypted (password-protected) workbooks are refused with a message
+  saying so.
+
+**Files**
+
+- Open and save xlsx, xlsm (macros kept) and CSV; open .xls, .xlsb and .ods
+  read-only; delimited text with detected delimiters and encodings, and
+  export without formula injection.
+- Saving writes into the package the file was loaded from, so charts,
+  macros, comments and everything else zcel does not model stay as they
+  were; formulas zcel cannot parse are kept with their cached values.
+- A load report saying what zcel holds but does not show and what it did
+  not understand, instead of losing it in silence.
+- Round-tripping of theme colours, named cell styles, row and column
+  default styles, sheet views (selection, scroll position, active sheet,
+  tab colours), split panes, notes and threaded comments, defined name
+  details, and calculation settings.
+- Background load and save, recent files, drag and drop onto the window,
+  Open With, the edited state in the title bar, a reload prompt when the
+  file changes on disk, and periodic autosave with recovery at the next
+  launch.
+- In-window menu bar and context menus on Linux and Windows, alongside the
+  native menus on macOS.
+
+**Performance**
+
+- A workbook of a million cells with 50,000 formulas opens in about 0.4 s,
+  recalculates one edit in about 3.5 ms and everything in about 25 ms, and
+  scrolls at the display's refresh rate in a window filling the screen
+  (measured on an Apple Silicon Mac).
+- Multi-threaded recalculation of independent formulas, a streaming xlsx
+  reader with limits on package size, cached lookups, and cells painted on
+  one canvas.
+- Divan benchmarks (`just bench`) and a performance budget check
+  (`just perf-check`) that CI runs.
+
+**Packaging and builds**
+
+- A macOS app bundle (`just bundle`) with an icon, document types for the
+  formats zcel edits and views, and files opened at launch; signed ad-hoc
+  unless a signing identity is given. The icon is a placeholder, and
+  notarisation is not automated yet.
+- A tuned release profile (thin LTO, one codegen unit, stripped,
+  panic=abort).
+- CI on macOS, Linux and Windows, with rustdoc, MSRV (1.88), `cargo deny`
+  (advisories and licences) and coverage jobs.
+- An Excel oracle (`tools/oracle/`) and a corpus of workbooks saved by
+  Excel for Mac, against which every computed value and every resave is
+  checked; a justfile of common tasks.
+
+### Changed
+
+- Column widths are kept in the file's unit (characters), so a column holds
+  the same number of digits as in other spreadsheets.
+- Saves are atomic: files are written beside the target and renamed into
+  place, so a failed save no longer truncates the original.
+
+### Fixed
+
+- Saving an `.xlsm` file no longer drops its VBA project.
+- `-0` compares equal to `0`, in sorting and lookups too.
+- Hidden and very hidden sheets stay hidden.
+- Files whose cached values include `#SPILL!` or `#CALC!` load.
+- A resaved workbook with a table header reference opens in Excel without
+  repair.
+
+[Unreleased]: https://github.com/zcel-org/zcel/commits/main

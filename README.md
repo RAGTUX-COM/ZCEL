@@ -30,6 +30,7 @@ for these and more: `just run book.xlsx`, `just test`, `just lint`, and
 ```sh
 just bundle          # or tools/bundle/macos.sh
 just bundle --zip    # also pack it as a zip (--dmg for a disk image)
+just bundle --universal  # Apple silicon and Intel in one binary
 open target/release/bundle/zcel.app
 ```
 
@@ -43,6 +44,18 @@ is signed ad-hoc, which runs on the Mac that built it; set
 (notarisation is not automated yet), or `ZCEL_CODESIGN=0` to skip signing.
 The icon is a placeholder drawn by `tools/bundle/make_icon.py` into
 `assets/icon/zcel-1024.png`.
+
+### Releases
+
+Pushing a tag `vX.Y.Z` runs the [Release workflow](.github/workflows/release.yml):
+it checks the tag matches the workspace version, builds a universal macOS
+`zcel.app` (zip and dmg), a Linux x86_64 tarball and a Windows x86_64 zip,
+and publishes a GitHub release with a `SHA256SUMS` file and that version's
+[CHANGELOG.md](CHANGELOG.md) section as its notes. Running the workflow by
+hand builds the same artefacts without publishing. `just archive` packs the
+Linux or Windows archive locally, and `just notes 0.2.0` prints the notes a
+release will carry. The versioning policy and the steps to cut a release are
+in the changelog.
 
 ## Testing against Excel
 

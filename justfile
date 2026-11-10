@@ -19,6 +19,14 @@ release *args:
 bundle *args:
     tools/bundle/macos.sh "$@"
 
+# Pack a release build for Linux or Windows with the readme and licences: `just archive --target <triple>`
+archive *args:
+    tools/release/archive.sh "$@"
+
+# Print a version's CHANGELOG.md section, as the release notes will read: `just notes 0.2.0`
+notes version="Unreleased":
+    tools/release/notes.sh "{{version}}"
+
 # Build every crate
 build:
     cargo build --workspace --locked
