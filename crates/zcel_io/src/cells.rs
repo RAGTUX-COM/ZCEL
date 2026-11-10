@@ -168,7 +168,7 @@ fn element_text<R: BufRead>(reader: &mut Reader<R>, local: &str, buf: &mut Vec<u
     }
 }
 
-fn push_reference(s: &mut String, r: &BytesRef<'_>) {
+pub(crate) fn push_reference(s: &mut String, r: &BytesRef<'_>) {
     if let Ok(Some(c)) = r.resolve_char_ref() {
         s.push(c);
     } else if let Some(text) = quick_xml::escape::resolve_predefined_entity(&r.xml10_content()) {

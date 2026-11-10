@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 579 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 594 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1192,8 +1192,41 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   fewer cells than in Excel where zcel's columns are wider; a copied
   sheet leaves charts and shapes behind; linked (not embedded) pictures
   are reported, not shown.
-- **L** Charts: render the common chart types (column, bar, line, pie,
-  scatter, area) from `chart*.xml`; editing after rendering is stable.
+- **L** ~~Charts: render the common chart types (column, bar, line, pie,
+  scatter, area) from `chart*.xml`; editing after rendering is stable.~~
+  Done 2026-11-09. A drawing whose frame holds a chart is read into a
+  `Chart` (`zcel_core/src/chart.rs`, read by `zcel_io/src/charts.rs`):
+  its plots and their series (name, categories, values, colours, line
+  width, markers, single-point fills), title, legend position and the
+  two axes (title, limits, major unit, gridlines, number format,
+  direction), with the theme's accent colours. `Book::chart_data` reads
+  the series from the cells as they are now (ranges, unions and defined
+  names; hidden rows and columns left out when the chart says so) and
+  falls back on the values the file cached where a formula names
+  something zcel cannot read. `chart::layout` turns chart and data into
+  plain marks (rectangles, lines, polygons, text) with no GPUI in it,
+  so a printed page can draw the same thing: clustered, stacked and
+  percent columns and bars, lines with markers and gaps, areas, pies
+  and doughnuts, scatter plots, automatic axes on round numbers,
+  Excel's series colours in rounds of the six accents, legends on any
+  side. The window paints the marks over the cells and lays a chart out
+  again only when the book or its size changes; a chart is selected,
+  moved, resized, reordered and deleted as a picture is. The ranges a
+  chart reads follow inserted and deleted rows and columns and renamed
+  sheets, with undo, and a save writes the moved ranges into the chart
+  part (every `c:f` in it, the ones zcel makes no use of included) and
+  leaves an untouched part byte for byte. Checked against nine kinds of
+  chart saved by Excel, and Excel opens the files with moved ranges
+  without repair. Gaps: no chart can be made or edited in zcel (kind,
+  series, titles); data labels, trendlines, error bars, secondary axes,
+  3-D depth, radar, bubble, stock, surface and the newer `chartex` kinds
+  (waterfall, treemap...) are not drawn, the last four kinds showing a
+  frame that says so; an axis title is set level, not turned on its
+  side; text takes the window's font, not the chart's; a legend key is
+  a square for every kind; chart sheets are kept but not shown; ranges
+  do not follow cells that are moved by dragging or cut and paste, nor
+  a deleted sheet; the caches in a chart part go stale until Excel
+  refreshes them on open.
 - **M** Sparklines (x14).
 - **L** Pivot tables: preserve first (M2), then render the cached result,
   then refresh, then edit.

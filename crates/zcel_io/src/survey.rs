@@ -15,8 +15,14 @@ use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `rich_strings`
 /// is how many shared strings have more than one formatting run, which
-/// reading them counted.
-pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadReport) {
+/// reading them counted, and `drawn_charts` how many charts were read
+/// into the book and can be drawn.
+pub(crate) fn survey(
+    archive: &Archive,
+    rich_strings: usize,
+    drawn_charts: usize,
+    report: &mut LoadReport,
+) {
     // Parts counted by their content type.
     let types = archive
         .read_entry("[Content_Types].xml")
@@ -34,9 +40,11 @@ pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadRe
             .map(|(_, n)| n)
             .sum()
     };
+    // Charts zcel drew are not among the ones merely kept: chart sheets,
+    // newer chart kinds and charts whose parts could not be read are.
     report.unsupported(
         Unsupported::Charts,
-        count(&["drawingml.chart+xml", "ms-office.chartex+xml"]),
+        count(&["drawingml.chart+xml", "ms-office.chartex+xml"]).saturating_sub(drawn_charts),
     );
     report.unsupported(Unsupported::Tables, count(&["spreadsheetml.table+xml"]));
     report.unsupported(

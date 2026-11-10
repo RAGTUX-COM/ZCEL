@@ -6,7 +6,8 @@
 //! Edits, applied in order: `rename=Old:New`, `add=Name`, `delete=Name`,
 //! `set=Sheet!A1:text`, `note=Sheet!A1:text`, `picture=Sheet!A1:file.png`
 //! (a picture with its corner at the cell), `nodrawings=Sheet` (every
-//! drawing taken off the sheet).
+//! drawing taken off the sheet), `insertrows=Sheet:3` (a blank row before
+//! row 3).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -74,6 +75,14 @@ fn main() -> ExitCode {
                 };
                 book.add_drawing(sheet, anchor, DrawingKind::Picture(picture.into()), None);
                 Ok(())
+            }),
+            "insertrows" => rest.split_once(':').map_or(Ok(()), |(sheet, row)| {
+                let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
+                let row: u32 = row.parse().map_err(|_| "bad row")?;
+                let edit = zcel_core::LineEdit::insert(zcel_core::Axis::Rows, row.max(1) - 1, 1);
+                book.edit_lines(sheet, edit)
+                    .map(drop)
+                    .map_err(|e| format!("{e:?}"))
             }),
             "nodrawings" => book
                 .sheet_by_name(rest)

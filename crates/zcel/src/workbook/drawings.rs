@@ -3,13 +3,16 @@
 //! draw, selection with handles, dragging to move and resize, and
 //! inserting a picture from a file.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     Context, CursorStyle, Div, MenuItem, MouseButton, MouseDownEvent, PathPromptOptions, Pixels,
     Point, Window, actions, canvas, div, prelude::*, px,
 };
+use zcel_core::chart::{Align, Mark};
 use zcel_core::{Drawing, DrawingId, DrawingKind, Picture, PictureFormat};
 
 use super::document::Notice;
@@ -27,10 +30,17 @@ const HANDLE: f32 = 7.;
 /// The smallest a drawing can be dragged to, in pixels.
 const MIN_SIDE: f32 = 8.;
 
+/// What a chart's layout was made for: the book's revision and the
+/// chart's width and height in pixels at 100%.
+type LaidOutFor = (u64, u32, u32);
+
 /// The images of the pictures drawn, decoded once each.
 #[derive(Default)]
 pub(super) struct DrawingUi {
     images: Vec<(Arc<Picture>, Arc<gpui::Image>)>,
+    /// Each chart on screen laid out, with the revision of the book and
+    /// the size (in pixels at 100%) the layout was made for.
+    charts: HashMap<DrawingId, (LaidOutFor, Rc<[Mark]>)>,
 }
 
 impl DrawingUi {
@@ -96,8 +106,14 @@ impl Workbook {
 
     /// The sheet's drawings, back to front, each clipped to the pane its
     /// corner is in so that scrolled ones pass under frozen cells.
-    pub(super) fn drawing_layer(&mut self, (w, h): (f32, f32), cx: &mut Context<Self>) -> Vec<Div> {
+    pub(super) fn drawing_layer(
+        &mut self,
+        (w, h): (f32, f32),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         if self.state.drawings().next().is_none() {
+            self.drawings.charts.clear();
             return Vec::new();
         }
         let (fw, fh) = (self.state.frozen_width(), self.state.frozen_height());
@@ -140,6 +156,29 @@ impl Workbook {
                     .size_full()
                     .into_any_element()
                 }),
+                DrawingKind::Chart(chart) => {
+                    let zoom = self.state.zoom();
+                    let key = (
+                        self.state.revision(),
+                        (rect.w / zoom).round() as u32,
+                        (rect.h / zoom).round() as u32,
+                    );
+                    let marks = match self.drawings.charts.get(&id) {
+                        Some((cached, marks)) if *cached == key => marks.clone(),
+                        _ => {
+                            let data = self.state.book.chart_data(self.state.sheet(), chart);
+                            let measure = |text: &str, size: f32, bold: bool| {
+                                f32::from(chart_line(window, text, size, bold, 0).width)
+                            };
+                            let size = (key.1 as f32, key.2 as f32);
+                            let marks: Rc<[Mark]> =
+                                zcel_core::chart::layout(chart, &data, size, &measure).into();
+                            self.drawings.charts.insert(id, (key, marks.clone()));
+                            marks
+                        }
+                    };
+                    Some(chart_canvas(marks, zoom).into_any_element())
+                }
                 DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
@@ -157,8 +196,10 @@ impl Workbook {
                         this.drawing_mouse_down(id, None, event, window, cx);
                     }),
                 )
-                // The frame hides the window's own handler from a release
-                // over it, which is where a drag of it ends.
+                // The frame hides the window's own handlers from the
+                // pointer while it is over it, which is where a drag of
+                // it runs and ends.
+                .on_mouse_move(cx.listener(Self::on_mouse_move))
                 .on_mouse_up(
                     MouseButton::Left,
                     cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
@@ -220,6 +261,7 @@ impl Workbook {
                                     this.drawing_mouse_down(id, Some(handle), event, window, cx);
                                 }),
                             )
+                            .on_mouse_move(cx.listener(Self::on_mouse_move))
                             .on_mouse_up(
                                 MouseButton::Left,
                                 cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
@@ -380,6 +422,124 @@ impl Workbook {
     }
 }
 
+/// One line of a chart's text, shaped at `size` pixels in `color`.
+fn chart_line(window: &Window, text: &str, size: f32, bold: bool, color: u32) -> gpui::ShapedLine {
+    let mut font = window.text_style().font();
+    if bold {
+        font.weight = gpui::FontWeight::BOLD;
+    }
+    // Shaping takes one line at a time.
+    let text = text.replace('\n', " ");
+    let run = gpui::TextRun {
+        len: text.len(),
+        font,
+        color: gpui::rgb(color).into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.into(), px(size), &[run], None)
+}
+
+/// The canvas that paints a chart's marks, `zoom` times their size.
+fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let at = |x: f32, y: f32| {
+                gpui::point(
+                    bounds.origin.x + px(x * zoom),
+                    bounds.origin.y + px(y * zoom),
+                )
+            };
+            let mask = gpui::ContentMask { bounds };
+            window.with_content_mask(Some(mask), |window| {
+                for mark in marks.iter() {
+                    match mark {
+                        Mark::Rect {
+                            x,
+                            y,
+                            w,
+                            h,
+                            fill,
+                            stroke,
+                        } => {
+                            let rect = gpui::Bounds::new(
+                                at(*x, *y),
+                                gpui::size(px(w * zoom), px(h * zoom)),
+                            );
+                            if let Some(fill) = fill {
+                                window.paint_quad(gpui::fill(rect, gpui::rgb(*fill)));
+                            }
+                            if let Some((color, width)) = stroke {
+                                window.paint_quad(gpui::outline(
+                                    rect,
+                                    gpui::rgb(*color),
+                                    gpui::BorderStyle::Solid,
+                                ));
+                                let _ = width;
+                            }
+                        }
+                        Mark::Line {
+                            points,
+                            color,
+                            width,
+                        } => {
+                            let mut path = gpui::PathBuilder::stroke(px(width * zoom));
+                            for (i, (x, y)) in points.iter().enumerate() {
+                                if i == 0 {
+                                    path.move_to(at(*x, *y));
+                                } else {
+                                    path.line_to(at(*x, *y));
+                                }
+                            }
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, gpui::rgb(*color));
+                            }
+                        }
+                        Mark::Polygon { points, fill } => {
+                            let mut path = gpui::PathBuilder::fill();
+                            for (i, (x, y)) in points.iter().enumerate() {
+                                if i == 0 {
+                                    path.move_to(at(*x, *y));
+                                } else {
+                                    path.line_to(at(*x, *y));
+                                }
+                            }
+                            path.close();
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, gpui::rgb(*fill));
+                            }
+                        }
+                        Mark::Text {
+                            x,
+                            y,
+                            text,
+                            size,
+                            bold,
+                            color,
+                            align,
+                        } => {
+                            let line = chart_line(window, text, size * zoom, *bold, *color);
+                            let width = f32::from(line.width) / zoom;
+                            let left = match align {
+                                Align::Start => *x,
+                                Align::Center => x - width / 2.,
+                                Align::End => x - width,
+                            };
+                            let line_height = px(size * zoom * 1.3);
+                            let _ = line.paint(at(left, *y), line_height, window, cx);
+                        }
+                    }
+                }
+            });
+        },
+    )
+    .size_full()
+}
+
 /// Whether a dropped or chosen file is a picture, by its extension.
 pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
     path.extension()
@@ -393,6 +553,7 @@ pub(super) fn is_picture_file(path: &std::path::Path) -> bool {
 fn placeholder(drawing: &Drawing) -> Div {
     let what = match &drawing.kind {
         DrawingKind::Picture(_) => "Picture",
+        DrawingKind::Chart(_) => "Chart",
         DrawingKind::Other(kind) => match &**kind {
             "graphicFrame" => "Chart",
             "pic" => "Linked picture",

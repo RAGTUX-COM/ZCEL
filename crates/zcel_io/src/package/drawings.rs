@@ -11,10 +11,11 @@ use std::sync::Arc;
 
 use zip::ZipArchive;
 
+use zcel_core::chart::Chart;
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
 
 use super::{
-    CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER,
+    CONTENT_TYPES, Child, Doc, Rels, THEME, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER,
     bytes_of, children, escape, local, malformed, rels_part, required, rewrite_zip, sheet_entries,
     split_element, text, zip_error,
 };
@@ -35,6 +36,7 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawing>>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
+    let accents = crate::styles::theme_accents(archive.read_entry(THEME).as_deref());
     // An image used twice is held once.
     let mut images: HashMap<String, Option<Arc<Picture>>> = HashMap::new();
     let mut out = HashMap::new();
@@ -70,11 +72,19 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
                 })
                 .clone()
         };
+        let mut chart = |rid: &str| -> Option<Arc<Chart>> {
+            let rel = part_rels.as_ref()?.by_id(rid)?;
+            if rel.external || !rel.kind.ends_with("/chart") {
+                return None;
+            }
+            let xml = archive.read_entry(&rel.part(dir_of(&part)))?;
+            crate::charts::read(&xml, accents).map(Arc::new)
+        };
         let drawings: Vec<LoadedDrawing> = doc
             .children
             .iter()
             .map(|child| {
-                let (name, description, anchor, kind) = read_anchor(child, &mut image);
+                let (name, description, anchor, kind) = read_anchor(child, &mut image, &mut chart);
                 LoadedDrawing {
                     name,
                     description,
@@ -101,6 +111,7 @@ fn dir_of(part: &str) -> &str {
 fn read_anchor(
     child: &Child,
     image: &mut dyn FnMut(&str) -> Option<Arc<Picture>>,
+    chart: &mut dyn FnMut(&str) -> Option<Arc<Chart>>,
 ) -> (String, Option<String>, Anchor, DrawingKind) {
     // Newer content comes wrapped with a fallback; its first choice has
     // the anchor.
@@ -196,6 +207,13 @@ fn read_anchor(
         "pic" => embedded(&object.xml)
             .and_then(|rid| image(&rid))
             .map_or_else(|| DrawingKind::Other("pic".into()), DrawingKind::Picture),
+        "graphicFrame" => relationship_ids(&object.xml)
+            .first()
+            .and_then(|rid| chart(rid))
+            .map_or_else(
+                || DrawingKind::Other("graphicFrame".into()),
+                DrawingKind::Chart,
+            ),
         other => DrawingKind::Other(other.into()),
     };
     (name, description, anchor, kind)
@@ -303,6 +321,29 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
         // An element the book read can go back if the part still has
         // every relationship it names.
         let bound: HashSet<String> = part_rels.all().into_iter().map(|r| r.id).collect();
+        // A chart whose ranges moved has them written into its part,
+        // whether or not the chart itself moved.
+        if merged && original.is_some() {
+            for drawing in book.drawings(sheet) {
+                let (DrawingKind::Chart(chart), Some((xml, _))) = (&drawing.kind, &drawing.source)
+                else {
+                    continue;
+                };
+                let Some(chart_part) = relationship_ids(xml)
+                    .first()
+                    .and_then(|rid| part_rels.by_id(rid))
+                    .filter(|rel| !rel.external && rel.kind.ends_with("/chart"))
+                    .map(|rel| rel.part(dir_of(&part)))
+                else {
+                    continue;
+                };
+                if let Some(new) = text(&mut zip, &chart_part)
+                    .and_then(|xml| crate::charts::with_formulas(&xml, &chart.formulas()))
+                {
+                    replaced.insert(chart_part, new.into_bytes());
+                }
+            }
+        }
         let mut anchors: Vec<Child> = Vec::new();
         for drawing in book.drawings(sheet) {
             if let Some((xml, was)) = &drawing.source
@@ -720,10 +761,14 @@ mod tests {
     #[test]
     fn an_anchor_is_read_with_its_name_text_and_size() {
         let mut asked = Vec::new();
-        let (name, description, anchor, kind) = read_anchor(&child(ANCHOR), &mut |rid| {
-            asked.push(rid.to_owned());
-            None
-        });
+        let (name, description, anchor, kind) = read_anchor(
+            &child(ANCHOR),
+            &mut |rid| {
+                asked.push(rid.to_owned());
+                None
+            },
+            &mut |_| None,
+        );
         assert_eq!(name, "Picture 1");
         assert_eq!(description.as_deref(), Some("a & b"));
         assert_eq!(asked, ["rId1"]);
@@ -742,7 +787,7 @@ mod tests {
     #[test]
     fn other_objects_and_wrapped_ones_are_known_by_name() {
         let frame = r#"<xdr:twoCellAnchor><xdr:from><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>11</xdr:col><xdr:colOff>3</xdr:colOff><xdr:row>16</xdr:row><xdr:rowOff>4</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>"#;
-        let (name, _, anchor, kind) = read_anchor(&child(frame), &mut |_| None);
+        let (name, _, anchor, kind) = read_anchor(&child(frame), &mut |_| None, &mut |_| None);
         assert_eq!(name, "Chart 1");
         assert_eq!(kind, DrawingKind::Other("graphicFrame".into()));
         assert!(matches!(
@@ -759,7 +804,7 @@ mod tests {
             frame.replace("graphicFrame", "sp"),
             frame
         );
-        let (_, _, anchor, kind) = read_anchor(&child(&wrapped), &mut |_| None);
+        let (_, _, anchor, kind) = read_anchor(&child(&wrapped), &mut |_| None, &mut |_| None);
         assert_eq!(kind, DrawingKind::Other("sp".into()));
         let to = Anchor::TwoCell {
             from: Marker::new(0, 5, 0, 6),
@@ -772,7 +817,10 @@ mod tests {
         let moved_xml = moved(&wrapped, &to);
         assert_eq!(moved_xml.matches("<xdr:col>0</xdr:col>").count(), 2);
         assert_eq!(moved_xml.matches("<xdr:rowOff>8</xdr:rowOff>").count(), 2);
-        assert_eq!(read_anchor(&child(&moved_xml), &mut |_| None).2, to);
+        assert_eq!(
+            read_anchor(&child(&moved_xml), &mut |_| None, &mut |_| None).2,
+            to
+        );
         assert!(
             moved_xml.contains(r#"<a:ext cx="0" cy="0"/>"#),
             "no size to set"
@@ -788,7 +836,10 @@ mod tests {
             size: Some((457200, 914400)),
         };
         let xml = moved(ANCHOR, &to);
-        assert_eq!(read_anchor(&child(&xml), &mut |_| None).2, to);
+        assert_eq!(
+            read_anchor(&child(&xml), &mut |_| None, &mut |_| None).2,
+            to
+        );
         assert!(xml.contains(r#"descr="a &amp; b""#));
         assert!(xml.contains(r#"<a:off x="609600" y="381000"/>"#));
         assert!(xml.contains(r#"r:embed="rId1""#));
@@ -797,7 +848,7 @@ mod tests {
     #[test]
     fn one_cell_and_absolute_anchors_move_too() {
         let one = r#"<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="100" cy="200"/><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="5" name="Box"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="100" cy="200"/></a:xfrm></xdr:spPr></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>"#;
-        let (name, _, anchor, _) = read_anchor(&child(one), &mut |_| None);
+        let (name, _, anchor, _) = read_anchor(&child(one), &mut |_| None, &mut |_| None);
         assert_eq!(name, "Box");
         assert_eq!(
             anchor,
@@ -811,7 +862,10 @@ mod tests {
             size: (300, 400),
         };
         let xml = moved(one, &to);
-        assert_eq!(read_anchor(&child(&xml), &mut |_| None).2, to);
+        assert_eq!(
+            read_anchor(&child(&xml), &mut |_| None, &mut |_| None).2,
+            to
+        );
         assert!(xml.contains(r#"<a:ext cx="300" cy="400"/>"#));
         assert_eq!(shape_ids(&xml), [5]);
         assert_eq!(relationship_ids(ANCHOR), ["rId1"]);
@@ -823,7 +877,7 @@ mod tests {
             size: (31, 41),
         };
         assert_eq!(
-            read_anchor(&child(&moved(absolute, &to)), &mut |_| None).2,
+            read_anchor(&child(&moved(absolute, &to)), &mut |_| None, &mut |_| None).2,
             to
         );
     }

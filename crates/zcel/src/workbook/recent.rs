@@ -19,6 +19,11 @@ const MAX_RECENT: usize = 10;
 /// Where zcel keeps its own files: the platform's configuration
 /// directory, under `zcel`.
 pub fn config_dir() -> Option<PathBuf> {
+    // `ZCEL_CONFIG_DIR` puts it elsewhere, so that a run made to check
+    // something neither sees nor leaves another run's recovery copies.
+    if let Some(dir) = std::env::var_os("ZCEL_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let home = PathBuf::from(home);
     let dir = if cfg!(target_os = "macos") {
