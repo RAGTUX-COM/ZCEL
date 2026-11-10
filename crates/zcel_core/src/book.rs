@@ -12,6 +12,7 @@ use crate::{
 };
 use crate::{CellStyle, ConditionalRule, StylePatch};
 
+mod protection;
 mod rich;
 mod styles;
 mod table_edit;
@@ -63,6 +64,9 @@ pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, DataField, PivotError, PivotField, PivotLine, PivotOutput, PivotSnapshot,
     PivotSource, PivotStyleInfo, PivotTable,
+};
+pub use protection::{
+    PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
 pub use sparklines::{
@@ -264,6 +268,10 @@ impl Cell {
 #[derive(Debug, Clone, Default)]
 struct Grid {
     cells: cells::Cells,
+    /// The sheet's protection and the ranges it leaves editable (see
+    /// `protection.rs`).
+    protection: Option<protection::SheetProtection>,
+    protected_ranges: Vec<protection::ProtectedRange>,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -477,6 +485,8 @@ pub struct Book {
     /// The theme and table styles tables are drawn with, and the styles
     /// resolved from them (see `table_styles.rs`).
     table_looks: derived::Derived<table_styles::TableLooks, table_styles::ResolvedStyles>,
+    /// The workbook's protection (see `protection.rs`).
+    workbook_protection: Option<protection::WorkbookProtection>,
     /// Indexes over ranges that lookups search, dropped as the cells in
     /// them change (see `Book::take`, `Book::set_result` and
     /// `Book::forget_spilled_lookups`).
@@ -511,6 +521,7 @@ impl Book {
             tables: Vec::new(),
             externals: Vec::new(),
             table_looks: derived::Derived::default(),
+            workbook_protection: None,
             dependents: deps::Readers::default(),
             names: Vec::new(),
             calc: calc::Calc::default(),

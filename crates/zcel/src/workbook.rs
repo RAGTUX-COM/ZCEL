@@ -223,6 +223,7 @@ mod pivots;
 mod plain;
 mod preview;
 mod print;
+mod protection;
 mod recent;
 mod recovery;
 mod rich;
@@ -499,6 +500,8 @@ pub struct Workbook {
     conditional: conditional::ConditionalUi,
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
+    /// The protection dialogs.
+    protection: protection::ProtectionUi,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
     /// The pointer rests on the selection's edge, where a drag moves it.
@@ -589,6 +592,7 @@ impl Workbook {
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
+            protection: protection::ProtectionUi::new(cx),
         }
     }
 
@@ -614,6 +618,7 @@ impl Workbook {
             || self.calc_ui.dialog.is_some()
             || self.print_ui.is_modal()
             || self.tables.is_modal()
+            || self.protection.dialog.is_some()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -632,6 +637,10 @@ impl Workbook {
         f(&mut self.state);
         if self.state.revision() != revision {
             self.notice = None;
+        }
+        // What protection refused is said, not done.
+        if let Some(refusal) = self.state.take_refusal() {
+            self.notice = Some(Notice::error(refusal));
         }
         self.sync_siblings(cx);
         cx.notify();
@@ -2467,6 +2476,7 @@ impl Render for Workbook {
         let root = self.print_actions(root, cx);
         self.print_start_up(window, cx);
         let root = self.table_actions(root, cx);
+        let root = self.protection_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
@@ -2487,6 +2497,7 @@ impl Render for Workbook {
         let preview = self.render_preview(window, cx);
         let page_setup = self.render_page_setup(window, cx);
         let table_popups = self.render_table_popups(window, cx);
+        let protection_dialog = self.render_protection_dialog(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2514,6 +2525,7 @@ impl Render for Workbook {
             .children(preview)
             .children(page_setup)
             .children(table_popups)
+            .children(protection_dialog)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2771,6 +2783,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Delete Cells, Shift Up", DeleteCellsUp),
                 MenuItem::action("Delete Cells, Shift Left", DeleteCellsLeft),
             ])
+            .chain(protection::menu_items())
             .collect(),
         },
         Menu {

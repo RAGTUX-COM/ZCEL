@@ -72,23 +72,17 @@ pub(crate) fn survey(
     }
     report.unsupported(Unsupported::Shapes, shapes);
 
-    // The workbook part: protection.
-    let workbook = archive.read_entry("xl/workbook.xml").unwrap_or_default();
-    if !elements(&workbook, "workbookProtection").is_empty() {
-        report.unsupported(Unsupported::WorkbookProtection, 1);
-    }
     // Print settings are the book's; pictures in headers are not.
     let mut printing: Vec<String> = Vec::new();
 
     // Each worksheet part.
-    let (mut sparklines, mut protected, mut objects, mut controls) = (0, 0, 0, 0);
+    let (mut sparklines, mut objects, mut controls) = (0, 0, 0);
     for (name, entry) in archive.sheet_entries().unwrap_or_default() {
         let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
         let found = scan_sheet(xml.as_bytes());
         sparklines += found.sparklines;
-        protected += usize::from(found.protected);
         objects += found.objects;
         controls += found.controls;
         if found.printing && !printing.contains(&name) {
@@ -101,14 +95,12 @@ pub(crate) fn survey(
     report.unsupported(Unsupported::EmbeddedObjects, objects);
     report.unsupported(Unsupported::FormControls, controls);
     report.unsupported(Unsupported::PrintSettings, printing.len());
-    report.unsupported(Unsupported::SheetProtection, protected);
 }
 
 /// What a worksheet part holds that the book does not.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct SheetSurvey {
     sparklines: usize,
-    protected: bool,
     objects: usize,
     controls: usize,
     /// Pictures in the header or footer (`&G`, `<legacyDrawingHF>`).
@@ -128,7 +120,6 @@ fn scan_sheet(source: impl BufRead) -> SheetSurvey {
                 let name = e.local_name();
                 match name.as_ref() {
                     "sparklineGroup" => out.sparklines += 1,
-                    "sheetProtection" => out.protected = true,
                     "oleObject" => out.objects += 1,
                     "control" => out.controls += 1,
                     "legacyDrawingHF" | "drawingHF" => out.printing = true,
@@ -214,7 +205,6 @@ mod tests {
             scan_sheet(xml.as_bytes()),
             SheetSurvey {
                 sparklines: 2,
-                protected: true,
                 objects: 0,
                 controls: 0,
                 printing: true,

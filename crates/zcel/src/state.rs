@@ -49,6 +49,7 @@ use links::LinkStep;
 mod drawings;
 mod notes;
 mod pivots;
+mod protection;
 #[cfg(test)]
 mod rich;
 mod sparklines;
@@ -430,6 +431,10 @@ pub struct GridState {
     /// Table styles and stripes of the cells drawn, until the sheet
     /// changes (see `tables.rs`).
     table_looks: std::cell::RefCell<tables::TableLookCache>,
+    /// What protection last refused, for the window to say, and how many
+    /// times it has (see `protection.rs`).
+    refusal: Option<String>,
+    refusals: u64,
 }
 
 impl GridState {
@@ -501,6 +506,8 @@ impl GridState {
             active_pane: zcel_core::PaneId::BottomRight,
             full_view: (DEFAULT_ROW_H, 100.),
             table_looks: Default::default(),
+            refusal: None,
+            refusals: 0,
         };
         // Splits the file kept, in this view's pixels.
         for sheet in state.book.sheet_ids() {
@@ -671,6 +678,9 @@ impl GridState {
     /// Adds a sheet after the current one and shows it, as one undoable
     /// step (undo takes the sheet out; redo brings the same sheet back).
     pub fn add_sheet(&mut self) {
+        if self.refuse_structure() {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -697,6 +707,9 @@ impl GridState {
     /// Copies the current sheet to a new one after it and shows the copy,
     /// as one undoable step.
     pub fn duplicate_sheet(&mut self) -> Result<(), SheetError> {
+        if self.refuse_structure() {
+            return Ok(());
+        }
         if !self.commit() {
             return Ok(());
         }
@@ -710,6 +723,9 @@ impl GridState {
     /// Moves `sheet` to position `index` in tab order, as one undoable
     /// step.
     pub fn move_sheet(&mut self, sheet: SheetId, index: usize) {
+        if self.refuse_structure() {
+            return;
+        }
         let ids = self.book.sheet_ids();
         let Some(from) = ids.iter().position(|s| *s == sheet) else {
             return;
@@ -725,6 +741,9 @@ impl GridState {
 
     /// Hides the current sheet, showing a neighbour, as one undoable step.
     pub fn hide_sheet(&mut self) -> Result<(), SheetError> {
+        if self.refuse_structure() {
+            return Ok(());
+        }
         if !self.commit() {
             return Ok(());
         }
@@ -744,6 +763,9 @@ impl GridState {
 
     /// Shows a hidden sheet again and switches to it, as one undoable step.
     pub fn unhide_sheet(&mut self, sheet: SheetId) {
+        if self.refuse_structure() {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -775,6 +797,9 @@ impl GridState {
     /// Colours the current sheet's tab (`None` takes the colour off), as
     /// one undoable step.
     pub fn set_tab_color(&mut self, color: Option<zcel_core::Color>) {
+        if self.refuse_structure() {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -791,6 +816,9 @@ impl GridState {
     /// are rewritten; older steps keep the old name, which is the name
     /// again by the time they are undone.
     pub fn rename_sheet(&mut self, name: &str) -> Result<(), SheetError> {
+        if self.refuse_structure() {
+            return Ok(());
+        }
         let old = self.book.sheet_name(self.sheet).to_owned();
         if old == name {
             return Ok(());
@@ -808,6 +836,9 @@ impl GridState {
     /// undone; the steps that touched the sheet leave the history and the
     /// rest stay.
     pub fn remove_sheet(&mut self) -> Result<(), SheetError> {
+        if self.refuse_structure() {
+            return Ok(());
+        }
         let gone = self.sheet;
         let next = self.neighbour_tab(gone);
         self.editor = None;
@@ -868,6 +899,13 @@ impl GridState {
     /// Records a step, keeping the last [`MAX_UNDO`]; a new step makes the
     /// undone ones unreachable.
     fn push_change(&mut self, change: Change) {
+        // The one way changes are recorded is where protection stops
+        // them: a step it does not allow is put back at once.
+        if let Some(reason) = self.protection_refusal(&change) {
+            let _ = self.revert(change);
+            self.refuse(reason);
+            return;
+        }
         self.undo.push(change);
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
@@ -899,6 +937,10 @@ impl GridState {
     pub fn formula_text(&self) -> Cow<'_, str> {
         if let Some(e) = &self.editor {
             return Cow::Borrowed(e.buffer.text());
+        }
+        // A protected sheet keeps a hidden formula out of sight.
+        if self.formula_hidden(self.active) && self.book.is_formula(self.sheet, self.active) {
+            return Cow::Borrowed("");
         }
         if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
             let formula = self.input(block.start).unwrap_or_default();
@@ -1616,6 +1658,9 @@ impl GridState {
     /// Mouse press on a cell. While typing a formula where a reference fits,
     /// this inserts (or with Shift, extends) a reference instead of selecting.
     pub fn click(&mut self, cell: CellRef, extend: bool) {
+        if self.editor.is_none() && !self.selectable(cell) {
+            return;
+        }
         if let Some(editor) = &mut self.editor
             && (editor.point.is_some() || editor.wants_reference())
         {
@@ -1670,6 +1715,15 @@ impl GridState {
     /// Arrow keys. While typing a formula they point at a reference; in
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
+        let before = (self.anchor, self.extent, self.active, self.origin);
+        self.arrow_unchecked(dir, extend);
+        // A protected sheet may keep the selection off some cells.
+        if self.editor.is_none() && !self.selectable(self.active) {
+            (self.anchor, self.extent, self.active, self.origin) = before;
+        }
+    }
+
+    fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
         // A selected drawing is what the arrows move, a pixel a press.
         if self.drawing.is_some() && self.editor.is_none() {
@@ -1991,6 +2045,9 @@ impl GridState {
                 e.point = None;
             }
             None => {
+                if self.refuse_entry() {
+                    return;
+                }
                 self.editor = Some(Editor::new(
                     text,
                     EditKind::Enter,
@@ -2024,6 +2081,9 @@ impl GridState {
                 e.point = None;
             }
             None => {
+                if self.refuse_entry() {
+                    return;
+                }
                 let text = self.input(self.active).unwrap_or_default();
                 self.editor = Some(Editor::new(text, EditKind::Edit, (self.sheet, self.active)));
                 self.scroll_into_view(self.active);
@@ -2079,7 +2139,11 @@ impl GridState {
             // An entry with line breaks turns on Wrap Text, as in Excel,
             // in the same undo step.
             let wrap = text.contains('\n') && !self.style_at(at).wraps();
+            let refusals = self.refusal_count();
             self.apply(vec![(sheet, at, text)]);
+            if self.refusal_count() != refusals {
+                return true;
+            }
             // A table beside the cell grows over it.
             self.after_table_edit(sheet, at);
             if wrap {
@@ -2233,7 +2297,7 @@ impl GridState {
     }
 
     fn edit_lines(&mut self, edit: LineEdit) -> Result<(), LinesError> {
-        if !self.commit() {
+        if !self.commit() || self.refuse_deleting(&edit) {
             return Ok(());
         }
         let view = self.view();

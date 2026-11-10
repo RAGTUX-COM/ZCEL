@@ -105,6 +105,11 @@ impl SortUndo {
         self.sheet
     }
 
+    /// The rows sorted.
+    pub fn range(&self) -> CellRange {
+        self.range
+    }
+
     /// Whether the sort left every row where it was.
     pub fn is_noop(&self) -> bool {
         self.rows.is_empty()

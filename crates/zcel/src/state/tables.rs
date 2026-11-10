@@ -50,6 +50,24 @@ pub(super) struct TableLookCache {
 /// Rows of band counts kept at most; past this the cache starts over.
 const MAX_BANDS: usize = 100_000;
 
+impl TablesUndo {
+    /// Whether the tables now differ from these only in their filters, as
+    /// filtering a table changes them.
+    pub(super) fn only_filters_differ(&self, book: &Book) -> bool {
+        let strip = |t: &Table| {
+            let mut t = t.clone();
+            t.filter = None;
+            t
+        };
+        self.tables.len() == book.tables().len()
+            && self
+                .tables
+                .iter()
+                .zip(book.tables())
+                .all(|(a, b)| strip(a) == strip(b))
+    }
+}
+
 impl GridState {
     pub(super) fn tables_undo(&self) -> TablesUndo {
         TablesUndo {
@@ -400,6 +418,10 @@ impl GridState {
     /// a formula in an empty table column fills the column. Either joins
     /// the typing's undo step.
     pub(super) fn after_table_edit(&mut self, sheet: SheetId, at: CellRef) {
+        // Tables on a protected sheet stay as they are.
+        if self.book.active_protection(sheet).is_some() {
+            return;
+        }
         let plan = self
             .book
             .plan_growth(sheet, at)

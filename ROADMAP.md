@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 741 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 752 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1472,8 +1472,44 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   indexed run colours are written back as rgb; phonetic guides
   survive a save but are not shown, and that survival was not checked
   in Excel for want of a fixture.
-- **M** Sheet and workbook protection enforced in the UI; encrypted files
-  rejected with a clear message.
+- **M** ~~Sheet and workbook protection enforced in the UI; encrypted files
+  rejected with a clear message.~~ Done 2026-11-09. Model
+  (`zcel_core/src/book/protection.rs`): `SheetProtection` with every
+  allowed-action flag and a password, `ProtectedRange` for the ranges
+  users may edit, `WorkbookProtection` for structure and windows, and
+  `PasswordHash` for the legacy 16-bit hash and the salted, spun
+  SHA-512/384/256 and MD5 ones (new passwords get SHA-512 with 100,000
+  spins). `sheetProtection`, `protectedRanges` and `workbookProtection`
+  are read and written by the book with hashes kept as written
+  (`zcel_io/src/protection.rs`). Enforcement goes through one choke
+  point, `GridState::push_change` (`state/protection.rs`): a step is
+  put back at once and refused, with a message in the status bar,
+  when on a protected sheet it writes a locked cell, formats, merges,
+  changes conditional formats or validation, inserts or deletes
+  lines, sorts locked cells, filters, changes tables or pivot tables,
+  adds links, touches notes, drawings or sparklines, or resizes or
+  hides lines, each as the sheet's flags allow; typing on a locked
+  cell is refused before the editor opens; with the structure locked,
+  adding, copying, deleting, renaming, moving, hiding, showing or
+  recolouring a sheet is refused; hidden formulas are blank in the
+  formula bar; the select-locked and select-unlocked flags apply to
+  clicks and arrows. Commands in the Sheet menu: Protect Sheet…
+  (password typed twice, the allowances as checkboxes), Unprotect
+  Sheet…, Protect Workbook…, Unprotect Workbook…. Checked with Excel:
+  zcel verifies Excel's SHA-512 hashes, Excel accepts the hash zcel
+  writes (a wrong password leaves the sheet protected, the right one
+  unprotects it), and the 16-bit hash matches openpyxl's. Encrypted
+  files: an OLE file holding `EncryptedPackage` is refused as a
+  password-protected workbook zcel cannot open yet, apart from an
+  `.xls` under an `.xlsx` name and from a damaged file; the fixture
+  was encrypted with msoffcrypto-tool and Excel asks for its password.
+  Gaps: ranges with a password of their own cannot be unlocked (they
+  stay locked); Format Cells can still flip the Locked flag where
+  formatting is allowed; arrow keys stop at cells that may not be
+  selected instead of skipping them; protected ranges do not follow
+  row and column edits; live drags (a column's width, a drawing) snap
+  back on release instead of being refused up front; protecting is
+  not undoable and clears the undo history, as in Excel.
 - **L** Accessibility tree once GPUI exposes one. Still waiting, checked
   2026-11-09: GPUI 0.2.2 has no accessibility API (no AccessKit, no
   role or label on elements), so there is nothing to hang a tree on.

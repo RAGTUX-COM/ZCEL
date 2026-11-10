@@ -19,9 +19,6 @@ pub enum Unsupported {
     FormControls,
     /// Sheets with pictures in their headers or footers.
     PrintSettings,
-    /// Protected sheets.
-    SheetProtection,
-    WorkbookProtection,
 }
 
 impl Unsupported {
@@ -53,8 +50,6 @@ impl Unsupported {
             Self::EmbeddedObjects => noun("embedded object", "embedded objects"),
             Self::FormControls => noun("form control", "form controls"),
             Self::PrintSettings => sheets("pictures in headers and footers"),
-            Self::SheetProtection => sheets("protection"),
-            Self::WorkbookProtection => "workbook protection".to_owned(),
         }
     }
 }
@@ -173,7 +168,6 @@ impl fmt::Display for Warning {
 fn are(what: Unsupported, count: usize) -> &'static str {
     let singular = match what {
         Unsupported::PrintSettings => false,
-        Unsupported::WorkbookProtection | Unsupported::SheetProtection => true,
         _ => count == 1,
     };
     if singular { "is" } else { "are" }
