@@ -304,7 +304,7 @@ pub(super) struct ConditionalUi {
     second: TextBuffer,
     first_focus: FocusHandle,
     second_focus: FocusHandle,
-    /// The format chosen: a preset by index, or [`PRESETS.len()`] for
+    /// The format chosen: a preset by index, or `PRESETS.len()` for
     /// `custom_format`.
     preset: usize,
     custom_format: Option<StylePatch>,

@@ -185,7 +185,7 @@ impl GridState {
         self.sort_filter_column_in(&FilterScope::Sheet, col, descending)
     }
 
-    /// [`GridState::sort_filter_column`] for the filter `scope` names.
+    /// `Self::sort_filter_column` for the filter `scope` names.
     pub fn sort_filter_column_in(
         &mut self,
         scope: &FilterScope,
@@ -264,7 +264,7 @@ impl GridState {
         self.book.filter_values(self.sheet, col)
     }
 
-    /// [`GridState::filter_values`] for the filter `scope` names.
+    /// `Self::filter_values` for the filter `scope` names.
     pub fn filter_values_in(&self, scope: &FilterScope, col: u32) -> (Vec<String>, bool) {
         self.book.filter_values_in(self.sheet, scope, col)
     }
@@ -276,7 +276,7 @@ impl GridState {
         self.filter_column_kind_in(&FilterScope::Sheet, col)
     }
 
-    /// [`GridState::filter_column_kind`] for the filter `scope` names.
+    /// `Self::filter_column_kind` for the filter `scope` names.
     pub fn filter_column_kind_in(&self, scope: &FilterScope, col: u32) -> FilterKind {
         let Some(data) = self.filter_in(scope).and_then(AutoFilter::data) else {
             return FilterKind::Text;
@@ -313,7 +313,7 @@ impl GridState {
         self.set_column_filter_in(&FilterScope::Sheet, col, filter);
     }
 
-    /// [`GridState::set_column_filter`] for the filter `scope` names.
+    /// `Self::set_column_filter` for the filter `scope` names.
     pub fn set_column_filter_in(
         &mut self,
         scope: &FilterScope,

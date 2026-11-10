@@ -41,8 +41,20 @@ fix:
     cargo clippy --workspace --all-targets --fix --allow-dirty -- -D warnings
     cargo fmt --all
 
-# Everything CI checks: formatting, lints, build and tests
-ci: lint build test
+# Build the API docs, failing on any rustdoc warning as CI does
+doc-check:
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+
+# Check advisories, licences and sources against deny.toml (cargo-deny, from nix if not installed)
+deny:
+    if command -v cargo-deny > /dev/null; then cargo deny check; else nix-shell -p cargo-deny --run "cargo deny check"; fi
+
+# Check the code still builds on the minimum supported Rust (`rust-version` in Cargo.toml)
+msrv:
+    cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" check --workspace --all-targets --locked
+
+# Everything CI checks: formatting, lints, docs, build and tests
+ci: lint doc-check build test
 
 # Drive Excel for Mac as the oracle: `just oracle open book.xlsx`, `dump`, `resave`, `quit`
 oracle *args:

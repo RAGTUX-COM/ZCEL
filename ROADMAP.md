@@ -1547,9 +1547,21 @@ support.
 - **M** Release workflow: tag-driven builds for all three platforms with
   artefacts attached to a GitHub release, `cargo-dist` or a custom workflow,
   a CHANGELOG, a semver policy.
-- **S** `[profile.release]` tuning (lto, codegen-units, strip, panic=abort),
+- **S** ~~`[profile.release]` tuning (lto, codegen-units, strip, panic=abort),
   a pinned toolchain or an MSRV job, `cargo deny` for advisories and licences,
-  `cargo doc -D warnings`, coverage.
+  `cargo doc -D warnings`, coverage.~~ Done 2026-11-10. The release profile
+  uses thin LTO, one codegen unit, strip and panic=abort (the macOS binary
+  went from 18.8 MB to 14.4 MB, and a clean release build takes about 3.5
+  minutes); benches keep a quick-to-build profile. CI gained `rustdoc` (-D
+  warnings), `MSRV (1.88)`, `cargo deny` and a coverage job (cargo-llvm-cov,
+  reported in the log and as an lcov artefact, not enforced). `deny.toml`
+  allows MPL-2.0, CC0-1.0 and NCSA as well as the permissive licences, and
+  fails on "unmaintained" notices only for direct dependencies; the ten
+  unmaintained crates all arrive through gpui or image. One exception:
+  ttf-parser (RUSTSEC-2026-0192), which usvg needs as well as our PDF fonts.
+  The crates are marked `publish = false`. Recipes: `just doc-check`,
+  `just deny`, `just msrv`. Gaps: no coverage threshold yet, and the
+  new CI jobs have not run on GitHub yet.
 - **S** Track gpui upstream to drop the `libc` pin; Dependabot ignores `libc`
   until then. Watch the future-incompatibility warnings for `block` and
   `proc-macro-error2` pulled in by gpui.
