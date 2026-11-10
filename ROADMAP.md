@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 723 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 725 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1444,7 +1444,13 @@ unchanged, tables and charts render, and the user can print or export a PDF.
 - **M** Rich text runs in cells (read, render, write; editing later).
 - **M** Sheet and workbook protection enforced in the UI; encrypted files
   rejected with a clear message.
-- **L** Accessibility tree once GPUI exposes one.
+- **L** Accessibility tree once GPUI exposes one. Still waiting, checked
+  2026-11-09: GPUI 0.2.2 has no accessibility API (no AccessKit, no
+  role or label on elements), so there is nothing to hang a tree on.
+  When it comes, the grid's cells are painted on a canvas rather than
+  built as elements (M5), so the tree will have to be made from
+  `GridState` (the cells on screen, the selection, the entry), not
+  from the element tree.
 
 ### M7. Ship it: packaging, releases, documentation
 
