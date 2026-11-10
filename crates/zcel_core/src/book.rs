@@ -266,6 +266,8 @@ struct Grid {
     /// The sheet shows formulas and the inputs of other cells in place
     /// of their values (`showFormulas="1"`).
     show_formulas: bool,
+    /// The view's split into panes that scroll on their own, if any.
+    split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
     merges: Indexed<CellRange>,
     /// Hyperlinks and the cells each covers, which never overlap.

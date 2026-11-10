@@ -58,6 +58,9 @@ pub use tables::TableOption;
 mod clipboard;
 mod formula_aids;
 mod print;
+mod shared;
+mod split;
+pub use split::{SPLIT_BAR, Split};
 mod shortcuts;
 mod stats;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
@@ -258,7 +261,11 @@ struct View {
     active: CellRef,
     anchor: CellRef,
     extent: CellRef,
+    /// The scroll position, of the bottom-right pane when split.
     origin: CellRef,
+    split: Option<Split>,
+    /// The pane last worked in, when split.
+    pane: zcel_core::PaneId,
 }
 
 /// How an in-progress edit was started, which decides what arrow keys do.
@@ -369,8 +376,8 @@ pub struct GridState {
     tab_origin: Option<u32>,
     /// Why the last commit was refused, e.g. a formula syntax error.
     error: Option<String>,
-    undo: Vec<Change>,
-    redo: Vec<Change>,
+    undo: shared::History,
+    redo: shared::History,
     clip: Option<Clip>,
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
@@ -404,6 +411,15 @@ pub struct GridState {
     conditional: std::cell::RefCell<conditional::LookCache>,
     /// What the status bar last added up (see `stats.rs`).
     stats: std::cell::RefCell<stats::StatsCache>,
+    /// The view's split into panes, with each band's scroll position as
+    /// last filed (see `split.rs`).
+    split: Option<Split>,
+    /// The pane `origin` and the viewport are that of now, and the one the
+    /// keyboard works in.
+    pane: zcel_core::PaneId,
+    active_pane: zcel_core::PaneId,
+    /// The whole cell area, height and width, before a split cuts it.
+    full_view: (f32, f32),
     /// Table styles and stripes of the cells drawn, until the sheet
     /// changes (see `tables.rs`).
     table_looks: std::cell::RefCell<tables::TableLookCache>,
@@ -432,6 +448,8 @@ impl GridState {
                         anchor: v.selection.start,
                         extent: v.selection.end,
                         origin: v.top_left,
+                        split: None,
+                        pane: zcel_core::PaneId::BottomRight,
                     },
                 ))
             })
@@ -442,6 +460,8 @@ impl GridState {
             anchor: a1,
             extent: a1,
             origin: a1,
+            split: None,
+            pane: zcel_core::PaneId::BottomRight,
         });
         let mut state = Self {
             sheet,
@@ -454,8 +474,8 @@ impl GridState {
             editor: None,
             tab_origin: None,
             error: None,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            undo: shared::History::default(),
+            redo: shared::History::default(),
             clip: None,
             revision: 0,
             resizes: 0,
@@ -469,8 +489,36 @@ impl GridState {
             validating: validation::Validating::default(),
             conditional: Default::default(),
             stats: Default::default(),
+            split: None,
+            pane: zcel_core::PaneId::BottomRight,
+            active_pane: zcel_core::PaneId::BottomRight,
+            full_view: (DEFAULT_ROW_H, 100.),
             table_looks: Default::default(),
         };
+        // Splits the file kept, in this view's pixels.
+        for sheet in state.book.sheet_ids() {
+            let Some(file) = state.book.sheet_split(sheet) else {
+                continue;
+            };
+            if !state.book.frozen(sheet).is_none() {
+                continue;
+            }
+            if sheet == state.sheet {
+                let origin = state.origin;
+                state.split = state.split_from_file(sheet, &file, origin);
+                state.active_pane = file.active;
+            } else if let Some(view) = state.views.get(&sheet).copied() {
+                let split = state.split_from_file(sheet, &file, view.origin);
+                state.views.insert(
+                    sheet,
+                    View {
+                        split,
+                        pane: file.active,
+                        ..view
+                    },
+                );
+            }
+        }
         state.origin = state.clamp_origin(state.origin);
         state
     }
@@ -489,6 +537,8 @@ impl GridState {
                     top_left: v.origin,
                 }),
             );
+            let split = v.split.map(|s| self.split_to_file(sheet, &s, v.pane));
+            self.book.set_sheet_split(sheet, split);
         }
         self.book.set_active_sheet(Some(self.sheet));
     }
@@ -537,21 +587,37 @@ impl GridState {
     }
 
     fn view(&self) -> View {
+        let split = self.split();
         View {
             sheet: self.sheet,
             active: self.active,
             anchor: self.anchor,
             extent: self.extent,
-            origin: self.origin,
+            origin: split.map_or(self.origin, |s| CellRef::new(s.rows[1], s.cols[1])),
+            split,
+            pane: self.active_pane,
         }
     }
 
+    /// Goes back to `view`. On the sheet shown a split stays as it is
+    /// (undo puts back the selection, not the panes).
     fn restore(&mut self, view: View) {
+        let keep_panes = view.sheet == self.sheet && self.split.is_some();
         self.sheet = view.sheet;
         self.active = view.active;
         self.anchor = view.anchor;
         self.extent = view.extent;
-        self.origin = self.clamp_origin(view.origin);
+        if keep_panes {
+            self.origin = self.clamp_origin(self.origin);
+        } else {
+            self.split = view.split;
+            self.pane = zcel_core::PaneId::BottomRight;
+            self.origin = view.origin;
+            let (height, width) = self.full_view;
+            self.set_full_view(height, width);
+            self.origin = self.clamp_origin(self.origin);
+            self.activate_pane(view.pane);
+        }
         self.tab_origin = None;
         self.drawing = None;
     }
@@ -580,6 +646,8 @@ impl GridState {
             anchor: a1,
             extent: a1,
             origin: a1,
+            split: None,
+            pane: zcel_core::PaneId::BottomRight,
         });
         self.restore(view);
     }
@@ -965,8 +1033,7 @@ impl GridState {
     /// Tells the state how tall and wide the cell area is, in pixels,
     /// frozen rows and columns included.
     pub fn set_viewport(&mut self, height: f32, width: f32) {
-        self.viewport_height = height.max(MIN_ROW_H);
-        self.viewport_width = width.max(MIN_COL_WIDTH);
+        self.set_full_view(height.max(MIN_ROW_H), width.max(MIN_COL_WIDTH));
         self.origin = self.clamp_origin(self.origin);
     }
 
@@ -2038,6 +2105,8 @@ impl GridState {
             anchor: cell,
             extent: cell,
             origin: CellRef::new(0, 0),
+            split: None,
+            pane: zcel_core::PaneId::BottomRight,
         });
         view.active = cell;
         view.anchor = cell;
