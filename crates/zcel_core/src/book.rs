@@ -25,6 +25,7 @@ mod conditional;
 mod deps;
 use deps::FastMap;
 mod derived;
+mod drawings;
 mod filter;
 mod hidden;
 mod links;
@@ -33,6 +34,7 @@ mod merges;
 mod names;
 mod notes;
 mod sort;
+mod sparklines;
 mod spatial;
 mod spill;
 mod validation;
@@ -40,6 +42,10 @@ mod views;
 
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
+pub use drawings::{
+    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
+    LoadedDrawing, Marker, Picture, PictureFormat,
+};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope,
     FilterSnapshot, SortState,
@@ -49,6 +55,10 @@ pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use notes::{Note, NoteSnapshot, Reply};
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use sparklines::{
+    AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
+    SparklineSnapshot, Sparklines, layout as sparkline_layout,
+};
 pub use table_edit::{TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, valid_table_name};
 pub use table_styles::{
     OFFICE_THEME, TableElement, TableFormat, TableLooks, TableStyleDef, builtin_table_styles,
@@ -261,6 +271,10 @@ struct Grid {
     links: Indexed<(CellRange, Hyperlink)>,
     /// Notes, by the cell they sit on.
     notes: BTreeMap<CellRef, Note>,
+    /// Pictures and other objects floating over the cells.
+    drawings: Drawings,
+    /// The small charts inside cells.
+    sparklines: Sparklines,
     /// Data validation rules, whose cells never overlap.
     validations: Indexed<ValidationRule>,
     /// Conditional formats, highest priority first.
@@ -361,6 +375,11 @@ pub struct LinesUndo {
     validations: ValidationSnapshot,
     /// Tables before the edit moved them.
     tables: Vec<tables::Table>,
+    /// Every sheet's drawings before the edit moved them and the ranges
+    /// their charts read.
+    drawings: DrawingSnapshot,
+    /// Every sheet's sparklines before the edit moved them.
+    sparklines: SparklineSnapshot,
 }
 
 impl LinesUndo {
@@ -425,6 +444,8 @@ pub struct Book {
     /// them change (see `Book::take`, `Book::set_result` and
     /// `Book::forget_spilled_lookups`).
     lookups: formula::LookupCache,
+    /// The last id given to a drawing.
+    next_drawing: u32,
 }
 
 impl Default for Book {
@@ -457,6 +478,7 @@ impl Book {
             settings: calc::CalcSettings::default(),
             active_sheet: None,
             lookups: formula::LookupCache::new(),
+            next_drawing: 0,
         }
     }
 
@@ -619,6 +641,8 @@ impl Book {
         self.rename_sheet_in_names(sheet, &old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
+        self.rename_sheet_in_charts(&old, Some(name));
+        self.rename_sheet_in_sparklines(&old, Some(name));
         self.rename_sheet_in_conditional(&old, Some(name));
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.name = name.to_owned();
@@ -754,6 +778,7 @@ impl Book {
         // The copy has no part in the file the original came from.
         data.file_id = None;
         data.visibility = SheetVisibility::Visible;
+        drawings::detach(&mut data.grid);
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
@@ -1505,6 +1530,10 @@ impl Book {
         let validations = self.edit_lines_in_validations(sheet, &edit);
         let tables = self.tables.clone();
         let headers = self.edit_lines_in_tables(sheet, &edit);
+        let drawings = self.drawing_snapshot();
+        self.edit_lines_in_charts(sheet, &edit);
+        let sparklines = self.sparkline_snapshot();
+        self.edit_lines_in_sparklines(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         touched.extend(self.name_table_headers(sheet, headers));
         // Formulas that moved, or read names that moved, follow the names.
@@ -1523,6 +1552,8 @@ impl Book {
             names,
             validations,
             tables,
+            drawings,
+            sparklines,
         })
     }
 
@@ -1537,6 +1568,8 @@ impl Book {
             names,
             validations,
             tables,
+            drawings,
+            sparklines,
         } = undo;
         self.names = names;
         self.tables = tables;
@@ -1560,6 +1593,8 @@ impl Book {
             grid.notes = layout.notes;
             grid.conditional = layout.conditional;
         }
+        self.restore_drawings(drawings);
+        self.restore_sparklines(sparklines);
         for (addr, cell) in before {
             self.put(addr, cell);
             touched.push(addr);
@@ -1643,6 +1678,7 @@ impl Book {
             merges::shift_lines(grid, &edit);
             links::shift_lines(grid, &edit);
             notes::shift_lines(grid, &edit);
+            drawings::shift_lines(grid, &edit);
             styles::shift_line_styles(grid, &edit);
         }
 

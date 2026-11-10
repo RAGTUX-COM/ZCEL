@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 562 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 604 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1158,10 +1158,98 @@ unchanged, tables and charts render, and the user can print or export a PDF.
 
 - **L** Tables (ListObjects) with banding, filter buttons, totals row and
   structured references (the parser half is in M4).
-- **L** Images in drawings: render anchored pictures, insert, move, resize.
-- **L** Charts: render the common chart types (column, bar, line, pie,
-  scatter, area) from `chart*.xml`; editing after rendering is stable.
-- **M** Sparklines (x14).
+- **L** ~~Images in drawings: render anchored pictures, insert, move, resize.~~
+  Done 2026-11-09. `Book` keeps each sheet's drawings back to front
+  (`zcel_core/src/book/drawings.rs`): an anchor (two cells, one cell or
+  absolute, in EMU, with what it does when cells move), a name,
+  alternative text and a kind, which is a picture holding its image
+  bytes or, for charts, shapes and the rest, just what the element is.
+  Anchors follow inserted and deleted rows and columns, a copied sheet
+  takes its pictures along, and every change is undoable. Files:
+  `zcel_io/src/package/drawings.rs` reads each sheet's drawing part and
+  the images it embeds (one image part is held once), and each drawing
+  keeps the anchor element it was read from, so a save writes untouched
+  ones back byte for byte, rewrites only the corners of one that moved
+  (wrapped `mc:AlternateContent` anchors included), leaves out deleted
+  ones, and adds an anchor, an image part, a relationship and a content
+  type for a new picture; a sheet with no drawing part gets one, in a
+  loaded file or a new book. In the window (`workbook/drawings.rs`):
+  pictures are drawn over the cells at their anchors, scroll and zoom
+  with the sheet and stay put in frozen panes; a click selects one, a
+  drag moves it, eight handles resize it (a picture keeps its
+  proportions from a corner unless Shift is held), arrows nudge it,
+  Delete removes it, a right-click offers Bring to Front, Send to Back
+  and Delete; Edit > Picture… and dropping an image file on the window
+  insert one at the active cell. PNG, JPEG, GIF, BMP, TIFF, WebP and SVG
+  are drawn; anything zcel keeps but cannot draw (EMF and WMF pictures,
+  shapes, and charts until the next item) shows as a dashed outline with
+  its name and can still be moved or deleted. Excel opens files with
+  moved, deleted and inserted pictures without repair and keeps them
+  through its own save. Gaps: pictures cannot be copied, cut or pasted
+  (GPUI's clipboard does carry images, so paste is within reach); no
+  cropping, rotation, effects or alternative-text editing; marker
+  offsets are scaled to the cell, so a picture sized in pixels covers
+  fewer cells than in Excel where zcel's columns are wider; a copied
+  sheet leaves charts and shapes behind; linked (not embedded) pictures
+  are reported, not shown.
+- **L** ~~Charts: render the common chart types (column, bar, line, pie,
+  scatter, area) from `chart*.xml`; editing after rendering is stable.~~
+  Done 2026-11-09. A drawing whose frame holds a chart is read into a
+  `Chart` (`zcel_core/src/chart.rs`, read by `zcel_io/src/charts.rs`):
+  its plots and their series (name, categories, values, colours, line
+  width, markers, single-point fills), title, legend position and the
+  two axes (title, limits, major unit, gridlines, number format,
+  direction), with the theme's accent colours. `Book::chart_data` reads
+  the series from the cells as they are now (ranges, unions and defined
+  names; hidden rows and columns left out when the chart says so) and
+  falls back on the values the file cached where a formula names
+  something zcel cannot read. `chart::layout` turns chart and data into
+  plain marks (rectangles, lines, polygons, text) with no GPUI in it,
+  so a printed page can draw the same thing: clustered, stacked and
+  percent columns and bars, lines with markers and gaps, areas, pies
+  and doughnuts, scatter plots, automatic axes on round numbers,
+  Excel's series colours in rounds of the six accents, legends on any
+  side. The window paints the marks over the cells and lays a chart out
+  again only when the book or its size changes; a chart is selected,
+  moved, resized, reordered and deleted as a picture is. The ranges a
+  chart reads follow inserted and deleted rows and columns and renamed
+  sheets, with undo, and a save writes the moved ranges into the chart
+  part (every `c:f` in it, the ones zcel makes no use of included) and
+  leaves an untouched part byte for byte. Checked against nine kinds of
+  chart saved by Excel, and Excel opens the files with moved ranges
+  without repair. Gaps: no chart can be made or edited in zcel (kind,
+  series, titles); data labels, trendlines, error bars, secondary axes,
+  3-D depth, radar, bubble, stock, surface and the newer `chartex` kinds
+  (waterfall, treemap...) are not drawn, the last four kinds showing a
+  frame that says so; an axis title is set level, not turned on its
+  side; text takes the window's font, not the chart's; a legend key is
+  a square for every kind; chart sheets are kept but not shown; ranges
+  do not follow cells that are moved by dragging or cut and paste, nor
+  a deleted sheet; the caches in a chart part go stale until Excel
+  refreshes them on open.
+- **M** ~~Sparklines (x14).~~ Done 2026-11-09. `Book` keeps each sheet's
+  sparkline groups (`zcel_core/src/book/sparklines.rs`): kind (line,
+  column, win/loss), the eight colours with their theme and tint, line
+  weight, which points are picked out (markers, high, low, first, last,
+  negative), the axis line, hidden cells, right to left, what an empty
+  cell does, each end of the value axis (own, the group's, or set), the
+  date range, and for each sparkline its cell and the range it reads,
+  with a lookup by cell so that drawing a screen of them does not walk
+  the sheet's. Cells and ranges follow inserted and deleted rows and
+  columns and renamed sheets, with undo. Files: the
+  `x14:sparklineGroups` extension is read and now written by the book
+  (`zcel_io/src/package/sparklines.rs`), in a loaded file beside the
+  extensions it keeps and in a new one. In the window each sparkline is
+  painted in its cell (a merged cell whole) from the numbers as they
+  are, laid out again only when the book changes; Edit > Sparklines
+  puts a line, column or win/loss group beside the selected rows (or
+  under a selected column) and Clear takes them off the selection, both
+  undoable. Excel opens the files and keeps the groups through its own
+  save. Gaps: no dialog for a group's options or colours (what a file
+  sets is drawn and kept); points are evenly spaced even with a date
+  axis; sparklines are not copied, filled or sorted with their cells
+  and do not print yet; a copied sheet's sparklines still read the
+  sheet they were copied from.
 - **L** Pivot tables: preserve first (M2), then render the cached result,
   then refresh, then edit.
 - **L** Page setup dialog, print preview, print and PDF export with page

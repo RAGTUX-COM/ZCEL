@@ -9,6 +9,7 @@
 mod archive;
 mod arrays;
 mod cells;
+mod charts;
 mod compare;
 mod conditional;
 mod layout;
@@ -240,7 +241,8 @@ pub fn save_as(
                 .then(|| std::fs::read(source.unwrap_or(path)).ok())
                 .flatten()
                 .filter(|bytes| package::is_package(bytes));
-            match original {
+            let merged = original.is_some();
+            let package = match original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(&original)?;
@@ -251,7 +253,8 @@ pub fn save_as(
                 }
                 None if format == Format::Xlsm => return Err(Error::NoMacros),
                 None => generated,
-            }
+            };
+            package::drawings::apply(package, book, merged)?
         }
     };
     replace_file(path, &bytes)
@@ -840,6 +843,52 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("notes"),
     }
+    {
+        let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
+        let theme = archive.read_entry("xl/theme/theme1.xml");
+        let palette = styles::Palette::new(&styles, theme.as_deref());
+        match package::sparklines::read(&archive, &palette) {
+            Some(groups) => {
+                for (name, groups) in groups {
+                    if let Some(sheet) = sheet_named(&name) {
+                        book.set_sparkline_groups(sheet, groups);
+                    }
+                }
+            }
+            None => report.unreadable("sparklines"),
+        }
+    }
+    let mut drawn_charts = 0;
+    match package::drawings::read(&archive) {
+        Some(drawings) => {
+            // A picture linked to a file elsewhere has no image to show.
+            let unseen = drawings
+                .values()
+                .flatten()
+                .filter(
+                    |d| matches!(&d.kind, zcel_core::DrawingKind::Other(kind) if &**kind == "pic"),
+                )
+                .count();
+            report.unsupported(Unsupported::Pictures, unseen);
+            drawn_charts = drawings
+                .values()
+                .flatten()
+                .filter(|d| match &d.kind {
+                    zcel_core::DrawingKind::Chart(chart) => !chart
+                        .plots
+                        .iter()
+                        .any(|p| matches!(p.kind, zcel_core::chart::PlotKind::Other(_))),
+                    _ => false,
+                })
+                .count();
+            for (name, drawings) in drawings {
+                if let Some(sheet) = sheet_named(&name) {
+                    book.load_drawings(sheet, drawings);
+                }
+            }
+        }
+        None => report.unreadable("drawings"),
+    }
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {
@@ -910,7 +959,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, strings.rich, &mut report);
+    survey::survey(&archive, strings.rich, drawn_charts, &mut report);
     archive.check()?;
     report.finish();
     Ok(Loaded { book, report })
@@ -1308,6 +1357,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.hyperlinks(s))
         .collect();
     let bytes = package::with_hyperlinks(&bytes, &links)?;
+    let bytes = package::sparklines::with_sparklines(bytes, book)?;
     let views: Vec<Option<zcel_core::SheetView>> = book
         .sheet_ids()
         .iter()

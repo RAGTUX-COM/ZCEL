@@ -338,6 +338,13 @@ fn parse(xml: &str) -> Sheet {
     }
 }
 
+/// The six accent colours of a package's theme (the Office theme's when
+/// it has none), which charts colour their series with.
+pub(crate) fn theme_accents(theme: Option<&str>) -> [u32; 6] {
+    let colors = theme.map_or_else(|| OFFICE_THEME.to_vec(), theme_colors);
+    std::array::from_fn(|i| colors[4 + i])
+}
+
 /// The theme's colours, in the order files number them.
 pub(crate) fn theme_colors(xml: &str) -> Vec<u32> {
     let mut found = [None; 12];

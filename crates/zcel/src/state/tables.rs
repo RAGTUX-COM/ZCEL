@@ -137,6 +137,8 @@ impl GridState {
             validation: None,
             links: None,
             notes: None,
+            drawings: None,
+            sparklines: None,
             size: None,
             sheet: None,
             view,

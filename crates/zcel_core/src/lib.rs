@@ -5,6 +5,7 @@
 
 mod address;
 mod book;
+pub mod chart;
 pub mod conditional;
 pub mod delimited;
 mod editor;
@@ -35,6 +36,14 @@ pub use book::{
     under_table_look, valid_table_name,
 };
 
+pub use book::{
+    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
+    LoadedDrawing, Marker, Picture, PictureFormat,
+};
+pub use book::{
+    AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
+    SparklineSnapshot, Sparklines, sparkline_layout,
+};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use conditional::{
     BarAxis, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet,

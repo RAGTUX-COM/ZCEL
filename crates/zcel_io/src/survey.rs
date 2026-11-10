@@ -15,8 +15,14 @@ use crate::report::{LoadReport, Unsupported};
 
 /// Adds what the package holds that zcel does not model. `rich_strings`
 /// is how many shared strings have more than one formatting run, which
-/// reading them counted.
-pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadReport) {
+/// reading them counted, and `drawn_charts` how many charts were read
+/// into the book and can be drawn.
+pub(crate) fn survey(
+    archive: &Archive,
+    rich_strings: usize,
+    drawn_charts: usize,
+    report: &mut LoadReport,
+) {
     // Parts counted by their content type.
     let types = archive
         .read_entry("[Content_Types].xml")
@@ -34,9 +40,11 @@ pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadRe
             .map(|(_, n)| n)
             .sum()
     };
+    // Charts zcel drew are not among the ones merely kept: chart sheets,
+    // newer chart kinds and charts whose parts could not be read are.
     report.unsupported(
         Unsupported::Charts,
-        count(&["drawingml.chart+xml", "ms-office.chartex+xml"]),
+        count(&["drawingml.chart+xml", "ms-office.chartex+xml"]).saturating_sub(drawn_charts),
     );
     report.unsupported(
         Unsupported::PivotTables,
@@ -56,14 +64,13 @@ pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadRe
             .collect()
     };
 
-    // Shapes and pictures sit in drawings; charts are their own parts.
-    let (mut shapes, mut pictures) = (0, 0);
+    // Shapes sit in drawings; charts are their own parts. Pictures are
+    // read into the book, which reports the ones it could not take.
+    let mut shapes = 0;
     for name in part_names("xl/drawings/") {
         shapes += count_elements(archive, &name, &["sp", "cxnSp"]);
-        pictures += count_elements(archive, &name, &["pic"]);
     }
     report.unsupported(Unsupported::Shapes, shapes);
-    report.unsupported(Unsupported::Pictures, pictures);
 
     report.unsupported(Unsupported::RichText, rich_strings);
 
@@ -107,7 +114,9 @@ pub(crate) fn survey(archive: &Archive, rich_strings: usize, report: &mut LoadRe
             printing.push(name);
         }
     }
-    report.unsupported(Unsupported::Sparklines, sparklines);
+    // Sparklines are read into the book; the count is kept for the scan's
+    // own test.
+    let _ = sparklines;
     report.unsupported(Unsupported::EmbeddedObjects, objects);
     report.unsupported(Unsupported::FormControls, controls);
     report.unsupported(Unsupported::PrintSettings, printing.len());

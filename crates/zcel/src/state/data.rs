@@ -356,17 +356,8 @@ impl GridState {
         // Keep the top of the view on a row that shows.
         self.origin = self.clamp_origin(self.origin);
         self.push_change(Change {
-            edits: Vec::new(),
-            formats: None,
-            lines: None,
             data: Some(step),
-            names: Vec::new(),
-            validation: None,
-            links: None,
-            notes: None,
-            size: None,
-            sheet: None,
-            view,
+            ..Change::at(view)
         });
     }
 
