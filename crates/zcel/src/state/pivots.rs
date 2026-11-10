@@ -1,0 +1,381 @@
+//! Pivot tables in the grid: refreshing the one at the active cell or
+//! all of them, making one from the selected data, rearranging its
+//! fields and taking it away, each as one undoable step.
+
+use zcel_core::{
+    Aggregate, CellRange, CellRef, CellValue, DataField, PivotField, PivotSnapshot, PivotSource,
+    PivotTable,
+};
+
+use super::{Change, GridState};
+
+/// Pivot tables to put back, reversing a step that changed them.
+#[derive(Debug, Clone)]
+pub(super) struct PivotStep(PivotSnapshot);
+
+impl PivotStep {
+    /// Puts these pivot tables back and returns the ones they replaced.
+    pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
+        Self(book.restore_pivots(self.0))
+    }
+}
+
+impl GridState {
+    /// The pivot table the active cell is in, by index.
+    pub fn active_pivot(&self) -> Option<usize> {
+        self.book.pivot_at(self.sheet, self.active)
+    }
+
+    /// The pivot table a change to `range` on the current sheet would
+    /// write into, by name: its cells are its own to fill.
+    pub fn pivot_in_the_way(&self, range: CellRange) -> Option<&str> {
+        let index = self.book.pivot_in(self.sheet, range)?;
+        Some(self.book.pivot_tables()[index].name.as_str())
+    }
+
+    /// Works out again the pivot tables `which` picks, as one undoable
+    /// step. Returns how many were refreshed; the first that cannot be
+    /// stops it, undone, with its reason.
+    fn refresh_pivots(&mut self, which: Vec<usize>) -> Result<usize, String> {
+        if !self.commit() {
+            return Ok(0);
+        }
+        let snapshot = self.book.pivot_snapshot();
+        let mut undo = Vec::new();
+        for &index in &which {
+            match self.book.refresh_pivot(index) {
+                Ok(before) => undo.push(before),
+                Err(e) => {
+                    // Back to where it started: later ones first.
+                    for before in undo.iter().rev() {
+                        self.book.apply_inputs(before);
+                    }
+                    self.book.restore_pivots(snapshot);
+                    return Err(e.to_string());
+                }
+            }
+        }
+        // The cells as they were before the first refresh touched them.
+        let mut edits = Vec::new();
+        for before in undo.into_iter().rev() {
+            edits.extend(before);
+        }
+        self.record_pivots(snapshot, edits, self.undo.len());
+        Ok(which.len())
+    }
+
+    /// Refreshes the pivot table at the active cell.
+    pub fn refresh_pivot(&mut self) -> Result<usize, String> {
+        match self.active_pivot() {
+            Some(index) => self.refresh_pivots(vec![index]),
+            None => Err("Select a cell in a PivotTable to refresh it".to_owned()),
+        }
+    }
+
+    /// Refreshes every pivot table in the book.
+    pub fn refresh_all_pivots(&mut self) -> Result<usize, String> {
+        self.refresh_pivots((0..self.book.pivot_tables().len()).collect())
+    }
+
+    /// Makes a pivot table of the selected data (or the block of data
+    /// around the active cell) on a new sheet: its first column of text
+    /// down the side and its first column of numbers summed. One
+    /// undoable step, which leaves the new table selected.
+    pub fn insert_pivot_table(&mut self) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let source = if self.selection_is_cell() {
+            self.data_region()
+        } else {
+            Some(self.selection())
+        }
+        .filter(|r| r.rows() >= 2)
+        .ok_or("Select the data to summarise, with its row of headings, first")?;
+        let source_sheet = self.sheet;
+        let header = |col: u32| {
+            self.book
+                .display(source_sheet, CellRef::new(source.start.row, col))
+                .unwrap_or_default()
+        };
+        let fields: Vec<PivotField> = (source.start.col..=source.end.col)
+            .map(|col| PivotField {
+                name: header(col),
+                subtotal: true,
+                ..PivotField::default()
+            })
+            .collect();
+        if let Some(blank) = fields.iter().position(|f| f.name.trim().is_empty()) {
+            return Err(format!(
+                "Every column of the data needs a heading; the {} one has none",
+                ordinal(blank + 1)
+            ));
+        }
+        // What the first record holds says which columns are numbers.
+        let numeric = |col: u32| {
+            matches!(
+                self.book
+                    .get(source_sheet, CellRef::new(source.start.row + 1, col)),
+                Some(CellValue::Number(_))
+            )
+        };
+        let cols: Vec<u32> = (source.start.col..=source.end.col).collect();
+        let row_field = cols.iter().position(|c| !numeric(*c)).unwrap_or(0);
+        let data_field = cols
+            .iter()
+            .position(|c| numeric(*c))
+            .filter(|f| *f != row_field)
+            .ok_or("The data has no column of numbers to sum")?;
+        let source_name = self.book.sheet_name(source_sheet).to_owned();
+
+        let snapshot = self.book.pivot_snapshot();
+        let undo_len = self.undo.len();
+        self.add_sheet();
+        if self.undo.len() == undo_len {
+            return Err("A sheet for the PivotTable could not be added".to_owned());
+        }
+        let mut pivot =
+            PivotTable::new(self.book.fresh_pivot_name(), self.sheet, CellRef::new(2, 0));
+        pivot.source = PivotSource {
+            sheet: Some(source_name),
+            range: Some(source),
+            name: None,
+        };
+        pivot.data = vec![DataField {
+            field: data_field,
+            name: format!("Sum of {}", fields[data_field].name),
+            function: Aggregate::Sum,
+        }];
+        pivot.rows = vec![row_field];
+        pivot.fields = fields;
+        let index = self.book.add_pivot_table(pivot);
+        let edits = self.book.refresh_pivot(index).map_err(|e| {
+            // The sheet goes with the table that could not be made.
+            self.book.restore_pivots(snapshot.clone());
+            self.undo();
+            e.to_string()
+        })?;
+        self.record_pivots(snapshot, edits, undo_len);
+        self.select(CellRef::new(2, 0), false);
+        Ok(())
+    }
+
+    /// Rearranges the pivot table `index` with `change` and works it out
+    /// again, as one undoable step. A layout that cannot be worked out is
+    /// refused, the table left as it was.
+    pub fn arrange_pivot(
+        &mut self,
+        index: usize,
+        change: impl FnOnce(&mut PivotTable),
+    ) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let snapshot = self.book.pivot_snapshot();
+        self.book.arrange_pivot(index, change);
+        match self.book.refresh_pivot(index) {
+            Ok(edits) => {
+                self.record_pivots(snapshot, edits, self.undo.len());
+                Ok(())
+            }
+            Err(e) => {
+                self.book.restore_pivots(snapshot);
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Takes away the pivot table at the active cell, leaving its cells
+    /// as plain values. One undoable step.
+    pub fn remove_pivot(&mut self) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        let snapshot = self.book.pivot_snapshot();
+        self.book.remove_pivot_table(index);
+        self.record_pivots(snapshot, Vec::new(), self.undo.len());
+        Ok(())
+    }
+
+    /// Makes a change to pivot tables (from `before`, with the cells to
+    /// put back) undoable: as part of the step pushed since the undo
+    /// stack was `undo_len` long, or as a step of its own.
+    fn record_pivots(
+        &mut self,
+        before: PivotSnapshot,
+        edits: Vec<(zcel_core::SheetId, CellRef, zcel_core::CellInput)>,
+        undo_len: usize,
+    ) {
+        if self.book.pivot_snapshot() == before && edits.is_empty() {
+            return;
+        }
+        if self.undo.len() > undo_len
+            && let Some(change) = self.undo.last_mut()
+        {
+            change.pivots = Some(PivotStep(before));
+            change.edits.extend(edits);
+            return;
+        }
+        self.revision += 1;
+        self.push_change(Change {
+            edits,
+            pivots: Some(PivotStep(before)),
+            ..Change::at(self.view())
+        });
+    }
+}
+
+fn ordinal(n: usize) -> String {
+    match n {
+        1 => "first".to_owned(),
+        2 => "second".to_owned(),
+        3 => "third".to_owned(),
+        n => format!("{n}th"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::Book;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state() -> GridState {
+        let mut state = GridState::new(Book::new());
+        for (cell, text) in [
+            ("A1", "Region"),
+            ("B1", "Amount"),
+            ("C1", "Units"),
+            ("A2", "North"),
+            ("B2", "10"),
+            ("C2", "1"),
+            ("A3", "South"),
+            ("B3", "20"),
+            ("C3", "2"),
+            ("A4", "North"),
+            ("B4", "5"),
+            ("C4", "3"),
+        ] {
+            state.select(at(cell), false);
+            state.type_text(text);
+            state.commit();
+        }
+        state
+    }
+
+    fn shown(state: &GridState, cell: &str) -> String {
+        state
+            .book
+            .display(state.sheet(), at(cell))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_table_is_made_refreshed_rearranged_and_removed_with_undo() {
+        let mut state = state();
+        let data = state.sheet();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        assert_ne!(state.sheet(), data, "on a sheet of its own");
+        assert_eq!(state.active_pivot(), Some(0));
+        assert_eq!(shown(&state, "A3"), "Row Labels");
+        assert_eq!(shown(&state, "B3"), "Sum of Amount");
+        assert_eq!(
+            (shown(&state, "A4"), shown(&state, "B4")),
+            ("North".into(), "15".into())
+        );
+        assert_eq!(shown(&state, "B6"), "35");
+        assert_eq!(
+            state.pivot_in_the_way(CellRange::single(at("B5"))),
+            Some("PivotTable1")
+        );
+        assert_eq!(state.pivot_in_the_way(CellRange::single(at("D5"))), None);
+        let pivot_sheet = state.sheet();
+
+        // The data changes; the table follows on a refresh, and back.
+        state.switch_sheet(data);
+        state.select(at("B2"), false);
+        state.type_text("100");
+        state.commit();
+        state.switch_sheet(pivot_sheet);
+        state.select(at("A4"), false);
+        assert_eq!(state.refresh_pivot(), Ok(1));
+        assert_eq!(shown(&state, "B4"), "105");
+        state.undo();
+        assert_eq!(shown(&state, "B4"), "15");
+        state.redo();
+        assert_eq!(shown(&state, "B4"), "105");
+        assert_eq!(state.refresh_all_pivots(), Ok(1));
+
+        // Counting units instead; a layout zcel cannot work out is
+        // refused and leaves the table alone.
+        state
+            .arrange_pivot(0, |p| {
+                p.data[0] = DataField {
+                    field: 2,
+                    name: "Count of Units".to_owned(),
+                    function: Aggregate::Count,
+                };
+            })
+            .unwrap();
+        assert_eq!(
+            (shown(&state, "B3"), shown(&state, "B4")),
+            ("Count of Units".into(), "2".into())
+        );
+        assert!(state.arrange_pivot(0, |p| p.rows.clear()).is_err());
+        assert_eq!(shown(&state, "B4"), "2");
+        assert_eq!(state.book.pivot_tables()[0].rows, [0]);
+        state.undo();
+        assert_eq!(shown(&state, "B3"), "Sum of Amount");
+
+        // Typing into the table is refused; beside it is fine.
+        state.select(at("B4"), false);
+        state.type_text("9");
+        assert!(!state.commit());
+        assert!(state.error().is_some_and(|e| e.contains("PivotTable")));
+        state.cancel();
+        assert_eq!(shown(&state, "B4"), "105");
+        state.select(at("D4"), false);
+        state.type_text("9");
+        assert!(state.commit());
+        state.undo();
+        state.select(at("A4"), false);
+
+        // Removing leaves the cells; undoing brings the table back.
+        state.remove_pivot().unwrap();
+        assert!(state.book.pivot_tables().is_empty());
+        assert_eq!(shown(&state, "B4"), "105");
+        assert!(state.refresh_pivot().is_err());
+        state.undo();
+        assert_eq!(state.book.pivot_tables().len(), 1);
+
+        // Undoing the making takes table and sheet away together.
+        while state.book.pivot_tables().len() == 1 {
+            state.undo();
+        }
+        assert_eq!(state.book.sheet_count(), 1);
+    }
+
+    #[test]
+    fn data_without_headings_or_numbers_is_refused() {
+        let mut state = state();
+        state.select(at("A1"), false);
+        state.type_text("");
+        state.commit();
+        state.select(at("A1"), false);
+        state.select(at("C4"), true);
+        let refused = state.insert_pivot_table().unwrap_err();
+        assert!(refused.contains("first"), "{refused}");
+        assert_eq!(state.book.sheet_count(), 1);
+        state.select(at("A2"), false);
+        state.select(at("A4"), true);
+        assert!(state.insert_pivot_table().unwrap_err().contains("numbers"));
+        assert!(state.book.pivot_tables().is_empty());
+    }
+}

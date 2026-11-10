@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::Book;
-use super::table_presets::PRESETS;
+use super::table_presets::{PIVOT_PRESETS, PRESETS};
 use super::tables::Table;
 use crate::{Border, BorderStyle, CellRef, CellStyle, Color, SheetId, StylePatch};
 
@@ -33,10 +33,27 @@ pub enum TableElement {
     LastHeaderCell,
     FirstTotalCell,
     LastTotalCell,
+    // The parts only a pivot table has (see `pivot_styles.rs` for the
+    // order those take precedence in).
+    PageFieldLabels,
+    PageFieldValues,
+    FirstColumnSubheading,
+    SecondColumnSubheading,
+    ThirdColumnSubheading,
+    FirstRowSubheading,
+    SecondRowSubheading,
+    ThirdRowSubheading,
+    FirstSubtotalColumn,
+    SecondSubtotalColumn,
+    ThirdSubtotalColumn,
+    FirstSubtotalRow,
+    SecondSubtotalRow,
+    ThirdSubtotalRow,
+    BlankRow,
 }
 
 impl TableElement {
-    const NAMES: [(Self, &'static str); 13] = [
+    const NAMES: [(Self, &'static str); 28] = [
         (Self::WholeTable, "wholeTable"),
         (Self::FirstColumnStripe, "firstColumnStripe"),
         (Self::SecondColumnStripe, "secondColumnStripe"),
@@ -50,6 +67,21 @@ impl TableElement {
         (Self::LastHeaderCell, "lastHeaderCell"),
         (Self::FirstTotalCell, "firstTotalCell"),
         (Self::LastTotalCell, "lastTotalCell"),
+        (Self::PageFieldLabels, "pageFieldLabels"),
+        (Self::PageFieldValues, "pageFieldValues"),
+        (Self::FirstColumnSubheading, "firstColumnSubheading"),
+        (Self::SecondColumnSubheading, "secondColumnSubheading"),
+        (Self::ThirdColumnSubheading, "thirdColumnSubheading"),
+        (Self::FirstRowSubheading, "firstRowSubheading"),
+        (Self::SecondRowSubheading, "secondRowSubheading"),
+        (Self::ThirdRowSubheading, "thirdRowSubheading"),
+        (Self::FirstSubtotalColumn, "firstSubtotalColumn"),
+        (Self::SecondSubtotalColumn, "secondSubtotalColumn"),
+        (Self::ThirdSubtotalColumn, "thirdSubtotalColumn"),
+        (Self::FirstSubtotalRow, "firstSubtotalRow"),
+        (Self::SecondSubtotalRow, "secondSubtotalRow"),
+        (Self::ThirdSubtotalRow, "thirdSubtotalRow"),
+        (Self::BlankRow, "blankRow"),
     ];
 
     /// The element a file's `tableStyleElement type` names.
@@ -185,6 +217,7 @@ pub(super) fn resolve_all(looks: &TableLooks) -> ResolvedStyles {
     };
     let mut out: ResolvedStyles = PRESETS
         .iter()
+        .chain(PIVOT_PRESETS)
         .map(|p| (p.name.to_lowercase(), Arc::new(resolve_preset(p, theme))))
         .collect();
     // A file's own style of a built-in's name is the one it means.
@@ -250,11 +283,11 @@ impl Book {
 
 /// A rectangle of the table, as first and last rows and columns.
 #[derive(Debug, Clone, Copy)]
-struct Region {
-    top: u32,
-    bottom: u32,
-    left: u32,
-    right: u32,
+pub(super) struct Region {
+    pub(super) top: u32,
+    pub(super) bottom: u32,
+    pub(super) left: u32,
+    pub(super) right: u32,
 }
 
 /// The look `style` gives the cell `at` of `table`; `band` counts the data
@@ -369,56 +402,69 @@ pub fn table_cell_look(table: &Table, style: &TableStyleDef, at: CellRef, band: 
             TableElement::LastTotalCell => totals
                 .filter(|_| flag(|i| i.last_column))
                 .map(|t| corner(t.start.row, t.end.col)),
+            // A pivot table's parts mean nothing in a table.
+            _ => None,
         };
         let Some(region) = region else {
             continue;
         };
-        if !(region.top..=region.bottom).contains(&at.row)
-            || !(region.left..=region.right).contains(&at.col)
-        {
-            continue;
-        }
-        let p = &format.patch;
-        let mut patch = StylePatch {
-            font_color: p.font_color,
-            bold: p.bold,
-            italic: p.italic,
-            underline: p.underline,
-            strikethrough: p.strikethrough,
-            fill: p.fill,
-            fill_pattern: p.fill_pattern,
-            fill_background: p.fill_background,
-            ..StylePatch::default()
-        };
-        let inner = |b: Option<Border>| b.map(Some);
-        patch.left = if at.col == region.left {
-            p.left
-        } else {
-            inner(format.vertical)
-        };
-        patch.right = if at.col == region.right {
-            p.right
-        } else {
-            inner(format.vertical)
-        };
-        patch.top = if at.row == region.top {
-            p.top
-        } else {
-            inner(format.horizontal)
-        };
-        patch.bottom = if at.row == region.bottom {
-            p.bottom
-        } else {
-            inner(format.horizontal)
-        };
-        overlay(&mut out, &patch);
+        lay(&mut out, format, &region, at);
     }
-    // Text in the theme's own text colour is left automatic where the
-    // style puts no fill under it, so it stays readable on a dark grid.
+    settle_text(&mut out);
+    out
+}
+
+/// Puts what `format` gives the cell `at` over `out`, when the cell is in
+/// `region`: its font and fill, its outer borders where the cell is on the
+/// region's edge and its inner ones elsewhere.
+pub(super) fn lay(out: &mut StylePatch, format: &TableFormat, region: &Region, at: CellRef) {
+    if !(region.top..=region.bottom).contains(&at.row)
+        || !(region.left..=region.right).contains(&at.col)
+    {
+        return;
+    }
+    let p = &format.patch;
+    let mut patch = StylePatch {
+        font_color: p.font_color,
+        bold: p.bold,
+        italic: p.italic,
+        underline: p.underline,
+        strikethrough: p.strikethrough,
+        fill: p.fill,
+        fill_pattern: p.fill_pattern,
+        fill_background: p.fill_background,
+        ..StylePatch::default()
+    };
+    let inner = |b: Option<Border>| b.map(Some);
+    patch.left = if at.col == region.left {
+        p.left
+    } else {
+        inner(format.vertical)
+    };
+    patch.right = if at.col == region.right {
+        p.right
+    } else {
+        inner(format.vertical)
+    };
+    patch.top = if at.row == region.top {
+        p.top
+    } else {
+        inner(format.horizontal)
+    };
+    patch.bottom = if at.row == region.bottom {
+        p.bottom
+    } else {
+        inner(format.horizontal)
+    };
+    overlay(out, &patch);
+}
+
+/// Text in the theme's own text colour is left automatic where a style
+/// puts no fill under it, so it stays readable on a dark grid.
+pub(super) fn settle_text(out: &mut StylePatch) {
     if out.fill.flatten().is_none() && out.font_color.flatten().is_some_and(is_default_text) {
         out.font_color = None;
     }
-    out
 }
 
 fn corner(row: u32, col: u32) -> Region {

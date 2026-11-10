@@ -219,6 +219,7 @@ mod name_box;
 mod names;
 mod notes;
 mod panes;
+mod pivots;
 mod plain;
 mod preview;
 mod print;
@@ -460,6 +461,8 @@ pub struct Workbook {
     names: names::NamesUi,
     /// The Sort dialog.
     sort_ui: sort::SortUi,
+    /// The PivotTable Fields dialog.
+    pivots: pivots::PivotUi,
     calc_ui: calc::CalcUi,
     /// Page Setup, the print preview and printing.
     print_ui: print::PrintUi,
@@ -564,6 +567,7 @@ impl Workbook {
             format_cells: format_cells::FormatCellsUi::new(cx),
             names: names::NamesUi::new(cx),
             sort_ui: sort::SortUi::new(cx),
+            pivots: pivots::PivotUi::new(cx),
             calc_ui: calc::CalcUi::new(cx),
             print_ui: print::PrintUi::new(cx),
             page_breaks: Default::default(),
@@ -605,6 +609,7 @@ impl Workbook {
             || self.format_cells.dialog.is_some()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
+            || self.pivot_dialog_open()
             || self.calc_ui.dialog.is_some()
             || self.print_ui.is_modal()
             || self.tables.is_modal()
@@ -2258,6 +2263,7 @@ impl Render for Workbook {
         });
 
         let root = Self::on_drawing_actions(root, cx);
+        let root = Self::on_pivot_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);
@@ -2460,6 +2466,7 @@ impl Render for Workbook {
         let name_dropdown = self.render_name_dropdown(cx);
         let name_manager = self.render_name_manager(window, cx);
         let sort_dialog = self.render_sort_dialog(window, cx);
+        let pivot_fields = self.render_pivot_fields(window, cx);
         let calc_dialog = self.render_calc_dialog(window, cx);
         let preview = self.render_preview(window, cx);
         let page_setup = self.render_page_setup(window, cx);
@@ -2486,6 +2493,7 @@ impl Render for Workbook {
             .children(name_dropdown)
             .children(name_manager)
             .children(sort_dialog)
+            .children(pivot_fields)
             .children(calc_dialog)
             .children(preview)
             .children(page_setup)
@@ -2627,6 +2635,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(notes::key_bindings());
     bindings.extend(print::key_bindings());
     bindings.extend(tables::key_bindings());
+    bindings.extend(pivots::key_bindings(ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
@@ -2801,6 +2810,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .collect(),
         },
         tables::menu(),
+        pivots::menu(),
         windows::window_menu(),
     ]
 }

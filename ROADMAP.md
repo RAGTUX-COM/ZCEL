@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 692 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 725 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1296,8 +1296,64 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   axis; sparklines are not copied, filled or sorted with their cells;
   a copied sheet's sparklines still read the
   sheet they were copied from.
-- **L** Pivot tables: preserve first (M2), then render the cached result,
-  then refresh, then edit.
+- **L** ~~Pivot tables: preserve first (M2), then render the cached result,
+  then refresh, then edit.~~ Done 2026-11-09 for the compact layout.
+  `Book` keeps each pivot table (`zcel_core/src/book/pivots.rs`): the
+  cells it fills, where its records come from (a range, a defined name
+  or a table), its fields with their items in the table's order and the
+  hidden ones, which fields are rows, columns, filters and values (with
+  the function of each: sum, count, average, max, min, product, count
+  of numbers, standard deviations and variances), grand totals, style,
+  and what each line and column of its body is. Tables and their
+  sources follow inserted and deleted rows and columns and renamed
+  sheets. Rendering: the cells are the file's; the look is the table's
+  style, for which Excel's 84 built-in pivot styles are generated
+  beside the table styles (`tools/table_styles/generate.py`; pivot
+  presets number their formats from 0 where table presets count from
+  1, settled against the colours Excel displays) and applied by region
+  in `book/pivot_styles.rs`: header rows, the label column, lines that
+  head a group, subtotals, stripes, grand total row and column; the
+  fixture shows as Excel shows it, on screen and in print. Refresh
+  (`Book::refresh_pivot`) works the table out again from its source as
+  Excel's compact form lays it out: row fields down one column with
+  each level indented under the one before and its subtotal on its own
+  line, one or two column fields across the top with the outer one's
+  totals, several value fields side by side, filters, hidden items,
+  new items after the ones the table had, the table growing and
+  shrinking and refusing to grow over cells that hold something. On
+  `corpus/pivot.xlsx`, a table Excel itself refreshed and saved, a
+  refresh in zcel gives Excel's cells exactly, and files zcel changed
+  (data edited and refreshed, rows and columns exchanged, a new table)
+  come back from Excel's own refresh with the cells zcel worked out.
+  Files (`zcel_io/src/package/pivots.rs`): an untouched table keeps its
+  parts byte for byte; one zcel refreshed or moved has its location
+  and source rewritten in place and its cache marked `refreshOnLoad`,
+  so Excel rebuilds its records rather than trust ones that are
+  behind; one whose fields were rearranged, or that was made in zcel,
+  is written as a definition with just the layout, which Excel fills
+  in on opening; a removed table loses its parts and a cache nothing
+  else reads; a book never saved before gets them too. Excel opens
+  all of these without repair. Editing: a PivotTable menu with Insert
+  PivotTable (from the selected data, on a new sheet), Fields… (a
+  dialog placing each column of the data in rows, columns, values with
+  a function, or filters, and the two grand totals), Refresh (Alt+F5),
+  Refresh All and Convert to Values; every command is one undo step,
+  and typing into a pivot table's cells is refused. Excel's scripting
+  interface would not make a pivot cache, so the fixture began as a
+  hand-written minimal definition that Excel rebuilt and saved. Gaps:
+  the outline and tabular layouts, values listed down the rows,
+  several value fields under column fields, more than two column
+  fields, calculated and grouped fields, values shown as a share or a
+  difference, and sources outside the workbook are read, shown and
+  kept but refused a refresh with the reason; a filter is set to an
+  item only in the file (the dialog places filter fields, it does not
+  pick their item); no sorting or filtering of items from the table,
+  no drill-down, no slicers or pivot charts; columns are not widened
+  to fit after a refresh; a rearranged table's definition loses what
+  zcel does not model in it (number formats per field, custom
+  captions) until Excel rebuilds it; only typing is refused inside a
+  table so far, pasting, filling and clearing over one are not;
+  refreshing does not happen on its own when the data changes.
 - **L** ~~Page setup dialog, print preview, print and PDF export with page
   breaks, headers and footers, print area and titles, scaling.~~ Done
   2026-11-09. `zcel_core::print` holds each sheet's `PageSetup`: paper,
@@ -1350,12 +1406,51 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   Excel for Mac breaks pages somewhat differently; changing the page
   setup is not undoable; the Print button reaching a printer was not
   tried, nor the Linux and Windows print commands.
-- **L** Split panes with independent scrolling, and multiple windows on one
-  workbook.
+- **L** ~~Split panes with independent scrolling, and multiple windows on one
+  workbook.~~ Done 2026-11-09. Splitting: View > Split cuts the view at
+  the active cell (into quarters when that is the view's top left),
+  View > Remove Split undoes it, and the bars are dragged to move them
+  or off an edge to remove them. Panes side by side share rows and
+  panes one above the other share columns; the pane last clicked is
+  the active one, which the keyboard scrolls, and the wheel scrolls
+  the pane under the pointer. Freeze Panes on a split view freezes at
+  the bars. `zcel/src/state/split.rs` leaves the rest of the state as
+  it was: entering a pane files away the scroll of the one left and
+  takes up the new pane's origin and viewport, and the window
+  (`workbook/split.rs`) draws each pane as a whole grid clipped to its
+  place, so cells, the entry, outlines, drawings, sparklines and
+  tables show in every pane scrolled to them. Files: the unfrozen
+  `<pane>` is read into `Book::sheet_split` and written back (`xSplit`
+  and `ySplit` in twentieths of a point, `topLeftCell`, `activePane`
+  and a selection per pane); the bars land after the same rows and
+  columns as in Excel, which opens the saved files without repair and
+  reports the split where zcel put it. Windows: Window > New Window
+  opens another window on the same book with its own sheet,
+  selection, scroll, split and zoom; an edit, an undo or a save in one
+  shows in the others at once; titles read `name:1`, `name:2`; closing
+  one leaves the others, and the last asks about unsaved changes. Each
+  window keeps its own `GridState` (the view) and the document (the
+  book, the undo and redo history, the revision, the range marked for
+  copying) is handed between them after every command, cheaply, the
+  book being copy-on-write and history steps shared by `Rc`. Gaps:
+  Freeze Panes on a split freezes from the sheet's first row and
+  column, so rows scrolled out above the top pane are frozen too where
+  Excel would hide them; undo puts back the selection, not the panes;
+  no split boxes at the scrollbar ends; a split does not follow
+  inserted or deleted rows and columns; dragging a drawing past a
+  split bar was not checked, nor Quit with two windows on an unsaved
+  book; with two windows open a reload after an outside change
+  replaces the book in both.
 - **M** Rich text runs in cells (read, render, write; editing later).
 - **M** Sheet and workbook protection enforced in the UI; encrypted files
   rejected with a clear message.
-- **L** Accessibility tree once GPUI exposes one.
+- **L** Accessibility tree once GPUI exposes one. Still waiting, checked
+  2026-11-09: GPUI 0.2.2 has no accessibility API (no AccessKit, no
+  role or label on elements), so there is nothing to hang a tree on.
+  When it comes, the grid's cells are painted on a canvas rather than
+  built as elements (M5), so the tree will have to be made from
+  `GridState` (the cells on screen, the selection, the entry), not
+  from the element tree.
 
 ### M7. Ship it: packaging, releases, documentation
 

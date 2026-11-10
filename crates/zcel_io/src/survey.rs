@@ -21,6 +21,7 @@ pub(crate) fn survey(
     archive: &Archive,
     rich_strings: usize,
     drawn_charts: usize,
+    read_pivots: usize,
     report: &mut LoadReport,
 ) {
     // Parts counted by their content type.
@@ -48,7 +49,8 @@ pub(crate) fn survey(
     );
     report.unsupported(
         Unsupported::PivotTables,
-        count(&["spreadsheetml.pivotTable+xml"]),
+        // The ones read into the book are shown; any other is only kept.
+        count(&["spreadsheetml.pivotTable+xml"]).saturating_sub(read_pivots),
     );
     report.unsupported(
         Unsupported::ExternalLinks,
