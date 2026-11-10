@@ -17,6 +17,8 @@ mod merges;
 mod metadata;
 mod names;
 mod package;
+mod pdf;
+mod print;
 mod report;
 mod styles;
 mod survey;
@@ -26,6 +28,8 @@ mod validation;
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
+
+pub use pdf::{FontBook, export_pdf, layout_pages, write_pdf};
 
 use archive::Archive;
 use calamine::{Data, Reader};
@@ -817,6 +821,8 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         .map(|(file, &sheet)| (file.name.as_str(), file.entry.as_str(), sheet))
         .collect();
     merges::read_merges(&archive, &parts, &mut book, &mut report);
+    let print_names = print::load(&archive, &mut book, &named);
+    report.not_understood(NotUnderstood::Names, None, print_names);
     validation::load(&archive, &mut book, &named, &mut report);
     match package::read_hyperlinks(&archive) {
         Some(links) => {
@@ -1364,6 +1370,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .map(|&s| book.auto_filter(s))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
+    let bytes = print::with_print_settings(&bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {

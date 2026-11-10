@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 604 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 654 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1252,8 +1252,52 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   sheet they were copied from.
 - **L** Pivot tables: preserve first (M2), then render the cached result,
   then refresh, then edit.
-- **L** Page setup dialog, print preview, print and PDF export with page
-  breaks, headers and footers, print area and titles, scaling.
+- **L** ~~Page setup dialog, print preview, print and PDF export with page
+  breaks, headers and footers, print area and titles, scaling.~~ Done
+  2026-11-09. `zcel_core::print` holds each sheet's `PageSetup`: paper,
+  orientation, scale or fit to pages, margins, centring, gridlines,
+  headings, page order, black and white, draft, how errors print,
+  headers and footers (their `&L/&C/&R` strings with `&P &N &D &T &F &Z
+  &A` and the bold, italic, underline, font, size and colour codes,
+  first-page and even-page variants kept), print areas, title rows and
+  columns and manual breaks; it follows inserted and deleted rows and
+  columns and is copied with the sheet. `zcel_io/src/print.rs` reads
+  and writes `printOptions`, `pageMargins`, `pageSetup`,
+  `headerFooter`, the breaks, `fitToPage` and the `_xlnm.Print_Area`
+  and `Print_Titles` names (which now follow sheet renames), keeping
+  what the book does not model in them: the printer settings part,
+  resolution, copies, `legacyDrawingHF`. Pagination
+  (`print/paginate.rs`) and page layout (`print/layout.rs`) have no
+  GPUI in them: pages of fills, lines and text in points, with fonts,
+  alignment, wrap, shrink, text running over empty neighbours, merges,
+  number formats as displayed, conditional formats, borders,
+  gridlines, headings, headers and footers. `zcel_io/src/pdf.rs` is a
+  PDF writer of our own that embeds TrueType subsets of the system's
+  fonts with ToUnicode maps, so any script prints where an installed
+  font covers it. In the window: File > Page Setup… (Page, Margins,
+  Header/Footer and Sheet tabs), Print Area and Page Breaks submenus,
+  Print… (Cmd/Ctrl+P) opening a preview drawn from the same layout and
+  font files, and Export as PDF…; Print hands the PDF to Preview's
+  print dialog on macOS, to `lp` on Linux and to the viewer's print
+  command on Windows. Checked against Excel: `oracle pages` (new)
+  reports Excel's breaks, and on eight test sheets (titles, scaled
+  landscape, manual breaks, fit to pages, a print area with hidden
+  lines) every break matched once zcel measured as Excel for Mac does;
+  Excel opens the saved files without repair and reads every setting
+  back. Settled with Excel on the way: with no print area printing
+  starts at A1; manual breaks are ignored only along an axis fitted to
+  a page count; `&N` is the total page count whatever the first page
+  number. Gaps: pictures, charts and sparklines do not print yet;
+  rotated text prints level and rich text as one run; no
+  complex-script shaping or right-to-left text; CFF-outline fonts are
+  passed over for TrueType ones; data bars and icon sets do not print;
+  only the odd-page header and footer can be edited; header pictures
+  are kept, not drawn; no page-break view in the grid; one sheet is
+  printed at a time, not a selection or the workbook; dates in headers
+  print as `yyyy-mm-dd`; columns print at Windows Excel's widths, so
+  Excel for Mac breaks pages somewhat differently; changing the page
+  setup is not undoable; the Print button reaching a printer was not
+  tried, nor the Linux and Windows print commands.
 - **L** Split panes with independent scrolling, and multiple windows on one
   workbook.
 - **M** Rich text runs in cells (read, render, write; editing later).

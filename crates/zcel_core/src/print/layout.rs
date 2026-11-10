@@ -1,0 +1,1361 @@
+//! What one printed page draws: fills, lines and text placed in points
+//! from the page's top-left corner, for a PDF writer or a preview to put
+//! down as they are. Text is measured through [`Measure`], so whoever
+//! draws it decides the fonts and both sides agree on where it goes.
+//!
+//! The page is made of regions, one for each pairing of title rows or
+//! body rows with title columns or body columns, each clipped to itself;
+//! [`Region::locate`] turns a cell and an offset into a place on the page,
+//! which is how anchored drawings (pictures, charts) can be placed later.
+
+use super::headers::{HeaderContext, HeaderRun, render_section, split_sections};
+use super::paginate::{Pagination, col_points, heading_sizes, row_points};
+use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
+use crate::{
+    Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, SheetId,
+    Underline, VAlign, column_name, format_general,
+};
+
+/// The font cells without one of their own print in.
+pub const DEFAULT_FONT: &str = "Calibri";
+pub const DEFAULT_FONT_POINTS: f32 = 11.;
+/// Room left between a cell's edge and its text, in points at 100 %.
+const CELL_PAD: f32 = 2.;
+/// Room under text at the bottom of a cell, in points at 100 %.
+const BOTTOM_PAD: f32 = 1.;
+/// How far one step of indent moves text, in points at 100 %.
+const INDENT_STEP: f32 = 7.5;
+/// Printed gridlines and the lines round headings.
+const GRIDLINE_WIDTH: f32 = 0.5;
+const GRIDLINE_COLOR: u32 = 0x000000;
+
+/// A rectangle in points, from the page's top-left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn intersect(&self, other: &Rect) -> Rect {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let right = (self.x + self.w).min(other.x + other.w);
+        let bottom = (self.y + self.h).min(other.y + other.h);
+        Rect {
+            x,
+            y,
+            w: (right - x).max(0.),
+            h: (bottom - y).max(0.),
+        }
+    }
+
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+}
+
+/// A font as a page asks for it; the drawing side finds the face.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Font {
+    pub family: String,
+    /// In points, scaling applied.
+    pub size: f32,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// How a line is broken up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dash {
+    Solid,
+    Dashed,
+    Dotted,
+    DashDot,
+    DashDotDot,
+}
+
+impl Dash {
+    /// The lengths of dashes and gaps, in points, for a line `width` wide.
+    pub fn pattern(self, width: f32) -> &'static [f32] {
+        let _ = width;
+        match self {
+            Self::Solid => &[],
+            Self::Dashed => &[3., 1.5],
+            Self::Dotted => &[0.75, 0.75],
+            Self::DashDot => &[3., 1.5, 0.75, 1.5],
+            Self::DashDotDot => &[3., 1.5, 0.75, 1.5, 0.75, 1.5],
+        }
+    }
+}
+
+/// One thing a page draws, in the order it draws them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Fill {
+        rect: Rect,
+        /// `0xRRGGBB`.
+        color: u32,
+    },
+    Line {
+        from: (f32, f32),
+        to: (f32, f32),
+        width: f32,
+        color: u32,
+        dash: Dash,
+    },
+    /// One line of text, starting at `x` on the baseline `baseline`, cut
+    /// off outside `clip`.
+    Text {
+        x: f32,
+        baseline: f32,
+        text: String,
+        font: Font,
+        color: u32,
+        clip: Option<Rect>,
+    },
+}
+
+/// Measures text in the faces the page will be drawn with.
+pub trait Measure {
+    /// The advance of `text` in `font`, in points.
+    fn width(&self, text: &str, font: &Font) -> f32;
+
+    /// How far the font rises above its baseline, in points.
+    fn ascent(&self, font: &Font) -> f32 {
+        font.size * 0.8
+    }
+
+    /// How far it reaches below, in points.
+    fn descent(&self, font: &Font) -> f32 {
+        font.size * 0.2
+    }
+
+    /// The distance from one line's baseline to the next.
+    fn line_height(&self, font: &Font) -> f32 {
+        font.size * 1.22
+    }
+}
+
+/// A measure for tests and for when no fonts can be read: every
+/// character half as wide as the font is tall, a little more when bold.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApproxMeasure;
+
+impl Measure for ApproxMeasure {
+    fn width(&self, text: &str, font: &Font) -> f32 {
+        let per = if font.bold { 0.55 } else { 0.5 };
+        text.chars().count() as f32 * font.size * per
+    }
+}
+
+/// One part of a page: rows and columns of the sheet and where each lies,
+/// as `(line, start, size)` in points, with the rectangle it is clipped to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Region {
+    pub rows: Vec<(u32, f32, f32)>,
+    pub cols: Vec<(u32, f32, f32)>,
+    pub clip: Rect,
+}
+
+impl Region {
+    /// Where the point `dx`, `dy` points (at 100 %) from the top-left of
+    /// cell `at` lands on the page, if the cell's row and column are in
+    /// this region. Offsets past the cell carry on across its neighbours
+    /// at their sizes.
+    pub fn locate(&self, at: CellRef, dx: f32, dy: f32, scale: f32) -> Option<(f32, f32)> {
+        let x = self.cols.iter().find(|c| c.0 == at.col)?.1;
+        let y = self.rows.iter().find(|r| r.0 == at.row)?.1;
+        Some((x + dx * scale, y + dy * scale))
+    }
+
+    /// The rectangle `range` covers in this region, clipped to it, if it
+    /// shows here at all.
+    pub fn cover(&self, range: CellRange) -> Option<Rect> {
+        let cols: Vec<_> = self
+            .cols
+            .iter()
+            .filter(|c| range.contains_col(c.0))
+            .collect();
+        let rows: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|r| range.contains_row(r.0))
+            .collect();
+        let (first_col, last_col) = (cols.first()?, cols.last()?);
+        let (first_row, last_row) = (rows.first()?, rows.last()?);
+        let rect = Rect {
+            x: first_col.1,
+            y: first_row.1,
+            w: last_col.1 + last_col.2 - first_col.1,
+            h: last_row.1 + last_row.2 - first_row.1,
+        };
+        Some(rect.intersect(&self.clip))
+    }
+
+    fn col(&self, col: u32) -> Option<usize> {
+        self.cols.iter().position(|c| c.0 == col)
+    }
+
+    fn row(&self, row: u32) -> Option<usize> {
+        self.rows.iter().position(|r| r.0 == row)
+    }
+}
+
+/// A page laid out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageLayout {
+    /// The paper, in points.
+    pub width: f32,
+    pub height: f32,
+    pub scale: f32,
+    pub items: Vec<Item>,
+    /// The parts of the sheet the page shows, for placing what is
+    /// anchored to cells.
+    pub regions: Vec<Region>,
+}
+
+/// Lays out page `index` of `pagination`. `context` gives the header
+/// fields other than the page numbers, which are filled in here.
+pub fn layout_page(
+    book: &Book,
+    sheet: SheetId,
+    setup: &PageSetup,
+    pagination: &Pagination,
+    index: usize,
+    measure: &dyn Measure,
+    context: &HeaderContext,
+) -> PageLayout {
+    let (width, height) = pagination.paper;
+    let scale = pagination.scale;
+    let mut out = PageLayout {
+        width,
+        height,
+        scale,
+        items: Vec::new(),
+        regions: Vec::new(),
+    };
+    let Some(page) = pagination.pages.get(index) else {
+        return out;
+    };
+    let m = &setup.margins;
+    let printable = Rect {
+        x: m.left as f32 * POINTS_PER_INCH,
+        y: m.top as f32 * POINTS_PER_INCH,
+        w: width - (m.left + m.right) as f32 * POINTS_PER_INCH,
+        h: height - (m.top + m.bottom) as f32 * POINTS_PER_INCH,
+    };
+    let (heading_w, heading_h) = heading_sizes(setup, page.rows.1);
+    let (heading_w, heading_h) = (heading_w * scale, heading_h * scale);
+    let lines = |span: Option<(u32, u32)>, size: &dyn Fn(u32) -> f32| -> Vec<(u32, f32)> {
+        span.map_or_else(Vec::new, |(lo, hi)| {
+            (lo..=hi)
+                .map(|l| (l, size(l) * scale))
+                .filter(|(_, s)| *s > 0.)
+                .collect()
+        })
+    };
+    let geo = &pagination.geometry;
+    let row_size = |r: u32| row_points(book, sheet, r, geo);
+    let col_size = |c: u32| col_points(book, sheet, c, geo);
+    let title_rows = lines(page.title_rows, &row_size);
+    let body_rows = lines(Some(page.rows), &row_size);
+    let title_cols = lines(page.title_cols, &col_size);
+    let body_cols = lines(Some(page.cols), &col_size);
+    let total = |ls: &[(u32, f32)]| ls.iter().map(|l| l.1).sum::<f32>();
+    let block_w = heading_w + total(&title_cols) + total(&body_cols);
+    let block_h = heading_h + total(&title_rows) + total(&body_rows);
+    let mut x0 = printable.x;
+    let mut y0 = printable.y;
+    if setup.center_horizontally && block_w < printable.w {
+        x0 += (printable.w - block_w) / 2.;
+    }
+    if setup.center_vertically && block_h < printable.h {
+        y0 += (printable.h - block_h) / 2.;
+    }
+    let place = |ls: &[(u32, f32)], from: f32| -> Vec<(u32, f32, f32)> {
+        let mut at = from;
+        ls.iter()
+            .map(|&(l, s)| {
+                let placed = (l, at, s);
+                at += s;
+                placed
+            })
+            .collect()
+    };
+    let title_rows = place(&title_rows, y0 + heading_h);
+    let body_rows = place(&body_rows, y0 + heading_h + total_of(&title_rows));
+    let title_cols = place(&title_cols, x0 + heading_w);
+    let body_cols = place(&body_cols, x0 + heading_w + total_of(&title_cols));
+    for rows in [&title_rows, &body_rows] {
+        for cols in [&title_cols, &body_cols] {
+            let (Some(r0), Some(r1), Some(c0), Some(c1)) =
+                (rows.first(), rows.last(), cols.first(), cols.last())
+            else {
+                continue;
+            };
+            out.regions.push(Region {
+                rows: rows.clone(),
+                cols: cols.clone(),
+                clip: Rect {
+                    x: c0.1,
+                    y: r0.1,
+                    w: c1.1 + c1.2 - c0.1,
+                    h: r1.1 + r1.2 - r0.1,
+                },
+            });
+        }
+    }
+
+    let painter = Painter {
+        book,
+        sheet,
+        setup,
+        scale,
+        measure,
+        conditional: book.conditional_eval(sheet),
+    };
+    // Text first, to know where it runs over the gridlines between
+    // cells, though it is drawn last.
+    let mut texts = Vec::new();
+    let mut covered = std::collections::HashSet::new();
+    for region in &out.regions {
+        painter.texts(region, &mut texts, &mut covered);
+    }
+    for region in &out.regions {
+        painter.fills(region, &mut out.items);
+    }
+    if setup.gridlines && !setup.draft {
+        for region in &out.regions {
+            painter.gridlines(region, &covered, &mut out.items);
+        }
+    }
+    for region in &out.regions {
+        painter.borders(region, &mut out.items);
+    }
+    out.items.extend(texts);
+    if setup.headings {
+        let cols: Vec<_> = title_cols.iter().chain(&body_cols).copied().collect();
+        let rows: Vec<_> = title_rows.iter().chain(&body_rows).copied().collect();
+        painter.headings(
+            &cols,
+            &rows,
+            (x0, y0),
+            (heading_w, heading_h),
+            &mut out.items,
+        );
+    }
+    let number = setup.first_page_number.unwrap_or(1) as i64 + index as i64;
+    let context = HeaderContext {
+        page: number,
+        pages: pagination.pages.len() as i64,
+        ..context.clone()
+    };
+    header_footer(
+        setup,
+        index + 1,
+        &context,
+        (width, height),
+        scale,
+        measure,
+        &mut out.items,
+    );
+    out
+}
+
+fn total_of(placed: &[(u32, f32, f32)]) -> f32 {
+    placed.iter().map(|p| p.2).sum()
+}
+
+/// What draws a page's cells.
+struct Painter<'a> {
+    book: &'a Book,
+    sheet: SheetId,
+    setup: &'a PageSetup,
+    scale: f32,
+    measure: &'a dyn Measure,
+    conditional: crate::ConditionalEval,
+}
+
+impl Painter<'_> {
+    /// A cell's look: its style with its conditional formats over it, and
+    /// whether those hide its value.
+    fn look(&self, at: CellRef) -> (CellStyle, bool) {
+        let mut style = self.book.style_at(self.sheet, at);
+        let mut hide = false;
+        if let Some(look) = self.book.conditional_look(&self.conditional, at) {
+            look.style.apply(&mut style);
+            hide = look.hide_value;
+        }
+        (style, hide)
+    }
+
+    fn color(&self, rgb: u32) -> u32 {
+        if self.setup.black_and_white { 0 } else { rgb }
+    }
+
+    fn fills(&self, region: &Region, items: &mut Vec<Item>) {
+        if self.setup.black_and_white {
+            return;
+        }
+        for &(row, y, h) in &region.rows {
+            for &(col, x, w) in &region.cols {
+                let at = CellRef::new(row, col);
+                // A merged block is filled as its first cell is.
+                let from = self.book.merge_at(self.sheet, at).map_or(at, |m| m.start);
+                let Some(fill) = self.look(from).0.shown_fill() else {
+                    continue;
+                };
+                items.push(Item::Fill {
+                    rect: Rect { x, y, w, h }.intersect(&region.clip),
+                    color: fill.to_rgb(),
+                });
+            }
+        }
+    }
+
+    /// Lines round every cell, but not inside merged blocks nor where
+    /// text runs over (`covered` holds the cells whose right edge it
+    /// crosses).
+    fn gridlines(
+        &self,
+        region: &Region,
+        covered: &std::collections::HashSet<CellRef>,
+        items: &mut Vec<Item>,
+    ) {
+        let line = |from, to| Item::Line {
+            from,
+            to,
+            width: GRIDLINE_WIDTH,
+            color: GRIDLINE_COLOR,
+            dash: Dash::Solid,
+        };
+        let merged = |a: CellRef, b: CellRef| {
+            self.book
+                .merge_at(self.sheet, a)
+                .is_some_and(|m| m.contains(b))
+        };
+        let clip = region.clip;
+        items.push(line((clip.x, clip.y), (clip.right(), clip.y)));
+        items.push(line((clip.x, clip.y), (clip.x, clip.bottom())));
+        for (i, &(row, y, h)) in region.rows.iter().enumerate() {
+            for (j, &(col, x, w)) in region.cols.iter().enumerate() {
+                let at = CellRef::new(row, col);
+                let right = region.cols.get(j + 1).map(|c| CellRef::new(row, c.0));
+                if right.is_none_or(|r| !merged(at, r)) && !covered.contains(&at) {
+                    items.push(line((x + w, y), (x + w, y + h)));
+                }
+                let below = region.rows.get(i + 1).map(|r| CellRef::new(r.0, col));
+                if below.is_none_or(|b| !merged(at, b)) {
+                    items.push(line((x, y + h), (x + w, y + h)));
+                }
+            }
+        }
+    }
+
+    fn borders(&self, region: &Region, items: &mut Vec<Item>) {
+        for &(row, y, h) in &region.rows {
+            for &(col, x, w) in &region.cols {
+                let at = CellRef::new(row, col);
+                let style = self.look(at).0;
+                let b = &style.borders;
+                if b.is_empty() {
+                    continue;
+                }
+                let sides = [
+                    (b.top, (x, y), (x + w, y)),
+                    (b.bottom, (x, y + h), (x + w, y + h)),
+                    (b.left, (x, y), (x, y + h)),
+                    (b.right, (x + w, y), (x + w, y + h)),
+                ];
+                for (border, from, to) in sides {
+                    if let Some(border) = border {
+                        let color = self.color(border.color.map_or(0, |c| c.to_rgb()));
+                        push_border(items, border.style, color, from, to);
+                    }
+                }
+                if let Some(d) = b.diagonal {
+                    let color = self.color(d.border.color.map_or(0, |c| c.to_rgb()));
+                    if d.down {
+                        push_border(items, d.border.style, color, (x, y), (x + w, y + h));
+                    }
+                    if d.up {
+                        push_border(items, d.border.style, color, (x, y + h), (x + w, y));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The font of a cell's style, at the page's scale.
+    fn font(&self, style: &CellStyle) -> Font {
+        Font {
+            family: style
+                .font_family
+                .map_or(DEFAULT_FONT, |f| f.name())
+                .to_owned(),
+            size: style.font_size.map_or(DEFAULT_FONT_POINTS, |s| s.points()) * self.scale,
+            bold: style.bold,
+            italic: style.italic,
+        }
+    }
+
+    /// What a cell prints: its value as the sheet shows it.
+    fn shown(&self, at: CellRef) -> Option<CellValue> {
+        if self.book.show_formulas(self.sheet) {
+            return self
+                .book
+                .input(self.sheet, at)
+                .map(|i| CellValue::Text(i.to_owned()));
+        }
+        let value = self.book.get(self.sheet, at)?;
+        Some(match value {
+            CellValue::Number(n)
+                if self
+                    .book
+                    .format_at(self.sheet, at)
+                    .is_some_and(NumberFormat::is_text) =>
+            {
+                CellValue::Text(format_general(*n))
+            }
+            CellValue::Error(_) => match self.setup.errors {
+                PrintErrors::Displayed => value.clone(),
+                PrintErrors::Blank => return None,
+                PrintErrors::Dash => CellValue::Text("--".to_owned()),
+                PrintErrors::NotAvailable => CellValue::Text("#N/A".to_owned()),
+            },
+            other => other.clone(),
+        })
+    }
+
+    fn texts(
+        &self,
+        region: &Region,
+        items: &mut Vec<Item>,
+        covered: &mut std::collections::HashSet<CellRef>,
+    ) {
+        let (Some(first_row), Some(last_row)) = (region.rows.first(), region.rows.last()) else {
+            return;
+        };
+        let (Some(first_col), Some(last_col)) = (region.cols.first(), region.cols.last()) else {
+            return;
+        };
+        let range = CellRange::new(
+            CellRef::new(first_row.0, first_col.0),
+            CellRef::new(last_row.0, last_col.0),
+        );
+        let mut cells: Vec<CellRef> = if self.book.show_formulas(self.sheet) {
+            self.book
+                .inputs_in(self.sheet, range)
+                .into_iter()
+                .map(|(at, _)| at)
+                .collect()
+        } else {
+            self.book
+                .values_in(self.sheet, range)
+                .map(|(at, _)| at)
+                .collect()
+        };
+        // Spilled values are the book's but no cell's input.
+        {
+            for area in self.book.spilled_blocks(self.sheet) {
+                if let Some(part) = area.intersection(&range) {
+                    for row in part.start.row..=part.end.row {
+                        for col in part.start.col..=part.end.col {
+                            cells.push(CellRef::new(row, col));
+                        }
+                    }
+                }
+            }
+        }
+        cells.sort_unstable_by_key(|c| (c.row, c.col));
+        cells.dedup();
+        for at in cells {
+            self.text(region, at, items, covered);
+        }
+    }
+
+    /// The text of one cell.
+    fn text(
+        &self,
+        region: &Region,
+        at: CellRef,
+        items: &mut Vec<Item>,
+        covered: &mut std::collections::HashSet<CellRef>,
+    ) {
+        let (Some(ri), Some(ci)) = (region.row(at.row), region.col(at.col)) else {
+            return;
+        };
+        let merge = self.book.merge_at(self.sheet, at);
+        if merge.is_some_and(|m| m.start != at) {
+            return;
+        }
+        let (style, hidden) = self.look(at);
+        if hidden {
+            return;
+        }
+        let Some(value) = self.shown(at) else {
+            return;
+        };
+        let (_, x, w) = region.cols[ci];
+        let (_, y, h) = region.rows[ri];
+        // The cell, or the merged block it starts, as far as it shows.
+        let mut cell = Rect { x, y, w, h };
+        if let Some(m) = merge
+            && let Some(cover) = region.cover(m)
+        {
+            cell = Rect {
+                x,
+                y,
+                w: cover.right() - x,
+                h: cover.bottom() - y,
+            };
+        }
+        let pad = CELL_PAD * self.scale;
+        let indent = f32::from(style.indent) * INDENT_STEP * self.scale;
+        let room = (cell.w - 2. * pad - indent).max(0.);
+        let mut font = self.font(&style);
+        let system = self.book.date_system();
+        let format = self.book.format_at(self.sheet, at);
+        let rendered = match &value {
+            CellValue::Number(n) => format.map(|f| f.render(*n, system)),
+            _ => None,
+        };
+        let mut text = match &value {
+            CellValue::Number(n) if !style.shrink => {
+                fit_number(*n, format, system, &font, room, self.measure)
+            }
+            CellValue::Number(n) => {
+                format.map_or_else(|| format_general(*n), |f| f.format_in(*n, system))
+            }
+            other => other.to_string(),
+        };
+        let fill = rendered
+            .as_ref()
+            .filter(|r| r.text == text)
+            .and_then(|r| r.fill);
+        let color = self.color(
+            style
+                .font_color
+                .or_else(|| rendered.as_ref().and_then(|r| r.color))
+                .map_or(0, |c| c.to_rgb()),
+        );
+        let is_text = matches!(value, CellValue::Text(_));
+        let wraps = style.wraps() && is_text;
+        if !wraps {
+            text = text.replace('\n', " ");
+        }
+        if style.shrink && !wraps {
+            let wide = self.measure.width(&text, &font);
+            if wide > room && wide > 0. {
+                font.size *= room / wide;
+            }
+        }
+        // A `*x` fill repeats its character across the room the rest
+        // leaves.
+        if let Some((cut, c)) = fill
+            && !wraps
+        {
+            let (left, right) = text.split_at(cut);
+            let rest = self.measure.width(left, &font) + self.measure.width(right, &font);
+            let one = self.measure.width(&c.to_string(), &font);
+            let count = if one > 0. {
+                ((room - rest) / one).floor().max(0.) as usize
+            } else {
+                0
+            };
+            text = format!("{left}{}{right}", c.to_string().repeat(count));
+        }
+        let lines: Vec<String> = if wraps {
+            wrap(&text, room, &font, self.measure)
+        } else {
+            vec![text]
+        };
+        let align = match (style.h_align, &value) {
+            (HAlign::General, CellValue::Number(_)) => HAlign::Right,
+            (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => HAlign::Center,
+            (HAlign::General | HAlign::Justify | HAlign::Distributed, _) => HAlign::Left,
+            (other, _) => other,
+        };
+        // Text too wide runs over empty neighbours in the way it is
+        // aligned, as on screen; anything else is cut at the cell.
+        let widest = lines
+            .iter()
+            .map(|l| self.measure.width(l, &font))
+            .fold(0., f32::max);
+        let mut clip = cell;
+        if !wraps && is_text && merge.is_none() && widest > room {
+            let free = |j: usize| {
+                let c = CellRef::new(at.row, region.cols[j].0);
+                self.shown(c).is_none() && self.book.merge_at(self.sheet, c).is_none()
+            };
+            let (mut lo, mut hi) = (ci, ci);
+            let needed = widest - room;
+            let (left, right) = match align {
+                HAlign::Right => (needed, 0.),
+                HAlign::Center => (needed / 2., needed / 2.),
+                _ => (0., needed),
+            };
+            let mut got = 0.;
+            while got < right && hi + 1 < region.cols.len() && free(hi + 1) {
+                hi += 1;
+                got += region.cols[hi].2;
+            }
+            got = 0.;
+            while got < left && lo > 0 && free(lo - 1) {
+                lo -= 1;
+                got += region.cols[lo].2;
+            }
+            for j in lo..hi {
+                covered.insert(CellRef::new(at.row, region.cols[j].0));
+            }
+            clip.x = region.cols[lo].1;
+            clip.w = region.cols[hi].1 + region.cols[hi].2 - clip.x;
+        }
+        let clip = clip.intersect(&region.clip);
+        let ascent = self.measure.ascent(&font);
+        let descent = self.measure.descent(&font);
+        let line_h = self.measure.line_height(&font);
+        let block = line_h * (lines.len() as f32 - 1.) + ascent + descent;
+        let top = match style.v_align {
+            VAlign::Top => cell.y + BOTTOM_PAD * self.scale,
+            VAlign::Center => cell.y + (cell.h - block) / 2.,
+            _ => cell.bottom() - BOTTOM_PAD * self.scale - block,
+        };
+        for (i, line) in lines.iter().enumerate() {
+            if line.is_empty() {
+                continue;
+            }
+            let wide = self.measure.width(line, &font);
+            let lx = match align {
+                HAlign::Right => cell.right() - pad - indent - wide,
+                HAlign::Center => cell.x + (cell.w - wide) / 2.,
+                _ => cell.x + pad + indent,
+            };
+            let baseline = top + ascent + line_h * i as f32;
+            items.push(Item::Text {
+                x: lx,
+                baseline,
+                text: line.clone(),
+                font: font.clone(),
+                color,
+                clip: Some(clip),
+            });
+            decorate(
+                items,
+                &style,
+                (lx, baseline, wide),
+                font.size,
+                color,
+                Some(clip),
+            );
+        }
+    }
+
+    /// Column letters above and row numbers beside the cells.
+    fn headings(
+        &self,
+        cols: &[(u32, f32, f32)],
+        rows: &[(u32, f32, f32)],
+        (x0, y0): (f32, f32),
+        (w, h): (f32, f32),
+        items: &mut Vec<Item>,
+    ) {
+        let font = Font {
+            family: DEFAULT_FONT.to_owned(),
+            size: DEFAULT_FONT_POINTS * self.scale,
+            bold: false,
+            italic: false,
+        };
+        let ascent = self.measure.ascent(&font);
+        let descent = self.measure.descent(&font);
+        // Column letters are centred, row numbers on the left, as Excel
+        // prints them.
+        let pad = CELL_PAD * self.scale;
+        let cell = |rect: Rect, text: String, centred: bool, items: &mut Vec<Item>| {
+            let wide = self.measure.width(&text, &font);
+            items.push(Item::Text {
+                x: if centred {
+                    rect.x + (rect.w - wide) / 2.
+                } else {
+                    rect.x + pad
+                },
+                baseline: rect.y + (rect.h + ascent - descent) / 2.,
+                text,
+                font: font.clone(),
+                color: 0,
+                clip: Some(rect),
+            });
+            let line = |from, to| Item::Line {
+                from,
+                to,
+                width: GRIDLINE_WIDTH,
+                color: GRIDLINE_COLOR,
+                dash: Dash::Solid,
+            };
+            items.push(line((rect.x, rect.y), (rect.right(), rect.y)));
+            items.push(line((rect.x, rect.bottom()), (rect.right(), rect.bottom())));
+            items.push(line((rect.x, rect.y), (rect.x, rect.bottom())));
+            items.push(line((rect.right(), rect.y), (rect.right(), rect.bottom())));
+        };
+        cell(Rect { x: x0, y: y0, w, h }, String::new(), true, items);
+        for &(col, x, cw) in cols {
+            cell(Rect { x, y: y0, w: cw, h }, column_name(col), true, items);
+        }
+        for &(row, y, rh) in rows {
+            cell(
+                Rect { x: x0, y, w, h: rh },
+                (row + 1).to_string(),
+                false,
+                items,
+            );
+        }
+    }
+}
+
+/// Underlining and strikethrough for a line of text.
+fn decorate(
+    items: &mut Vec<Item>,
+    style: &CellStyle,
+    (x, baseline, wide): (f32, f32, f32),
+    size: f32,
+    color: u32,
+    _clip: Option<Rect>,
+) {
+    let width = (size * 0.06).max(0.25);
+    let mut line = |y: f32| {
+        items.push(Item::Line {
+            from: (x, y),
+            to: (x + wide, y),
+            width,
+            color,
+            dash: Dash::Solid,
+        });
+    };
+    match style.underline {
+        Underline::None => {}
+        Underline::Double => {
+            line(baseline + size * 0.1);
+            line(baseline + size * 0.2);
+        }
+        _ => line(baseline + size * 0.12),
+    }
+    if style.strikethrough {
+        line(baseline - size * 0.28);
+    }
+}
+
+/// The lines a border of `style` draws from `from` to `to`.
+fn push_border(
+    items: &mut Vec<Item>,
+    style: BorderStyle,
+    color: u32,
+    from: (f32, f32),
+    to: (f32, f32),
+) {
+    let (width, dash) = match style {
+        BorderStyle::Hair => (0.25, Dash::Solid),
+        BorderStyle::Thin => (0.5, Dash::Solid),
+        BorderStyle::Medium => (1., Dash::Solid),
+        BorderStyle::Thick => (1.5, Dash::Solid),
+        BorderStyle::Double => (0.5, Dash::Solid),
+        BorderStyle::Dotted => (0.5, Dash::Dotted),
+        BorderStyle::Dashed => (0.5, Dash::Dashed),
+        BorderStyle::DashDot => (0.5, Dash::DashDot),
+        BorderStyle::DashDotDot => (0.5, Dash::DashDotDot),
+        BorderStyle::MediumDashed => (1., Dash::Dashed),
+        BorderStyle::MediumDashDot | BorderStyle::SlantDashDot => (1., Dash::DashDot),
+        BorderStyle::MediumDashDotDot => (1., Dash::DashDotDot),
+    };
+    if style == BorderStyle::Double {
+        // Two lines either side of the edge.
+        let (dx, dy) = if from.1 == to.1 {
+            (0., 0.75)
+        } else {
+            (0.75, 0.)
+        };
+        for sign in [-1., 1.] {
+            items.push(Item::Line {
+                from: (from.0 + dx * sign, from.1 + dy * sign),
+                to: (to.0 + dx * sign, to.1 + dy * sign),
+                width,
+                color,
+                dash,
+            });
+        }
+        return;
+    }
+    items.push(Item::Line {
+        from,
+        to,
+        width,
+        color,
+        dash,
+    });
+}
+
+/// `text` broken into lines no wider than `room`: at spaces where it can
+/// be, inside a word where a word is wider than the room, and at every
+/// line break.
+pub(crate) fn wrap(text: &str, room: f32, font: &Font, measure: &dyn Measure) -> Vec<String> {
+    let mut out = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            let candidate = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            if measure.width(&candidate, font) <= room || candidate.is_empty() {
+                line = candidate;
+                continue;
+            }
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            // A word wider than the room is broken where it overflows.
+            let mut piece = String::new();
+            for c in word.chars() {
+                piece.push(c);
+                if measure.width(&piece, font) > room && piece.chars().count() > 1 {
+                    piece.pop();
+                    out.push(std::mem::take(&mut piece));
+                    piece.push(c);
+                }
+            }
+            line = piece;
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// A number as it prints in `room` points: General numbers drop decimal
+/// places (then go to scientific notation) to fit, numbers in any other
+/// format that do not fit print as `###`, as on screen.
+fn fit_number(
+    n: f64,
+    format: Option<&NumberFormat>,
+    system: crate::DateSystem,
+    font: &Font,
+    room: f32,
+    measure: &dyn Measure,
+) -> String {
+    let fits = |text: &str| measure.width(text, font) <= room + 0.01;
+    let general = format.is_none_or(NumberFormat::is_general);
+    let text = match format {
+        Some(f) => f.format_in(n, system),
+        None => format_general(n),
+    };
+    if fits(&text) {
+        return text;
+    }
+    if general {
+        let decimals = text.split_once('.').map_or(0, |(_, f)| f.len());
+        for d in (0..decimals).rev() {
+            let shorter = format_general(format!("{n:.d$}").parse().unwrap_or(n));
+            if fits(&shorter) {
+                return shorter;
+            }
+        }
+        for d in (0..=5).rev() {
+            let code = if d == 0 {
+                "0E+00".to_owned()
+            } else {
+                format!("0.{}E+00", "0".repeat(d))
+            };
+            let sci = NumberFormat::new(code).format(n);
+            // `0E+00` comes back without its exponent; never print that.
+            if sci.contains('E') && fits(&sci) {
+                return sci;
+            }
+        }
+    }
+    let hash = measure.width("#", font).max(0.1);
+    "#".repeat((room / hash).floor().max(1.) as usize)
+}
+
+/// The header and footer of a page.
+fn header_footer(
+    setup: &PageSetup,
+    number: usize,
+    context: &HeaderContext,
+    (width, height): (f32, f32),
+    scale: f32,
+    measure: &dyn Measure,
+    items: &mut Vec<Item>,
+) {
+    let hf = &setup.header_footer;
+    let (header, footer) = hf.for_page(number);
+    let m = &setup.margins;
+    let size_scale = if hf.scale_with_doc { scale } else { 1. };
+    let (left, right) = if hf.align_with_margins {
+        (
+            m.left as f32 * POINTS_PER_INCH,
+            width - m.right as f32 * POINTS_PER_INCH,
+        )
+    } else {
+        (0.5 * POINTS_PER_INCH, width - 0.5 * POINTS_PER_INCH)
+    };
+    for (text, top) in [(header, true), (footer, false)] {
+        if text.is_empty() {
+            continue;
+        }
+        for (section, part) in split_sections(text).iter().enumerate() {
+            if part.is_empty() {
+                continue;
+            }
+            let lines = render_section(part, context);
+            let laid: Vec<Vec<(HeaderRun, Font, f32)>> = lines
+                .iter()
+                .map(|runs| {
+                    runs.iter()
+                        .map(|run| {
+                            let font = Font {
+                                family: run
+                                    .family
+                                    .clone()
+                                    .unwrap_or_else(|| DEFAULT_FONT.to_owned()),
+                                size: run.size.unwrap_or(DEFAULT_FONT_POINTS) * size_scale,
+                                bold: run.bold,
+                                italic: run.italic,
+                            };
+                            let wide = measure.width(&run.text, &font);
+                            (run.clone(), font, wide)
+                        })
+                        .collect()
+                })
+                .collect();
+            let heights: Vec<(f32, f32)> = laid
+                .iter()
+                .map(|runs| {
+                    let fonts = runs.iter().map(|r| &r.1);
+                    let fallback = Font {
+                        family: DEFAULT_FONT.to_owned(),
+                        size: DEFAULT_FONT_POINTS * size_scale,
+                        bold: false,
+                        italic: false,
+                    };
+                    let ascent = fonts
+                        .clone()
+                        .map(|f| measure.ascent(f))
+                        .fold(measure.ascent(&fallback).min(0.), f32::max);
+                    let line = runs
+                        .iter()
+                        .map(|r| measure.line_height(&r.1))
+                        .fold(0., f32::max)
+                        .max(measure.line_height(&fallback));
+                    (ascent.max(measure.ascent(&fallback)), line)
+                })
+                .collect();
+            let total: f32 = heights.iter().map(|h| h.1).sum();
+            let mut y = if top {
+                m.header as f32 * POINTS_PER_INCH
+            } else {
+                height - m.footer as f32 * POINTS_PER_INCH - total
+            };
+            for (runs, (ascent, line_h)) in laid.iter().zip(heights) {
+                let wide: f32 = runs.iter().map(|r| r.2).sum();
+                let mut x = match section {
+                    0 => left,
+                    1 => (width - wide) / 2.,
+                    _ => right - wide,
+                };
+                let baseline = y + ascent;
+                for (run, font, w) in runs {
+                    let color = if setup.black_and_white {
+                        0
+                    } else {
+                        run.color.unwrap_or(0)
+                    };
+                    items.push(Item::Text {
+                        x,
+                        baseline,
+                        text: run.text.clone(),
+                        font: font.clone(),
+                        color,
+                        clip: None,
+                    });
+                    let style = CellStyle {
+                        underline: if run.underline {
+                            Underline::Single
+                        } else {
+                            Underline::None
+                        },
+                        strikethrough: run.strike,
+                        ..CellStyle::default()
+                    };
+                    decorate(items, &style, (x, baseline, *w), font.size, color, None);
+                    x += w;
+                }
+                y += line_h;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::print::{Margins, paginate};
+    use crate::{Border, Color, StylePatch};
+
+    fn texts(layout: &PageLayout) -> Vec<(&str, f32, f32)> {
+        layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text {
+                    text, x, baseline, ..
+                } => Some((text.as_str(), *x, *baseline)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn lay(book: &Book, setup: &PageSetup, index: usize) -> PageLayout {
+        let sheet = book.first_sheet();
+        let p = paginate(book, sheet, setup);
+        let ctx = HeaderContext {
+            sheet: "Sheet1".into(),
+            ..HeaderContext::default()
+        };
+        layout_page(book, sheet, setup, &p, index, &ApproxMeasure, &ctx)
+    }
+
+    #[test]
+    fn cells_land_inside_the_margins() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "Name").unwrap();
+        book.set_input(sheet, CellRef::new(0, 1), "42").unwrap();
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let t = texts(&layout);
+        assert_eq!(t.len(), 2);
+        // Left aligned text starts past the left margin and its padding.
+        assert_eq!(t[0].0, "Name");
+        assert!((t[0].1 - (0.7 * 72. + CELL_PAD)).abs() < 0.01);
+        // Numbers sit on the right of their cell.
+        assert_eq!(t[1].0, "42");
+        let right_edge = 0.7 * 72. + 96.;
+        assert!((t[1].1 + 11. - (right_edge - CELL_PAD)).abs() < 0.01);
+        // Both on the bottom of the first row.
+        assert!(t[0].2 > 54. && t[0].2 < 54. + 15.);
+        assert_eq!(layout.regions.len(), 1);
+    }
+
+    #[test]
+    fn titles_repeat_on_later_pages() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "Head").unwrap();
+        for r in 1..100 {
+            book.set_input(sheet, CellRef::new(r, 0), &r.to_string())
+                .unwrap();
+        }
+        let setup = PageSetup {
+            title_rows: Some((0, 0)),
+            ..PageSetup::default()
+        };
+        let second = lay(&book, &setup, 1);
+        assert_eq!(second.regions.len(), 2);
+        let t = texts(&second);
+        assert_eq!(t[0].0, "Head");
+        // The first body row follows the title row.
+        assert!(t[1].2 > t[0].2);
+        assert_eq!(t[1].0, "45");
+    }
+
+    #[test]
+    fn long_text_runs_over_empty_neighbours() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(
+            sheet,
+            CellRef::new(0, 0),
+            "A rather long title for the report",
+        )
+        .unwrap();
+        book.set_input(sheet, CellRef::new(0, 3), "x").unwrap();
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let Some(Item::Text {
+            clip: Some(clip), ..
+        }) = layout
+            .items
+            .iter()
+            .find(|i| matches!(i, Item::Text { text, .. } if text.starts_with("A rather")))
+        else {
+            panic!("no title");
+        };
+        // It may cover B and C, but stops at D.
+        assert!((clip.w - 3. * 48.).abs() < 0.01);
+    }
+
+    #[test]
+    fn wrapped_text_takes_several_lines_and_numbers_too_wide_show_hashes() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "one two three four five six")
+            .unwrap();
+        book.set_style(
+            sheet,
+            CellRange::single(CellRef::new(0, 0)),
+            StylePatch {
+                wrap: Some(true),
+                ..StylePatch::default()
+            },
+        );
+        book.set_row_height(sheet, 0, Some(crate::RowHeight::custom(80.)));
+        book.set_input(sheet, CellRef::new(1, 0), "123456789012")
+            .unwrap();
+        book.set_format(
+            sheet,
+            CellRange::single(CellRef::new(1, 0)),
+            NumberFormat::new("#,##0.00"),
+        );
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let t = texts(&layout);
+        let lines: Vec<&str> = t.iter().map(|t| t.0).collect();
+        assert!(lines.len() > 3, "{lines:?}");
+        assert!(lines.last().unwrap().chars().all(|c| c == '#'));
+    }
+
+    #[test]
+    fn fills_borders_gridlines_and_headings() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "x").unwrap();
+        book.set_input(sheet, CellRef::new(1, 1), "x").unwrap();
+        book.set_style(
+            sheet,
+            CellRange::single(CellRef::new(1, 1)),
+            StylePatch {
+                fill: Some(Some(Color::rgb(0xFFFF00))),
+                bottom: Some(Some(Border {
+                    style: BorderStyle::Thick,
+                    color: Some(Color::rgb(0xFF0000)),
+                })),
+                ..StylePatch::default()
+            },
+        );
+        let setup = PageSetup {
+            gridlines: true,
+            headings: true,
+            ..PageSetup::default()
+        };
+        let layout = lay(&book, &setup, 0);
+        assert!(layout.items.iter().any(|i| matches!(
+            i,
+            Item::Fill {
+                color: 0xFFFF00,
+                ..
+            }
+        )));
+        assert!(
+            layout
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Line { color: 0xFF0000, width, .. } if *width == 1.5))
+        );
+        let t = texts(&layout);
+        for heading in ["A", "B", "1", "2"] {
+            assert!(t.iter().any(|t| t.0 == heading), "{heading}");
+        }
+        let gridlines = layout
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Line { color: GRIDLINE_COLOR, width, .. } if *width == GRIDLINE_WIDTH))
+            .count();
+        assert!(gridlines > 4);
+        let bw = PageSetup {
+            black_and_white: true,
+            ..setup
+        };
+        let layout = lay(&book, &bw, 0);
+        assert!(!layout.items.iter().any(|i| matches!(i, Item::Fill { .. })));
+    }
+
+    #[test]
+    fn headers_and_footers_sit_in_the_margins() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "x").unwrap();
+        let mut setup = PageSetup {
+            margins: Margins::default(),
+            ..PageSetup::default()
+        };
+        setup.header_footer.odd_header = "&CPage &P of &N".into();
+        setup.header_footer.odd_footer = "&L&A&RRight".into();
+        let layout = lay(&book, &setup, 0);
+        let t = texts(&layout);
+        let header = t.iter().find(|t| t.0 == "Page 1 of 1").expect("header");
+        assert!(header.2 < 0.75 * 72. && header.2 > 0.3 * 72.);
+        let sheet_name = t.iter().find(|t| t.0 == "Sheet1").expect("footer");
+        assert!((sheet_name.1 - 0.7 * 72.).abs() < 0.01);
+        assert!(sheet_name.2 > 792. - 0.75 * 72.);
+        let right = t.iter().find(|t| t.0 == "Right").expect("right");
+        assert!((right.1 + 5. * 5.5 - (612. - 0.7 * 72.)).abs() < 0.01);
+    }
+
+    #[test]
+    fn merged_cells_centre_across_their_block() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "Mid").unwrap();
+        book.merge(
+            sheet,
+            CellRange::new(CellRef::new(0, 0), CellRef::new(0, 3)),
+        )
+        .unwrap();
+        book.set_style(
+            sheet,
+            CellRange::single(CellRef::new(0, 0)),
+            StylePatch {
+                h_align: Some(HAlign::Center),
+                ..StylePatch::default()
+            },
+        );
+        book.set_input(sheet, CellRef::new(1, 3), "1").unwrap();
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let t = texts(&layout);
+        let mid = t.iter().find(|t| t.0 == "Mid").unwrap();
+        let centre = 0.7 * 72. + 2. * 48.;
+        assert!((mid.1 + 3. * 5.5 / 2. - centre).abs() < 0.01);
+    }
+
+    #[test]
+    fn regions_locate_cells() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(0, 0), "x").unwrap();
+        book.set_input(sheet, CellRef::new(3, 2), "x").unwrap();
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let r = &layout.regions[0];
+        let (x, y) = r.locate(CellRef::new(1, 1), 10., 5., layout.scale).unwrap();
+        assert!((x - (0.7 * 72. + 48. + 10.)).abs() < 0.01);
+        assert!((y - (0.75 * 72. + 15. + 5.)).abs() < 0.01);
+        let cover = r
+            .cover(CellRange::new(CellRef::new(2, 1), CellRef::new(9, 9)))
+            .unwrap();
+        assert!((cover.right() - r.clip.right()).abs() < 0.01);
+    }
+
+    #[test]
+    fn wrap_breaks_long_words() {
+        let font = Font {
+            family: "x".into(),
+            size: 10.,
+            bold: false,
+            italic: false,
+        };
+        let lines = wrap("abcdefghij kl", 20., &font, &ApproxMeasure);
+        assert_eq!(lines, ["abcd", "efgh", "ij", "kl"]);
+    }
+}

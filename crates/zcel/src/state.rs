@@ -55,6 +55,7 @@ use notes::NoteStep;
 use sparklines::SparklineStep;
 mod clipboard;
 mod formula_aids;
+mod print;
 mod shortcuts;
 mod stats;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};

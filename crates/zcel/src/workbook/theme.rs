@@ -43,6 +43,8 @@ pub struct Theme {
     pub split_line: u32,
     /// A cell border with no colour of its own ("automatic").
     pub auto_border: u32,
+    /// A page in the print preview, which shows what prints.
+    pub paper: u32,
 }
 
 impl Theme {
@@ -72,6 +74,7 @@ impl Theme {
         tooltip_bg: 0xfffbe6ff,
         split_line: 0xa8a8a8ff,
         auto_border: 0x000000ff,
+        paper: 0xffffffff,
     };
 
     pub const DARK: Self = Self {
@@ -100,6 +103,7 @@ impl Theme {
         tooltip_bg: 0x3d3a2aff,
         split_line: 0x6a6d74ff,
         auto_border: 0xe6e6e6ff,
+        paper: 0xffffffff,
     };
 
     /// The set for a window appearance, unless `ZCEL_APPEARANCE` in the
@@ -167,5 +171,6 @@ pub mod colors {
         tooltip_bg,
         split_line,
         auto_border,
+        paper,
     );
 }

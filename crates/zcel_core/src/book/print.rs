@@ -1,0 +1,146 @@
+//! Each sheet's page setup (see `print.rs`), which moves with the sheet's
+//! rows and columns, and the block of cells a sheet prints when it has no
+//! print area.
+
+use std::sync::OnceLock;
+
+use super::{Book, Grid};
+use crate::print::PageSetup;
+use crate::{CellRange, CellRef, LineEdit, SheetId};
+
+fn default_setup() -> &'static PageSetup {
+    static DEFAULT: OnceLock<PageSetup> = OnceLock::new();
+    DEFAULT.get_or_init(PageSetup::default)
+}
+
+impl Book {
+    /// How `sheet` prints.
+    pub fn page_setup(&self, sheet: SheetId) -> &PageSetup {
+        self.grid(sheet)
+            .and_then(|g| g.page.as_deref())
+            .unwrap_or_else(|| default_setup())
+    }
+
+    /// Sets how `sheet` prints. Not undoable, as in Excel.
+    pub fn set_page_setup(&mut self, sheet: SheetId, setup: PageSetup) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.page = (!setup.is_default()).then(|| Box::new(setup));
+        }
+    }
+
+    /// The blocks arrays spill into on `sheet`, whose values print.
+    pub(crate) fn spilled_blocks(&self, sheet: SheetId) -> Vec<CellRange> {
+        self.spill_areas(sheet).collect()
+    }
+
+    /// The block of cells a sheet prints without a print area: from `A1`,
+    /// as Excel prints, to the last used row and column, counting cells
+    /// that hold something, spilled values, merged blocks and cells with a
+    /// fill or a border, which print even when empty. `None` for a sheet
+    /// with nothing to print.
+    pub fn print_extent(&self, sheet: SheetId) -> Option<CellRange> {
+        let grid = self.grid(sheet)?;
+        let mut extent: Option<CellRange> = None;
+        let mut add = |r: CellRange| {
+            extent = Some(extent.map_or(r, |e| e.union(&r)));
+        };
+        if let (Some(last_row), Some(last_col)) = (grid.cells.last_row(), grid.cells.last_col()) {
+            add(CellRange::single(CellRef::new(last_row, last_col)));
+        }
+        for area in self.spill_areas(sheet) {
+            add(area);
+        }
+        for m in grid.merges.iter() {
+            add(*m);
+        }
+        for (at, style) in grid.cell_styles.iter() {
+            if style.shown_fill().is_some() || !style.borders.is_empty() {
+                add(CellRange::single(*at));
+            }
+        }
+        for (range, patch) in grid.styles.iter() {
+            let visible = matches!(patch.fill, Some(Some(_)))
+                || [patch.left, patch.right, patch.top, patch.bottom]
+                    .iter()
+                    .any(|b| matches!(b, Some(Some(_))));
+            if visible && !range.is_whole_rows() && !range.is_whole_columns() {
+                add(*range);
+            }
+        }
+        extent.map(|e| CellRange::new(CellRef::new(0, 0), e.end))
+    }
+}
+
+/// Moves a sheet's page setup with its rows or columns.
+pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
+    if let Some(page) = &mut grid.page {
+        **page = page.after(edit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::print::{PageSetup, parse_range};
+    use crate::{Axis, Book, CellRef, LineEdit};
+
+    #[test]
+    fn page_setup_moves_with_rows_and_undoes() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, CellRef::new(30, 0), "x").unwrap();
+        let setup = PageSetup {
+            print_area: vec![parse_range("A1:C20").unwrap()],
+            row_breaks: [10].into(),
+            ..PageSetup::default()
+        };
+        book.set_page_setup(sheet, setup.clone());
+        let undo = book
+            .edit_lines(sheet, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(
+            book.page_setup(sheet).print_area,
+            vec![parse_range("A3:C22").unwrap()]
+        );
+        assert_eq!(book.page_setup(sheet).row_breaks, [12].into());
+        book.undo_lines(undo);
+        assert_eq!(book.page_setup(sheet), &setup);
+    }
+
+    #[test]
+    fn copies_of_a_sheet_print_alike() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let setup = PageSetup {
+            scale: 80,
+            ..PageSetup::default()
+        };
+        book.set_page_setup(sheet, setup.clone());
+        let copy = book.duplicate_sheet(sheet).unwrap();
+        assert_eq!(book.page_setup(copy), &setup);
+    }
+
+    #[test]
+    fn the_print_extent_runs_from_a1_to_the_last_used_cell() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        assert_eq!(book.print_extent(sheet), None);
+        book.set_input(sheet, CellRef::new(4, 3), "x").unwrap();
+        book.set_input(sheet, CellRef::new(9, 5), "y").unwrap();
+        assert_eq!(
+            book.print_extent(sheet),
+            Some(parse_range("A1:F10").unwrap())
+        );
+        book.set_style(
+            sheet,
+            parse_range("H12").unwrap(),
+            crate::StylePatch {
+                fill: Some(Some(crate::Color::rgb(0xFF0000))),
+                ..crate::StylePatch::default()
+            },
+        );
+        assert_eq!(
+            book.print_extent(sheet),
+            Some(parse_range("A1:H12").unwrap())
+        );
+    }
+}
