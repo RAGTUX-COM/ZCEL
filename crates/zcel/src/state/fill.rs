@@ -335,6 +335,8 @@ impl GridState {
             .into_iter()
             .map(|(at, _)| (sheet, at, String::new()))
             .collect();
+        // Copies of cells holding rich text, which keep their runs.
+        let mut rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> = Vec::new();
         // Runs of one format along a lane, as (first, last, lane, format).
         let mut runs: Vec<(u32, u32, u32, NumberFormat)> = Vec::new();
         // Runs of one source style along a lane that change their targets,
@@ -375,7 +377,16 @@ impl GridState {
                                 let cols = i64::from(to.col) - i64::from(from.col);
                                 format!("={}", shift_references(src, rows, cols))
                             }
-                            None => input.to_owned(),
+                            None => {
+                                if let Some(runs) = book.rich_text(sheet, from) {
+                                    rich.push((
+                                        sheet,
+                                        to,
+                                        zcel_core::CellInput::Rich(runs.clone()),
+                                    ));
+                                }
+                                input.to_owned()
+                            }
                         })
                     }
                     Filled::Text(text) => Some(text),
@@ -450,7 +461,12 @@ impl GridState {
             self.book
                 .set_style(sheet, range, StylePatch::from_style(style));
         }
-        let inverse = self.book.apply(&edits);
+        let mut inverse = self.book.apply(&edits);
+        if !rich.is_empty() {
+            let mut first = self.book.apply_inputs(&rich);
+            first.append(&mut inverse);
+            inverse = first;
+        }
         self.revision += 1;
         self.clip = None;
         self.push_change(Change {

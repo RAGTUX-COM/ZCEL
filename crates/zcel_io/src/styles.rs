@@ -389,6 +389,7 @@ fn apply_tint(rgb: u32, tint: f64) -> u32 {
 
 /// Turns colours as files write them into colours: theme colours from the
 /// package's theme, indexed ones from the file's palette (or the default).
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Palette {
     theme: Vec<u32>,
     indexed: Vec<u32>,

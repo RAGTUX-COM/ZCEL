@@ -16,6 +16,7 @@ mod lines;
 mod panes;
 pub mod print;
 mod range;
+pub mod rich;
 mod search;
 mod sheet_id;
 pub mod style;
@@ -56,6 +57,7 @@ pub use formula::{FormulaError, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub use panes::Frozen;
 pub use range::CellRange;
+pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
 pub use style::{

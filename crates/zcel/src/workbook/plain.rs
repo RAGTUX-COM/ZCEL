@@ -77,6 +77,7 @@ impl Workbook {
             || self.state.merge_at(cell).is_some()
             || self.state.link_target(cell).is_some()
             || self.state.point_range().is_some_and(|r| r.contains(cell))
+            || self.shown_rich(cell).is_some()
         {
             return None;
         }

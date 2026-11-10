@@ -17,8 +17,6 @@ pub enum Unsupported {
     ExternalLinks,
     EmbeddedObjects,
     FormControls,
-    /// Strings with formatting runs inside them.
-    RichText,
     /// Sheets with pictures in their headers or footers.
     PrintSettings,
     /// Protected sheets.
@@ -27,11 +25,11 @@ pub enum Unsupported {
 }
 
 impl Unsupported {
-    /// Whether saving into the file carries this content through. Most
-    /// lives in parts zcel leaves alone; formatting runs inside strings
-    /// live in the shared strings, which zcel writes afresh.
+    /// Whether saving into the file carries this content through: all of
+    /// it now lives in parts zcel leaves alone or writes back.
     pub fn kept_on_save(self) -> bool {
-        self != Self::RichText
+        let _ = self;
+        true
     }
 
     /// `count` of these, as a noun phrase: "2 charts", "print settings on
@@ -54,10 +52,6 @@ impl Unsupported {
             Self::ExternalLinks => noun("link to another workbook", "links to other workbooks"),
             Self::EmbeddedObjects => noun("embedded object", "embedded objects"),
             Self::FormControls => noun("form control", "form controls"),
-            Self::RichText => noun(
-                "string with mixed formatting",
-                "strings with mixed formatting",
-            ),
             Self::PrintSettings => sheets("pictures in headers and footers"),
             Self::SheetProtection => sheets("protection"),
             Self::WorkbookProtection => "workbook protection".to_owned(),

@@ -20,6 +20,7 @@ mod package;
 mod pdf;
 mod print;
 mod report;
+mod rich;
 mod styles;
 mod survey;
 mod tables;
@@ -787,8 +788,17 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                     return Ok(());
                 }
             }
+            // Text in runs keeps them.
+            let rich = match &cell.value {
+                Some(cells::Value::Shared(i)) => strings.rich(*i),
+                Some(cells::Value::Text(_)) => cell.rich.as_ref(),
+                _ => None,
+            };
             match stored {
                 _ if arrays.spilled_into(at) => {}
+                Some(_) if rich.is_some() => {
+                    book.load_rich(sheet, at, rich.expect("checked"));
+                }
                 Some(cells::Stored::Value(input, value)) => {
                     book.load_value(sheet, at, &input, value);
                 }
@@ -965,7 +975,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("conditional formatting"),
     }
-    survey::survey(&archive, strings.rich, drawn_charts, &mut report);
+    survey::survey(&archive, drawn_charts, &mut report);
     archive.check()?;
     report.finish();
     Ok(Loaded { book, report })
@@ -1144,6 +1154,8 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         .filter(|s| book.sheet_visibility(*s) == SheetVisibility::Visible)
         .unwrap_or_else(|| book.first_visible_sheet());
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
+    // Cells' rich text, in the order placeholders stand for it.
+    let mut riches: Vec<zcel_core::RichText> = Vec::new();
     // Colours named by theme, by the rgb the writer puts down for them, so
     // the package can name them by theme again.
     let mut themes: HashMap<u32, (u8, f64)> = HashMap::new();
@@ -1308,9 +1320,17 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
                     Some(CellValue::Bool(b)) => {
                         worksheet.write_boolean_with_format(row, col, *b, &format)?;
                     }
-                    Some(CellValue::Text(s)) => {
-                        worksheet.write_string_with_format(row, col, s, &format)?;
-                    }
+                    Some(CellValue::Text(s)) => match book.rich_text(sheet, at) {
+                        // Runs go into the shared strings afterwards.
+                        Some(rich) => {
+                            let marker = rich::placeholder(riches.len());
+                            riches.push(rich.clone());
+                            worksheet.write_string_with_format(row, col, &marker, &format)?;
+                        }
+                        None => {
+                            worksheet.write_string_with_format(row, col, s, &format)?;
+                        }
+                    },
                     // Error constants are rare; keep them readable as text.
                     Some(CellValue::Error(e)) => {
                         worksheet.write_string_with_format(row, col, e.to_string(), &format)?;
@@ -1341,6 +1361,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
+    let bytes = rich::with_rich_strings(&bytes, &riches)?;
     // The writer has no hidden flag or comment for names.
     let details: Vec<package::NameDetails> = book
         .names()
@@ -2709,10 +2730,13 @@ mod tests {
             Some(&CellValue::Error(CellError::Div0))
         );
         assert_eq!(book.len(s), 14);
-        assert_eq!(
-            loaded.report.warnings().len(),
-            1,
-            "the rich string is reported: {:?}",
+        // The rich string keeps its runs, and nothing needs a warning.
+        let rich = book.rich_text(s, at("B1")).unwrap();
+        assert_eq!(rich.runs.len(), 2);
+        assert!(rich.runs[1].font.as_ref().unwrap().bold);
+        assert!(
+            loaded.report.warnings().is_empty(),
+            "{:?}",
             loaded.report.warnings()
         );
     }

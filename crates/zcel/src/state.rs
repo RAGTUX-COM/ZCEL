@@ -48,6 +48,8 @@ pub use links::Followed;
 use links::LinkStep;
 mod drawings;
 mod notes;
+#[cfg(test)]
+mod rich;
 mod sparklines;
 mod tables;
 use drawings::DrawingStep;
