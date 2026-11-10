@@ -275,7 +275,7 @@ impl Book {
     /// and columns left out when `visible_only`, or what the file cached
     /// when the formula names nothing zcel can read. Each item is the
     /// number in the cell, if it is one, and the text the cell shows.
-    fn chart_source(
+    pub(crate) fn chart_source(
         &self,
         sheet: SheetId,
         source: &Source,

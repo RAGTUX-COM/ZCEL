@@ -48,9 +48,11 @@ pub use links::Followed;
 use links::LinkStep;
 mod drawings;
 mod notes;
+mod sparklines;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 use notes::NoteStep;
+use sparklines::SparklineStep;
 mod clipboard;
 mod formula_aids;
 mod print;
@@ -115,6 +117,8 @@ struct Change {
     notes: Option<NoteStep>,
     /// Drawings, to put back.
     drawings: Option<DrawingStep>,
+    /// Sparklines, to put back.
+    sparklines: Option<SparklineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -138,6 +142,7 @@ impl Change {
             links: None,
             notes: None,
             drawings: None,
+            sparklines: None,
             size: None,
             sheet: None,
             view,
@@ -2224,6 +2229,7 @@ impl GridState {
         let links = change.links.map(|step| step.restore(&mut self.book));
         let notes = change.notes.map(|step| step.restore(&mut self.book));
         let drawings = change.drawings.map(|step| step.restore(&mut self.book));
+        let sparklines = change.sparklines.map(|step| step.restore(&mut self.book));
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -2253,6 +2259,7 @@ impl GridState {
             links,
             notes,
             drawings,
+            sparklines,
             size,
             sheet: sheet_step,
             view,

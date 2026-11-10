@@ -1636,6 +1636,7 @@ impl Workbook {
             );
         }
 
+        let sparkline_layer = self.sparkline_layer((grid_w, grid_h));
         let drawing_layer = self.drawing_layer((grid_w, grid_h), window, cx);
         // Dashed outlines float above the cells, clipped to the cell area.
         let fill_target = match self.drag {
@@ -1683,6 +1684,7 @@ impl Workbook {
                     .size_full()
                     .overflow_hidden()
                     .child(self.text_layer(Surface::Grid, cx))
+                    .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(outlines)
                     .children(self.editor_overlay(window, cx))

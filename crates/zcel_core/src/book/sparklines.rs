@@ -1,0 +1,740 @@
+//! Sparklines: the small charts that sit inside single cells, each
+//! reading a row or column of numbers. They come in groups that share a
+//! kind, colours and axis settings.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use super::Book;
+use crate::chart::{Mark, Source};
+use crate::{CellRange, CellRef, Color, LineEdit, SheetId, formula};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SparklineKind {
+    #[default]
+    Line,
+    Column,
+    /// A bar up for a gain and down for a loss, all the same size.
+    WinLoss,
+}
+
+/// What a sparkline does where a cell is empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EmptyAs {
+    #[default]
+    Gap,
+    Zero,
+    /// A line carries on to the next point.
+    Span,
+}
+
+/// Where one end of a sparkline's value axis comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum AxisBound {
+    /// Each sparkline's own smallest or largest value.
+    #[default]
+    Individual,
+    /// The smallest or largest value in the whole group.
+    Group,
+    Custom(f64),
+}
+
+/// The colours of a group. A file always gives all eight.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SparklineColors {
+    pub series: Color,
+    pub negative: Color,
+    pub axis: Color,
+    pub markers: Color,
+    pub first: Color,
+    pub last: Color,
+    pub high: Color,
+    pub low: Color,
+}
+
+impl Default for SparklineColors {
+    /// The colours Excel gives a new group.
+    fn default() -> Self {
+        let accent = Color::rgb(0xD00000);
+        Self {
+            series: Color::rgb(0x376092),
+            negative: accent,
+            axis: Color::BLACK,
+            markers: accent,
+            first: accent,
+            last: accent,
+            high: accent,
+            low: accent,
+        }
+    }
+}
+
+/// One sparkline: the cell it is drawn in and the cells it reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sparkline {
+    pub at: CellRef,
+    /// A range, as a formula without its `=`: `Sheet1!B2:F2`.
+    pub formula: String,
+}
+
+/// Sparklines that share their looks.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SparklineGroup {
+    pub kind: SparklineKind,
+    pub colors: SparklineColors,
+    /// Line width in points.
+    pub line_weight: Option<f32>,
+    /// Which points are picked out.
+    pub markers: bool,
+    pub high: bool,
+    pub low: bool,
+    pub first: bool,
+    pub last: bool,
+    pub negative: bool,
+    /// A line is drawn at zero.
+    pub show_axis: bool,
+    /// Hidden rows and columns are read too.
+    pub show_hidden: bool,
+    pub right_to_left: bool,
+    /// The dates the points are spaced by, as a range formula, which zcel
+    /// keeps but does not space by.
+    pub date_axis: Option<String>,
+    pub empty_as: EmptyAs,
+    pub min: AxisBound,
+    pub max: AxisBound,
+    pub sparklines: Vec<Sparkline>,
+}
+
+impl SparklineGroup {
+    /// A group of `kind` with Excel's defaults.
+    pub fn new(kind: SparklineKind) -> Self {
+        Self {
+            kind,
+            ..Self::default()
+        }
+    }
+}
+
+/// A sheet's sparkline groups, with where each sparkline is.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sparklines {
+    groups: Vec<Arc<SparklineGroup>>,
+    /// The group and the sparkline in it drawn in each cell. A cell named
+    /// twice shows the last, as Excel does.
+    by_cell: BTreeMap<CellRef, (u32, u32)>,
+}
+
+impl Sparklines {
+    fn new(groups: Vec<Arc<SparklineGroup>>) -> Self {
+        let mut by_cell = BTreeMap::new();
+        for (g, group) in groups.iter().enumerate() {
+            for (i, sparkline) in group.sparklines.iter().enumerate() {
+                by_cell.insert(sparkline.at, (g as u32, i as u32));
+            }
+        }
+        Self { groups, by_cell }
+    }
+
+    pub fn groups(&self) -> &[Arc<SparklineGroup>] {
+        &self.groups
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
+    /// The sparklines drawn in the cells of `range`, in reading order,
+    /// each with its group.
+    pub fn in_range(
+        &self,
+        range: CellRange,
+    ) -> impl Iterator<Item = (&SparklineGroup, &Sparkline)> + '_ {
+        let last = CellRef::new(range.end.row, u32::MAX);
+        self.by_cell
+            .range(CellRef::new(range.start.row, 0)..=last)
+            .filter(move |(at, _)| at.col >= range.start.col && at.col <= range.end.col)
+            .map(|(_, (g, i))| {
+                let group = &self.groups[*g as usize];
+                (&**group, &group.sparklines[*i as usize])
+            })
+    }
+
+    /// The groups with `change` made to each; one left without sparklines
+    /// goes.
+    fn map(&self, change: impl Fn(&SparklineGroup) -> SparklineGroup) -> Self {
+        Self::new(
+            self.groups
+                .iter()
+                .map(|g| change(g))
+                .filter(|g| !g.sparklines.is_empty())
+                .map(Arc::new)
+                .collect(),
+        )
+    }
+}
+
+/// Every sheet's sparklines, kept to undo a change to them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SparklineSnapshot(Vec<(SheetId, Sparklines)>);
+
+impl Book {
+    /// A sheet's sparklines.
+    pub fn sparklines(&self, sheet: SheetId) -> Option<&Sparklines> {
+        self.grid(sheet).map(|g| &g.sparklines)
+    }
+
+    /// Sets a sheet's sparkline groups, as a file has them.
+    pub fn set_sparkline_groups(&mut self, sheet: SheetId, groups: Vec<SparklineGroup>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.sparklines = Sparklines::new(
+                groups
+                    .into_iter()
+                    .filter(|g| !g.sparklines.is_empty())
+                    .map(Arc::new)
+                    .collect(),
+            );
+        }
+    }
+
+    /// Adds a group to a sheet. Its cells lose the sparklines they had.
+    pub fn add_sparkline_group(&mut self, sheet: SheetId, group: SparklineGroup) {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return;
+        };
+        let taken: Vec<CellRef> = group.sparklines.iter().map(|s| s.at).collect();
+        let mut kept = grid.sparklines.map(|g| {
+            let mut g = g.clone();
+            g.sparklines.retain(|s| !taken.contains(&s.at));
+            g
+        });
+        if !group.sparklines.is_empty() {
+            kept.groups.push(Arc::new(group));
+        }
+        grid.sparklines = Sparklines::new(kept.groups);
+    }
+
+    /// Takes the sparklines off the cells of `range`. Says whether there
+    /// were any.
+    pub fn clear_sparklines(&mut self, sheet: SheetId, range: CellRange) -> bool {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return false;
+        };
+        if grid.sparklines.in_range(range).next().is_none() {
+            return false;
+        }
+        grid.sparklines = grid.sparklines.map(|g| {
+            let mut g = g.clone();
+            g.sparklines.retain(|s| !range.contains(s.at));
+            g
+        });
+        true
+    }
+
+    /// The numbers a sparkline reads, as of now: `None` where a cell
+    /// holds no number.
+    pub fn sparkline_values(
+        &self,
+        sheet: SheetId,
+        group: &SparklineGroup,
+        sparkline: &Sparkline,
+    ) -> Vec<Option<f64>> {
+        let source = Source {
+            formula: Some(sparkline.formula.clone()),
+            ..Source::default()
+        };
+        self.chart_source(sheet, &source, !group.show_hidden)
+            .0
+            .into_iter()
+            .map(|(number, _)| number)
+            .collect()
+    }
+
+    /// The smallest and largest value any sparkline of a group reads, for
+    /// groups whose sparklines share an axis.
+    pub fn sparkline_group_range(
+        &self,
+        sheet: SheetId,
+        group: &SparklineGroup,
+    ) -> Option<(f64, f64)> {
+        if group.min != AxisBound::Group && group.max != AxisBound::Group {
+            return None;
+        }
+        group
+            .sparklines
+            .iter()
+            .flat_map(|s| self.sparkline_values(sheet, group, s))
+            .flatten()
+            .fold(None, |range, v| match range {
+                None => Some((v, v)),
+                Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
+            })
+    }
+
+    /// Puts every sparkline of every sheet through `change`, which is
+    /// given the sheet it is on and may drop it.
+    fn rewrite_sparklines(&mut self, change: &dyn Fn(SheetId, &Sparkline) -> Option<Sparkline>) {
+        for data in &mut self.sheets {
+            if data.grid.sparklines.is_empty() {
+                continue;
+            }
+            let sheet = data.id;
+            let new = data.grid.sparklines.map(|g| {
+                let mut g = g.clone();
+                g.sparklines = g
+                    .sparklines
+                    .iter()
+                    .filter_map(|s| change(sheet, s))
+                    .collect();
+                g
+            });
+            if new != data.grid.sparklines {
+                data.grid.sparklines = new;
+            }
+        }
+    }
+
+    /// Moves sparklines, and the ranges they read, with the rows and
+    /// columns of `sheet`. One in a deleted cell goes with it.
+    pub(super) fn edit_lines_in_sparklines(&mut self, sheet: SheetId, edit: &LineEdit) {
+        let names: Vec<(SheetId, String)> =
+            self.sheets.iter().map(|s| (s.id, s.name.clone())).collect();
+        self.rewrite_sparklines(&|on, sparkline| {
+            let at = if on == sheet {
+                edit.map_cell(sparkline.at)?
+            } else {
+                sparkline.at
+            };
+            let formula =
+                formula::adjust_references(&sparkline.formula, edit, &|name| match name {
+                    None => on == sheet,
+                    Some(name) => names
+                        .iter()
+                        .any(|(id, n)| *id == sheet && n.eq_ignore_ascii_case(name)),
+                });
+            Some(Sparkline { at, formula })
+        });
+    }
+
+    /// Follows a sheet's new name in the ranges sparklines read.
+    pub(super) fn rename_sheet_in_sparklines(&mut self, old: &str, new: Option<&str>) {
+        self.rewrite_sparklines(&|_, sparkline| {
+            Some(Sparkline {
+                at: sparkline.at,
+                formula: formula::rename_sheet_references(&sparkline.formula, old, new),
+            })
+        });
+    }
+
+    /// Every sheet's sparklines, to put back with
+    /// [`Book::restore_sparklines`].
+    pub fn sparkline_snapshot(&self) -> SparklineSnapshot {
+        SparklineSnapshot(
+            self.sheets
+                .iter()
+                .filter(|s| !s.grid.sparklines.is_empty())
+                .map(|s| (s.id, s.grid.sparklines.clone()))
+                .collect(),
+        )
+    }
+
+    /// Puts back sparklines from a snapshot, returning the ones they
+    /// replaced.
+    pub fn restore_sparklines(&mut self, snapshot: SparklineSnapshot) -> SparklineSnapshot {
+        let current = self.sparkline_snapshot();
+        for data in &mut self.sheets {
+            data.grid.sparklines = snapshot
+                .0
+                .iter()
+                .find(|(id, _)| *id == data.id)
+                .map(|(_, s)| s.clone())
+                .unwrap_or_default();
+        }
+        current
+    }
+}
+
+/// Lays a sparkline out in a cell `w` by `h` pixels. `shared` is the
+/// range of the whole group's values, for groups that share an axis.
+pub fn layout(
+    group: &SparklineGroup,
+    values: &[Option<f64>],
+    shared: Option<(f64, f64)>,
+    (w, h): (f32, f32),
+) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    let pad = 3.;
+    let (w, h) = (w - 2. * pad, h - 2. * pad);
+    if values.is_empty() || w < 4. || h < 4. {
+        return marks;
+    }
+    let mut values: Vec<Option<f64>> = values
+        .iter()
+        .map(|v| match (v, group.empty_as) {
+            (None, EmptyAs::Zero) => Some(0.),
+            _ => *v,
+        })
+        .collect();
+    if group.right_to_left {
+        values.reverse();
+    }
+    let present: Vec<f64> = values.iter().flatten().copied().collect();
+    if present.is_empty() {
+        return marks;
+    }
+    let own = (
+        present.iter().copied().fold(f64::INFINITY, f64::min),
+        present.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    );
+    let bound = |bound: AxisBound, own: f64, shared: Option<f64>| match bound {
+        AxisBound::Individual => own,
+        AxisBound::Group => shared.unwrap_or(own),
+        AxisBound::Custom(v) => v,
+    };
+    let mut lo = bound(group.min, own.0, shared.map(|s| s.0));
+    let mut hi = bound(group.max, own.1, shared.map(|s| s.1));
+    let series = group.colors.series.to_rgb();
+    let n = values.len();
+    // The colour a point is picked out in, if it is one of those picked
+    // out: the first rule that applies, in Excel's order.
+    let first_at = values.iter().position(Option::is_some);
+    let last_at = values.iter().rposition(Option::is_some);
+    let picked = |i: usize, v: f64| -> Option<u32> {
+        let c = &group.colors;
+        if group.high && v == own.1 {
+            Some(c.high.to_rgb())
+        } else if group.low && v == own.0 {
+            Some(c.low.to_rgb())
+        } else if group.first && Some(i) == first_at {
+            Some(c.first.to_rgb())
+        } else if group.last && Some(i) == last_at {
+            Some(c.last.to_rgb())
+        } else if group.negative && v < 0. {
+            Some(c.negative.to_rgb())
+        } else {
+            None
+        }
+    };
+    let axis = |marks: &mut Vec<Mark>, y: f32| {
+        if group.show_axis {
+            marks.push(Mark::Line {
+                points: vec![(pad, y), (pad + w, y)],
+                color: group.colors.axis.to_rgb(),
+                width: 1.,
+            });
+        }
+    };
+    match group.kind {
+        SparklineKind::Line => {
+            if hi == lo {
+                (lo, hi) = (lo - 1., hi + 1.);
+            }
+            let x = |i: usize| {
+                if n == 1 {
+                    pad + w / 2.
+                } else {
+                    pad + w * i as f32 / (n - 1) as f32
+                }
+            };
+            let y = |v: f64| pad + h - ((v.clamp(lo, hi) - lo) / (hi - lo)) as f32 * h;
+            if lo <= 0. && hi >= 0. {
+                axis(&mut marks, y(0.));
+            }
+            // Runs of points; a gap ends a run unless lines span gaps.
+            let mut runs: Vec<Vec<(f32, f32)>> = vec![Vec::new()];
+            for (i, v) in values.iter().enumerate() {
+                match v {
+                    Some(v) => runs.last_mut().expect("never empty").push((x(i), y(*v))),
+                    None if group.empty_as == EmptyAs::Span => {}
+                    None => runs.push(Vec::new()),
+                }
+            }
+            let width = group.line_weight.map_or(0.75, |w| w.clamp(0.25, 6.)) * 96. / 72.;
+            for run in runs.into_iter().filter(|r| r.len() > 1) {
+                marks.push(Mark::Line {
+                    points: run,
+                    color: series,
+                    width,
+                });
+            }
+            for (i, v) in values.iter().enumerate() {
+                let Some(v) = v else {
+                    continue;
+                };
+                let fill =
+                    picked(i, *v).or_else(|| group.markers.then(|| group.colors.markers.to_rgb()));
+                if let Some(fill) = fill {
+                    let (cx, cy) = (x(i), y(*v));
+                    let r = 2.;
+                    marks.push(Mark::Rect {
+                        x: cx - r,
+                        y: cy - r,
+                        w: 2. * r,
+                        h: 2. * r,
+                        fill: Some(fill),
+                        stroke: None,
+                    });
+                }
+            }
+        }
+        SparklineKind::Column | SparklineKind::WinLoss => {
+            let win_loss = group.kind == SparklineKind::WinLoss;
+            if win_loss {
+                (lo, hi) = (-1., 1.);
+            } else {
+                // Columns stand on zero when it is in view, else on the
+                // low end with the smallest still showing.
+                if lo > 0. && group.min == AxisBound::Individual {
+                    lo -= (hi - lo).max(hi.abs() * 0.1) * 0.15;
+                    lo = lo.max(0.);
+                }
+                if hi < 0. && group.max == AxisBound::Individual {
+                    hi = 0.;
+                }
+                if hi == lo {
+                    hi = lo + 1.;
+                }
+            }
+            let band = w / n as f32;
+            let bar = (band * 0.8).max(1.);
+            let y = |v: f64| pad + h - ((v.clamp(lo, hi) - lo) / (hi - lo)) as f32 * h;
+            let base = y(0f64.clamp(lo, hi));
+            for (i, v) in values.iter().enumerate() {
+                let Some(v) = v else {
+                    continue;
+                };
+                let top = if win_loss {
+                    match v.partial_cmp(&0.) {
+                        Some(std::cmp::Ordering::Greater) => y(1.),
+                        Some(std::cmp::Ordering::Less) => y(-1.),
+                        _ => continue,
+                    }
+                } else {
+                    y(*v)
+                };
+                marks.push(Mark::Rect {
+                    x: pad + band * i as f32 + (band - bar) / 2.,
+                    y: top.min(base),
+                    w: bar,
+                    h: (top - base).abs().max(1.),
+                    fill: Some(picked(i, *v).unwrap_or(series)),
+                    stroke: None,
+                });
+            }
+            if lo <= 0. && hi >= 0. {
+                axis(&mut marks, base);
+            }
+        }
+    }
+    marks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Axis;
+
+    const S: SheetId = SheetId(0);
+    const SERIES: u32 = 0x376092;
+    const ACCENT: u32 = 0xD00000;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn book() -> Book {
+        let mut book = Book::new();
+        for (cell, text) in [
+            ("A1", "3"),
+            ("B1", "-1"),
+            ("C1", "4"),
+            ("D1", ""),
+            ("E1", "2"),
+        ] {
+            book.set_input(S, at(cell), text).unwrap();
+        }
+        book
+    }
+
+    fn group(kind: SparklineKind, cells: &[(&str, &str)]) -> SparklineGroup {
+        SparklineGroup {
+            sparklines: cells
+                .iter()
+                .map(|(cell, formula)| Sparkline {
+                    at: at(cell),
+                    formula: (*formula).to_owned(),
+                })
+                .collect(),
+            ..SparklineGroup::new(kind)
+        }
+    }
+
+    fn rects(marks: &[Mark]) -> Vec<(f32, f32, f32, f32, u32)> {
+        marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    fill: Some(fill),
+                    ..
+                } => Some((*x, *y, *w, *h, *fill)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sparklines_are_found_by_cell_and_read_their_ranges() {
+        let mut book = book();
+        book.add_sparkline_group(
+            S,
+            group(
+                SparklineKind::Line,
+                &[("F1", "Sheet1!A1:E1"), ("F3", "A3:E3")],
+            ),
+        );
+        let sparklines = book.sparklines(S).unwrap();
+        let found: Vec<CellRef> = sparklines
+            .in_range(CellRange::new(at("A1"), at("Z2")))
+            .map(|(_, s)| s.at)
+            .collect();
+        assert_eq!(found, [at("F1")]);
+        assert_eq!(
+            sparklines
+                .in_range(CellRange::new(at("G1"), at("Z9")))
+                .count(),
+            0
+        );
+        let (g, s) = sparklines
+            .in_range(CellRange::single(at("F1")))
+            .next()
+            .unwrap();
+        assert_eq!(
+            book.sparkline_values(S, g, s),
+            [Some(3.), Some(-1.), Some(4.), None, Some(2.)]
+        );
+
+        // A new group takes over the cells it names; clearing takes
+        // sparklines off, and a group left empty goes.
+        book.add_sparkline_group(S, group(SparklineKind::Column, &[("F1", "A1:C1")]));
+        let sparklines = book.sparklines(S).unwrap();
+        assert_eq!(sparklines.groups().len(), 2);
+        assert_eq!(sparklines.groups()[0].sparklines.len(), 1);
+        assert!(book.clear_sparklines(S, CellRange::new(at("F2"), at("F9"))));
+        assert_eq!(book.sparklines(S).unwrap().groups().len(), 1);
+        assert!(!book.clear_sparklines(S, CellRange::single(at("A1"))));
+    }
+
+    #[test]
+    fn sparklines_follow_rows_columns_and_sheet_names() {
+        let mut book = book();
+        book.add_sparkline_group(S, group(SparklineKind::Line, &[("F1", "Sheet1!A1:E1")]));
+        let only = |book: &Book| {
+            let s = &book.sparklines(S).unwrap().groups()[0].sparklines[0];
+            (s.at, s.formula.clone())
+        };
+        let undo = book
+            .edit_lines(S, LineEdit::insert(Axis::Cols, 1, 2))
+            .unwrap();
+        assert_eq!(only(&book), (at("H1"), "Sheet1!A1:G1".to_owned()));
+        book.undo_lines(undo);
+        assert_eq!(only(&book), (at("F1"), "Sheet1!A1:E1".to_owned()));
+        book.edit_lines(S, LineEdit::insert(Axis::Rows, 0, 1))
+            .unwrap();
+        assert_eq!(only(&book), (at("F2"), "Sheet1!A2:E2".to_owned()));
+        book.rename_sheet(S, "Data").unwrap();
+        assert_eq!(only(&book).1, "Data!A2:E2");
+        // Deleting its column takes a sparkline with it, undoably.
+        let before = book.sparkline_snapshot();
+        book.edit_lines(S, LineEdit::delete(Axis::Cols, 5, 1))
+            .unwrap();
+        assert!(book.sparklines(S).unwrap().is_empty());
+        book.restore_sparklines(before);
+        assert_eq!(only(&book).0, at("F2"));
+    }
+
+    #[test]
+    fn a_line_runs_through_its_points_and_breaks_at_gaps() {
+        let mut g = group(SparklineKind::Line, &[]);
+        let values = [Some(3.), Some(-1.), Some(4.), None, Some(2.), Some(2.5)];
+        let marks = layout(&g, &values, None, (106., 26.));
+        let lines: Vec<&Vec<(f32, f32)>> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Line { points, .. } => Some(points),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines.iter().map(|l| l.len()).collect::<Vec<_>>(), [3, 2]);
+        // Left to right across the cell, higher values higher up.
+        assert_eq!(lines[0][0].0, 3.);
+        assert_eq!(lines[1][1].0, 103.);
+        assert!(lines[0][2].1 < lines[0][0].1 && lines[0][0].1 < lines[0][1].1);
+        assert_eq!(lines[0][2].1, 3., "the largest touches the top");
+        assert_eq!(lines[0][1].1, 23., "the smallest the bottom");
+
+        g.empty_as = EmptyAs::Span;
+        let marks = layout(&g, &values, None, (106., 26.));
+        assert!(matches!(&marks[..], [Mark::Line { points, .. }] if points.len() == 5));
+
+        // Picked-out points: the high one, the negative one, the last.
+        g.high = true;
+        g.negative = true;
+        g.last = true;
+        g.colors.high = Color::rgb(0x00FF00);
+        let picked = rects(&layout(&g, &values, None, (106., 26.)));
+        assert_eq!(
+            picked.iter().map(|r| r.4).collect::<Vec<_>>(),
+            [ACCENT, 0x00FF00, ACCENT]
+        );
+        g.markers = true;
+        assert_eq!(rects(&layout(&g, &values, None, (106., 26.))).len(), 5);
+        assert!(layout(&g, &[None, None], None, (106., 26.)).is_empty());
+        assert!(layout(&g, &values, None, (5., 5.)).is_empty());
+    }
+
+    #[test]
+    fn columns_stand_on_zero_and_wins_and_losses_are_all_one_size() {
+        let mut g = group(SparklineKind::Column, &[]);
+        g.negative = true;
+        let values = [Some(2.), Some(-1.), Some(4.), None];
+        let bars = rects(&layout(&g, &values, None, (86., 26.)));
+        assert_eq!(bars.len(), 3);
+        let base = bars[0].1 + bars[0].3;
+        assert!((bars[2].1 + bars[2].3 - base).abs() < 0.01);
+        assert!((bars[1].1 - base).abs() < 0.01, "a negative hangs below");
+        assert!((bars[2].3 / bars[0].3 - 2.).abs() < 0.01);
+        assert_eq!(bars[1].4, ACCENT);
+        assert_eq!(bars[0].4, SERIES);
+        assert!(bars[1].0 > bars[0].0 && bars[0].2 == bars[1].2);
+
+        // A shared axis scales every sparkline of the group alike.
+        g.max = AxisBound::Group;
+        g.min = AxisBound::Custom(0.);
+        let shared = rects(&layout(&g, &[Some(2.)], Some((0., 8.)), (86., 26.)));
+        assert!((shared[0].3 - 5.).abs() < 0.01, "a quarter of the height");
+
+        let g = group(SparklineKind::WinLoss, &[]);
+        let bars = rects(&layout(
+            &g,
+            &[Some(9.), Some(-0.5), Some(0.)],
+            None,
+            (86., 26.),
+        ));
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].3, bars[1].3);
+        assert!(bars[0].1 < bars[1].1);
+    }
+
+    #[test]
+    fn group_ranges_cover_every_sparkline() {
+        let mut book = book();
+        book.set_input(S, at("A2"), "10").unwrap();
+        let mut g = group(SparklineKind::Column, &[("F1", "A1:E1"), ("F2", "A2:E2")]);
+        assert_eq!(book.sparkline_group_range(S, &g), None);
+        g.max = AxisBound::Group;
+        assert_eq!(book.sparkline_group_range(S, &g), Some((-1., 10.)));
+    }
+}
