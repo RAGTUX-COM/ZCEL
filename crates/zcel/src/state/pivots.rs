@@ -344,7 +344,29 @@ mod tests {
         state.select(at("D4"), false);
         state.type_text("9");
         assert!(state.commit());
+        // Clearing and pasting over the table are refused whole, the
+        // cells beside it left as they were too.
+        state.select(at("B4"), false);
+        state.select(at("D5"), true);
+        state.delete();
+        assert!(
+            state
+                .take_refusal()
+                .is_some_and(|r| r.contains("PivotTable"))
+        );
+        assert_eq!(
+            (shown(&state, "B4"), shown(&state, "D4")),
+            ("105".into(), "9".into())
+        );
+        state.select(at("D4"), false);
+        let text = state.copy(false);
+        state.select(at("B5"), false);
+        state.paste(text.as_deref());
+        assert!(state.take_refusal().is_some());
+        assert_ne!(shown(&state, "B5"), "9");
+        state.cancel();
         state.undo();
+        assert_eq!(shown(&state, "D4"), "");
         state.select(at("A4"), false);
 
         // Removing leaves the cells; undoing brings the table back.

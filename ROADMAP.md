@@ -50,15 +50,20 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 752 tests pass. M3 landed on 2026-11-09 as
-seventeen merges, M4 the same day as twelve, each batch checked against
-Excel 16.114, and M5 the same day as twelve more.
+budget and CI runs it. Beyond the grid: tables drawn in their styles
+and edited, pictures, charts drawn live from their cells, sparklines,
+pivot tables refreshed and rearranged, rich text runs, split panes and
+several windows on a workbook, sheet and workbook protection, and
+page setup, print preview, printing and PDF export of all of it.
+752 tests pass. M3 landed on 2026-11-09 as seventeen merges, M4 the
+same day as twelve, each batch checked against Excel 16.114, M5 the
+same day as twelve more, and M6 the same day as sixteen.
 
-Not done: editing threaded comments, drawing and editing tables, charts,
-images, pivots, a page setup dialog, protection enforcement, pinch to zoom
-and file-type filters (both waiting on GPUI), packaging and releases,
-locale-aware formula entry, GROUPBY/PIVOTBY and the odd-period bond
-functions.
+Not done: editing threaded comments, making and editing charts, pivot
+layouts other than the compact one, an accessibility tree, pinch to
+zoom and file-type filters (all three waiting on GPUI), packaging and
+releases, locale-aware formula entry, GROUPBY/PIVOTBY and the
+odd-period bond functions.
 
 ## Milestones
 
@@ -1156,6 +1161,14 @@ and .xls and .ods still go through calamine's dense grid.
 Exit: a workbook with tables, charts, images and print settings round-trips
 unchanged, tables and charts render, and the user can print or export a PDF.
 
+Met on 2026-11-09: `zcel_io/tests/m6_exit.rs` holds the round trip
+(tables, charts, images, pivot tables and print settings come back
+unchanged, their parts byte for byte) and the PDF export of every
+sheet; tables and charts are drawn in the window and on the printed
+page; every corpus file saved through zcel opens in Excel 16.114
+without repair. Not tried: the Print button reaching a real printer.
+The one item left open is the accessibility tree, which waits on GPUI.
+
 - **L** ~~Tables (ListObjects) with banding, filter buttons, totals row and
   structured references (the parser half is in M4).~~ Done 2026-11-09.
   Drawing: the 60 built-in table styles (Light 1 to 21, Medium 1 to 28,
@@ -1351,9 +1364,10 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   no drill-down, no slicers or pivot charts; columns are not widened
   to fit after a refresh; a rearranged table's definition loses what
   zcel does not model in it (number formats per field, custom
-  captions) until Excel rebuilds it; only typing is refused inside a
-  table so far, pasting, filling and clearing over one are not;
-  refreshing does not happen on its own when the data changes.
+  captions) until Excel rebuilds it; refreshing does not happen on its
+  own when the data changes. Any step that writes into a pivot table's
+  cells (typing, clearing, filling, pasting) is refused whole, at the
+  place protection stops steps.
 - **L** ~~Page setup dialog, print preview, print and PDF export with page
   breaks, headers and footers, print area and titles, scaling.~~ Done
   2026-11-09. `zcel_core::print` holds each sheet's `PageSetup`: paper,
@@ -1595,7 +1609,7 @@ contain user-submitted files of unclear provenance):
 
 **The test pyramid we are building toward:**
 
-1. Unit tests inside each crate (today: 562 across the workspace).
+1. Unit tests inside each crate (today: 752 across the workspace).
 2. Snapshot tests of written XML (insta).
 3. Round-trip tests: load, save, load, compare the model (today:
    `tests/corpus.rs` over every corpus file), plus the part-level diff of

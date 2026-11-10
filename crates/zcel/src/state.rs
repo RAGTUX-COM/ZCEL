@@ -906,6 +906,18 @@ impl GridState {
             self.refuse(reason);
             return;
         }
+        // A pivot table's cells are its own to fill: a step that writes
+        // into one without being the table's own doing is put back too.
+        if change.pivots.is_none()
+            && change
+                .edits
+                .iter()
+                .any(|(sheet, at, _)| self.book.pivot_at(*sheet, *at).is_some())
+        {
+            let _ = self.revert(change);
+            self.refuse("You can\u{2019}t change this part of a PivotTable");
+            return;
+        }
         self.undo.push(change);
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
