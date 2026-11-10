@@ -5,6 +5,7 @@ mod eval;
 mod functions;
 mod legacy;
 mod parse;
+mod structured;
 
 pub use editing::{
     CallContext, RefSpan, call_context, function_names, name_prefix_at, reference_spans, signature,
@@ -12,6 +13,7 @@ pub use editing::{
 };
 
 pub use legacy::{NameIsMany, with_implicit_intersections};
+pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
 pub(crate) use eval::wildcard_span;
 pub use eval::{CellSource, Evaluation, LookupCache, Spilled, evaluate, evaluate_cell};

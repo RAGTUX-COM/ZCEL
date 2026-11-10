@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use gpui::{
@@ -182,6 +183,16 @@ impl Workbook {
             return None;
         }
         let page = self.shown_page()?;
+        // The pictures on the page, as images GPUI can paint.
+        let mut pictures: Vec<(Arc<zcel_core::Picture>, Arc<gpui::Image>)> = Vec::new();
+        for item in &page.items {
+            if let Item::Image { picture, .. } = item
+                && !pictures.iter().any(|(p, _)| Arc::ptr_eq(p, picture))
+                && let Some(image) = self.drawings.image(picture)
+            {
+                pictures.push((picture.clone(), image));
+            }
+        }
         let p = self.print_ui.preview.as_ref()?;
         let (number, count) = (p.page + 1, p.pages());
         let scale = p.pagination.scale;
@@ -259,7 +270,9 @@ impl Workbook {
             }));
         let sheet_area = canvas(
             |_, _, _| {},
-            move |bounds, (), window, cx| paint_page(&page, &fonts, paper, bounds, window, cx),
+            move |bounds, (), window, cx| {
+                paint_page(&page, &fonts, &pictures, paper, bounds, window, cx);
+            },
         )
         .size_full();
         Some(
@@ -311,6 +324,7 @@ impl Workbook {
 fn paint_page(
     page: &PageLayout,
     fonts: &[(zcel_core::print::Font, gpui::Font)],
+    pictures: &[(Arc<zcel_core::Picture>, Arc<gpui::Image>)],
     paper: (f32, f32),
     bounds: Bounds<Pixels>,
     window: &mut Window,
@@ -338,6 +352,61 @@ fn paint_page(
                 Item::Fill { rect, color } => {
                     let b = Bounds::new(at(rect.x, rect.y), size(px(rect.w * k), px(rect.h * k)));
                     window.paint_quad(fill(b, hsla(*color)));
+                }
+                Item::Shape {
+                    points,
+                    closed,
+                    fill: inside,
+                    stroke,
+                    clip,
+                } => {
+                    let mask =
+                        Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
+                    let trace = |mut path: gpui::PathBuilder| {
+                        for (i, (x, y)) in points.iter().enumerate() {
+                            if i == 0 {
+                                path.move_to(at(*x, *y));
+                            } else {
+                                path.line_to(at(*x, *y));
+                            }
+                        }
+                        if *closed {
+                            path.close();
+                        }
+                        path.build().ok()
+                    };
+                    window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                        if let Some(color) = inside.filter(|_| *closed)
+                            && let Some(path) = trace(gpui::PathBuilder::fill())
+                        {
+                            window.paint_path(path, hsla(color));
+                        }
+                        if let Some((color, width)) = stroke
+                            && let Some(path) =
+                                trace(gpui::PathBuilder::stroke(px((width * k).max(thin))))
+                        {
+                            window.paint_path(path, hsla(*color));
+                        }
+                    });
+                }
+                Item::Image {
+                    rect,
+                    picture,
+                    clip,
+                } => {
+                    let Some(data) = pictures
+                        .iter()
+                        .find(|(p, _)| Arc::ptr_eq(p, picture))
+                        .and_then(|(_, image)| image.clone().use_render_image(window, cx))
+                    else {
+                        continue;
+                    };
+                    let mask =
+                        Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
+                    let b = Bounds::new(at(rect.x, rect.y), size(px(rect.w * k), px(rect.h * k)));
+                    window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                        let _ = window.paint_image(b, gpui::Corners::default(), data, 0, false);
+                    });
                 }
                 Item::Line {
                     from,

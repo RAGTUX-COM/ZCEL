@@ -68,6 +68,18 @@ impl Workbook {
     /// the copy's id as metadata, and the copy itself shared with the
     /// app's other windows.
     pub(super) fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
+        // A selected picture is what is copied, as an image any
+        // application can paste.
+        if let Some(image) = self.selected_picture_image() {
+            cx.write_to_clipboard(ClipboardItem::new_image(&image));
+            if cut {
+                self.update(cx, |s| {
+                    s.delete_drawing();
+                });
+            }
+            cx.notify();
+            return;
+        }
         let Some(text) = self.state.copy(cut) else {
             return;
         };
@@ -91,6 +103,33 @@ impl Workbook {
     pub(super) fn paste_with(&mut self, special: PasteSpecial, cx: &mut Context<Self>) {
         let item = cx.read_from_clipboard();
         let text = item.as_ref().and_then(ClipboardItem::text);
+        // An image on the clipboard, with no text beside it, goes on the
+        // sheet as a picture at the active cell.
+        if text.is_none()
+            && let Some(image) = item.as_ref().and_then(|i| {
+                i.entries().iter().find_map(|e| match e {
+                    gpui::ClipboardEntry::Image(image) => Some(image),
+                    gpui::ClipboardEntry::String(_) => None,
+                })
+            })
+            && let Some(picture) = zcel_core::Picture::from_bytes(
+                image.bytes.clone(),
+                Some(match image.format {
+                    gpui::ImageFormat::Png => "png",
+                    gpui::ImageFormat::Jpeg => "jpeg",
+                    gpui::ImageFormat::Webp => "webp",
+                    gpui::ImageFormat::Gif => "gif",
+                    gpui::ImageFormat::Svg => "svg",
+                    gpui::ImageFormat::Bmp => "bmp",
+                    gpui::ImageFormat::Tiff => "tiff",
+                }),
+            )
+        {
+            self.update(cx, |s| {
+                s.insert_picture(picture, None);
+            });
+            return;
+        }
         let id: Option<u64> = item
             .as_ref()
             .and_then(|i| i.metadata().and_then(|m| m.parse().ok()));

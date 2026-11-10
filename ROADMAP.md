@@ -50,7 +50,7 @@ names. Speed: a workbook of a million cells with 50,000 formulas opens
 in 0.4 s, recalculates one edit in 3.5 ms and everything in 25 ms,
 scrolls at the refresh rate of a 144 Hz display in a window filling the
 screen, and saves in 1.5 s; `just perf-check` holds those to a
-budget and CI runs it. 604 tests pass. M3 landed on 2026-11-09 as
+budget and CI runs it. 692 tests pass. M3 landed on 2026-11-09 as
 seventeen merges, M4 the same day as twelve, each batch checked against
 Excel 16.114, and M5 the same day as twelve more.
 
@@ -1156,8 +1156,52 @@ and .xls and .ods still go through calamine's dense grid.
 Exit: a workbook with tables, charts, images and print settings round-trips
 unchanged, tables and charts render, and the user can print or export a PDF.
 
-- **L** Tables (ListObjects) with banding, filter buttons, totals row and
-  structured references (the parser half is in M4).
+- **L** ~~Tables (ListObjects) with banding, filter buttons, totals row and
+  structured references (the parser half is in M4).~~ Done 2026-11-09.
+  Drawing: the 60 built-in table styles (Light 1 to 21, Medium 1 to 28,
+  Dark 1 to 11) are generated from ECMA-376's `presetTableStyles.xml`
+  into `zcel_core/src/book/table_presets.rs` by
+  `tools/table_styles/generate.py` and resolved against the file's
+  theme; a file's own table styles are read from `styles.xml`.
+  `book/table_styles.rs` gives each cell its style's elements in
+  Excel's order of precedence (whole table, column and row stripes,
+  first and last column, header and totals rows, corner cells), outer
+  borders on each region's edges and inner ones between its cells;
+  stripes count only the rows that show, as Excel's do under a filter;
+  a cell's own fill, colours and borders win over its table's.
+  Measured against the colours Excel displays for 12 styles: every
+  fill, font and bold matches, tints within one step a channel.
+  Filters: a `FilterScope` (the sheet's or a table's) runs through the
+  filter API, so each table's header has its own buttons, value and
+  condition menus, sort and undo. Editing (a Table menu, the cell
+  menu's Table submenu, Cmd+T): Insert Table with or without headers,
+  toggles for header row, totals row, banded rows and columns, first
+  and last column and filter buttons, a style gallery, Resize, Rename
+  (formulas follow) and Convert to Range (the look kept as cell
+  formats, structured references turned into plain ones); a dropdown
+  on a totals cell picks Average, Count, Count Numbers, Max, Min, Sum,
+  StdDev, Var or None, written as `SUBTOTAL(1xx,[Col])`; typing under
+  a table without a totals row adds a row (calculated columns fill
+  in), typing beside it a column, and a formula typed into an empty
+  column fills it; typing in a header cell renames the column and
+  every formula that reads it; inserted and deleted columns join and
+  leave the table; each command is one undo step. Files: table parts
+  are written from the book (`zcel_io/src/package/tables.rs`): an
+  unchanged table keeps its part byte for byte, a changed one keeps
+  what zcel does not model in it (format ids, `xr:uid`s, query-table
+  attributes, extensions), a removed one loses its part,
+  relationships and content type, a new one gets a fresh part, and
+  tables follow row and column edits into the file. Excel opens the
+  resaved corpus tables and files with inserted rows, a converted
+  table, a new table with totals and a `[@Count]` formula, and a table
+  in a book first saved from CSV, all without repair. Gaps: showing a
+  header or totals row is refused when the row it needs is occupied
+  (Excel moves cells down); pasting under a table does not grow it and
+  Tab from the last cell adds no row; what Convert to Range writes for
+  structured references was not compared with Excel's; no resize
+  handle on the table's corner, no pointing at a range with the mouse
+  in Create Table, no editing of custom table styles; frame time on a
+  very large styled table was not measured.
 - **L** ~~Images in drawings: render anchored pictures, insert, move, resize.~~
   Done 2026-11-09. `Book` keeps each sheet's drawings back to front
   (`zcel_core/src/book/drawings.rs`): an anchor (two cells, one cell or
@@ -1185,9 +1229,11 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   shapes, and charts until the next item) shows as a dashed outline with
   its name and can still be moved or deleted. Excel opens files with
   moved, deleted and inserted pictures without repair and keeps them
-  through its own save. Gaps: pictures cannot be copied, cut or pasted
-  (GPUI's clipboard does carry images, so paste is within reach); no
-  cropping, rotation, effects or alternative-text editing; marker
+  through its own save. A selected picture is copied and cut to the
+  system clipboard as an image, and an image on the clipboard is pasted
+  as a picture at the active cell. Gaps: a copied picture is pasted at
+  its natural size, not the size it was shown at; charts and shapes
+  cannot be copied; no cropping, rotation, effects or alternative-text editing; marker
   offsets are scaled to the cell, so a picture sized in pixels covers
   fewer cells than in Excel where zcel's columns are wider; a copied
   sheet leaves charts and shapes behind; linked (not embedded) pictures
@@ -1247,13 +1293,63 @@ unchanged, tables and charts render, and the user can print or export a PDF.
   undoable. Excel opens the files and keeps the groups through its own
   save. Gaps: no dialog for a group's options or colours (what a file
   sets is drawn and kept); points are evenly spaced even with a date
-  axis; sparklines are not copied, filled or sorted with their cells
-  and do not print yet; a copied sheet's sparklines still read the
+  axis; sparklines are not copied, filled or sorted with their cells;
+  a copied sheet's sparklines still read the
   sheet they were copied from.
 - **L** Pivot tables: preserve first (M2), then render the cached result,
   then refresh, then edit.
-- **L** Page setup dialog, print preview, print and PDF export with page
-  breaks, headers and footers, print area and titles, scaling.
+- **L** ~~Page setup dialog, print preview, print and PDF export with page
+  breaks, headers and footers, print area and titles, scaling.~~ Done
+  2026-11-09. `zcel_core::print` holds each sheet's `PageSetup`: paper,
+  orientation, scale or fit to pages, margins, centring, gridlines,
+  headings, page order, black and white, draft, how errors print,
+  headers and footers (their `&L/&C/&R` strings with `&P &N &D &T &F &Z
+  &A` and the bold, italic, underline, font, size and colour codes,
+  first-page and even-page variants kept), print areas, title rows and
+  columns and manual breaks; it follows inserted and deleted rows and
+  columns and is copied with the sheet. `zcel_io/src/print.rs` reads
+  and writes `printOptions`, `pageMargins`, `pageSetup`,
+  `headerFooter`, the breaks, `fitToPage` and the `_xlnm.Print_Area`
+  and `Print_Titles` names (which now follow sheet renames), keeping
+  what the book does not model in them: the printer settings part,
+  resolution, copies, `legacyDrawingHF`. Pagination
+  (`print/paginate.rs`) and page layout (`print/layout.rs`) have no
+  GPUI in them: pages of fills, lines and text in points, with fonts,
+  alignment, wrap, shrink, text running over empty neighbours, merges,
+  number formats as displayed, conditional formats, borders,
+  gridlines, headings, headers and footers. `zcel_io/src/pdf.rs` is a
+  PDF writer of our own that embeds TrueType subsets of the system's
+  fonts with ToUnicode maps, so any script prints where an installed
+  font covers it. In the window: File > Page Setup… (Page, Margins,
+  Header/Footer and Sheet tabs), Print Area and Page Breaks submenus,
+  Print… (Cmd/Ctrl+P) opening a preview drawn from the same layout and
+  font files, and Export as PDF…; Print hands the PDF to Preview's
+  print dialog on macOS, to `lp` on Linux and to the viewer's print
+  command on Windows. Checked against Excel: `oracle pages` (new)
+  reports Excel's breaks, and on eight test sheets (titles, scaled
+  landscape, manual breaks, fit to pages, a print area with hidden
+  lines) every break matched once zcel measured as Excel for Mac does;
+  Excel opens the saved files without repair and reads every setting
+  back. Settled with Excel on the way: with no print area printing
+  starts at A1; manual breaks are ignored only along an axis fitted to
+  a page count; `&N` is the total page count whatever the first page
+  number. Pictures, charts and sparklines print too
+  (`print/objects.rs`): each is placed by its cells in every part of a
+  page it reaches, so one across a page break shows partly on each
+  page, and the printed extent of a sheet takes them in; charts and
+  sparklines go out as vector shapes and text, JPEG pictures as they
+  are and PNG ones decoded with their transparency. Gaps: pictures of
+  other kinds (GIF, BMP, TIFF, WebP, SVG) are left out of the page;
+  rotated text prints level and rich text as one run; no
+  complex-script shaping or right-to-left text; CFF-outline fonts are
+  passed over for TrueType ones; data bars and icon sets do not print;
+  only the odd-page header and footer can be edited; header pictures
+  are kept, not drawn; no page-break view in the grid; one sheet is
+  printed at a time, not a selection or the workbook; dates in headers
+  print as `yyyy-mm-dd`; columns print at Windows Excel's widths, so
+  Excel for Mac breaks pages somewhat differently; changing the page
+  setup is not undoable; the Print button reaching a printer was not
+  tried, nor the Linux and Windows print commands.
 - **L** Split panes with independent scrolling, and multiple windows on one
   workbook.
 - **M** Rich text runs in cells (read, render, write; editing later).

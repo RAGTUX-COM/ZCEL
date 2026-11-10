@@ -1,0 +1,743 @@
+//! Tables in the window: the Table menu and the cell menu's Table items,
+//! the Create Table, Resize Table and Rename Table dialogs, the gallery
+//! of table styles, and the dropdown on a totals row cell that picks its
+//! function. Tables draw through the cells' styles (`GridState::style_at`)
+//! and their filter buttons are the filter's (`filter.rs`).
+
+use gpui::{
+    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, MouseButton, MouseDownEvent,
+    SharedString, Window, actions, div, prelude::*, px,
+};
+use zcel_core::{
+    CellRange, CellRef, TOTALS_FUNCTIONS, Table, TableColumn, TableStyleInfo, TextBuffer,
+    TotalsCell, builtin_table_styles,
+};
+
+use super::document::Notice;
+use super::text_input::{Surface, TextTarget};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, styling};
+use crate::state::{GridState, TableOption};
+
+actions!(
+    zcel,
+    [
+        InsertTable,
+        ConvertToRange,
+        ToggleHeaderRow,
+        ToggleTotalRow,
+        ToggleBandedRows,
+        ToggleBandedColumns,
+        ToggleFirstColumn,
+        ToggleLastColumn,
+        ToggleFilterButtons,
+        TableStyles,
+        ResizeTable,
+        RenameTable,
+    ]
+);
+
+/// Gives the active totals cell a function: an index into
+/// [`TOTALS_FUNCTIONS`], or `None` to clear it.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct SetTotalsFunction {
+    pub index: Option<usize>,
+}
+
+const DIALOG_W: f32 = 360.;
+const GALLERY_W: f32 = 540.;
+const DIALOG_CONTEXT: &str = "TableDialog";
+const ARROW_W: f32 = 16.;
+/// A style's preview: columns, rows and the size of each cell.
+const SWATCH_COLS: u32 = 4;
+const SWATCH_ROWS: u32 = 5;
+const SWATCH_CELL: (f32, f32) = (14., 7.);
+const SWATCHES_PER_ROW: usize = 7;
+
+/// What the table dialog does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DialogKind {
+    Create,
+    Resize,
+    Rename,
+}
+
+pub(super) struct TableDialog {
+    kind: DialogKind,
+    text: TextBuffer,
+    /// Create only: the first row holds the headers.
+    headers: bool,
+    error: Option<String>,
+}
+
+pub(super) struct TablesUi {
+    dialog: Option<TableDialog>,
+    /// The style gallery is open, and the style the pointer is over.
+    gallery: Option<Option<String>>,
+    pub(super) focus: FocusHandle,
+}
+
+impl TablesUi {
+    pub(super) fn new(cx: &gpui::App) -> Self {
+        Self {
+            dialog: None,
+            gallery: None,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// Whether a dialog or the gallery is open over the grid.
+    pub(super) fn is_modal(&self) -> bool {
+        self.dialog.is_some() || self.gallery.is_some()
+    }
+
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        self.dialog.as_mut().map(|d| &mut d.text)
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        self.dialog.as_ref().map(|d| &d.text)
+    }
+}
+
+/// The Table menu of the menu bar.
+pub(super) fn menu() -> Menu {
+    Menu {
+        name: "Table".into(),
+        items: vec![
+            MenuItem::action("Insert Table…", InsertTable),
+            MenuItem::separator(),
+            MenuItem::action("Header Row", ToggleHeaderRow),
+            MenuItem::action("Total Row", ToggleTotalRow),
+            MenuItem::action("Banded Rows", ToggleBandedRows),
+            MenuItem::action("Banded Columns", ToggleBandedColumns),
+            MenuItem::action("First Column", ToggleFirstColumn),
+            MenuItem::action("Last Column", ToggleLastColumn),
+            MenuItem::action("Filter Button", ToggleFilterButtons),
+            MenuItem::separator(),
+            MenuItem::action("Table Style…", TableStyles),
+            MenuItem::action("Resize Table…", ResizeTable),
+            MenuItem::action("Rename Table…", RenameTable),
+            MenuItem::action("Convert to Range", ConvertToRange),
+        ],
+    }
+}
+
+/// The cell menu's table items: in a table its options, ticked where on,
+/// and what can be done to it; elsewhere Insert Table.
+pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
+    if state.active_table().is_none() {
+        return vec![
+            MenuItem::separator(),
+            MenuItem::action("Insert Table…", InsertTable),
+        ];
+    }
+    let toggle = |label: &str, option: TableOption, action: Box<dyn Action>| {
+        let on = state.table_option(option) == Some(true);
+        let name = if on {
+            format!("\u{2713} {label}")
+        } else {
+            format!("    {label}")
+        };
+        MenuItem::Action {
+            name: name.into(),
+            action,
+            os_action: None,
+        }
+    };
+    vec![
+        MenuItem::separator(),
+        MenuItem::submenu(Menu {
+            name: "Table".into(),
+            items: vec![
+                toggle(
+                    "Header Row",
+                    TableOption::HeaderRow,
+                    Box::new(ToggleHeaderRow),
+                ),
+                toggle("Total Row", TableOption::TotalRow, Box::new(ToggleTotalRow)),
+                toggle(
+                    "Banded Rows",
+                    TableOption::BandedRows,
+                    Box::new(ToggleBandedRows),
+                ),
+                toggle(
+                    "Banded Columns",
+                    TableOption::BandedColumns,
+                    Box::new(ToggleBandedColumns),
+                ),
+                toggle(
+                    "First Column",
+                    TableOption::FirstColumn,
+                    Box::new(ToggleFirstColumn),
+                ),
+                toggle(
+                    "Last Column",
+                    TableOption::LastColumn,
+                    Box::new(ToggleLastColumn),
+                ),
+                toggle(
+                    "Filter Button",
+                    TableOption::FilterButtons,
+                    Box::new(ToggleFilterButtons),
+                ),
+                MenuItem::separator(),
+                MenuItem::action("Table Style…", TableStyles),
+                MenuItem::action("Resize Table…", ResizeTable),
+                MenuItem::action("Rename Table…", RenameTable),
+                MenuItem::action("Convert to Range", ConvertToRange),
+            ],
+        }),
+    ]
+}
+
+pub(super) fn key_bindings() -> Vec<KeyBinding> {
+    vec![KeyBinding::new(
+        &super::primary("t"),
+        InsertTable,
+        Some(CONTEXT),
+    )]
+}
+
+/// `A1:C4`, `$A$1:$C$4` or `Sheet1!A1:C4` (the sheet is ignored) as a
+/// range.
+fn parse_range(text: &str) -> Option<CellRange> {
+    let text = text.trim().trim_start_matches('=');
+    let text = text
+        .rsplit_once('!')
+        .map_or(text, |(_, r)| r)
+        .replace('$', "");
+    let (a, b) = text.split_once(':').unwrap_or((&text, &text));
+    Some(CellRange::new(
+        a.trim().parse().ok()?,
+        b.trim().parse().ok()?,
+    ))
+}
+
+/// The look a style gives a small table, cell by cell, for the gallery.
+fn preview(state: &GridState, name: &str) -> Vec<Vec<(Option<zcel_core::Color>, bool)>> {
+    let Some(style) = state.book.table_style(name) else {
+        return Vec::new();
+    };
+    let columns = (0..SWATCH_COLS)
+        .map(|i| TableColumn {
+            name: format!("C{i}"),
+            ..TableColumn::default()
+        })
+        .collect();
+    let range = CellRange::new(
+        CellRef::new(0, 0),
+        CellRef::new(SWATCH_ROWS - 1, SWATCH_COLS - 1),
+    );
+    let mut table = Table::new(state.sheet(), "Preview", range, columns);
+    table.style = Some(TableStyleInfo {
+        name: name.to_owned(),
+        first_column: false,
+        last_column: false,
+        row_stripes: true,
+        column_stripes: false,
+    });
+    (0..SWATCH_ROWS)
+        .map(|row| {
+            (0..SWATCH_COLS)
+                .map(|col| {
+                    let look = zcel_core::table_cell_look(
+                        &table,
+                        &style,
+                        CellRef::new(row, col),
+                        row.saturating_sub(1),
+                    );
+                    let line = look.bottom.flatten().is_some() || look.top.flatten().is_some();
+                    (look.fill.flatten(), line)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The name a style goes by in the gallery: `Medium 2`.
+fn short_name(name: &str) -> String {
+    for group in ["Light", "Medium", "Dark"] {
+        if let Some(n) = name.strip_prefix(&format!("TableStyle{group}")) {
+            return format!("{group} {n}");
+        }
+    }
+    name.to_owned()
+}
+
+impl Workbook {
+    fn report_table(&mut self, result: Result<(), &'static str>, cx: &mut Context<Self>) {
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e));
+        }
+        cx.notify();
+    }
+
+    /// Runs a table command on the grid, reporting a refusal.
+    fn table_command(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut GridState) -> Result<(), &'static str>,
+    ) {
+        let mut result = Ok(());
+        self.update(cx, |s| result = f(s));
+        self.report_table(result, cx);
+    }
+
+    pub(super) fn table_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        macro_rules! options {
+            ($root:expr, { $($action:ty => $option:expr),* $(,)? }) => {
+                $root$(.on_action(cx.listener(|this, _: &$action, _, cx| {
+                    this.table_command(cx, |s| s.toggle_table_option($option));
+                })))*
+            };
+        }
+        let root = options!(root, {
+            ToggleHeaderRow => TableOption::HeaderRow,
+            ToggleTotalRow => TableOption::TotalRow,
+            ToggleBandedRows => TableOption::BandedRows,
+            ToggleBandedColumns => TableOption::BandedColumns,
+            ToggleFirstColumn => TableOption::FirstColumn,
+            ToggleLastColumn => TableOption::LastColumn,
+            ToggleFilterButtons => TableOption::FilterButtons,
+        });
+        root.on_action(cx.listener(|this, _: &InsertTable, window, cx| {
+            this.open_table_dialog(DialogKind::Create, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ResizeTable, window, cx| {
+            this.open_table_dialog(DialogKind::Resize, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &RenameTable, window, cx| {
+            this.open_table_dialog(DialogKind::Rename, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TableStyles, window, cx| {
+            this.open_table_gallery(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ConvertToRange, _, cx| {
+            this.table_command(cx, GridState::convert_table_to_range);
+        }))
+        .on_action(cx.listener(|this, action: &SetTotalsFunction, _, cx| {
+            let function = action
+                .index
+                .and_then(|i| TOTALS_FUNCTIONS.get(i))
+                .map(|(f, ..)| *f);
+            this.table_command(cx, |s| s.set_totals_function(function));
+        }))
+    }
+
+    fn open_table_dialog(&mut self, kind: DialogKind, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let (text, headers) = match kind {
+            DialogKind::Create => {
+                if self.state.active_table().is_some() {
+                    self.report_table(Err("A table can't overlap another table"), cx);
+                    return;
+                }
+                let (range, headers) = self.state.table_insert_scope();
+                (range.to_string(), headers)
+            }
+            DialogKind::Resize | DialogKind::Rename => {
+                let Some(t) = self.state.active_table() else {
+                    self.report_table(Err("Select a cell in a table"), cx);
+                    return;
+                };
+                let text = if kind == DialogKind::Resize {
+                    t.range.to_string()
+                } else {
+                    t.name.clone()
+                };
+                (text, true)
+            }
+        };
+        let mut text = TextBuffer::new(text);
+        text.select_all();
+        self.tables.dialog = Some(TableDialog {
+            kind,
+            text,
+            headers,
+            error: None,
+        });
+        window.focus(&self.tables.focus);
+        cx.notify();
+    }
+
+    fn close_table_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tables.dialog = None;
+        self.tables.gallery = None;
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    fn confirm_table_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.tables.dialog.as_ref() else {
+            return;
+        };
+        let (kind, text, headers) = (d.kind, d.text.text().to_owned(), d.headers);
+        let range = parse_range(&text);
+        let mut result = Ok(());
+        match (kind, range) {
+            (DialogKind::Rename, _) => self.apply(cx, |s| result = s.rename_table(&text)),
+            (_, None) => result = Err("Type a range of cells, like A1:D10"),
+            (DialogKind::Create, Some(r)) => {
+                self.apply(cx, |s| result = s.insert_table(r, headers));
+            }
+            (DialogKind::Resize, Some(r)) => self.apply(cx, |s| result = s.resize_table(r)),
+        }
+        match result {
+            Ok(()) => self.close_table_popups(window, cx),
+            Err(e) => {
+                if let Some(d) = &mut self.tables.dialog {
+                    d.error = Some(e.to_owned());
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn open_table_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        if self.state.active_table().is_none() {
+            self.report_table(Err("Select a cell in a table"), cx);
+            return;
+        }
+        self.tables.gallery = Some(None);
+        window.focus(&self.tables.focus);
+        cx.notify();
+    }
+
+    /// The dropdown beside the active cell of a totals row, which offers
+    /// the functions the row can take.
+    pub(super) fn totals_button(&self, (w, h): (f32, f32), cx: &mut Context<Self>) -> Option<Div> {
+        let active = self.state.active();
+        if self.state.editor().is_some() || !self.cell_on_screen(active) {
+            return None;
+        }
+        let (_, _, current) = self.state.active_totals_cell()?;
+        let (x, y) = (self.col_x(active.col), self.row_y(active.row));
+        let right = x + self.state.col_width(active.col);
+        let row_h = self.state.row_height(active.row);
+        if right > w || y > h {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .left(px(right + 1.))
+                .top(px(y + (row_h - ARROW_W) / 2.))
+                .size(px(ARROW_W))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .border_1()
+                .border_color(colors::header_border())
+                .bg(colors::header_bg())
+                .text_xs()
+                .text_color(colors::muted())
+                .cursor_pointer()
+                .child("\u{25be}")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let chosen = |f: Option<zcel_core::TotalsFunction>| match (&current, f) {
+                            (TotalsCell::Function(c), Some(f)) => *c == f,
+                            (TotalsCell::Empty, None) => true,
+                            _ => false,
+                        };
+                        let label = |text: &str, on: bool| {
+                            if on {
+                                format!("\u{2713} {text}")
+                            } else {
+                                format!("    {text}")
+                            }
+                        };
+                        let mut items = vec![MenuItem::action(
+                            label("None", chosen(None)),
+                            SetTotalsFunction { index: None },
+                        )];
+                        for (i, (f, name, ..)) in TOTALS_FUNCTIONS.iter().enumerate() {
+                            items.push(MenuItem::action(
+                                label(name, chosen(Some(*f))),
+                                SetTotalsFunction { index: Some(i) },
+                            ));
+                        }
+                        this.open_menu(items, event.position, cx);
+                    }),
+                ),
+        )
+    }
+
+    fn table_field(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let d = self.tables.dialog.as_ref();
+        let active = self.tables.focus.is_focused(window);
+        let content = if active {
+            self.text_view(Surface::Field(TextTarget::Table), LINE_H, window, cx)
+        } else {
+            div().whitespace_nowrap().child(SharedString::from(
+                d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
+            ))
+        };
+        div()
+            .flex_1()
+            .h(px(LINE_H + 2.))
+            .px_1()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .bg(colors::surface())
+            .border_1()
+            .border_color(if active {
+                colors::accent()
+            } else {
+                colors::header_border()
+            })
+            .cursor_text()
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.tables.focus);
+                    this.text_mouse_down(Surface::Field(TextTarget::Table), event, window, cx);
+                }),
+            )
+    }
+
+    /// The open table dialog or style gallery, over a backdrop.
+    pub(super) fn render_table_popups(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let panel = if self.tables.dialog.is_some() {
+            self.render_table_dialog(window, cx)?
+        } else if self.tables.gallery.is_some() {
+            self.render_table_gallery(window, cx)?
+        } else {
+            return None;
+        };
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_table_popups))
+                .child(panel),
+        )
+    }
+
+    fn render_table_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let d = self.tables.dialog.as_ref()?;
+        let (title, label) = match d.kind {
+            DialogKind::Create => ("Create Table", "Where is the data for your table?"),
+            DialogKind::Resize => ("Resize Table", "Select the new data range for your table:"),
+            DialogKind::Rename => ("Rename Table", "Table name:"),
+        };
+        let headers = (d.kind == DialogKind::Create).then(|| {
+            div().mt_2().child(dialog::checkbox(
+                "My table has headers",
+                d.headers,
+                cx,
+                |this, _, cx| {
+                    if let Some(d) = &mut this.tables.dialog {
+                        d.headers ^= true;
+                    }
+                    cx.notify();
+                },
+            ))
+        });
+        let hint = (d.kind == DialogKind::Resize).then(|| {
+            div().mt_1().text_color(colors::muted()).child(
+                "The headers must stay in the same row, and the new range must overlap the table.",
+            )
+        });
+        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+            dialog::button("Cancel", cx, Self::close_table_popups),
+            dialog::button("OK", cx, Self::confirm_table_dialog),
+        ]);
+        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.tables.focus)
+            .child(dialog::title(title))
+            .child(div().mt_2().child(label))
+            .child(div().mt_1().flex().child(self.table_field(window, cx)))
+            .children(headers)
+            .children(hint)
+            .children(d.error.clone().map(|e| {
+                div()
+                    .mt_1()
+                    .text_color(colors::error())
+                    .child(SharedString::from(e))
+            }))
+            .child(buttons)
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.confirm_table_dialog(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_table_popups(window, cx);
+            }));
+        Some(self.text_keys(panel, TextTarget::Table, cx))
+    }
+
+    fn render_table_gallery(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let hovered = self.tables.gallery.clone()?;
+        let current = self
+            .state
+            .active_table()
+            .and_then(|t| t.style.as_ref())
+            .map(|s| s.name.to_lowercase())
+            .unwrap_or_default();
+        let builtin: Vec<String> = builtin_table_styles().map(str::to_owned).collect();
+        let custom: Vec<String> = self
+            .state
+            .book
+            .table_looks()
+            .custom
+            .iter()
+            .map(|s| s.name.clone())
+            .collect();
+        let mut groups: Vec<(&'static str, Vec<String>)> = vec![
+            ("Light", vec![String::new()]),
+            ("Medium", Vec::new()),
+            ("Dark", Vec::new()),
+        ];
+        for name in builtin {
+            let group = if name.contains("Light") {
+                0
+            } else if name.contains("Medium") {
+                1
+            } else {
+                2
+            };
+            groups[group].1.push(name);
+        }
+        if !custom.is_empty() {
+            groups.push(("Custom", custom));
+        }
+        let swatch = |name: String, cx: &mut Context<Self>| -> Div {
+            let cells = preview(&self.state, &name);
+            let chosen = name.to_lowercase() == current;
+            let grid = div()
+                .flex()
+                .flex_col()
+                .children(cells.into_iter().map(|row| {
+                    div().flex().children(row.into_iter().map(|(fill, line)| {
+                        div()
+                            .w(px(SWATCH_CELL.0))
+                            .h(px(SWATCH_CELL.1))
+                            .bg(fill.map_or(colors::cell_bg(), styling::color))
+                            .when(line, |d| d.border_b_1().border_color(colors::muted()))
+                    }))
+                }));
+            let empty = name.is_empty();
+            let hover_name = name.clone();
+            div()
+                .p(px(3.))
+                .rounded_sm()
+                .border_2()
+                .border_color(if chosen {
+                    colors::accent()
+                } else {
+                    colors::surface()
+                })
+                .cursor_pointer()
+                .hover(|d| d.bg(colors::header_active_bg()))
+                .child(
+                    div()
+                        .border_1()
+                        .border_color(colors::header_border())
+                        .when(empty, |d| {
+                            d.w(px(SWATCH_CELL.0 * SWATCH_COLS as f32))
+                                .h(px(SWATCH_CELL.1 * SWATCH_ROWS as f32))
+                                .bg(colors::cell_bg())
+                        })
+                        .when(!empty, |d| d.child(grid)),
+                )
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    if this.tables.gallery.as_ref() != Some(&Some(hover_name.clone())) {
+                        this.tables.gallery = Some(Some(hover_name.clone()));
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        let mut result = Ok(());
+                        this.apply(cx, |s| result = s.set_table_style(&name));
+                        this.close_table_popups(window, cx);
+                        this.report_table(result, cx);
+                    }),
+                )
+        };
+        let mut panel = dialog::panel(GALLERY_W, self.bar_height() + 24., window)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.tables.focus)
+            .child(dialog::title("Table Style"));
+        for (group, names) in groups {
+            panel = panel.child(dialog::section(group));
+            let mut rows: Vec<Div> = Vec::new();
+            for chunk in names.chunks(SWATCHES_PER_ROW) {
+                rows.push(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .children(chunk.iter().map(|n| swatch(n.clone(), cx))),
+                );
+            }
+            panel = panel.child(div().mt_1().flex().flex_col().gap_1().children(rows));
+        }
+        let shown = match hovered.as_deref() {
+            Some("") => "None".to_owned(),
+            Some(name) => short_name(name),
+            None => self
+                .state
+                .active_table()
+                .and_then(|t| t.style.as_ref())
+                .map(|s| short_name(&s.name))
+                .unwrap_or_else(|| "None".to_owned()),
+        };
+        Some(
+            panel
+                .child(
+                    div()
+                        .mt_2()
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_color(colors::muted())
+                                .child(SharedString::from(shown)),
+                        )
+                        .child(dialog::button("Close", cx, Self::close_table_popups)),
+                )
+                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                    this.close_table_popups(window, cx);
+                })),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_are_read_as_typed() {
+        let r = |a: &str, b: &str| CellRange::new(a.parse().unwrap(), b.parse().unwrap());
+        assert_eq!(parse_range("A1:C4"), Some(r("A1", "C4")));
+        assert_eq!(parse_range(" =$A$1:$C$4 "), Some(r("A1", "C4")));
+        assert_eq!(parse_range("Sheet1!B2"), Some(r("B2", "B2")));
+        assert_eq!(parse_range("nope"), None);
+        assert_eq!(short_name("TableStyleMedium2"), "Medium 2");
+    }
+}

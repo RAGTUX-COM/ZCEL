@@ -603,6 +603,49 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
     }
 }
 
+/// The AutoFilter of a table part, with its sort, and the colours of its
+/// colour filters taken from `dxfs`. `None` when the table shows no
+/// filter buttons.
+pub(crate) fn table_filter(xml: &str, dxfs: &[zcel_core::StylePatch]) -> Option<AutoFilter> {
+    let mut layout = SheetLayout::default();
+    let mut column = None;
+    let mut reader = Reader::from_str(xml);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                read_filter(
+                    e.local_name().as_ref(),
+                    &attributes(&e),
+                    &mut layout,
+                    &mut column,
+                );
+            }
+            Ok(Event::Empty(e)) => {
+                let tag = e.local_name();
+                read_filter(tag.as_ref(), &attributes(&e), &mut layout, &mut column);
+                end_filter(tag.as_ref(), &mut layout, &mut column);
+            }
+            Ok(Event::End(e)) => end_filter(e.local_name().as_ref(), &mut layout, &mut column),
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    let mut filter = layout.auto_filter?;
+    for (col, dxf, font) in layout.color_filters {
+        let color = dxfs.get(dxf).and_then(|patch| {
+            if font {
+                patch.font_color.flatten()
+            } else {
+                patch.fill.flatten()
+            }
+        });
+        if let Some(column) = filter.columns.get_mut(&col) {
+            column.criteria = Some(Criteria::Color { color, font });
+        }
+    }
+    Some(filter)
+}
+
 /// `A1:D9` or `A1`.
 fn parse_range(text: &str) -> Option<CellRange> {
     let (a, b) = text.split_once(':').unwrap_or((text, text));

@@ -49,10 +49,12 @@ use links::LinkStep;
 mod drawings;
 mod notes;
 mod sparklines;
+mod tables;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 use notes::NoteStep;
 use sparklines::SparklineStep;
+pub use tables::TableOption;
 mod clipboard;
 mod formula_aids;
 mod print;
@@ -418,6 +420,9 @@ pub struct GridState {
     active_pane: zcel_core::PaneId,
     /// The whole cell area, height and width, before a split cuts it.
     full_view: (f32, f32),
+    /// Table styles and stripes of the cells drawn, until the sheet
+    /// changes (see `tables.rs`).
+    table_looks: std::cell::RefCell<tables::TableLookCache>,
 }
 
 impl GridState {
@@ -488,6 +493,7 @@ impl GridState {
             pane: zcel_core::PaneId::BottomRight,
             active_pane: zcel_core::PaneId::BottomRight,
             full_view: (DEFAULT_ROW_H, 100.),
+            table_looks: Default::default(),
         };
         // Splits the file kept, in this view's pixels.
         for sheet in state.book.sheet_ids() {
@@ -2054,6 +2060,8 @@ impl GridState {
             // in the same undo step.
             let wrap = text.contains('\n') && !self.style_at(at).wraps();
             self.apply(vec![(sheet, at, text)]);
+            // A table beside the cell grows over it.
+            self.after_table_edit(sheet, at);
             if wrap {
                 let previous = FormatLayers::capture(&self.book, sheet);
                 let patch = StylePatch {

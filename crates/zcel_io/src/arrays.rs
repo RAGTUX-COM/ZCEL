@@ -125,6 +125,9 @@ pub(crate) fn write_formula(
             .position(|b| b.name.eq_ignore_ascii_case(name))
             .map(|i| (i + 1).to_string())
     });
+    // Files spell out `[@Q1]` and name the table of `[Q1]`.
+    let table = book.table_at(sheet, at).map(|t| t.name.as_str());
+    let src = formula::structured_to_file(&src, table);
     let mut f = Formula::new(format!("={}", to_file(&src)));
     if let Some(v) = book.get(sheet, at) {
         f = f.set_result(v.to_string());

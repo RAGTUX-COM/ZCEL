@@ -1443,7 +1443,9 @@ fn format_number(section: &Section, value: f64) -> Rendered {
         .iter()
         .position(|t| *t == Token::Point)
         .map(|p| first + p);
-    let int_end = point.unwrap_or(number_end + 1);
+    // The integer part ends at the point, or with no point at the
+    // exponent, or else after the last placeholder.
+    let int_end = point.unwrap_or(number_end + usize::from(exponent.is_none()));
     let int_digits = placeholders(tokens, first..int_end);
     let frac_digits = point.map_or_else(Vec::new, |p| placeholders(tokens, p + 1..number_end + 1));
     // A comma between integer placeholders groups thousands; commas right
@@ -2315,6 +2317,10 @@ mod tests {
             ("##0.0E+0", -1234567., "-1.2E+6"),
             ("##0.0E+0", 999999., "1.0E+6"),
             ("0.00E+00", 999.999, "1.00E+03"),
+            // No decimals: the exponent still shows.
+            ("0E+00", 1005., "1E+03"),
+            ("0E+0", 0.00012, "1E-4"),
+            ("##0E+0", 1234567., "1E+6"),
             ("0.00E+00", 1e-10, "1.00E-10"),
             ("0.00E+00", 0., "0.00E+00"),
             ("0.0E+0 \"x\"", 12345., "1.2E+4 x"),

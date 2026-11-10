@@ -1,5 +1,5 @@
 //! A look through an xlsx package for content the book does not model:
-//! charts, pictures, comments, tables and so on. Loading reads past it,
+//! charts, pictures, comments, pivot tables and so on. Loading reads past it,
 //! and saving into the file carries it through unseen, so the load report
 //! says it is there.
 
@@ -46,7 +46,6 @@ pub(crate) fn survey(
         Unsupported::Charts,
         count(&["drawingml.chart+xml", "ms-office.chartex+xml"]).saturating_sub(drawn_charts),
     );
-    report.unsupported(Unsupported::Tables, count(&["spreadsheetml.table+xml"]));
     report.unsupported(
         Unsupported::PivotTables,
         count(&["spreadsheetml.pivotTable+xml"]),

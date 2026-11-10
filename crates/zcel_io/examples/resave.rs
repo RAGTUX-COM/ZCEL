@@ -14,7 +14,10 @@
 //! (pages wide by tall), `margins=l,r,t,b,h,f` (inches), `area=A1:D40`,
 //! `titles=1:2` (rows) or `titles=A:A` (columns), `rowbreak=20`,
 //! `colbreak=5`, `header=&CPage &P`, `footer=&L&D`, `gridlines`,
-//! `headings`, `center`, `order=over` and `first=3`.
+//! `headings`, `center`, `order=over` and `first=3`; and for tables,
+//! `table=Sheet!A1:C4` (a table with headers), `totals=Table:on` (or
+//! `off`), `rows=Sheet!3:2` (insert two rows before row 3) and
+//! `unlist=Table` (convert to a range).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -93,6 +96,57 @@ fn main() -> ExitCode {
                 book.set_page_setup(sheet, setup);
                 Ok(())
             }),
+            "table" => (|| {
+                let (sheet, range) = rest.split_once('!').ok_or("Sheet!A1:C4 expected")?;
+                let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
+                let (a, b) = range.split_once(':').ok_or("A1:C4 expected")?;
+                let range = zcel_core::CellRange::new(
+                    a.parse().map_err(|_| "bad cell")?,
+                    b.parse().map_err(|_| "bad cell")?,
+                );
+                let (table, inputs) = book
+                    .plan_table(sheet, range, true)
+                    .map_err(|e| e.to_string())?;
+                book.add_table(table).map_err(|e| e.to_string())?;
+                let edits: Vec<_> = inputs.into_iter().map(|(at, i)| (sheet, at, i)).collect();
+                book.apply(&edits);
+                Ok::<(), String>(())
+            })(),
+            "totals" => (|| {
+                let (name, on) = rest.split_once(':').ok_or("Table:on expected")?;
+                let (table, inputs) = book
+                    .plan_totals_row(name, on == "on")
+                    .map_err(|e| e.to_string())?;
+                let sheet = table.sheet;
+                book.replace_table(name, table).map_err(|e| e.to_string())?;
+                let edits: Vec<_> = inputs.into_iter().map(|(at, i)| (sheet, at, i)).collect();
+                book.apply(&edits);
+                Ok(())
+            })(),
+            "rows" => (|| {
+                let (sheet, lines) = rest.split_once('!').ok_or("Sheet!3:2 expected")?;
+                let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;
+                let (row, count) = lines.split_once(':').ok_or("3:2 expected")?;
+                let row: u32 = row.parse().map_err(|_| "bad row")?;
+                let count: u32 = count.parse().map_err(|_| "bad count")?;
+                let edit = zcel_core::LineEdit::insert(zcel_core::Axis::Rows, row - 1, count);
+                book.edit_lines(sheet, edit)
+                    .map(drop)
+                    .map_err(|e| e.to_string())
+            })(),
+            "unlist" => (|| {
+                let (inputs, formats) = book.plan_unlist(rest).map_err(|e| e.to_string())?;
+                let sheet = book
+                    .table_named(rest)
+                    .map(|t| t.sheet)
+                    .ok_or("no such table")?;
+                book.remove_table(rest);
+                book.apply(&inputs);
+                for (range, patch) in formats {
+                    book.set_style(sheet, range, patch);
+                }
+                Ok(())
+            })(),
             "picture" => rest.split_once(':').map_or(Ok(()), |(at, file)| {
                 use zcel_core::{Anchor, DrawingKind, Marker, Picture};
                 let (sheet, cell) = at.split_once('!').ok_or("Sheet!A1 expected")?;

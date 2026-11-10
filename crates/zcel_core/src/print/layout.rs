@@ -120,6 +120,23 @@ pub enum Item {
         color: u32,
         clip: Option<Rect>,
     },
+    /// A run of straight lines, closed and filled, stroked, or both, cut
+    /// off outside `clip`: what charts and sparklines are made of.
+    Shape {
+        points: Vec<(f32, f32)>,
+        closed: bool,
+        /// `0xRRGGBB`.
+        fill: Option<u32>,
+        /// Colour and width.
+        stroke: Option<(u32, f32)>,
+        clip: Rect,
+    },
+    /// A picture stretched over `rect`, cut off outside `clip`.
+    Image {
+        rect: Rect,
+        picture: std::sync::Arc<crate::Picture>,
+        clip: Rect,
+    },
 }
 
 /// Measures text in the faces the page will be drawn with.
@@ -340,6 +357,16 @@ pub fn layout_page(
         painter.borders(region, &mut out.items);
     }
     out.items.extend(texts);
+    // What floats over the cells is drawn over them.
+    super::objects::objects(
+        book,
+        sheet,
+        &out.regions,
+        scale,
+        geo,
+        measure,
+        &mut out.items,
+    );
     if setup.headings {
         let cols: Vec<_> = title_cols.iter().chain(&body_cols).copied().collect();
         let rows: Vec<_> = title_rows.iter().chain(&body_rows).copied().collect();
@@ -388,6 +415,10 @@ impl Painter<'_> {
     /// whether those hide its value.
     fn look(&self, at: CellRef) -> (CellStyle, bool) {
         let mut style = self.book.style_at(self.sheet, at);
+        // A table's style lies under what the cell has of its own.
+        if let Some(table) = self.book.table_look(self.sheet, at) {
+            crate::under_table_look(&mut style, &table);
+        }
         let mut hide = false;
         if let Some(look) = self.book.conditional_look(&self.conditional, at) {
             look.style.apply(&mut style);

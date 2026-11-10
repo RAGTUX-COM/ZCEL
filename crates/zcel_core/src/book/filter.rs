@@ -400,6 +400,14 @@ impl AutoFilter {
     }
 }
 
+/// Which filter of a sheet: its AutoFilter, or that of the table called
+/// this.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FilterScope {
+    Sheet,
+    Table(String),
+}
+
 /// A sheet's filter and hidden rows, to undo changing them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilterSnapshot {
@@ -448,7 +456,97 @@ impl Book {
     /// Sets (or with `None`, clears) the filter of one column of the
     /// sheet's AutoFilter, then hides the rows that fail it.
     pub fn set_column_filter(&mut self, sheet: SheetId, col: u32, filter: Option<ColumnFilter>) {
-        let Some(auto) = self.grid_mut(sheet).and_then(|g| g.filter.as_mut()) else {
+        self.set_column_filter_in(sheet, &FilterScope::Sheet, col, filter);
+    }
+
+    /// The filter `scope` names on `sheet`.
+    pub fn filter_in(&self, sheet: SheetId, scope: &FilterScope) -> Option<&AutoFilter> {
+        match scope {
+            FilterScope::Sheet => self.auto_filter(sheet),
+            FilterScope::Table(name) => self
+                .table_named(name)
+                .filter(|t| t.sheet == sheet)
+                .and_then(|t| t.filter.as_ref()),
+        }
+    }
+
+    /// Every filter on `sheet` with buttons to draw: the sheet's, then its
+    /// tables'.
+    pub fn filters_on(&self, sheet: SheetId) -> Vec<(FilterScope, &AutoFilter)> {
+        let mut out: Vec<(FilterScope, &AutoFilter)> = self
+            .auto_filter(sheet)
+            .map(|f| (FilterScope::Sheet, f))
+            .into_iter()
+            .collect();
+        out.extend(self.tables_on(sheet).filter_map(|t| {
+            t.filter
+                .as_ref()
+                .map(|f| (FilterScope::Table(t.name.clone()), f))
+        }));
+        out
+    }
+
+    /// The filter covering `at`: a table's when the cell is in a table with
+    /// one, else the sheet's when its range holds the cell.
+    pub fn filter_at(&self, sheet: SheetId, at: CellRef) -> Option<(FilterScope, &AutoFilter)> {
+        if let Some(t) = self.table_at(sheet, at) {
+            return t
+                .filter
+                .as_ref()
+                .map(|f| (FilterScope::Table(t.name.clone()), f));
+        }
+        self.auto_filter(sheet)
+            .filter(|f| f.range.contains(at))
+            .map(|f| (FilterScope::Sheet, f))
+    }
+
+    /// Stores the filter `scope` names as given, without hiding or showing
+    /// rows. A table's filter keeps its table's range.
+    pub fn set_filter_in(
+        &mut self,
+        sheet: SheetId,
+        scope: &FilterScope,
+        filter: Option<AutoFilter>,
+    ) {
+        match scope {
+            FilterScope::Sheet => self.set_auto_filter(sheet, filter),
+            FilterScope::Table(name) => {
+                if let Some(t) = self
+                    .tables
+                    .iter_mut()
+                    .find(|t| t.sheet == sheet && t.name.eq_ignore_ascii_case(name))
+                {
+                    t.filter = filter;
+                    t.sync_filter();
+                }
+            }
+        }
+    }
+
+    /// Removes the filter `scope` names, showing the rows it hid.
+    pub fn remove_filter_in(&mut self, sheet: SheetId, scope: &FilterScope) {
+        let data = self.filter_in(sheet, scope).and_then(AutoFilter::data);
+        match scope {
+            FilterScope::Sheet => self.remove_auto_filter(sheet),
+            FilterScope::Table(_) => {
+                self.set_filter_in(sheet, scope, None);
+                if let Some(data) = data {
+                    let rows: Vec<u32> = (data.start.row..=data.end.row).collect();
+                    self.set_lines_hidden(sheet, Axis::Rows, rows, false);
+                }
+            }
+        }
+    }
+
+    /// [`Book::set_column_filter`] for the filter `scope` names.
+    pub fn set_column_filter_in(
+        &mut self,
+        sheet: SheetId,
+        scope: &FilterScope,
+        col: u32,
+        filter: Option<ColumnFilter>,
+    ) {
+        let Some(mut auto) = self.filter_in(sheet, scope).cloned() else {
             return;
         };
         if !auto.range.contains_col(col) {
@@ -458,22 +556,31 @@ impl Book {
             Some(f) => auto.columns.insert(col, f),
             None => auto.columns.remove(&col),
         };
-        self.filter_rows(sheet);
+        self.set_filter_in(sheet, scope, Some(auto));
+        self.filter_rows_in(sheet, scope);
     }
 
     /// Hides the rows the sheet's filter rejects and shows the others,
     /// first growing the filter over data added just below it.
     pub fn filter_rows(&mut self, sheet: SheetId) {
+        self.filter_rows_in(sheet, &FilterScope::Sheet);
+    }
+
+    /// [`Book::filter_rows`] for the filter `scope` names; a table's filter
+    /// covers its table's rows, which grow by other means.
+    pub fn filter_rows_in(&mut self, sheet: SheetId, scope: &FilterScope) {
         let Some(grid) = self.grid(sheet) else {
             return;
         };
-        let Some(filter) = &grid.filter else {
+        let Some(filter) = self.filter_in(sheet, scope) else {
             return;
         };
         let mut filter = filter.clone();
-        filter.range.end.row = data_end(grid, filter.range);
+        if *scope == FilterScope::Sheet {
+            filter.range.end.row = data_end(grid, filter.range);
+        }
         let Some(data) = filter.data() else {
-            self.set_auto_filter(sheet, Some(filter));
+            self.set_filter_in(sheet, scope, Some(filter));
             return;
         };
         let eval = self.conditional_eval(sheet);
@@ -499,7 +606,7 @@ impl Book {
         let (hide, show): (Vec<u32>, Vec<u32>) = (rows(true).collect(), rows(false).collect());
         self.set_lines_hidden(sheet, Axis::Rows, hide, true);
         self.set_lines_hidden(sheet, Axis::Rows, show, false);
-        self.set_auto_filter(sheet, Some(filter));
+        self.set_filter_in(sheet, scope, Some(filter));
     }
 
     /// What a column's criterion measures its cells against.
@@ -632,14 +739,26 @@ impl Book {
     /// headings, in sort order (ignoring case), and whether any of those
     /// cells are empty.
     pub fn filter_values(&self, sheet: SheetId, col: u32) -> (Vec<String>, bool) {
+        self.filter_values_in(sheet, &FilterScope::Sheet, col)
+    }
+
+    /// [`Book::filter_values`] for the filter `scope` names.
+    pub fn filter_values_in(
+        &self,
+        sheet: SheetId,
+        scope: &FilterScope,
+        col: u32,
+    ) -> (Vec<String>, bool) {
         let Some(grid) = self.grid(sheet) else {
             return (Vec::new(), false);
         };
-        let Some(filter) = &grid.filter else {
+        let Some(filter) = self.filter_in(sheet, scope) else {
             return (Vec::new(), false);
         };
         let mut range = filter.range;
-        range.end.row = data_end(grid, range);
+        if *scope == FilterScope::Sheet {
+            range.end.row = data_end(grid, range);
+        }
         let first = range.start.row + 1;
         if first > range.end.row {
             return (Vec::new(), false);
