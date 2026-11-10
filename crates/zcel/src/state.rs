@@ -48,6 +48,7 @@ pub use links::Followed;
 use links::LinkStep;
 mod drawings;
 mod notes;
+mod pivots;
 #[cfg(test)]
 mod rich;
 mod sparklines;
@@ -55,6 +56,7 @@ mod tables;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 use notes::NoteStep;
+use pivots::PivotStep;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
 mod clipboard;
@@ -126,6 +128,8 @@ struct Change {
     drawings: Option<DrawingStep>,
     /// Sparklines, to put back.
     sparklines: Option<SparklineStep>,
+    /// Pivot tables, to put back.
+    pivots: Option<PivotStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
     /// put back.
     size: Option<SizeStep>,
@@ -150,6 +154,7 @@ impl Change {
             notes: None,
             drawings: None,
             sparklines: None,
+            pivots: None,
             size: None,
             sheet: None,
             view,
@@ -2049,6 +2054,19 @@ impl GridState {
             self.error = Some("You can't change part of an array".into());
             return false;
         }
+        // A pivot table's cells are its own to fill.
+        let changes = self.input(self.active).unwrap_or_default() != text;
+        if changes
+            && self
+                .pivot_in_the_way(CellRange::single(self.active))
+                .is_some()
+            && let Some(editor) = &mut self.editor
+        {
+            editor.kind = EditKind::Edit;
+            editor.point = None;
+            self.error = Some("You can't change this part of a PivotTable".into());
+            return false;
+        }
         if !self.passes_validation(&text) {
             return false;
         }
@@ -2309,6 +2327,7 @@ impl GridState {
         let notes = change.notes.map(|step| step.restore(&mut self.book));
         let drawings = change.drawings.map(|step| step.restore(&mut self.book));
         let sparklines = change.sparklines.map(|step| step.restore(&mut self.book));
+        let pivots = change.pivots.map(|step| step.restore(&mut self.book));
         let size = change.size.map(|step| self.revert_size(step, sheet));
         let sheet_step = change.sheet.and_then(|step| self.revert_sheet(step));
         self.revision += 1;
@@ -2339,6 +2358,7 @@ impl GridState {
             notes,
             drawings,
             sparklines,
+            pivots,
             size,
             sheet: sheet_step,
             view,

@@ -334,7 +334,7 @@ impl GridState {
 
     /// The data around the active cell, or `None` when it and its
     /// neighbours are empty.
-    fn data_region(&self) -> Option<CellRange> {
+    pub(super) fn data_region(&self) -> Option<CellRange> {
         let region = self.book.current_region(self.sheet, self.active);
         (!region.is_single() || self.is_occupied(self.active)).then_some(region)
     }

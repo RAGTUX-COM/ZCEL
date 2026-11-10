@@ -39,6 +39,10 @@ pub use book::{
 };
 
 pub use book::{
+    Aggregate, DataField, PivotError, PivotField, PivotLine, PivotOutput, PivotSnapshot,
+    PivotSource, PivotStyleInfo, PivotTable, pivot_cell_look, under_pivot_look,
+};
+pub use book::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
