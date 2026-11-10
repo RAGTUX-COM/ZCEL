@@ -21,18 +21,16 @@ fn main() {
     app.run(move |cx: &mut App| {
         cx.bind_keys(workbook::key_bindings());
         cx.set_menus(workbook::menus());
+        // A launch to open documents (a double-click in Finder, `open -a
+        // zcel.app book.xlsx`) delivers them before this runs, with no
+        // command-line arguments; they take the place of the empty window.
+        let launch_files: Vec<PathBuf> = urls_rx.try_iter().flatten().map(url_to_path).collect();
         cx.spawn(async move |cx| {
             let timer = cx.background_executor().clone();
             loop {
                 timer.timer(std::time::Duration::from_millis(250)).await;
-                while let Ok(urls) = urls_rx.try_recv() {
-                    for url in urls {
-                        let path = url
-                            .strip_prefix("file://")
-                            .map(|p| PathBuf::from(percent_decode(p)))
-                            .unwrap_or_else(|| PathBuf::from(&url));
-                        let _ = cx.update(|cx| workbook::open_path_in_new_window(cx, path));
-                    }
+                for path in urls_rx.try_iter().flatten().map(url_to_path) {
+                    let _ = cx.update(|cx| workbook::open_path_in_new_window(cx, path));
                 }
             }
         })
@@ -47,6 +45,7 @@ fn main() {
         })
         .detach();
 
+        let files: Vec<PathBuf> = files.into_iter().chain(launch_files).collect();
         if files.is_empty() {
             workbook::open_window(cx, Book::new(), None, None);
         }
@@ -57,6 +56,15 @@ fn main() {
         workbook::restore_all(cx);
         cx.activate(true);
     });
+}
+
+/// The path a `file://` URL from the platform names; anything else is
+/// taken as a path already.
+fn url_to_path(url: String) -> PathBuf {
+    match url.strip_prefix("file://") {
+        Some(path) => PathBuf::from(percent_decode(path)),
+        None => PathBuf::from(url),
+    }
 }
 
 /// `%20` and friends in a file URL back to the characters they stand for.

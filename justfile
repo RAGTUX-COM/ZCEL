@@ -15,6 +15,10 @@ run *args:
 release *args:
     cargo run --release -- "$@"
 
+# Build zcel.app (macOS) in target/release/bundle, ad-hoc signed: `just bundle --zip` or `--dmg` also packs it
+bundle *args:
+    tools/bundle/macos.sh "$@"
+
 # Build every crate
 build:
     cargo build --workspace --locked
