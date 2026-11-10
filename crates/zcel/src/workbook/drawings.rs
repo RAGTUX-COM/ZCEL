@@ -62,7 +62,7 @@ pub(super) struct DrawingUi {
 
 impl DrawingUi {
     /// The image GPUI draws for a picture, if it can draw its format.
-    fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
+    pub(super) fn image(&mut self, picture: &Arc<Picture>) -> Option<Arc<gpui::Image>> {
         if let Some((_, image)) = self.images.iter().find(|(p, _)| Arc::ptr_eq(p, picture)) {
             return Some(image.clone());
         }
