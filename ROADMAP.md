@@ -1545,16 +1545,32 @@ support.
   identity. Bundle id `org.zcel.zcel`; document types at rank Alternate,
   Editor for xlsx, xlsm, csv and tsv, Viewer for xls, xlsb and ods. Files a
   launch is asked to open now replace the empty Untitled window. The icon is
-  a placeholder drawn by `tools/bundle/make_icon.py`. Gaps: host
-  architecture only (no universal binary), Finder's Open With untested.
+  a placeholder drawn by `tools/bundle/make_icon.py`. Gaps: Finder's Open
+  With untested (`--universal` since added a universal binary).
   **L** including Developer ID signing and notarisation (needs a certificate).
 - **M** Linux: `.desktop` file, icon, MIME association, AppImage or Flatpak,
   and a Nix package derivation (the `shell.nix` is a dev shell only).
 - **M** Windows: icon and resources, an installer (MSI or Inno), SmartScreen
   signing when a certificate exists.
-- **M** Release workflow: tag-driven builds for all three platforms with
+- **M** ~~Release workflow: tag-driven builds for all three platforms with
   artefacts attached to a GitHub release, `cargo-dist` or a custom workflow,
-  a CHANGELOG, a semver policy.
+  a CHANGELOG, a semver policy.~~ Done 2026-11-10: a custom workflow
+  (`.github/workflows/release.yml`; cargo-dist would have duplicated the
+  bundle script). A `vX.Y.Z` tag must match the workspace version; it
+  builds a universal macOS `zcel.app` (zip and dmg, via the new
+  `macos.sh --universal`, which joins both slices with lipo), a Linux
+  x86_64 tarball on ubuntu-22.04 for an older glibc and a Windows x86_64
+  zip (`tools/release/archive.sh`, `just archive`), then publishes a
+  release with `SHA256SUMS` and the version's CHANGELOG.md section as notes
+  (`tools/release/notes.sh`, `just notes`); `-rc.N` tags are marked
+  pre-release, and a manual run is a dry run that publishes nothing.
+  CHANGELOG.md holds the semver policy (what counts as public interface,
+  data loss on save as a release blocker), the release steps and
+  everything to date under Unreleased. Release builds on Windows no longer
+  open a console window. Gaps: the workflow has not run on GitHub yet; no
+  Linux aarch64 or Windows arm64 builds; artefacts are ad-hoc signed and
+  unsigned until the signing items land; the Linux tarball is a bare
+  binary until the Linux packaging item.
 - **S** ~~`[profile.release]` tuning (lto, codegen-units, strip, panic=abort),
   a pinned toolchain or an MSRV job, `cargo deny` for advisories and licences,
   `cargo doc -D warnings`, coverage.~~ Done 2026-11-10. The release profile

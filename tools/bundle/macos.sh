@@ -3,10 +3,13 @@
 # application bundle with its Info.plist (document types, so Finder offers
 # zcel under "Open With") and icon, then signed.
 #
-#   tools/bundle/macos.sh [--zip] [--dmg] [--no-build]
+#   tools/bundle/macos.sh [--zip] [--dmg] [--universal] [--no-build]
 #
 # The bundle lands in <target>/release/bundle/zcel.app; --zip and --dmg
 # also pack it next to the bundle as zcel-<version>-macos-<arch>.zip/.dmg.
+# --universal builds for both Apple silicon and Intel (both rustup
+# targets must be installed) and joins them with lipo; <arch> is then
+# "universal".
 # Uses only stock macOS tools (sips, iconutil, plutil, codesign, ditto,
 # hdiutil).
 #
@@ -21,13 +24,15 @@ set -eu
 zip=0
 dmg=0
 build=1
+universal=0
 for arg in "$@"; do
     case "$arg" in
         --zip) zip=1 ;;
         --dmg) dmg=1 ;;
+        --universal) universal=1 ;;
         --no-build) build=0 ;;
         -h | --help)
-            sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -40,19 +45,38 @@ done
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 
-if [ "$build" = 1 ]; then
-    cargo build --release --locked -p zcel
-fi
-
 target=$(cargo metadata --no-deps --format-version 1 | plutil -extract target_directory raw -o - -)
-binary="$target/release/zcel"
-[ -x "$binary" ] || { echo "macos.sh: no release binary at $binary" >&2; exit 1; }
+arch=$(uname -m)
+if [ "$universal" = 1 ]; then
+    triples="aarch64-apple-darwin x86_64-apple-darwin"
+    if [ "$build" = 1 ]; then
+        for triple in $triples; do
+            cargo build --release --locked -p zcel --target "$triple"
+        done
+    fi
+    slices=""
+    for triple in $triples; do
+        slice="$target/$triple/release/zcel"
+        [ -x "$slice" ] || { echo "macos.sh: no release binary at $slice" >&2; exit 1; }
+        slices="$slices $slice"
+    done
+    mkdir -p "$target/release"
+    binary="$target/release/zcel-universal"
+    # shellcheck disable=SC2086 # the slice paths are split on purpose
+    lipo -create -output "$binary" $slices
+    arch=universal
+else
+    if [ "$build" = 1 ]; then
+        cargo build --release --locked -p zcel
+    fi
+    binary="$target/release/zcel"
+    [ -x "$binary" ] || { echo "macos.sh: no release binary at $binary" >&2; exit 1; }
+fi
 
 # The package id ends in "#<version>" (or "#zcel@<version>").
 pkgid=$(cargo pkgid -p zcel)
 version=${pkgid##*#}
 version=${version##*@}
-arch=$(uname -m)
 # The oldest macOS the binary was linked for, as the loader will check it.
 min_os=$(vtool -show-build "$binary" 2>/dev/null | awk '/minos/ { print $2; exit }')
 min_os=${min_os:-11.0}
