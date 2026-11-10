@@ -221,6 +221,7 @@ mod recovery;
 mod sort;
 mod status;
 mod styling;
+mod tables;
 mod tabs;
 mod text_input;
 mod theme;
@@ -476,6 +477,8 @@ pub struct Workbook {
     validation: validation::ValidationUi,
     /// The conditional formatting rule bar and rules panel.
     conditional: conditional::ConditionalUi,
+    /// The table dialogs and style gallery.
+    tables: tables::TablesUi,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
     /// The pointer rests on the selection's edge, where a drag moves it.
@@ -559,6 +562,7 @@ impl Workbook {
             filter_presets: None,
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
+            tables: tables::TablesUi::new(cx),
         }
     }
 
@@ -582,6 +586,7 @@ impl Workbook {
             || self.sort_ui.dialog.is_some()
             || self.calc_ui.dialog.is_some()
             || self.print_ui.is_modal()
+            || self.tables.is_modal()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -1690,6 +1695,7 @@ impl Workbook {
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.note_marks((grid_w, grid_h)))
+                    .children(self.totals_button((grid_w, grid_h), cx))
                     .children(fill_handle),
             )
             // Over the drawings, which would otherwise cover them.
@@ -1970,6 +1976,7 @@ impl Workbook {
         if has_note {
             items.push(MenuItem::action("Delete Note", notes::DeleteNote));
         }
+        items.extend(tables::context_items(&self.state));
         self.open_menu(items, event.position, cx);
     }
 
@@ -2374,6 +2381,7 @@ impl Render for Workbook {
         let root = self.conditional_actions(root, cx);
         let root = self.print_actions(root, cx);
         self.print_start_up(window, cx);
+        let root = self.table_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
@@ -2392,6 +2400,7 @@ impl Render for Workbook {
         let calc_dialog = self.render_calc_dialog(window, cx);
         let preview = self.render_preview(window, cx);
         let page_setup = self.render_page_setup(window, cx);
+        let table_popups = self.render_table_popups(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2417,6 +2426,7 @@ impl Render for Workbook {
             .children(calc_dialog)
             .children(preview)
             .children(page_setup)
+            .children(table_popups)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2553,6 +2563,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(links::key_bindings());
     bindings.extend(notes::key_bindings());
     bindings.extend(print::key_bindings());
+    bindings.extend(tables::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
@@ -2726,6 +2737,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .chain(validation::menu_items())
             .collect(),
         },
+        tables::menu(),
     ]
 }
 

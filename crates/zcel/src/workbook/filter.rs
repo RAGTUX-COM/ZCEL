@@ -8,7 +8,9 @@ use gpui::{
     Context, Div, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px,
     uniform_list,
 };
-use zcel_core::{ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, SheetId, TextBuffer};
+use zcel_core::{
+    ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope, SheetId, TextBuffer,
+};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
@@ -45,6 +47,8 @@ enum Pane {
 /// until OK applies them.
 pub(super) struct FilterMenu {
     sheet: SheetId,
+    /// The sheet's filter or a table's.
+    scope: FilterScope,
     col: u32,
     kind: FilterKind,
     values: Vec<String>,
@@ -269,58 +273,74 @@ impl Workbook {
         }
     }
 
-    /// Dropdown buttons over the filter's headings, if `row` holds them.
+    /// Dropdown buttons over the headings of the filters (the sheet's
+    /// and its tables') that `row` holds.
     pub(super) fn filter_buttons(
         &self,
         row: u32,
         cols: &[u32],
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
-        let Some(filter) = self.state.auto_filter().filter(|f| f.header_row() == row) else {
-            return Vec::new();
-        };
-        let (first, last) = (filter.range.start.col, filter.range.end.col);
         let row_h = self.state.row_height(row);
-        cols.iter()
-            .copied()
-            .filter(|col| (first..=last).contains(col))
-            .map(|col| {
+        let mut buttons = Vec::new();
+        for (scope, filter) in self.state.filters_on_sheet() {
+            if filter.header_row() != row {
+                continue;
+            }
+            let (first, last) = (filter.range.start.col, filter.range.end.col);
+            for col in cols
+                .iter()
+                .copied()
+                .filter(|col| (first..=last).contains(col))
+            {
                 let filtered = filter.columns.contains_key(&col);
-                let right = self.state.col_offset(col) + self.state.col_width(col);
-                div()
-                    .absolute()
-                    .top(px((row_h - BUTTON_W) / 2.))
-                    .left(px(HEADER_W + right - BUTTON_W - 3.))
-                    .size(px(BUTTON_W))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(colors::header_border())
-                    .bg(if filtered {
-                        colors::header_active_bg()
-                    } else {
-                        colors::header_bg()
-                    })
-                    .text_xs()
-                    .text_color(if filtered {
-                        colors::accent()
-                    } else {
-                        colors::muted()
-                    })
-                    .cursor_pointer()
-                    .occlude()
-                    .child(if filtered { "\u{25bc}" } else { "\u{25be}" })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_filter_menu(col, window, cx);
-                        }),
-                    )
+                buttons.push(self.filter_button_at(scope.clone(), col, row_h, filtered, cx));
+            }
+        }
+        buttons
+    }
+
+    fn filter_button_at(
+        &self,
+        scope: FilterScope,
+        col: u32,
+        row_h: f32,
+        filtered: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let right = self.state.col_offset(col) + self.state.col_width(col);
+        div()
+            .absolute()
+            .top(px((row_h - BUTTON_W) / 2.))
+            .left(px(HEADER_W + right - BUTTON_W - 3.))
+            .size(px(BUTTON_W))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_sm()
+            .border_1()
+            .border_color(colors::header_border())
+            .bg(if filtered {
+                colors::header_active_bg()
+            } else {
+                colors::header_bg()
             })
-            .collect()
+            .text_xs()
+            .text_color(if filtered {
+                colors::accent()
+            } else {
+                colors::muted()
+            })
+            .cursor_pointer()
+            .occlude()
+            .child(if filtered { "\u{25bc}" } else { "\u{25be}" })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_filter_menu(scope.clone(), col, window, cx);
+                }),
+            )
     }
 
     /// Alt+Down on a heading of the filter: opens its menu.
@@ -330,24 +350,32 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> bool {
         let active = self.state.active();
-        let in_header = self
+        let scope = self
             .state
-            .auto_filter()
-            .is_some_and(|f| f.header_row() == active.row && f.range.contains_col(active.col));
-        if in_header {
-            self.open_filter_menu(active.col, window, cx);
+            .filter_at(active)
+            .filter(|(_, f)| f.header_row() == active.row && f.range.contains_col(active.col))
+            .map(|(scope, _)| scope);
+        let in_header = scope.is_some();
+        if let Some(scope) = scope {
+            self.open_filter_menu(scope, active.col, window, cx);
         }
         in_header
     }
 
-    fn open_filter_menu(&mut self, col: u32, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_filter_menu(
+        &mut self,
+        scope: FilterScope,
+        col: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.state.commit() {
             return;
         }
-        let (values, has_blanks) = self.state.filter_values(col);
+        let (values, has_blanks) = self.state.filter_values_in(&scope, col);
         let current = self
             .state
-            .auto_filter()
+            .filter_in(&scope)
             .and_then(|f| f.columns.get(&col))
             .cloned();
         let checked = values
@@ -361,8 +389,9 @@ impl Workbook {
             .map(ToString::to_string);
         self.filter_menu = Some(FilterMenu {
             sheet: self.state.sheet(),
+            kind: self.state.filter_column_kind_in(&scope, col),
+            scope,
             col,
-            kind: self.state.filter_column_kind(col),
             values,
             checked,
             blanks,
@@ -404,11 +433,11 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(col) = self.filter_menu.as_ref().map(|m| m.col) else {
+        let Some((scope, col)) = self.filter_menu.as_ref().map(|m| (m.scope.clone(), m.col)) else {
             return;
         };
         self.close_filter_menu(window, cx);
-        self.update(cx, |s| s.set_column_filter(col, filter));
+        self.update(cx, |s| s.set_column_filter_in(&scope, col, filter));
     }
 
     /// OK, or Enter: applies whatever the open pane describes.
@@ -542,7 +571,10 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let filter = self.state.auto_filter();
+        let filter = self
+            .filter_menu
+            .as_ref()
+            .and_then(|m| self.state.filter_in(&m.scope));
         let still_open = self.filter_menu.as_ref().is_some_and(|m| {
             m.sheet == self.state.sheet() && filter.is_some_and(|f| f.range.contains_col(m.col))
         });
@@ -649,14 +681,19 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let col = menu.col;
+        let scope = menu.scope.clone();
         let action = |label: &'static str, descending: bool, cx: &mut Context<Self>| {
+            let scope = scope.clone();
             Self::menu_item(cx).child(label).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     this.close_filter_menu(window, cx);
                     let mut result = Ok(());
-                    this.update(cx, |s| result = s.sort_filter_column(col, descending));
+                    let scope = scope.clone();
+                    this.update(cx, |s| {
+                        result = s.sort_filter_column_in(&scope, col, descending);
+                    });
                     this.report(result);
                 }),
             )

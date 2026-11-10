@@ -346,7 +346,7 @@ pub(crate) fn theme_accents(theme: Option<&str>) -> [u32; 6] {
 }
 
 /// The theme's colours, in the order files number them.
-fn theme_colors(xml: &str) -> Vec<u32> {
+pub(crate) fn theme_colors(xml: &str) -> Vec<u32> {
     let mut found = [None; 12];
     let mut reader = Reader::from_str(xml);
     let mut slot: Option<usize> = None;
@@ -384,57 +384,7 @@ fn theme_colors(xml: &str) -> Vec<u32> {
 /// `rgb` lightened (positive `tint`) or darkened (negative), the way
 /// spreadsheet themes shade their colours.
 fn apply_tint(rgb: u32, tint: f64) -> u32 {
-    if tint == 0. {
-        return rgb;
-    }
-    let channel = |shift: u32| f64::from((rgb >> shift) & 0xff) / 255.;
-    let (r, g, b) = (channel(16), channel(8), channel(0));
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.;
-    let d = max - min;
-    let (h, s) = if d == 0. {
-        (0., 0.)
-    } else {
-        let s = if l > 0.5 {
-            d / (2. - max - min)
-        } else {
-            d / (max + min)
-        };
-        let h = if max == r {
-            (g - b) / d + if g < b { 6. } else { 0. }
-        } else if max == g {
-            (b - r) / d + 2.
-        } else {
-            (r - g) / d + 4.
-        };
-        (h / 6., s)
-    };
-    let l = if tint < 0. {
-        l * (1. + tint)
-    } else {
-        l * (1. - tint) + tint
-    };
-    let hue = |p: f64, q: f64, mut t: f64| {
-        t = t.rem_euclid(1.);
-        if t < 1. / 6. {
-            p + (q - p) * 6. * t
-        } else if t < 0.5 {
-            q
-        } else if t < 2. / 3. {
-            p + (q - p) * (2. / 3. - t) * 6.
-        } else {
-            p
-        }
-    };
-    let (r, g, b) = if s == 0. {
-        (l, l, l)
-    } else {
-        let q = if l < 0.5 { l * (1. + s) } else { l + s - l * s };
-        let p = 2. * l - q;
-        (hue(p, q, h + 1. / 3.), hue(p, q, h), hue(p, q, h - 1. / 3.))
-    };
-    let byte = |v: f64| (v.clamp(0., 1.) * 255.).round() as u32;
-    (byte(r) << 16) | (byte(g) << 8) | byte(b)
+    zcel_core::style::tint_rgb(rgb, tint)
 }
 
 /// Turns colours as files write them into colours: theme colours from the
@@ -568,12 +518,23 @@ pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
 /// refer to by index: only what each sets. A solid fill's colour is its
 /// `bgColor` in these formats, as Excel writes them.
 pub(crate) fn dxf_styles(styles: &str, palette: &Palette) -> Vec<StylePatch> {
+    dxf_formats(styles, palette)
+        .into_iter()
+        .map(|f| f.patch)
+        .collect()
+}
+
+/// [`dxf_styles`] with the borders between cells that table styles give:
+/// `vertical` and `horizontal`.
+pub(crate) fn dxf_formats(styles: &str, palette: &Palette) -> Vec<zcel_core::TableFormat> {
     let mut reader = Reader::from_str(styles);
-    let mut out: Vec<StylePatch> = Vec::new();
+    let mut formats: Vec<zcel_core::TableFormat> = Vec::new();
     let mut in_dxfs = false;
     // The part of the format being read: `font`, `fill` or `border`.
     let mut part = String::new();
     let mut side: Option<Side> = None;
+    // An inner line being read: vertical (true) or horizontal.
+    let mut inner: Option<bool> = None;
     // A fill's foreground and background colours, and whether it is none.
     let mut fill: (Option<Color>, Option<Color>, bool) = (None, None, false);
     loop {
@@ -583,30 +544,31 @@ pub(crate) fn dxf_styles(styles: &str, palette: &Palette) -> Vec<StylePatch> {
             Ok(Event::End(e)) => {
                 let name = e.local_name();
                 match name.as_ref() {
-                    "dxfs" => return out,
+                    "dxfs" => return formats,
                     "fill" if part == "fill" => {
                         let (fg, bg, none) = std::mem::take(&mut fill);
-                        if let (Some(patch), false) = (out.last_mut(), none)
+                        if let (Some(f), false) = (formats.last_mut(), none)
                             && let Some(c) = bg.or(fg)
                         {
-                            patch.fill = Some(Some(c));
+                            f.patch.fill = Some(Some(c));
                         }
                         part.clear();
                     }
                     "font" | "border" => part.clear(),
+                    "vertical" | "horizontal" => inner = None,
                     n if side_of(n).is_some() => side = None,
                     _ => {}
                 }
                 continue;
             }
-            Ok(Event::Eof) | Err(_) => return out,
+            Ok(Event::Eof) | Err(_) => return formats,
             _ => continue,
         };
         let name = e.local_name();
         let name = name.as_ref();
         if name == "dxfs" {
             if empty {
-                return out;
+                return formats;
             }
             in_dxfs = true;
             continue;
@@ -615,13 +577,37 @@ pub(crate) fn dxf_styles(styles: &str, palette: &Palette) -> Vec<StylePatch> {
             continue;
         }
         if name == "dxf" {
-            out.push(StylePatch::default());
+            formats.push(zcel_core::TableFormat::default());
             continue;
         }
         let a = attributes(&e);
-        let Some(patch) = out.last_mut() else {
+        let Some(format) = formats.last_mut() else {
             continue;
         };
+        if part == "border" && matches!(name, "vertical" | "horizontal") {
+            let vertical = name == "vertical";
+            let style = a.get("style").and_then(|s| BorderStyle::from_name(s));
+            let line = if vertical {
+                &mut format.vertical
+            } else {
+                &mut format.horizontal
+            };
+            *line = style.map(|style| Border { style, color: None });
+            inner = (!empty && style.is_some()).then_some(vertical);
+            continue;
+        }
+        if part == "border" && name == "color" && inner.is_some() {
+            let line = if inner == Some(true) {
+                &mut format.vertical
+            } else {
+                &mut format.horizontal
+            };
+            if let Some(border) = line {
+                border.color = palette.color(&a);
+            }
+            continue;
+        }
+        let patch = &mut format.patch;
         match (part.as_str(), name) {
             (_, "font" | "fill" | "border") => {
                 if !empty {

@@ -1,0 +1,246 @@
+//! Tables the book owns: made, edited and removed in zcel, they are
+//! written into their own parts and read back as they were, and a table
+//! loaded from a file follows the edits made to it.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use zcel_core::{
+    Axis, Book, CellRange, CellRef, ColumnFilter, FilterScope, LineEdit, SheetId, TotalsCell,
+    TotalsFunction,
+};
+
+fn at(s: &str) -> CellRef {
+    s.parse().unwrap()
+}
+
+fn range(a: &str, b: &str) -> CellRange {
+    CellRange::new(at(a), at(b))
+}
+
+fn corpus(name: &str) -> PathBuf {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/corpus"
+    ))
+    .join(name)
+}
+
+fn entries(path: &Path) -> HashMap<String, String> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut out = HashMap::new();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut text = String::new();
+        if entry.read_to_string(&mut text).is_ok() {
+            out.insert(entry.name().unwrap().into_owned(), text);
+        }
+    }
+    out
+}
+
+fn apply(book: &mut Book, s: SheetId, inputs: Vec<(CellRef, String)>) {
+    let edits: Vec<_> = inputs.into_iter().map(|(at, i)| (s, at, i)).collect();
+    book.apply(&edits);
+}
+
+/// Regions and sales in B2:D6, made a table with a totals row, a
+/// calculated column and a filter on Region.
+fn made_in_zcel() -> (Book, SheetId) {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for (cell, v) in [
+        ("B2", "Region"),
+        ("C2", "Sales"),
+        ("D2", "2026"),
+        ("B3", "East"),
+        ("C3", "10"),
+        ("B4", "West"),
+        ("C4", "20"),
+        ("B5", "North"),
+        ("C5", "30"),
+    ] {
+        book.set_input(s, at(cell), v).unwrap();
+    }
+    let (table, inputs) = book.plan_table(s, range("B2", "D5"), true).unwrap();
+    book.add_table(table).unwrap();
+    apply(&mut book, s, inputs);
+    for row in 3..=5 {
+        book.set_input(s, at(&format!("D{row}")), "=[@Sales]*2")
+            .unwrap();
+    }
+    let (table, inputs) = book.plan_totals_row("Table1", true).unwrap();
+    book.replace_table("Table1", table).unwrap();
+    apply(&mut book, s, inputs);
+    let (cell, input) = book
+        .totals_input("Table1", 1, Some(TotalsFunction::Average))
+        .unwrap();
+    book.set_input(s, cell, &input).unwrap();
+    let scope = FilterScope::Table("Table1".into());
+    book.set_column_filter_in(
+        s,
+        &scope,
+        1,
+        Some(ColumnFilter::values(
+            vec!["East".into(), "North".into()],
+            false,
+        )),
+    );
+    (book, s)
+}
+
+#[test]
+fn a_table_made_in_zcel_is_written_and_read_back() {
+    let (book, s) = made_in_zcel();
+    // SUBTOTAL leaves out the row the filter hides.
+    assert_eq!(book.display(s, at("D6")).as_deref(), Some("80"));
+    assert!(book.is_row_hidden(s, 3), "West is filtered out");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("made.xlsx");
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let parts = entries(&path);
+    let table = &parts["xl/tables/table1.xml"];
+    for expected in [
+        r#"name="Table1" displayName="Table1" ref="B2:D6" totalsRowCount="1""#,
+        r#"<autoFilter ref="B2:D5"><filterColumn colId="0"><filters><filter val="East"/><filter val="North"/></filters></filterColumn></autoFilter>"#,
+        r#"<tableColumn id="1" name="Region" totalsRowLabel="Total"/>"#,
+        r#"<tableColumn id="2" name="Sales" totalsRowFunction="average"/>"#,
+        r#"<tableColumn id="3" name="2026" totalsRowFunction="sum"><calculatedColumnFormula>Table1[[#This Row],[Sales]]*2</calculatedColumnFormula></tableColumn>"#,
+        r#"<tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>"#,
+    ] {
+        assert!(table.contains(expected), "{expected} in {table}");
+    }
+    let sheet = &parts["xl/worksheets/sheet1.xml"];
+    assert!(
+        sheet.contains(r#"<tableParts count="1"><tablePart r:id="#),
+        "{sheet}"
+    );
+    // Cell formulas spell out their table; the numeric header is text.
+    assert!(
+        sheet.contains("<f>Table1[[#This Row],[Sales]]*2</f>"),
+        "{sheet}"
+    );
+    assert!(
+        sheet.contains("<f>SUBTOTAL(101,Table1[Sales])</f>"),
+        "{sheet}"
+    );
+    assert!(parts["[Content_Types].xml"].contains("/xl/tables/table1.xml"));
+    assert!(parts["xl/worksheets/_rels/sheet1.xml.rels"].contains("relationships/table\""));
+
+    let loaded = zcel_io::load(&path).unwrap().book;
+    let s = loaded.first_sheet();
+    let t = loaded.table_named("Table1").unwrap();
+    let before = book.table_named("Table1").unwrap();
+    assert_eq!(t.range, before.range);
+    assert_eq!(t.style, before.style);
+    assert_eq!(t.filter, before.filter);
+    let names: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Region", "Sales", "2026"]);
+    assert_eq!(
+        loaded.totals_cell(t, 1),
+        TotalsCell::Function(TotalsFunction::Average)
+    );
+    assert_eq!(loaded.display(s, at("C6")).as_deref(), Some("20"));
+    assert_eq!(loaded.display(s, at("D2")).as_deref(), Some("2026"));
+    assert!(loaded.is_row_hidden(s, 3));
+}
+
+#[test]
+fn a_loaded_table_follows_edits_and_keeps_what_zcel_does_not_model() {
+    let source = corpus("tables.xlsx");
+    let before = entries(&source);
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    // Two rows above the table, and its Q2 column renamed from its header.
+    book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 2))
+        .unwrap();
+    book.apply(&[(s, at("C5"), "Second".to_owned())]);
+    assert_eq!(
+        book.input(s, at("C9")),
+        Some("=SUBTOTAL(109,Sales[Second])")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let saved = dir.path().join("tables.xlsx");
+    zcel_io::save_as(&book, s, &saved, Some(&source)).unwrap();
+
+    let after = entries(&saved);
+    let table = &after["xl/tables/table1.xml"];
+    assert_ne!(*table, before["xl/tables/table1.xml"]);
+    for expected in [
+        r#"ref="A5:D9""#,
+        r#"<autoFilter ref="A5:D8"/>"#,
+        r#"name="Second""#,
+        // What zcel does not model stays.
+        r#"xr:uid="{00000000-000C-0000-FFFF-FFFF00000000}""#,
+        r#"xr3:uid="{00000000-0010-0000-0000-000003000000}""#,
+        "Sales[[#This Row],[Q1]]+Sales[[#This Row],[Second]]</calculatedColumnFormula>",
+    ] {
+        assert!(table.contains(expected), "{expected} in {table}");
+    }
+    assert_eq!(
+        before["xl/worksheets/_rels/sheet1.xml.rels"],
+        after["xl/worksheets/_rels/sheet1.xml.rels"]
+    );
+    let loaded = zcel_io::load(&saved).unwrap().book;
+    let t = loaded.table_named("Sales").unwrap();
+    assert_eq!(t.range, range("A5", "D9"));
+    assert_eq!(loaded.display(s, at("C9")).as_deref(), Some("25"));
+}
+
+#[test]
+fn removed_and_added_tables_lose_and_gain_their_parts() {
+    let source = corpus("tables.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let (inputs, _) = book.plan_unlist("Sales").unwrap();
+    book.remove_table("Sales");
+    book.apply(&inputs);
+    for (cell, v) in [("F1", "Name"), ("F2", "x")] {
+        book.set_input(s, at(cell), v).unwrap();
+    }
+    let (table, _) = book.plan_table(s, range("F1", "F2"), true).unwrap();
+    book.add_table(table).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let saved = dir.path().join("swapped.xlsx");
+    zcel_io::save_as(&book, s, &saved, Some(&source)).unwrap();
+
+    let after = entries(&saved);
+    let tables: Vec<&String> = after
+        .keys()
+        .filter(|k| k.starts_with("xl/tables/"))
+        .collect();
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    let part = tables[0];
+    assert!(after[part].contains(r#"name="Table1""#), "{}", after[part]);
+    let types = &after["[Content_Types].xml"];
+    assert!(types.contains(&format!("/{part}")), "{types}");
+    let rels = &after["xl/worksheets/_rels/sheet1.xml.rels"];
+    assert_eq!(rels.matches("relationships/table\"").count(), 1, "{rels}");
+    let sheet = &after["xl/worksheets/sheet1.xml"];
+    assert!(sheet.contains(r#"<tableParts count="1">"#), "{sheet}");
+    // The formulas that read the old table now read its cells.
+    assert!(sheet.contains("<f>SUM($B$4:$B$6)</f>"), "{sheet}");
+    let loaded = zcel_io::load(&saved).unwrap().book;
+    assert!(loaded.table_named("Sales").is_none());
+    assert_eq!(
+        loaded.table_named("Table1").unwrap().range,
+        range("F1", "F2")
+    );
+}
+
+#[test]
+fn file_table_styles_and_theme_are_read() {
+    let book = zcel_io::load(&corpus("tables.xlsx")).unwrap().book;
+    let s = book.first_sheet();
+    assert_eq!(book.table_looks().theme.len(), 12);
+    // TableStyleMedium9: a dark accent 1 header with white bold text.
+    let header = book.table_look(s, at("B3")).unwrap();
+    assert_eq!(header.bold, Some(true));
+    assert!(header.fill.flatten().is_some());
+    assert_eq!(
+        header.font_color.flatten().map(|c| c.to_rgb()),
+        Some(0xFFFFFF)
+    );
+}
