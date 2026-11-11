@@ -368,7 +368,7 @@ impl Book {
                             name: series
                                 .name
                                 .as_ref()
-                                .map(&text)
+                                .map(text)
                                 .filter(|n| !n.is_empty())
                                 .unwrap_or_else(|| format!("Series{}", series.index + 1)),
                             xs: cats.iter().map(|(n, _)| *n).collect(),
