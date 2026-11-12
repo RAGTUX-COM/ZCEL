@@ -862,8 +862,8 @@ impl Painter<'_> {
                 lo -= 1;
                 got += region.cols[lo].2;
             }
-            for j in lo..hi {
-                covered.insert(CellRef::new(at.row, region.cols[j].0));
+            for col in &region.cols[lo..hi] {
+                covered.insert(CellRef::new(at.row, col.0));
             }
             clip.x = region.cols[lo].1;
             clip.w = region.cols[hi].1 + region.cols[hi].2 - clip.x;

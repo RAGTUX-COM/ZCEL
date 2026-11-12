@@ -128,10 +128,7 @@ pub fn valid_table_name(name: &str) -> bool {
         return false;
     }
     let upper = name.to_ascii_uppercase();
-    if upper == "R" || upper == "C" || formula::parse(&upper).is_ok_and(|e| is_reference(&e)) {
-        return false;
-    }
-    true
+    !(upper == "R" || upper == "C" || formula::parse(&upper).is_ok_and(|e| is_reference(&e)))
 }
 
 fn is_reference(expr: &Expr) -> bool {
