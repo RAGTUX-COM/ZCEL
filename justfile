@@ -19,6 +19,10 @@ release *args:
 bundle *args:
     tools/bundle/macos.sh "$@"
 
+# Build the Windows installer (Inno Setup) in <target>/dist: `just installer`, or `--no-build` to reuse the release build
+installer *args:
+    tools/bundle/windows.sh "$@"
+
 # Pack a release build for Linux or Windows with the readme and licences: `just archive --target <triple>`
 archive *args:
     tools/release/archive.sh "$@"

@@ -110,6 +110,18 @@ jobs:
           archive=$(tools/release/archive.sh | tail -n 1)
           mkdir -p dist
           cp "$archive" dist/
+      # Unsigned until a code signing certificate is configured, so
+      # SmartScreen warns on first run.
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        shell: bash
+        run: command -v iscc || [ -f "C:/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
+      - name: Build the installer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          installer=$(tools/bundle/windows.sh --no-build | tail -n 1)
+          cp "$installer" dist/
       - name: Check the artefact names carry the version
         shell: bash
         run: |

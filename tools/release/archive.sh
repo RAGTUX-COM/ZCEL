@@ -39,7 +39,7 @@ if [ "$build" = 1 ]; then
     fi
 fi
 
-target=${CARGO_TARGET_DIR:-$root/target}
+target=$(tools/release/target_dir.sh)
 if [ -n "$triple" ]; then
     release="$target/$triple/release"
 else

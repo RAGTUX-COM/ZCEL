@@ -1550,8 +1550,22 @@ support.
   **L** including Developer ID signing and notarisation (needs a certificate).
 - **M** Linux: `.desktop` file, icon, MIME association, AppImage or Flatpak,
   and a Nix package derivation (the `shell.nix` is a dev shell only).
-- **M** Windows: icon and resources, an installer (MSI or Inno), SmartScreen
-  signing when a certificate exists.
+- **M** ~~Windows: icon and resources, an installer (MSI or Inno).~~ Done
+  2026-11-12: `crates/zcel/build.rs` embeds `assets/icon/zcel.ico` (made
+  from the placeholder PNG by `tools/bundle/make_ico.py`) and version
+  information in `zcel.exe` through `winresource`. `just installer`
+  (`tools/bundle/windows.sh`, `tools/bundle/zcel.iss`) builds
+  `zcel-<version>-windows-x86_64-setup.exe` with Inno Setup. It installs
+  per-user by default (an all-users install is offered), adds a Start menu
+  entry and an optional desktop icon, and registers a `zcel.Workbook`
+  ProgID listed under each format's `OpenWithProgids`, so zcel appears in
+  "Open with" without becoming the default, matching the macOS rank
+  Alternate. Uninstalling removes all of it. The release workflow attaches
+  the installer next to the zip. Tested by hand on Windows 11: silent
+  install, open through the association, uninstall. Gaps: every file
+  opens its own zcel process (no single-instance hand-off), no arm64
+  build, and no MSI for managed deployment.
+  **M** SmartScreen signing when a certificate exists.
 - **M** ~~Release workflow: tag-driven builds for all three platforms with
   artefacts attached to a GitHub release, `cargo-dist` or a custom workflow,
   a CHANGELOG, a semver policy.~~ Done 2026-11-10: a custom workflow

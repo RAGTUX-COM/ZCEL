@@ -22,8 +22,9 @@ and their files can rely on.
   - keyboard shortcuts and menu commands;
   - settings and environment overrides: `ZCEL_APPEARANCE`,
     `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR` and
-    `ZCEL_MENU_BAR` in the app, and `ZCEL_CODESIGN` and
-    `ZCEL_CODESIGN_IDENTITY` for the bundle script. Variables meant for
+    `ZCEL_MENU_BAR` in the app, `ZCEL_CODESIGN` and
+    `ZCEL_CODESIGN_IDENTITY` for the macOS bundle script, and `ZCEL_ISCC`
+    for the Windows installer script. Variables meant for
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
     `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`,
@@ -242,6 +243,12 @@ Nothing has been released yet; this is everything to date.
   formats zcel edits and views, and files opened at launch; signed ad-hoc
   unless a signing identity is given. The icon is a placeholder, and
   notarisation is not automated yet.
+- A Windows installer (`just installer`, Inno Setup): per-user by default
+  with no administrator rights needed, a Start menu entry, and zcel added
+  to Explorer's "Open with" for xlsx, xlsm, xls, xlsb, ods, csv and tsv
+  without taking over any default. `zcel.exe` carries the app icon and
+  version information. The installer is unsigned for now, so SmartScreen
+  warns on first run.
 - A tuned release profile (thin LTO, one codegen unit, stripped,
   panic=abort).
 - CI on macOS, Linux and Windows, with rustdoc, MSRV (1.88), `cargo deny`
