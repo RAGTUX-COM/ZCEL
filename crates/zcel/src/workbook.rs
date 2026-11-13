@@ -227,6 +227,8 @@ mod protection;
 mod recent;
 mod recovery;
 mod rich;
+#[cfg(test)]
+mod shortcut_docs;
 mod sort;
 mod split;
 mod status;
@@ -2853,6 +2855,44 @@ mod tests {
     fn key_bindings_parse() {
         // KeyBinding::new panics on a keystroke it cannot parse.
         assert!(!super::key_bindings().is_empty());
+    }
+
+    /// The action the workbook's keymap runs for `keys`.
+    fn bound_to(keys: &str) -> Option<&'static str> {
+        let keymap = gpui::Keymap::new(super::key_bindings());
+        let context = [gpui::KeyContext::parse(super::CONTEXT).unwrap()];
+        let input: Vec<_> = keys
+            .split(' ')
+            .map(|k| gpui::Keystroke::parse(k).unwrap())
+            .collect();
+        let (matched, _) = keymap.bindings_for_input(&input, &context);
+        matched.first().map(|b| b.action().name())
+    }
+
+    #[test]
+    fn no_shortcut_shadows_another() {
+        // gpui runs the binding added last, so a second binding of the
+        // same keys silently takes them over.
+        let mut seen = std::collections::HashMap::new();
+        for binding in super::key_bindings() {
+            let keys: Vec<_> = binding.keystrokes().iter().map(|k| k.unparse()).collect();
+            let action = binding.action().name();
+            if let Some(earlier) = seen.insert(keys.clone(), action) {
+                assert_eq!(
+                    earlier, action,
+                    "{keys:?} is bound to both {earlier} and {action}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn primary_v_pastes() {
+        let keys = format!("{}-v", super::PRIMARY);
+        assert_eq!(
+            bound_to(&keys).map(|n| n.rsplit("::").next().unwrap()),
+            Some("Paste")
+        );
     }
 
     const WIDTHS: [f32; 5] = [50., 50., 50., 50., 50.];

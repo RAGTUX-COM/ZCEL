@@ -1,0 +1,59 @@
+name: File opens or saves wrongly
+description: A workbook looks wrong in zcel, or loses or changes something when zcel saves it
+labels: ["bug", "file-fidelity", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Losing data on save is treated as a release blocker (see the
+        versioning policy in CHANGELOG.md). Please check
+        [the known limitations](https://github.com/zcel-org/zcel/blob/main/docs/limitations.md)
+        first; if it is listed there, a report is still welcome when it
+        hurts you.
+  - type: dropdown
+    id: when
+    attributes:
+      label: When does it go wrong?
+      options:
+        - Opening the file (zcel shows it wrongly)
+        - Saving the file (Excel or another app shows something lost or changed)
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What is wrong?
+      description: Which sheet and cells, what you expected, what you see instead. Screenshots from zcel and from Excel side by side help most.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file
+      description: |
+        Attach the workbook if you can share it, or a cut-down copy that
+        still shows the problem. Do not attach files with private data.
+        Say which app made it (Excel for Windows or Mac and its version,
+        LibreOffice, Google Sheets, a script).
+    validations:
+      required: true
+  - type: textarea
+    id: load-report
+    attributes:
+      label: What zcel reported when opening it
+      description: The message listing unsupported content, if zcel showed one.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: zcel version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux (Wayland), Linux (X11), macOS, Windows]
+    validations:
+      required: true

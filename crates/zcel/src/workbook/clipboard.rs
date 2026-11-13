@@ -47,11 +47,16 @@ impl PasteSpecialUi {
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
-    vec![
+    let mut bindings = vec![
         KeyBinding::new(&primary("shift-v"), PasteValues, ctx),
-        KeyBinding::new(&primary("ctrl-v"), PasteSpecialDialog, ctx),
         KeyBinding::new(&primary("alt-v"), PasteSpecialDialog, ctx),
-    ]
+    ];
+    // Cmd+Ctrl+V is Excel for Mac's Paste Special. Elsewhere the primary
+    // key is Ctrl itself, so the same pattern would take Ctrl+V from Paste.
+    if cfg!(target_os = "macos") {
+        bindings.push(KeyBinding::new("cmd-ctrl-v", PasteSpecialDialog, ctx));
+    }
+    bindings
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {

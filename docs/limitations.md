@@ -1,0 +1,198 @@
+# Known limitations
+
+This page lists what zcel does not do yet, or does differently from Excel.
+It is meant to be read before you trust zcel with a workbook. Items marked
+**Data-loss risk** can lose or misplace content when you save; the rest are
+missing features or differences in how things look.
+
+zcel is a pre-1.0 prototype. The list reflects the state recorded in
+[ROADMAP.md](../ROADMAP.md) and [CHANGELOG.md](../CHANGELOG.md); for the
+worksheet functions zcel computes, see [functions.md](functions.md).
+
+## Files and formats
+
+- **Editable formats.** zcel opens and saves `.xlsx`, `.xlsm`, `.csv`,
+  `.tsv` and `.txt`. Saving an xlsx or xlsm file writes into the package it
+  was loaded from, so parts zcel does not model (VBA project, charts,
+  pictures, threaded comments, pivot caches, printer settings, document
+  properties and so on) are copied through unchanged.
+- **Read-only formats.** `.xls`, `.xlsb` and `.ods` open read only. Saving
+  in those formats is refused and zcel offers a `.xlsx` name instead.
+- **Data-loss risk: converting `.xls`, `.xlsb` or `.ods` to `.xlsx`.** These
+  formats are read as cells, formulas, merges, defined names and sheet
+  visibility only. Formatting, column widths, charts, pictures, comments
+  and everything else in the original file are not read, so the `.xlsx`
+  you save does not contain them. Formulas a binary file cannot decode keep
+  only their values.
+- **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
+  of values. Saving writes the current sheet's displayed values only:
+  other sheets, formulas, formatting and merges are not written.
+- **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
+  dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
+  refused.
+- **A workbook not loaded from an xlsx file is written from scratch.** Only
+  what zcel models is saved; there is no original package to carry other
+  content over from.
+- **Data-loss risk: default font.** The workbook's own default font (the
+  Normal style) is not kept. A book whose default is not Calibri 11 saves
+  with Calibri 11, and cells that used the default show in the window
+  font.
+- **Kept formulas.** A formula zcel cannot parse is kept as text with the
+  value the file cached; it is not recalculated. **Data-loss risk:**
+  renaming a sheet, inserting or deleting rows and columns and the fill
+  handle do not rewrite references inside a kept formula, so it can end up
+  pointing at the wrong cells. Copying a kept cell pastes its text as text.
+- **Data-loss risk: notes on sheets with threaded comments.** On a sheet
+  that has threaded comments, the file's comment parts are kept as they
+  were, so notes added, changed or removed on that sheet in zcel are not
+  saved. zcel does not warn about this yet.
+- **Notes and comments.** Note boxes are placed by zcel's writer rather
+  than where the file had them. Threaded comments are shown but cannot be
+  edited. Notes can be edited on a single line only.
+- **External links.** References to other workbooks read the values cached
+  in the file; zcel does not open the other workbook to update them. A
+  reference to a workbook the file has no link part for cannot be made in
+  zcel.
+- **Other kept content.** `app.xml`'s sheet list and the modified date in
+  `core.xml` are not updated on save. `calcChain.xml` is dropped for Excel
+  to rebuild. Indexed rich-text run colours are written back as RGB.
+- **Encrypted workbooks** (password to open) are refused with a message.
+  An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
+- **Very large packages** are refused: more than 100,000 zip entries, more
+  than 4 GiB uncompressed, or an entry with an extreme compression ratio.
+- **CSV import** has no prompt for locale decimals or day-first dates, and
+  there is no option to write a UTF-8 byte order mark. Fields are always
+  loaded as data, never as formulas.
+- **Fraction number formats by built-in id** (12, 13, 69, 70) show as
+  General. Typing into a Text-format cell does not store the entry as
+  text.
+
+## Formulas and calculation
+
+- **Functions.** See [functions.md](functions.md) for the supported list.
+  Not implemented: GROUPBY, PIVOTBY and the odd-period bond functions
+  (ODDFPRICE, ODDFYIELD, ODDLPRICE, ODDLYIELD).
+- **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
+  `#VALUE!` for look-around and back-references.
+- **Locale.** Formulas are entered in English only: `,` separates
+  arguments, `.` is the decimal point and function names are English.
+  Number separators in formats stay en-US. Localised month and day names
+  cover 18 languages; other locale ids fall back to English.
+- **CELL("row")** without a reference returns the formula's own cell, where
+  Excel uses the last changed cell.
+- **SUBTOTAL and AGGREGATE** treat every hidden row as filtered, because a
+  file cannot tell them apart (Excel does the same after loading a file).
+- **Iterative calculation** offers fixed choices of iteration limits rather
+  than typed values. Saved results of iterative workbooks can differ from
+  Excel's, which depend on how many recalculations ran before saving.
+- **Relative names** are shown in the Name Manager as stored, where Excel
+  shows them relative to the active cell.
+- **Accounting `_x` padding** is a plain space rather than the width of the
+  character.
+
+## Editing and UI
+
+- **Data-loss risk: sorting and copying.** Hyperlinks, notes and
+  sparklines do not move with their cells when sorted, and are not copied
+  or filled with them. After a sort, a link or note can sit on a different
+  row from the data it described.
+- **Clipboard.** Only text and images pass through the system clipboard:
+  no HTML is read or written, so pasting from Excel or a browser brings
+  text only, and a second zcel process receives text only.
+- **Cut and paste.** Formulas pointing at cells a paste overwrites are left
+  as they are (Excel makes them `#REF!`). Dragging cells to move them does
+  not ask before overwriting.
+- **Rich text** runs are drawn and kept but cannot be edited in the cell
+  editor. In wrapped cells runs do not change size and superscripts and
+  subscripts are not raised.
+- **Text drawing.** Rotated text is kept but drawn level. Justified and
+  distributed text is not spread to both edges. A double underline is drawn
+  as one thick line. Show Formulas does not widen columns.
+- **Table headers.** Header text is not kept clear of the filter buttons,
+  so right-aligned or long headers run under them.
+- **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
+  the Format Cells dialog has neither. There is no Row Height dialog and no
+  UI to apply named cell styles or to edit custom fill-series lists.
+- **Conditional formatting.** Colour scales, data bars and icon sets cannot
+  be edited, only deleted and added again. The data bar axis is not drawn.
+- **Filters.** Colour filters look at the cell's own style, not a
+  conditional-format fill.
+- **Protection.** Ranges with their own password cannot be unlocked.
+  Protected ranges do not follow row and column edits. Format Cells can
+  still change the Locked flag where formatting is allowed. Protecting
+  clears the undo history, as in Excel.
+- **Tables.** Showing a header or totals row is refused when the row it
+  needs is occupied (Excel moves cells down). Pasting under a table does
+  not grow it, Tab from the last cell adds no row, there is no resize
+  handle, and custom table styles cannot be edited.
+- **Split panes and windows.** Freeze Panes on a split view freezes from
+  the sheet's first row and column. With two windows on one book, reloading
+  after an outside change replaces the book in both.
+- **Menus.** The in-window menu bar (Linux and Windows) has no keyboard
+  navigation inside a menu.
+- **Waiting on GPUI.** There is no accessibility tree, so screen readers
+  cannot read the grid. Pinch to zoom, file-type filters in the Open
+  dialog and the macOS proxy icon are not available.
+
+## Charts, drawings and pivot tables
+
+- **Charts** are drawn from their cells but cannot be created or edited
+  (type, series, titles). Data labels, trendlines, error bars, secondary
+  axes and 3-D depth are not drawn; radar, bubble, stock, surface and the
+  newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
+  sheets are kept but not shown. Text uses the window font.
+- **Data-loss risk: chart ranges.** A chart's ranges follow inserted and
+  deleted rows and columns and renamed sheets, but not cells moved by
+  dragging or cut and paste, nor a deleted sheet. The values cached in a
+  chart part go stale until Excel refreshes them.
+- **Copying a sheet** leaves its charts and shapes behind, and its
+  sparklines still read the sheet they were copied from.
+- **Pictures.** No cropping, rotation, effects or alternative-text editing.
+  EMF and WMF pictures and shapes show as a dashed outline. Linked (not
+  embedded) pictures are reported but not shown. Charts and shapes cannot
+  be copied, and a pasted picture comes in at its natural size.
+- **Sparklines** have no options dialog, and points are evenly spaced even
+  with a date axis.
+- **Pivot tables** are refreshed and rearranged in the compact layout only.
+  Outline and tabular layouts, values down the rows, more than two column
+  fields, calculated and grouped fields, "show values as" and external
+  sources are shown and kept but refused a refresh. There is no item
+  sorting or filtering from the table, drill-down, slicers or pivot charts,
+  and refreshing does not happen automatically. Typing into a pivot table
+  is refused.
+- **Data-loss risk: rearranged pivot tables.** A pivot table whose fields
+  were rearranged in zcel is saved without per-field number formats and
+  custom captions until Excel rebuilds it.
+
+## Printing and PDF
+
+- SVG pictures are left out of printed pages, and pictures in headers and
+  footers are kept but not drawn.
+- Rich text prints as one run. There is no complex-script shaping or
+  right-to-left text. CFF-outline fonts are passed over for TrueType ones.
+- Rotated text is level in the print preview, though turned in the PDF.
+- Dates in headers and footers print as `yyyy-mm-dd`.
+- Columns print at Windows Excel's widths, so page breaks can differ
+  somewhat from Excel for Mac.
+- Changing page setup cannot be undone.
+- Printing to a real printer has not been tested on any platform; zcel
+  hands a PDF to Preview on macOS, `lp` on Linux and the PDF viewer's print
+  command on Windows.
+
+## Platform and packaging
+
+- **macOS.** The app is signed ad-hoc, which runs on the Mac that built it;
+  release builds are not Developer ID signed or notarised, so Gatekeeper
+  warns when opening a downloaded copy. The icon is a placeholder.
+- **Windows.** The installer and `zcel.exe` are unsigned, so SmartScreen
+  warns on first run. Every file opens its own zcel process (no
+  single-instance hand-off), so the rich clipboard between those windows
+  carries text only. There is no arm64 build and no MSI for managed
+  deployment.
+- **Linux.** Builds are x86_64 only and need a glibc at least as new as
+  Ubuntu 22.04's. zcel needs xkbcommon's X11 library and a Vulkan driver
+  (`libxkbcommon-x11-0`, `libvulkan1`, `mesa-vulkan-drivers` on
+  Debian/Ubuntu). The AppImage needs FUSE, or `--appimage-extract-and-run`.
+- **File associations.** zcel registers as an alternative handler for the
+  formats it reads and never takes over the default; double-clicking a
+  file opens it in zcel only if you choose zcel as the default.

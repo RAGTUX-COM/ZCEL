@@ -51,6 +51,10 @@ and their files can rely on.
    macOS, Linux and Windows artefacts and publishes a GitHub release whose
    notes are that version's section of this file.
 
+The same workflow runs on pull requests as a dry run when they touch the
+build configuration or the packaging; add the `release-build` label to a
+pull request to build its artefacts regardless.
+
 ## [Unreleased]
 
 ### Added
@@ -64,6 +68,17 @@ and their files can rely on.
   (`nix-build`, `nix/package.nix`) installs the same files.
 - On Linux, zcel's windows carry the app id `org.zcel.zcel`, so docks and
   task switchers show them under zcel's desktop entry and icon.
+- Documentation in `docs/`: the supported functions and the keyboard
+  shortcuts (both generated from the code), the known limitations,
+  including what can be lost on save, and an architecture overview. The
+  README shows a screenshot.
+- An issue form for files that open or save wrongly.
+
+### Fixed
+
+- On Windows and Linux, Ctrl+V opened the Paste Special dialog instead of
+  pasting. Paste Special is Ctrl+Alt+V there, and Cmd+Ctrl+V or
+  Cmd+Alt+V on macOS.
 
 ## [0.1.0-rc.1] - 2026-11-12
 

@@ -5,6 +5,28 @@ A fast, native spreadsheet app written in Rust with [GPUI](https://gpui.rs).
 > **Status:** early prototype. Expect everything to change.
 > See [ROADMAP.md](ROADMAP.md) for what is planned and in what order.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dark.png">
+  <img alt="zcel showing a workbook with a table, formulas, conditional formatting and a stacked column chart" src="assets/screenshots/light.png">
+</picture>
+
+## Documentation
+
+- [Supported functions](docs/functions.md): the 472 worksheet functions
+  zcel evaluates, with their arguments.
+- [Keyboard shortcuts](docs/shortcuts.md), with the macOS differences.
+- [Known limitations](docs/limitations.md): what zcel does not do yet or
+  does differently from Excel, including what can be lost on save. Read
+  this before trusting zcel with a workbook.
+- [Architecture](docs/architecture.md): the crates, cell storage,
+  recalculation and spilling, for contributors.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release, and the
+  versioning policy.
+
+The function and shortcut pages are generated from the code; `just docs`
+rewrites them, and the tests fail when they fall behind.
+`tools/screenshots/capture.ps1` retakes the screenshots above on Windows.
+
 ## Layout
 
 | Crate | Purpose |

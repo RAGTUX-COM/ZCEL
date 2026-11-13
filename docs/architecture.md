@@ -1,0 +1,313 @@
+# Architecture
+
+An overview of how zcel is put together: the crates and what each owns,
+how a sheet stores its cells, how formulas are recalculated, and how
+dynamic arrays spill. Paths are relative to the repository root. The
+per-milestone reasoning behind most of this is in `ROADMAP.md`.
+
+## Layers
+
+The workspace (`Cargo.toml`) has three crates:
+
+```
+crates/zcel      GPUI desktop app: windows, input, drawing, undo
+   |      \
+   |       crates/zcel_io    files: xlsx, xlsm, CSV, PDF; read-only xls/xlsb/ods
+   |      /
+crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
+```
+
+- **`zcel_core`** depends on no UI or file crate (only small crates such as
+  `chrono`, `regex` and the hash crates used for protection passwords). It
+  owns the `Book` (`crates/zcel_core/src/book.rs` and `book/*`), the formula
+  language (`formula/*`), cell values (`value.rs`), number formats
+  (`format.rs`), styles (`style.rs`), conditional formats, validation,
+  fill, search, charts' data model and print pagination and page layout
+  (`print.rs`, `print/*`). Everything is testable without a window.
+- **`zcel_io`** depends on `zcel_core` and translates between a `Book` and
+  files. It does not touch GPUI.
+- **`zcel`** depends on both, plus `gpui`. `crates/zcel/src/main.rs` opens
+  one window per file.
+
+### App over engine
+
+`GridState` (`crates/zcel/src/state.rs` and `state/*`) holds the `Book`
+as a public field together with everything about one view of it: the
+sheet on screen, selection, the cell editor, scroll origin and viewport,
+zoom, panes and split, and caches of conditional-format and table looks
+for the cells drawn. It is deliberately free of GPUI, so keyboard and
+mouse behaviour is unit tested there. `Workbook` (`crates/zcel/src/workbook.rs`
+and `workbook/*`) is the GPUI view: it owns a `GridState`, the file path,
+save/load/autosave tasks and the dialogs, and translates events into calls
+on the state.
+
+Several windows can show one workbook (`state/shared.rs`). Each window has
+its own `GridState`; the document parts (book, undo and redo history,
+revision, copy marquee, fill lists) are handed between windows as a
+`Document` after each change. This is cheap because the book's cells are
+copy-on-write (see below) and history steps are `Rc`-shared.
+
+### Undo
+
+Undo lives in the app, not in the engine. `GridState` keeps `undo` and
+`redo` as `shared::History`, a list of `Rc<Change>` (`state.rs`,
+`state/shared.rs`). A `Change` records what reverses one step: cell inputs
+(`Vec<(SheetId, CellRef, CellInput)>`), and optionally format/style layers,
+inserted or deleted lines, sort/filter, names, validation, links, notes,
+drawings, sparklines, pivots, sizes, sheet changes, plus the view to
+restore. Reverting a change yields the change that redoes it.
+
+The engine supplies the inverse data: `Book::apply` / `Book::apply_inputs`
+return the previous inputs of every cell they wrote; `Book::set_style`
+returns a `StyleEdit` for `Book::undo_style`; row and column edits return
+a `LinesUndo`; many features expose a snapshot type (`ValidationSnapshot`,
+`DrawingSnapshot`, `PivotSnapshot` and so on). `CellInput::Kept` exists so
+that a formula zcel cannot evaluate can be put back exactly by undo.
+
+### Files in and out
+
+`zcel_io::load` (`crates/zcel_io/src/lib.rs`) picks a reader by extension
+and returns a `Loaded { book, report }`. The `LoadReport`
+(`crates/zcel_io/src/report.rs`) lists what the file holds that the book
+does not model and what was not understood, so the user is told once.
+
+- **xlsx/xlsm** are read by zcel's own code over the zip package
+  (`archive.rs`): `cells.rs` streams each worksheet's XML in one pass,
+  reading values the way calamine does (shared strings, shared formulas
+  expanded with `calamine::expand_shared_formula`); `layout.rs`, `styles.rs`,
+  `names.rs`, `conditional.rs`, `validation.rs`, `tables.rs`, `metadata.rs`
+  and the `package/*` modules read the rest. Formula text has its
+  `_xlfn.` prefixes stripped and `ANCHORARRAY(A1)` turned back into `A1#`
+  (`arrays.rs`). A formula the engine cannot parse becomes a `KeptFormula`
+  that shows the file's cached value and is written back unchanged
+  (`formula_input` in `lib.rs`). Cells are written through
+  `Book::apply_inputs` (constants through `Book::load_value`,
+  `book/load.rs`), then the file's calculation settings are applied.
+- **xls, xlsb, ods** are read through `calamine::open_workbook_auto`
+  (`read_other`) and are read-only.
+- **CSV/TSV** become one sheet of values; fields are never formulas.
+  Saving writes what the cells display.
+
+Saving runs on a background task with a clone of the book
+(`workbook/document.rs`, `save_to`). `zcel_io::save_as` builds a fresh
+package with `rust_xlsxwriter` (`write_xlsx`). If the book was loaded from
+a package, `package::merge` (`crates/zcel_io/src/package.rs`) then puts the
+generated parts into the original: shared strings, styles and cell
+metadata come from the generated side; the workbook and each worksheet
+are merged element by element (generated side wins for elements the book
+models, original kept for the rest); every other part is copied byte for
+byte with its relationships and content types. That covers charts,
+pictures, comments, pivot caches, the VBA project, document properties,
+printer settings and unknown extensions. `xl/calcChain.xml` is dropped,
+since Excel rebuilds it. Sheets are matched by the `sheetId` the file gave
+them (`Book::file_sheet_id`), so a renamed sheet keeps its parts.
+Drawings and pivot tables are then applied over the result
+(`package/drawings.rs`, `package/pivots.rs`). The file is replaced through
+a temporary file and rename, so a failed save leaves it intact.
+
+PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
+`zcel_core::print` paginates and lays out (fills, lines and text in points)
+as PDF 1.7 by hand, embedding subsets of system fonts found with `fontdb`.
+
+## Cell storage
+
+A `Book` (`crates/zcel_core/src/book.rs`) holds sheets in tab order as
+`SheetData` (a stable `SheetId`, name, visibility, file sheet id, tab
+colour, view) wrapping a `Grid`. Book-wide state includes defined names,
+tables, pivots, external-book caches, calculation settings, date system,
+the static dependency index and the `Calc` state described below.
+
+Cells (`crates/zcel_core/src/book/cells.rs`) are stored by rows: rows are
+grouped into pages of 64, and each row is a `Vec<(u32, Cell)>` sorted by
+column. Pages and rows sit behind `Arc`, so cloning a sheet copies one
+pointer per page and a later edit copies only the page and row it touches.
+Reading a range touches only its rows. Per-column occupied counts are
+kept alongside. Only occupied cells are stored; cells covered by a spill
+are not (see below).
+
+A `Cell` keeps:
+
+- `input`: exactly what was typed, shown when the cell is edited;
+- `content`: one of `Content::Value(CellValue)`, `Content::Formula`
+  (parsed `Expr`, its static references, last computed value, and for
+  Ctrl+Shift+Enter arrays the fixed block size), `Content::Kept` (an
+  unevaluable file formula with its stored value) or `Content::Rich`
+  (rich text runs and their joined value);
+- `implicit`: a number format implied by the input (`12%`, a date), or
+  for a formula by what it refers to.
+
+`CellValue` (`crates/zcel_core/src/value.rs`) is `Number(f64)`, `Text`,
+`Bool` or `Error(CellError)`. There is no stored blank value.
+
+Formatting is kept apart from cells, in the `Grid`:
+
+- Styles resolve (`Book::style_at`, `book/styles.rs`) as the cell's own
+  style, else its row's, else its column's, as files have it; then
+  `StylePatch` layers applied to ranges since, in order.
+- Number formats work the same way: range layers plus a per-cell map, with
+  the cell's implicit format underneath.
+- Range-based lists (format and style layers, merges, hyperlinks,
+  validation and conditional rules) are `Indexed` (`book/spatial.rs`): a
+  list plus a lazily built tile index over rows, so "which items hold this
+  cell" is two binary searches. Any mutable access drops the index.
+- Column widths, row heights, hidden lines, notes and similar are
+  `BTreeMap`/`BTreeSet` keyed by line or cell.
+
+`CellStyle` (`crates/zcel_core/src/style.rs`) is small and `Copy`; font
+family names are interned.
+
+## Recalculation
+
+### Dependency graph
+
+There are two reader indexes, both `deps::Readers`
+(`crates/zcel_core/src/book/deps.rs`):
+
+- `Book.dependents`: the references a formula's text holds, found when
+  the cell is written (`Book::write`, using `Book::dependencies` in
+  `book/names.rs`, which also expands defined names, sheet spans such as
+  `Sheet1:Sheet3!A1` and structured references to the cells their tables
+  cover now).
+- `Calc.readers` (`book/calc.rs`): references only known at run time,
+  resolved by OFFSET, INDIRECT, TRIMRANGE, ANCHORARRAY and `A1#`
+  (`formula/eval/reference.rs`, `Eval::spill_ref` in `formula/eval.rs`). The evaluator reports them in `Evaluation::reads`
+  and `Calc::record` relinks them when they change.
+
+`Readers` indexes each referenced range in a segment tree over the
+sheet's 2^14 columns, and within each column node an interval tree over
+the 2^20 rows, so the readers of one cell are found in roughly
+logarithmic time rather than by scanning wide ranges such as `A:A`.
+Nodes are numbered implicitly and stored only when non-empty.
+
+### Order and dirty tracking
+
+There is no persistent dirty flag per cell. An edit passes the changed
+addresses to `Book::recalculate` (`book/calc.rs`), which:
+
+1. adds every formula whose last evaluation was volatile;
+2. adds the anchors of spills that cover a changed cell (writing into a
+   spill's area blocks it, clearing it may free it);
+3. walks readers breadth-first from those seeds to collect the affected
+   set and the edges between them;
+4. evaluates in topological order with Kahn's algorithm.
+
+Formulas that become ready together read nothing else in the ready set.
+A batch of at least 2048 is evaluated on up to eight threads (or
+`ZCEL_CALC_THREADS`) against the book as it stands, in chunks of 256, and
+the results are stored in batch order so the outcome is deterministic.
+Smaller batches are evaluated inline.
+
+If a formula's run-time reads change and now hit a cell not yet
+recalculated in this pass, it is deferred and re-queued behind those
+cells, at most four times per pass. Spills that grow, shrink or are
+unblocked feed another pass, up to eight rounds.
+
+### Volatile functions
+
+Volatility is a property of the last evaluation, not of the formula text:
+the evaluator sets `Evaluation::volatile` when it calls NOW, TODAY, RAND,
+RANDBETWEEN, RANDARRAY, OFFSET or INDIRECT. `Calc.volatile` holds those
+cells, and every recalculation seeds them.
+
+### Circular references and iteration
+
+When Kahn's algorithm stalls, what still waits is on a cycle or
+downstream of one. `source_cycles` finds the strongly connected groups
+not fed by other waiting cells (Tarjan's algorithm). Without iteration,
+each cell on such a cycle shows 0 and is recorded in `Calc.circular`
+(reported by `Book::circular_references`). With iteration on, the cycle
+is evaluated round and round in cell order until no value moves by more
+than `max_change` or `max_iterations` is reached. A formula whose own
+resolved reference points back at itself is treated as a cycle of one.
+
+### Calculation settings
+
+`CalcSettings` (`book/calc.rs`) mirrors Excel's options: `automatic`,
+`iterative`, `max_iterations` (default 100) and `max_change` (default
+0.001). In manual mode only the edited cells are computed and their
+readers wait in `Calc.pending` until `calculate_now` or `calculate_sheet`;
+`calculate_all` recomputes every formula. Settings are read from and
+written to the workbook's `calcPr` (`package.rs`, `set_calc_attributes`).
+
+### Lookup indexes
+
+`LookupCache` (`crates/zcel_core/src/formula/eval/index.rs`) keeps
+value-to-position indexes over ranges that lookups and criteria search,
+built the second time a range is searched and bounded in size. It is never
+checked against the cells; the book invalidates it whenever a shown value
+changes (`Book::set_result`, spill changes).
+
+## Spill handling
+
+Spill state lives in `Calc.spills`, a `Spills` (`book/spill.rs`):
+
+- `by_anchor`: anchor cell to its `Spill` (the area it covers or would,
+  the values row by row, and whether it is blocked);
+- `covered`: each covered cell to its anchor and value index.
+
+Covered cells hold nothing in the grid; `Book::get` falls back to the
+spilled value. An evaluation returns `Evaluation::spill: Option<Spilled>`
+and `Book::place` puts it on the sheet:
+
+- if the formula reads cells inside its own spill area, the anchor shows
+  `#CIRC!`;
+- the spill is blocked, and the anchor shows `#SPILL!`, when it would run
+  off the sheet, overlap another active spill, cover an occupied cell or
+  cover a merged cell;
+- otherwise the anchor shows the first value and the rest are covered.
+
+Cells that start or stop showing spilled values are queued as `moved` and
+feed the next recalculation round, so their readers and any spill that
+was blocked by them are recomputed. Readers of an anchor also include
+readers of every cell in its active area. Merging or unmerging cells calls
+`Book::respill` for spills over the range.
+
+A Ctrl+Shift+Enter array (`Formula::fixed`) does not spill: `place_fixed`
+fills exactly its block, repeating a single row or column and padding with
+`#N/A`, and is never blocked.
+
+Spill references are `Expr::Spill` (`A1#`, optionally sheet-qualified).
+The evaluator resolves them through `Book::spill_range` at run time and
+records the area as a read, so a reference follows the array as it grows
+or shrinks; a reference to a cell with no active spill gives that cell's
+error or `#REF!`. Files store them as `_xlfn.ANCHORARRAY(A1)`;
+`formula::spill_refs_to_file` and `spill_refs_from_file`
+(`formula/parse.rs`) convert, and ANCHORARRAY is also callable directly
+(`formula/eval/reference.rs`). On save a spilling formula is written as a
+dynamic array formula over its area (`crates/zcel_io/src/arrays.rs`); on
+load the cached values in its spill cells are skipped so it can spill
+there again.
+
+## Formula pipeline
+
+- **Parse** (`crates/zcel_core/src/formula/parse.rs`): a tokenizer and
+  recursive-descent parser produce an `Expr` tree (`formula/mod.rs`).
+  Sheet names are resolved to `SheetId`s at parse time; function names
+  are interned (`FnName`). Structured references are kept as
+  `Expr::Structured` and resolved against tables when evaluated
+  (`formula/structured.rs` rewrites them for renames and file form).
+- **Legacy formulas** (`formula/legacy.rs`): a formula from a file
+  without dynamic-array marking gets `@` inserted where Excel would apply
+  implicit intersection, so it keeps its old meaning.
+- **Evaluate** (`formula/eval.rs`, `formula/eval/*` by function family):
+  `evaluate_cell` walks the tree against a `CellSource` trait, which `Book`
+  implements, and returns an `Evaluation` (value, optional spill, whether
+  arrays were made, volatility, run-time reads).
+- **Editing aids** (`formula/editing.rs`): reference spans for colouring,
+  signatures and completion, F4 toggling; reference shifting for
+  inserted lines, moves and fills lives in `parse.rs`.
+
+## Rendering
+
+`Workbook::render_grid` (`crates/zcel/src/workbook.rs`) sizes the viewport
+in `GridState`, fits rows to wrapped text, and renders either one grid
+area or the panes of a split. `render_grid_area` builds only the frozen
+rows and columns plus the rows and columns on screen from the scroll
+origin, skipping hidden ones. Plain cells (one line of text, perhaps a
+fill) are painted by a single canvas under the rows, with a run of them
+in a row reduced to one blank element for hit testing
+(`workbook/plain.rs`); the active cell, merged cells, wrapped or shrunk
+text, data bars, icons and links are full elements (`render_cell`). Text
+overflowing into empty neighbours, borders, filter buttons, sparklines
+and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
+prints frame timings (`workbook/frames.rs`).

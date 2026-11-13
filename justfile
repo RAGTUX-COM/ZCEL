@@ -73,6 +73,11 @@ deny:
 msrv:
     cargo +"$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" check --workspace --all-targets --locked
 
+# Regenerate docs/functions.md and docs/shortcuts.md from the code (the tests fail when they drift)
+docs:
+    ZCEL_UPDATE_DOCS=1 cargo test --locked -p zcel_core --test function_docs
+    ZCEL_UPDATE_DOCS=1 cargo test --locked -p zcel --bin zcel shortcuts_page_is_up_to_date
+
 # Everything CI checks: formatting, lints, docs, build and tests
 ci: lint doc-check build test
 

@@ -6,15 +6,26 @@ name: Release
 # hand builds the same artefacts from the chosen branch without
 # publishing, as a dry run. The steps to cut a release are in
 # CHANGELOG.md under "Releasing".
+#
+# Pull requests get the same dry run, so a change that breaks only the
+# optimised build or the packaging shows up before it is merged. macOS
+# runners bill at ten times the Linux rate on a private repository, so a
+# pull request builds only when it touches the build configuration, the
+# packaging or the release tooling (the list is in the plan job), or when
+# it carries the `release-build` label.
 
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer push to a pull request supersedes its build; a release never
+  # cancels another.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -30,8 +41,37 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      build: ${{ steps.scope.outputs.build }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # A pull request checks out its merge commit; the first parent
+          # is the base, so two commits are enough to list what changed.
+          fetch-depth: 2
+      - id: scope
+        name: Decide whether to build
+        env:
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'release-build') }}
+        run: |
+          build=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            build=true
+          elif [ "$ACTION" = labeled ]; then
+            # Adding some other label changes nothing worth rebuilding.
+            [ "$LABEL" = release-build ] && build=true
+          elif [ "$LABELLED" = true ]; then
+            build=true
+          else
+            git diff --name-only HEAD^1 HEAD | tee changed.txt
+            # Files that affect the optimised build or the artefacts but
+            # not the debug build CI already runs on every platform.
+            if grep -Eq '^(Cargo\.(toml|lock)|rust-toolchain\.toml|crates/[^/]+/Cargo\.toml|crates/zcel/build\.rs|crates/zcel/src/main\.rs|assets/|tools/(bundle|release)/|\.github/workflows/release\.yml$)' changed.txt; then
+              build=true
+            fi
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
       - id: version
         name: Match the tag to the workspace version
         run: |
@@ -69,6 +109,7 @@ jobs:
   build:
     name: build (${{ matrix.name }})
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -152,6 +193,9 @@ jobs:
           name: dist-${{ runner.os }}
           path: dist/*
           if-no-files-found: error
+          # A week is enough to try a pull request's build; 0 keeps the
+          # repository default for releases.
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
 
   publish:
     name: publish the GitHub release
