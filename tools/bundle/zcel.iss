@@ -1,7 +1,7 @@
 ; Inno Setup script for zcel's Windows installer. Build it with
 ; tools/bundle/windows.sh (or `just installer`), which passes:
 ;
-;   /DAppVersion=<version>   the workspace version, e.g. 0.1.0
+;   /DAppVersion=<version>   the workspace version, e.g. 0.1.0 or 0.1.0-rc.1
 ;   /DSourceDir=<dir>        the directory holding the release zcel.exe
 ;   /DOutputDir=<dir>        where zcel-<version>-windows-<arch>-setup.exe goes
 ;   /DArch=<arch>            x86_64 (the only one built so far)
@@ -26,6 +26,8 @@
 
 #define RepoRoot AddBackslash(SourcePath) + "..\.."
 #define ProgId "zcel.Workbook"
+; Windows version resources take numbers only: 0.1.0-rc.1 becomes 0.1.0.
+#define NumericVersion Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)
 
 [Setup]
 ; Never change AppId: Windows uses it to match upgrades and uninstalls.
@@ -37,7 +39,7 @@ AppPublisher=zcel contributors
 AppPublisherURL=https://github.com/zcel-org/zcel
 AppSupportURL=https://github.com/zcel-org/zcel/issues
 AppUpdatesURL=https://github.com/zcel-org/zcel/releases
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#NumericVersion}
 DefaultDirName={autopf}\zcel
 DefaultGroupName=zcel
 DisableProgramGroupPage=yes

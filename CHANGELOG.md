@@ -52,7 +52,9 @@ and their files can rely on.
 
 ## [Unreleased]
 
-Nothing has been released yet; this is everything to date.
+## [0.1.0-rc.1] - 2026-11-12
+
+The first release candidate: everything to date.
 
 ### Added
 
@@ -273,4 +275,5 @@ Nothing has been released yet; this is everything to date.
 - A resaved workbook with a table header reference opens in Excel without
   repair.
 
-[Unreleased]: https://github.com/zcel-org/zcel/commits/main
+[Unreleased]: https://github.com/zcel-org/zcel/compare/v0.1.0-rc.1...HEAD
+[0.1.0-rc.1]: https://github.com/zcel-org/zcel/releases/tag/v0.1.0-rc.1
