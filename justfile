@@ -23,6 +23,10 @@ bundle *args:
 installer *args:
     tools/bundle/windows.sh "$@"
 
+# Build the Linux AppImage in <target>/dist (needs appimagetool): `just appimage`, or `--no-build` to reuse the release build
+appimage *args:
+    tools/bundle/linux.sh "$@"
+
 # Pack a release build for Linux or Windows with the readme and licences: `just archive --target <triple>`
 archive *args:
     tools/release/archive.sh "$@"

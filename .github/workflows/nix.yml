@@ -1,0 +1,52 @@
+name: Nix
+
+# Builds the Nix package (default.nix, nix/package.nix) against
+# nixos-unstable. It runs when the package or the dependencies change,
+# since a full build takes a while, and by hand.
+
+on:
+  pull_request:
+    paths:
+      - default.nix
+      - nix/**
+      - Cargo.lock
+      - Cargo.toml
+      - tools/bundle/linux_share.sh
+      - assets/linux/**
+      - .github/workflows/nix.yml
+  push:
+    branches: [main]
+    paths:
+      - default.nix
+      - nix/**
+      - Cargo.lock
+      - Cargo.toml
+      - tools/bundle/linux_share.sh
+      - assets/linux/**
+      - .github/workflows/nix.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: nix-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+      - run: nix-build
+      - name: Check what the package installs
+        run: |
+          set -x
+          test -x result/bin/zcel
+          test -f result/share/applications/org.zcel.zcel.desktop
+          test -f result/share/metainfo/org.zcel.zcel.metainfo.xml
+          test -f result/share/icons/hicolor/256x256/apps/org.zcel.zcel.png

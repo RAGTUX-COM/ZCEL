@@ -23,8 +23,9 @@ and their files can rely on.
   - settings and environment overrides: `ZCEL_APPEARANCE`,
     `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR` and
     `ZCEL_MENU_BAR` in the app, `ZCEL_CODESIGN` and
-    `ZCEL_CODESIGN_IDENTITY` for the macOS bundle script, and `ZCEL_ISCC`
-    for the Windows installer script. Variables meant for
+    `ZCEL_CODESIGN_IDENTITY` for the macOS bundle script, `ZCEL_ISCC`
+    for the Windows installer script, and `ZCEL_APPIMAGETOOL` for the
+    Linux AppImage script. Variables meant for
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
     `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`,
@@ -51,6 +52,18 @@ and their files can rely on.
    notes are that version's section of this file.
 
 ## [Unreleased]
+
+### Added
+
+- Linux packages. The release now carries an AppImage
+  (`just appimage`), and the Linux tarball holds an `install.sh` that puts
+  zcel, its desktop entry, icons and AppStream metadata under `~/.local`
+  (or any `--prefix`), adding zcel to the application menu and to "Open
+  With" for xlsx, xlsm, xls, xlsb, ods, csv and tsv without taking over
+  any default. `--uninstall` removes them again. A Nix package
+  (`nix-build`, `nix/package.nix`) installs the same files.
+- On Linux, zcel's windows carry the app id `org.zcel.zcel`, so docks and
+  task switchers show them under zcel's desktop entry and icon.
 
 ## [0.1.0-rc.1] - 2026-11-12
 

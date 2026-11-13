@@ -110,6 +110,21 @@ jobs:
           archive=$(tools/release/archive.sh | tail -n 1)
           mkdir -p dist
           cp "$archive" dist/
+      - name: Install appimagetool and the metadata validators
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y desktop-file-utils appstream
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool"             https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+      - name: Build the AppImage
+        if: runner.os == 'Linux'
+        env:
+          ZCEL_APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+          # The runner has no FUSE to mount appimagetool's own image.
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          appimage=$(tools/bundle/linux.sh --no-build | tail -n 1)
+          cp "$appimage" dist/
       # Unsigned until a code signing certificate is configured, so
       # SmartScreen warns on first run.
       - name: Install Inno Setup

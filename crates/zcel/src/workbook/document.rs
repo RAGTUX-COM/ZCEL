@@ -71,6 +71,25 @@ fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// The desktop entry and AppStream id on Linux, and the macOS bundle id.
+/// Wayland and X11 match a window to its `.desktop` file through this, so
+/// the dock shows zcel's name and icon.
+const APP_ID: &str = "org.zcel.zcel";
+
+/// How every workbook window opens: centred, 1200 by 800.
+fn window_options(cx: &App) -> WindowOptions {
+    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("zcel".into()),
+            ..Default::default()
+        }),
+        app_id: Some(APP_ID.into()),
+        ..Default::default()
+    }
+}
+
 /// Opens a window for `book`, which came from `path` if it was loaded.
 pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Option<Notice>) {
     open_window_with(cx, move |cx| {
@@ -85,16 +104,7 @@ pub(super) fn open_window_with(
     cx: &mut App,
     make: impl FnOnce(&mut Context<Workbook>) -> Workbook + 'static,
 ) {
-    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("zcel".into()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let opened = cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
             // Redraw in the other colours when the system switches modes.
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
@@ -124,16 +134,7 @@ pub(super) fn open_window_with(
 /// to the file it belongs to.
 pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered) {
     let super::recovery::Recovered { copy, original } = recovered;
-    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("zcel".into()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let opened = cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();
@@ -163,16 +164,7 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
 /// loads behind it.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
     let notice = Notice::info(format!("Opening {}\u{2026}", file_name(&path)));
-    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("zcel".into()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let opened = cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();

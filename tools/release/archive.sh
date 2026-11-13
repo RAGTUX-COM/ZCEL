@@ -6,8 +6,9 @@
 #
 # Writes <target-dir>/dist/zcel-<version>-<os>-<arch>.tar.gz on Linux and
 # .zip on Windows (Git Bash, using 7-Zip or PowerShell), and prints its
-# path last. macOS releases use tools/bundle/macos.sh instead, which wraps
-# the binary in zcel.app.
+# path last. The Linux archive also holds install.sh and the desktop entry,
+# icons and AppStream metadata it installs. macOS releases use
+# tools/bundle/macos.sh instead, which wraps the binary in zcel.app.
 set -eu
 
 triple=""
@@ -17,7 +18,7 @@ while [ $# -gt 0 ]; do
         --target) triple=$2; shift ;;
         --no-build) build=0 ;;
         -h | --help)
-            sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -78,6 +79,10 @@ rm -rf "$stage"
 mkdir -p "$stage"
 cp "$binary" "$stage/"
 cp README.md CHANGELOG.md LICENSE-APACHE LICENSE-MIT "$stage/"
+if [ "$os" = linux ]; then
+    cp assets/linux/install.sh "$stage/"
+    tools/bundle/linux_share.sh "$stage"
+fi
 
 cd "$dist"
 if [ "$os" = linux ]; then

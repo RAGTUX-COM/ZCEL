@@ -45,11 +45,31 @@ is signed ad-hoc, which runs on the Mac that built it; set
 The icon is a placeholder drawn by `tools/bundle/make_icon.py` into
 `assets/icon/zcel-1024.png`.
 
+### Linux packages
+
+```sh
+just appimage        # or tools/bundle/linux.sh; needs appimagetool
+just archive         # the tarball, with install.sh
+nix-build            # the Nix package, in ./result
+```
+
+`tools/bundle/linux.sh` builds `zcel-<version>-linux-x86_64.AppImage`, a
+single file that runs without installing (`chmod +x` it first; without
+FUSE, add `--appimage-extract-and-run`). The tarball's `install.sh` copies
+zcel, its desktop entry, icons and AppStream metadata into `~/.local` (or
+`--prefix /usr/local` for everyone, `--uninstall` to remove them), which
+adds zcel to the application menu and to "Open With" for the formats it
+reads without making it the default. Both use the system's graphics and
+font libraries, listed under [Notes](#notes), and need a glibc at least as
+new as Ubuntu 22.04's. `nix/package.nix` installs the same files and can
+be added to a NixOS configuration with `pkgs.callPackage`.
+
 ### Releases
 
 Pushing a tag `vX.Y.Z` runs the [Release workflow](.github/workflows/release.yml):
 it checks the tag matches the workspace version, builds a universal macOS
-`zcel.app` (zip and dmg), a Linux x86_64 tarball and a Windows x86_64 zip,
+`zcel.app` (zip and dmg), a Linux x86_64 AppImage and tarball, and a
+Windows x86_64 zip and installer,
 and publishes a GitHub release with a `SHA256SUMS` file and that version's
 [CHANGELOG.md](CHANGELOG.md) section as its notes. Running the workflow by
 hand builds the same artefacts without publishing. `just archive` packs the
@@ -97,7 +117,15 @@ CSV files hold one sheet of values (no formatting or merged cells): fields are a
 (never as formulas), and saving to CSV writes the current sheet's
 displayed values.
 
-Linux needs a few system libraries (Debian/Ubuntu):
+Running zcel on Linux (the AppImage or the tarball) needs xkbcommon's X11
+library and a Vulkan driver, which most desktops already have; on a minimal
+Debian/Ubuntu system:
+
+```sh
+sudo apt-get install -y libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers
+```
+
+Building it needs a few more (Debian/Ubuntu):
 
 ```sh
 sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libfontconfig-dev \

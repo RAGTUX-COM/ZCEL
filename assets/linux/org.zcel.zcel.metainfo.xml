@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.zcel.zcel</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>zcel</name>
+  <summary>Fast, native spreadsheet editor</summary>
+  <description>
+    <p>
+      zcel opens, edits and saves Excel workbooks (.xlsx and .xlsm) and CSV
+      and TSV files, and reads .xls, .xlsb and .ods. It keeps the parts of a
+      workbook it does not show, so saving does not lose them, and says when
+      a file holds something it cannot keep.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.zcel.zcel.desktop</launchable>
+  <url type="homepage">https://github.com/zcel-org/zcel</url>
+  <url type="bugtracker">https://github.com/zcel-org/zcel/issues</url>
+  <developer id="org.zcel">
+    <name>The zcel contributors</name>
+  </developer>
+  <categories>
+    <category>Office</category>
+    <category>Spreadsheet</category>
+  </categories>
+  <provides>
+    <binary>zcel</binary>
+    <mediatype>application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</mediatype>
+    <mediatype>application/vnd.ms-excel.sheet.macroEnabled.12</mediatype>
+    <mediatype>text/csv</mediatype>
+    <mediatype>text/tab-separated-values</mediatype>
+    <mediatype>application/vnd.ms-excel</mediatype>
+    <mediatype>application/vnd.ms-excel.sheet.binary.macroEnabled.12</mediatype>
+    <mediatype>application/vnd.oasis.opendocument.spreadsheet</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

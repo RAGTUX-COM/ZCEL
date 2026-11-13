@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=zcel
+GenericName=Spreadsheet
+Comment=Edit Excel workbooks and CSV files
+Exec=zcel %F
+Icon=org.zcel.zcel
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.zcel.zcel
+Categories=Office;Spreadsheet;
+Keywords=Excel;xlsx;csv;spreadsheet;workbook;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;text/csv;text/tab-separated-values;application/vnd.ms-excel;application/vnd.ms-excel.sheet.binary.macroEnabled.12;application/vnd.oasis.opendocument.spreadsheet;
