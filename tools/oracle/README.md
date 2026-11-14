@@ -116,8 +116,8 @@ python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # b
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
 `groupby.xlsx` (GROUPBY and PIVOTBY formulas, one per sheet, listed on the
 `Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in twelve
-layouts, refreshed by Excel) and `threads-src.xlsx` (threaded comments and
-notes). **make-bonds** writes `bonds.xlsx` there: ODDFPRICE, ODDFYIELD,
+layouts, refreshed by Excel), `threads-src.xlsx` (threaded comments and
+notes) and `header-picture.xlsx` (a header picture beside a note). **make-bonds** writes `bonds.xlsx` there: ODDFPRICE, ODDFYIELD,
 ODDLPRICE and ODDLYIELD over a grid of dates on every frequency and
 basis (the `Bonds` sheet) and the formulas in `bond-cases.txt` (the
 `Edges` sheet), which `tests/excel_oracle.rs` compares with zcel. Excel stamps the account it runs under into these files (display

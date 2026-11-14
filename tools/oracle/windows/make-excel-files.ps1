@@ -3,6 +3,8 @@
 #   groupby.xlsx       data plus GROUPBY/PIVOTBY formulas, computed by Excel
 #   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel
 #   threads-src.xlsx   threaded comments and notes written by Excel
+#   header-picture.xlsx  a header picture beside a note, written by Excel
+#   header-picture.xlsx a header picture and a note, written by Excel
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -176,4 +178,18 @@ $o.Range('A1').AddComment('Plain note') | Out-Null
 $wb.SaveAs("$Out\threads-src.xlsx", 51)
 $wb.Close($false)
 "threads-src.xlsx"
+
+# ---- A header picture beside a note --------------------------------------
+# Both live in VML drawings bound in by relationships of one type.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Report'
+$s.Range('A1').Value2 = 'Item'; $s.Range('B2').Value2 = 42
+$s.Range('B2').AddComment('Old note') | Out-Null
+$logo = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\assets\icon\hicolor\32.png")
+$s.PageSetup.LeftHeaderPicture.Filename = $logo
+$s.PageSetup.LeftHeader = '&G'
+$s.PageSetup.CenterFooter = 'Page &P'
+$wb.SaveAs("$Out\header-picture.xlsx", 51)
+$wb.Close($false)
+"header-picture.xlsx"
 $x.Quit()

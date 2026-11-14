@@ -538,6 +538,108 @@ fn threaded_comments_are_shown_and_kept_while_notes_are_rewritten() {
     );
 }
 
+/// Header and footer pictures live in a VML drawing of their own, bound in
+/// by `<legacyDrawingHF>` through a relationship of the same type as the
+/// notes' drawing. Changing the sheet's notes rewrites the notes' drawing
+/// and leaves the header's alone, with what it refers to.
+#[test]
+fn header_pictures_survive_a_change_to_the_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    const COMMENTS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Ada</author></authors><commentList><comment ref="B2" authorId="0"><text><t>Old note</t></text></comment></commentList></comments>"#;
+    const NOTES_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape></xml>"##;
+    const HF_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><v:shape id="CH" o:spid="_x0000_s2049" type="#_x0000_t75" style="position:absolute;width:48pt;height:24pt"><v:imagedata o:relid="rId1" o:title="logo"/></v:shape></xml>"##;
+    const HF_VML_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image9.png"/></Relationships>"#;
+    const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing2.vml"/></Relationships>"#;
+    let path = patched(
+        excel_made(),
+        dir.path(),
+        "header-picture.xlsx",
+        &[
+            ("xl/comments1.xml", COMMENTS),
+            ("xl/drawings/vmlDrawing1.vml", NOTES_VML),
+            ("xl/drawings/vmlDrawing2.vml", HF_VML),
+            ("xl/drawings/_rels/vmlDrawing2.vml.rels", HF_VML_RELS),
+            ("xl/media/image9.png", "not really a png"),
+            ("xl/worksheets/_rels/sheet1.xml.rels", RELS),
+        ],
+        |name, xml| match name {
+            "[Content_Types].xml" => {
+                *xml = xml.replace(
+                    "</Types>",
+                    "<Default Extension=\"vml\" ContentType=\"application/vnd.openxmlformats-officedocument.vmlDrawing\"/>\
+                     <Default Extension=\"png\" ContentType=\"image/png\"/>\
+                     <Override PartName=\"/xl/comments1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml\"/></Types>",
+                );
+            }
+            "xl/worksheets/sheet1.xml" => {
+                *xml = xml.replace(
+                    "</worksheet>",
+                    "<legacyDrawing r:id=\"rId1\"/><legacyDrawingHF r:id=\"rId3\"/></worksheet>",
+                );
+            }
+            _ => {}
+        },
+    );
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let budget = book.sheet_by_name("Budget").unwrap();
+    assert_eq!(
+        book.note_at(budget, "B2".parse().unwrap())
+            .map(|n| n.text.as_str()),
+        Some("Old note")
+    );
+    book.set_note(
+        budget,
+        "B2".parse().unwrap(),
+        Some(zcel_core::Note::new("New note", Some("zcel"))),
+    );
+    let saved = dir.path().join("header-picture-again.xlsx");
+    zcel_io::save_as(&book, budget, &saved, Some(&path)).unwrap();
+    let (before, after) = (entries(&path), entries(&saved));
+    for part in [
+        "xl/drawings/vmlDrawing2.vml",
+        "xl/drawings/_rels/vmlDrawing2.vml.rels",
+        "xl/media/image9.png",
+    ] {
+        assert_eq!(before.get(part), after.get(part), "{part}");
+    }
+    // The sheet still binds the header drawing in, through a relationship
+    // that still points at it.
+    let sheet = xml(&after, "xl/worksheets/sheet1.xml");
+    let rels = xml(&after, "xl/worksheets/_rels/sheet1.xml.rels");
+    let hf = sheet
+        .split("<legacyDrawingHF r:id=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_else(|| panic!("no legacyDrawingHF in {sheet}"));
+    assert!(
+        rels.contains(&format!(
+            "Id=\"{hf}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing\" Target=\"../drawings/vmlDrawing2.vml\""
+        )),
+        "{hf} in {rels}"
+    );
+    // The notes' drawing is the one that was rewritten.
+    let notes = sheet
+        .split("<legacyDrawing r:id=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_else(|| panic!("no legacyDrawing in {sheet}"));
+    assert_ne!(notes, hf);
+    let types = xml(&after, "[Content_Types].xml");
+    assert_eq!(types.matches("Extension=\"vml\"").count(), 1, "{types}");
+
+    let again = zcel_io::load(&saved).unwrap().book;
+    let budget = again.sheet_by_name("Budget").unwrap();
+    assert_eq!(
+        again
+            .note_at(budget, "B2".parse().unwrap())
+            .map(|n| n.text.as_str()),
+        Some("New note")
+    );
+}
+
 /// Named cell styles the file defines survive a save into it, with the
 /// fonts and formats they refer to.
 #[test]

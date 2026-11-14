@@ -48,11 +48,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   changes only your own last reply, or the first comment if you wrote it;
   other people's comments cannot be edited. Mentions cannot
   be added, and a mention is dropped when its comment is edited.
-- **Data-loss risk: header and footer VML.** On a sheet whose notes or
-  threads changed, a VML drawing used by the header or footer is dropped.
-  Form controls in the sheet's own VML are kept, unless that VML is not
-  well-formed XML: then it is replaced by zcel's notes drawing and its form
-  controls are dropped, without a warning.
+- **Data-loss risk: form controls in a malformed VML.** On a sheet whose
+  notes or threads changed, form controls in the sheet's own VML are kept,
+  unless that VML is not well-formed XML: then it is replaced by zcel's
+  notes drawing and its form controls are dropped, without a warning.
+  (Header and footer pictures, in a VML of their own, are kept since
+  0.2.)
 - **External links.** References to other workbooks read the values cached
   in the file; zcel does not open the other workbook to update them. A
   reference to a workbook the file has no link part for cannot be made in

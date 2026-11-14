@@ -374,8 +374,10 @@ a part-level diff of the two packages shows only the parts zcel edited.
   dropped when its comment's text changes. New comments are signed with
   the account name as a person with no provider. Gaps: only your own
   last reply can be edited, threads are edited on a single line,
-  mentions cannot be written, a header/footer VML on a sheet whose
-  comments changed is dropped, and the parts are untested in Excel.
+  mentions cannot be written. A header/footer VML on a sheet whose
+  comments changed was dropped; fixed 2026-11-14 (0.2-A). The parts were
+  checked in Excel 365 for Windows with PR #6 (`threads-*` in
+  `tests/excel_oracle.rs`), not yet in Excel for Mac.
 - **M** ~~Print settings as a preserved blob first (`pageSetup`, `pageMargins`,
   `headerFooter`, breaks, `printOptions`, print area and titles names)~~,
   then edited through a Page Setup dialog in M6. The blob half is done
@@ -1372,8 +1374,9 @@ The one item left open is the accessibility tree, which waits on GPUI.
   written as a chart part with caches, a graphic frame, relationships and
   a content type in `dml-chart.xsd` order; a chart from the file is
   patched rather than rewritten, so an untouched part stays byte for byte
-  (`package/chart_parts.rs`). Gaps: Excel has not opened the written
-  files; changing the kind loses what the old plot area held beyond the
+  (`package/chart_parts.rs`). Gaps: the written files were opened
+  without repair by Excel 365 for Windows (PR #6, again 2026-11-14), not
+  yet by Excel for Mac; changing the kind loses what the old plot area held beyond the
   model (data labels, trendlines, error bars, secondary axes); no adding
   or removing series, no axis, colour or style editing, no pointing at
   ranges with the mouse; a new chart edited between two saves leaves its
@@ -1471,8 +1474,9 @@ The one item left open is the accessibility tree, which waits on GPUI.
   menu and a PivotTable submenu of the cell menu offer Excel's Report
   Layout, Subtotals and Grand Totals commands, each one undo step, and a
   table whose layout alone changed keeps its definition with just those
-  attributes rewritten. Gaps: the grids were worked out from Microsoft's
-  documentation, not checked against Excel; the classic layout is
+  attributes rewritten. The grids are compared in every test run with
+  twelve layouts Excel for Windows arranged and refreshed
+  (`pivot_layouts_match_excel`). Gaps: the classic layout is
   refused a refresh; no per-field layout dialog.
 - **L** ~~Page setup dialog, print preview, print and PDF export with page
   breaks, headers and footers, print area and titles, scaling.~~ Done
@@ -1782,19 +1786,29 @@ Exit: each writer added during 0.1 has been checked by `tools/oracle`
 against Excel for Mac and Excel for Windows, and nothing zcel does loses
 content that was in the file or on the sheet.
 
-- **M** Oracle pass over the written charts (M6, `package/chart_parts.rs`):
-  Excel has not opened a file whose charts zcel made or edited. Resave the
-  chart fixtures with edits (`just resave`), then `oracle open` each one on
-  both platforms (`tools/oracle/windows/open-check.ps1`). Fix the known
-  defect while there: a new chart edited between two saves leaves its
-  first part behind in the file.
-- **M** Oracle pass over threaded comments (M2): the parts are untested in
-  Excel. Also fix the data loss recorded there: a header/footer VML part on
-  a sheet whose comments changed is dropped on save.
-- **M** Check the pivot layout grids against Excel (M6): the compact,
-  outline and tabular grids were worked out from Microsoft's documentation.
-  Have Excel refresh each pivot fixture, dump it, and compare it with
-  zcel's refresh cell by cell.
+Status 2026-11-14: Excel 365 for Windows (build 20527) opens all 26
+files `write_files_for_excel` writes (charts made and edited, threads
+edited six ways, pivots in six layouts) without repair. That check came
+with PR #6; the entries below that said otherwise were out of date.
+
+- **S** A new chart edited between two saves leaves its first part behind
+  in the file (M6, `package/chart_parts.rs`). The written charts open
+  cleanly in Excel for Windows; Excel for Mac (`tools/oracle/oracle
+  open`) has not been tried.
+- **M** ~~Oracle pass over threaded comments (M2), and the header/footer
+  VML part dropped on a sheet whose comments changed.~~ Done 2026-11-14.
+  The pass was done with PR #6. The VML: `<legacyDrawingHF>` binds its
+  drawing in by a relationship of the same type as the notes' drawing,
+  and the writer dropped every relationship of that type on a sheet whose
+  notes it owned; it now keeps the one `<legacyDrawingHF>` names
+  (`package.rs`, `merge_sheet_rels`). Excel made `header-picture.xlsx`
+  (a header picture beside a note); with the note changed or deleted,
+  Excel opens zcel's save cleanly and still shows the picture.
+  `header_pictures_outlive_the_notes_beside_them` and
+  `header_pictures_survive_a_change_to_the_notes` keep it so.
+- **M** ~~Check the pivot layout grids against Excel (M6).~~ Done before
+  0.1.0: `pivot_layouts_match_excel` compares twelve layouts Excel
+  arranged and refreshed, in every test run.
 - **M** Copies that leave things behind: a copied sheet leaves charts and
   shapes behind, and its sparklines still read the sheet they were copied
   from; sparklines are not copied, filled or sorted with their cells;

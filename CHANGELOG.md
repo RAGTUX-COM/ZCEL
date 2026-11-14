@@ -58,6 +58,11 @@ pull request to build its artefacts regardless.
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving a sheet whose notes or threaded comments changed no longer drops
+  the pictures in its header or footer.
+
 ## [0.1.0] - 2026-11-14
 
 ### Added

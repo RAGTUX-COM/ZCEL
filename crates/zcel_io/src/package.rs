@@ -418,6 +418,15 @@ pub(crate) fn merge(
                 let gen_has_vml = gen_xml.contains("<legacyDrawing ");
                 let keep_vml = vml_others.is_some() && !gen_has_vml;
                 let mut owned_types = vec!["/hyperlink"];
+                // Header and footer pictures sit in a VML drawing of their
+                // own, related by the same type as the notes' drawing; it is
+                // not the notes', so it stays whatever happens to them.
+                let kept_ids: Vec<String> = orig_doc
+                    .child("legacyDrawingHF")
+                    .and_then(|c| Tag::parse(&c.xml))
+                    .and_then(|t| t.get("r:id"))
+                    .into_iter()
+                    .collect();
                 // Tables are the book's; `tables::prepare` sorts them out.
                 let mut also_owned: Vec<&str> = vec!["tableParts"];
                 if owns_notes {
@@ -433,6 +442,7 @@ pub(crate) fn merge(
                 if let Some(xml) = orig_rels.as_deref().and_then(Rels::parse) {
                     for rel in xml.all() {
                         if owned_types.iter().any(|t| rel.kind.ends_with(t))
+                            && !kept_ids.contains(&rel.id)
                             && rel.target_mode_internal()
                         {
                             let part = rel.part("xl/worksheets");
@@ -491,6 +501,7 @@ pub(crate) fn merge(
                     gen_rels.as_ref(),
                     &gen_xml,
                     &owned_types,
+                    &kept_ids,
                 )?;
                 let (gen_xml, rels_xml) = tables::finish(sheet_tables, gen_xml, rels_xml)?;
                 match (rels_xml, had_rels) {
@@ -2526,25 +2537,28 @@ pub(crate) fn with_hyperlinks(
 
 /// The generated sheet with its relationship ids renumbered after the
 /// original's, and the relationships part for the merged sheet: the
-/// original's, minus those of elements zcel owns (hyperlinks), plus the
-/// generated ones. `None` when nothing is left to relate.
+/// original's, minus those of elements zcel owns (hyperlinks) other than
+/// the ids in `kept`, plus the generated ones. `None` when nothing is left
+/// to relate.
 fn merge_sheet_rels(
     original: Option<&str>,
     generated: Option<&Rels>,
     sheet_xml: &str,
     owned_types: &[&str],
+    kept: &[String],
 ) -> Result<(String, Option<String>, Vec<String>), Error> {
     let mut rels = match original {
         Some(xml) => Rels::parse(xml).ok_or_else(|| malformed("a worksheet's relationships"))?,
         None => Rels::empty(),
     };
+    let owned = |r: &Rel| owned_types.iter().any(|t| r.kind.ends_with(t)) && !kept.contains(&r.id);
     let dropped: Vec<String> = rels
         .all()
         .into_iter()
-        .filter(|r| owned_types.iter().any(|t| r.kind.ends_with(t)))
+        .filter(|r| owned(r))
         .map(|r| r.part("xl/worksheets"))
         .collect();
-    rels.remove(|r| owned_types.iter().any(|t| r.kind.ends_with(t)));
+    rels.remove(owned);
     let mut sheet_xml = sheet_xml.to_owned();
     if let Some(generated) = generated {
         let mut renamed: Vec<(String, String)> = Vec::new();

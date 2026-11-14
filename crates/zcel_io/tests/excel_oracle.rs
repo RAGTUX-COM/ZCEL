@@ -7,6 +7,8 @@
 //! - `pivot-*.xlsx`: the corpus pivot table rearranged and refreshed by
 //!   Excel in each layout.
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
+//! - `header-picture.xlsx`: a picture in the header beside a note, each in
+//!   a VML drawing of its own.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //!
@@ -204,6 +206,46 @@ fn anchor(row: u32) -> Anchor {
 }
 
 /// Writes the files Excel is to open: charts, threads and pivot tables.
+/// A note changed or deleted on a sheet with a header picture leaves the
+/// picture's drawing, and the image it shows, in the file and bound in.
+#[test]
+fn header_pictures_outlive_the_notes_beside_them() {
+    let source = fixtures().join("header-picture.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    for keep in [true, false] {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let s = book.sheet_by_name("Report").unwrap();
+        let note = keep.then(|| Note::new("New note", Some("Cy")));
+        book.set_note(s, at("B2"), note);
+        let out = dir.path().join("out.xlsx");
+        zcel_io::save_as(&book, s, &out, Some(&source)).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut read = |name: &str| {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut text).unwrap();
+            text
+        };
+        let sheet = read("xl/worksheets/sheet1.xml");
+        let rels = read("xl/worksheets/_rels/sheet1.xml.rels");
+        let hf_rels = read("xl/drawings/_rels/vmlDrawing2.vml.rels");
+        assert!(hf_rels.contains("../media/image1.png"), "{hf_rels}");
+        assert!(zip.by_name("xl/media/image1.png").is_ok());
+        let id = sheet
+            .split("<legacyDrawingHF r:id=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or_else(|| panic!("no legacyDrawingHF in {sheet}"));
+        assert!(
+            rels.contains(&format!("Id=\"{id}\"")) && rels.contains("../drawings/vmlDrawing2.vml"),
+            "{rels}"
+        );
+        assert_eq!(sheet.contains("<legacyDrawing "), keep, "{sheet}");
+        let again = zcel_io::load(&out).unwrap().book;
+        let s = again.sheet_by_name("Report").unwrap();
+        assert_eq!(again.note_at(s, at("B2")).is_some(), keep);
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -320,6 +362,31 @@ fn write_files_for_excel() {
     assert!(book.start_thread(s, at("B2"), "Ada", "First & <second>", date));
     assert!(book.reply_to_thread(s, at("B2"), "Bob", "Line one\nline two", date));
     zcel_io::save(&book, s, &out.join("threads-new.xlsx")).unwrap();
+
+    // Excel's header picture, beside a note that changes and one that goes.
+    let source = fixtures().join("header-picture.xlsx");
+    let edits: [(&str, Edit); 2] = [
+        ("note-changed", |b| {
+            let s = b.sheet_by_name("Report").unwrap();
+            b.set_note(s, at("B2"), Some(Note::new("New note", Some("Cy"))));
+        }),
+        ("note-deleted", |b| {
+            let s = b.sheet_by_name("Report").unwrap();
+            b.set_note(s, at("B2"), None);
+        }),
+    ];
+    for (name, edit) in edits {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        edit(&mut book);
+        let sheet = book.first_sheet();
+        zcel_io::save_as(
+            &book,
+            sheet,
+            &out.join(format!("header-picture-{name}.xlsx")),
+            Some(&source),
+        )
+        .unwrap();
+    }
 
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");
