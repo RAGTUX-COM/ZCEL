@@ -91,13 +91,18 @@ impl Workbook {
         }
         self.completion.span = None;
         let (name, args, arg) = self.state.call_hint()?;
+        let separator = self.state.argument_separator();
         let mut hint = div()
             .flex()
             .items_center()
             .whitespace_nowrap()
             .child(SharedString::from(format!("{name}(")));
         for (i, a) in args.iter().enumerate() {
-            let sep = if i + 1 < args.len() { ", " } else { "" };
+            let sep = if i + 1 < args.len() {
+                separator.as_str()
+            } else {
+                ""
+            };
             hint = hint.child(
                 div()
                     .when(i == arg, |d| {

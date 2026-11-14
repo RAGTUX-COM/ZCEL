@@ -59,11 +59,14 @@ pub use filter::{
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
-pub use notes::{Note, NoteSnapshot, Reply};
+pub use notes::{
+    CommentMeta, NO_PROVIDER, Note, NoteSnapshot, Person, Reply, comment_time_now,
+    comment_time_shown, new_comment_id,
+};
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
-    Aggregate, DataField, PivotError, PivotField, PivotLine, PivotOutput, PivotSnapshot,
-    PivotSource, PivotStyleInfo, PivotTable,
+    Aggregate, DataField, PivotError, PivotField, PivotLayout, PivotLine, PivotOutput,
+    PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
@@ -495,6 +498,13 @@ pub struct Book {
     next_drawing: u32,
     /// Pivot tables, in the order the file has them.
     pivots: Vec<PivotTable>,
+    /// Who threaded comments are by (see `notes.rs`).
+    persons: Vec<notes::Person>,
+    /// Every sheet's notes as the file had them (see `notes.rs`).
+    loaded_notes: Option<notes::NoteSnapshot>,
+    /// The accent colours of the file's theme, which new charts colour
+    /// their series with.
+    chart_accents: [u32; 6],
 }
 
 impl Default for Book {
@@ -530,6 +540,9 @@ impl Book {
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
             pivots: Vec::new(),
+            persons: Vec::new(),
+            loaded_notes: None,
+            chart_accents: crate::chart::OFFICE_2007_ACCENTS,
         }
     }
 

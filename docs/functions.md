@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/zcel_core/src/formula by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 472 worksheet functions below. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Where Excel keeps an older name for compatibility (`STDEV` beside `STDEV.S`), both are listed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 479 worksheet functions below. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Where Excel keeps an older name for compatibility (`STDEV` beside `STDEV.S`), both are listed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 ## A
 
@@ -216,6 +216,7 @@ zcel evaluates the 472 worksheet functions below. Any other name called like a f
 | `GCD` | number1, [number2], … |
 | `GEOMEAN` | number1, [number2], … |
 | `GESTEP` | number, [step] |
+| `GROUPBY` | row\_fields, values, function, [field\_headers], [total\_depth], [sort\_order], [filter\_array], [field\_relationship] |
 | `GROWTH` | known\_ys, [known\_xs], [new\_xs], [const] |
 
 ## H
@@ -380,6 +381,10 @@ zcel evaluates the 472 worksheet functions below. Any other name called like a f
 | `OCT2DEC` | number |
 | `OCT2HEX` | number, [places] |
 | `ODD` | number |
+| `ODDFPRICE` | settlement, maturity, issue, first\_coupon, rate, yld, redemption, frequency, [basis] |
+| `ODDFYIELD` | settlement, maturity, issue, first\_coupon, rate, pr, redemption, frequency, [basis] |
+| `ODDLPRICE` | settlement, maturity, last\_interest, rate, yld, redemption, frequency, [basis] |
+| `ODDLYIELD` | settlement, maturity, last\_interest, rate, pr, redemption, frequency, [basis] |
 | `OFFSET` | reference, rows, cols, [height], [width] |
 | `OR` | logical1, [logical2], … |
 
@@ -392,6 +397,7 @@ zcel evaluates the 472 worksheet functions below. Any other name called like a f
 | `PERCENTILE` | array, k |
 | `PERCENTILE.EXC` | array, k |
 | `PERCENTILE.INC` | array, k |
+| `PERCENTOF` | data\_subset, data\_all |
 | `PERCENTRANK` | array, x, [significance] |
 | `PERCENTRANK.EXC` | array, x, [significance] |
 | `PERCENTRANK.INC` | array, x, [significance] |
@@ -399,6 +405,7 @@ zcel evaluates the 472 worksheet functions below. Any other name called like a f
 | `PERMUTATIONA` | number, number\_chosen |
 | `PHI` | x |
 | `PI` |  |
+| `PIVOTBY` | row\_fields, col\_fields, values, function, [field\_headers], [row\_total\_depth], [row\_sort\_order], [col\_total\_depth], [col\_sort\_order], [filter\_array], [relative\_to] |
 | `PMT` | rate, nper, pv, [fv], [type] |
 | `POISSON` | x, mean, cumulative |
 | `POISSON.DIST` | x, mean, cumulative |

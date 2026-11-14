@@ -7112,6 +7112,7 @@ name = "zcel"
 version = "0.1.0-rc.1"
 dependencies = [
  "gpui",
+ "sys-locale",
  "winresource",
  "zcel_core",
  "zcel_io",

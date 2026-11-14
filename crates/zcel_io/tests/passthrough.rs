@@ -434,8 +434,10 @@ fn a_book_not_loaded_from_a_package_is_written_from_scratch() {
     assert_eq!(zcel_io::load(&path).unwrap().book.sheet_count(), 1);
 }
 
-/// Threaded comments are read with their replies and carried through a
-/// save untouched, while a plain note on another sheet is written afresh.
+/// Threaded comments are read with their replies and, on a sheet whose
+/// notes and threads did not change, carried through a save untouched,
+/// with the drawing they share with anything else; a plain note on
+/// another sheet is written afresh.
 #[test]
 fn threaded_comments_are_shown_and_kept_while_notes_are_rewritten() {
     let dir = tempfile::tempdir().unwrap();

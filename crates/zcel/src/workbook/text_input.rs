@@ -47,6 +47,8 @@ pub(super) enum TextTarget {
     Table,
     /// A protection dialog's password field.
     Protection,
+    /// The chart dialog's current field.
+    Chart,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -143,6 +145,7 @@ impl Workbook {
             TextTarget::PageSetup,
             TextTarget::Table,
             TextTarget::Protection,
+            TextTarget::Chart,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -165,6 +168,7 @@ impl Workbook {
             TextTarget::PageSetup => &self.print_ui.focus,
             TextTarget::Table => &self.tables.focus,
             TextTarget::Protection => &self.protection.focus,
+            TextTarget::Chart => &self.charts.focus,
         }
     }
 
@@ -190,6 +194,7 @@ impl Workbook {
             TextTarget::PageSetup => self.print_ui.dialog.as_ref().map(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
+            TextTarget::Chart => self.charts.buffer_ref(),
         }
     }
 
@@ -250,6 +255,11 @@ impl Workbook {
             }
             TextTarget::Protection => {
                 if let Some(b) = self.protection.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Chart => {
+                if let Some(b) = self.charts.buffer() {
                     f(b);
                 }
             }

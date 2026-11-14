@@ -121,7 +121,7 @@ impl Eval<'_> {
     }
 
     /// The function value of an argument.
-    fn lambda_of(&self, arg: &Arg) -> Result<Rc<Lambda>> {
+    pub(super) fn lambda_of(&self, arg: &Arg) -> Result<Rc<Lambda>> {
         match self.deref(arg.clone()) {
             Value::Lambda(f) => Ok(f),
             Value::Error(e) => Err(e),
@@ -132,7 +132,7 @@ impl Eval<'_> {
     /// One value from a call's result, as MAP and the others need for
     /// each position: an array of several, or a function, fails the whole
     /// call with `#CALC!`, while an error value is one value like any other.
-    fn one_result(&self, result: Arg) -> Result<Value> {
+    pub(super) fn one_result(&self, result: Arg) -> Result<Value> {
         match self.deref(result) {
             Value::Array(a) if a.rows() == 1 && a.cols() == 1 => Ok(a.get(0, 0).clone()),
             Value::Array(_) | Value::Lambda(_) => Err(CellError::Calc),

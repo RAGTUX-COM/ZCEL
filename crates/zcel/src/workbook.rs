@@ -202,6 +202,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod breaks;
 mod calc;
+mod charts;
 mod clipboard;
 mod conditional;
 mod dialog;
@@ -227,6 +228,7 @@ mod protection;
 mod recent;
 mod recovery;
 mod rich;
+mod settings;
 #[cfg(test)]
 mod shortcut_docs;
 mod sort;
@@ -502,6 +504,7 @@ pub struct Workbook {
     conditional: conditional::ConditionalUi,
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
+    charts: charts::ChartsUi,
     /// The protection dialogs.
     protection: protection::ProtectionUi,
     /// The window title last set, to avoid resetting it every frame.
@@ -536,7 +539,11 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            state: GridState::new(book),
+            state: {
+                let mut state = GridState::new(book);
+                state.set_formula_locale(settings::formula_locale());
+                state
+            },
             focus: cx.focus_handle(),
             drag: Drag::None,
             scroll_remainder: (0., 0.),
@@ -594,6 +601,7 @@ impl Workbook {
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
+            charts: charts::ChartsUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
         }
     }
@@ -620,6 +628,7 @@ impl Workbook {
             || self.calc_ui.dialog.is_some()
             || self.print_ui.is_modal()
             || self.tables.is_modal()
+            || self.charts.is_modal()
             || self.protection.dialog.is_some()
     }
 
@@ -2001,7 +2010,6 @@ impl Workbook {
         if !self.state.selection().contains(cell) {
             self.update(cx, |s| s.click(cell, false));
         }
-        let has_note = self.state.note_at(self.state.active()).is_some();
         let has_link = self.state.hyperlink_at(self.state.active()).is_some();
         let mut items = vec![
             MenuItem::action("Cut", Cut),
@@ -2059,14 +2067,11 @@ impl Workbook {
         if has_link {
             items.push(MenuItem::action("Remove Hyperlink", links::RemoveHyperlink));
         }
-        items.push(MenuItem::action(
-            if has_note { "Edit Note" } else { "New Note" },
-            notes::EditNote,
+        items.extend(notes::context_items(
+            self.state.note_at(self.state.active()),
         ));
-        if has_note {
-            items.push(MenuItem::action("Delete Note", notes::DeleteNote));
-        }
         items.extend(tables::context_items(&self.state));
+        items.extend(pivots::context_items(&self.state));
         self.open_menu(items, event.position, cx);
     }
 
@@ -2290,6 +2295,7 @@ impl Render for Workbook {
         });
 
         let root = Self::on_drawing_actions(root, cx);
+        let root = Self::chart_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
@@ -2395,6 +2401,11 @@ impl Render for Workbook {
                 }),
             )
             .on_action(cx.listener(|_, _: &recent::ClearRecent, _, cx| recent::clear(cx)))
+            .on_action(
+                cx.listener(|_, action: &settings::SetFormulaLanguage, _, cx| {
+                    settings::set_formula_language(action.tag, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 this.save(false, window, cx).detach();
@@ -2499,6 +2510,7 @@ impl Render for Workbook {
         let preview = self.render_preview(window, cx);
         let page_setup = self.render_page_setup(window, cx);
         let table_popups = self.render_table_popups(window, cx);
+        let chart_dialog = self.render_chart_dialog(window, cx);
         let protection_dialog = self.render_protection_dialog(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
@@ -2527,6 +2539,7 @@ impl Render for Workbook {
             .children(preview)
             .children(page_setup)
             .children(table_popups)
+            .children(chart_dialog)
             .children(protection_dialog)
             .children(popup_menu)
             .children(rules_panel)
@@ -2756,6 +2769,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .chain(links::menu_items())
             .chain(notes::menu_items())
             .chain(drawings::menu_items())
+            .chain(charts::menu_items())
             .chain(names::menu_items())
             .collect(),
         },

@@ -1,0 +1,237 @@
+use super::*;
+use crate::SheetId;
+use crate::formula::{function_names, parse_with};
+
+use FormulaLocale::*;
+
+/// Invariant formulas (after the `=`) that every locale must carry there
+/// and back unchanged.
+const FORMULAS: &[&str] = &[
+    "SUM(1.5,A1)",
+    "SUM(A1:B3,Sheet2!C1,'My, Sheet; 2'!D4:D9)",
+    "IF(AND(A1>0.5,B1<>\"\"),VLOOKUP(A1,Sheet2!A:B,2,FALSE),SUMPRODUCT((A1:A3>1)*B1:B3))",
+    "IF(A1=\"a,b;c.d\\e\",1.5,\"x.y,z\")",
+    "1.5E-3+2E+10*.5-3.25e2",
+    "{1,2;3,4}",
+    "{1.5,-2.25;3,4E-2}",
+    "SUM({1,2,3}*{4;5;6})",
+    "{TRUE,\"a,b;c\";#N/A,FALSE}",
+    "INDEX({\"x\",\"y\"},1,2)",
+    "IF(ISERROR(A1),#N/A,#VALUE!)&#REF!&#NAME?&#NUM!&#DIV/0!&#NULL!",
+    "IFERROR(1/0,#SPILL!)",
+    "COUNTIF(A:A,\">0.5\")+COUNTIFS(A1:A9,\"<>,\",B1:B9,\";\")",
+    "SUM(Table1[Q1],Table1[[#Headers],[Q1]],Table1[[#Data],[Q,1]:[Q;2]])",
+    "Table1[@Amount]*Table1[[#This Row],[Rate]]",
+    "SUM(Sales[[#All],[Jan]:[Mar]])",
+    "LET(x,1.5,y,{1,2},x*SUM(y))",
+    "LAMBDA(a,[b],a+IF(ISOMITTED(b),0,b))(1,2)",
+    "MyName+SUM(Rate,2)*SUMME",
+    "SUM(Sheet1:Sheet3!A1)",
+    "[1]Sheet1!A1+SUM([2]Data!B1:B4)",
+    "SORT(A1#,1,-1)+@B1:B5+10%",
+    "SUM((A1,B1),C1:D2 C2:D3)",
+    "TEXTJOIN(\", \",TRUE,A1:A3)",
+    "ROUND(PI()*2.5,2)&TEXT(TODAY(),\"dd.mm.yyyy\")",
+    "XLOOKUP(1.5,A1:A9,B1:B9,\"none\",0,1)",
+    "IF(TRUE,FALSE(),TRUE())",
+    "_xlfn.SINGLE(A1)+STDEV.S(A1:A9)+NORM.S.DIST(0.5,TRUE)",
+    "OFFSET(A1,1,2)+DATEVALUE(\"2024-01-01\")",
+    "SUMIFS(C:C,A:A,\"x\",B:B,\">=1.5\")",
+];
+
+#[test]
+fn every_formula_parses_in_its_invariant_form() {
+    for f in FORMULAS {
+        if f.contains('[') && f.contains('!') {
+            continue; // other workbooks need a lookup
+        }
+        let parsed = parse_with(f, &|_| Some(SheetId(1)));
+        assert!(parsed.is_ok(), "{f}: {parsed:?}");
+    }
+}
+
+#[test]
+fn every_locale_round_trips_every_formula() {
+    for locale in FormulaLocale::ALL {
+        for f in FORMULAS {
+            let local = locale.localize(f);
+            assert_eq!(locale.delocalize(&local), *f, "{locale:?}: {f} -> {local}");
+            // And back: what is shown is what was typed.
+            let again = locale.delocalize(&local);
+            assert_eq!(locale.localize(&again), local, "{locale:?}: {local}");
+        }
+    }
+}
+
+#[test]
+fn every_function_name_round_trips() {
+    for locale in FormulaLocale::ALL {
+        for name in function_names() {
+            let f = format!("{name}(1.5,A1)");
+            let local = locale.localize(&f);
+            assert_eq!(locale.delocalize(&local), f, "{locale:?}: {local}");
+        }
+        let names = locale.function_names();
+        assert_eq!(names.len(), function_names().len());
+        assert!(names.windows(2).all(|w| w[0] < w[1]), "{locale:?} names");
+    }
+}
+
+fn check(locale: FormulaLocale, invariant: &str, local: &str) {
+    assert_eq!(locale.localize(invariant), local, "{locale:?} localize");
+    assert_eq!(locale.delocalize(local), invariant, "{locale:?} delocalize");
+}
+
+#[test]
+fn german() {
+    check(DeDe, "SUM(1.5,A1)", "SUMME(1,5;A1)");
+    check(DeDe, "{1,2;3,4}", "{1.2;3.4}");
+    check(DeDe, "{1.5,2.5;-3,4}", "{1,5.2,5;-3.4}");
+    check(DeDe, "{TRUE,FALSE}", "{WAHR.FALSCH}");
+    check(DeDe, "1.5E-3", "1,5E-3");
+    check(
+        DeDe,
+        "IF(ISERROR(A1),#N/A,#VALUE!)",
+        "WENN(ISTFEHLER(A1);#NV;#WERT!)",
+    );
+    check(
+        DeDe,
+        "VLOOKUP(A1,Sheet2!A:B,2,FALSE)",
+        "SVERWEIS(A1;Sheet2!A:B;2;FALSCH)",
+    );
+    check(DeDe, "COUNTIF(A:A,\">0,5\")", "ZÄHLENWENN(A:A;\">0,5\")");
+    check(DeDe, "OFFSET(A1,1,1)", "BEREICH.VERSCHIEBEN(A1;1;1)");
+    check(
+        DeDe,
+        "SUM(Table1[[#Headers],[Q1]])",
+        "SUMME(Table1[[#Headers];[Q1]])",
+    );
+    check(DeDe, "SUM((A1,B1))", "SUMME((A1;B1))");
+    // A sheet or defined name that reads like a function stays.
+    check(DeDe, "SUMME!A1+SUM!B1+WENN", "SUMME!A1+SUM!B1+WENN");
+}
+
+#[test]
+fn french_spanish_italian_dutch_portuguese() {
+    check(FrFr, "SUM(1.5,A1)", "SOMME(1,5;A1)");
+    check(FrFr, "{1,2;3,4}", "{1.2;3.4}");
+    check(FrFr, "IF(TRUE,#NUM!,#N/A)", "SI(VRAI;#NOMBRE!;#N/A)");
+    check(FrFr, "COUNTIF(A1:A3,1)", "NB.SI(A1:A3;1)");
+    check(EsEs, "SUM(1.5,A1)", "SUMA(1,5;A1)");
+    check(EsEs, "{1,2;3,4}", "{1\\2;3\\4}");
+    check(EsEs, "IF(FALSE,#NAME?,1)", "SI(FALSO;#¿NOMBRE?;1)");
+    check(ItIt, "IF(TRUE,#N/A,0.5)", "SE(VERO;#N/D;0,5)");
+    check(ItIt, "{1.5,2;3,4}", "{1,5\\2;3\\4}");
+    check(NlNl, "IF(FALSE,#DIV/0!,1)", "ALS(ONWAAR;#DEEL/0!;1)");
+    check(PtPt, "SUM(1.5,A1)", "SOMA(1,5;A1)");
+    check(PtBr, "VLOOKUP(1,A1:B2,2,FALSE)", "PROCV(1;A1:B2;2;FALSO)");
+}
+
+#[test]
+fn separators_without_names() {
+    // Languages whose names stay English still split with `;`.
+    check(SvSe, "SUM(1.5,A1)", "SUM(1,5;A1)");
+    check(RuRu, "{1,2;3,4}", "{1\\2;3\\4}");
+    // English-form languages change nothing.
+    for locale in [EnUs, JaJp, ZhCn, KoKr] {
+        assert!(locale.is_invariant());
+        assert!(matches!(locale.localize("SUM(1.5,A1)"), Cow::Borrowed(_)));
+    }
+}
+
+#[test]
+fn typing_is_lenient() {
+    // Any case, English names, and either array column separator.
+    assert_eq!(DeDe.delocalize("summe(1;2)"), "SUM(1,2)");
+    assert_eq!(DeDe.delocalize("zählenwenn(A:A;1)"), "COUNTIF(A:A,1)");
+    assert_eq!(DeDe.delocalize("SUM(1,5;2)"), "SUM(1.5,2)");
+    assert_eq!(DeDe.delocalize("{1\\2;3\\4}"), "{1,2;3,4}");
+    assert_eq!(EsEs.delocalize("{1.2;3.4}"), "{1,2;3,4}");
+    assert_eq!(DeDe.delocalize("WENN(wahr;#nv;#N/A)"), "IF(TRUE,#N/A,#N/A)");
+    assert_eq!(DeDe.delocalize(",5+1,"), ".5+1.");
+}
+
+#[test]
+fn unfinished_text_still_converts() {
+    assert_eq!(DeDe.delocalize("SUMME(1,5;\"a;b"), "SUM(1.5,\"a;b");
+    assert_eq!(DeDe.localize("SUM(1.5,'My sheet"), "SUMME(1,5;'My sheet");
+    assert_eq!(
+        DeDe.localize("SUM(T[[#Headers],[Q"),
+        "SUMME(T[[#Headers];[Q"
+    );
+}
+
+#[test]
+fn inputs() {
+    assert_eq!(DeDe.localize_input("=SUM(1.5,2)"), "=SUMME(1,5;2)");
+    assert_eq!(DeDe.localize_input("{=SUM(1.5,2)}"), "{=SUMME(1,5;2)}");
+    assert_eq!(DeDe.localize_input("1.5"), "1.5");
+    assert_eq!(DeDe.localize_input("a,b"), "a,b");
+    assert_eq!(DeDe.delocalize_input("=SUMME(1,5;2)"), "=SUM(1.5,2)");
+    assert_eq!(DeDe.delocalize_input("SUMME(1,5;2)"), "SUMME(1,5;2)");
+    assert_eq!(EnUs.delocalize_input("=SUM(1,2)"), "=SUM(1,2)");
+}
+
+#[test]
+fn names_and_separators() {
+    assert_eq!(DeDe.function_name("vlookup"), "SVERWEIS");
+    assert_eq!(DeDe.function_name("NOSUCH"), "NOSUCH");
+    assert_eq!(DeDe.invariant_function_name("sverweis"), Some("VLOOKUP"));
+    assert_eq!(DeDe.invariant_function_name("SUM"), None);
+    assert_eq!(EnUs.function_name("SUM"), "SUM");
+    assert_eq!(
+        (
+            DeDe.decimal_separator(),
+            DeDe.list_separator(),
+            DeDe.array_column_separator(),
+            DeDe.array_row_separator()
+        ),
+        (',', ';', '.', ';')
+    );
+    assert_eq!(EsEs.array_column_separator(), '\\');
+    assert_eq!(EnUs.list_separator(), ',');
+    assert!(DeDe.function_names().contains(&"SVERWEIS"));
+    assert!(!DeDe.function_names().contains(&"VLOOKUP"));
+    assert_eq!(EnUs.function_names(), function_names());
+}
+
+#[test]
+fn tags() {
+    assert_eq!(FormulaLocale::from_tag("de-DE"), Some(DeDe));
+    assert_eq!(FormulaLocale::from_tag("de_AT.UTF-8"), Some(DeDe));
+    assert_eq!(FormulaLocale::from_tag("pt_BR"), Some(PtBr));
+    assert_eq!(FormulaLocale::from_tag("pt"), Some(PtPt));
+    assert_eq!(FormulaLocale::from_tag("en-GB"), Some(EnUs));
+    assert_eq!(FormulaLocale::from_tag("nn-NO"), Some(NbNo));
+    assert_eq!(FormulaLocale::from_tag("C"), None);
+    assert_eq!(FormulaLocale::from_tag(""), None);
+    for locale in FormulaLocale::ALL {
+        assert_eq!(FormulaLocale::from_tag(locale.tag()), Some(locale));
+    }
+}
+
+#[test]
+fn editing_helpers_read_localised_text() {
+    let src = "SUMME(A1;{1,5.2};Sheet2!B2:C3)";
+    let spans: Vec<_> = DeDe
+        .reference_spans(src)
+        .into_iter()
+        .map(|r| &src[r.span])
+        .collect();
+    assert_eq!(spans, ["A1", "Sheet2!B2:C3"]);
+    // An array constant with `\` no longer cuts the references short.
+    let src = "SUMA({1\\2};B1)";
+    assert_eq!(EsEs.reference_spans(src).len(), 1);
+
+    let call = DeDe.call_context("ZÄHLENWENN(A1:A3;", 18).unwrap();
+    assert_eq!((call.name.as_str(), call.arg), ("COUNTIF", 1));
+    let call = DeDe.call_context("summe({1.2};1,5;", 16).unwrap();
+    assert_eq!((call.name.as_str(), call.arg), ("SUM", 2));
+
+    let (text, caret) = DeDe.toggle_absolute("SUMME(1,5;A1)", 11).unwrap();
+    assert_eq!((text.as_str(), caret), ("SUMME(1,5;$A$1)", 14));
+    let (text, _) = DeDe.toggle_absolute("WENN(\"ä;ö\";A1;1,5)", 14).unwrap();
+    assert_eq!(text, "WENN(\"ä;ö\";$A$1;1,5)");
+
+    assert_eq!(DeDe.name_prefix_at("SUMME(1;sve", 11), Some(8..11));
+}

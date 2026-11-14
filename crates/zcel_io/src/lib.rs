@@ -286,7 +286,6 @@ pub fn save_as(
             unreachable!("read-only formats are refused above")
         }
         Format::Xlsx | Format::Xlsm => {
-            let generated = write_xlsx(book)?;
             let file_ids: Vec<Option<u32>> = book
                 .sheet_ids()
                 .iter()
@@ -300,6 +299,15 @@ pub fn save_as(
                 .flatten()
                 .filter(|bytes| package::is_package(bytes));
             let merged = original.is_some();
+            // A sheet from the file whose notes and threads did not change
+            // keeps the file's comment parts as they were.
+            let keep_notes: Vec<bool> = book
+                .sheet_ids()
+                .iter()
+                .zip(&file_ids)
+                .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
+                .collect();
+            let generated = write_xlsx(book, &keep_notes)?;
             let package = match original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
@@ -307,7 +315,7 @@ pub fn save_as(
                     if format == Format::Xlsm && !package::has_macros(&original) {
                         return Err(Error::NoMacros);
                     }
-                    package::merge(&original, &generated, &file_ids, format)?
+                    package::merge(&original, &generated, &file_ids, &keep_notes, format)?
                 }
                 None if format == Format::Xlsm => return Err(Error::NoMacros),
                 None => generated,
@@ -905,8 +913,9 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         None => report.unreadable("hyperlinks"),
     }
     match package::read_notes(&archive) {
-        Some(notes) => {
-            for (name, notes) in notes {
+        Some(read) => {
+            book.set_persons(read.persons);
+            for (name, notes) in read.sheets {
                 if let Some(sheet) = sheet_named(&name) {
                     for (at, note) in notes {
                         book.set_note(sheet, at, Some(note));
@@ -916,9 +925,11 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
         }
         None => report.unreadable("notes"),
     }
+    book.remember_loaded_notes();
     {
         let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
         let theme = archive.read_entry("xl/theme/theme1.xml");
+        book.set_chart_accents(styles::theme_accents(theme.as_deref()));
         let palette = styles::Palette::new(&styles, theme.as_deref());
         match package::sparklines::read(&archive, &palette) {
             Some(groups) => {
@@ -1212,7 +1223,9 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
 
 /// A package holding what the book models, written from scratch. Saving
 /// into the file a book came from merges this into that file.
-fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
+/// `keep_notes[i]` says the i-th sheet keeps the comment parts of the file
+/// saved into, so its notes and threads are not written.
+fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
     // The sheet in front: the one the book was left on, if it can be shown.
     let active = book
@@ -1237,6 +1250,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
     // Package entries of the sheets that show formulas, which the writer
     // cannot mark; see `patched`.
     let mut formula_sheets = Vec::new();
+    let threads = package::threads::Plan::new(book, keep_notes);
     for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
         let worksheet = workbook.add_worksheet();
         if !book.show_gridlines(sheet) {
@@ -1337,12 +1351,12 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
             worksheet.set_freeze_panes(frozen.rows, frozen.cols as u16)?;
         }
         merges::write_merges(book, sheet, worksheet)?;
-        // Notes, unless the sheet has threaded comments, which a save into
-        // the file keeps as they were.
-        if !book.has_threaded_comments(sheet)
-            && let Some(notes) = book.notes(sheet)
-        {
-            for (at, note) in notes {
+        // Notes, and for each thread the placeholder note Excel pairs it
+        // with, signed with the thread's id; `package::threads` writes the
+        // threads themselves.
+        let kept = keep_notes.get(index).copied().unwrap_or(false);
+        if let Some(notes) = book.notes(sheet).filter(|_| !kept) {
+            for (at, note) in notes.iter().filter(|(_, n)| !n.threaded) {
                 let mut written = rust_xlsxwriter::Note::new(note.text.clone());
                 written = match &note.author {
                     Some(author) => written.set_author(author),
@@ -1350,6 +1364,13 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
                 };
                 worksheet.insert_note(at.row, at.col as u16, &written)?;
             }
+        }
+        for thread in &threads.sheets[index] {
+            let written = rust_xlsxwriter::Note::new(thread.placeholder())
+                .set_author(format!("tc={}", thread.id()))
+                .add_author_prefix(false);
+            let at = thread.at();
+            worksheet.insert_note(at.row, at.col as u16, &written)?;
         }
         // Empty cells that are styled are written blank, keeping the style.
         for at in book.styled_cells(sheet) {
@@ -1468,6 +1489,7 @@ fn write_xlsx(book: &Book) -> Result<Vec<u8>, Error> {
     let bytes = package::with_tables(&bytes, book)?;
     let bytes = protection::with_protection(&bytes, book)?;
     let bytes = package::with_theme_colors(&bytes, &themes)?;
+    let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
     if !dates_1904 && formula_sheets.is_empty() {
         return Ok(bytes);
@@ -2006,6 +2028,79 @@ mod tests {
             ("H1", "#SPILL!"),
             ("H2", "in the way"),
             ("I2", "13"),
+        ] {
+            assert_eq!(show(cell), want, "{cell}");
+        }
+    }
+
+    #[test]
+    fn groupby_and_pivotby_survive_xlsx() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("groupby.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (row, (region, year, sales)) in (1..).zip([
+            ("East", "2024", "10"),
+            ("West", "2024", "20"),
+            ("East", "2025", "30"),
+        ]) {
+            book.set_input(s, at(&format!("A{row}")), region).unwrap();
+            book.set_input(s, at(&format!("B{row}")), year).unwrap();
+            book.set_input(s, at(&format!("C{row}")), sales).unwrap();
+        }
+        let formulas = [
+            ("E1", "=GROUPBY(A1:A3, C1:C3, SUM)"),
+            (
+                "H1",
+                "=GROUPBY(A1:A3, C1:C3, HSTACK(PERCENTOF, STDEV.S), , 0)",
+            ),
+            (
+                "L1",
+                "=PIVOTBY(A1:A3, B1:B3, C1:C3, LAMBDA(x, MAX(x)), , 0, , 0)",
+            ),
+            ("P1", "=PERCENTOF(C1, C1:C3)"),
+        ];
+        for (cell, input) in formulas {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        save(&book, s, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        zip.by_name("xl/worksheets/sheet1.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        for markup in [
+            r#"<f t="array" ref="E1:F3">_xlfn.GROUPBY(A1:A3, C1:C3, _xleta.SUM)</f>"#,
+            "_xlfn.GROUPBY(A1:A3, C1:C3, _xlfn.HSTACK(_xleta.PERCENTOF, _xleta.STDEV.S), , 0)",
+            "_xlfn.PIVOTBY(A1:A3, B1:B3, C1:C3, _xlfn.LAMBDA(_xlpm.x, MAX(_xlpm.x)), , 0, , 0)",
+            "<f>_xlfn.PERCENTOF(C1, C1:C3)</f>",
+        ] {
+            assert!(xml.contains(markup), "{markup} in {xml}");
+        }
+
+        let loaded = load(&path).unwrap().book;
+        let ls = loaded.first_sheet();
+        for (cell, input) in formulas {
+            assert_eq!(loaded.input(ls, at(cell)), Some(input), "{cell}");
+        }
+        let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
+        for (cell, want) in [
+            ("E1", "East"),
+            ("F1", "40"),
+            ("E3", "Total"),
+            ("F3", "60"),
+            ("H1", ""),
+            ("I1", "PERCENTOF"),
+            ("J1", "STDEV.S"),
+            ("H3", "West"),
+            ("J3", "#DIV/0!"),
+            ("M1", "2024"),
+            ("N3", ""),
+            ("M3", "20"),
+            ("N2", "30"),
         ] {
             assert_eq!(show(cell), want, "{cell}");
         }

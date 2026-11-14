@@ -163,7 +163,7 @@ impl GridState {
         };
         match choice {
             AlertChoice::Accept => {
-                let Some(text) = self.editor.as_ref().map(|e| e.buffer.text().to_owned()) else {
+                let Some(text) = self.entry_input() else {
                     return;
                 };
                 self.validating.accepted = Some((self.sheet, self.active, text));

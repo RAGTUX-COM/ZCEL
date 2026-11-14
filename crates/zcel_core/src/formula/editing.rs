@@ -342,6 +342,7 @@ const FUNCTION_NAMES: &[&str] = &[
     "GCD",
     "GEOMEAN",
     "GESTEP",
+    "GROUPBY",
     "GROWTH",
     "HARMEAN",
     "HEX2BIN",
@@ -471,6 +472,10 @@ const FUNCTION_NAMES: &[&str] = &[
     "OCT2DEC",
     "OCT2HEX",
     "ODD",
+    "ODDFPRICE",
+    "ODDFYIELD",
+    "ODDLPRICE",
+    "ODDLYIELD",
     "OFFSET",
     "OR",
     "PDURATION",
@@ -478,6 +483,7 @@ const FUNCTION_NAMES: &[&str] = &[
     "PERCENTILE",
     "PERCENTILE.EXC",
     "PERCENTILE.INC",
+    "PERCENTOF",
     "PERCENTRANK",
     "PERCENTRANK.EXC",
     "PERCENTRANK.INC",
@@ -485,6 +491,7 @@ const FUNCTION_NAMES: &[&str] = &[
     "PERMUTATIONA",
     "PHI",
     "PI",
+    "PIVOTBY",
     "PMT",
     "POISSON",
     "POISSON.DIST",
@@ -725,6 +732,13 @@ pub fn signature(name: &str) -> Option<Vec<String>> {
         "REDUCE" => "[initial_value], array, lambda(accumulator, value)",
         "SCAN" => "[initial_value], array, lambda(accumulator, value)",
         "BYROW" => "array, lambda(row)",
+        "GROUPBY" => {
+            "row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship]"
+        }
+        "PIVOTBY" => {
+            "row_fields, col_fields, values, function, [field_headers], [row_total_depth], [row_sort_order], [col_total_depth], [col_sort_order], [filter_array], [relative_to]"
+        }
+        "PERCENTOF" => "data_subset, data_all",
         "BYCOL" => "array, lambda(column)",
         "MAKEARRAY" => "rows, columns, lambda(row, column)",
         "ISOMITTED" => "argument",
@@ -782,6 +796,18 @@ pub fn signature(name: &str) -> Option<Vec<String>> {
         "DOLLARDE" | "DOLLARFR" => "fractional_dollar, fraction",
         "PRICE" => "settlement, maturity, rate, yld, redemption, frequency, [basis]",
         "YIELD" => "settlement, maturity, rate, pr, redemption, frequency, [basis]",
+        "ODDFPRICE" => {
+            "settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, [basis]"
+        }
+        "ODDFYIELD" => {
+            "settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, [basis]"
+        }
+        "ODDLPRICE" => {
+            "settlement, maturity, last_interest, rate, yld, redemption, frequency, [basis]"
+        }
+        "ODDLYIELD" => {
+            "settlement, maturity, last_interest, rate, pr, redemption, frequency, [basis]"
+        }
         "DURATION" | "MDURATION" => "settlement, maturity, coupon, yld, frequency, [basis]",
         "ACCRINT" => {
             "issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method]"

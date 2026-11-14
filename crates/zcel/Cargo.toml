@@ -12,6 +12,7 @@ publish = false
 gpui.workspace = true
 zcel_core.workspace = true
 zcel_io.workspace = true
+sys-locale.workspace = true
 
 [lints]
 workspace = true

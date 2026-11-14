@@ -21,6 +21,7 @@ mod dynamic;
 mod engineering;
 mod financial;
 mod fold;
+mod groupby;
 mod index;
 mod info;
 mod lambda;
@@ -1175,6 +1176,7 @@ impl Eval<'_> {
             "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
                 return self.higher_order(name, args);
             }
+            "GROUPBY" | "PIVOTBY" => return self.group_by(name, args),
             "DSUM" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
             | "DSTDEV" | "DSTDEVP" | "DVAR" | "DVARP" => return self.database(name, args),
             "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "BIN2DEC" | "BIN2OCT" | "BIN2HEX" | "OCT2DEC"
@@ -1192,7 +1194,9 @@ impl Eval<'_> {
             | "DURATION" | "MDURATION" | "ACCRINT" | "ACCRINTM" | "COUPDAYBS" | "COUPDAYS"
             | "COUPDAYSNC" | "COUPNCD" | "COUPNUM" | "COUPPCD" | "TBILLEQ" | "TBILLPRICE"
             | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC" | "PRICEMAT" | "YIELDMAT" | "DISC"
-            | "INTRATE" | "RECEIVED" => return self.securities(name, args),
+            | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD" | "ODDLPRICE" | "ODDLYIELD" => {
+                return self.securities(name, args);
+            }
             "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS"
             | "NORM.INV" | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST"
             | "T.DIST.2T" | "T.DIST.RT" | "TDIST" | "T.INV" | "T.INV.2T" | "TINV"
@@ -1269,6 +1273,15 @@ impl Eval<'_> {
                 let mut sum = 0.;
                 self.numbers(args, |n| sum += n)?;
                 Value::number(sum)
+            }
+            "PERCENTOF" => {
+                let (mut part, mut whole) = (0., 0.);
+                self.numbers(&args[..1], |n| part += n)?;
+                self.numbers(&args[1..2], |n| whole += n)?;
+                if whole == 0. {
+                    return Err(CellError::Div0);
+                }
+                Value::number(part / whole)
             }
             "AVERAGE" => {
                 let (mut sum, mut count) = (0., 0u32);
@@ -1773,7 +1786,8 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "DOLLARDE" | "DOLLARFR" | "PRICE" | "YIELD" | "DURATION" | "MDURATION" | "ACCRINT"
         | "ACCRINTM" | "COUPDAYBS" | "COUPDAYS" | "COUPDAYSNC" | "COUPNCD" | "COUPNUM"
         | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
-        | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" => true,
+        | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
+        | "ODDLPRICE" | "ODDLYIELD" => true,
         "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,
         "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
         | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"
@@ -2056,7 +2070,9 @@ mod tests {
     }
 
     mod arrays;
+    mod bonds;
     mod excel;
+    mod groupby;
     mod lookups;
 
     #[test]

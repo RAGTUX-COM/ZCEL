@@ -59,11 +59,18 @@ page setup, print preview, printing and PDF export of all of it.
 same day as twelve, each batch checked against Excel 16.114, M5 the
 same day as twelve more, and M6 the same day as fourteen.
 
-Not done: editing threaded comments, making and editing charts, pivot
-layouts other than the compact one, an accessibility tree, pinch to
-zoom and file-type filters (all three waiting on GPUI), packaging and
-releases, locale-aware formula entry, GROUPBY/PIVOTBY and the
-odd-period bond functions.
+On 2026-11-13 the rest of the list landed as six branches: GROUPBY and
+PIVOTBY, the odd-period bond functions, locale-aware formula entry,
+editing threaded comments, making and editing charts, and the outline
+and tabular pivot layouts. All but locale-aware entry were then checked
+against Excel 365 for Windows: GROUPBY and PIVOTBY results and pivot
+layouts cell for cell, charts and threads as Excel reads them back, and
+the bond functions over 1,928 cases. Locale-aware entry needs an Excel
+with another display language, and has not been compared.
+
+Not done: the classic pivot layout, an accessibility tree, pinch to
+zoom and file-type filters (all three waiting on GPUI), code signing,
+and localised function names beyond six languages.
 
 ## Milestones
 
@@ -354,6 +361,21 @@ a part-level diff of the two packages shows only the parts zcel edited.
   no right-click menu yet (M3), no multi-line editing in the bar, notes
   do not copy or sort with cells, note boxes are placed by the writer
   rather than where the file had them.
+  Threaded comments became editable on 2026-11-13. Notes on a sheet with
+  threaded comments were not saved (the sheet's comment parts were kept
+  as the file had them); now a sheet whose notes or threads changed has
+  its comments, VML, `threadedComments` and the `persons` part written
+  afresh, with Excel's placeholder note for each thread, while an
+  untouched sheet keeps its parts byte for byte, and form controls in its
+  VML are carried into the new one. Threads are started, replied to,
+  edited, resolved, reopened and deleted from the Edit and cell menus
+  through the note bar, shown beside their cell while being worked on,
+  each one undo step; mentions and extensions are kept, a mention being
+  dropped when its comment's text changes. New comments are signed with
+  the account name as a person with no provider. Gaps: only your own
+  last reply can be edited, threads are edited on a single line,
+  mentions cannot be written, a header/footer VML on a sheet whose
+  comments changed is dropped, and the parts are untested in Excel.
 - **M** ~~Print settings as a preserved blob first (`pageSetup`, `pageMargins`,
   `headerFooter`, breaks, `printOptions`, print area and titles names)~~,
   then edited through a Page Setup dialog in M6. The blob half is done
@@ -867,7 +889,27 @@ lost; see M0):
   parameters with ISOMITTED; a built-in passed by name (`MAP(A1:A3,
   SQRT)`). Files: `_xlpm.`/`_xlop.`/`_xleta.` prefixes both ways, and
   names are written through the same conversion. `lambda.xlsx` holds 57
-  formulas Excel typed itself (0 mismatches). GROUPBY and PIVOTBY remain.
+  formulas Excel typed itself (0 mismatches). GROUPBY and PIVOTBY
+  followed on 2026-11-13 (next item).
+- **M** ~~GROUPBY and PIVOTBY.~~ Done 2026-11-13 (`eval/groupby.rs`):
+  fields of several columns, automatic, hidden, generated and shown
+  headers, grand totals and subtotals at the bottom or top, sorting by
+  field or value columns (negative and array orders), filter_array, the
+  table field relationship, PIVOTBY's relative_to, and built-in or
+  LAMBDA aggregators, several at once in a row or column with optional
+  labels; PERCENTOF added. Formulas are saved with `_xlfn.` before every
+  newer function: before this, a formula that already held one prefix
+  (REGEX*) left the rest bare, and TRIMRANGE was never prefixed. Checked
+  against Excel 365 with `excel-oracle/groupby.xlsx` (41 formulas, 0
+  mismatches), which fixed six differences: an empty field cell's group
+  is labelled 0; the total reads "Grand Total" when subtotals show; shown
+  PIVOTBY headers take three rows, the column field's name over the first
+  value column; several value columns leave PIVOTBY's Total columns
+  empty; a group's values reach built-in functions as an array (SUM skips
+  a header's text); and a text result over an empty cell is `#VALUE!`
+  for the whole formula. Gaps: headers with several column fields, and
+  numeric functions over empty values, are unchecked; each group is
+  gathered afresh, so large ranges are slow.
 - **M** ~~SUBTOTAL and AGGREGATE (need hidden and filtered row information and
   nested-subtotal skipping).~~ Done 2026-11-09 (`eval/aggregate.rs`).
   Both forms skip hidden rows: a file cannot tell rows hidden by a filter
@@ -908,8 +950,19 @@ lost; see M0):
   included: PRICE, YIELD, DURATION, MDURATION, ACCRINT, ACCRINTM, the six
   COUP* functions, TBILLEQ/PRICE/YIELD, PRICEDISC, YIELDDISC, PRICEMAT,
   YIELDMAT, DISC, INTRATE and RECEIVED, on coupon schedules counted back
-  from maturity and the five day-count bases. The odd-period ODDF*/ODDL*
-  functions remain.
+  from maturity and the five day-count bases. ODDFPRICE, ODDFYIELD,
+  ODDLPRICE and ODDLYIELD followed on 2026-11-13 on quasi-coupon periods
+  counted back from the first coupon or on from the last interest date,
+  with Excel's separate short and long first-period formulas; ODDFYIELD
+  is solved by Newton's method and ODDLYIELD in closed form. The same day
+  they were checked against Excel 365 for Windows, which departs from its
+  documentation in ways worked out by probing it (`securities.rs` lists
+  them): quasi-coupon dates that drift through short months, ODDL*
+  periods measured by their own days on every basis, a whole extra
+  period before a month-end first coupon, and #NUM! for a first coupon
+  off maturity's schedule. `excel-oracle/bonds.xlsx` holds 1,928 results
+  Excel computed, and zcel matches all of them. Gap: ODDFYIELD for a
+  negative yield returns the exact root where Excel's iteration does not.
 - **M** ~~Engineering: DEC2BIN family, BIT*, DELTA, GESTEP, ERF, ERFC, CONVERT,
   COMPLEX and IM*.~~ Done 2026-11-09 (`eval/engineering.rs`): ERF to
   double precision after fdlibm, CONVERT with every unit group and the
@@ -955,8 +1008,27 @@ lost; see M0):
   Russian, Czech, Hungarian, Japanese, Chinese, Korean); other LCIDs fall
   back to English, and `[$-x-sysdate]` and the `F800`/`F400` system tags
   use the format that follows them. Number separators stay en-US.
-- **L** Locale-aware formula entry (`;` separators, `,` decimals, localised
-  function names) if non-English users become a target.
+- **L** ~~Locale-aware formula entry (`;` separators, `,` decimals, localised
+  function names) if non-English users become a target.~~ Done
+  2026-11-13: formulas stay in the invariant en-US form in cells and
+  files, and the editor and formula bar translate at the boundary for 19
+  locales (`formula/locale.rs`). Decimal commas, `;` between arguments,
+  array columns split by `.` (German, French) or `\` (elsewhere), and
+  localised function names, TRUE/FALSE and error values for German,
+  French, Spanish, Italian, Dutch and Portuguese (Portugal and Brazil),
+  generated from LibreOffice's translations by
+  `tools/formula_names/generate.py` with Excel's names put back where
+  they differ (`formula/locale_names.rs`, MPL 2.0 like its source);
+  strings, sheet names, defined names and table columns are left alone.
+  Completion and argument hints show the localised names. Formulas >
+  Formula Language chooses the language, which otherwise follows the
+  system's (`settings.txt` in the config directory;
+  `ZCEL_FORMULA_LOCALE` overrides at startup, until a menu pick). Gaps:
+  function names in the other twelve languages stay English; dialogs (names, conditional formats,
+  validation) take invariant formulas; plain numbers typed into cells
+  keep a decimal point; error spellings and array separators outside
+  the six languages are unverified, and no language has been checked
+  against a localised Excel.
 
 ### M5. Stay fast: scale and performance
 
@@ -1276,16 +1348,36 @@ The one item left open is the accessibility tree, which waits on GPUI.
   part (every `c:f` in it, the ones zcel makes no use of included) and
   leaves an untouched part byte for byte. Checked against nine kinds of
   chart saved by Excel, and Excel opens the files with moved ranges
-  without repair. Gaps: no chart can be made or edited in zcel (kind,
-  series, titles); data labels, trendlines, error bars, secondary axes,
+  without repair. Gaps: data labels, trendlines, error bars, secondary axes,
   3-D depth, radar, bubble, stock, surface and the newer `chartex` kinds
   (waterfall, treemap...) are not drawn, the last four kinds showing a
-  frame that says so; an axis title is set level, not turned on its
+  frame that says so (making and editing charts followed on
+  2026-11-13; see below); an axis title is set level, not turned on its
   side; text takes the window's font, not the chart's; a legend key is
   a square for every kind; chart sheets are kept but not shown; ranges
   do not follow cells that are moved by dragging or cut and paste, nor
   a deleted sheet; the caches in a chart part go stale until Excel
   refreshes them on open.
+  Done 2026-11-13: making and editing charts. Edit > Chart and the
+  toolbar's Chart dropdown make a clustered column, bar, line, pie,
+  scatter or area chart of the selection, or of the data around the
+  active cell, finding series as Excel does (headings name them, a first
+  column of labels or dates holds the categories, a blank corner makes
+  both labels, series run down the columns unless there are more columns
+  than rows), placed two columns right of the data at 5 by 3 inches in
+  the theme's accents. Edit Chart (Edit menu, context menu or a double
+  click) changes the kind, title (text, a cell or none), legend and each
+  series' name, categories and values; insert, edit and delete are each
+  one undo step (`chart/edit.rs`, `workbook/charts.rs`). A new chart is
+  written as a chart part with caches, a graphic frame, relationships and
+  a content type in `dml-chart.xsd` order; a chart from the file is
+  patched rather than rewritten, so an untouched part stays byte for byte
+  (`package/chart_parts.rs`). Gaps: Excel has not opened the written
+  files; changing the kind loses what the old plot area held beyond the
+  model (data labels, trendlines, error bars, secondary axes); no adding
+  or removing series, no axis, colour or style editing, no pointing at
+  ranges with the mouse; a new chart edited between two saves leaves its
+  first part behind in the file.
 - **M** ~~Sparklines (x14).~~ Done 2026-11-09. `Book` keeps each sheet's
   sparkline groups (`zcel_core/src/book/sparklines.rs`): kind (line,
   column, win/loss), the eight colours with their theme and tint, line
@@ -1354,7 +1446,7 @@ The one item left open is the accessibility tree, which waits on GPUI.
   and typing into a pivot table's cells is refused. Excel's scripting
   interface would not make a pivot cache, so the fixture began as a
   hand-written minimal definition that Excel rebuilt and saved. Gaps:
-  the outline and tabular layouts, values listed down the rows,
+  values listed down the rows,
   several value fields under column fields, more than two column
   fields, calculated and grouped fields, values shown as a share or a
   difference, and sources outside the workbook are read, shown and
@@ -1368,6 +1460,20 @@ The one item left open is the accessibility tree, which waits on GPUI.
   own when the data changes. Any step that writes into a pivot table's
   cells (typing, clearing, filling, pasting) is refused whole, at the
   place protection stops steps.
+  On 2026-11-13 the outline and tabular layouts followed. Each field's
+  form is read from its `compact` and `outline` flags, with
+  `subtotalTop`, `insertBlankRow`, `defaultSubtotal` and the
+  `fillDownLabels` extension, and a refresh lays each field out as it
+  says: a column of its own for an outline or tabular field, subtotals
+  at the top of the group or on a "Total" line under it, labels repeated
+  down a group and a blank line after it, and the fields' names heading
+  their columns in place of Row Labels and Column Labels. The PivotTable
+  menu and a PivotTable submenu of the cell menu offer Excel's Report
+  Layout, Subtotals and Grand Totals commands, each one undo step, and a
+  table whose layout alone changed keeps its definition with just those
+  attributes rewritten. Gaps: the grids were worked out from Microsoft's
+  documentation, not checked against Excel; the classic layout is
+  refused a refresh; no per-field layout dialog.
 - **L** ~~Page setup dialog, print preview, print and PDF export with page
   breaks, headers and footers, print area and titles, scaling.~~ Done
   2026-11-09. `zcel_core::print` holds each sheet's `PageSetup`: paper,
@@ -1615,7 +1721,16 @@ support.
   new CI jobs have not run on GitHub yet.
 - **S** Track gpui upstream to drop the `libc` pin; Dependabot ignores `libc`
   until then. Watch the future-incompatibility warnings for `block` and
-  `proc-macro-error2` pulled in by gpui.
+  `proc-macro-error2` pulled in by gpui. Checked 2026-11-13: still
+  needed. gpui 0.2.2 is the latest release, and through
+  gpui_http_client it pulls zed-async-tar 0.5.0-zed with its default
+  `xattr` feature, hence xattr 0.2.3, which uses `libc::ENOATTR` on
+  Linux; libc 0.2.190 and 0.2.191 no longer define it there, and there
+  is no newer xattr 0.2.x. Zed's main branch has moved to a git fork of
+  async-tar, so the next gpui release should lift this.
+  proc-macro-error2 2.0.1 (via stacksafe 0.1.4) still raises E0365
+  (rust-lang/rust#127909); block 0.1.6 is macOS-only and unchecked
+  here. Both are their latest versions and wait on gpui.
 - **S** ~~Release builds for PRs on macOS and Windows, not only after merge.~~
   Done 2026-11-13: the release workflow also runs on pull requests as a
   dry run (nothing is published; artefacts are kept for a week). To keep
@@ -1642,8 +1757,8 @@ support.
   Gaps: the shortcut page is checked only on Windows and Linux, and its
   macOS section is written by hand; functions have no descriptions or
   categories; the limitations page needs updating by hand as gaps close;
-  notes added on a sheet with threaded comments are not saved (found
-  while writing the page, not fixed).
+  notes added on a sheet with threaded comments were not saved (found
+  while writing the page; fixed 2026-11-13).
 
 ## Compatibility testing
 

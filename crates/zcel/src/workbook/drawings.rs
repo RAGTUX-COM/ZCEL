@@ -343,13 +343,22 @@ impl Workbook {
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         this.update(cx, |s| s.select_drawing(Some(id)));
-                        this.open_menu(
-                            vec![
-                                MenuItem::action("Bring to Front", BringToFront),
-                                MenuItem::action("Send to Back", SendToBack),
+                        let edit = this.state.selected_chart().map(|_| {
+                            [
+                                MenuItem::action("Edit Chart\u{2026}", super::charts::EditChart),
                                 MenuItem::separator(),
-                                MenuItem::action("Delete", DeleteDrawing),
-                            ],
+                            ]
+                        });
+                        this.open_menu(
+                            edit.into_iter()
+                                .flatten()
+                                .chain([
+                                    MenuItem::action("Bring to Front", BringToFront),
+                                    MenuItem::action("Send to Back", SendToBack),
+                                    MenuItem::separator(),
+                                    MenuItem::action("Delete", DeleteDrawing),
+                                ])
+                                .collect(),
                             event.position,
                             cx,
                         );
@@ -434,6 +443,11 @@ impl Workbook {
         window.focus(&self.focus);
         self.close_menu(cx);
         self.update(cx, |s| s.select_drawing(Some(id)));
+        // A double click on a chart opens it for editing.
+        if handle.is_none() && event.click_count == 2 && self.state.selected_chart().is_some() {
+            self.open_chart_dialog(window, cx);
+            return;
+        }
         let Some(drawing) = self.state.selected_drawing() else {
             return;
         };

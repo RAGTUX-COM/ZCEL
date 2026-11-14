@@ -1,6 +1,8 @@
-//! Notes in the window: a red mark on cells that have one, the note shown
-//! when the pointer rests on its cell, and the note bar for writing or
-//! removing the active cell's note.
+//! Notes and threaded comments in the window: a mark on cells that have
+//! one, the note or thread shown when the pointer rests on its cell, and
+//! the note bar for writing the active cell's note, or starting, replying
+//! to or editing its thread. While the bar works on a thread, the thread
+//! is shown beside its cell.
 
 use gpui::{
     App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Window, actions, div,
@@ -12,19 +14,65 @@ use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
 
-actions!(zcel, [EditNote, DeleteNote]);
+actions!(
+    zcel,
+    [
+        EditNote,
+        DeleteNote,
+        NewComment,
+        ReplyToComment,
+        EditComment,
+        DeleteComment,
+        ResolveComment
+    ]
+);
 
 const ROW_H: f32 = 32.;
 const FIELD_W: f32 = 480.;
 const FIELD_CONTEXT: &str = "NoteField";
 /// Width of the note shown on hover.
 const POPUP_W: f32 = 240.;
-/// Side of the red mark in a cell's corner.
+/// Side of the mark in a cell's corner.
 const MARK: f32 = 6.;
 
-/// The bar under the formula bar for writing the active cell's note.
+/// What the note bar is writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BarMode {
+    /// The active cell's note.
+    Note,
+    /// The first comment of a new thread.
+    NewComment,
+    /// A reply to the active cell's thread.
+    Reply,
+    /// A comment of the active cell's thread: 0 is the first.
+    Edit(usize),
+}
+
+impl BarMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Note => "Note",
+            Self::NewComment => "Comment",
+            Self::Reply => "Reply",
+            Self::Edit(_) => "Edit",
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::Note => "Text of the note",
+            Self::NewComment => "Start a conversation",
+            Self::Reply => "Reply",
+            Self::Edit(_) => "Text of the comment",
+        }
+    }
+}
+
+/// The bar under the formula bar for writing the active cell's note or
+/// comment.
 pub(super) struct NoteBar {
     open: bool,
+    mode: BarMode,
     pub(super) text: TextBuffer,
     pub(super) focus: FocusHandle,
 }
@@ -33,6 +81,7 @@ impl NoteBar {
     pub(super) fn new(cx: &App) -> Self {
         Self {
             open: false,
+            mode: BarMode::Note,
             text: TextBuffer::default(),
             focus: cx.focus_handle(),
         }
@@ -42,6 +91,11 @@ impl NoteBar {
     pub(super) fn height(&self) -> f32 {
         if self.open { ROW_H } else { 0. }
     }
+
+    /// Whether the bar is open on a thread.
+    fn on_thread(&self) -> bool {
+        self.open && self.mode != BarMode::Note
+    }
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {
@@ -49,7 +103,40 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Note…", EditNote),
         MenuItem::action("Delete Note", DeleteNote),
+        MenuItem::separator(),
+        MenuItem::action("New Comment…", NewComment),
+        MenuItem::action("Reply to Comment…", ReplyToComment),
+        MenuItem::action("Edit Comment…", EditComment),
+        MenuItem::action("Resolve or Reopen Thread", ResolveComment),
+        MenuItem::action("Delete Thread", DeleteComment),
     ]
+}
+
+/// The cell menu's entries for the note or thread on the active cell.
+pub(super) fn context_items(note: Option<&Note>) -> Vec<MenuItem> {
+    match note {
+        None => vec![
+            MenuItem::action("New Note", EditNote),
+            MenuItem::action("New Comment", NewComment),
+        ],
+        Some(n) if !n.threaded => vec![
+            MenuItem::action("Edit Note", EditNote),
+            MenuItem::action("Delete Note", DeleteNote),
+        ],
+        Some(n) => vec![
+            MenuItem::action("Reply to Comment", ReplyToComment),
+            MenuItem::action("Edit Comment", EditComment),
+            MenuItem::action(
+                if n.done {
+                    "Reopen Thread"
+                } else {
+                    "Resolve Thread"
+                },
+                ResolveComment,
+            ),
+            MenuItem::action("Delete Thread", DeleteComment),
+        ],
+    }
 }
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
@@ -58,28 +145,59 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
 
 impl Workbook {
     /// Opens the note bar on the active cell's note, or empty for a new
-    /// one. A threaded comment is shown but cannot be edited.
+    /// one. On a thread it opens for a reply, as Shift+F2 does in Excel.
     pub(super) fn open_note_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let threaded = self
+            .state
+            .note_at(self.state.active())
+            .is_some_and(|n| n.threaded);
+        let mode = if threaded {
+            BarMode::Reply
+        } else {
+            BarMode::Note
+        };
+        self.open_bar(mode, window, cx);
+    }
+
+    /// Opens the note bar to write what `mode` says, if the active cell
+    /// allows it: a note or new thread on a cell without the other, a
+    /// reply or edit on a thread.
+    fn open_bar(&mut self, mode: BarMode, window: &mut Window, cx: &mut Context<Self>) {
         if !self.state.commit() {
             cx.notify();
             return;
         }
-        let active = self.state.active();
-        if self.state.note_at(active).is_some_and(|n| n.threaded) {
-            self.notice = Some(Notice::info(
-                "Threaded comments can\u{2019}t be edited in zcel yet".to_owned(),
-            ));
-            cx.notify();
-            return;
-        }
-        let text = self
-            .state
-            .note_at(active)
-            .map(|n| n.text.clone())
-            .unwrap_or_default();
+        let note = self.state.note_at(self.state.active());
+        let threaded = note.is_some_and(|n| n.threaded);
+        let (mode, text) = match mode {
+            BarMode::Note if threaded => {
+                return self.tell("The active cell has a threaded comment", cx);
+            }
+            BarMode::Note => (mode, note.map(|n| n.text.clone()).unwrap_or_default()),
+            BarMode::NewComment if threaded => (BarMode::Reply, String::new()),
+            BarMode::NewComment if note.is_some() => {
+                return self.tell(
+                    "The active cell has a note; a cell has one or the other",
+                    cx,
+                );
+            }
+            BarMode::NewComment => (mode, String::new()),
+            _ if !threaded => return self.tell("The active cell has no threaded comment", cx),
+            BarMode::Reply => (mode, String::new()),
+            BarMode::Edit(_) => match self.state.comment_to_edit(self.state.active()) {
+                Ok((index, text)) => (BarMode::Edit(index), text),
+                Err(e) => return self.tell(&e, cx),
+            },
+        };
+        self.notes.mode = mode;
         self.notes.text = TextBuffer::new(text);
         self.notes.open = true;
         window.focus(&self.notes.focus);
+        cx.notify();
+    }
+
+    fn tell(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.notice = Some(Notice::info(text.to_owned()));
         cx.notify();
     }
 
@@ -89,18 +207,36 @@ impl Workbook {
         cx.notify();
     }
 
-    /// Puts the bar's text on the active cell as its note and closes the
-    /// bar; empty text takes the note off.
+    /// Puts the bar's text where its mode says and closes the bar. Empty
+    /// text takes a note off.
     fn save_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.notes.text.text().to_owned();
+        let mode = self.notes.mode;
         let mut result = Ok(());
-        self.update(cx, |s| result = s.set_note(&text));
+        self.update(cx, |s| {
+            result = match mode {
+                BarMode::Note => s.set_note(&text),
+                BarMode::NewComment => s.start_thread(&text),
+                BarMode::Reply => s.reply_to_thread(&text),
+                BarMode::Edit(index) => s.edit_thread_comment(index, &text),
+            }
+        });
         match result {
             Ok(()) => self.close_note_bar(window, cx),
             Err(e) => {
                 self.notice = Some(Notice::error(e));
                 cx.notify();
             }
+        }
+    }
+
+    /// The bar's Delete: the note, or the comment being edited (the whole
+    /// thread for its first).
+    fn delete_in_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.notes.mode {
+            BarMode::Note => self.delete_note(window, cx),
+            BarMode::Edit(index) => self.delete_comment(index, window, cx),
+            BarMode::NewComment | BarMode::Reply => {}
         }
     }
 
@@ -120,6 +256,31 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Deletes a comment of the active cell's thread, the whole thread
+    /// for the first.
+    fn delete_comment(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let mut result = Ok(());
+        self.update(cx, |s| result = s.delete_thread_comment(index));
+        if let Err(e) = result {
+            self.notice = Some(Notice::info(e));
+        }
+        if self.notes.open {
+            self.close_note_bar(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn toggle_resolved(&mut self, cx: &mut Context<Self>) {
+        let mut result = Ok(false);
+        self.update(cx, |s| result = s.toggle_thread_done());
+        self.notice = Some(match result {
+            Ok(true) => Notice::info("Thread resolved".to_owned()),
+            Ok(false) => Notice::info("Thread reopened".to_owned()),
+            Err(e) => Notice::info(e),
+        });
+        cx.notify();
+    }
+
     /// Remembers which cell the pointer is over, redrawing when that
     /// changes what note is shown.
     pub(super) fn hover_cell(&mut self, cell: CellRef, cx: &mut Context<Self>) {
@@ -134,13 +295,28 @@ impl Workbook {
         }
     }
 
-    /// The note actions, which work wherever the focus is.
+    /// The note and comment actions, which work wherever the focus is.
     pub(super) fn note_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &EditNote, window, cx| {
             this.open_note_bar(window, cx);
         }))
         .on_action(cx.listener(|this, _: &DeleteNote, window, cx| {
             this.delete_note(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &NewComment, window, cx| {
+            this.open_bar(BarMode::NewComment, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ReplyToComment, window, cx| {
+            this.open_bar(BarMode::Reply, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &EditComment, window, cx| {
+            this.open_bar(BarMode::Edit(0), window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteComment, window, cx| {
+            this.delete_comment(0, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ResolveComment, _, cx| {
+            this.toggle_resolved(cx);
         }))
     }
 
@@ -155,13 +331,15 @@ impl Workbook {
         !under && !self.state.is_row_hidden(cell.row) && !self.state.is_col_hidden(cell.col)
     }
 
-    /// A red mark in the corner of every cell with a note, and the note of
-    /// the cell the pointer rests on, positioned in the cell area.
+    /// A mark in the corner of every cell with a note or thread, and the
+    /// note of the cell the pointer rests on, or the thread the note bar is
+    /// working on, positioned in the cell area.
     pub(super) fn note_marks(&self, (w, h): (f32, f32)) -> Vec<Div> {
         let mut out = Vec::new();
         let Some(notes) = self.state.book.notes(self.state.sheet()) else {
             return out;
         };
+        let card = self.notes.on_thread().then(|| self.state.active());
         for (&cell, note) in notes {
             if !self.note_on_screen(cell) {
                 continue;
@@ -178,13 +356,13 @@ impl Workbook {
                     .top(px(y + 1.))
                     .w(px(MARK))
                     .h(px(MARK))
-                    .bg(if note.threaded {
-                        colors::thread_mark()
-                    } else {
-                        colors::error()
+                    .bg(match (note.threaded, note.done) {
+                        (true, true) => colors::muted(),
+                        (true, false) => colors::thread_mark(),
+                        (false, _) => colors::error(),
                     }),
             );
-            if self.hover == Some(cell) {
+            if self.hover == Some(cell) || card == Some(cell) {
                 let left = if right + 4. + POPUP_W <= w {
                     right + 4.
                 } else {
@@ -220,16 +398,25 @@ impl Workbook {
         if !self.notes.open {
             return None;
         }
-        let has_note = self.state.note_at(self.state.active()).is_some();
-        let row = Self::row("Note")
+        let mode = self.notes.mode;
+        let can_delete = match mode {
+            BarMode::Note => self.state.note_at(self.state.active()).is_some(),
+            BarMode::Edit(_) => true,
+            BarMode::NewComment | BarMode::Reply => false,
+        };
+        let delete = match mode {
+            BarMode::Edit(0) => "Delete Thread",
+            _ => "Delete",
+        };
+        let row = Self::row(mode.label())
             .child(self.render_note_field(window, cx))
             .child(div().w(px(8.)))
             .child(self.find_button("Save", true, cx, |this, window, cx| {
                 this.save_note(window, cx)
             }))
             .child(
-                self.find_button("Delete", has_note, cx, |this, window, cx| {
-                    this.delete_note(window, cx)
+                self.find_button(delete, can_delete, cx, |this, window, cx| {
+                    this.delete_in_bar(window, cx)
                 }),
             )
             .child(div().flex_1())
@@ -254,7 +441,9 @@ impl Workbook {
         let content = if focused {
             self.text_view(Surface::Field(TextTarget::Note), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
-            div().text_color(colors::muted()).child("Text of the note")
+            div()
+                .text_color(colors::muted())
+                .child(self.notes.mode.placeholder())
         } else {
             div()
                 .whitespace_nowrap()
@@ -288,10 +477,22 @@ impl Workbook {
 }
 
 /// A note as shown on hover: the author in bold, the text line by line,
-/// and each reply of a threaded comment after it.
+/// and for a thread the date, each reply after it, and whether it is
+/// resolved.
 fn note_body(note: &Note) -> Div {
     let mut body = div().flex().flex_col().gap_1();
-    body = body.child(entry(note.author.as_deref(), None, &note.text));
+    if note.threaded && note.done {
+        body = body.child(
+            div()
+                .text_color(colors::muted())
+                .child(SharedString::from("Resolved")),
+        );
+    }
+    body = body.child(entry(
+        note.author.as_deref(),
+        note.date.as_deref(),
+        &note.text,
+    ));
     for reply in &note.replies {
         body = body.child(
             div()
@@ -308,14 +509,21 @@ fn note_body(note: &Note) -> Div {
     body
 }
 
+/// A comment's heading: its author and when it was written, in local
+/// time (the file stamps UTC).
+fn heading(author: Option<&str>, date: Option<&str>) -> Option<String> {
+    let date = date.map(zcel_core::comment_time_shown);
+    match (author, date) {
+        (Some(a), Some(d)) => Some(format!("{a}  {d}")),
+        (Some(a), None) => Some(a.to_owned()),
+        (None, Some(d)) => Some(d),
+        (None, None) => None,
+    }
+}
+
 fn entry(author: Option<&str>, date: Option<&str>, text: &str) -> Div {
     let mut el = div().flex().flex_col();
-    let heading = match (author, date) {
-        (Some(a), Some(d)) => Some(format!("{a}  {}", d.get(..10).unwrap_or(d))),
-        (Some(a), None) => Some(a.to_owned()),
-        (None, Some(d)) => Some(d.get(..10).unwrap_or(d).to_owned()),
-        (None, None) => None,
-    };
+    let heading = heading(author, date);
     if let Some(heading) = heading {
         el = el.child(
             div()
@@ -336,5 +544,31 @@ mod tests {
     #[test]
     fn key_bindings_parse() {
         assert_eq!(key_bindings().len(), 1);
+    }
+
+    #[test]
+    fn the_cell_menu_offers_what_the_cell_allows() {
+        let labels = |note: Option<&Note>| context_items(note).len();
+        assert_eq!(labels(None), 2);
+        assert_eq!(labels(Some(&Note::new("x", None))), 2);
+        let thread = Note {
+            threaded: true,
+            ..Note::new("x", None)
+        };
+        assert_eq!(labels(Some(&thread)), 4);
+    }
+
+    #[test]
+    fn headings_show_when_in_local_time() {
+        let stamp = "2026-11-13T19:04:17.76";
+        let local = zcel_core::comment_time_shown(stamp);
+        assert_eq!(local.len(), 16, "date and time to the minute: {local}");
+        assert_eq!(
+            heading(Some("Ada"), Some(stamp)),
+            Some(format!("Ada  {local}"))
+        );
+        assert_eq!(heading(None, Some(stamp)), Some(local));
+        assert_eq!(heading(Some("Ada"), None).as_deref(), Some("Ada"));
+        assert_eq!(heading(None, None), None);
     }
 }

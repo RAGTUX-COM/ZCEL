@@ -848,6 +848,30 @@ fn rates_depreciation_and_securities() {
     ]);
 }
 
+/// The examples in Microsoft's documentation of the odd-period bond
+/// functions, rounded to the digits it gives.
+#[test]
+fn odd_first_and_last_periods() {
+    check(&[
+        (
+            "ROUND(ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1),6)",
+            "113.597717",
+        ),
+        (
+            "ROUND(ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0575,84.5,100,2,0),4)",
+            "0.0772",
+        ),
+        (
+            "ROUND(ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,2,0),7)",
+            "99.878286",
+        ),
+        (
+            "ROUND(ODDLYIELD(DATE(2008,4,20),DATE(2008,6,15),DATE(2007,12,24),0.0375,99.875,100,2,0),6)",
+            "0.045192",
+        ),
+    ]);
+}
+
 /// Excel 16.114's results for the database and engineering functions,
 /// the database ones over a table in a literal array.
 #[test]

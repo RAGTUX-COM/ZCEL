@@ -1,0 +1,359 @@
+//! Checks against Excel itself. Files Excel made live in
+//! `tests/fixtures/excel-oracle/`, written by
+//! `tools/oracle/windows/make-excel-files.ps1`:
+//!
+//! - `groupby.xlsx`: GROUPBY and PIVOTBY formulas, one per sheet, computed
+//!   by Excel; the `Formulas` sheet lists them.
+//! - `pivot-*.xlsx`: the corpus pivot table rearranged and refreshed by
+//!   Excel in each layout.
+//! - `threads-src.xlsx`: threaded comments and notes written by Excel.
+//! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
+//!   `tools/oracle/windows/make-bonds.ps1`.
+//!
+//! All but the threads are compared with zcel here, in every test run. The last
+//! test is ignored: it writes files for Excel to open into
+//! `ZCEL_ORACLE_DIR/zcel`, which `open-check.ps1` and `dump-content.ps1`
+//! then check (see tools/oracle/README.md):
+//!
+//! `ZCEL_ORACLE_DIR=dir cargo test -p zcel_io --test excel_oracle -- --ignored`
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use zcel_core::chart::{ChartType, SeriesPart};
+use zcel_core::{
+    Anchor, Book, CellRange, CellRef, DrawingKind, Follows, Marker, Note, PivotLayout,
+    PivotSubtotals,
+};
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle")
+}
+
+fn corpus(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/corpus")
+        .join(name)
+}
+
+fn at(s: &str) -> CellRef {
+    s.parse().unwrap()
+}
+
+fn out_dir() -> PathBuf {
+    let dir = PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR"));
+    let out = dir.join("zcel");
+    std::fs::create_dir_all(&out).unwrap();
+    out
+}
+
+/// zcel's values for every GROUPBY and PIVOTBY result against the values
+/// Excel computed and saved.
+#[test]
+fn groupby_and_pivotby_match_excel() {
+    let path = fixtures().join("groupby.xlsx");
+    let loaded = zcel_io::load(&path).unwrap();
+    let book = loaded.book;
+    let list = book.sheet_by_name("Formulas").unwrap();
+    let result = zcel_io::compare_with(&path, &book).unwrap();
+    println!(
+        "groupby.xlsx: {} cells compared, {} formulas, {} mismatches",
+        result.compared,
+        result.formulas,
+        result.mismatches.len()
+    );
+    let mut by_sheet: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for m in &result.mismatches {
+        by_sheet
+            .entry(m.sheet.clone())
+            .or_default()
+            .push(m.to_string());
+    }
+    for (sheet, ms) in &by_sheet {
+        let formula = (0..60)
+            .find(|&r| book.display(list, CellRef::new(r, 0)).as_deref() == Some(sheet.as_str()))
+            .and_then(|r| book.display(list, CellRef::new(r, 1)))
+            .unwrap_or_default();
+        println!("\n{sheet}: {formula}");
+        for m in ms.iter().take(12) {
+            println!("    {m}");
+        }
+        if ms.len() > 12 {
+            println!("    ... {} more", ms.len() - 12);
+        }
+    }
+    assert!(result.mismatches.is_empty());
+}
+
+/// zcel's ODDFPRICE, ODDFYIELD, ODDLPRICE and ODDLYIELD against 1,928
+/// results Excel computed: a grid over every frequency and basis, and
+/// random dates weighted to month ends.
+#[test]
+fn odd_period_bonds_match_excel() {
+    let path = fixtures().join("bonds.xlsx");
+    let result = zcel_io::compare_cached(&path).unwrap();
+    println!(
+        "bonds.xlsx: {} formulas, {} mismatches",
+        result.formulas,
+        result.mismatches.len()
+    );
+    for m in result.mismatches.iter().take(20) {
+        println!("    {m}");
+    }
+    assert!(result.formulas >= 1900, "{} formulas", result.formulas);
+    assert!(result.mismatches.is_empty());
+}
+
+fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
+    let pivot = &book.pivot_tables()[index];
+    (pivot.range.start.row..=pivot.range.end.row)
+        .map(|row| {
+            (pivot.range.start.col..=pivot.range.end.col)
+                .map(|col| {
+                    book.display(pivot.sheet, CellRef::new(row, col))
+                        .unwrap_or_default()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Every pivot table Excel arranged and refreshed, refreshed again by zcel:
+/// the grids must agree.
+#[test]
+fn pivot_layouts_match_excel() {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("pivot-")
+        })
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 12);
+    let mut failed = Vec::new();
+    for path in paths {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let mut book = zcel_io::load(&path).unwrap().book;
+        let excel = shown(&book, 0);
+        let excel_range = book.pivot_tables()[0].range;
+        let pivot = &book.pivot_tables()[0];
+        let settings = format!(
+            "layout {:?}, subtotals {:?}",
+            pivot.layout(),
+            pivot.subtotals()
+        );
+        if let Err(e) = book.refresh_pivot(0) {
+            println!("{file}: zcel refused a refresh: {e:?} ({settings})");
+            failed.push(file);
+            continue;
+        }
+        let ours = shown(&book, 0);
+        let range = book.pivot_tables()[0].range;
+        if ours == excel && range == excel_range {
+            println!("{file}: same ({} rows; {settings})", ours.len());
+            continue;
+        }
+        failed.push(file.clone());
+        println!("{file}: DIFFERENT ({settings}); Excel {excel_range}, zcel {range}");
+        for r in 0..excel.len().max(ours.len()) {
+            let e = excel.get(r).map(|v| v.join(" | ")).unwrap_or_default();
+            let z = ours.get(r).map(|v| v.join(" | ")).unwrap_or_default();
+            let mark = if e == z { " " } else { "*" };
+            println!("  {mark} excel: {e}");
+            if e != z {
+                println!("     zcel:  {z}");
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+fn sales() -> Book {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (cell, text) in [
+        ("A1", "Month"),
+        ("B1", "North"),
+        ("C1", "South"),
+        ("A2", "Jan"),
+        ("B2", "10"),
+        ("C2", "30"),
+        ("A3", "Feb"),
+        ("B3", "40"),
+        ("C3", "-5"),
+        ("A4", "Mar"),
+        ("B4", "25"),
+        ("C4", "15"),
+    ] {
+        book.set_input(sheet, at(cell), text).unwrap();
+    }
+    book
+}
+
+fn anchor(row: u32) -> Anchor {
+    Anchor::TwoCell {
+        from: Marker::new(4, 0, row, 0),
+        to: Marker::new(11, 0, row + 15, 0),
+        follows: Follows::MoveAndSize,
+        size: None,
+    }
+}
+
+/// Writes the files Excel is to open: charts, threads and pivot tables.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn write_files_for_excel() {
+    let out = out_dir();
+
+    // New charts, one kind per file, then every kind in one book.
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+    let mut all = sales();
+    for (i, kind) in ChartType::ALL.into_iter().enumerate() {
+        let mut book = sales();
+        let sheet = book.first_sheet();
+        let chart = book.chart_from_range(sheet, range, kind).unwrap();
+        book.add_drawing(sheet, anchor(1), DrawingKind::Chart(Arc::new(chart)), None)
+            .unwrap();
+        zcel_io::save(
+            &book,
+            sheet,
+            &out.join(format!("chart-new-{}.xlsx", kind.name())),
+        )
+        .unwrap();
+        let sheet = all.first_sheet();
+        let chart = all.chart_from_range(sheet, range, kind).unwrap();
+        all.add_drawing(
+            sheet,
+            anchor(1 + 16 * i as u32),
+            DrawingKind::Chart(Arc::new(chart)),
+            None,
+        )
+        .unwrap();
+    }
+    zcel_io::save(&all, all.first_sheet(), &out.join("chart-new-all.xlsx")).unwrap();
+
+    // Excel's charts edited: the second becomes each kind in turn, with a
+    // title, no legend and new values, and a pie chart is added.
+    let source = corpus("charts.xlsx");
+    for kind in ChartType::ALL {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let sheet = book.first_sheet();
+        let ids: Vec<_> = book.drawings(sheet).map(|d| d.id).collect();
+        let DrawingKind::Chart(second) = &book.drawings(sheet).nth(1).unwrap().kind else {
+            panic!("a chart")
+        };
+        let mut chart = (**second).clone();
+        chart.set_type(kind);
+        chart.set_title("Edited & retitled");
+        chart.legend = None;
+        chart
+            .set_series_input(0, SeriesPart::Values, "=Charts!$B$2:$B$6")
+            .unwrap();
+        assert!(book.set_chart(sheet, ids[1], chart));
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(5, 1));
+        let pie = book.chart_from_range(sheet, range, ChartType::Pie).unwrap();
+        book.add_drawing(sheet, anchor(20), DrawingKind::Chart(Arc::new(pie)), None);
+        zcel_io::save_as(
+            &book,
+            sheet,
+            &out.join(format!("chart-edited-{}.xlsx", kind.name())),
+            Some(&source),
+        )
+        .unwrap();
+    }
+
+    // Excel's threads and notes, edited in several ways.
+    let source = fixtures().join("threads-src.xlsx");
+    // After the fixture's own stamps (UTC), as a reply made now would be.
+    const DATE: &str = "2026-11-14T10:00:00.00";
+    let date = DATE;
+    type Edit = fn(&mut Book);
+    let edits: [(&str, Edit); 6] = [
+        ("untouched", |_| {}),
+        ("note-only", |b| {
+            let s = b.sheet_by_name("Budget").unwrap();
+            b.set_note(s, at("D4"), Some(Note::new("New note", Some("Cy"))));
+        }),
+        ("reply", |b| {
+            let s = b.sheet_by_name("Budget").unwrap();
+            assert!(b.reply_to_thread(s, at("B2"), "Cy", "Fixed it.", DATE));
+        }),
+        ("everything", |b| {
+            let s = b.sheet_by_name("Budget").unwrap();
+            assert!(b.edit_thread_comment(s, at("B2"), 0, "Is this right now?"));
+            assert!(b.reply_to_thread(s, at("B2"), "Cy", "Fixed it.", DATE));
+            assert!(b.set_thread_done(s, at("B2"), true));
+            assert!(b.start_thread(s, at("E5"), "Cy", "New thread", DATE));
+            b.set_note(s, at("D4"), Some(Note::new("New note", Some("Cy"))));
+            b.set_note(s, at("C3"), None);
+            b.set_note(s, at("F6"), Some(Note::new("Added note", Some("Cy"))));
+        }),
+        ("delete-threads", |b| {
+            let s = b.sheet_by_name("Budget").unwrap();
+            b.set_note(s, at("B2"), None);
+            b.set_note(s, at("C3"), None);
+        }),
+        ("other-sheet", |b| {
+            let s = b.sheet_by_name("Other").unwrap();
+            assert!(b.start_thread(s, at("B2"), "Cy", "Thread on Other", DATE));
+        }),
+    ];
+    for (name, edit) in edits {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        edit(&mut book);
+        let sheet = book.first_sheet();
+        zcel_io::save_as(
+            &book,
+            sheet,
+            &out.join(format!("threads-{name}.xlsx")),
+            Some(&source),
+        )
+        .unwrap();
+    }
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_note(s, at("A1"), Some(Note::new("A note", Some("Ada"))));
+    assert!(book.start_thread(s, at("B2"), "Ada", "First & <second>", date));
+    assert!(book.reply_to_thread(s, at("B2"), "Bob", "Line one\nline two", date));
+    zcel_io::save(&book, s, &out.join("threads-new.xlsx")).unwrap();
+
+    // The corpus pivot table rearranged by zcel.
+    let source = corpus("pivot.xlsx");
+    type Arrange = fn(&mut zcel_core::PivotTable);
+    let layouts: [(&str, Arrange); 6] = [
+        ("outline", |p| p.set_layout(PivotLayout::Outline)),
+        ("outline-bottom", |p| {
+            p.set_layout(PivotLayout::Outline);
+            p.set_subtotals(PivotSubtotals::Bottom);
+        }),
+        ("tabular", |p| p.set_layout(PivotLayout::Tabular)),
+        ("tabular-repeat-blank", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.set_repeat_labels(true);
+            p.set_blank_rows(true);
+        }),
+        ("tabular-none", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.set_subtotals(PivotSubtotals::Hidden);
+        }),
+        ("compact-blank", |p| p.set_blank_rows(true)),
+    ];
+    for (name, arrange) in layouts {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        book.arrange_pivot(0, arrange);
+        book.refresh_pivot(0).unwrap();
+        let sheet = book.first_sheet();
+        zcel_io::save_as(
+            &book,
+            sheet,
+            &out.join(format!("pivot-{name}.xlsx")),
+            Some(&source),
+        )
+        .unwrap();
+    }
+    println!("wrote {}", out.display());
+}

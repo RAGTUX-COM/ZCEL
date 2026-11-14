@@ -23,32 +23,260 @@ pub(crate) fn strip_prefixes(text: &str) -> String {
     formula::optional_params_from_file(&text)
 }
 
-/// Functions newer than the writer's own list of ones to prefix, which
-/// Excel does not recognise without `_xlfn.` in the file.
-const WRITER_LACKS: &[&str] = &["REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE"];
+/// Functions newer than Excel 2007, which Excel does not recognise
+/// without `_xlfn.` before them in a file, sorted. The writer prefixes
+/// most of these itself, but copies a formula that already holds a prefix
+/// untouched, so all of them are prefixed here: the writer's own list and
+/// the newer functions it lacks.
+const FUTURE: &[&str] = &[
+    "ACOT",
+    "ACOTH",
+    "AGGREGATE",
+    "ANCHORARRAY",
+    "ARABIC",
+    "ARRAYTOTEXT",
+    "BASE",
+    "BETA.DIST",
+    "BETA.INV",
+    "BINOM.DIST",
+    "BINOM.DIST.RANGE",
+    "BINOM.INV",
+    "BITAND",
+    "BITLSHIFT",
+    "BITOR",
+    "BITRSHIFT",
+    "BITXOR",
+    "BYCOL",
+    "BYROW",
+    "CEILING.MATH",
+    "CEILING.PRECISE",
+    "CHISQ.DIST",
+    "CHISQ.DIST.RT",
+    "CHISQ.INV",
+    "CHISQ.INV.RT",
+    "CHISQ.TEST",
+    "CHOOSECOLS",
+    "CHOOSEROWS",
+    "COMBINA",
+    "CONCAT",
+    "CONFIDENCE.NORM",
+    "CONFIDENCE.T",
+    "COT",
+    "COTH",
+    "COVARIANCE.P",
+    "COVARIANCE.S",
+    "CSC",
+    "CSCH",
+    "DAYS",
+    "DECIMAL",
+    "DROP",
+    "ERF.PRECISE",
+    "ERFC.PRECISE",
+    "EXPAND",
+    "EXPON.DIST",
+    "F.DIST",
+    "F.DIST.RT",
+    "F.INV",
+    "F.INV.RT",
+    "F.TEST",
+    "FIELDVALUE",
+    "FILTERXML",
+    "FLOOR.MATH",
+    "FLOOR.PRECISE",
+    "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT",
+    "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS.STAT",
+    "FORECAST.LINEAR",
+    "FORMULATEXT",
+    "GAMMA",
+    "GAMMA.DIST",
+    "GAMMA.INV",
+    "GAMMALN.PRECISE",
+    "GAUSS",
+    "GROUPBY",
+    "HSTACK",
+    "HYPGEOM.DIST",
+    "IFNA",
+    "IFS",
+    "IMAGE",
+    "IMCOSH",
+    "IMCOT",
+    "IMCSC",
+    "IMCSCH",
+    "IMSEC",
+    "IMSECH",
+    "IMSINH",
+    "IMTAN",
+    "ISFORMULA",
+    "ISOMITTED",
+    "ISOWEEKNUM",
+    "LAMBDA",
+    "LET",
+    "LOGNORM.DIST",
+    "LOGNORM.INV",
+    "MAKEARRAY",
+    "MAP",
+    "MAXIFS",
+    "MINIFS",
+    "MODE.MULT",
+    "MODE.SNGL",
+    "MUNIT",
+    "NEGBINOM.DIST",
+    "NORM.DIST",
+    "NORM.INV",
+    "NORM.S.DIST",
+    "NORM.S.INV",
+    "NUMBERVALUE",
+    "PDURATION",
+    "PERCENTILE.EXC",
+    "PERCENTILE.INC",
+    "PERCENTOF",
+    "PERCENTRANK.EXC",
+    "PERCENTRANK.INC",
+    "PERMUTATIONA",
+    "PHI",
+    "PIVOTBY",
+    "POISSON.DIST",
+    "PQSOURCE",
+    "QUARTILE.EXC",
+    "QUARTILE.INC",
+    "QUERYSTRING",
+    "RANDARRAY",
+    "RANK.AVG",
+    "RANK.EQ",
+    "REDUCE",
+    "REGEXEXTRACT",
+    "REGEXREPLACE",
+    "REGEXTEST",
+    "RRI",
+    "SCAN",
+    "SEC",
+    "SECH",
+    "SEQUENCE",
+    "SHEET",
+    "SHEETS",
+    "SINGLE",
+    "SKEW.P",
+    "SORTBY",
+    "STDEV.P",
+    "STDEV.S",
+    "SWITCH",
+    "T.DIST",
+    "T.DIST.2T",
+    "T.DIST.RT",
+    "T.INV",
+    "T.INV.2T",
+    "T.TEST",
+    "TAKE",
+    "TEXTAFTER",
+    "TEXTBEFORE",
+    "TEXTJOIN",
+    "TEXTSPLIT",
+    "TOCOL",
+    "TOROW",
+    "TRIMRANGE",
+    "UNICHAR",
+    "UNICODE",
+    "UNIQUE",
+    "VALUETOTEXT",
+    "VAR.P",
+    "VAR.S",
+    "VSTACK",
+    "WEBSERVICE",
+    "WEIBULL.DIST",
+    "WRAPCOLS",
+    "WRAPROWS",
+    "XLOOKUP",
+    "XMATCH",
+    "XOR",
+    "Z.TEST",
+];
 
-/// Formula text with `_xlfn.` before the calls of the functions in
-/// [`WRITER_LACKS`].
+/// Functions that also take `_xlws.` after `_xlfn.`.
+const WORKSHEET: &[&str] = &["FILTER", "SORT"];
+
+/// Formula text with `_xlfn.` (and `_xlws.`) before the calls of newer
+/// functions. Names are matched as the writer matches them: upper-case
+/// runs of letters, digits and dots followed by `(`, outside text, sheet
+/// names in quotes and brackets.
 fn future_prefixes(src: &str) -> String {
-    let mut out = src.to_owned();
-    for name in WRITER_LACKS {
-        let call = format!("{name}(");
-        let mut from = 0;
-        while let Some(i) = out[from..].find(&call) {
-            let at = from + i;
-            let starts_word = at == 0
-                || !out[..at]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
-            if starts_word {
-                out.insert_str(at, "_xlfn.");
-                from = at + "_xlfn.".len() + call.len();
-            } else {
-                from = at + call.len();
+    let bytes = src.as_bytes();
+    let mut out = String::with_capacity(src.len() + 16);
+    let mut copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            quote @ (b'"' | b'\'') => {
+                // Skip to the closing quote; doubled quotes stay inside.
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == quote {
+                        if bytes.get(i + 1) == Some(&quote) {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+                i += 1;
             }
+            b'[' => {
+                let mut depth = 0;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'[' => depth += 1,
+                        b']' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            c if c.is_ascii_uppercase() => {
+                let start = i;
+                while i < bytes.len()
+                    && (bytes[i].is_ascii_uppercase()
+                        || bytes[i].is_ascii_digit()
+                        || bytes[i] == b'.')
+                {
+                    i += 1;
+                }
+                let name = &src[start..i];
+                let starts_word = start == 0
+                    || !matches!(bytes[start - 1], b'_' | b'.')
+                        && !bytes[start - 1].is_ascii_alphanumeric();
+                if starts_word
+                    && bytes.get(i) == Some(&b'(')
+                    && (FUTURE.binary_search(&name).is_ok() || WORKSHEET.contains(&name))
+                {
+                    out.push_str(&src[copied..start]);
+                    out.push_str("_xlfn.");
+                    if WORKSHEET.contains(&name) {
+                        out.push_str("_xlws.");
+                    }
+                    copied = start;
+                }
+            }
+            c if c.is_ascii_alphanumeric() || c == b'_' || c == b'.' => {
+                // The rest of a word that does not start a name: a lower-case
+                // parameter, a prefix, a reference.
+                while i < bytes.len()
+                    && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'.'))
+                {
+                    i += 1;
+                }
+            }
+            _ => i += 1,
         }
     }
+    out.push_str(&src[copied..]);
     out
 }
 
@@ -255,24 +483,38 @@ mod tests {
     #[test]
     fn formula_text_to_and_from_files() {
         for (ours, file) in [
-            ("SUM(A1#)", "SUM(ANCHORARRAY(A1))"),
-            ("Data!B2#*2", "ANCHORARRAY(Data!B2)*2"),
+            ("SUM(A1#)", "SUM(_xlfn.ANCHORARRAY(A1))"),
+            ("Data!B2#*2", "_xlfn.ANCHORARRAY(Data!B2)*2"),
             ("{1,2;3,4}", "({1,2;3,4})"),
             ("SUM({1,2})", "SUM({1,2})"),
-            ("sort(a1:a3)", "SORT(A1:A3)"),
+            ("sort(a1:a3)", "_xlfn._xlws.SORT(A1:A3)"),
             // LAMBDA parameters, optional ones, and a function passed by
             // name, with the prefixes Excel stores them with.
             (
                 "LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))(5)",
-                "LAMBDA(_xlpm.x,_xlop.y,IF(ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(5)",
+                "_xlfn.LAMBDA(_xlpm.x,_xlop.y,IF(_xlfn.ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(5)",
             ),
-            ("MAP(A1:A3,SQRT)", "MAP(A1:A3,_xleta.SQRT)"),
+            ("MAP(A1:A3,SQRT)", "_xlfn.MAP(A1:A3,_xleta.SQRT)"),
             ("REGEXTEST(A1,\"x\")", "_xlfn.REGEXTEST(A1,\"x\")"),
             ("Apply(SQRT,16)", "Apply(_xleta.SQRT,16)"),
-            ("SUM(MAP(A1:A3,AddOne))", "SUM(MAP(A1:A3,AddOne))"),
+            ("SUM(MAP(A1:A3,AddOne))", "SUM(_xlfn.MAP(A1:A3,AddOne))"),
             (
                 "LET(f,LAMBDA(x,x*2),f(4))",
-                "LET(_xlpm.f,LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.f(4))",
+                "_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.f(4))",
+            ),
+            // Every newer function in a formula gets its prefix, not only
+            // the ones the writer lacks: it leaves a prefixed formula alone.
+            (
+                "GROUPBY(A1:A9,B1:B9,LAMBDA(x,XLOOKUP(1,x,x)))",
+                "_xlfn.GROUPBY(A1:A9,B1:B9,_xlfn.LAMBDA(_xlpm.x,_xlfn.XLOOKUP(1,_xlpm.x,_xlpm.x)))",
+            ),
+            (
+                "PIVOTBY(A1:A9,B1:B9,C1:C9,HSTACK(SUM,PERCENTOF),,,,,,FILTER(D1:D9,D1:D9))",
+                "_xlfn.PIVOTBY(A1:A9,B1:B9,C1:C9,_xlfn.HSTACK(_xleta.SUM,_xleta.PERCENTOF),,,,,,_xlfn._xlws.FILTER(D1:D9,D1:D9))",
+            ),
+            (
+                "IF(A1=\"SORT(x)\",'XLOOKUP(1)'!A1+VAR.S(B1:B2))",
+                "IF(A1=\"SORT(x)\",'XLOOKUP(1)'!A1+_xlfn.VAR.S(B1:B2))",
             ),
         ] {
             assert_eq!(to_file(ours), file);

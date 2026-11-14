@@ -97,12 +97,22 @@ metadata come from the generated side; the workbook and each worksheet
 are merged element by element (generated side wins for elements the book
 models, original kept for the rest); every other part is copied byte for
 byte with its relationships and content types. That covers charts,
-pictures, comments, pivot caches, the VBA project, document properties,
-printer settings and unknown extensions. `xl/calcChain.xml` is dropped,
-since Excel rebuilds it. Sheets are matched by the `sheetId` the file gave
+pictures, pivot caches, the VBA project, document properties, printer
+settings and unknown extensions. `xl/calcChain.xml` is dropped, since
+Excel rebuilds it. A sheet whose notes and threads changed since load
+(`Book::notes_changed`) gets its comments, threaded comments and note
+drawing written afresh (`package/threads.rs` adds the threads, with the
+placeholder note Excel pairs with each, and the persons part), keeping
+each comment's unmodelled mentions and extensions and the drawing's form
+controls and other shapes (`package/vml.rs`). A sheet whose notes did
+not change keeps those parts byte for byte. Sheets are matched by the `sheetId` the file gave
 them (`Book::file_sheet_id`), so a renamed sheet keeps its parts.
 Drawings and pivot tables are then applied over the result
-(`package/drawings.rs`, `package/pivots.rs`). The file is replaced through
+(`package/drawings.rs`, `package/pivots.rs`). A chart made in zcel gets a
+whole chart part from `package/chart_parts.rs`; a chart the file had is
+patched there instead (formulas in place, the title's text, the legend,
+and the plot area only when its plots changed), so formatting zcel does
+not model survives an edit. The file is replaced through
 a temporary file and rename, so a failed save leaves it intact.
 
 PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
@@ -296,6 +306,20 @@ there again.
 - **Editing aids** (`formula/editing.rs`): reference spans for colouring,
   signatures and completion, F4 toggling; reference shifting for
   inserted lines, moves and fills lives in `parse.rs`.
+- **Formula language** (`formula/locale.rs`): cells, the engine and files
+  only ever hold the invariant en-US form. `FormulaLocale` translates at
+  the editing boundary: `GridState` localises a cell's input when the
+  editor or formula bar shows it and delocalises the entry on commit
+  (decimal commas, `;` between arguments, array separators, localised
+  function names, `TRUE`/`FALSE` and error values; never strings, sheet
+  or defined names). The editing aids read localised text through the
+  same type. Function names come from `formula/locale_names.rs`, written
+  by `tools/formula_names/generate.py` from LibreOffice's translations
+  (MPL 2.0). The language is chosen under Formulas > Formula Language,
+  kept as `formula-language` in `settings.txt` in the configuration
+  directory, and otherwise follows the system's. `ZCEL_FORMULA_LOCALE`
+  overrides both at startup; a pick from the menu then takes over for
+  the rest of the run.
 
 ## Rendering
 

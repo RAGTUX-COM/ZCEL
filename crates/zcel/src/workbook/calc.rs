@@ -48,6 +48,8 @@ pub(super) fn menu() -> Menu {
             MenuItem::action("Calculate All", CalculateAll),
             MenuItem::separator(),
             MenuItem::action("Calculation Options…", CalculationOptions),
+            MenuItem::separator(),
+            super::settings::formula_language_menu(),
         ],
     }
 }

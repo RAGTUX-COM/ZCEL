@@ -98,6 +98,7 @@ fn is_modern(name: &str) -> bool {
             | "TRIMRANGE"
             | "GROUPBY"
             | "PIVOTBY"
+            | "PERCENTOF"
             | "ANCHORARRAY"
             | "SINGLE"
             | "VALUETOTEXT"

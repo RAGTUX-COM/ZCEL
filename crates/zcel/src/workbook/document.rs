@@ -371,6 +371,9 @@ impl Workbook {
                             wb.path = original.clone();
                             wb.file_modified = original.as_deref().and_then(modified);
                             wb.saved_revision = u64::MAX;
+                            // The notes read are the copy's, not the
+                            // original's the next save carries parts from.
+                            wb.state.book.forget_loaded_notes();
                             Self::remove_recovered(&copy);
                         } else {
                             wb.notice = load_notice(&path, &report);
@@ -539,15 +542,18 @@ impl Workbook {
             async move {
                 // Macros in the open file are carried over to the saved one.
                 let result = zcel_io::save_as(&book, sheet, &path, source.as_deref());
+                // The file just written is what the next save carries the
+                // comment parts over from, so its notes are these.
+                let saved_notes = result.is_ok().then(|| book.note_snapshot());
                 let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
                 let more_sheets = csv && book.sheet_count() > 1;
                 let formulas = csv && book.has_formulas(sheet);
                 let kept = book.sheet_name(sheet).to_owned();
-                (result, more_sheets, formulas, kept)
+                (result, saved_notes, more_sheets, formulas, kept)
             }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (result, more_sheets, formulas, kept) = write.await;
+            let (result, saved_notes, more_sheets, formulas, kept) = write.await;
             this.update_in(cx, |wb, window, cx| {
                 wb.saving = false;
                 let saved = match result {
@@ -567,6 +573,9 @@ impl Workbook {
                         let new_path = wb.path.as_deref() != Some(path.as_path());
                         wb.path = Some(path.clone());
                         wb.saved_revision = revision;
+                        if let Some(notes) = saved_notes {
+                            wb.state.book.remember_saved_notes(notes);
+                        }
                         wb.clear_recovery();
                         recent::remember(&path, cx);
                         if new_path {

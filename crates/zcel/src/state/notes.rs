@@ -1,7 +1,8 @@
-//! Notes in the grid: putting one on the active cell, taking it off, as
-//! undoable steps. Threaded comments are shown but left alone.
+//! Notes and threaded comments in the grid: putting a note on the active
+//! cell or taking it off, and starting, answering, editing, resolving and
+//! deleting a thread there, each as an undoable step.
 
-use zcel_core::{CellRef, Note, NoteSnapshot};
+use zcel_core::{Book, CellRef, Note, NoteSnapshot, SheetId};
 
 use super::{Change, GridState};
 
@@ -29,22 +30,63 @@ fn author() -> Option<String> {
         .filter(|u| !u.trim().is_empty())
 }
 
+/// Who new comments in a thread are by. A thread needs a name; Excel signs
+/// in as "Author" when it has none.
+pub(crate) fn comment_author() -> String {
+    author().unwrap_or_else(|| "Author".to_owned())
+}
+
+const THREADED: &str = "This cell has a threaded comment; use the comment commands";
+const NOT_THREADED: &str = "The active cell has no threaded comment";
+const NO_TEXT: &str = "A comment needs some text";
+const NO_COMMENT: &str = "The thread has no such comment";
+const NOT_YOURS: &str = "You can only edit your own comments";
+
+/// Refuses empty text for a comment.
+fn needs_text(text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        Err(NO_TEXT.to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+/// Who wrote comment `index` of a thread (0 is the first), if the thread
+/// has that comment.
+fn written_by(thread: &Note, index: usize) -> Option<Option<&str>> {
+    match index {
+        0 => Some(thread.author.as_deref()),
+        i => thread.replies.get(i - 1).map(|r| r.author.as_deref()),
+    }
+}
+
 impl GridState {
     /// The note on a cell of the current sheet.
     pub fn note_at(&self, at: CellRef) -> Option<&Note> {
         self.book.note_at(self.sheet, at)
     }
 
+    /// Finishes a cell entry in progress, which can take the view back to
+    /// the entry's own sheet and cell. An error, leaving the entry open
+    /// with its own error shown, if the entry cannot be written.
+    fn finish_entry(&mut self) -> Result<(), String> {
+        if self.commit() {
+            return Ok(());
+        }
+        Err(self
+            .error
+            .clone()
+            .unwrap_or_else(|| "Finish the cell entry first".to_owned()))
+    }
+
     /// Puts `text` on the active cell as a note, keeping the author of a
     /// note already there, as one undoable step. Empty text takes the note
     /// off. A threaded comment cannot be changed here.
     pub fn set_note(&mut self, text: &str) -> Result<(), String> {
-        if !self.commit() {
-            return Ok(());
-        }
+        self.finish_entry()?;
         let existing = self.note_at(self.active);
         if existing.is_some_and(|n| n.threaded) {
-            return Err("Threaded comments can\u{2019}t be edited in zcel yet".to_owned());
+            return Err(THREADED.to_owned());
         }
         let author = existing.and_then(|n| n.author.clone()).or_else(author);
         let note = (!text.trim().is_empty()).then(|| Note::new(text, author.as_deref()));
@@ -58,14 +100,10 @@ impl GridState {
     /// Takes the note off the active cell, as one undoable step. Says
     /// whether there was one it could take off.
     pub fn delete_note(&mut self) -> Result<bool, String> {
-        if !self.commit() {
-            return Ok(false);
-        }
+        self.finish_entry()?;
         match self.note_at(self.active) {
             None => return Ok(false),
-            Some(n) if n.threaded => {
-                return Err("Threaded comments can\u{2019}t be deleted in zcel yet".to_owned());
-            }
+            Some(n) if n.threaded => return Err(THREADED.to_owned()),
             Some(_) => {}
         }
         let before = NoteStep::capture(self);
@@ -73,6 +111,137 @@ impl GridState {
         self.book.set_note(self.sheet, self.active, None);
         self.record_notes(before, undo_len);
         Ok(true)
+    }
+
+    /// Starts a thread on the active cell, signed by the user, as one
+    /// undoable step. A cell has a note or a thread, not both.
+    pub fn start_thread(&mut self, text: &str) -> Result<(), String> {
+        needs_text(text)?;
+        // Finishing an entry can move the view, so the cell is read after.
+        self.finish_entry()?;
+        match self.note_at(self.active) {
+            Some(n) if n.threaded => {
+                return Err("The active cell has a comment already; reply to it".to_owned());
+            }
+            Some(_) => {
+                return Err("The active cell has a note; a cell has a note or a comment".to_owned());
+            }
+            None => {}
+        }
+        let author = comment_author();
+        let date = zcel_core::comment_time_now();
+        self.edit_thread(true, |book, sheet, at| {
+            book.start_thread(sheet, at, &author, text, &date)
+                .then_some(())
+                .ok_or_else(|| "The comment could not be started here".to_owned())
+        })
+    }
+
+    /// Replies to the thread on the active cell, as one undoable step.
+    pub fn reply_to_thread(&mut self, text: &str) -> Result<(), String> {
+        needs_text(text)?;
+        self.finish_entry()?;
+        let author = comment_author();
+        let date = zcel_core::comment_time_now();
+        self.edit_thread(false, |book, sheet, at| {
+            book.reply_to_thread(sheet, at, &author, text, &date)
+                .then_some(())
+                .ok_or_else(|| NOT_THREADED.to_owned())
+        })
+    }
+
+    /// Changes the text of one of the user's own comments in the thread on
+    /// the active cell (0 is the first), as one undoable step. As in Excel,
+    /// a comment someone else wrote cannot be edited.
+    pub fn edit_thread_comment(&mut self, index: usize, text: &str) -> Result<(), String> {
+        needs_text(text)?;
+        self.finish_entry()?;
+        let me = comment_author();
+        if let Some(thread) = self.note_at(self.active).filter(|n| n.threaded) {
+            match written_by(thread, index) {
+                None => return Err(NO_COMMENT.to_owned()),
+                Some(by) if by != Some(me.as_str()) => return Err(NOT_YOURS.to_owned()),
+                Some(_) => {}
+            }
+        }
+        self.edit_thread(false, |book, sheet, at| {
+            book.edit_thread_comment(sheet, at, index, text)
+                .then_some(())
+                .ok_or_else(|| NO_COMMENT.to_owned())
+        })
+    }
+
+    /// Deletes a comment of the thread on the active cell, the whole thread
+    /// for the first one, as one undoable step.
+    pub fn delete_thread_comment(&mut self, index: usize) -> Result<(), String> {
+        self.finish_entry()?;
+        self.edit_thread(false, |book, sheet, at| {
+            if index == 0 {
+                book.set_note(sheet, at, None);
+                Ok(())
+            } else {
+                book.delete_thread_reply(sheet, at, index)
+                    .then_some(())
+                    .ok_or_else(|| NO_COMMENT.to_owned())
+            }
+        })
+    }
+
+    /// Resolves the thread on the active cell, or reopens a resolved one,
+    /// as one undoable step. Says whether it is resolved now.
+    pub fn toggle_thread_done(&mut self) -> Result<bool, String> {
+        // Finishing an entry can move the view, so the thread is read after.
+        self.finish_entry()?;
+        let done = !self.note_at(self.active).is_some_and(|n| n.done);
+        self.edit_thread(false, |book, sheet, at| {
+            // False only when it already was so: nothing to change.
+            book.set_thread_done(sheet, at, done);
+            Ok(())
+        })?;
+        Ok(done)
+    }
+
+    /// The comment of the thread on `at` that "Edit Comment" opens: the
+    /// user's last comment there. As in Excel, users edit only their own
+    /// comments, so an error if they wrote none in the thread.
+    pub fn comment_to_edit(&self, at: CellRef) -> Result<(usize, String), String> {
+        let thread = self
+            .note_at(at)
+            .filter(|n| n.threaded)
+            .ok_or_else(|| NOT_THREADED.to_owned())?;
+        let me = comment_author();
+        let mine = |by: Option<&str>| by == Some(me.as_str());
+        if let Some(i) = thread
+            .replies
+            .iter()
+            .rposition(|r| mine(r.author.as_deref()))
+        {
+            return Ok((i + 1, thread.replies[i].text.clone()));
+        }
+        if mine(thread.author.as_deref()) {
+            return Ok((0, thread.text.clone()));
+        }
+        Err("You can only edit your own comments; reply to this thread instead".to_owned())
+    }
+
+    /// Changes the thread on the active cell with `change`, as one
+    /// undoable step: one the cell has, or with `starting` a new one.
+    /// Callers finish any cell entry first, as that can move the view. An
+    /// error, `change`'s own, if it could not make the change.
+    fn edit_thread(
+        &mut self,
+        starting: bool,
+        change: impl FnOnce(&mut Book, SheetId, CellRef) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let (sheet, at) = (self.sheet, self.active);
+        if !starting && !self.note_at(at).is_some_and(|n| n.threaded) {
+            return Err(NOT_THREADED.to_owned());
+        }
+        let before = NoteStep::capture(self);
+        let undo_len = self.undo.len();
+        change(&mut self.book, sheet, at)?;
+        self.record_notes(before, undo_len);
+        Ok(())
     }
 
     /// Makes a change to notes (from `before`) undoable: as part of the
@@ -136,7 +305,7 @@ mod tests {
         assert_eq!(state.note_at(at("B2")), None);
         assert_eq!(state.delete_note(), Ok(false));
 
-        // Threaded comments are left alone.
+        // The note commands leave a thread alone.
         let mut thread = Note::new("Question", Some("Bob"));
         thread.threaded = true;
         state.book.set_note(state.sheet(), at("B2"), Some(thread));
@@ -146,5 +315,168 @@ mod tests {
             state.note_at(at("B2")).map(|n| n.text.as_str()),
             Some("Question")
         );
+    }
+
+    #[test]
+    fn threads_are_started_answered_resolved_and_undone() {
+        let mut state = GridState::new(Book::new());
+        state.select(at("C3"), false);
+        assert!(state.reply_to_thread("No thread").is_err());
+        assert!(state.start_thread("  ").is_err());
+        assert_eq!(state.note_at(at("C3")), None);
+        state.start_thread("Why this number?").unwrap();
+        assert!(state.start_thread("Again").is_err());
+        let me = comment_author();
+        let thread = state.note_at(at("C3")).unwrap();
+        assert!(thread.threaded);
+        assert_eq!(thread.author.as_deref(), Some(me.as_str()));
+        assert_eq!(
+            state.comment_to_edit(at("C3")),
+            Ok((0, "Why this number?".to_owned()))
+        );
+
+        state.reply_to_thread("Because.").unwrap();
+        assert_eq!(
+            state.comment_to_edit(at("C3")),
+            Ok((1, "Because.".to_owned()))
+        );
+        state.edit_thread_comment(1, "Because of B2.").unwrap();
+        assert_eq!(state.toggle_thread_done(), Ok(true));
+        assert!(state.note_at(at("C3")).unwrap().done);
+        assert_eq!(state.toggle_thread_done(), Ok(false));
+        assert!(state.edit_thread_comment(5, "x").is_err());
+        assert!(state.set_note("A note").is_err(), "a thread is not a note");
+
+        // Each change is a step of its own.
+        state.undo();
+        assert!(state.note_at(at("C3")).unwrap().done);
+        state.undo();
+        state.undo();
+        assert_eq!(state.note_at(at("C3")).unwrap().replies[0].text, "Because.");
+        state.undo();
+        assert!(state.note_at(at("C3")).unwrap().replies.is_empty());
+        state.redo();
+        state.delete_thread_comment(1).unwrap();
+        assert!(state.note_at(at("C3")).unwrap().replies.is_empty());
+        state.delete_thread_comment(0).unwrap();
+        assert_eq!(state.note_at(at("C3")), None);
+        state.undo();
+        assert!(state.note_at(at("C3")).is_some());
+
+        // A note's cell takes no thread.
+        state.select(at("D4"), false);
+        state.set_note("Plain").unwrap();
+        assert!(state.start_thread("x").is_err());
+        assert!(state.reply_to_thread("x").is_err());
+        assert!(state.toggle_thread_done().is_err());
+    }
+
+    fn thread_by(author: &str, text: &str) -> Note {
+        let mut thread = Note::new(text, Some(author));
+        thread.threaded = true;
+        thread
+    }
+
+    #[test]
+    fn a_comment_waits_for_an_entry_that_cannot_be_written() {
+        let mut state = GridState::new(Book::new());
+        state.start_thread("Question").unwrap();
+        state.type_text("=SUM(1,");
+        let refused = state.reply_to_thread("An answer");
+        assert!(refused.is_err(), "the reply is not posted");
+        assert_eq!(refused.err().as_deref(), state.error());
+        assert!(state.note_at(at("A1")).unwrap().replies.is_empty());
+        assert!(state.set_note("x").is_err());
+        assert!(state.toggle_thread_done().is_err());
+        assert!(!state.note_at(at("A1")).unwrap().done);
+    }
+
+    #[test]
+    fn a_refused_comment_says_why() {
+        let mut state = GridState::new(Book::new());
+        assert_eq!(state.start_thread(" "), Err(NO_TEXT.to_owned()));
+        state.start_thread("Question").unwrap();
+        assert_eq!(state.reply_to_thread(""), Err(NO_TEXT.to_owned()));
+        assert_eq!(state.edit_thread_comment(0, ""), Err(NO_TEXT.to_owned()));
+        assert_eq!(
+            state.edit_thread_comment(3, "x"),
+            Err(NO_COMMENT.to_owned())
+        );
+        assert_eq!(state.delete_thread_comment(3), Err(NO_COMMENT.to_owned()));
+        // The same text again is no change and no error.
+        let undo = state.undo.len();
+        assert_eq!(state.edit_thread_comment(0, "Question"), Ok(()));
+        assert_eq!(state.undo.len(), undo);
+    }
+
+    #[test]
+    fn finishing_an_entry_elsewhere_comes_home_before_the_comment() {
+        let mut state = GridState::new(Book::new());
+        let first = state.sheet();
+        state.add_sheet();
+        let second = state.sheet();
+        state.switch_sheet(first);
+        state
+            .book
+            .set_note(first, at("A1"), Some(thread_by("Bob", "Home")));
+        state.type_text("=1+");
+        state.switch_sheet(second);
+        state.click(at("B2"), false);
+        let away = state.active();
+        let mut done = thread_by("Bob", "Away");
+        done.done = true;
+        state.book.set_note(second, away, Some(done));
+
+        // The entry is written and the view goes home first, so the
+        // thread toggled is the one on the entry's own cell.
+        assert_eq!(state.toggle_thread_done(), Ok(true));
+        assert_eq!(state.sheet(), first);
+        assert!(state.book.note_at(first, at("A1")).unwrap().done);
+        assert!(state.book.note_at(second, away).unwrap().done);
+
+        // Likewise a new thread goes on the entry's cell, though the cell
+        // in view had a note.
+        state.select(at("C3"), false);
+        state.type_text("=1+");
+        state.switch_sheet(second);
+        state.click(at("B2"), false);
+        let away = state.active();
+        state
+            .book
+            .set_note(second, away, Some(Note::new("A note", Some("Bob"))));
+        state.start_thread("New").unwrap();
+        assert_eq!(state.sheet(), first);
+        assert!(state.book.note_at(first, at("C3")).unwrap().threaded);
+    }
+
+    #[test]
+    fn only_your_own_comments_are_edited() {
+        let mut state = GridState::new(Book::new());
+        let me = comment_author();
+        let other = format!("{me} (someone else)");
+        state
+            .book
+            .set_note(state.sheet(), at("A1"), Some(thread_by(&other, "Theirs")));
+        assert_eq!(
+            state
+                .comment_to_edit(at("A1"))
+                .map(|(i, _)| i)
+                .map_err(|_| ()),
+            Err(())
+        );
+        assert_eq!(
+            state.edit_thread_comment(0, "Mine now"),
+            Err(NOT_YOURS.to_owned())
+        );
+        assert_eq!(state.note_at(at("A1")).unwrap().text, "Theirs");
+
+        state.reply_to_thread("Mine").unwrap();
+        assert_eq!(state.comment_to_edit(at("A1")), Ok((1, "Mine".to_owned())));
+        state.edit_thread_comment(1, "Mine, edited").unwrap();
+        assert_eq!(
+            state.note_at(at("A1")).unwrap().replies[0].text,
+            "Mine, edited"
+        );
+        assert!(state.comment_to_edit(at("B1")).is_err());
     }
 }

@@ -172,11 +172,20 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         }
     }
     settle_text(&mut out);
-    // A label sits indented by its depth: the table's layout says how
-    // far, whatever the cell had when the file was written.
+    // A label sits indented by the fields before it in its column: the
+    // table's layout says how far, whatever the cell had when the file
+    // was written.
     if at.col < body_left && at.row >= body_top {
         out.indent = Some(match line {
-            Some(PivotLine::Item { level }) => *level,
+            Some(PivotLine::Item { level } | PivotLine::Subtotal { level }) => {
+                match pivot.label_place(usize::from(*level)) {
+                    Some((col, indent)) if r.start.col + col == at.col => indent,
+                    Some(_) => 0,
+                    // Fields the table does not know: the compact form.
+                    None if matches!(line, Some(PivotLine::Item { .. })) => *level,
+                    None => 0,
+                }
+            }
             _ => 0,
         });
     }

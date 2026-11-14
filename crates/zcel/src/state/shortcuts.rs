@@ -19,12 +19,12 @@ impl GridState {
     /// cells other than their anchors are passed over. Without an edit in
     /// progress nothing happens, as in other spreadsheets.
     pub fn confirm_all(&mut self) {
-        let Some(editor) = &mut self.editor else {
+        let Some(text) = self.entry_input() else {
             return;
         };
-        let text = editor.buffer.text().to_owned();
         if let Some(src) = text.strip_prefix('=')
             && let Err(e) = self.book.check_formula(src)
+            && let Some(editor) = &mut self.editor
         {
             editor.kind = EditKind::Edit;
             editor.point = None;
@@ -144,8 +144,7 @@ impl GridState {
 
     /// Clear All: empties the selected cells and takes off their
     /// formatting, number formats, merged cells, conditional formats,
-    /// notes and hyperlinks, as one undoable step. Threaded comments stay,
-    /// as zcel cannot edit them yet.
+    /// notes, threaded comments and hyperlinks, as one undoable step.
     pub fn clear_all(&mut self) {
         if self.editor.is_some() || !self.commit() {
             return;
@@ -171,9 +170,9 @@ impl GridState {
             .notes(sheet)
             .map(|notes| {
                 notes
-                    .iter()
-                    .filter(|(at, note)| range.contains(**at) && !note.threaded)
-                    .map(|(at, _)| *at)
+                    .keys()
+                    .filter(|at| range.contains(**at))
+                    .copied()
                     .collect()
             })
             .unwrap_or_default();

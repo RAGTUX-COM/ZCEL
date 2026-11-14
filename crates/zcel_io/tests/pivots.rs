@@ -4,7 +4,10 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use zcel_core::{Aggregate, Book, CellRef, DataField, PivotField, PivotSource, PivotTable};
+use zcel_core::{
+    Aggregate, Book, CellRef, DataField, PivotField, PivotLayout, PivotLine, PivotSource,
+    PivotTable,
+};
 
 fn corpus(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -57,6 +60,7 @@ fn excels_pivot_table_is_read_and_a_refresh_gives_what_excel_gave() {
     assert_eq!(pivot.data[0].name, "Sum of Amount");
     assert_eq!(pivot.style.name.as_deref(), Some("PivotStyleLight16"));
     assert!(pivot.compact && pivot.unsupported.is_none());
+    assert_eq!(pivot.layout(), Some(zcel_core::PivotLayout::Compact));
 
     // The cells Excel filled in are the cells a refresh works out.
     let excel = shown(&book, 0);
@@ -246,6 +250,110 @@ fn a_rearranged_a_new_and_a_removed_table_are_written() {
     let read = zcel_io::load(&path).unwrap().book;
     assert_eq!(read.pivot_tables().len(), 1);
     assert_eq!(read.display(s, at("E4")).as_deref(), Some("3"));
+}
+
+#[test]
+fn a_new_layout_is_saved_in_the_tables_own_definition() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    book.arrange_pivot(0, |p| {
+        p.set_layout(PivotLayout::Tabular);
+        p.set_repeat_labels(true);
+    });
+    book.refresh_pivot(0).unwrap();
+    assert!(!book.pivot_tables()[0].rearranged);
+    assert_eq!(book.pivot_tables()[0].range.to_string(), "A3:E17");
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let table = part(&out, "xl/pivotTables/pivotTable1.xml").unwrap();
+    for wanted in [
+        r#"<location ref="A3:E17" firstHeaderRow="1" firstDataRow="2" firstDataCol="2"/>"#,
+        r#"<pivotField axis="axisRow" showAll="0" compact="0" outline="0">"#,
+        r#"compact="0""#,
+        r#"compactData="0""#,
+        "fillDownLabels=\"1\"",
+        // What the layout does not touch, Excel's own extension and
+        // revision id among it, stays.
+        "xpdl:pivotTableDefinition16",
+        r#"xr:uid="{00000000-0007-0000-0100-000000000000}""#,
+        r#"<pivotField dataField="1" showAll="0" compact="0" outline="0">"#,
+    ] {
+        assert!(table.contains(wanted), "{wanted} in {table}");
+    }
+    assert!(!table.contains(r#" outline="1""#));
+    let again = zcel_io::load(&out).unwrap().book;
+    let pivot = &again.pivot_tables()[0];
+    assert_eq!(pivot.layout(), Some(PivotLayout::Tabular));
+    assert!(pivot.repeats_labels());
+    assert_eq!(shown(&again, 0), shown(&book, 0));
+    assert_eq!(
+        shown(&again, 0)[15..25],
+        [
+            "North", "Pears", "80", "90", "170", "North", "Figs", "", "30", "30"
+        ]
+    );
+}
+
+#[test]
+fn a_new_layouts_lines_are_saved_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let compact = book.pivot_tables()[0].lines.clone();
+    book.arrange_pivot(0, |p| {
+        p.set_layout(PivotLayout::Tabular);
+        p.set_subtotals(zcel_core::PivotSubtotals::Bottom);
+        p.set_blank_rows(true);
+    });
+    book.refresh_pivot(0).unwrap();
+    let pivot = book.pivot_tables()[0].clone();
+    assert!(!pivot.rearranged);
+    assert_ne!(pivot.lines, compact);
+    assert!(
+        pivot
+            .lines
+            .iter()
+            .any(|l| matches!(l, PivotLine::Subtotal { .. }))
+    );
+    assert!(
+        pivot
+            .lines
+            .iter()
+            .any(|l| matches!(l, PivotLine::Blank { .. }))
+    );
+
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let table = part(&out, "xl/pivotTables/pivotTable1.xml").unwrap();
+    // The location and the items Excel reads it by agree.
+    let height = pivot.range.end.row - pivot.range.start.row + 1;
+    let count = height - pivot.header_rows;
+    assert!(
+        table.contains(&format!(r#"<rowItems count="{count}">"#)),
+        "{count} lines in {table}"
+    );
+    assert_eq!(
+        table.matches("<i ").count() + table.matches("<i>").count(),
+        count as usize + pivot.columns.len()
+    );
+    // Excel's own first lines: the first region with its first product,
+    // then its second.
+    assert!(table.contains(r#"<rowItems count="16"><i><x/><x/></i><i r="1"><x v="1"/></i>"#));
+    assert!(table.contains(r#"<i t="default"><x/></i><i t="blank"><x/></i>"#));
+
+    let again = zcel_io::load(&out).unwrap().book;
+    let read = &again.pivot_tables()[0];
+    assert_eq!(read.lines, pivot.lines);
+    assert_eq!(read.columns, pivot.columns);
+    assert_eq!(read.range, pivot.range);
+    assert_eq!(
+        (read.header_rows, read.label_cols),
+        (pivot.header_rows, pivot.label_cols)
+    );
+    assert_eq!(read.lines.len() as u32, count);
 }
 
 /// For checking by hand against a file Excel has just refreshed and

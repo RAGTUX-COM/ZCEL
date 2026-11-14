@@ -277,7 +277,9 @@ impl Workbook {
                 .child(separator())
                 .child(self.tool_dropdown(format, Some(96.), number_format_items, cx))
                 .child(self.tool_button(".0\u{2192}", false, IncreaseDecimal, cx))
-                .child(self.tool_button(".0\u{2190}", false, DecreaseDecimal, cx)),
+                .child(self.tool_button(".0\u{2190}", false, DecreaseDecimal, cx))
+                .child(separator())
+                .child(self.tool_dropdown("Chart", None, super::charts::insert_items, cx)),
         )
     }
 }

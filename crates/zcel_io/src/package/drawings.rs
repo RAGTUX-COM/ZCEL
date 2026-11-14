@@ -25,7 +25,9 @@ use crate::archive::Archive;
 const DRAWING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
 const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const CHART_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const DRAWING_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
+const CHART_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -294,7 +296,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
             }
             None => None,
         };
-        if original.is_none() && !book.drawings(sheet).any(is_picture) {
+        if original.is_none() && !book.drawings(sheet).any(is_whole) {
             continue;
         }
         let part = existing.clone().unwrap_or_else(|| {
@@ -338,18 +340,30 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
                     continue;
                 };
                 if let Some(new) = text(&mut zip, &chart_part)
-                    .and_then(|xml| crate::charts::with_formulas(&xml, &chart.formulas()))
+                    .and_then(|xml| super::chart_parts::patched(&xml, chart, book, sheet))
                 {
                     replaced.insert(chart_part, new.into_bytes());
                 }
             }
         }
+        let keeps = |drawing: &Drawing| {
+            drawing.source.as_ref().is_some_and(|(xml, _)| {
+                merged
+                    && original.is_some()
+                    && relationship_ids(xml).iter().all(|id| bound.contains(id))
+            })
+        };
+        // Chart parts the kept elements use, which a new chart cannot.
+        let mut claimed: HashSet<String> = book
+            .drawings(sheet)
+            .filter(|d| keeps(d))
+            .filter_map(|d| d.source.as_ref())
+            .flat_map(|(xml, _)| relationship_ids(xml))
+            .collect();
         let mut anchors: Vec<Child> = Vec::new();
         for drawing in book.drawings(sheet) {
             if let Some((xml, was)) = &drawing.source
-                && merged
-                && original.is_some()
-                && relationship_ids(xml).iter().all(|id| bound.contains(id))
+                && keeps(drawing)
             {
                 anchors.push(Child {
                     name: Tag::parse(xml).map(|t| t.name).unwrap_or_default(),
@@ -359,6 +373,50 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
                         moved(xml, &drawing.anchor)
                     },
                 });
+                continue;
+            }
+            if let DrawingKind::Chart(chart) = &drawing.kind {
+                let Some(xml) = super::chart_parts::part(chart, book, sheet) else {
+                    continue;
+                };
+                // An earlier save of this very chart may have left its part,
+                // the data in its caches perhaps since changed.
+                let held = part_rels.all().into_iter().find(|r| {
+                    r.kind == CHART_REL
+                        && !r.external
+                        && !claimed.contains(&r.id)
+                        && text(&mut zip, &r.part(dir_of(&part)))
+                            .is_some_and(|x| without_caches(&x) == without_caches(&xml))
+                });
+                let rid = match held {
+                    Some(rel) => {
+                        let name = rel.part(dir_of(&part));
+                        if text(&mut zip, &name).as_deref() != Some(xml.as_str()) {
+                            replaced.insert(name, xml.into_bytes());
+                        }
+                        rel.id
+                    }
+                    None => {
+                        let name = (1..)
+                            .map(|n| format!("xl/charts/chart{n}.xml"))
+                            .find(|name| !taken.contains(name))
+                            .expect("some number is free");
+                        taken.insert(name.clone());
+                        types.add_override(&name, CHART_TYPE);
+                        let target =
+                            format!("../charts/{}", name.rsplit('/').next().unwrap_or(&name));
+                        added.push((name, xml.into_bytes()));
+                        let rid = part_rels.fresh_id();
+                        part_rels.add(&rid, CHART_REL, &target);
+                        rid
+                    }
+                };
+                claimed.insert(rid.clone());
+                anchors.push(Child {
+                    name: "xdr:twoCellAnchor".to_owned(),
+                    xml: frame_xml(drawing, &rid, next_shape_id),
+                });
+                next_shape_id += 1;
                 continue;
             }
             let DrawingKind::Picture(picture) = &drawing.kind else {
@@ -517,8 +575,28 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
     rewrite_zip(&mut zip, replaced, &HashSet::new(), added)
 }
 
-fn is_picture(drawing: &Drawing) -> bool {
-    matches!(drawing.kind, DrawingKind::Picture(_))
+/// A chart part with the values it caches beside each formula left out.
+fn without_caches(xml: &str) -> String {
+    let mut out = xml.to_owned();
+    for name in ["c:strCache", "c:numCache"] {
+        let (open, close) = (format!("<{name}>"), format!("</{name}>"));
+        while let Some(start) = out.find(&open) {
+            let Some(end) = out[start..].find(&close).map(|e| start + e + close.len()) else {
+                break;
+            };
+            out.replace_range(start..end, "");
+        }
+    }
+    out
+}
+
+/// Whether the book holds all of a drawing, so that it can be written
+/// without the file it came from: a picture or a chart.
+fn is_whole(drawing: &Drawing) -> bool {
+    matches!(
+        drawing.kind,
+        DrawingKind::Picture(_) | DrawingKind::Chart(_)
+    )
 }
 
 /// Files `xml` as the new content of `name`: replacing the entry the
@@ -684,9 +762,10 @@ fn with_own_size(xml: &str, size: (i64, i64)) -> String {
     out
 }
 
-/// The anchor element of a picture made in zcel.
-fn picture_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
-    let (open, corners, close, size) = match drawing.anchor {
+/// The start of a new anchor element, its corners or place and size,
+/// its end, and the size it gives the object.
+fn anchor_parts(drawing: &Drawing) -> (String, String, &'static str, (i64, i64)) {
+    match drawing.anchor {
         Anchor::TwoCell {
             from,
             to,
@@ -731,15 +810,36 @@ fn picture_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
             "</xdr:absoluteAnchor>",
             size,
         ),
-    };
+    }
+}
+
+/// The name and alternative text attributes of a new object's `cNvPr`.
+fn names(drawing: &Drawing) -> String {
     let description = drawing
         .description
         .as_deref()
         .map(|d| format!(r#" descr="{}""#, escape(d)))
         .unwrap_or_default();
+    format!(r#"name="{}"{description}"#, escape(&drawing.name))
+}
+
+/// The anchor element of a chart made in zcel: a frame showing the
+/// chart part that `rid` names.
+fn frame_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
+    let (open, corners, close, _) = anchor_parts(drawing);
+    let chart_ns = super::chart_parts::CHART_NS;
     format!(
-        r#"{open}{corners}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{shape_id}" name="{name}"{description}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="{R_NS}" r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/>{close}"#,
-        name = escape(&drawing.name),
+        r#"{open}{corners}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape_id}" {names}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{chart_ns}"><c:chart xmlns:c="{chart_ns}" xmlns:r="{R_NS}" r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>{close}"#,
+        names = names(drawing),
+    )
+}
+
+/// The anchor element of a picture made in zcel.
+fn picture_xml(drawing: &Drawing, rid: &str, shape_id: u32) -> String {
+    let (open, corners, close, size) = anchor_parts(drawing);
+    format!(
+        r#"{open}{corners}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{shape_id}" {names}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="{R_NS}" r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/>{close}"#,
+        names = names(drawing),
         cx = size.0,
         cy = size.1,
     )

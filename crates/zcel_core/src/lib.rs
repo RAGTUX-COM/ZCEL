@@ -33,6 +33,9 @@ pub use book::{
     TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
 };
 pub use book::{
+    CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
+};
+pub use book::{
     FilterScope, OFFICE_THEME, TOTALS_FUNCTIONS, TableElement, TableFormat, TableInput, TableLooks,
     TableStyleDef, TotalsCell, TotalsFunction, builtin_table_styles, table_cell_look,
     under_table_look, valid_table_name,
@@ -40,8 +43,9 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::{
-    Aggregate, DataField, PivotError, PivotField, PivotLine, PivotOutput, PivotSnapshot,
-    PivotSource, PivotStyleInfo, PivotTable, pivot_cell_look, under_pivot_look,
+    Aggregate, DataField, PivotError, PivotField, PivotLayout, PivotLine, PivotOutput,
+    PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, pivot_cell_look,
+    under_pivot_look,
 };
 pub use book::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,

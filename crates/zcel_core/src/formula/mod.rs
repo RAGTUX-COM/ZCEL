@@ -4,6 +4,8 @@ mod editing;
 mod eval;
 mod functions;
 mod legacy;
+mod locale;
+mod locale_names;
 mod parse;
 mod structured;
 
@@ -13,6 +15,7 @@ pub use editing::{
 };
 
 pub use legacy::{NameIsMany, with_implicit_intersections};
+pub use locale::FormulaLocale;
 pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
 pub(crate) use eval::wildcard_span;

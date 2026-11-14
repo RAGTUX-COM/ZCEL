@@ -8,6 +8,7 @@ mod fill;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue,
     DEFAULT_ROW_POINTS, Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS,
@@ -57,6 +58,7 @@ mod tables;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 use notes::NoteStep;
+pub use pivots::PivotDesign;
 use pivots::PivotStep;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
@@ -312,13 +314,13 @@ impl Editor {
     }
 
     /// Whether a reference may be inserted at the caret: inside a formula,
-    /// right after an operator, `(` or `,`.
+    /// right after an operator, `(` or a list separator (`,` or `;`).
     fn wants_reference(&self) -> bool {
         let (before, _) = self.buffer.split_at_cursor();
         before.starts_with('=')
             && before
                 .trim_end()
-                .ends_with(['=', '(', ',', '+', '-', '*', '/', '^', '&', '<', '>'])
+                .ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>'])
     }
 
     /// Points at `range` on `sheet` (`None`: the entry's own sheet):
@@ -435,6 +437,9 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// The language formulas are shown and typed in; cells keep them in
+    /// the invariant (en-US) form.
+    formula_locale: FormulaLocale,
 }
 
 impl GridState {
@@ -498,6 +503,7 @@ impl GridState {
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
             digit_width: 7.,
+            formula_locale: FormulaLocale::default(),
             validating: validation::Validating::default(),
             conditional: Default::default(),
             stats: Default::default(),
@@ -956,9 +962,39 @@ impl GridState {
         }
         if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
             let formula = self.input(block.start).unwrap_or_default();
+            let formula = self.formula_locale.localize_input(formula);
             return Cow::Owned(format!("{{{formula}}}"));
         }
-        Cow::Borrowed(self.input(self.active).unwrap_or_default())
+        self.formula_locale
+            .localize_input(self.input(self.active).unwrap_or_default())
+    }
+
+    /// Shows and takes formulas in `locale` from now on. An entry in
+    /// progress is carried over into it.
+    pub fn set_formula_locale(&mut self, locale: FormulaLocale) {
+        if locale == self.formula_locale {
+            return;
+        }
+        if let Some(e) = &mut self.editor
+            && e.is_formula()
+        {
+            let invariant = self.formula_locale.delocalize_input(e.buffer.text());
+            let text = locale.localize_input(&invariant).into_owned();
+            e.buffer = TextBuffer::new(text);
+            e.point = None;
+        }
+        self.formula_locale = locale;
+    }
+
+    /// The entry being typed as a cell's input: a formula in the
+    /// invariant form, whatever language it was typed in.
+    pub(super) fn entry_input(&self) -> Option<String> {
+        let e = self.editor.as_ref()?;
+        Some(
+            self.formula_locale
+                .delocalize_input(e.buffer.text())
+                .into_owned(),
+        )
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
@@ -975,11 +1011,10 @@ impl GridState {
     /// formulas; its result fills the block whatever its size. Without an
     /// entry in progress it is just Enter.
     pub fn confirm_array(&mut self) {
-        let Some(editor) = &self.editor else {
+        let Some(text) = self.entry_input() else {
             self.confirm(true);
             return;
         };
-        let text = editor.buffer.text().to_owned();
         if !text.starts_with('=') {
             self.confirm(true);
             return;
@@ -2096,8 +2131,13 @@ impl GridState {
                 if self.refuse_entry() {
                     return;
                 }
-                let text = self.input(self.active).unwrap_or_default();
-                self.editor = Some(Editor::new(text, EditKind::Edit, (self.sheet, self.active)));
+                let input = self.input(self.active).unwrap_or_default();
+                let text = self.formula_locale.localize_input(input).into_owned();
+                self.editor = Some(Editor::new(
+                    &text,
+                    EditKind::Edit,
+                    (self.sheet, self.active),
+                ));
                 self.scroll_into_view(self.active);
             }
         }
@@ -2107,12 +2147,12 @@ impl GridState {
     /// editor open in Edit mode, when the formula has a syntax error.
     pub fn commit(&mut self) -> bool {
         self.go_home_to_edit();
-        let Some(editor) = &mut self.editor else {
+        let Some(text) = self.entry_input() else {
             return true;
         };
-        let text = editor.buffer.text().to_owned();
         if let Some(src) = text.strip_prefix('=')
             && let Err(e) = self.book.check_formula(src)
+            && let Some(editor) = &mut self.editor
         {
             editor.kind = EditKind::Edit;
             editor.point = None;

@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
+use zcel_core::chart::{Chart, ChartType};
 use zcel_core::{
-    Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows, Marker,
-    Picture,
+    Anchor, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows,
+    Marker, Picture,
 };
 
 use super::{Change, GridState};
@@ -86,6 +87,10 @@ impl Handle {
 
 /// The largest a picture is inserted at, in pixels at 100%.
 const MAX_INSERTED: f32 = 640.;
+
+/// The size a new chart is made at, in pixels at 100%: Excel's 5 by 3
+/// inches.
+const CHART_SIZE: (f32, f32) = (480., 288.);
 
 impl GridState {
     /// The current sheet's drawings, back to front.
@@ -346,6 +351,74 @@ impl GridState {
         id.is_some()
     }
 
+    /// What Insert Chart draws: the selection, or the block of data
+    /// around the active cell.
+    pub fn chart_scope(&self) -> CellRange {
+        if self.selection_is_cell() {
+            self.book.current_region(self.sheet, self.active())
+        } else {
+            self.selection()
+        }
+    }
+
+    /// Puts a chart of `kind` drawing the selection on the sheet, to the
+    /// right of the cells it draws, and selects it. One undoable step.
+    pub fn insert_chart(&mut self, kind: ChartType) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Err("Finish the entry first");
+        }
+        let scope = self.chart_scope();
+        let chart = self
+            .book
+            .chart_from_range(self.sheet, scope, kind)
+            .ok_or("Select the numbers to chart, with their headings if they have them")?;
+        let zoom = self.zoom();
+        let rect = Rect {
+            x: self.col_span(0, (scope.end.col + 2).min(zcel_core::MAX_COLS - 1)),
+            y: self.row_span(0, scope.start.row),
+            w: CHART_SIZE.0 * zoom,
+            h: CHART_SIZE.1 * zoom,
+        };
+        // A chart moves and sizes with its cells, as in Excel.
+        let like = Anchor::TwoCell {
+            from: Marker::default(),
+            to: Marker::default(),
+            follows: Follows::MoveAndSize,
+            size: None,
+        };
+        let anchor = self.anchor_at(&like, rect);
+        let before = DrawingStep::capture(self);
+        let id = self.book.add_drawing(
+            self.sheet,
+            anchor,
+            DrawingKind::Chart(Arc::new(chart)),
+            None,
+        );
+        self.drawing = id;
+        self.record_drawings(before);
+        Ok(())
+    }
+
+    /// The selected drawing's chart, if it is one.
+    pub fn selected_chart(&self) -> Option<(DrawingId, Arc<Chart>)> {
+        let drawing = self.selected_drawing()?;
+        match &drawing.kind {
+            DrawingKind::Chart(chart) => Some((drawing.id, chart.clone())),
+            _ => None,
+        }
+    }
+
+    /// Puts `chart` in place of what a chart drawing shows, as one
+    /// undoable step.
+    pub fn edit_chart(&mut self, id: DrawingId, chart: Chart) -> bool {
+        let before = DrawingStep::capture(self);
+        if !self.book.set_chart(self.sheet, id, chart) {
+            return false;
+        }
+        self.record_drawings(before);
+        true
+    }
+
     /// Makes a change to drawings (from `before`) an undoable step. Does
     /// nothing if they did not change.
     fn record_drawings(&mut self, before: DrawingStep) {
@@ -468,6 +541,61 @@ mod tests {
         let zoomed = state.drawing_rect(&anchor);
         assert!((zoomed.w - 2. * home.w).abs() < 0.01);
         assert_eq!(zoomed.x, state.col_span(0, 1));
+    }
+
+    #[test]
+    fn a_chart_is_made_from_the_selection_edited_and_undone() {
+        use zcel_core::chart::LegendPos;
+        let mut state = state();
+        for (cell, text) in [
+            ("B2", "Month"),
+            ("C2", "Sales"),
+            ("B3", "Jan"),
+            ("C3", "5"),
+            ("B4", "Feb"),
+            ("C4", "7"),
+        ] {
+            state.book.set_input(state.sheet(), at(cell), text).unwrap();
+        }
+        state.select(at("A9"), false);
+        assert!(
+            state.insert_chart(ChartType::Column).is_err(),
+            "nothing there"
+        );
+        assert_eq!(state.drawings().count(), 0);
+
+        state.select(at("C3"), false);
+        state.insert_chart(ChartType::Line).unwrap();
+        let (id, chart) = state.selected_chart().unwrap();
+        assert_eq!(chart.chart_type(), Some(ChartType::Line));
+        let values = chart.plots[0].series[0].values.as_ref().unwrap();
+        assert_eq!(values.formula.as_deref(), Some("Sheet1!$C$3:$C$4"));
+        // Beside the data, two columns to the right, at Excel's size.
+        let drawing = state.selected_drawing().unwrap();
+        assert_eq!(drawing.anchor.from(), Some(Marker::new(4, 0, 1, 0)));
+        let rect = state.anchor_rect(&drawing.anchor);
+        assert!((rect.w - 480.).abs() < 1. && (rect.h - 288.).abs() < 1.);
+
+        let mut edited = (*chart).clone();
+        edited.set_type(ChartType::Pie);
+        edited.set_title("Months");
+        edited.legend = Some(LegendPos::Top);
+        assert!(state.edit_chart(id, edited.clone()));
+        assert_eq!(*state.selected_chart().unwrap().1, edited);
+        state.undo();
+        assert_eq!(
+            state.book.drawing(state.sheet(), id).map(|d| &d.kind),
+            Some(&DrawingKind::Chart(chart))
+        );
+        state.redo();
+        assert_eq!(state.drawings().count(), 1);
+        state.select_drawing(Some(id));
+        assert!(state.delete_drawing());
+        state.undo();
+        state.undo();
+        state.undo();
+        assert_eq!(state.drawings().count(), 0, "the insert undone");
+        assert!(!state.edit_chart(id, edited), "gone");
     }
 
     #[test]

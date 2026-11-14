@@ -29,7 +29,7 @@ fn sort_order(a: &Value, b: &Value) -> Ordering {
 }
 
 /// A key that equal values (text ignoring case) share, for UNIQUE.
-fn unique_key(values: &[Value]) -> String {
+pub(super) fn unique_key(values: &[Value]) -> String {
     let mut key = String::new();
     for v in values {
         match v {
@@ -46,7 +46,7 @@ fn unique_key(values: &[Value]) -> String {
 }
 
 /// Whether a FILTER condition keeps its row or column.
-fn keeps(v: &Value) -> Result<bool> {
+pub(super) fn keeps(v: &Value) -> Result<bool> {
     match v {
         Value::Blank => Ok(false),
         Value::Number(n) => Ok(*n != 0.),
@@ -579,7 +579,7 @@ fn split_text(text: &str, delimiters: &[String], ignore_case: bool) -> Vec<Strin
 }
 
 /// `sort_order`, reversed for descending order, with blanks last either way.
-fn directed(a: &Value, b: &Value, ascending: bool) -> Ordering {
+pub(super) fn directed(a: &Value, b: &Value, ascending: bool) -> Ordering {
     match (a, b) {
         (Value::Blank, Value::Blank) => Ordering::Equal,
         (Value::Blank, _) => Ordering::Greater,

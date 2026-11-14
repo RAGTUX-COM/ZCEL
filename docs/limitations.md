@@ -42,13 +42,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   renaming a sheet, inserting or deleting rows and columns and the fill
   handle do not rewrite references inside a kept formula, so it can end up
   pointing at the wrong cells. Copying a kept cell pastes its text as text.
-- **Data-loss risk: notes on sheets with threaded comments.** On a sheet
-  that has threaded comments, the file's comment parts are kept as they
-  were, so notes added, changed or removed on that sheet in zcel are not
-  saved. zcel does not warn about this yet.
-- **Notes and comments.** Note boxes are placed by zcel's writer rather
-  than where the file had them. Threaded comments are shown but cannot be
-  edited. Notes can be edited on a single line only.
+- **Notes and comments.** On a sheet whose notes or threads changed, note
+  boxes are placed by zcel's writer rather than where the file had them.
+  Notes and threaded comments are edited on a single line. Edit Comment
+  changes only your own last reply, or the first comment if you wrote it;
+  other people's comments cannot be edited. Mentions cannot
+  be added, and a mention is dropped when its comment is edited.
+- **Data-loss risk: header and footer VML.** On a sheet whose notes or
+  threads changed, a VML drawing used by the header or footer is dropped.
+  Form controls in the sheet's own VML are kept, unless that VML is not
+  well-formed XML: then it is replaced by zcel's notes drawing and its form
+  controls are dropped, without a warning.
 - **External links.** References to other workbooks read the values cached
   in the file; zcel does not open the other workbook to update them. A
   reference to a workbook the file has no link part for cannot be made in
@@ -70,13 +74,34 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 ## Formulas and calculation
 
 - **Functions.** See [functions.md](functions.md) for the supported list.
-  Not implemented: GROUPBY, PIVOTBY and the odd-period bond functions
-  (ODDFPRICE, ODDFYIELD, ODDLPRICE, ODDLYIELD).
+- **GROUPBY and PIVOTBY.** Checked against 41 formulas computed by Excel
+  365 (header rows, labels, totals, empty cells). Not yet checked: shown
+  headers with two or more PIVOTBY column fields (each field's name goes
+  over the next value column), and Excel's quirks beyond those seen: a
+  text result from a group whose values include an empty cell makes the
+  whole formula `#VALUE!`, and a PIVOTBY of several value columns leaves
+  its grand total columns empty. Numeric functions over values with
+  empty cells were not compared. A custom LAMBDA's column is labelled
+  "LAMBDA".
+- **Odd-period bonds.** ODDFYIELD with a negative yield returns the
+  exact root, where Excel's iteration can stop a little short of it or
+  land on a value that is not a root (Excel's own ODDFPRICE then rejects
+  that yield). Positive yields, and the other three functions, matched
+  Excel in every case tried.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
-- **Locale.** Formulas are entered in English only: `,` separates
-  arguments, `.` is the decimal point and function names are English.
-  Number separators in formats stay en-US. Localised month and day names
+- **Formula language.** Only the cell editor and formula bar translate
+  formulas. The Name Manager, conditional formatting, data validation and
+  Find take and show en-US formulas. Function names are localised for
+  German, French, Spanish, Italian, Dutch and Portuguese only; the other
+  supported languages get the separators but English names. Argument
+  names in hints, structured-reference specifiers (`#Headers`) and the
+  newer error values (`#SPILL!`, `#CALC!`) stay English. Plain numbers
+  typed into cells still need a decimal point. None of this has
+  been checked against a localised Excel: the function names come from
+  LibreOffice's translations, and a name or separator may differ from
+  what Excel accepts in that language.
+- **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
 - **CELL("row")** without a reference returns the formula's own cell, where
   Excel uses the last changed cell.
@@ -136,8 +161,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Charts, drawings and pivot tables
 
-- **Charts** are drawn from their cells but cannot be created or edited
-  (type, series, titles). Data labels, trendlines, error bars, secondary
+- **Charts** can be made from a selection (column, bar, line, pie,
+  scatter, area), and their kind, title, legend and series ranges edited.
+  Series cannot be added or removed, and axes, colours and styles cannot
+  be edited. Changing a chart's kind rewrites its plot area, which drops
+  data labels, trendlines, error bars and secondary axes. Data labels, trendlines, error bars, secondary
   axes and 3-D depth are not drawn; radar, bubble, stock, surface and the
   newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
   sheets are kept but not shown. Text uses the window font.
@@ -153,8 +181,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   be copied, and a pasted picture comes in at its natural size.
 - **Sparklines** have no options dialog, and points are evenly spaced even
   with a date axis.
-- **Pivot tables** are refreshed and rearranged in the compact layout only.
-  Outline and tabular layouts, values down the rows, more than two column
+- **Pivot tables** are refreshed and rearranged in the compact, outline
+  and tabular layouts (checked against Excel only for compact). The
+  classic layout, values down the rows, more than two column
   fields, calculated and grouped fields, "show values as" and external
   sources are shown and kept but refused a refresh. There is no item
   sorting or filtering from the table, drill-down, slicers or pivot charts,
@@ -162,7 +191,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is refused.
 - **Data-loss risk: rearranged pivot tables.** A pivot table whose fields
   were rearranged in zcel is saved without per-field number formats and
-  custom captions until Excel rebuilds it.
+  custom captions until Excel rebuilds it. Its row and column items are
+  saved as a grand total only, so after reopening zcel shows a single
+  line until the table is refreshed in zcel or Excel. (A table whose
+  layout alone changed keeps its full row items.)
 
 ## Printing and PDF
 

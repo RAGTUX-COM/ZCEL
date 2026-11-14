@@ -1,15 +1,18 @@
-//! Pivot tables in the window: the PivotTable menu, and the dialog that
+//! Pivot tables in the window: the PivotTable menu and the cell menu's
+//! PivotTable items (among them the layout: Report Layout, Subtotals,
+//! Grand Totals, repeated labels and blank lines), and the dialog that
 //! says which fields go down the side, across the top, into the values
 //! and into the filters.
 
 use gpui::{
-    Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, SharedString, Window, actions, div,
-    prelude::*, px,
+    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, SharedString, Window, actions,
+    div, prelude::*, px,
 };
-use zcel_core::{Aggregate, DataField, PivotTable};
+use zcel_core::{Aggregate, DataField, PivotLayout, PivotSubtotals, PivotTable};
 
 use super::document::Notice;
 use super::{Cancel, Confirm, Workbook, colors, dialog};
+use crate::state::{GridState, PivotDesign};
 
 actions!(
     zcel,
@@ -21,6 +24,128 @@ actions!(
         RemovePivot
     ]
 );
+
+/// Lays the pivot table at the active cell out as `design` says.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct DesignPivot {
+    pub design: PivotDesign,
+}
+
+/// The layout commands, by submenu, as Excel's Design tab has them.
+fn design_menus() -> [(&'static str, Vec<(&'static str, PivotDesign)>); 3] {
+    use PivotDesign::{BlankRows, GrandTotals, Layout, RepeatLabels, Subtotals};
+    [
+        (
+            "Report Layout",
+            vec![
+                ("Show in Compact Form", Layout(PivotLayout::Compact)),
+                ("Show in Outline Form", Layout(PivotLayout::Outline)),
+                ("Show in Tabular Form", Layout(PivotLayout::Tabular)),
+                ("Repeat All Item Labels", RepeatLabels(true)),
+                ("Do Not Repeat Item Labels", RepeatLabels(false)),
+                ("Insert Blank Line after Each Item", BlankRows(true)),
+                ("Remove Blank Line after Each Item", BlankRows(false)),
+            ],
+        ),
+        (
+            "Subtotals",
+            vec![
+                ("Do Not Show Subtotals", Subtotals(PivotSubtotals::Hidden)),
+                (
+                    "Show All Subtotals at Bottom of Group",
+                    Subtotals(PivotSubtotals::Bottom),
+                ),
+                (
+                    "Show All Subtotals at Top of Group",
+                    Subtotals(PivotSubtotals::Top),
+                ),
+            ],
+        ),
+        (
+            "Grand Totals",
+            vec![
+                (
+                    "Off for Rows and Columns",
+                    GrandTotals {
+                        rows: false,
+                        cols: false,
+                    },
+                ),
+                (
+                    "On for Rows and Columns",
+                    GrandTotals {
+                        rows: true,
+                        cols: true,
+                    },
+                ),
+                (
+                    "On for Rows Only",
+                    GrandTotals {
+                        rows: true,
+                        cols: false,
+                    },
+                ),
+                (
+                    "On for Columns Only",
+                    GrandTotals {
+                        rows: false,
+                        cols: true,
+                    },
+                ),
+            ],
+        ),
+    ]
+}
+
+/// The layout submenus, each command ticked where the table at the
+/// active cell is laid out so (none when there is no `state`).
+fn design_items(state: Option<&GridState>) -> Vec<MenuItem> {
+    design_menus()
+        .into_iter()
+        .map(|(name, commands)| {
+            MenuItem::submenu(Menu {
+                name: name.into(),
+                items: commands
+                    .into_iter()
+                    .map(|(label, design)| {
+                        let on = state.and_then(|s| s.pivot_design_is(design)) == Some(true);
+                        MenuItem::Action {
+                            name: if on {
+                                format!("\u{2713} {label}")
+                            } else {
+                                format!("    {label}")
+                            }
+                            .into(),
+                            action: Box::new(DesignPivot { design }),
+                            os_action: None,
+                        }
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// The cell menu's PivotTable items, for a cell in a pivot table.
+pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
+    if state.active_pivot().is_none() {
+        return Vec::new();
+    }
+    let mut items = vec![
+        MenuItem::action("Refresh", RefreshPivot),
+        MenuItem::action("Fields…", PivotFields),
+        MenuItem::separator(),
+    ];
+    items.extend(design_items(Some(state)));
+    vec![
+        MenuItem::separator(),
+        MenuItem::submenu(Menu {
+            name: "PivotTable".into(),
+            items,
+        }),
+    ]
+}
 
 const DIALOG_W: f32 = 720.;
 const DIALOG_CONTEXT: &str = "PivotFields";
@@ -78,17 +203,22 @@ impl PivotUi {
 }
 
 pub(super) fn menu() -> Menu {
+    let mut items = vec![
+        MenuItem::action("Insert PivotTable", InsertPivotTable),
+        MenuItem::action("Fields…", PivotFields),
+        MenuItem::separator(),
+    ];
+    items.extend(design_items(None));
+    items.extend([
+        MenuItem::separator(),
+        MenuItem::action("Refresh", RefreshPivot),
+        MenuItem::action("Refresh All", RefreshAllPivots),
+        MenuItem::separator(),
+        MenuItem::action("Convert to Values", RemovePivot),
+    ]);
     Menu {
         name: "PivotTable".into(),
-        items: vec![
-            MenuItem::action("Insert PivotTable", InsertPivotTable),
-            MenuItem::action("Fields…", PivotFields),
-            MenuItem::separator(),
-            MenuItem::action("Refresh", RefreshPivot),
-            MenuItem::action("Refresh All", RefreshAllPivots),
-            MenuItem::separator(),
-            MenuItem::action("Convert to Values", RemovePivot),
-        ],
+        items,
     }
 }
 
@@ -175,6 +305,11 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &PivotFields, window, cx| {
             this.open_pivot_fields(window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &DesignPivot, _, cx| {
+            let mut result = Ok(());
+            this.update(cx, |s| result = s.design_pivot(action.design));
+            this.pivot_notice(result.map(|()| None), cx);
         }))
         .on_action(cx.listener(|this, _: &RemovePivot, _, cx| {
             let mut result = Ok(());

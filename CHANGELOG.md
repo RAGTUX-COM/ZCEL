@@ -73,8 +73,44 @@ pull request to build its artefacts regardless.
   including what can be lost on save, and an architecture overview. The
   README shows a screenshot.
 - An issue form for files that open or save wrongly.
+- GROUPBY and PIVOTBY, which summarise data by groups in a formula, with
+  totals, subtotals, sorting, filtering and any built-in or LAMBDA
+  aggregator, and the PERCENTOF function they use for shares of a total.
+- The odd-period bond functions ODDFPRICE, ODDFYIELD, ODDLPRICE and
+  ODDLYIELD, on the five day-count bases, matching what Excel computes
+  where it departs from its documentation (month-end schedules, bases 2
+  and 3, first coupons off maturity's schedule).
+- Locale-aware formula entry: formulas are shown and typed with the
+  formula language's decimal comma, `;` argument separator, array
+  separators and localised function names, TRUE/FALSE and error values
+  (German, French, Spanish, Italian, Dutch, Portuguese), while cells and
+  saved files keep the en-US form. Formulas > Formula Language chooses
+  the language, which defaults to the system's; `ZCEL_FORMULA_LOCALE`
+  overrides it.
+- Threaded comments can be started, replied to, edited, resolved,
+  reopened and deleted from the Edit and cell menus, each undoable, and
+  are saved with Excel's placeholder notes and persons part. Clear All
+  removes threads too.
+- Charts can be made and edited. Edit > Chart and the toolbar's Chart
+  dropdown make a column, bar, line, pie, scatter or area chart of the
+  selection, and Edit Chart changes a chart's kind, title, legend and
+  series ranges, with undo. New charts are saved into xlsx; an edited
+  chart keeps the formatting zcel does not model, except in the plot area
+  when its kind is changed.
+- Pivot tables are refreshed in the outline and tabular forms as well as
+  the compact one, with subtotals at the top or bottom of each group,
+  repeated item labels, blank lines and field-name headers. Report
+  Layout, Subtotals and Grand Totals commands in the PivotTable menu and
+  the cell menu switch them, each undoable, and a save writes the new
+  layout into the table's own definition.
 
 ### Fixed
+
+- Notes added, changed or removed on a sheet with threaded comments were
+  lost on save, and plain notes beside threads were not read.
+- Saved formulas that mixed REGEX functions with other newer functions
+  left the others without the `_xlfn.` prefix, so Excel showed `#NAME?`;
+  TRIMRANGE was never prefixed. Every newer function is now prefixed.
 
 - On Windows and Linux, Ctrl+V opened the Paste Special dialog instead of
   pasting. Paste Special is Ctrl+Alt+V there, and Cmd+Ctrl+V or

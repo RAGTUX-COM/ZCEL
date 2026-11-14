@@ -3,11 +3,54 @@
 //! fields and taking it away, each as one undoable step.
 
 use zcel_core::{
-    Aggregate, CellRange, CellRef, CellValue, DataField, PivotField, PivotSnapshot, PivotSource,
-    PivotTable,
+    Aggregate, CellRange, CellRef, CellValue, DataField, PivotField, PivotLayout, PivotSnapshot,
+    PivotSource, PivotSubtotals, PivotTable,
 };
 
 use super::{Change, GridState};
+
+/// A change to how a pivot table is laid out, as Excel's PivotTable
+/// Design tab offers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotDesign {
+    Layout(PivotLayout),
+    Subtotals(PivotSubtotals),
+    /// The grand total column (a total of each row) and row.
+    GrandTotals {
+        rows: bool,
+        cols: bool,
+    },
+    RepeatLabels(bool),
+    BlankRows(bool),
+}
+
+impl PivotDesign {
+    fn apply(self, pivot: &mut PivotTable) {
+        match self {
+            Self::Layout(layout) => pivot.set_layout(layout),
+            Self::Subtotals(subtotals) => pivot.set_subtotals(subtotals),
+            Self::GrandTotals { rows, cols } => {
+                pivot.row_grand_totals = rows;
+                pivot.col_grand_totals = cols;
+            }
+            Self::RepeatLabels(on) => pivot.set_repeat_labels(on),
+            Self::BlankRows(on) => pivot.set_blank_rows(on),
+        }
+    }
+
+    /// Whether `pivot` is laid out as this says already.
+    pub fn is_set(self, pivot: &PivotTable) -> bool {
+        match self {
+            Self::Layout(layout) => pivot.layout() == Some(layout),
+            Self::Subtotals(subtotals) => pivot.subtotals() == Some(subtotals),
+            Self::GrandTotals { rows, cols } => {
+                pivot.row_grand_totals == rows && pivot.col_grand_totals == cols
+            }
+            Self::RepeatLabels(on) => pivot.repeats_labels() == on,
+            Self::BlankRows(on) => pivot.blank_rows() == on,
+        }
+    }
+}
 
 /// Pivot tables to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
@@ -185,6 +228,22 @@ impl GridState {
         }
     }
 
+    /// Lays the pivot table at the active cell out as `design` says and
+    /// works it out again, as one undoable step.
+    pub fn design_pivot(&mut self, design: PivotDesign) -> Result<(), String> {
+        let index = self
+            .active_pivot()
+            .ok_or("Select a cell in a PivotTable first")?;
+        self.arrange_pivot(index, |p| design.apply(p))
+    }
+
+    /// Whether the pivot table at the active cell is laid out as `design`
+    /// says; `None` away from one.
+    pub fn pivot_design_is(&self, design: PivotDesign) -> Option<bool> {
+        let index = self.active_pivot()?;
+        Some(design.is_set(&self.book.pivot_tables()[index]))
+    }
+
     /// Takes away the pivot table at the active cell, leaving its cells
     /// as plain values. One undoable step.
     pub fn remove_pivot(&mut self) -> Result<(), String> {
@@ -240,7 +299,7 @@ fn ordinal(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zcel_core::Book;
+    use zcel_core::{Book, PivotLayout};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -382,6 +441,42 @@ mod tests {
             state.undo();
         }
         assert_eq!(state.book.sheet_count(), 1);
+    }
+
+    #[test]
+    fn the_layout_changes_from_the_active_cell_and_undoes() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let tabular = PivotDesign::Layout(PivotLayout::Tabular);
+        assert_eq!(state.pivot_design_is(tabular), Some(false));
+        assert_eq!(
+            state.pivot_design_is(PivotDesign::Layout(PivotLayout::Compact)),
+            Some(true)
+        );
+        state.design_pivot(tabular).unwrap();
+        assert_eq!(shown(&state, "A3"), "Region");
+        assert_eq!(state.pivot_design_is(tabular), Some(true));
+        assert!(!state.book.pivot_tables()[0].rearranged);
+        state
+            .design_pivot(PivotDesign::GrandTotals {
+                rows: true,
+                cols: false,
+            })
+            .unwrap();
+        assert_eq!(shown(&state, "A6"), "");
+        assert_eq!(state.book.pivot_tables()[0].range.to_string(), "A3:B5");
+        state.undo();
+        assert_eq!(shown(&state, "A6"), "Grand Total");
+        state.undo();
+        assert_eq!(shown(&state, "A3"), "Row Labels");
+        assert_eq!(state.pivot_design_is(tabular), Some(false));
+        state.redo();
+        assert_eq!(shown(&state, "A3"), "Region");
+        // Away from a table there is nothing to lay out.
+        state.select(at("F9"), false);
+        assert!(state.design_pivot(tabular).is_err());
+        assert_eq!(state.pivot_design_is(tabular), None);
     }
 
     #[test]

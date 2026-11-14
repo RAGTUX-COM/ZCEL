@@ -27,8 +27,8 @@ use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, Color, ColumnFilter, Condition, Criteria, Hyperlink,
-    LinkTarget, Note, Reply, SheetView,
+    AutoFilter, CellRange, CellRef, Color, ColumnFilter, CommentMeta, Condition, Criteria,
+    Hyperlink, LinkTarget, Note, Person, SheetView,
 };
 
 use crate::archive::Archive;
@@ -37,9 +37,12 @@ use crate::{Error, Format};
 mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
+mod chart_parts;
 pub(crate) mod drawings;
 pub(crate) mod pivots;
 pub(crate) mod sparklines;
+pub(crate) mod threads;
+mod vml;
 
 type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
@@ -198,13 +201,16 @@ pub(crate) fn sheet_file_ids(archive: &Archive) -> Vec<(String, u32)> {
 /// The `original` package with the parts of `generated` the book models
 /// merged in. `file_ids` gives, for each of the book's sheets in tab order
 /// (the order the generated package has them), the `sheetId` the original
-/// gave it, or `None` for a sheet made since. `target` decides whether the
+/// gave it, or `None` for a sheet made since; `keep_notes` marks the sheets
+/// whose comments, threads and their drawing stay as the original has them,
+/// the book's notes there being unchanged. `target` decides whether the
 /// result is macro-enabled; a VBA project the original has is dropped for
 /// a plain `.xlsx`.
 pub(crate) fn merge(
     original: &[u8],
     generated: &[u8],
     file_ids: &[Option<u32>],
+    keep_notes: &[bool],
     target: Format,
 ) -> Result<Vec<u8>, Error> {
     let mut orig = ZipArchive::new(Cursor::new(original)).map_err(zip_error)?;
@@ -368,7 +374,7 @@ pub(crate) fn merge(
     }
 
     // The sheets.
-    for (p, gen_sheet) in placed.iter().zip(&gen_sheets) {
+    for ((p, gen_sheet), &keep) in placed.iter().zip(&gen_sheets).zip(keep_notes) {
         let gen_xml = required(&mut built, &gen_sheet.part)?;
         let gen_xml = for_each_dxf_id(&gen_xml, |n| Some(n + offset));
         match p.original {
@@ -384,22 +390,45 @@ pub(crate) fn merge(
                     Some(xml) => Some(Rels::parse(&xml).ok_or_else(|| malformed(&rels_name))?),
                     None => None,
                 };
-                // Notes: the sheet's comments and their drawing are the book's
-                // to write, unless it has threaded comments, which stay as
-                // they were.
+                // Notes and threads: the sheet's comments, threaded comments
+                // and the drawing of the notes are the book's to write.
                 let has_rel = |suffix: &str| {
                     orig_rels
                         .as_deref()
                         .is_some_and(|xml| xml.contains(&format!("{suffix}\"")))
                 };
-                let owns_notes = !has_rel("/threadedComment")
-                    && (gen_xml.contains("<legacyDrawing ") || has_rel("/comments"));
+                // A sheet whose notes did not change keeps them as they were,
+                // with whatever else their drawing holds.
+                let owns_notes = !keep
+                    && (gen_xml.contains("<legacyDrawing ")
+                        || has_rel("/comments")
+                        || has_rel("/threadedComment"));
+                // The notes' drawing may hold form controls and other shapes
+                // too, which are kept: put into the drawing written for the
+                // notes, or, with no notes left, kept in the original's. A
+                // drawing that cannot be parsed is replaced, shapes and all.
+                let mut vml_others: Option<(String, Doc)> = None;
+                if owns_notes
+                    && let Some(part) = legacy_drawing_part(&orig_doc, orig_rels.as_deref())
+                    && let Some(xml) = text(&mut orig, &part)
+                    && let vml::Others::Kept(doc) = vml::others(&xml)
+                {
+                    vml_others = Some((part, doc));
+                }
+                let gen_has_vml = gen_xml.contains("<legacyDrawing ");
+                let keep_vml = vml_others.is_some() && !gen_has_vml;
                 let mut owned_types = vec!["/hyperlink"];
                 // Tables are the book's; `tables::prepare` sorts them out.
                 let mut also_owned: Vec<&str> = vec!["tableParts"];
                 if owns_notes {
-                    owned_types.extend(["/comments", "/vmlDrawing"]);
-                    also_owned.push("legacyDrawing");
+                    owned_types.extend(["/comments", "/threadedComment"]);
+                    if !keep_vml {
+                        owned_types.push("/vmlDrawing");
+                        also_owned.push("legacyDrawing");
+                    }
+                }
+                if keep_vml && let Some((part, doc)) = vml_others.take() {
+                    replaced.insert(part, vml::without_notes(&doc).into_bytes());
                 }
                 if let Some(xml) = orig_rels.as_deref().and_then(Rels::parse) {
                     for rel in xml.all() {
@@ -435,6 +464,27 @@ pub(crate) fn merge(
                         gen_rels, &mut built, &gen_types, &mut taken, &removed, &mut types,
                         &mut added,
                     )?;
+                    if let Some((orig_part, doc)) = vml_others
+                        && let Some(rel) = gen_rels
+                            .all()
+                            .into_iter()
+                            .find(|r| r.kind.ends_with("/vmlDrawing"))
+                    {
+                        let name = rel.part("xl/worksheets");
+                        if let Some((_, bytes)) = added.iter_mut().find(|(n, _)| *n == name) {
+                            let generated = String::from_utf8_lossy(bytes).into_owned();
+                            *bytes = vml::merge(&doc, &generated)
+                                .ok_or_else(|| malformed(&name))?
+                                .into_bytes();
+                        }
+                        // What the kept shapes refer to, under the new name.
+                        let orig_vml_rels = rels_part(&orig_part);
+                        if name != orig_part && has(&orig_names, &orig_vml_rels) {
+                            let bytes = bytes_of(&mut orig, &orig_vml_rels)?;
+                            removed.insert(orig_vml_rels);
+                            added.push((rels_part(&name), bytes));
+                        }
+                    }
                 }
                 let (gen_xml, rels_xml, _) = merge_sheet_rels(
                     orig_rels.as_deref(),
@@ -716,6 +766,38 @@ pub(crate) fn merge(
                 types.remove_part(part);
             }
             (None, _) => {}
+        }
+    }
+
+    // The persons threads are by: the book's, as the generated package
+    // lists them when it wrote threads, or else the original's.
+    if let Some(rel) = gen_rels
+        .all()
+        .into_iter()
+        .find(|r| r.kind.ends_with("/person"))
+    {
+        for rel in rels
+            .all()
+            .into_iter()
+            .filter(|r| r.kind.ends_with("/person"))
+        {
+            let part = rel.part("xl");
+            types.remove_part(&part);
+            removed.insert(part);
+        }
+        rels.remove(|r| r.kind.ends_with("/person"));
+        let part = rel.part("xl");
+        let bytes = bytes_of(&mut built, &part)?;
+        let id = rels.fresh_id();
+        rels.add(&id, &rel.kind, part.strip_prefix("xl/").unwrap_or(&part));
+        if let Some(content_type) = gen_types.type_of(&part) {
+            types.add_override(&part, &content_type);
+        }
+        if has(&orig_names, &part) {
+            removed.remove(&part);
+            replaced.insert(part, bytes);
+        } else {
+            added.push((part, bytes));
         }
     }
 
@@ -1897,25 +1979,29 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
 
 // ---- Notes -------------------------------------------------------------
 
-/// The notes of every worksheet in the package, by sheet name: legacy
-/// comments as notes, threaded comments with their replies. `None` if the
-/// package cannot be read.
-pub(crate) fn read_notes(archive: &Archive) -> Option<HashMap<String, Vec<(CellRef, Note)>>> {
+/// Notes and threads read from a package.
+pub(crate) struct ReadNotes {
+    /// Each worksheet's notes and threads, by sheet name.
+    pub(crate) sheets: HashMap<String, Vec<(CellRef, Note)>>,
+    /// Who the threads are by.
+    pub(crate) persons: Vec<Person>,
+}
+
+/// The notes of every worksheet in the package: legacy comments as notes,
+/// threaded comments with their replies, and the persons the threads are
+/// by. A thread's placeholder note, which Excel writes for versions that
+/// cannot read threads, is not a note of its own. `None` if the package
+/// cannot be read.
+pub(crate) fn read_notes(archive: &Archive) -> Option<ReadNotes> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
-    // Who wrote each threaded comment, by person id.
-    let persons: HashMap<String, String> = rels
-        .all()
-        .into_iter()
-        .filter(|r| r.kind.ends_with("/person"))
-        .filter_map(|r| archive.read_entry(&r.part("xl")))
-        .flat_map(|xml| children(&xml))
-        .filter_map(|p| {
-            let tag = Tag::parse(&p.xml)?;
-            Some((tag.get("id")?, tag.get("displayName")?))
-        })
-        .collect();
-    let mut out = HashMap::new();
+    let persons = threads::read_persons(
+        rels.all()
+            .into_iter()
+            .filter(|r| r.kind.ends_with("/person"))
+            .filter_map(|r| archive.read_entry(&r.part("xl"))),
+    );
+    let mut sheets = HashMap::new();
     for sheet in sheet_entries(&workbook, &rels) {
         let Some(sheet_rels) = archive
             .read_entry(&rels_part(&sheet.part))
@@ -1930,26 +2016,26 @@ pub(crate) fn read_notes(archive: &Archive) -> Option<HashMap<String, Vec<(CellR
                 .find(|r| r.kind.ends_with(suffix))
                 .map(|r| r.part("xl/worksheets"))
         };
-        let notes = if let Some(part) = part_of("/threadedComment") {
-            archive
-                .read_entry(&part)
-                .map_or_else(Vec::new, |xml| threaded_notes(&xml, &persons))
-        } else if let Some(part) = part_of("/comments") {
-            archive
-                .read_entry(&part)
-                .map_or_else(Vec::new, |xml| legacy_notes(&xml))
-        } else {
-            Vec::new()
-        };
+        let mut notes = part_of("/threadedComment")
+            .and_then(|part| archive.read_entry(&part))
+            .map_or_else(Vec::new, |xml| threads::read_threads(&xml, &persons));
+        if let Some(xml) = part_of("/comments").and_then(|part| archive.read_entry(&part)) {
+            let threaded: HashSet<CellRef> = notes.iter().map(|(at, _)| *at).collect();
+            notes.extend(legacy_notes(&xml).into_iter().filter(|(at, note)| {
+                !threaded.contains(at)
+                    && !note.author.as_deref().is_some_and(|a| a.starts_with("tc="))
+            }));
+        }
         if !notes.is_empty() {
-            out.insert(sheet.name, notes);
+            sheets.insert(sheet.name, notes);
         }
     }
-    Some(out)
+    Some(ReadNotes { sheets, persons })
 }
 
 /// Notes from a comments part. Excel writes the author in bold as the
-/// first run, "Author:" and a line break; that prefix is taken off.
+/// first run, "Author:" and a line break; that prefix is taken off. Each
+/// note keeps its runs as the file had them (see [`CommentMeta::kept`]).
 fn legacy_notes(xml: &str) -> Vec<(CellRef, Note)> {
     let Some(doc) = Doc::parse(xml) else {
         return Vec::new();
@@ -1974,10 +2060,12 @@ fn legacy_notes(xml: &str) -> Vec<(CellRef, Note)> {
                 .and_then(|i| authors.get(i))
                 .filter(|a| !a.is_empty())
                 .cloned();
+            let element = children(&c.xml)
+                .into_iter()
+                .find(|t| local(&t.name) == "text");
             // Excel breaks lines with CR LF; the book keeps LF.
-            let mut text = children(&c.xml)
-                .iter()
-                .find(|t| local(&t.name) == "text")
+            let mut text = element
+                .as_ref()
                 .map(|t| runs_text(&t.xml).replace("\r\n", "\n"))
                 .unwrap_or_default();
             if let Some(a) = &author
@@ -1985,74 +2073,30 @@ fn legacy_notes(xml: &str) -> Vec<(CellRef, Note)> {
             {
                 text = rest.strip_prefix('\n').unwrap_or(rest).to_owned();
             }
+            // The runs as the file has them, written back while the text
+            // stays as read: a note Excel wrote with no author line, or
+            // in fonts of its own, keeps them. Only runs in the default
+            // namespace fit the part the writer makes.
+            let runs = element
+                .filter(|t| t.name == "text")
+                .and_then(|t| split_element(&t.xml).map(|(_, inner)| inner.to_owned()))
+                .filter(|runs| !runs.is_empty())
+                .unwrap_or_default();
+            let meta = CommentMeta {
+                kept_text: if runs.is_empty() {
+                    String::new()
+                } else {
+                    text.clone()
+                },
+                kept: runs,
+                ..CommentMeta::default()
+            };
             Some((
                 at,
                 Note {
                     author,
-                    text,
-                    replies: Vec::new(),
-                    threaded: false,
-                },
-            ))
-        })
-        .collect()
-}
-
-/// Notes from a threaded comments part: each conversation's first comment
-/// with its replies in order.
-fn threaded_notes(xml: &str, persons: &HashMap<String, String>) -> Vec<(CellRef, Note)> {
-    struct Comment {
-        id: String,
-        parent: Option<String>,
-        at: Option<CellRef>,
-        author: Option<String>,
-        date: Option<String>,
-        text: String,
-    }
-    let Some(doc) = Doc::parse(xml) else {
-        return Vec::new();
-    };
-    let comments: Vec<Comment> = doc
-        .children_named("threadedComment")
-        .filter_map(|c| {
-            let tag = Tag::parse(&c.xml)?;
-            Some(Comment {
-                id: tag.get("id").unwrap_or_default(),
-                parent: tag.get("parentId"),
-                at: tag.get("ref").and_then(|r| r.parse().ok()),
-                author: tag.get("personId").and_then(|p| persons.get(&p)).cloned(),
-                date: tag.get("dT"),
-                text: children(&c.xml)
-                    .iter()
-                    .find(|t| local(&t.name) == "text")
-                    .map(|t| inner_text(&t.xml).replace("\r\n", "\n"))
-                    .unwrap_or_default(),
-            })
-        })
-        .collect();
-    comments
-        .iter()
-        .filter(|c| c.parent.is_none())
-        .filter_map(|root| {
-            let mut replies: Vec<&Comment> = comments
-                .iter()
-                .filter(|c| c.parent.as_deref() == Some(&root.id))
-                .collect();
-            replies.sort_by(|a, b| a.date.cmp(&b.date));
-            Some((
-                root.at?,
-                Note {
-                    author: root.author.clone(),
-                    text: root.text.clone(),
-                    replies: replies
-                        .into_iter()
-                        .map(|r| Reply {
-                            author: r.author.clone(),
-                            text: r.text.clone(),
-                            date: r.date.clone(),
-                        })
-                        .collect(),
-                    threaded: true,
+                    meta,
+                    ..Note::new(text, None)
                 },
             ))
         })
@@ -2126,6 +2170,15 @@ fn bring_sheet_parts(
         }
     }
     Ok(())
+}
+
+/// The VML part a worksheet's `legacyDrawing` refers to, the drawing its
+/// notes are in.
+fn legacy_drawing_part(sheet: &Doc, rels: Option<&str>) -> Option<String> {
+    let id = Tag::parse(&sheet.child("legacyDrawing")?.xml)?.get("r:id")?;
+    let rel = Rels::parse(rels?)?.by_id(&id)?;
+    rel.target_mode_internal()
+        .then(|| rel.part("xl/worksheets"))
 }
 
 /// A part name like `part` not in `taken`: the number before its extension

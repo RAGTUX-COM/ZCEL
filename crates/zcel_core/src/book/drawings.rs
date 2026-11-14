@@ -402,6 +402,29 @@ impl Book {
             .is_some()
     }
 
+    /// Puts `chart` in place of what a chart drawing shows. Says whether
+    /// the drawing is a chart.
+    pub fn set_chart(&mut self, sheet: SheetId, id: DrawingId, chart: Chart) -> bool {
+        match self.drawing_mut(sheet, id) {
+            Some(drawing) if matches!(drawing.kind, DrawingKind::Chart(_)) => {
+                drawing.kind = DrawingKind::Chart(Arc::new(chart));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The accent colours of the book's theme, which a new chart's series
+    /// take in turn.
+    pub fn chart_accents(&self) -> [u32; 6] {
+        self.chart_accents
+    }
+
+    /// Sets the accent colours of the theme the book's file has.
+    pub fn set_chart_accents(&mut self, accents: [u32; 6]) {
+        self.chart_accents = accents;
+    }
+
     /// Takes a drawing off its sheet.
     pub fn remove_drawing(&mut self, sheet: SheetId, id: DrawingId) -> Option<Drawing> {
         let items = &mut self.grid_mut(sheet)?.drawings.items;

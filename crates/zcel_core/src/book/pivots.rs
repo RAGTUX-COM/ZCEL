@@ -2,12 +2,17 @@
 //! which works its cells out again from the data it summarises.
 //!
 //! A file's pivot table comes with its cells already filled in, so
-//! showing it needs only the cells. Refreshing lays it out as Excel's
-//! compact form does: row fields down one column, each level indented
-//! under the one before with its subtotal on its own line, column fields
-//! across the top, a grand total row and column. Layouts zcel does not
-//! work out (the tabular and outline forms, several value fields under
-//! column fields) are refused rather than guessed.
+//! showing it needs only the cells. Refreshing lays it out in the form
+//! each row field asks for, as Excel does: compact (the next field's
+//! labels in the same column, indented), outline (a column for each
+//! field, each item on a line of its own above the items under it) or
+//! tabular (a column for each field, an item on the line of the first
+//! item under it). Subtotals go on an item's own line or on a line of
+//! their own under its group; labels can be repeated down a group and a
+//! blank line left after it. Column fields go across the top, with a
+//! grand total row and column. Layouts zcel does not work out (several
+//! value fields under column fields, the classic layout) are refused
+//! rather than guessed.
 
 use std::collections::BTreeMap;
 
@@ -149,7 +154,7 @@ impl NumberOr for CellValue {
 }
 
 /// One column of the source data.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PivotField {
     pub name: String,
     /// The values it takes, as text, in the order the pivot table lists
@@ -159,6 +164,62 @@ pub struct PivotField {
     pub hidden: Vec<String>,
     /// Outer levels show a subtotal for each of this field's items.
     pub subtotal: bool,
+    /// Each item's label has a line of its own above the items under it
+    /// (the outline and compact forms); when not, the label goes on the
+    /// line of the first item under it (the tabular form).
+    pub outline: bool,
+    /// The next field's labels go in this field's column, indented under
+    /// its own (the compact form). Only with `outline`.
+    pub compact: bool,
+    /// A subtotal goes on the item's own line rather than on a line of
+    /// its own under the item's group. Only with `outline`.
+    pub subtotal_top: bool,
+    /// A blank line after each item's group (`insertBlankRow`).
+    pub blank_row: bool,
+    /// The item's label is repeated on every line of its group, where it
+    /// has a column of its own (`fillDownLabels`).
+    pub repeat_labels: bool,
+}
+
+impl Default for PivotField {
+    /// A field as Excel makes one: compact, subtotals shown at the top.
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            items: Vec::new(),
+            hidden: Vec::new(),
+            subtotal: true,
+            outline: true,
+            compact: true,
+            subtotal_top: true,
+            blank_row: false,
+            repeat_labels: false,
+        }
+    }
+}
+
+impl PivotField {
+    /// Whether this field's labels are in the compact form: the next
+    /// field's go under them in the same column.
+    pub const fn is_compact(&self) -> bool {
+        self.outline && self.compact
+    }
+}
+
+/// The forms Excel's Report Layout command offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotLayout {
+    Compact,
+    Outline,
+    Tabular,
+}
+
+/// Where Excel's Subtotals command puts the subtotals of row fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PivotSubtotals {
+    Hidden,
+    Top,
+    Bottom,
 }
 
 /// A field summed up in the table's body.
@@ -179,6 +240,10 @@ pub enum PivotLine {
     },
     /// The subtotal of an item at `level`.
     Subtotal {
+        level: u8,
+    },
+    /// The blank line after the group of an item at `level`.
+    Blank {
         level: u8,
     },
     Grand,
@@ -227,8 +292,14 @@ pub struct PivotTable {
     pub row_grand_totals: bool,
     /// A total of every column at the bottom.
     pub col_grand_totals: bool,
-    /// The compact form, which is the one zcel lays out.
+    /// The form new fields get (`compact`, `outline`), and whether the
+    /// value fields' labels follow the compact and outline forms
+    /// (`compactData`, `outlineData`): kept to write back. The layout
+    /// itself is each field's.
     pub compact: bool,
+    pub outline: bool,
+    pub compact_data: bool,
+    pub outline_data: bool,
     /// The rows of headers above the body and the columns of labels left
     /// of it, as the file last laid it out.
     pub header_rows: u32,
@@ -276,6 +347,9 @@ impl PivotTable {
             row_grand_totals: true,
             col_grand_totals: true,
             compact: true,
+            outline: true,
+            compact_data: true,
+            outline_data: true,
             header_rows: 1,
             label_cols: 1,
             lines: Vec::new(),
@@ -285,6 +359,240 @@ impl PivotTable {
             refreshed: false,
             rearranged: false,
             unsupported: None,
+        }
+    }
+
+    /// The fields on the rows, in order.
+    fn row_fields(&self) -> impl Iterator<Item = &PivotField> {
+        self.rows.iter().filter_map(|f| self.fields.get(*f))
+    }
+
+    /// The form every row field is in, if they agree. With no row fields,
+    /// the form new fields would get.
+    pub fn layout(&self) -> Option<PivotLayout> {
+        let form = |compact: bool, outline: bool| match (outline, compact) {
+            (true, true) => PivotLayout::Compact,
+            (true, false) => PivotLayout::Outline,
+            (false, _) => PivotLayout::Tabular,
+        };
+        let mut forms = self.row_fields().map(|f| form(f.compact, f.outline));
+        match forms.next() {
+            None => Some(form(self.compact, self.outline)),
+            Some(first) => forms.all(|f| f == first).then_some(first),
+        }
+    }
+
+    /// Puts every field, and the table's defaults for new ones, in
+    /// `layout`, as Excel's Report Layout command does.
+    pub fn set_layout(&mut self, layout: PivotLayout) {
+        let (compact, outline) = match layout {
+            PivotLayout::Compact => (true, true),
+            PivotLayout::Outline => (false, true),
+            PivotLayout::Tabular => (false, false),
+        };
+        for field in &mut self.fields {
+            field.compact = compact;
+            field.outline = outline;
+        }
+        self.compact = compact;
+        self.compact_data = compact;
+        self.outline = outline;
+        self.outline_data = outline;
+    }
+
+    /// Where the row fields' subtotals go, if they agree. Only the outer
+    /// fields have subtotals to show, and in the tabular form they go at
+    /// the bottom whatever a field says.
+    pub fn subtotals(&self) -> Option<PivotSubtotals> {
+        let outer = self.rows.len().saturating_sub(1);
+        let mut each = self.row_fields().take(outer).map(|f| {
+            if !f.subtotal {
+                PivotSubtotals::Hidden
+            } else if f.subtotal_top && f.outline {
+                PivotSubtotals::Top
+            } else {
+                PivotSubtotals::Bottom
+            }
+        });
+        let first = each.next()?;
+        each.all(|s| s == first).then_some(first)
+    }
+
+    /// Shows every field's subtotals where `subtotals` says, or none, as
+    /// Excel's Subtotals command does.
+    pub fn set_subtotals(&mut self, subtotals: PivotSubtotals) {
+        for field in &mut self.fields {
+            field.subtotal = subtotals != PivotSubtotals::Hidden;
+            if field.subtotal {
+                field.subtotal_top = subtotals == PivotSubtotals::Top;
+            }
+        }
+    }
+
+    /// Whether every row field repeats its labels down its groups.
+    pub fn repeats_labels(&self) -> bool {
+        !self.rows.is_empty() && self.row_fields().all(|f| f.repeat_labels)
+    }
+
+    pub fn set_repeat_labels(&mut self, on: bool) {
+        for field in &mut self.fields {
+            field.repeat_labels = on;
+        }
+    }
+
+    /// Whether every row field leaves a blank line after each item.
+    pub fn blank_rows(&self) -> bool {
+        !self.rows.is_empty() && self.row_fields().all(|f| f.blank_row)
+    }
+
+    pub fn set_blank_rows(&mut self, on: bool) {
+        for field in &mut self.fields {
+            field.blank_row = on;
+        }
+    }
+
+    /// Where the labels of the row field at `level` go: their column,
+    /// counted from the table's left, and how far they are indented in
+    /// it (by the fields before them sharing the column).
+    pub fn label_place(&self, level: usize) -> Option<(u32, u8)> {
+        let (mut col, mut indent) = (0u32, 0u8);
+        for (l, field) in self.rows.iter().enumerate().take(level + 1) {
+            if l == level {
+                return Some((col, indent));
+            }
+            if self.fields.get(*field)?.is_compact() {
+                indent = indent.saturating_add(1);
+            } else {
+                col += 1;
+                indent = 0;
+            }
+        }
+        None
+    }
+
+    /// This table with the layout of `other`: its form, subtotals,
+    /// repeated labels, blank lines and grand totals.
+    fn with_layout_of(&self, other: &Self) -> Self {
+        let mut out = self.clone();
+        out.compact = other.compact;
+        out.outline = other.outline;
+        out.compact_data = other.compact_data;
+        out.outline_data = other.outline_data;
+        out.row_grand_totals = other.row_grand_totals;
+        out.col_grand_totals = other.col_grand_totals;
+        for (field, from) in out.fields.iter_mut().zip(&other.fields) {
+            field.subtotal = from.subtotal;
+            field.outline = from.outline;
+            field.compact = from.compact;
+            field.subtotal_top = from.subtotal_top;
+            field.blank_row = from.blank_row;
+            field.repeat_labels = from.repeat_labels;
+        }
+        out
+    }
+}
+
+/// How the row fields are laid out, level by level, outermost first.
+struct RowForm {
+    /// The column of each level's labels.
+    cols: Vec<u32>,
+    /// An item has a line of its own above its group.
+    own_line: Vec<bool>,
+    /// An item's group has a subtotal...
+    subtotal: Vec<bool>,
+    /// ...on the item's own line rather than under the group.
+    top: Vec<bool>,
+    /// A blank line after an item's group.
+    blank: Vec<bool>,
+    /// An item's label is repeated on the lines of its group.
+    repeat: Vec<bool>,
+}
+
+/// A line of a pivot table's body as refreshing lays it out.
+struct BodyLine {
+    /// The row items it sums.
+    key: Vec<String>,
+    kind: PivotLine,
+    /// The labels on it, by column.
+    labels: BTreeMap<u32, CellValue>,
+    /// It shows the summaries of `key`.
+    values: bool,
+}
+
+/// The lines for `keys`, the row items of the records in order, all
+/// sharing their items above `level`. `carried` are labels of outer
+/// items still waiting for a line (the tabular form puts them on the
+/// first line under them), `repeated` the labels repeated down the
+/// group.
+fn lay_lines(
+    keys: &[Vec<String>],
+    level: usize,
+    form: &RowForm,
+    carried: &mut BTreeMap<u32, CellValue>,
+    repeated: &BTreeMap<u32, CellValue>,
+    out: &mut Vec<BodyLine>,
+) {
+    let depth = form.cols.len();
+    let mut i = 0;
+    while i < keys.len() {
+        let item = &keys[i][level];
+        let end = i + keys[i..].iter().take_while(|k| k[level] == *item).count();
+        let group = &keys[i..end];
+        i = end;
+        let key = group[0][..=level].to_vec();
+        let col = form.cols[level];
+        let level8 = level as u8;
+        // The labels of a line: those waiting, those repeated, its own.
+        let labels = |carried: &mut BTreeMap<u32, CellValue>, own: Option<CellValue>| {
+            let mut labels = repeated.clone();
+            labels.append(carried);
+            if let Some(own) = own {
+                labels.insert(col, own);
+            }
+            labels
+        };
+        if level + 1 == depth {
+            out.push(BodyLine {
+                key,
+                kind: PivotLine::Item { level: level8 },
+                labels: labels(carried, Some(item_value(item))),
+                values: true,
+            });
+            continue;
+        }
+        let mut inner = repeated.clone();
+        if form.repeat[level] {
+            inner.insert(col, item_value(item));
+        }
+        if form.own_line[level] {
+            out.push(BodyLine {
+                key: key.clone(),
+                kind: PivotLine::Item { level: level8 },
+                labels: labels(carried, Some(item_value(item))),
+                values: form.subtotal[level] && form.top[level],
+            });
+        } else {
+            carried.insert(col, item_value(item));
+        }
+        lay_lines(group, level + 1, form, carried, &inner, out);
+        if form.subtotal[level] && !(form.own_line[level] && form.top[level]) {
+            out.push(BodyLine {
+                labels: labels(
+                    &mut BTreeMap::new(),
+                    Some(CellValue::Text(format!("{item} Total"))),
+                ),
+                key,
+                kind: PivotLine::Subtotal { level: level8 },
+                values: true,
+            });
+        }
+        if form.blank[level] {
+            out.push(BodyLine {
+                key: Vec::new(),
+                kind: PivotLine::Blank { level: level8 },
+                labels: BTreeMap::new(),
+                values: false,
+            });
         }
     }
 }
@@ -422,11 +730,6 @@ impl Book {
         let pivot = self.pivots.get(index).ok_or(PivotError::NoSuchTable)?;
         if let Some(why) = pivot.unsupported {
             return Err(PivotError::Unsupported(why));
-        }
-        if !pivot.compact {
-            return Err(PivotError::Unsupported(
-                "it is laid out in the outline or tabular form",
-            ));
         }
         if pivot.data.is_empty() {
             return Err(PivotError::Unsupported("it has no value fields"));
@@ -598,27 +901,46 @@ impl Book {
             }
         }
 
-        // The lines of the body: the row items each sums, and how deep.
+        // The lines of the body, in the form each row field asks for.
         let depth = pivot.rows.len();
-        let mut lines: Vec<(Vec<String>, u8)> = Vec::new();
-        for (i, key) in row_keys.iter().enumerate() {
-            // A line for each outer level this key is the first under.
-            let shared = if i == 0 {
-                0
-            } else {
-                key.iter()
-                    .zip(&row_keys[i - 1])
-                    .take_while(|(a, b)| a == b)
-                    .count()
-            };
-            for level in shared..depth {
-                lines.push((key[..=level].to_vec(), level as u8));
-            }
-        }
+        let row_fields: Vec<&PivotField> = pivot.rows.iter().map(|f| &pivot.fields[*f]).collect();
+        let cols: Vec<u32> = (0..depth)
+            .map(|level| pivot.label_place(level).map_or(0, |(col, _)| col))
+            .collect();
+        let outer = |level: usize| level + 1 < depth;
+        let form = RowForm {
+            own_line: row_fields.iter().map(|f| f.outline).collect(),
+            subtotal: (0..depth)
+                .map(|l| outer(l) && row_fields[l].subtotal)
+                .collect(),
+            // The tabular form has nowhere above a group for its total.
+            top: row_fields
+                .iter()
+                .map(|f| f.subtotal_top && f.outline)
+                .collect(),
+            blank: (0..depth)
+                .map(|l| outer(l) && row_fields[l].blank_row)
+                .collect(),
+            // A label repeats only in a column of its own.
+            repeat: (0..depth)
+                .map(|l| outer(l) && row_fields[l].repeat_labels && cols[l + 1] != cols[l])
+                .collect(),
+            cols,
+        };
+        let label_cols = form.cols.last().map_or(1, |c| c + 1);
+        let mut lines: Vec<BodyLine> = Vec::new();
+        lay_lines(
+            &row_keys,
+            0,
+            &form,
+            &mut BTreeMap::new(),
+            &BTreeMap::new(),
+            &mut lines,
+        );
 
         let origin = pivot.range.start;
         let height = header_rows as u64 + lines.len() as u64 + u64::from(pivot.col_grand_totals);
-        let width = 1 + columns.len() as u64;
+        let width = u64::from(label_cols) + columns.len() as u64;
         if u64::from(origin.row) + height > u64::from(MAX_ROWS)
             || u64::from(origin.col) + width > u64::from(MAX_COLS)
         {
@@ -633,53 +955,69 @@ impl Book {
         );
         let at = |row: u32, col: u32| CellRef::new(origin.row + row, origin.col + col);
         let mut cells: Vec<(CellRef, CellValue)> = Vec::new();
-        // The corner and the headings.
-        if pivot.cols.is_empty() {
-            cells.push((at(0, 0), CellValue::Text("Row Labels".to_owned())));
-        } else {
+        // The corner and the headings. The compact form heads its label
+        // column "Row Labels" and its column items "Column Labels"; the
+        // others name each field over its labels.
+        let text = |t: &str| CellValue::Text(t.to_owned());
+        let mut label_heads: BTreeMap<u32, CellValue> = BTreeMap::new();
+        for (level, field) in row_fields.iter().enumerate().rev() {
+            let head = if field.is_compact() {
+                text("Row Labels")
+            } else {
+                text(&field.name)
+            };
+            // A column shared by several fields goes by the first.
+            label_heads.insert(form.cols[level], head);
+        }
+        if !pivot.cols.is_empty() {
             cells.push((at(0, 0), CellValue::Text(pivot.data[0].name.clone())));
-            cells.push((at(0, 1), CellValue::Text("Column Labels".to_owned())));
-            cells.push((
-                at(header_rows - 1, 0),
-                CellValue::Text("Row Labels".to_owned()),
-            ));
+            if pivot.fields[pivot.cols[0]].is_compact() {
+                cells.push((at(0, label_cols), text("Column Labels")));
+            } else {
+                for (k, field) in pivot.cols.iter().enumerate() {
+                    cells.push((
+                        at(0, label_cols + k as u32),
+                        text(&pivot.fields[*field].name),
+                    ));
+                }
+            }
+        }
+        for (col, head) in label_heads {
+            cells.push((at(header_rows - 1, col), head));
         }
         for (c, (_, _, heading)) in columns.iter().enumerate() {
             for (r, value) in heading.iter().enumerate() {
                 if let Some(value) = value {
-                    cells.push((at(r as u32, 1 + c as u32), value.clone()));
+                    cells.push((at(r as u32, label_cols + c as u32), value.clone()));
                 }
             }
         }
-        // The body. An outer level's line carries its subtotals only when
-        // its field shows them.
-        for (l, (key, level)) in lines.iter().enumerate() {
+        // The body: each line's labels, and its summaries where it has
+        // them.
+        for (l, line) in lines.iter().enumerate() {
             let row = header_rows + l as u32;
-            let label = at(row, 0);
-            cells.push((label, item_value(&key[key.len() - 1])));
-            let innermost = usize::from(*level) + 1 == depth;
-            if !innermost && !pivot.fields[pivot.rows[usize::from(*level)]].subtotal {
+            for (col, label) in &line.labels {
+                cells.push((at(row, *col), label.clone()));
+            }
+            if !line.values {
                 continue;
             }
             for (c, (col_key, data, _)) in columns.iter().enumerate() {
-                if let Some(value) = summary(key, col_key, *data) {
-                    cells.push((at(row, 1 + c as u32), value));
+                if let Some(value) = summary(&line.key, col_key, *data) {
+                    cells.push((at(row, label_cols + c as u32), value));
                 }
             }
         }
         if pivot.col_grand_totals {
             let row = header_rows + lines.len() as u32;
-            cells.push((at(row, 0), CellValue::Text("Grand Total".to_owned())));
+            cells.push((at(row, 0), text("Grand Total")));
             for (c, (col_key, data, _)) in columns.iter().enumerate() {
                 if let Some(value) = summary(&[], col_key, *data) {
-                    cells.push((at(row, 1 + c as u32), value));
+                    cells.push((at(row, label_cols + c as u32), value));
                 }
             }
         }
-        let mut line_kinds: Vec<PivotLine> = lines
-            .iter()
-            .map(|(_, level)| PivotLine::Item { level: *level })
-            .collect();
+        let mut line_kinds: Vec<PivotLine> = lines.iter().map(|l| l.kind).collect();
         if pivot.col_grand_totals {
             line_kinds.push(PivotLine::Grand);
         }
@@ -706,7 +1044,7 @@ impl Book {
             range,
             cells,
             header_rows,
-            label_cols: 1,
+            label_cols,
             items,
             lines: line_kinds,
             columns: column_kinds,
@@ -786,7 +1124,12 @@ impl Book {
             let before = pivot.clone();
             change(pivot);
             if *pivot != before {
-                pivot.rearranged = true;
+                // A change of layout alone (the form, subtotals, grand
+                // totals) is written into the file's own definition; one
+                // of which fields go where makes a new one.
+                if pivot.with_layout_of(&before) != before {
+                    pivot.rearranged = true;
+                }
                 pivot.refreshed = true;
             }
         }
@@ -1125,6 +1468,296 @@ mod tests {
         assert_eq!(shown(&book, sheet, "J6"), "470");
     }
 
+    /// Every cell of the table, line by line, as shown.
+    fn grid(book: &Book, index: usize) -> Vec<Vec<String>> {
+        let pivot = &book.pivot_tables()[index];
+        let r = pivot.range;
+        (r.start.row..=r.end.row)
+            .map(|row| {
+                (r.start.col..=r.end.col)
+                    .map(|col| {
+                        book.display(pivot.sheet, CellRef::new(row, col))
+                            .unwrap_or_default()
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn lines(expected: &[&[&str]]) -> Vec<Vec<String>> {
+        expected
+            .iter()
+            .map(|l| l.iter().map(|c| (*c).to_owned()).collect())
+            .collect()
+    }
+
+    /// Lays the fixture's table out with `change` and refreshes it.
+    fn laid_out(change: impl FnOnce(&mut PivotTable)) -> (Book, usize) {
+        let (mut book, _, index) = book();
+        book.arrange_pivot(index, change);
+        book.refresh_pivot(index).unwrap();
+        (book, index)
+    }
+
+    // The grids below are what Excel's documentation describes for each
+    // form ("Design the layout and format of a PivotTable"), worked
+    // through for the fixture's data; the compact one is Excel's own
+    // (pivot.xlsx). The labels and totals of each line follow Excel's
+    // conventions as zcel's compact form, checked against Excel, has
+    // them.
+
+    #[test]
+    fn the_outline_form_gives_each_field_a_column() {
+        let (book, index) = laid_out(|p| p.set_layout(PivotLayout::Outline));
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.range, range("A3:E17"));
+        assert_eq!((pivot.header_rows, pivot.label_cols), (2, 2));
+        assert_eq!(pivot.layout(), Some(PivotLayout::Outline));
+        assert_eq!(
+            grid(&book, index)[..6],
+            lines(&[
+                &["Sum of Amount", "", "Quarter", "", ""],
+                &["Region", "Product", "Q1", "Q2", "Grand Total"],
+                &["North", "", "200", "270", "470"],
+                &["", "Apples", "120", "150", "270"],
+                &["", "Pears", "80", "90", "170"],
+                &["", "Figs", "", "30", "30"],
+            ])
+        );
+        assert_eq!(
+            grid(&book, index)[14],
+            ["Grand Total", "", "390", "585", "975"]
+        );
+        // Each label in its own column, so none is indented.
+        let sheet = pivot.sheet;
+        assert_eq!(book.pivot_look(sheet, at("B6")).unwrap().indent, Some(0));
+        assert_eq!(book.pivot_look(sheet, at("C6")).unwrap().indent, None);
+        assert_eq!(
+            pivot.lines[..2],
+            [PivotLine::Item { level: 0 }, PivotLine::Item { level: 1 }]
+        );
+
+        // Subtotals at the bottom: the item's line is bare and its total
+        // has a line of its own, labelled in the item's column.
+        let (book, index) = laid_out(|p| {
+            p.set_layout(PivotLayout::Outline);
+            p.set_subtotals(PivotSubtotals::Bottom);
+        });
+        assert_eq!(book.pivot_tables()[index].range, range("A3:E20"));
+        assert_eq!(
+            grid(&book, index)[2..8],
+            lines(&[
+                &["North", "", "", "", ""],
+                &["", "Apples", "120", "150", "270"],
+                &["", "Pears", "80", "90", "170"],
+                &["", "Figs", "", "30", "30"],
+                &["North Total", "", "200", "270", "470"],
+                &["South", "", "", "", ""],
+            ])
+        );
+        assert_eq!(
+            book.pivot_tables()[index].lines[4],
+            PivotLine::Subtotal { level: 0 }
+        );
+    }
+
+    #[test]
+    fn the_tabular_form_starts_a_group_on_its_first_line() {
+        let (book, index) = laid_out(|p| p.set_layout(PivotLayout::Tabular));
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.range, range("A3:E17"));
+        assert_eq!(
+            grid(&book, index),
+            lines(&[
+                &["Sum of Amount", "", "Quarter", "", ""],
+                &["Region", "Product", "Q1", "Q2", "Grand Total"],
+                &["North", "Apples", "120", "150", "270"],
+                &["", "Pears", "80", "90", "170"],
+                &["", "Figs", "", "30", "30"],
+                &["North Total", "", "200", "270", "470"],
+                &["South", "Apples", "95", "105", "200"],
+                &["", "Pears", "", "110", "110"],
+                &["", "Figs", "", "40", "40"],
+                &["South Total", "", "95", "255", "350"],
+                &["East", "Apples", "70", "", "70"],
+                &["", "Pears", "", "60", "60"],
+                &["", "Figs", "25", "", "25"],
+                &["East Total", "", "95", "60", "155"],
+                &["Grand Total", "", "390", "585", "975"],
+            ])
+        );
+        // Subtotals at the top have nowhere to go in this form.
+        assert_eq!(pivot.subtotals(), Some(PivotSubtotals::Bottom));
+
+        // Labels repeated, a blank line after each region.
+        let (book, index) = laid_out(|p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.set_repeat_labels(true);
+            p.set_blank_rows(true);
+        });
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.range, range("A3:E20"));
+        assert!(pivot.repeats_labels() && pivot.blank_rows());
+        let g = grid(&book, index);
+        assert_eq!(
+            g[2..8],
+            lines(&[
+                &["North", "Apples", "120", "150", "270"],
+                &["North", "Pears", "80", "90", "170"],
+                &["North", "Figs", "", "30", "30"],
+                &["North Total", "", "200", "270", "470"],
+                &["", "", "", "", ""],
+                &["South", "Apples", "95", "105", "200"],
+            ])
+        );
+        assert_eq!(g[17], ["Grand Total", "", "390", "585", "975"]);
+        assert_eq!(pivot.lines[4], PivotLine::Blank { level: 0 });
+
+        // No subtotals and no grand totals: just the items.
+        let (book, index) = laid_out(|p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.set_subtotals(PivotSubtotals::Hidden);
+            p.row_grand_totals = false;
+            p.col_grand_totals = false;
+        });
+        assert_eq!(book.pivot_tables()[index].range, range("A3:D13"));
+        assert_eq!(
+            grid(&book, index)[..4],
+            lines(&[
+                &["Sum of Amount", "", "Quarter", ""],
+                &["Region", "Product", "Q1", "Q2"],
+                &["North", "Apples", "120", "150"],
+                &["", "Pears", "80", "90"],
+            ])
+        );
+        assert_eq!(grid(&book, index)[5], ["South", "Apples", "95", "105"]);
+    }
+
+    #[test]
+    fn the_compact_form_takes_subtotals_below_and_blank_lines() {
+        let (book, index) = laid_out(|p| {
+            p.set_subtotals(PivotSubtotals::Bottom);
+            p.set_blank_rows(true);
+            p.set_repeat_labels(true);
+        });
+        let pivot = &book.pivot_tables()[index];
+        // Repeating labels does nothing where fields share a column.
+        assert_eq!(pivot.range, range("A3:D23"));
+        assert_eq!(
+            grid(&book, index)[1..9],
+            lines(&[
+                &["Row Labels", "Q1", "Q2", "Grand Total"],
+                &["North", "", "", ""],
+                &["Apples", "120", "150", "270"],
+                &["Pears", "80", "90", "170"],
+                &["Figs", "", "30", "30"],
+                &["North Total", "200", "270", "470"],
+                &["", "", "", ""],
+                &["South", "", "", ""],
+            ])
+        );
+        let sheet = pivot.sheet;
+        assert_eq!(book.pivot_look(sheet, at("A6")).unwrap().indent, Some(1));
+        assert_eq!(book.pivot_look(sheet, at("A9")).unwrap().indent, Some(0));
+        assert_eq!(pivot.layout(), Some(PivotLayout::Compact));
+        assert_eq!(pivot.subtotals(), Some(PivotSubtotals::Bottom));
+    }
+
+    #[test]
+    fn mixed_forms_and_more_column_fields_lay_out_per_field() {
+        // Region tabular, Product compact under... nothing: two columns,
+        // the outer one's first item on its first line.
+        let (book, index) = laid_out(|p| {
+            p.fields[0].outline = false;
+            p.fields[0].compact = false;
+        });
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.layout(), None);
+        assert_eq!(
+            grid(&book, index)[1..3],
+            lines(&[
+                &["Region", "Row Labels", "Q1", "Q2", "Grand Total"],
+                &["North", "Apples", "120", "150", "270"],
+            ])
+        );
+
+        // Outline form with no column fields and two values.
+        let (book, index) = laid_out(|p| {
+            p.set_layout(PivotLayout::Outline);
+            p.cols.clear();
+            p.data.push(DataField {
+                field: 4,
+                name: "Sum of Units".to_owned(),
+                function: Aggregate::Sum,
+            });
+        });
+        assert_eq!(book.pivot_tables()[index].range, range("A3:D16"));
+        assert_eq!(
+            grid(&book, index)[..3],
+            lines(&[
+                &["Region", "Product", "Sum of Amount", "Sum of Units"],
+                &["North", "", "470", "39"],
+                &["", "Apples", "270", "22"],
+            ])
+        );
+
+        // Tabular with two column fields: each named over its items.
+        let (book, index) = laid_out(|p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.rows = vec![0];
+            p.cols = vec![2, 1];
+        });
+        assert_eq!(
+            grid(&book, index)[..4],
+            lines(&[
+                &[
+                    "Sum of Amount",
+                    "Quarter",
+                    "Product",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                ],
+                &[
+                    "",
+                    "Q1",
+                    "",
+                    "",
+                    "Q1 Total",
+                    "Q2",
+                    "",
+                    "",
+                    "Q2 Total",
+                    "Grand Total"
+                ],
+                &[
+                    "Region", "Apples", "Pears", "Figs", "", "Apples", "Pears", "Figs", "", ""
+                ],
+                &[
+                    "North", "120", "80", "", "200", "150", "90", "30", "270", "470"
+                ],
+            ])
+        );
+    }
+
+    #[test]
+    fn a_change_of_layout_alone_is_not_a_rearrangement() {
+        let (mut book, _, index) = book();
+        book.arrange_pivot(index, |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.row_grand_totals = false;
+        });
+        let pivot = &book.pivot_tables()[index];
+        assert!(pivot.refreshed && !pivot.rearranged);
+        assert!(!pivot.compact && !pivot.outline && !pivot.fields[1].outline);
+        book.arrange_pivot(index, |p| p.rows = vec![1]);
+        assert!(book.pivot_tables()[index].rearranged);
+    }
+
     #[test]
     fn what_cannot_be_refreshed_says_why_and_changes_nothing() {
         let (mut book, sheet, index) = book();
@@ -1153,13 +1786,13 @@ mod tests {
             Err(PivotError::MissingField("Amount".to_owned()))
         );
         book.set_input(data, at("D1"), "Amount").unwrap();
-        book.arrange_pivot(index, |p| p.compact = false);
+        book.arrange_pivot(index, |p| p.unsupported = Some("it is classic"));
         assert!(matches!(
             book.refresh_pivot(index),
             Err(PivotError::Unsupported(_))
         ));
         book.arrange_pivot(index, |p| {
-            p.compact = true;
+            p.unsupported = None;
             p.source.sheet = Some("Gone".to_owned());
         });
         assert_eq!(book.refresh_pivot(index), Err(PivotError::NoSource));

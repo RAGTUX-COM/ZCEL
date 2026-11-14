@@ -2,7 +2,8 @@
 
 zcel tests against Excel itself where it can. These scripts drive Excel for
 Mac through JavaScript for Automation (JXA) and `osascript`; they need a Mac
-with Excel installed and run outside CI.
+with Excel installed and run outside CI. Scripts for Excel for Windows are
+in `windows/`; see [Excel for Windows](#excel-for-windows).
 
 ```
 tools/oracle/oracle open book.xlsx            # does Excel open it without repair?
@@ -96,3 +97,63 @@ from `crates/zcel_io/examples/make_fixtures.rs` into the corpus under
 - There is no `timeout` on a stock Mac; the wrapper uses `perl -e 'alarm'`.
 - A workbook already open under the same name would be mistaken for the one
   being opened, so it is closed first.
+
+## Excel for Windows
+
+`tools/oracle/windows/` drives a desktop Excel for Windows through COM from
+PowerShell 7. It was first used to check pull request #6 against Excel 365
+(build 20527).
+
+```
+pwsh tools/oracle/windows/make-excel-files.ps1          # Excel makes the excel-oracle fixtures
+pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair) or DIALOG
+pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads and notes as Excel sees them
+pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
+pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
+```
+
+**make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
+`groupby.xlsx` (GROUPBY and PIVOTBY formulas, one per sheet, listed on the
+`Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in twelve
+layouts, refreshed by Excel) and `threads-src.xlsx` (threaded comments and
+notes). **make-bonds** writes `bonds.xlsx` there: ODDFPRICE, ODDFYIELD,
+ODDLPRICE and ODDLYIELD over a grid of dates on every frequency and
+basis (the `Bonds` sheet) and the formulas in `bond-cases.txt` (the
+`Edges` sheet), which `tests/excel_oracle.rs` compares with zcel. Excel stamps the account it runs under into these files (display
+name, Microsoft account id in `xl/persons/person.xml`, the folder saved
+in), so run `scrub.py` on them before committing; the committed ones say
+"Excel User". `tests/excel_oracle.rs` compares zcel with the first two in every
+test run. Its ignored test writes zcel's own files for Excel to open:
+
+```
+$env:ZCEL_ORACLE_DIR = "$env:TEMP\oracle"
+cargo test -p zcel_io --test excel_oracle -- --ignored
+pwsh tools/oracle/windows/open-check.ps1 (Get-ChildItem $env:TEMP\oracle\zcel\*.xlsx)
+pwsh tools/oracle/windows/dump-content.ps1 (Get-ChildItem $env:TEMP\oracle\zcel\*.xlsx)
+```
+
+What bit us:
+
+- **Repairs show as a failed open, not a dialog.** With alerts on, an
+  automated `Workbooks.Open` of a file Excel would repair fails with
+  "Unable to get the Open property"; no "We found a problem" dialog
+  appears. `open-check` opens each file in its own hidden Excel and also
+  watches for a dialog in case one does. Excel tolerates some XML out of
+  place (an unknown element in a chart, a legend inside the plot area), so
+  a clean open is Excel's judgement, not a schema check.
+- **PowerShell's COM binder fixes a property's type at its first
+  assignment.** Setting `Value2` to text and then to a number from the same
+  line fails with "Unable to cast System.Int32 to System.String"; the
+  scripts set `Formula` to text instead and let Excel parse it.
+- **Parameterised properties are methods.** `$pt.RowFields(1)`, not
+  `$pt.RowFields.Item(1)`; `@($pt.RowFields)` wraps the collection rather
+  than listing it. `Subtotals` is set through `InvokeMember`.
+- **Excel is busy after opening a pivot table** with refresh on load, and
+  rejects calls (`RPC_E_CALL_REJECTED`) for a moment; the scripts retry.
+- **`r` is PowerShell's alias for `Invoke-History`**, so a helper named `R`
+  is never called.
+- **Threaded comments are stamped in UTC** (`dT` with no zone), and Excel
+  orders a thread's replies by that stamp, not by their order in the file.
+- Each script quits the Excel it started. Don't kill every `EXCEL.EXE`: one
+  may be the user's.

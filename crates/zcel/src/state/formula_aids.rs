@@ -5,9 +5,7 @@
 
 use std::ops::Range;
 
-use zcel_core::formula::{
-    call_context, function_names, name_prefix_at, reference_spans, signature, toggle_absolute,
-};
+use zcel_core::formula::signature;
 use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
 
 use super::GridState;
@@ -41,7 +39,8 @@ impl GridState {
         let Some(e) = self.editor.as_ref().filter(|e| e.is_formula()) else {
             return Vec::new();
         };
-        reference_spans(&e.buffer.text()[1..])
+        self.formula_locale
+            .reference_spans(&e.buffer.text()[1..])
             .into_iter()
             .enumerate()
             .map(|(index, r)| RefHighlight {
@@ -62,7 +61,10 @@ impl GridState {
             return;
         };
         let cursor = e.buffer.cursor().saturating_sub(1);
-        if let Some((src, caret)) = toggle_absolute(&e.buffer.text()[1..], cursor) {
+        if let Some((src, caret)) = self
+            .formula_locale
+            .toggle_absolute(&e.buffer.text()[1..], cursor)
+        {
             let mut buffer = TextBuffer::new(format!("={src}"));
             buffer.move_to(caret + 1, false);
             e.buffer = buffer;
@@ -71,17 +73,21 @@ impl GridState {
     }
 
     /// The function name being typed at the caret and the functions it
-    /// could start, when there are any.
+    /// could start, when there are any, named in the formula language.
     pub fn function_completion(&self) -> Option<Completion> {
         let e = self.editor.as_ref().filter(|e| e.is_formula())?;
         if e.buffer.selection().is_some() {
             return None;
         }
         let text = e.buffer.text();
-        let span = name_prefix_at(&text[1..], e.buffer.cursor().checked_sub(1)?)?;
+        let span = self
+            .formula_locale
+            .name_prefix_at(&text[1..], e.buffer.cursor().checked_sub(1)?)?;
         let span = span.start + 1..span.end + 1;
-        let prefix = text[span.clone()].to_ascii_uppercase();
-        let names: Vec<&'static str> = function_names()
+        let prefix = text[span.clone()].to_uppercase();
+        let names: Vec<&'static str> = self
+            .formula_locale
+            .function_names()
             .iter()
             .copied()
             .filter(|n| n.starts_with(&prefix))
@@ -97,15 +103,22 @@ impl GridState {
         self.edit_text(|b| b.replace(span, &format!("{name}(")));
     }
 
-    /// The function call the caret is in: its name, its arguments and
-    /// which one the caret is at.
+    /// The function call the caret is in: its name (in the formula
+    /// language), its arguments and which one the caret is at.
     pub fn call_hint(&self) -> Option<(String, Vec<String>, usize)> {
         let e = self.editor.as_ref().filter(|e| e.is_formula())?;
-        let call = call_context(&e.buffer.text()[1..], e.buffer.cursor().checked_sub(1)?)?;
+        let locale = self.formula_locale;
+        let call = locale.call_context(&e.buffer.text()[1..], e.buffer.cursor().checked_sub(1)?)?;
         let args = signature(&call.name)?;
         // Past the named arguments, a repeating last one takes the rest.
         let arg = call.arg.min(args.len().saturating_sub(1));
-        Some((call.name, args, arg))
+        Some((locale.function_name(&call.name).to_owned(), args, arg))
+    }
+
+    /// What goes between a function's arguments as formulas are typed:
+    /// `", "`, or `"; "` where decimals take the comma.
+    pub fn argument_separator(&self) -> String {
+        format!("{} ", self.formula_locale.list_separator())
     }
 
     /// AutoComplete: when the text typed so far starts exactly one of the
@@ -372,5 +385,90 @@ mod tests {
         assert!(s.editor().is_none());
         s.switch_sheet(first);
         assert_eq!(s.input(at("A2")), Some("hello"));
+    }
+
+    #[test]
+    fn formulas_are_typed_and_shown_in_the_formula_language() {
+        use zcel_core::formula::FormulaLocale;
+        let mut s = state();
+        s.set_formula_locale(FormulaLocale::DeDe);
+        s.type_text("=SUMME(1,5;{1.2};WAHR;\"a;b\")");
+        assert!(s.commit());
+        // Cells keep the invariant form, which is what files save.
+        assert_eq!(s.input(at("A1")), Some("=SUM(1.5,{1,2},TRUE,\"a;b\")"));
+        assert_eq!(s.formula_text(), "=SUMME(1,5;{1.2};WAHR;\"a;b\")");
+        s.begin_edit();
+        assert_eq!(
+            s.editor().unwrap().buffer.text(),
+            "=SUMME(1,5;{1.2};WAHR;\"a;b\")"
+        );
+        s.cancel();
+
+        // A syntax error is found in the invariant form and kept open.
+        s.select(at("B1"), false);
+        s.type_text("=SUMME(1;");
+        assert!(!s.commit());
+        assert!(s.editor().is_some());
+        s.cancel();
+
+        // Completion, hints and F4 work on the localised text.
+        s.type_text("=1;sve");
+        let c = s.function_completion().unwrap();
+        assert_eq!(c.names, ["SVERWEIS"]);
+        s.accept_completion("SVERWEIS");
+        s.type_text("A1;B1:C2;");
+        let (name, args, arg) = s.call_hint().unwrap();
+        assert_eq!((name.as_str(), arg), ("SVERWEIS", 2));
+        assert_eq!(args[0], "lookup_value");
+        assert_eq!(s.argument_separator(), "; ");
+        s.cancel();
+        s.type_text("=WENN(1,5;A1");
+        s.toggle_absolute();
+        assert_eq!(s.formula_text(), "=WENN(1,5;$A$1");
+        let refs = s.reference_highlights();
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].span, 10..14);
+        s.cancel();
+
+        // Ctrl+Enter and array formulas commit the invariant form too.
+        s.select(at("C1"), false);
+        s.select(at("C2"), true);
+        s.type_text("=ZEILE(A1)*1,5");
+        s.confirm_all();
+        assert_eq!(s.input(at("C2")), Some("=ROW(A2)*1.5"));
+        s.select(at("D1"), false);
+        s.select(at("D2"), true);
+        s.type_text("=MTRANS({1.2})");
+        s.confirm_array();
+        assert_eq!(s.input(at("D1")), Some("=TRANSPOSE({1,2})"));
+        s.select(at("D1"), false);
+        assert_eq!(s.formula_text(), "{=MTRANS({1.2})}");
+
+        // Switching language mid-entry carries the entry over.
+        s.type_text("=SUMME(1,5;2)");
+        s.set_formula_locale(FormulaLocale::FrFr);
+        assert_eq!(s.formula_text(), "=SOMME(1,5;2)");
+        s.set_formula_locale(FormulaLocale::EnUs);
+        assert_eq!(s.formula_text(), "=SUM(1.5,2)");
+        s.cancel();
+        assert_eq!(s.formula_text(), "{=TRANSPOSE({1,2})}");
+    }
+
+    #[test]
+    fn files_get_the_invariant_form_whatever_the_formula_language() {
+        use zcel_core::formula::FormulaLocale;
+        let mut s = state();
+        s.set_formula_locale(FormulaLocale::FrFr);
+        s.type_text("=SI(VRAI;NB.SI(B1:B3;\">0,5\");{1.2;3.4})");
+        assert!(s.commit());
+        let path = std::env::temp_dir().join(format!("zcel-locale-{}.xlsx", std::process::id()));
+        zcel_io::save(&s.book, s.sheet(), &path).unwrap();
+        let loaded = zcel_io::load(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let sheet = loaded.book.first_visible_sheet();
+        assert_eq!(
+            loaded.book.input(sheet, at("A1")),
+            Some("=IF(TRUE,COUNTIF(B1:B3,\">0,5\"),{1,2;3,4})")
+        );
     }
 }
