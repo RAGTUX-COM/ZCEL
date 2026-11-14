@@ -1,0 +1,125 @@
+name: CI
+
+# Forgejo Actions port of .github/workflows/ci.yml. Forgejo reads this
+# directory instead of .github/workflows when it exists; GitHub ignores it.
+#
+# Differences from the GitHub workflow:
+# - Linux only, on the runner label `docker` (forgejo-runner's default,
+#   a Debian image running as root, hence no sudo). macOS and Windows jobs
+#   come back once runners for them are registered.
+# - Actions are referenced by full URL, since short names resolve against
+#   the instance's default actions mirror.
+# - cargo-deny is installed and run directly; its action is a Docker
+#   action, which needs Docker inside the job container.
+# - Artefacts use upload-artifact v3; Forgejo does not support v4.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  LINUX_DEPS: build-essential pkg-config curl git libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libx11-xcb-dev libxcb1-dev libvulkan1 libssl-dev
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: Install Linux deps
+        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked
+
+  test:
+    name: test (linux)
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: Install Linux deps
+        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked
+
+  docs:
+    name: rustdoc
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: Install Linux deps
+        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  msrv:
+    name: MSRV (1.88)
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: Install Linux deps
+        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
+      # Keep in step with `rust-version` in the root Cargo.toml.
+      - uses: https://github.com/dtolnay/rust-toolchain@1.88
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+
+  deny:
+    name: advisories + licences
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/taiki-e/install-action@cargo-deny
+      # Policy and the reasons for each exception are in deny.toml.
+      - run: cargo deny check
+
+  coverage:
+    name: coverage
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: Install Linux deps
+        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - uses: https://github.com/taiki-e/install-action@cargo-llvm-cov
+      # Reported, not enforced: the summary lands in the job log and the
+      # lcov file is kept as an artefact for any viewer.
+      - run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+      - run: cargo llvm-cov report --summary-only
+      - uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: lcov
+          path: lcov.info
+
+  perf:
+    name: performance budget
+    runs-on: docker
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: Install Linux deps
+        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      # The budget is the roadmap's M5 exit criterion on a desk machine;
+      # it is widened here to catch a change that makes something several
+      # times slower without failing on a busy runner.
+      - run: cargo run --release --locked -p zcel_io --example perf_check
+        env:
+          ZCEL_PERF_SLACK: 4
+      - run: cargo bench --locked -p zcel_io --no-run

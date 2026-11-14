@@ -1,0 +1,50 @@
+name: Nix
+
+# Forgejo Actions port of .github/workflows/nix.yml. Builds the Nix package
+# (default.nix, nix/package.nix) against nixos-unstable inside the
+# nixos/nix image, which brings Nix itself; Node.js is added first so the
+# checkout action can run.
+
+on:
+  pull_request:
+    paths:
+      - default.nix
+      - nix/**
+      - Cargo.lock
+      - Cargo.toml
+      - tools/bundle/linux_share.sh
+      - assets/linux/**
+      - .forgejo/workflows/nix.yml
+  push:
+    branches: [main]
+    paths:
+      - default.nix
+      - nix/**
+      - Cargo.lock
+      - Cargo.toml
+      - tools/bundle/linux_share.sh
+      - assets/linux/**
+      - .forgejo/workflows/nix.yml
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: nix-build
+    runs-on: docker
+    container:
+      image: nixos/nix:latest
+    env:
+      NIX_PATH: nixpkgs=channel:nixos-unstable
+      NIX_CONFIG: experimental-features = nix-command flakes
+    steps:
+      - name: Add Node.js for the actions
+        run: nix-channel --add https://nixos.org/channels/nixos-unstable nixpkgs && nix-channel --update && nix-env -iA nixpkgs.nodejs
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - run: nix-build
+      - name: Check what the package installs
+        run: |
+          set -x
+          test -x result/bin/zcel
+          test -f result/share/applications/org.zcel.zcel.desktop
+          test -f result/share/metainfo/org.zcel.zcel.metainfo.xml
+          test -f result/share/icons/hicolor/256x256/apps/org.zcel.zcel.png
