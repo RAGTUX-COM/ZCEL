@@ -30,7 +30,7 @@ on:
 jobs:
   build:
     name: nix-build
-    runs-on: docker
+    runs-on: ubuntu-latest
     container:
       image: nixos/nix:latest
     env:

@@ -4,8 +4,8 @@ name: CI
 # directory instead of .github/workflows when it exists; GitHub ignores it.
 #
 # Differences from the GitHub workflow:
-# - Linux only, on the runner label `docker` (forgejo-runner's default,
-#   a Debian image running as root, hence no sudo). macOS and Windows jobs
+# - Linux only, on the runner label `ubuntu-latest` (the homelab runner,
+#   a container that may run as root, hence the optional sudo). macOS and Windows jobs
 #   come back once runners for them are registered.
 # - Actions are referenced by full URL, since short names resolve against
 #   the instance's default actions mirror.
@@ -27,7 +27,7 @@ env:
 jobs:
   lint:
     name: fmt + clippy
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
@@ -41,7 +41,7 @@ jobs:
 
   test:
     name: test (linux)
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
@@ -53,7 +53,7 @@ jobs:
 
   docs:
     name: rustdoc
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
@@ -66,7 +66,7 @@ jobs:
 
   msrv:
     name: MSRV (1.88)
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
@@ -78,7 +78,7 @@ jobs:
 
   deny:
     name: advisories + licences
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - uses: https://github.com/dtolnay/rust-toolchain@stable
@@ -88,7 +88,7 @@ jobs:
 
   coverage:
     name: coverage
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
@@ -109,7 +109,7 @@ jobs:
 
   perf:
     name: performance budget
-    runs-on: docker
+    runs-on: ubuntu-latest
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
