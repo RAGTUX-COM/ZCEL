@@ -7109,7 +7109,7 @@ dependencies = [
 
 [[package]]
 name = "zcel"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "gpui",
  "sys-locale",
@@ -7120,7 +7120,7 @@ dependencies = [
 
 [[package]]
 name = "zcel_core"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "base64",
  "chrono",
@@ -7132,7 +7132,7 @@ dependencies = [
 
 [[package]]
 name = "zcel_io"
-version = "0.1.0-rc.1"
+version = "0.1.0"
 dependencies = [
  "calamine",
  "divan",

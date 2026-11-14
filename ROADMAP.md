@@ -1700,10 +1700,12 @@ support.
   CHANGELOG.md holds the semver policy (what counts as public interface,
   data loss on save as a release blocker), the release steps and
   everything to date under Unreleased. Release builds on Windows no longer
-  open a console window. Gaps: the workflow has not run on GitHub yet; no
-  Linux aarch64 or Windows arm64 builds; artefacts are ad-hoc signed and
-  unsigned until the signing items land; the Linux tarball is a bare
-  binary until the Linux packaging item.
+  open a console window. On 2026-11-14 the workflow moved to Forgejo
+  Actions (`.forgejo/workflows/release.yml`) with CI, building on the
+  homelab, w11 and macmini runners and publishing a Forgejo release, and
+  0.1.0 was released through it. Gaps: no Linux aarch64 or Windows arm64
+  builds; artefacts are ad-hoc signed and unsigned until the signing
+  items land.
 - **S** ~~`[profile.release]` tuning (lto, codegen-units, strip, panic=abort),
   a pinned toolchain or an MSRV job, `cargo deny` for advisories and licences,
   `cargo doc -D warnings`, coverage.~~ Done 2026-11-10. The release profile

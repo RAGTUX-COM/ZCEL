@@ -50,14 +50,15 @@ and their files can rely on.
 4. The `Release` workflow (`.forgejo/workflows/release.yml` on Forgejo,
    the primary repository) builds the macOS, Linux and Windows artefacts
    and publishes a Forgejo release whose notes are that version's section
-   of this file. `.github/workflows/release.yml` is the same workflow for
-   GitHub Actions, which is switched off on the GitHub mirror.
+   of this file.
 
 The same workflow runs on pull requests as a dry run when they touch the
 build configuration or the packaging; add the `release-build` label to a
 pull request to build its artefacts regardless.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-11-14
 
 ### Added
 
@@ -341,5 +342,6 @@ The first release candidate: everything to date.
 - A resaved workbook with a table header reference opens in Excel without
   repair.
 
-[Unreleased]: https://github.com/zcel-org/zcel/compare/v0.1.0-rc.1...HEAD
-[0.1.0-rc.1]: https://github.com/zcel-org/zcel/releases/tag/v0.1.0-rc.1
+[Unreleased]: https://git.ragtux.com/zcel-org/zcel/compare/v0.1.0...HEAD
+[0.1.0]: https://git.ragtux.com/zcel-org/zcel/compare/v0.1.0-rc.1...v0.1.0
+[0.1.0-rc.1]: https://git.ragtux.com/zcel-org/zcel/src/tag/v0.1.0-rc.1

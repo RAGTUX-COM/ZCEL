@@ -88,11 +88,11 @@ be added to a NixOS configuration with `pkgs.callPackage`.
 
 ### Releases
 
-Pushing a tag `vX.Y.Z` runs the [Release workflow](.github/workflows/release.yml):
+Pushing a tag `vX.Y.Z` runs the [Release workflow](.forgejo/workflows/release.yml):
 it checks the tag matches the workspace version, builds a universal macOS
 `zcel.app` (zip and dmg), a Linux x86_64 AppImage and tarball, and a
 Windows x86_64 zip and installer,
-and publishes a GitHub release with a `SHA256SUMS` file and that version's
+and publishes a Forgejo release with a `SHA256SUMS` file and that version's
 [CHANGELOG.md](CHANGELOG.md) section as its notes. Running the workflow by
 hand builds the same artefacts without publishing. `just archive` packs the
 Linux or Windows archive locally, and `just notes 0.2.0` prints the notes a
