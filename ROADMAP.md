@@ -1641,6 +1641,15 @@ The one item left open is the accessibility tree, which waits on GPUI.
   built as elements (M5), so the tree will have to be made from
   `GridState` (the cells on screen, the selection, the entry), not
   from the element tree.
+  Update 2026-11-14: the API exists in `gpui-pre` 0.3.12, a crates.io
+  snapshot of Zed (`zed@d2a4fb6`) that gpui-kit builds on
+  (https://gpui-kit.com/docs/accessibility/). GPUI there sends a tree to
+  the platform through AccessKit 0.24. An element with an id and
+  `Element::a11y_role` writes its node in `write_a11y_info`, and
+  `a11y_synthetic_children` adds nodes that are not elements through
+  `A11ySubtreeBuilder` (`synthetic_node_id(key)`, `push_child(id,
+  accesskit::Node)`), each a full node with its own bounds, which is what
+  a canvas grid needs. Now scheduled as 0.2-E.
 
 ### M7. Ship it: packaging, releases, documentation
 
@@ -1777,7 +1786,7 @@ at the entry they come from. Drafted 2026-11-14.
 
 Exit for 0.2: every part zcel writes has been opened by Excel without
 repair, no edit or copy silently drops content, and the 0.2-A and 0.2-B
-items are done. 0.2-C and 0.2-D may slip to 0.3 without blocking the
+items are done. 0.2-C, 0.2-D and 0.2-E may slip to 0.3 without blocking the
 release.
 
 ### 0.2-A. Trust what 0.1 writes
@@ -1898,11 +1907,30 @@ for, and the release workflow builds every target without a hand step.
 - **S** Check the macOS section of the shortcut page on a Mac (M7).
 - **S** Flatpak and MSI only if users ask for them (M7).
 
+### 0.2-E. Accessibility through gpui-pre
+
+Exit: a screen reader on macOS and Windows reads the active cell (its
+address, value and formula), follows the selection and reads the menus
+and dialogs; Linux through AT-SPI is checked where the adapter allows.
+
+- **L** Move from `gpui` 0.2.2 to `gpui-pre` (M6). Measure first: build
+  the app against it on a branch and count what breaks, since 0.2 to 0.3
+  spans months of Zed's changes. Check whether it lifts the `libc` pin
+  (M7) at the same time, and that the Linux, Windows and macOS release
+  builds still work on all three runners.
+- **L** The grid's tree: the canvas element takes a Table role and pushes
+  synthetic row and cell nodes for the cells on screen, built from
+  `GridState` (address, shown text, formula as the description,
+  selected state, bounds), keyed by cell address so ids stay stable as
+  it scrolls. Focus follows the active cell. Then roles and labels on
+  the toolbar, formula bar, sheet tabs, menus and dialogs.
+- **M** Verify with VoiceOver and Narrator by hand; GPUI's headless tests
+  check the tree it builds, not what the reader says.
+
 ### Waiting on others
 
 Not scheduled; check each again at the start of 0.3.
 
-- **L** Accessibility tree: waits on GPUI having an accessibility API (M6).
 - **S** Dropping the `libc` pin: waits on the next gpui release (M7).
 - **L** macOS Developer ID signing and notarisation, **M** Windows
   SmartScreen signing, and a signed AppImage: wait on certificates (M7).
@@ -1991,6 +2019,7 @@ contain user-submitted files of unclear provenance):
 | 10 | 0.2-B Finish the editing | Features that display but cannot be fully edited; the most visible gaps for daily use. |
 | 11 | 0.2-C Engine | Shared formula trees are the last open engine item; can run alongside 0.2-B. |
 | 12 | 0.2-D Platform | Independent of the rest; pick up between larger items. |
+| 13 | 0.2-E Accessibility | Unblocked by gpui-pre; the GPUI move is the cost, so measure it before committing to 0.2. |
 
 Infrastructure items in M7 that are S (release profile, cargo deny, MSRV,
 toolchain pin) should be done opportunistically rather than waiting.
