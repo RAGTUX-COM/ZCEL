@@ -1762,6 +1762,140 @@ support.
   notes added on a sheet with threaded comments were not saved (found
   while writing the page; fixed 2026-11-13).
 
+## After 0.1.0: the 0.2 plan
+
+0.1.0 was released on 2026-11-14 with M0 to M7 done. What is left is one
+open engine item, a few items waiting on others, and the gaps recorded on
+items marked done. This section puts them in order for 0.2, using the same
+principles: fidelity before features, Excel as the oracle. The entries
+above keep the history; the items here say what to do next and point back
+at the entry they come from. Drafted 2026-11-14.
+
+Exit for 0.2: every part zcel writes has been opened by Excel without
+repair, no edit or copy silently drops content, and the 0.2-A and 0.2-B
+items are done. 0.2-C and 0.2-D may slip to 0.3 without blocking the
+release.
+
+### 0.2-A. Trust what 0.1 writes
+
+Exit: each writer added during 0.1 has been checked by `tools/oracle`
+against Excel for Mac and Excel for Windows, and nothing zcel does loses
+content that was in the file or on the sheet.
+
+- **M** Oracle pass over the written charts (M6, `package/chart_parts.rs`):
+  Excel has not opened a file whose charts zcel made or edited. Resave the
+  chart fixtures with edits (`just resave`), then `oracle open` each one on
+  both platforms (`tools/oracle/windows/open-check.ps1`). Fix the known
+  defect while there: a new chart edited between two saves leaves its
+  first part behind in the file.
+- **M** Oracle pass over threaded comments (M2): the parts are untested in
+  Excel. Also fix the data loss recorded there: a header/footer VML part on
+  a sheet whose comments changed is dropped on save.
+- **M** Check the pivot layout grids against Excel (M6): the compact,
+  outline and tabular grids were worked out from Microsoft's documentation.
+  Have Excel refresh each pivot fixture, dump it, and compare it with
+  zcel's refresh cell by cell.
+- **M** Copies that leave things behind: a copied sheet leaves charts and
+  shapes behind, and its sparklines still read the sheet they were copied
+  from; sparklines are not copied, filled or sorted with their cells;
+  notes do not copy or sort with cells (M2, M6). Each is content the user
+  did not ask to lose.
+- **S** Changing a chart's kind drops data labels, trendlines, error bars
+  and secondary axes from the plot area (M6). Keep them as preserved XML
+  even where they are not drawn, or warn before the change.
+- **S** Compare what Convert to Range writes for structured references with
+  Excel's (M6, tables).
+- **S** Confirm with a fixture that phonetic guides survive a save in Excel
+  (M6, rich text).
+- **M** Run the open check automatically. Today oracle runs are by hand.
+  The Windows scripts make a scheduled or label-triggered job on the w11
+  host runner possible: resave the corpus through zcel, open every result
+  in Excel, fail on a repair prompt. This is step 5 of the test pyramid
+  below. Do it first if the runner's session can drive Excel, since every
+  other 0.2-A item then gets a regression check for free.
+
+### 0.2-B. Finish the editing that 0.1 started
+
+Exit: features that can be shown but not fully edited can be edited for
+the common cases, and the gaps left are listed in `docs/limitations.md`.
+
+- **L** Chart editing (M6): add and remove series, axis, colour and style
+  editing, picking ranges with the mouse. Draw data labels, trendlines,
+  error bars and secondary axes, in that order of frequency in the corpus.
+- **M** Tables (M6): showing a header or totals row moves cells down, as in
+  Excel, rather than being refused; pasting under a table grows it; Tab
+  from the last cell adds a row; a resize handle on the corner.
+- **M** Notes and threaded comments (M2): multi-line editing in the bar,
+  editing any of your own replies, writing mentions, keeping note boxes
+  where the file placed them.
+- **M** Sheet protection (M6): unlocking ranges that have their own
+  password, arrow keys skipping cells that may not be selected, protected
+  ranges following row and column edits, refusing live drags up front.
+- **M** Pivot tables (M6): refresh for values listed down the rows, several
+  value fields under column fields, more than two column fields; a filter
+  set to an item from the dialog; a per-field layout dialog. Calculated and
+  grouped fields and "show values as" are **L** and can wait for 0.3.
+- **S** Sparkline group options and colours in a dialog; evenly spaced
+  points replaced by date-axis spacing where the group asks for it (M6).
+- **S** AutoFilter conditions set from the menu, not only lists (M2).
+- **S** Rich text (M6): runs in wrapped cells change size, super and
+  subscripts are raised, a larger run makes the row taller.
+
+### 0.2-C. Engine and performance
+
+Exit: memory per formula in a filled column no longer grows with the size
+of its tree, and no function rescans a large range per call where a cache
+would do.
+
+- **L** One formula tree shared by a filled column (M5, the open part of
+  the shared formula item). References are kept relative in the tree and
+  the evaluator offsets them, which touches every reader of a reference:
+  evaluation, dependency registration, reference adjustment on insert and
+  delete, and the writer's shared-formula output. Measure with
+  `heap_probe` first and set a target, since `=SUM(A1:D1)` is already
+  393 bytes.
+- **M** GROUPBY and PIVOTBY gather each group afresh, so large ranges are
+  slow (M4). Cache the grouping per source range like the lookup index.
+  Check headers with several column fields and numeric functions over
+  empty values while there.
+- **M** Lookup caches for the cases still scanning (M5): nearest-match
+  searches that are not binary, criteria other than equality, the
+  database functions.
+- **M** Formula localisation (M4): function names in the remaining twelve
+  languages, localised formulas in the names, conditional format and
+  validation dialogs, and a check against a localised Excel for at least
+  German and French.
+
+### 0.2-D. Platform and distribution
+
+Exit: the same build behaves the same way on every platform zcel ships
+for, and the release workflow builds every target without a hand step.
+
+- **M** Windows single-instance hand-off (M7): a second launch passes its
+  files to the running zcel instead of starting a process of its own.
+- **M** arm64 builds: Linux aarch64 and Windows arm64 in the release
+  workflow (M7). Needs a runner for each, or cross-compilation with a
+  smoke test on hardware.
+- **S** A coverage threshold in CI (M7).
+- **S** Optimised builds for ordinary code changes before a tag, for
+  example a nightly release dry run on `main` (M7).
+- **M** Function descriptions and categories in `docs/functions.md` and the
+  argument tooltip, generated from the dispatch table (M7).
+- **S** Check the macOS section of the shortcut page on a Mac (M7).
+- **S** Flatpak and MSI only if users ask for them (M7).
+
+### Waiting on others
+
+Not scheduled; check each again at the start of 0.3.
+
+- **L** Accessibility tree: waits on GPUI having an accessibility API (M6).
+- **S** Dropping the `libc` pin: waits on the next gpui release (M7).
+- **L** macOS Developer ID signing and notarisation, **M** Windows
+  SmartScreen signing, and a signed AppImage: wait on certificates (M7).
+- HTML on the clipboard and pasting between two zcel processes: wait on
+  GPUI's clipboard carrying more than text and images (M3).
+- Rotated text in the print preview: waits on GPUI turning glyphs (M6).
+
 ## Compatibility testing
 
 This section records how we probe Excel and what is needed on a development
@@ -1839,6 +1973,10 @@ contain user-submitted files of unclear provenance):
 | 6 | M5 Stay fast | Needs the benchmark harness from M0 and the data structures settled by M1 and M2. |
 | 7 | M6 Beyond the grid | Tables, charts, print. Large, self-contained features. |
 | 8 | M7 Ship it | Packaging and releases can start any time; listed last only because the first public release should follow M1 and M2. |
+| 9 | 0.2-A Trust what 0.1 writes | The charts, comments and pivot writers added for 0.1 have not been opened by Excel; fidelity before features again. |
+| 10 | 0.2-B Finish the editing | Features that display but cannot be fully edited; the most visible gaps for daily use. |
+| 11 | 0.2-C Engine | Shared formula trees are the last open engine item; can run alongside 0.2-B. |
+| 12 | 0.2-D Platform | Independent of the rest; pick up between larger items. |
 
 Infrastructure items in M7 that are S (release profile, cargo deny, MSRV,
 toolchain pin) should be done opportunistically rather than waiting.
