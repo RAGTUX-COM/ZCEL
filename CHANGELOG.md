@@ -47,9 +47,11 @@ and their files can rely on.
 2. Bump `version` under `[workspace.package]` in `Cargo.toml`, then run
    `cargo update -w` so `Cargo.lock` follows.
 3. Commit, tag the commit `vX.Y.Z` and push the tag.
-4. The `Release` workflow (`.github/workflows/release.yml`) builds the
-   macOS, Linux and Windows artefacts and publishes a GitHub release whose
-   notes are that version's section of this file.
+4. The `Release` workflow (`.forgejo/workflows/release.yml` on Forgejo,
+   the primary repository) builds the macOS, Linux and Windows artefacts
+   and publishes a Forgejo release whose notes are that version's section
+   of this file. `.github/workflows/release.yml` is the same workflow for
+   GitHub Actions, which is switched off on the GitHub mirror.
 
 The same workflow runs on pull requests as a dry run when they touch the
 build configuration or the packaging; add the `release-build` label to a
