@@ -4,9 +4,10 @@ name: CI
 # directory instead of .github/workflows when it exists; GitHub ignores it.
 #
 # Differences from the GitHub workflow:
-# - Linux only, on the runner label `ubuntu-latest` (the homelab runner,
-#   a container that may run as root, hence the optional sudo). macOS and Windows jobs
-#   come back once runners for them are registered.
+# - Linux jobs run on the homelab runner's `ubuntu-latest` label, a
+#   container that may run as root, hence the optional sudo. Tests also
+#   run on `windows-latest`, a Windows 11 host runner; macOS comes back
+#   once the Mac mini runner is registered.
 # - Actions are referenced by full URL, since short names resolve against
 #   the instance's default actions mirror.
 # - cargo-deny is installed and run directly; its action is a Docker
@@ -40,11 +41,17 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked
 
   test:
-    name: test (linux)
-    runs-on: ubuntu-latest
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-latest is the w11 host runner (Windows 11, host mode).
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
+        if: runner.os == 'Linux'
         run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
       - uses: https://github.com/dtolnay/rust-toolchain@stable
       - uses: https://github.com/Swatinem/rust-cache@v2
