@@ -6,8 +6,8 @@ name: CI
 # Differences from the GitHub workflow:
 # - Linux jobs run on the homelab runner's `ubuntu-latest` label, a
 #   container that may run as root, hence the optional sudo. Tests also
-#   run on `windows-latest`, a Windows 11 host runner; macOS comes back
-#   once the Mac mini runner is registered.
+#   run on `windows-latest` and `macos-latest`, host runners on a Windows 11
+#   PC and an M4 Mac mini.
 # - Actions are referenced by full URL, since short names resolve against
 #   the instance's default actions mirror.
 # - cargo-deny is installed and run directly; its action is a Docker
@@ -45,8 +45,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # windows-latest is the w11 host runner (Windows 11, host mode).
-        os: [ubuntu-latest, windows-latest]
+        # windows-latest is the w11 host runner (Windows 11) and macos-latest
+        # the macmini host runner (Apple silicon, nix-darwin); both host mode.
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
