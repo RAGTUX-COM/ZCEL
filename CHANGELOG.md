@@ -62,6 +62,9 @@ pull request to build its artefacts regardless.
 
 - Saving a sheet whose notes or threaded comments changed no longer drops
   the pictures in its header or footer.
+- A chart made in zcel and edited between two saves no longer leaves its
+  old chart part in the file, and a deleted chart takes its part, style
+  and colours with it.
 
 ## [0.1.0] - 2026-11-14
 

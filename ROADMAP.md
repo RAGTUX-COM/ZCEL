@@ -1379,8 +1379,8 @@ The one item left open is the accessibility tree, which waits on GPUI.
   yet by Excel for Mac; changing the kind loses what the old plot area held beyond the
   model (data labels, trendlines, error bars, secondary axes); no adding
   or removing series, no axis, colour or style editing, no pointing at
-  ranges with the mouse; a new chart edited between two saves leaves its
-  first part behind in the file.
+  ranges with the mouse. A new chart edited between two saves left its
+  first part behind in the file; fixed 2026-11-14 (0.2-A).
 - **M** ~~Sparklines (x14).~~ Done 2026-11-09. `Book` keeps each sheet's
   sparkline groups (`zcel_core/src/book/sparklines.rs`): kind (line,
   column, win/loss), the eight colours with their theme and tint, line
@@ -1800,10 +1800,21 @@ files `write_files_for_excel` writes (charts made and edited, threads
 edited six ways, pivots in six layouts) without repair. That check came
 with PR #6; the entries below that said otherwise were out of date.
 
-- **S** A new chart edited between two saves leaves its first part behind
-  in the file (M6, `package/chart_parts.rs`). The written charts open
-  cleanly in Excel for Windows; Excel for Mac (`tools/oracle/oracle
-  open`) has not been tried.
+- **S** ~~A new chart edited between two saves leaves its first part
+  behind in the file (M6).~~ Done 2026-11-14. Saving in place, a new chart
+  is matched to the part an earlier save wrote by its content, so once
+  edited it got a part of its own and the earlier one stayed, related and
+  listed but unused. A chart deleted from a file's sheet left its part
+  the same way. `drawings::apply` now drops every chart relationship no
+  anchor names, with the chart part, its relationships and what only they
+  name (Excel's style and colours parts), keeping any part another
+  relationship still names. Excel made `charts-src.xlsx` (two charts with
+  their style and colours parts); a new chart saved in place, edited and
+  saved twice more, and Excel's second chart deleted, both open cleanly
+  in Excel 365 for Windows with the charts expected
+  (`chart_parts_follow_the_charts_across_saves`, and two tests in
+  `chart_editing.rs`). Excel for Mac (`tools/oracle/oracle open`) has not
+  been tried on any written chart.
 - **M** ~~Oracle pass over threaded comments (M2), and the header/footer
   VML part dropped on a sheet whose comments changed.~~ Done 2026-11-14.
   The pass was done with PR #6. The VML: `<legacyDrawingHF>` binds its

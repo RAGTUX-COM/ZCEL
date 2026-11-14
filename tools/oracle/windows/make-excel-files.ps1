@@ -4,6 +4,7 @@
 #   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel
 #   threads-src.xlsx   threaded comments and notes written by Excel
 #   header-picture.xlsx  a header picture beside a note, written by Excel
+#   charts-src.xlsx    two charts with Excel's style and colour parts
 #   header-picture.xlsx a header picture and a note, written by Excel
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
@@ -192,4 +193,21 @@ $s.PageSetup.CenterFooter = 'Page &P'
 $wb.SaveAs("$Out\header-picture.xlsx", 51)
 $wb.Close($false)
 "header-picture.xlsx"
+
+# ---- Two charts, each with its style and colours parts ------------------
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Sales'
+$rows = @(@('Month', 'North', 'South'), @('Jan', 10, 30), @('Feb', 40, -5), @('Mar', 25, 15))
+for ($r = 0; $r -lt $rows.Count; $r++) {
+    for ($c = 0; $c -lt 3; $c++) { $s.Cells($r + 1, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$a = $s.Shapes.AddChart2(201, 51, 250, 10, 300, 180)   # clustered column
+$a.Chart.SetSourceData($s.Range('A1:C4'))
+$a.Chart.ChartTitle.Text = 'Columns'
+$b = $s.Shapes.AddChart2(227, 4, 250, 200, 300, 180)   # line
+$b.Chart.SetSourceData($s.Range('A1:C4'))
+$b.Chart.ChartTitle.Text = 'Lines'
+$wb.SaveAs("$Out\charts-src.xlsx", 51)
+$wb.Close($false)
+"charts-src.xlsx"
 $x.Quit()
