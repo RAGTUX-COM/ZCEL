@@ -1,0 +1,13 @@
+# Text files are stored and checked out with LF, on every platform.
+* text=auto eol=lf
+
+# Binary fixtures and assets: never touch their bytes.
+*.xlsx binary
+*.xlsm binary
+*.xlsb binary
+*.xls  binary
+*.ods  binary
+*.bin  binary
+*.png  binary
+*.ico  binary
+*.pdf  binary
