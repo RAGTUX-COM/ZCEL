@@ -11,6 +11,14 @@ name: Release
 # configuration, the packaging or the release tooling (the list is in the
 # plan job), or when they carry the `release-build` label.
 #
+# Every night it runs the same dry run on main, so an ordinary code change
+# meets the optimised build before a tag. It builds only when main has a
+# commit from the last 25 hours (the schedule's day plus an hour's slack),
+# judged by the committer date of main's head: Forgejo's merge commits
+# carry the merge time, but a fast-forward of commits made more than a day
+# earlier is skipped until the next change. A scheduled run never
+# publishes; only a tag sets `publish`.
+#
 # Differences from the GitHub workflow:
 # - The Linux build runs on the homelab runner's `ubuntu-latest` label
 #   inside an Ubuntu 22.04 image, so the binary links against an older
@@ -31,6 +39,10 @@ on:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+  # Nightly dry run on the default branch, away from the Excel oracle's
+  # 07:17 on w11. Forgejo reads the schedule from the default branch.
+  schedule:
+    - cron: "41 1 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -68,7 +80,12 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           build=false
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # Nightly: skip when main has not moved since the last one.
+            age=$(( $(date +%s) - $(git log -1 --format=%ct HEAD) ))
+            echo "main's head $(git rev-parse --short HEAD) was committed $age s ago"
+            [ "$age" -lt 90000 ] && build=true
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             build=true
           elif [ "$ACTION" = labeled ]; then
             # Adding some other label changes nothing worth rebuilding.
@@ -209,9 +226,9 @@ jobs:
           name: dist-${{ runner.os }}
           path: dist/*
           if-no-files-found: error
-          # A week is enough to try a pull request's build; 0 keeps the
-          # instance default for releases.
-          retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
+          # A week is enough to try a pull request's or a nightly build;
+          # 0 keeps the instance default for releases and manual runs.
+          retention-days: ${{ (github.event_name == 'pull_request' || github.event_name == 'schedule') && 7 || 0 }}
 
   publish:
     name: publish the Forgejo release
