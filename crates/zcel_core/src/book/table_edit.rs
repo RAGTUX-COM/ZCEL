@@ -22,6 +22,19 @@ pub type TableInput = (CellRef, String);
 /// Cell inputs on any sheet.
 pub type BookInputs = Vec<(SheetId, CellRef, String)>;
 
+/// What Convert to Range changes, from [`Book::plan_unlist`]: the caller
+/// removes the table and its filter, then applies these.
+#[derive(Debug, Clone, Default)]
+pub struct Unlist {
+    /// Formulas that read the table, rewritten.
+    pub inputs: BookInputs,
+    /// Formats that keep the table's cells looking as they did.
+    pub formats: Vec<(CellRange, StylePatch)>,
+    /// Names whose definitions read the table, with their new definitions:
+    /// name, scope and definition.
+    pub names: Vec<(String, Option<SheetId>, String)>,
+}
+
 /// The functions a totals row offers, as `SUBTOTAL` computes them so that
 /// rows hidden by a filter are left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -645,47 +658,54 @@ impl Book {
         Ok((t, inputs))
     }
 
-    /// The inputs that turn every formula's structured references into
-    /// the table called `name` into plain cell references, and the formats
-    /// that keep its cells looking as they did, for Convert to Range.
-    pub fn plan_unlist(
-        &self,
-        name: &str,
-    ) -> Result<(BookInputs, Vec<(CellRange, StylePatch)>), TableError> {
+    /// What Convert to Range does to the table called `name`: the inputs
+    /// and definitions that turn every structured reference into it into
+    /// plain cell references, and the formats that keep its cells looking
+    /// as they did. As in Excel, the references are absolute (a this-row
+    /// reference keeps its row relative) and name the table's sheet, even
+    /// in formulas on it.
+    pub fn plan_unlist(&self, name: &str) -> Result<Unlist, TableError> {
         let table = self.table_named(name).ok_or(TableError::NoSuchTable)?;
+        let sheet_name = formula::quote_sheet_name(self.sheet_name(table.sheet));
+        let plain = |sref: &StructuredRef, at: Option<CellRef>| match table.resolve(sref, at) {
+            Err(e) => e.to_string(),
+            Ok(range) => {
+                let row_relative = sref.items.this_row;
+                let start = absolute(range.start, true, !row_relative);
+                if range.is_single() {
+                    format!("{sheet_name}!{start}")
+                } else {
+                    let end = absolute(range.end, true, !row_relative);
+                    format!("{sheet_name}!{start}:{end}")
+                }
+            }
+        };
         let inputs = self.rewrite_structured(|src, sheet, at| {
             formula::map_structured(src, &mut |sref| {
                 let ours = match &sref.table {
                     Some(t) => t.eq_ignore_ascii_case(name),
                     None => table.sheet == sheet && table.range.contains(at),
                 };
-                if !ours {
-                    return None;
-                }
-                Some(
-                    match table.resolve(sref, (table.sheet == sheet).then_some(at)) {
-                        Err(e) => e.to_string(),
-                        Ok(range) => {
-                            let row_relative = sref.items.this_row;
-                            let start = absolute(range.start, true, !row_relative);
-                            let text = if range.is_single() {
-                                start
-                            } else {
-                                format!("{start}:{}", absolute(range.end, true, !row_relative))
-                            };
-                            if table.sheet == sheet {
-                                text
-                            } else {
-                                format!(
-                                    "{}!{text}",
-                                    formula::quote_sheet_name(self.sheet_name(table.sheet))
-                                )
-                            }
-                        }
-                    },
-                )
+                ours.then(|| plain(sref, (table.sheet == sheet).then_some(at)))
             })
         });
+        // A name has no row of its own, so one reading this row of the
+        // table is left as it is.
+        let names = self
+            .names
+            .iter()
+            .filter(|n| !n.is_opaque())
+            .filter_map(|n| {
+                let new = formula::map_structured(n.formula(), &mut |sref| {
+                    let ours = sref
+                        .table
+                        .as_ref()
+                        .is_some_and(|t| t.eq_ignore_ascii_case(name));
+                    (ours && !sref.items.this_row).then(|| plain(sref, None))
+                });
+                (new != n.formula()).then(|| (n.name().to_owned(), n.scope(), new))
+            })
+            .collect();
         // The look, cell by cell, as runs along each row.
         let mut formats = Vec::new();
         let r = table.range;
@@ -722,7 +742,11 @@ impl Book {
                 band += 1;
             }
         }
-        Ok((inputs, formats))
+        Ok(Unlist {
+            inputs,
+            formats,
+            names,
+        })
     }
 
     /// The inputs of every formula with a structured reference that `f`
@@ -1107,10 +1131,12 @@ mod tests {
         let (mut book, s) = fruit();
         book.set_input(s, at("D1"), "=SUM(Table1[Count])").unwrap();
         book.set_input(s, at("D2"), "=Table1[@Count]*2").unwrap();
-        let (inputs, formats) = book.plan_unlist("Table1").unwrap();
-        assert!(inputs.contains(&(s, at("D1"), "=SUM($B$2:$B$4)".to_owned())));
+        let Unlist {
+            inputs, formats, ..
+        } = book.plan_unlist("Table1").unwrap();
+        assert!(inputs.contains(&(s, at("D1"), "=SUM(Sheet1!$B$2:$B$4)".to_owned())));
         assert!(
-            inputs.contains(&(s, at("D2"), "=$B2*2".to_owned())),
+            inputs.contains(&(s, at("D2"), "=Sheet1!$B2*2".to_owned())),
             "{inputs:?}"
         );
         // The header row and the first stripe are filled.

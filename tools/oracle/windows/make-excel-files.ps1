@@ -4,7 +4,8 @@
 #   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel
 #   threads-src.xlsx   threaded comments and notes written by Excel
 #   header-picture.xlsx  a header picture beside a note, written by Excel
-#   header-picture.xlsx a header picture and a note, written by Excel
+#   table-src.xlsx     a table read by structured references of every form
+#   table-unlisted.xlsx  the same after Excel's Convert to Range
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -192,4 +193,102 @@ $s.PageSetup.CenterFooter = 'Page &P'
 $wb.SaveAs("$Out\header-picture.xlsx", 51)
 $wb.Close($false)
 "header-picture.xlsx"
+
+# ---- A table read by structured references, before and after Convert to Range
+# Every form of structured reference, inside the table, beside it, on
+# another sheet and in defined names.
+$wb = $x.Workbooks.Add()
+$d = $wb.Sheets(1); $d.Name = 'Data'
+$rows = @(
+    @('Region', 'Qty', 'Price'),
+    @('East', 3, 10),
+    @('West', 5, 4),
+    @('East', 2, 7),
+    @('North', 6, 2)
+)
+for ($r = 0; $r -lt $rows.Count; $r++) {
+    for ($c = 0; $c -lt 3; $c++) { $d.Cells($r + 1, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$lo = $d.ListObjects.Add(1, $d.Range('A1:C5'), [Type]::Missing, 1)
+$lo.Name = 'Sales'
+# Calculated columns: this row, a this-row span, an unqualified column.
+$d.Range('D1').Value2 = 'Amount'
+$d.Range('D2').Formula = '=[@Qty]*[@Price]'
+$d.Range('E1').Value2 = 'Span'
+$d.Range('E2').Formula = '=SUM(Sales[@[Qty]:[Price]])'
+$d.Range('F1').Value2 = 'Share'
+$d.Range('F2').Formula = '=[@Amount]/SUM([Amount])'
+$lo.ShowTotals = $true
+$lo.ListColumns('Region').TotalsCalculation = 0
+$d.Range('A6').Value2 = 'Total'
+$lo.ListColumns('Qty').TotalsCalculation = 1
+$lo.ListColumns('Amount').TotalsCalculation = 1
+$lo.ListColumns('Price').TotalsCalculation = 2
+# Outside the table, on its sheet.
+$same = [ordered]@{
+    'H2'  = '=SUM(Sales[Qty])'
+    'H3'  = '=Sales[[#Headers],[Qty]]'
+    'H4'  = '=SUM(Sales[[Qty]:[Price]])'
+    'H5'  = '=Sales[[#Totals],[Amount]]'
+    'H6'  = '=ROWS(Sales[#All])'
+    'H7'  = '=ROWS(Sales[#Data])'
+    'H8'  = '=COUNTA(Sales[#Headers])'
+    'H9'  = '=SUM(Sales[[#Data],[#Totals],[Qty]])'
+    'H10' = '=SUM(Sales[#Totals])'
+    'H11' = '=SUM(Sales)'
+    'H12' = '=COUNTA(Sales[[#Headers],[Region]:[Price]])'
+    'H13' = '=SUM(Sales[[#All],[Amount]])'
+    'H14' = '=SUM(Sales[[#Totals],[Qty]:[Price]])'
+    'H15' = '=INDEX(Sales[[#Data],[Qty]:[Amount]],2,3)'
+    'H16' = '=SUM(TotalQty)'
+    'H17' = '=SUM(Sales[Qty],Sales[Price])'
+    'H18' = '=COUNTIF(Sales[Region],"East")'
+    'I3'  = '=Sales[@Qty]'
+    'I4'  = '=Sales[@[Region]:[Qty]]'
+}
+foreach ($k in $same.Keys) { $d.Range($k).Formula2 = $same[$k] }
+# On another sheet.
+$o = $wb.Sheets.Add([Type]::Missing, $d); $o.Name = 'Report Sheet'
+$other = [ordered]@{
+    'A1' = '=SUM(Sales[Amount])'
+    'A2' = '=Sales[[#Headers],[Region]]'
+    'A3' = '=INDEX(Sales[Region],2)'
+    'A4' = '=COUNTIF(Sales[Region],"East")'
+    'A5' = '=SUM(Sales[[#Totals],[Qty]])'
+    'A6' = '=ROWS(Sales[#All])'
+    'A7' = '=SUM(Sales[[Qty]:[Price]])'
+    'A8' = '=SUM(TotalQty)'
+    'A9' = '=COUNTA(RegionList)'
+    'A10' = '=SUM(INDIRECT("Sales[Qty]"))'
+}
+foreach ($k in $other.Keys) { $o.Range($k).Formula2 = $other[$k] }
+# Defined names that read the table.
+$wb.Names.Add('TotalQty', '=Sales[Qty]') | Out-Null
+$wb.Names.Add('RegionList', '=Sales[Region]') | Out-Null
+$wb.Names.Add('SalesHeaders', '=Sales[#Headers]') | Out-Null
+# Conditional formatting and validation: structured references are not
+# allowed in their formulas, so they read the table by a name.
+try {
+    $fc = $d.Range('B2:B5').FormatConditions.Add(2, 0, '=B2>AVERAGE(Sales[Qty])')
+    'cf with a structured reference: accepted'
+} catch { 'cf with a structured reference: refused' }
+$fc = $d.Range('C2:C5').FormatConditions.Add(2, 0, '=C2>AVERAGE(TotalQty)')
+$fc.Interior.Color = 255
+try {
+    $v = $o.Range('C1').Validation
+    $v.Add(3, 1, 1, '=Sales[Region]')
+    'validation with a structured reference: accepted'
+} catch { 'validation with a structured reference: refused' }
+$v = $o.Range('C2').Validation
+$v.Add(3, 1, 1, '=RegionList')
+$v = $o.Range('C3').Validation
+$v.Add(3, 1, 1, '=INDIRECT("Sales[Region]")')
+$x.CalculateFull()
+$wb.SaveAs("$Out\table-src.xlsx", 51)
+$lo.Unlist()
+$x.CalculateFull()
+$wb.SaveAs("$Out\table-unlisted.xlsx", 51)
+$wb.Close($false)
+"table-src.xlsx, table-unlisted.xlsx"
+
 $x.Quit()

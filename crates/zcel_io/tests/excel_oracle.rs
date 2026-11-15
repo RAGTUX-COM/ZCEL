@@ -11,8 +11,13 @@
 //!   a VML drawing of its own.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
+//! - `table-src.xlsx` and `table-unlisted.xlsx`: a table read by structured
+//!   references of every form, before and after Excel's Convert to Range;
+//!   `converting_to_a_range_writes_what_excel_writes` in the app's
+//!   `state/tables.rs` compares them with zcel's Convert to Range.
 //!
-//! All but the threads are compared with zcel here, in every test run. The last
+//! All but the threads and tables are compared with zcel here, in every
+//! test run. The last
 //! test is ignored: it writes files for Excel to open into
 //! `ZCEL_ORACLE_DIR/zcel`, which `open-check.ps1` and `dump-content.ps1`
 //! then check (see tools/oracle/README.md):
@@ -422,5 +427,20 @@ fn write_files_for_excel() {
         )
         .unwrap();
     }
+
+    // Excel's table converted to a range by zcel.
+    let source = fixtures().join("table-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let data = book.sheet_by_name("Data").unwrap();
+    let plan = book.plan_unlist("Sales").unwrap();
+    book.remove_table("Sales");
+    book.apply(&plan.inputs);
+    for (range, patch) in plan.formats {
+        book.set_style(data, range, patch);
+    }
+    for (name, scope, definition) in plan.names {
+        book.define_name(&name, scope, &definition).unwrap();
+    }
+    zcel_io::save_as(&book, data, &out.join("table-unlisted.xlsx"), Some(&source)).unwrap();
     println!("wrote {}", out.display());
 }

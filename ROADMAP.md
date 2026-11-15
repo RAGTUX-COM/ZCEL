@@ -1826,8 +1826,24 @@ with PR #6; the entries below that said otherwise were out of date.
 - **S** Changing a chart's kind drops data labels, trendlines, error bars
   and secondary axes from the plot area (M6). Keep them as preserved XML
   even where they are not drawn, or warn before the change.
-- **S** Compare what Convert to Range writes for structured references with
-  Excel's (M6, tables).
+- **S** ~~Compare what Convert to Range writes for structured references
+  with Excel's (M6, tables).~~ Done 2026-11-14. Excel made
+  `table-src.xlsx` (a table with calculated columns, a totals row, and
+  references of every form in it, beside it, on another sheet and in
+  three defined names) and converted it to `table-unlisted.xlsx`. Two
+  differences, both fixed (`table_edit.rs`, `plan_unlist`): Excel names
+  the table's sheet in every reference it writes, even on that sheet
+  (`Data!$B2*Data!$C2`), and it rewrites defined names (`TotalQty` from
+  `Sales[Qty]` to `Data!$B$2:$B$5`), which zcel left reading a table that
+  was gone. Convert to Range now does both, and undoes them in one step.
+  A legacy `INDEX` over a table column also read back with an `@` that
+  Excel does not show (`formula/legacy.rs`). Excel refuses structured
+  references in conditional formats and validation, so those read the
+  table through a name, which is rewritten. Excel opens zcel's
+  converted file cleanly, with the same formulas and names as its own.
+  `converting_to_a_range_writes_what_excel_writes` compares every formula
+  and name. A name reading this row of a table (`Sales[@Qty]`) is left
+  as it is.
 - **S** Confirm with a fixture that phonetic guides survive a save in Excel
   (M6, rich text).
 - **M** Run the open check automatically. Today oracle runs are by hand.

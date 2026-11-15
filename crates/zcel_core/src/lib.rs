@@ -37,7 +37,7 @@ pub use book::{
 };
 pub use book::{
     FilterScope, OFFICE_THEME, TOTALS_FUNCTIONS, TableElement, TableFormat, TableInput, TableLooks,
-    TableStyleDef, TotalsCell, TotalsFunction, builtin_table_styles, table_cell_look,
+    TableStyleDef, TotalsCell, TotalsFunction, Unlist, builtin_table_styles, table_cell_look,
     under_table_look, valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};

@@ -194,7 +194,7 @@ fn removed_and_added_tables_lose_and_gain_their_parts() {
     let source = corpus("tables.xlsx");
     let mut book = zcel_io::load(&source).unwrap().book;
     let s = book.first_sheet();
-    let (inputs, _) = book.plan_unlist("Sales").unwrap();
+    let inputs = book.plan_unlist("Sales").unwrap().inputs;
     book.remove_table("Sales");
     book.apply(&inputs);
     for (cell, v) in [("F1", "Name"), ("F2", "x")] {
@@ -221,7 +221,7 @@ fn removed_and_added_tables_lose_and_gain_their_parts() {
     let sheet = &after["xl/worksheets/sheet1.xml"];
     assert!(sheet.contains(r#"<tableParts count="1">"#), "{sheet}");
     // The formulas that read the old table now read its cells.
-    assert!(sheet.contains("<f>SUM($B$4:$B$6)</f>"), "{sheet}");
+    assert!(sheet.contains("<f>SUM(Tables!$B$4:$B$6)</f>"), "{sheet}");
     let loaded = zcel_io::load(&saved).unwrap().book;
     assert!(loaded.table_named("Sales").is_none());
     assert_eq!(

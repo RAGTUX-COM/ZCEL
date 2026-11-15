@@ -6,7 +6,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
 
 function Dialogs($excelPid) {
-    $cond = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $excelPid)
+    $cond = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, [int]$excelPid)
     $A::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond) |
         Where-Object { $_.Current.ClassName -in '#32770', 'NUIDialog' }
 }
