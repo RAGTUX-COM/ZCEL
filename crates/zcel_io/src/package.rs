@@ -37,7 +37,7 @@ use crate::{Error, Format};
 mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
-mod chart_parts;
+pub(crate) mod chart_parts;
 pub(crate) mod drawings;
 pub(crate) mod pivots;
 pub(crate) mod sparklines;

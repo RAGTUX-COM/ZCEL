@@ -389,6 +389,38 @@ fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
+/// `chart`, on `sheet` of `book`, given Excel's chart style `id` (the
+/// gallery of Edit Chart, [`Chart::styles`](zcel_core::chart::Chart::styles)):
+/// with the style's number, and showing what Excel's chart in the style
+/// shows (the legend, which axes and gridlines show, data labels) and
+/// drawing its series as it does (gaps, line widths, markers), its data
+/// and colours of its own kept. The style's fills, lines and text are
+/// written when the chart is saved. `None` if zcel has no such style for
+/// the chart's kind.
+pub fn chart_in_style(
+    chart: &zcel_core::chart::Chart,
+    id: u32,
+    book: &Book,
+    sheet: SheetId,
+) -> Option<zcel_core::chart::Chart> {
+    package::chart_parts::styled(chart, id, true, book, sheet)
+}
+
+/// `chart` drawn as its style draws its kind (gaps, line widths,
+/// markers), what it shows kept: for a chart given another kind, which
+/// keeps its style ([`Chart::set_type`](zcel_core::chart::Chart::set_type)).
+/// The chart as it is when it has no style zcel has.
+pub fn chart_in_its_style(
+    chart: &zcel_core::chart::Chart,
+    book: &Book,
+    sheet: SheetId,
+) -> zcel_core::chart::Chart {
+    chart
+        .style
+        .and_then(|id| package::chart_parts::styled(chart, id, false, book, sheet))
+        .unwrap_or_else(|| chart.clone())
+}
+
 /// Parses delimited text into a one-sheet book, treating every field as
 /// data. The delimiter is whichever of comma, semicolon, tab and pipe the
 /// text uses most on its first lines.
