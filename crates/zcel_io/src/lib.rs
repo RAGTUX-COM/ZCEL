@@ -2080,6 +2080,66 @@ mod tests {
     }
 
     #[test]
+    fn rows_blocks_names_and_let_are_written_and_read_as_shared_formulas() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared-more.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.define_name("Rate", None, "=Sheet1!$A$1").unwrap();
+        let mut edits = Vec::new();
+        for r in 1..=20 {
+            edits.push((s, at(&format!("A{r}")), r.to_string()));
+            edits.push((other, at(&format!("A{r}")), (r * 10).to_string()));
+            // A name, LET and a run of sheets down columns.
+            edits.push((s, at(&format!("B{r}")), format!("=A{r}*Rate")));
+            edits.push((s, at(&format!("C{r}")), format!("=LET(x,A{r},x*x+$A$1)")));
+            edits.push((s, at(&format!("D{r}")), format!("=SUM(Sheet1:Other!A{r})")));
+        }
+        // A row filled right, and a block filled right and down.
+        for (i, c) in ["F", "G", "H", "I"].into_iter().enumerate() {
+            let left = ["A", "B", "C", "D"][i];
+            edits.push((s, at(&format!("{c}22")), format!("={left}22+{left}$1")));
+            for r in 24..=27 {
+                edits.push((s, at(&format!("{c}{r}")), format!("=$A{r}*{left}$1")));
+            }
+        }
+        book.apply(&edits);
+        save(&book, s, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        zip.by_name("xl/worksheets/sheet1.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        assert!(xml.contains(r#"<f t="shared" ref="B1:B20" si="0">A1*Rate</f>"#));
+        // LET is marked as a dynamic array formula, which is not shared.
+        assert!(xml.contains(r#"<f t="array" ref="C2">_xlfn.LET("#));
+        // Excel refuses a shared formula naming sheets.
+        assert!(xml.contains("<f>SUM(Sheet1:Other!A2)</f>"));
+        assert!(xml.contains(r#"<f t="shared" ref="F22:I22" si="1">A22+A$1</f>"#));
+        assert!(xml.contains(r#"<f t="shared" ref="F24:I27" si="2">$A24*A$1</f>"#));
+        assert_eq!(xml.matches(r#"<f t="shared" si="#).count(), 19 + 3 + 15);
+
+        let loaded = load(&path).unwrap().book;
+        let s = loaded.first_sheet();
+        for r in 1..=27 {
+            for c in ["A", "B", "C", "D", "F", "G", "H", "I"] {
+                let cell = at(&format!("{c}{r}"));
+                assert_eq!(loaded.input(s, cell), book.input(s, cell), "{cell}");
+                assert_eq!(loaded.display(s, cell), book.display(s, cell), "{cell}");
+            }
+        }
+        assert_eq!(
+            loaded.shared_formula_cells(s),
+            book.shared_formula_cells(s),
+            "read back as copies"
+        );
+    }
+
+    #[test]
     fn dynamic_arrays_spill_again_after_xlsx() {
         use std::io::Read;
         let dir = tempfile::tempdir().unwrap();

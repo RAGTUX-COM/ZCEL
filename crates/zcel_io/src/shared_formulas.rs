@@ -1,89 +1,123 @@
-//! Shared formulas in the files zcel writes. A run of formulas down a
-//! column, each the one above it copied down a row, is written as Excel
-//! writes a filled column: the first one's text once, marked
-//! `t="shared"` with the run's range and a number, and the others as
-//! `<f t="shared" si="..."/>`, which Excel and zcel's reader expand by
-//! copying the first one's text to their cell.
+//! Shared formulas in the files zcel writes. Copies of one formula down a
+//! column, across a row or over a block, each the first one copied to its
+//! cell, are written as Excel writes a filled range: the first one's text
+//! once, marked `t="shared"` with the range and a number, and the others
+//! as `<f t="shared" si="..."/>`, which Excel and zcel's reader expand by
+//! copying the first one's text to their cell. Excel itself writes a
+//! block filled right and then down as one shared formula over the block.
 //!
-//! Runs are found from the text written, as the cells are written row by
-//! row, so a run is shared exactly when each cell's text is what copying
-//! the first one there writes (see [`zcel_core::formula::shift_references`]).
-//! Only formulas the book shares between copies, which read plain cells
-//! and ranges, are written so, and not those naming a sheet: Excel 365
-//! refuses to open a file whose shared formula reads another sheet, or
-//! names its own.
+//! Runs are found from the text written, so a run is shared exactly when
+//! each cell's text is what copying the first one there writes (see
+//! [`zcel_core::formula::shift_references`]). Only formulas the book
+//! shares between copies are written so, and of those not ones whose
+//! references name a sheet or a table: Excel 365 refuses to open a file
+//! with a shared formula reading another sheet, its own sheet by name, a
+//! run of sheets or a table (`Sales[@Q1]`, `Sales[Q2]`), and opens those
+//! using defined names, LET and LAMBDA (checked with the open check).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use zcel_core::CellRef;
 use zcel_core::formula::{may_be_copy, shift_references_checked};
+use zcel_core::{CellRange, CellRef};
 
-/// A run of formulas written as one shared formula.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Run {
-    /// The cell holding the text.
-    pub first: CellRef,
-    /// The run's last row, below `first`.
-    pub last_row: u32,
-}
+/// A run of formulas written as one shared formula: a column, a row or a
+/// block of them, the first, top left, holding the text.
+pub(crate) type Run = CellRange;
 
-/// The runs of one sheet, found as its formulas are written.
+/// The runs of one sheet, found once its formulas are written.
 #[derive(Debug, Default)]
 pub(crate) struct Runs {
-    /// The run still open in each column: its first cell and text, and the
-    /// row it reaches.
-    open: HashMap<u32, (CellRef, String, u32)>,
-    done: Vec<Run>,
+    /// Each formula that can be part of a run, by row then column.
+    cells: BTreeMap<(u32, u32), String>,
 }
 
 impl Runs {
     /// Notes the formula written as `text` (in file form, without `=`) in
-    /// `at`, cells coming row by row. Only formulas written plainly, not
-    /// as arrays, count, and only those `shared` in the book can be part
-    /// of a run.
+    /// `at`. Only formulas written plainly, not as arrays, count, and only
+    /// those `shared` in the book can be part of a run.
     pub fn add(&mut self, at: CellRef, text: &str, shared: bool) {
-        if let Some((first, src, last)) = self.open.get_mut(&at.col)
-            && shared
-            && *last + 1 == at.row
-            && may_be_copy(src, text)
-            && shift_references_checked(src, i64::from(at.row - first.row), 0).as_deref()
-                == Some(text)
-        {
-            *last = at.row;
-            return;
-        }
-        if let Some(open) = self.open.remove(&at.col) {
-            self.close(open);
-        }
         if shared && shareable(text) {
-            self.open.insert(at.col, (at, text.to_owned(), at.row));
+            self.cells.insert((at.row, at.col), text.to_owned());
         }
     }
 
-    fn close(&mut self, (first, _, last_row): (CellRef, String, u32)) {
-        if last_row > first.row {
-            self.done.push(Run { first, last_row });
+    /// Every run of two formulas or more, by first row and column. From
+    /// each formula not yet in one, top left first, the run is the block
+    /// of copies of it reaching right and down, or the column of them
+    /// below it when that holds more.
+    pub fn finish(self) -> Vec<Run> {
+        let mut taken: HashSet<(u32, u32)> = HashSet::new();
+        let mut out = Vec::new();
+        for (&(row, col), src) in &self.cells {
+            if taken.contains(&(row, col)) {
+                continue;
+            }
+            // Whether the cell `(rows, cols)` on is a copy of this one.
+            let copy = |rows: u32, cols: u32| {
+                let Some(at) = row.checked_add(rows).zip(col.checked_add(cols)) else {
+                    return false;
+                };
+                if taken.contains(&at) {
+                    return false;
+                }
+                self.cells.get(&at).is_some_and(|text| {
+                    may_be_copy(src, text)
+                        && shift_references_checked(src, rows.into(), cols.into()).as_deref()
+                            == Some(text.as_str())
+                })
+            };
+            let mut width = 1;
+            while copy(0, width) {
+                width += 1;
+            }
+            let mut height = 1;
+            while (0..width).all(|c| copy(height, c)) {
+                height += 1;
+            }
+            let mut column = height;
+            while copy(column, 0) {
+                column += 1;
+            }
+            if column > width * height {
+                (width, height) = (1, column);
+            }
+            if width * height < 2 {
+                continue;
+            }
+            for r in row..row + height {
+                for c in col..col + width {
+                    taken.insert((r, c));
+                }
+            }
+            out.push(CellRange::new(
+                CellRef::new(row, col),
+                CellRef::new(row + height - 1, col + width - 1),
+            ));
         }
-    }
-
-    /// Every run of two formulas or more.
-    pub fn finish(mut self) -> Vec<Run> {
-        let open: Vec<_> = self.open.drain().map(|(_, open)| open).collect();
-        for open in open {
-            self.close(open);
-        }
-        self.done
-            .sort_unstable_by_key(|r| (r.first.row, r.first.col));
-        self.done
+        out
     }
 }
 
+/// The cells of a run, row by row.
+fn cells(run: &Run) -> impl Iterator<Item = CellRef> + '_ {
+    (run.start.row..=run.end.row)
+        .flat_map(move |r| (run.start.col..=run.end.col).map(move |c| CellRef::new(r, c)))
+}
+
 /// Whether formula text can head a shared formula. References naming a
-/// sheet (anything with a `!`), table and external references (anything
-/// in brackets) stay written out in full, as do formulas too long for a
-/// shared formula's text.
+/// sheet (a `!` outside text in quotes), table and external references
+/// (a `[` outside quotes) stay written out in full, as do formulas too
+/// long for a shared formula's text.
 fn shareable(text: &str) -> bool {
-    !text.contains(['!', '[']) && text.len() < 8192
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '!' | '[' if !quoted => return false,
+            _ => {}
+        }
+    }
+    text.len() < 8192
 }
 
 /// Worksheet XML with each run's formulas written as one shared formula.
@@ -93,8 +127,8 @@ pub(crate) fn with_shared_formulas(xml: &str, runs: &[Run]) -> String {
     // Where each formula's `<f>...</f>` stands, by cell.
     let mut wanted: HashMap<CellRef, usize> = HashMap::new();
     for (i, run) in runs.iter().enumerate() {
-        for row in run.first.row..=run.last_row {
-            wanted.insert(CellRef::new(row, run.first.col), i);
+        for at in cells(run) {
+            wanted.insert(at, i);
         }
     }
     let mut found: HashMap<CellRef, (usize, usize)> = HashMap::new();
@@ -131,10 +165,7 @@ pub(crate) fn with_shared_formulas(xml: &str, runs: &[Run]) -> String {
     }
     let complete: Vec<bool> = runs
         .iter()
-        .map(|run| {
-            (run.first.row..=run.last_row)
-                .all(|row| found.contains_key(&CellRef::new(row, run.first.col)))
-        })
+        .map(|run| cells(run).all(|at| found.contains_key(&at)))
         .collect();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut si = 0;
@@ -142,15 +173,10 @@ pub(crate) fn with_shared_formulas(xml: &str, runs: &[Run]) -> String {
         if !complete {
             continue;
         }
-        for row in run.first.row..=run.last_row {
-            let cell = CellRef::new(row, run.first.col);
+        for cell in cells(run) {
             let (start, end) = found[&cell];
-            let text = if row == run.first.row {
-                let range = format!(
-                    "{}:{}",
-                    run.first,
-                    CellRef::new(run.last_row, run.first.col)
-                );
+            let text = if cell == run.start {
+                let range = format!("{}:{}", run.start, run.end);
                 let inner = &xml[start + "<f>".len()..end - "</f>".len()];
                 format!("<f t=\"shared\" ref=\"{range}\" si=\"{si}\">{inner}</f>")
             } else {
@@ -183,10 +209,17 @@ mod tests {
         s.parse().unwrap()
     }
 
+    fn runs_of(cells: &[(&str, &str)]) -> Vec<String> {
+        let mut runs = Runs::default();
+        for (cell, text) in cells {
+            runs.add(at(cell), text, true);
+        }
+        runs.finish().iter().map(|r| format!("{r}")).collect()
+    }
+
     #[test]
     fn runs_are_copies_down_a_column() {
-        let mut runs = Runs::default();
-        for (cell, text) in [
+        let found = runs_of(&[
             ("B1", "A1*2"),
             ("C1", "SUM($A$1:A1)"),
             ("B2", "A2*2"),
@@ -201,19 +234,56 @@ mod tests {
             ("D2", "Sales[@Q1]"),
             ("E1", "Other!A1"),
             ("E2", "Other!A2"),
-        ] {
-            runs.add(at(cell), text, true);
+            ("F1", "'My sheet'!A1"),
+            ("F2", "'My sheet'!A2"),
+        ]);
+        assert_eq!(found, ["B1:B3", "C1:C2", "B4:B5"]);
+    }
+
+    #[test]
+    fn runs_go_across_rows_and_over_blocks_as_excel_writes_them() {
+        // What Excel wrote filling D8 right to H8, and C10 right to F10
+        // and then down to row 14: the block from D10 and the column from
+        // C11, C10 alone (Excel writes the cell filled from as it was).
+        let mut owned: Vec<(String, String)> = ["B8+C$1", "C8+D$1", "D8+E$1", "E8+F$1", "F8+G$1"]
+            .iter()
+            .zip(["D8", "E8", "F8", "G8", "H8"])
+            .map(|(t, c)| (c.to_owned(), (*t).to_owned()))
+            .collect();
+        for r in 10..=14 {
+            for c in ["C", "D", "E", "F"] {
+                owned.push((format!("{c}{r}"), format!("$A{r}*{c}$1")));
+            }
         }
-        let first_last = |r: &Run| (r.first.to_string(), r.last_row + 1);
-        let found: Vec<_> = runs.finish().iter().map(first_last).collect();
-        assert_eq!(
-            found,
-            [
-                ("B1".to_owned(), 3),
-                ("C1".to_owned(), 2),
-                ("B4".to_owned(), 5)
-            ]
-        );
+        let cells: Vec<(&str, &str)> = owned.iter().map(|(c, t)| (&c[..], &t[..])).collect();
+        assert_eq!(runs_of(&cells), ["D8:H8", "C10:F14"]);
+        // A column longer than the block beside its top is a column, and
+        // the copies beside it a run of their own.
+        let mut owned = Vec::new();
+        for r in 1..=6 {
+            owned.push((format!("A{r}"), format!("X{r}*2")));
+        }
+        owned.push(("B1".to_owned(), "Y1*2".to_owned()));
+        owned.push(("C1".to_owned(), "Z1*2".to_owned()));
+        let cells: Vec<(&str, &str)> = owned.iter().map(|(c, t)| (&c[..], &t[..])).collect();
+        assert_eq!(runs_of(&cells), ["A1:A6", "B1:C1"]);
+    }
+
+    #[test]
+    fn names_let_and_lambda_share_and_text_in_quotes_does_not_count() {
+        let found = runs_of(&[
+            ("A1", "B1*Rate"),
+            ("A2", "B2*Rate"),
+            ("C1", "_xlfn.LET(_xlpm.x,B1,_xlpm.x*2)"),
+            ("C2", "_xlfn.LET(_xlpm.x,B2,_xlpm.x*2)"),
+            ("D1", r#"B1&"!""#),
+            ("D2", r#"B2&"!""#),
+            ("E1", r#"B1&"[x]""#),
+            ("E2", r#"B2&"[x]""#),
+            ("F1", "Data!Rate+B1"),
+            ("F2", "Data!Rate+B2"),
+        ]);
+        assert_eq!(found, ["A1:A2", "C1:C2", "D1:D2", "E1:E2"]);
     }
 
     #[test]
@@ -223,10 +293,7 @@ mod tests {
             r#"<row r="2"><c r="B2" t="str"><f>A2&amp;"x"</f><v>2x</v></c></row>"#,
             r#"<row r="3"><c r="B3"><f>A3*2</f><v>6</v></c></row></sheetData>"#,
         );
-        let runs = [Run {
-            first: at("B1"),
-            last_row: 2,
-        }];
+        let runs = [CellRange::new(at("B1"), at("B3"))];
         assert_eq!(
             with_shared_formulas(xml, &runs),
             concat!(
@@ -236,10 +303,7 @@ mod tests {
             )
         );
         // A cell of the run written some other way leaves it alone.
-        let runs = [Run {
-            first: at("B1"),
-            last_row: 3,
-        }];
+        let runs = [CellRange::new(at("B1"), at("B4"))];
         assert_eq!(with_shared_formulas(xml, &runs), xml);
     }
 }
