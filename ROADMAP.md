@@ -1963,9 +1963,52 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
 - **M** Notes and threaded comments (M2): multi-line editing in the bar,
   editing any of your own replies, writing mentions, keeping note boxes
   where the file placed them.
-- **M** Sheet protection (M6): unlocking ranges that have their own
+- **M** ~~Sheet protection (M6): unlocking ranges that have their own
   password, arrow keys skipping cells that may not be selected, protected
-  ranges following row and column edits, refusing live drags up front.
+  ranges following row and column edits, refusing live drags up front.~~
+  Done 2026-11-15. Ranges with a password: typing into one of their
+  cells, F2, or a paste, delete or move that reaches one asks for the
+  password in an Unlock Range dialog (`GridState::take_unlock_request`,
+  `unlock_range`), and typing carries on once it is given. As Excel 365
+  for Windows does, the password opens every range of the sheet under
+  it, not other sheets', and they lock again when the sheet is
+  protected anew (`Book::unlock_ranges`; `ProtectedRange::unlocked` is
+  never saved); both the spun SHA-512 hash Excel writes and the legacy
+  `password` are accepted. Selection: with only unlocked cells
+  selectable, Excel moves Left, Right, Tab and Shift+Tab to the next or
+  previous unlocked cell a row at a time, Up, Down, Enter and
+  Shift+Enter a column at a time, both round the sheet's ends; Home and
+  Ctrl+Home go to the first unlocked cell; Ctrl+arrows and Shift+arrows
+  do nothing; and only the Locked format counts, an editable range not
+  making its cells selectable (`Book::next_unlocked`,
+  `GridState::select_limit`). Ranges follow inserted and deleted lines as
+  Excel's sqref does, which is not how references move: inserting on the
+  line just after a range grows it, and a range all deleted goes
+  (`ProtectedRange::after`, undone with the lines). Drags: resizing rows
+  or columns without formatRows or formatColumns, dragging or resizing a
+  drawing without objects, and moving (not copying) a selection that
+  holds locked cells are refused on mouse down (`may_resize`,
+  `may_drag_drawing`, `may_move_selection`); Excel lets an unlocked
+  selection be dragged and shows the fill handle on a protected sheet,
+  so the fill handle is still checked on release. Excel made
+  `protection.xlsx` (`make-protection.ps1`); `protection-keys.ps1` types
+  at it in a visible Excel and its answers are the tests
+  (`keys_skip_cells_that_may_not_be_selected_as_excels_do`,
+  `typing_in_a_range_with_a_password_asks_for_it`,
+  `protected_ranges_follow_inserted_and_deleted_lines`,
+  `drags_protection_would_refuse_do_not_start`,
+  `the_next_unlocked_cell_goes_as_excels_tab_and_enter_do`,
+  `ranges_move_with_lines_as_excels_do`,
+  `a_password_unlocks_every_range_it_opens_until_protected_again`,
+  `excels_range_passwords_are_read_and_open_their_ranges`). The range
+  moves were read from Excel through COM. zcel's
+  `protection-moved.xlsx` (Excel's ranges moved two rows down, one
+  rewritten under the legacy hash) opens cleanly in Excel 365, which
+  asks for and takes both passwords where zcel moved the ranges. Left:
+  no Allow Edit Ranges dialog; the mouse can drag a selection over
+  locked cells where only unlocked ones may be selected; Page Up, Page
+  Down and Ctrl+End do nothing there; Format Cells can still flip the
+  Locked flag (see `docs/limitations.md`).
 - **M** Pivot tables (M6): refresh for values listed down the rows, several
   value fields under column fields, more than two column fields; a filter
   set to an item from the dialog; a per-field layout dialog. Calculated and
