@@ -4,48 +4,79 @@
 
 use std::path::PathBuf;
 
-use zcel_core::formula::{function_names, signature};
+use zcel_core::formula::{Category, functions};
 
 fn render() -> String {
-    let names = function_names();
+    let all = functions();
     let mut out = String::new();
     out.push_str(
         "# Supported functions\n\
          \n\
-         <!-- Generated from crates/zcel_core/src/formula by \
+         <!-- Generated from crates/zcel_core/src/formula/catalog.rs by \
          crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->\n\
          \n",
     );
     out.push_str(&format!(
-        "zcel evaluates the {} worksheet functions below. Any other name \
-         called like a function evaluates to `#NAME?`, unless a defined \
-         name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that \
-         name. Arguments in brackets are optional, and `…` means more may \
-         follow. Where Excel keeps an older name for compatibility \
-         (`STDEV` beside `STDEV.S`), both are listed. What still differs \
-         from Excel is on the [known limitations](limitations.md) page.\n",
-        names.len()
+        "zcel evaluates the {} worksheet functions below, grouped by \
+         category as Excel's Insert Function dialog groups them. Any other \
+         name called like a function evaluates to `#NAME?`, unless a \
+         defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of \
+         that name. Arguments in brackets are optional, and `…` means more \
+         may follow. Older names Excel keeps for compatibility (`STDEV` \
+         beside `STDEV.S`) are listed under Compatibility. The same \
+         descriptions show in the hint while a formula is typed. What \
+         still differs from Excel is on the [known \
+         limitations](limitations.md) page.\n\n",
+        all.len()
     ));
-    let mut letter = None;
-    for name in names {
-        let first = name.chars().next().expect("function names are not empty");
-        if letter != Some(first) {
-            letter = Some(first);
+    let used: Vec<Category> = Category::ALL
+        .into_iter()
+        .filter(|c| all.iter().any(|f| f.category == *c))
+        .collect();
+    for c in &used {
+        let n = all.iter().filter(|f| f.category == *c).count();
+        out.push_str(&format!(
+            "- [{}](#{}) ({n})\n",
+            c.label(),
+            anchor(c.label())
+        ));
+    }
+    for c in used {
+        out.push_str(&format!(
+            "\n## {}\n\n| Function | Arguments | Description |\n| --- | --- | --- |\n",
+            c.label()
+        ));
+        for f in all.iter().filter(|f| f.category == c) {
             out.push_str(&format!(
-                "\n## {first}\n\n| Function | Arguments |\n| --- | --- |\n"
+                "| `{}` | {} | {} |\n",
+                f.name,
+                escape(f.args),
+                escape(f.description)
             ));
         }
-        let args = signature(name)
-            .map(|args| args.join(", "))
-            .unwrap_or_default();
-        out.push_str(&format!("| `{name}` | {} |\n", escape(&args)));
     }
     out
 }
 
+/// The anchor GitHub and Forgejo give a heading: lower case, spaces as
+/// hyphens, other punctuation dropped.
+fn anchor(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Escapes what Markdown would read as table syntax or emphasis.
 fn escape(text: &str) -> String {
-    text.replace('|', "\\|").replace('_', "\\_")
+    text.replace('|', "\\|")
+        .replace('_', "\\_")
+        .replace('*', "\\*")
 }
 
 #[test]
@@ -63,13 +94,4 @@ fn functions_page_is_up_to_date() {
         actual == expected,
         "docs/functions.md is out of date with the function table; run `just docs`"
     );
-}
-
-#[test]
-fn every_listed_function_has_a_signature() {
-    let missing: Vec<_> = function_names()
-        .iter()
-        .filter(|name| signature(name).is_none())
-        .collect();
-    assert!(missing.is_empty(), "no signature for {missing:?}");
 }

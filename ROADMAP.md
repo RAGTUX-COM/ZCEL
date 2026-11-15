@@ -1773,7 +1773,8 @@ support.
   on Windows and Linux; a test now fails when one binding shadows another.
   Gaps: the shortcut page is checked only on Windows and Linux, and its
   macOS section is written by hand; functions have no descriptions or
-  categories; the limitations page needs updating by hand as gaps close;
+  categories (added 2026-11-15, 0.2-D); the limitations page needs
+  updating by hand as gaps close;
   notes added on a sheet with threaded comments were not saved (found
   while writing the page; fixed 2026-11-13).
 
@@ -2472,8 +2473,26 @@ for, and the release workflow builds every target without a hand step.
 - **S** A coverage threshold in CI (M7).
 - **S** Optimised builds for ordinary code changes before a tag, for
   example a nightly release dry run on `main` (M7).
-- **M** Function descriptions and categories in `docs/functions.md` and the
-  argument tooltip, generated from the dispatch table (M7).
+- **M** ~~Function descriptions and categories in `docs/functions.md` and the
+  argument tooltip, generated from the dispatch table (M7).~~ Done
+  2026-11-15. One table, `FUNCTIONS` in
+  `zcel_core/src/formula/catalog.rs`, gives each of the 479 functions its
+  Excel category (Excel's Insert Function groups, the older names under
+  Compatibility), its arguments as Excel names them and a one-line
+  description written for zcel; the completion list, the argument hint
+  and `docs/functions.md` (now grouped by category, `just docs`) all read
+  it, replacing the hand list and the hint's `match`. Tests fail when a
+  name in the dispatch table (`arity`) is missing from it, when an entry
+  has no arity, or when its arguments disagree with the argument count.
+  The hint shows the description under the signature, also when function
+  names are localised (it looks the function up by its English name).
+  Writing the table found DELTA refusing its optional second argument
+  (fixed) and IF's hint marking `value_if_true` optional although zcel
+  requires it (the hint now shows it required). Gaps: descriptions are English in every formula language;
+  the completion list does not show them; 23 functions (ROUND, TRIMMEAN,
+  NORM.S.DIST, POISSON.DIST, CHISQ.TEST and kin) accept one argument more
+  or fewer than Excel does, listed in the test rather than tightened, so
+  the hint shows Excel's form; no Cube or Web functions exist to list.
 - **S** Check the macOS section of the shortcut page on a Mac (M7).
 - **S** Flatpak and MSI only if users ask for them (M7).
 

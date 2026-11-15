@@ -1,6 +1,6 @@
 //! Help drawn while a formula is typed: references coloured in the text
 //! and outlined on the grid, a list of function names to complete, and
-//! the arguments of the function the caret is in.
+//! the arguments and description of the function the caret is in.
 
 use std::ops::Range;
 
@@ -90,27 +90,32 @@ impl Workbook {
             return Some(self.render_completion_list(&completion, (left, top), cx));
         }
         self.completion.span = None;
-        let (name, args, arg) = self.state.call_hint()?;
+        let call = self.state.call_hint()?;
         let separator = self.state.argument_separator();
         let mut hint = div()
             .flex()
             .items_center()
             .whitespace_nowrap()
-            .child(SharedString::from(format!("{name}(")));
-        for (i, a) in args.iter().enumerate() {
-            let sep = if i + 1 < args.len() {
+            .child(SharedString::from(format!("{}(", call.name)));
+        for (i, a) in call.args.iter().enumerate() {
+            let sep = if i + 1 < call.args.len() {
                 separator.as_str()
             } else {
                 ""
             };
             hint = hint.child(
                 div()
-                    .when(i == arg, |d| {
+                    .when(i == call.arg, |d| {
                         d.font_weight(FontWeight::BOLD).text_color(colors::accent())
                     })
                     .child(SharedString::from(format!("{a}{sep}"))),
             );
         }
+        // The description on a line of its own under the signature.
+        let description = div()
+            .whitespace_nowrap()
+            .text_color(colors::text())
+            .child(SharedString::from(call.description));
         Some(
             div()
                 .absolute()
@@ -125,7 +130,11 @@ impl Workbook {
                 .shadow_md()
                 .text_xs()
                 .text_color(colors::muted())
-                .child(hint.child(")")),
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(hint.child(")"))
+                .child(description),
         )
     }
 
