@@ -2023,8 +2023,35 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   Custom Filter dialog, colour and icon filters from the menu, and the
   relative periods checked against the rows Excel hides (their dates
   move with today).
-- **S** Rich text (M6): runs in wrapped cells change size, super and
-  subscripts are raised, a larger run makes the row taller.
+- **S** ~~Rich text (M6): runs in wrapped cells change size, super and
+  subscripts are raised, a larger run makes the row taller.~~ Done
+  2026-11-15. Wrapped rich text is broken into lines by zcel
+  (`workbook/rich.rs`, `lay_out`) rather than by GPUI's paragraph, whose
+  runs cannot change size: each run is measured in its own size, a word
+  across runs (`H2O`) stays whole, and each line is as tall as its
+  tallest run, a raised or lowered run 15% taller. Super- and subscripts
+  are drawn at seven tenths, raised half the run's size and lowered 0.18
+  of it, as measured on Excel's pictures of the cells. Rows fit to rich
+  text by the same lines (`GridState::fit_rows`), also when it does not
+  wrap but has a run of its own size or a script
+  (`Book::tall_rich_cells`). Comparing with Excel showed every fitted
+  row 3 points too tall, rich or not: a row was its lines plus 4 pixels
+  of padding, where Excel's is its lines (four lines of Calibri 11 are
+  60 points, one is the default 15), and wrapped plain text was drawn
+  with GPUI's line spacing, wider than it was measured, so its first
+  line was cut off. Both now follow Excel. Excel made `rich-runs.xlsx`
+  and fitted its rows (`Rows.AutoFit`, read back as `RowHeight`): runs
+  of 16, 18 and 20 points, scripts at 11 and 18, and wrapped runs. zcel
+  showing it on the same screen, measured from a screenshot, fitted 27,
+  17.5, 17.5, 24.5, 22, 60, 69.5, 72 and 32.5 points where Excel fitted
+  26, 16.5, 16.5, 23.5, 21, 58, 67, 69.5 and 32
+  (`one_line_rows_grow_with_their_runs_as_excels_do`,
+  `a_larger_run_makes_its_line_taller_and_takes_more_room`,
+  `scripts_are_smaller_and_their_line_a_little_taller`,
+  `rich_text_with_larger_or_raised_runs_fits_its_row`). Left: zcel's
+  lines run about 4% taller than Excel's, wrapped runs break where
+  zcel's fonts end a line, and Excel's AutoFit sometimes counts a line
+  more than it draws, which zcel does not copy.
 
 ### 0.2-C. Engine and performance
 

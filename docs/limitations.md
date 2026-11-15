@@ -133,8 +133,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as they are (Excel makes them `#REF!`). Dragging cells to move them does
   not ask before overwriting.
 - **Rich text** runs are drawn and kept but cannot be edited in the cell
-  editor. In wrapped cells runs do not change size and superscripts and
-  subscripts are not raised.
+  editor. Wrapped runs break where zcel's fonts end a line, which is not
+  always where Excel's do, and Excel's fitted rows sometimes keep a
+  blank line that zcel's do not. Fitted rows come out up to about 4%
+  taller than Excel's.
 - **Text drawing.** Rotated text is kept but drawn level. Justified and
   distributed text is not spread to both edges. A double underline is drawn
   as one thick line. Show Formulas does not widen columns.

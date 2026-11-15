@@ -431,7 +431,7 @@ pub(super) fn styled_text_width(window: &Window, text: &str, style: &CellStyle) 
 }
 
 /// Height that `text` takes wrapped in a cell `width` pixels wide, in
-/// pixels: its lines, plus the cell's padding.
+/// pixels: its lines.
 pub(super) fn wrapped_height(window: &Window, text: &str, style: &CellStyle, width: f32) -> f32 {
     let text_style = text_style(window, style);
     let run = text_style.to_run(text.len());
@@ -451,7 +451,9 @@ pub(super) fn wrapped_height(window: &Window, text: &str, style: &CellStyle, wid
                 .sum::<usize>()
                 .max(1)
         });
-    lines as f32 * line_px(style) + ROW_CHROME
+    // Excel's rows are their lines, with nothing over: four lines of
+    // Calibri 11 fit a row of 60 points, one line the default 15.
+    lines as f32 * line_px(style)
 }
 
 /// The font size that fits `text` in `room` pixels for a shrink-to-fit
@@ -521,7 +523,8 @@ pub(super) fn text_x(style: &CellStyle, cell_width: f32, text_width: f32) -> f32
 /// the way the cell is. (A text node that is a flex item on its own does
 /// not wrap.)
 pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
-    let block = div().w_full().min_w_0();
+    // Lines as far apart as [`wrapped_height`] measures them.
+    let block = div().w_full().min_w_0().line_height(px(line_px(style)));
     match (style.h_align, value) {
         (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
             block.text_left()

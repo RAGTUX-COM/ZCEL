@@ -1054,9 +1054,17 @@ impl Workbook {
             .filter(|(at, _)| self.state.merge_at(*at).is_none())
             .filter_map(|(at, value)| {
                 let style = self.shown_style(at);
+                let col_width = self.state.col_width(at.col) - crate::state::CELL_CHROME;
+                // Runs of their own sizes are measured run by run.
+                if let Some(runs) = self.shown_rich(at)
+                    && (style.wraps() || runs.has_tall_runs())
+                {
+                    let width = style.wraps().then_some(col_width);
+                    let m = &mut rich::WindowMeasure(window);
+                    return Some(rich::rich_height(runs, &style, width, m));
+                }
                 GridState::content_height(value, &style, |text, width| {
-                    let width =
-                        width.unwrap_or(self.state.col_width(at.col) - crate::state::CELL_CHROME);
+                    let width = width.unwrap_or(col_width);
                     styling::wrapped_height(window, text, &style, width)
                 })
             })
@@ -1468,9 +1476,15 @@ impl Workbook {
         // Text in runs draws each run in its own font.
         if let Some(rich) = self.shown_rich(at) {
             return if wraps {
+                // Wrapped as the row's height was measured: at the width
+                // of the cell, or of the cells merged with it.
+                let width = match self.state.merge_at(at) {
+                    Some(m) => self.state.col_span(m.start.col, m.end.col + 1),
+                    None => self.state.col_width(at.col),
+                } - crate::state::CELL_CHROME;
                 cell.child(
                     styling::wrapped_block(&style, value)
-                        .child(rich::rich_block(rich, &style, window)),
+                        .child(rich::rich_block(rich, &style, width, window)),
                 )
             } else {
                 cell.child(rich::rich_line(rich, &style))
@@ -1579,9 +1593,15 @@ impl Workbook {
             - self.conditional.height();
         self.state.set_viewport(grid_h, grid_w);
         // Rows whose text wraps take the height that text needs.
-        self.state.fit_wrapped_rows(|text, style, width| {
-            styling::wrapped_height(window, text, style, width)
-        });
+        let formulas = self.state.show_formulas();
+        self.state.fit_rows(
+            |text, style, width| styling::wrapped_height(window, text, style, width),
+            |runs, style, width| {
+                (!formulas).then(|| {
+                    rich::rich_height(runs, style, width, &mut rich::WindowMeasure(window))
+                })
+            },
+        );
         match self.state.split() {
             None => self.render_grid_area(None, window, cx).flex_1(),
             Some(split) => self.render_split(split, window, cx),

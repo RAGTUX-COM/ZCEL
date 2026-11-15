@@ -1,16 +1,28 @@
-//! Drawing text in formatting runs. A cell on one line draws each run in
-//! its own font, size and colour, raised or lowered for super- and
-//! subscripts, on a shared baseline; wrapped text is laid out as one
-//! paragraph whose runs keep their fonts and colours (sizes and raised
-//! runs follow the cell there).
+//! Drawing text in formatting runs. Each run is drawn in its own font,
+//! size and colour, raised or lowered for super- and subscripts, on a
+//! shared baseline. Wrapped text is broken into lines here, each run
+//! measured in its own size, and each line is as tall as its tallest run,
+//! as in Excel; the row's height comes from the same lines.
 
-use gpui::{AnyElement, Div, SharedString, StyledText, Window, div, prelude::*, px};
-use zcel_core::{CellRef, CellStyle, RichText, RunFont, VertAlign};
+use gpui::{Div, SharedString, Window, div, prelude::*, px};
+use zcel_core::{CellRef, CellStyle, FontSize, HAlign, RichText, RunFont, VertAlign};
 
-use super::{Workbook, colors, styling};
+use super::{Workbook, styling};
+use crate::state::DEFAULT_FONT_POINTS;
 
 /// How much smaller a raised or lowered run is drawn, as Excel does.
 const SCRIPT_SCALE: f32 = 0.7;
+/// How far a superscript's baseline rises and a subscript's falls, as a
+/// share of the run's font size: Excel's pictures of Calibri 11 at 150%
+/// (a 22-pixel font) raise a superscript 11 pixels and lower a subscript
+/// 4.
+const SUPER_RISE: f32 = 0.5;
+const SUB_DROP: f32 = 0.18;
+/// How much taller a raised or lowered run makes its line, as a share of
+/// the run's line: Excel fits a row of Calibri 11 with a superscript to
+/// 16.5 points where plain text takes 14.5, and one of 18 points to 26.5
+/// where plain takes 23.5.
+const SCRIPT_EXTRA: f32 = 0.15;
 
 impl Workbook {
     /// The runs `cell` is drawn in, when it holds rich text and the sheet
@@ -28,53 +40,436 @@ fn run_style(font: Option<&RunFont>, style: &CellStyle) -> CellStyle {
     font.map_or(*style, |f| f.over(style))
 }
 
-/// Text in runs on one line, each in its own font.
-pub(super) fn rich_line(rich: &RichText, style: &CellStyle) -> Div {
+/// A run's style shrunk for a super- or subscript.
+fn script_style(style: &CellStyle) -> CellStyle {
+    let points = style
+        .font_size
+        .map_or(DEFAULT_FONT_POINTS, FontSize::points);
+    CellStyle {
+        font_size: Some(FontSize::from_points(points * SCRIPT_SCALE)),
+        ..*style
+    }
+}
+
+/// Text in one run's style on a line.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Piece {
+    pub text: String,
+    /// The run's style, at its own size (a script is drawn smaller).
+    pub style: CellStyle,
+    pub script: VertAlign,
+}
+
+impl Piece {
+    /// The style the piece is drawn and measured in.
+    fn drawn(&self) -> CellStyle {
+        match self.script {
+            VertAlign::Baseline => self.style,
+            _ => script_style(&self.style),
+        }
+    }
+}
+
+/// A line of runs and its height in pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Line {
+    pub pieces: Vec<Piece>,
+    pub height: f32,
+}
+
+/// What lays out rich text: the width of text drawn in a style, and the
+/// height of a line of a style, in pixels.
+pub(super) trait Measure {
+    fn width(&mut self, text: &str, style: &CellStyle) -> f32;
+    fn line(&self, style: &CellStyle) -> f32;
+}
+
+/// The window's text system, at the grid's zoom.
+pub(super) struct WindowMeasure<'a>(pub &'a Window);
+
+impl Measure for WindowMeasure<'_> {
+    fn width(&mut self, text: &str, style: &CellStyle) -> f32 {
+        styling::styled_text_width(self.0, text, style)
+    }
+
+    fn line(&self, style: &CellStyle) -> f32 {
+        styling::line_px(style)
+    }
+}
+
+/// How tall a line of these pieces is: its tallest run, a raised or
+/// lowered one a little taller; an empty line is a line of the cell's
+/// font.
+fn line_height(pieces: &[Piece], style: &CellStyle, m: &dyn Measure) -> f32 {
+    pieces
+        .iter()
+        .map(|p| {
+            let line = m.line(&p.style);
+            match p.script {
+                VertAlign::Baseline => line,
+                _ => line * (1. + SCRIPT_EXTRA),
+            }
+        })
+        .fold(None, |max: Option<f32>, h| {
+            Some(max.map_or(h, |m| m.max(h)))
+        })
+        .unwrap_or_else(|| m.line(style))
+}
+
+/// Lays `rich` out in lines no wider than `width` pixels, breaking after
+/// spaces and at line breaks, and inside a word only when the word alone
+/// is wider than the line. Without a width it is one line.
+pub(super) fn lay_out(
+    rich: &RichText,
+    style: &CellStyle,
+    width: Option<f32>,
+    m: &mut dyn Measure,
+) -> Vec<Line> {
+    // Words, each with the spaces after it, as pieces; `None` is a break.
+    let mut words: Vec<Option<Vec<Piece>>> = vec![Some(Vec::new())];
+    let mut in_spaces = false;
+    for run in &rich.runs {
+        let style = run_style(run.font.as_ref(), style);
+        let script = run
+            .font
+            .as_ref()
+            .map_or(VertAlign::Baseline, |f| f.vert_align);
+        for c in run.text.chars() {
+            if c == '\n' && width.is_some() {
+                words.push(None);
+                words.push(Some(Vec::new()));
+                in_spaces = false;
+                continue;
+            }
+            let space = c.is_whitespace();
+            if !space && in_spaces {
+                words.push(Some(Vec::new()));
+            }
+            in_spaces = space;
+            let word = words
+                .last_mut()
+                .and_then(Option::as_mut)
+                .expect("a word is open");
+            match word.last_mut() {
+                Some(p) if p.style == style && p.script == script => p.text.push(c),
+                _ => word.push(Piece {
+                    text: c.to_string(),
+                    style,
+                    script,
+                }),
+            }
+        }
+    }
+    let mut lines: Vec<Vec<Piece>> = vec![Vec::new()];
+    let mut x = 0.;
+    let push = |line: &mut Vec<Piece>, piece: Piece| match line.last_mut() {
+        Some(p) if p.style == piece.style && p.script == piece.script => {
+            p.text.push_str(&piece.text);
+        }
+        _ => line.push(piece),
+    };
+    for word in words {
+        let Some(word) = word else {
+            lines.push(Vec::new());
+            x = 0.;
+            continue;
+        };
+        if word.is_empty() {
+            continue;
+        }
+        let widths: Vec<f32> = word.iter().map(|p| m.width(&p.text, &p.drawn())).collect();
+        let full: f32 = widths.iter().sum();
+        // Spaces at a line's end may run past the edge.
+        let trailing = {
+            let last = word.last().expect("not empty");
+            let kept = last.text.trim_end();
+            widths.last().copied().unwrap_or(0.) - m.width(kept, &last.drawn())
+        };
+        let Some(width) = width else {
+            for p in word {
+                push(lines.last_mut().expect("a line"), p);
+            }
+            continue;
+        };
+        let line = lines.last().expect("a line");
+        if !line.is_empty() && x + full - trailing > width {
+            lines.push(Vec::new());
+            x = 0.;
+        }
+        if full - trailing <= width || !lines.last().expect("a line").is_empty() {
+            for p in word {
+                push(lines.last_mut().expect("a line"), p);
+            }
+            x += full;
+            continue;
+        }
+        // A word wider than the line breaks where it reaches the edge.
+        for p in word {
+            for c in p.text.chars() {
+                let w = m.width(&c.to_string(), &p.drawn());
+                let line = lines.last_mut().expect("a line");
+                if !line.is_empty() && x + w > width && !c.is_whitespace() {
+                    lines.push(Vec::new());
+                    x = 0.;
+                }
+                push(
+                    lines.last_mut().expect("a line"),
+                    Piece {
+                        text: c.to_string(),
+                        ..p.clone()
+                    },
+                );
+                x += w;
+            }
+        }
+    }
+    lines
+        .into_iter()
+        .map(|pieces| Line {
+            height: line_height(&pieces, style, m),
+            pieces,
+        })
+        .collect()
+}
+
+/// The height rich text needs in a cell: wrapped at `width` pixels, or on
+/// one line without. As in Excel, that is its lines and nothing more.
+pub(super) fn rich_height(
+    rich: &RichText,
+    style: &CellStyle,
+    width: Option<f32>,
+    m: &mut dyn Measure,
+) -> f32 {
+    lay_out(rich, style, width, m)
+        .iter()
+        .map(|l| l.height)
+        .sum::<f32>()
+}
+
+/// Pieces on one line, each in its own font, on a shared baseline.
+fn pieces_row(pieces: &[Piece]) -> Div {
     div()
         .flex()
         .items_baseline()
         .whitespace_nowrap()
-        .children(rich.runs.iter().map(|run| {
-            let s = run_style(run.font.as_ref(), style);
-            let script = run
-                .font
-                .as_ref()
-                .map_or(VertAlign::Baseline, |f| f.vert_align);
-            let piece = styling::styled_text(div(), &s).child(SharedString::from(run.text.clone()));
-            match script {
-                VertAlign::Baseline => piece,
-                raised => {
-                    let size = styling::font_px(&s) * SCRIPT_SCALE;
-                    let shift = styling::font_px(&s) * 0.3;
-                    piece.text_size(px(size)).relative().top(px(
-                        if raised == VertAlign::Superscript {
-                            -shift
-                        } else {
-                            shift * 0.5
-                        },
-                    ))
-                }
+        .children(pieces.iter().map(|p| {
+            let el =
+                styling::styled_text(div(), &p.style).child(SharedString::from(p.text.clone()));
+            let size = styling::font_px(&p.style);
+            match p.script {
+                VertAlign::Baseline => el,
+                script => el.text_size(px(size * SCRIPT_SCALE)).relative().top(px(
+                    if script == VertAlign::Superscript {
+                        -size * SUPER_RISE
+                    } else {
+                        size * SUB_DROP
+                    },
+                )),
             }
         }))
 }
 
-/// Text in runs laid out as one wrapping paragraph.
-pub(super) fn rich_block(rich: &RichText, style: &CellStyle, window: &Window) -> AnyElement {
-    let text: String = rich.text();
-    let runs = rich
+/// Text in runs on one line, each in its own font.
+pub(super) fn rich_line(rich: &RichText, style: &CellStyle) -> Div {
+    let pieces: Vec<Piece> = rich
         .runs
         .iter()
         .filter(|r| !r.text.is_empty())
-        .map(|r| {
-            let s = run_style(r.font.as_ref(), style);
-            let mut text_style = styling::paint_text_style(window, &s);
-            text_style.color = match (s.font_color, s.shown_fill()) {
-                (Some(c), _) => styling::color(c).into(),
-                (None, Some(fill)) => styling::contrast_text(fill).into(),
-                (None, None) => colors::text().into(),
-            };
-            text_style.to_run(r.text.len())
+        .map(|r| Piece {
+            text: r.text.clone(),
+            style: run_style(r.font.as_ref(), style),
+            script: r
+                .font
+                .as_ref()
+                .map_or(VertAlign::Baseline, |f| f.vert_align),
         })
         .collect();
-    StyledText::new(text).with_runs(runs).into_any_element()
+    pieces_row(&pieces)
+}
+
+/// Text in runs wrapped at `width` pixels, each line as tall as its
+/// tallest run and placed across as the cell's alignment says.
+pub(super) fn rich_block(rich: &RichText, style: &CellStyle, width: f32, window: &Window) -> Div {
+    let lines = lay_out(rich, style, Some(width), &mut WindowMeasure(window));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .children(lines.iter().map(|line| {
+            let row = div().h(px(line.height)).flex().items_end();
+            let row = match style.h_align {
+                HAlign::Center | HAlign::Distributed => row.justify_center(),
+                HAlign::Right => row.justify_end(),
+                HAlign::General | HAlign::Left | HAlign::Justify => row.justify_start(),
+            };
+            row.child(pieces_row(&line.pieces))
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::TextRun;
+
+    /// Every character 7 pixels wide at 11 points, in proportion at other
+    /// sizes; a line 20 pixels at 11 points.
+    struct Fixed;
+
+    fn points(style: &CellStyle) -> f32 {
+        style
+            .font_size
+            .map_or(DEFAULT_FONT_POINTS, FontSize::points)
+    }
+
+    impl Measure for Fixed {
+        fn width(&mut self, text: &str, style: &CellStyle) -> f32 {
+            text.chars().count() as f32 * 7. * points(style) / 11.
+        }
+
+        fn line(&self, style: &CellStyle) -> f32 {
+            20. * points(style) / 11.
+        }
+    }
+
+    fn run(text: &str, size: Option<f32>, script: VertAlign) -> TextRun {
+        TextRun {
+            text: text.to_owned(),
+            font: (size.is_some() || script != VertAlign::Baseline).then(|| RunFont {
+                size: size.map(FontSize::from_points),
+                vert_align: script,
+                ..RunFont::default()
+            }),
+        }
+    }
+
+    fn rich(runs: Vec<TextRun>) -> RichText {
+        RichText {
+            runs,
+            phonetic: String::new(),
+        }
+    }
+
+    fn texts(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.pieces.iter().map(|p| p.text.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_larger_run_makes_its_line_taller_and_takes_more_room() {
+        let style = CellStyle::default();
+        let plain = rich(vec![run("one two three four", None, VertAlign::Baseline)]);
+        // 7 pixels a character: "one two three " ends at 98, "four" would
+        // end at 126.
+        let lines = lay_out(&plain, &style, Some(110.), &mut Fixed);
+        assert_eq!(texts(&lines), ["one two three ", "four"]);
+        assert_eq!(
+            lines.iter().map(|l| l.height).collect::<Vec<_>>(),
+            [20., 20.]
+        );
+        // "three" in 22 points is twice as wide: it goes to a line of its
+        // own, twice as tall, as Excel's rows grow by the line with the
+        // larger run.
+        let big = rich(vec![
+            run("one two ", None, VertAlign::Baseline),
+            run("three", Some(22.), VertAlign::Baseline),
+            run(" four", None, VertAlign::Baseline),
+        ]);
+        let lines = lay_out(&big, &style, Some(110.), &mut Fixed);
+        assert_eq!(texts(&lines), ["one two ", "three four"]);
+        assert_eq!(
+            lines.iter().map(|l| l.height).collect::<Vec<_>>(),
+            [20., 40.]
+        );
+        assert_eq!(rich_height(&big, &style, Some(110.), &mut Fixed), 60.);
+        // Unwrapped, one line as tall as the larger run.
+        assert_eq!(rich_height(&big, &style, None, &mut Fixed), 40.);
+    }
+
+    #[test]
+    fn scripts_are_smaller_and_their_line_a_little_taller() {
+        let style = CellStyle::default();
+        let mc2 = rich(vec![
+            run("E = mc", None, VertAlign::Baseline),
+            run("2", None, VertAlign::Superscript),
+        ]);
+        let lines = lay_out(&mc2, &style, None, &mut Fixed);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].height, 20. * (1. + SCRIPT_EXTRA));
+        let two = &lines[0].pieces[1];
+        assert!((Fixed.width(&two.text, &two.drawn()) - 7. * SCRIPT_SCALE).abs() < 0.01);
+        // Beside a run large enough, a script adds nothing, as Excel's
+        // row of 18 points with a superscript in 11 is as tall as 18 alone.
+        let beside = rich(vec![
+            run("x", None, VertAlign::Baseline),
+            run("2", None, VertAlign::Superscript),
+            run(" big", Some(18.), VertAlign::Baseline),
+        ]);
+        let lines = lay_out(&beside, &style, None, &mut Fixed);
+        assert_eq!(lines[0].height, 20. * 18. / 11.);
+        // A word across runs stays whole: "H2O" does not break at the 2.
+        let water = rich(vec![
+            run("H", None, VertAlign::Baseline),
+            run("2", None, VertAlign::Subscript),
+            run("O is water", None, VertAlign::Baseline),
+        ]);
+        let lines = lay_out(&water, &style, Some(40.), &mut Fixed);
+        assert_eq!(texts(&lines), ["H2O is ", "water"]);
+        assert!(lines[0].height > lines[1].height);
+    }
+
+    #[test]
+    fn long_words_break_inside_and_line_breaks_start_lines() {
+        let style = CellStyle::default();
+        let long = rich(vec![run("abcdefghij\nxy", None, VertAlign::Baseline)]);
+        let lines = lay_out(&long, &style, Some(30.), &mut Fixed);
+        assert_eq!(texts(&lines), ["abcd", "efgh", "ij", "xy"]);
+        let blank = rich(vec![run("a\n\nb", Some(22.), VertAlign::Baseline)]);
+        let heights: Vec<f32> = lay_out(&blank, &style, Some(100.), &mut Fixed)
+            .iter()
+            .map(|l| l.height)
+            .collect();
+        assert_eq!(heights, [40., 20., 40.], "an empty line is the cell's");
+    }
+
+    /// Measures lines as the grid draws them, at 100%.
+    struct GridLines;
+
+    impl Measure for GridLines {
+        fn width(&mut self, text: &str, style: &CellStyle) -> f32 {
+            Fixed.width(text, style)
+        }
+
+        fn line(&self, style: &CellStyle) -> f32 {
+            styling::line_px(style)
+        }
+    }
+
+    /// Excel fitted the rows of `rich-runs.xlsx` to runs of other sizes,
+    /// raised and lowered, on a screen at 150%, where a plain row is 14.5
+    /// points. Each one-line row of zcel's is as many times its plain row
+    /// (20 pixels) as Excel's, to within 4%.
+    #[test]
+    fn one_line_rows_grow_with_their_runs_as_excels_do() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle/rich-runs.xlsx");
+        let book = zcel_io::load(&path).unwrap().book;
+        let sheet = book.first_sheet();
+        for row in [1, 2, 3, 4, 5, 11, 12] {
+            let at = CellRef::new(row, 0);
+            // "only 16" is one run, which Excel keeps as the cell's font.
+            let excel = book.row_height(sheet, row).unwrap().points / 14.5;
+            let style = book.style_at(sheet, at);
+            let zcel = match book.rich_text(sheet, at) {
+                Some(rich) => rich_height(rich, &style, None, &mut GridLines),
+                None => GridLines.line(&style),
+            } / 20.;
+            assert!(
+                (zcel / excel - 1.).abs() < 0.04,
+                "row {}: zcel {zcel:.3}, Excel {excel:.3}",
+                row + 1
+            );
+        }
+    }
 }

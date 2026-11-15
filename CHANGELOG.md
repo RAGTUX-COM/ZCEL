@@ -66,6 +66,9 @@ pull request to build its artefacts regardless.
   Excel does.
 - Date Filters offers Equals, Before, After and Between, Next and Last
   Quarter, Next Year, and every quarter and month of any year.
+- Wrapped rich text draws each run in its own size and raises or lowers
+  super- and subscripts, and a run larger than the cell's font, or
+  raised or lowered, makes its row taller, as in Excel.
 
 ### Fixed
 
@@ -74,6 +77,9 @@ pull request to build its artefacts regardless.
   equal" nothing shows the cells that are not empty, and Top N percent
   rounds down. Conditions are saved as Excel writes them, with the
   cut-off, average or dates they came to.
+- Rows fitted to wrapped text or a larger font are as tall as their
+  lines, as in Excel, not 3 points taller, and the first line of wrapped
+  text is no longer cut off.
 - Excel now shows the sparklines zcel writes. It passed over every one
   before, because zcel spelt the extension's name in other capitals.
 - Sparklines without a date range place each point in the middle of its

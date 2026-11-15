@@ -13,6 +13,7 @@
 #                      bars read from cells and a line on a secondary axis
 #   sparkline-dates.xlsx  sparklines spaced by date, and a group with every option
 #   filters.xlsx       AutoFilter conditions of every kind, one per sheet
+#   rich-runs.xlsx     rich text runs sized, raised and lowered, rows fitted
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -529,4 +530,43 @@ $wb.Sheets(1).Activate()
 $wb.SaveAs("$Out\filters.xlsx", 51)
 $wb.Close($false)
 "filters.xlsx"
+
+# ---- Rich text runs of other sizes, raised and lowered, rows fitted -----
+# Excel's AutoFit sets each row's height (ht) for its runs; the rows are
+# fitted on a screen at 150%, so Excel stores heights for that screen.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Runs'
+$s.Columns('A').ColumnWidth = 30
+$s.Columns('B').ColumnWidth = 14
+# Each case: cell, text, wrap, runs (start, length, size, script).
+$cases = @(
+    @('A1', 'plain text', $false, @()),
+    @('A2', 'small Big small', $false, @(, @(7, 3, 20, ''))),
+    @('A3', 'E = mc2', $false, @(, @(7, 1, 0, 'sup'))),
+    @('A4', 'H2O water', $false, @(, @(2, 1, 0, 'sub'))),
+    @('A5', 'x2 big', $false, @(@(2, 1, 0, 'sup'), @(4, 3, 18, ''))),
+    @('A6', 'only 16', $false, @(, @(1, 7, 16, ''))),
+    @('B7', 'one two three four five six seven eight nine ten', $true, @()),
+    @('B8', 'one two three four five six seven eight nine ten', $true, @(, @(9, 5, 18, ''))),
+    @('B9', 'one two three four five six seven eight nine ten', $true, @(, @(41, 4, 20, ''))),
+    @('B10', 'a2 b2 c2 d2 e2 f2 g2 h2 i2 j2 k2 l2', $true, @(@(2, 1, 0, 'sup'), @(14, 1, 0, 'sub'))),
+    @('B11', 'small words then BIG at the end', $true, @(, @(17, 15, 14, ''))),
+    @('A12', 'E = mc2 big', $false, @(@(1, 11, 18, ''), @(7, 1, 0, 'sup'))),
+    @('A13', 'H2O big', $false, @(@(1, 7, 18, ''), @(2, 1, 0, 'sub')))
+)
+foreach ($c in $cases) {
+    $cell = $s.Range($c[0])
+    $cell.Value2 = $c[1]
+    $cell.WrapText = $c[2]
+    foreach ($r in $c[3]) {
+        $f = $cell.Characters($r[0], $r[1]).Font
+        if ($r[2] -ne 0) { $f.Size = $r[2] }
+        if ($r[3] -eq 'sup') { $f.Superscript = $true }
+        if ($r[3] -eq 'sub') { $f.Subscript = $true }
+    }
+}
+$s.Rows('1:13').AutoFit() | Out-Null
+$wb.SaveAs("$Out\rich-runs.xlsx", 51)
+$wb.Close($false)
+"rich-runs.xlsx"
 $x.Quit()
