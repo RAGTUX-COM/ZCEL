@@ -295,6 +295,12 @@ pub(crate) fn merge(
         if placed.iter().any(|p| p.original == Some(index)) {
             continue;
         }
+        // Its drawing and charts go with it.
+        for part in drawing_parts(&mut orig, &o.part) {
+            removed.insert(rels_part(&part));
+            types.remove_part(&part);
+            removed.insert(part);
+        }
         removed.insert(o.part.clone());
         removed.insert(rels_part(&o.part));
         rels.remove(|r| r.id == o.rid);
@@ -2181,6 +2187,33 @@ fn bring_sheet_parts(
         }
     }
     Ok(())
+}
+
+/// The parts a worksheet's drawing is made of: the drawing part and what
+/// it refers to in turn (charts, their styles and colours), but not
+/// images, which another sheet's drawing may show too.
+fn drawing_parts(zip: &mut Zip<'_>, sheet_part: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut from = vec![sheet_part.to_owned()];
+    while let Some(part) = from.pop() {
+        let Some(rels) = text(zip, &rels_part(&part)).and_then(|x| Rels::parse(&x)) else {
+            continue;
+        };
+        let dir = part.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned();
+        for rel in rels.all() {
+            // From the sheet, only its drawing; from there, everything.
+            if rel.external || (part == sheet_part && !rel.kind.ends_with("/drawing")) {
+                continue;
+            }
+            let target = rel.part(&dir);
+            if target.starts_with("xl/media/") || parts.contains(&target) {
+                continue;
+            }
+            parts.push(target.clone());
+            from.push(target);
+        }
+    }
+    parts
 }
 
 /// The VML part a worksheet's `legacyDrawing` refers to, the drawing its

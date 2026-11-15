@@ -335,6 +335,10 @@ struct SheetData {
     /// The `sheetId` the file this sheet was loaded from gave it, so a
     /// save can find its part in that file again whatever it is named now.
     file_id: Option<u32>,
+    /// For a copy of a sheet from the file, the `sheetId` of the sheet
+    /// whose drawing part its drawings were read from, so a save can copy
+    /// what they refer to (charts, images) from there.
+    drawings_from: Option<u32>,
     /// The colour of its tab, when it has one.
     tab_color: Option<crate::Color>,
     /// Where it was left, when known (see `views.rs`).
@@ -523,6 +527,7 @@ impl Book {
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
+                drawings_from: None,
                 tab_color: None,
                 view: None,
             }],
@@ -626,6 +631,7 @@ impl Book {
                 grid: Grid::default(),
                 visibility: SheetVisibility::Visible,
                 file_id: None,
+                drawings_from: None,
                 tab_color: None,
                 view: None,
             },
@@ -638,6 +644,14 @@ impl Book {
     /// the sheet's part in that file again; a sheet made in zcel has none.
     pub fn file_sheet_id(&self, sheet: SheetId) -> Option<u32> {
         self.data(sheet).and_then(|s| s.file_id)
+    }
+
+    /// The `sheetId` of the sheet in the loaded file whose drawing part
+    /// the sheet's drawings were read from: its own, or for a copy, the
+    /// one it was copied from. `None` for a sheet whose drawings were all
+    /// made in zcel.
+    pub fn drawings_file_sheet(&self, sheet: SheetId) -> Option<u32> {
+        self.data(sheet).and_then(|s| s.drawings_from.or(s.file_id))
     }
 
     /// Records the `sheetId` a file gave the sheet; see
@@ -822,10 +836,12 @@ impl Book {
         self.recalculate(&touched);
     }
 
-    /// Copies a sheet, cells, formatting, settings and all, to a new sheet
-    /// right after it named `<name> (2)` (or the next free number). The
-    /// copy's formulas read what the original's read, the original sheet
-    /// included.
+    /// Copies a sheet, cells, formatting, settings, drawings and all, to a
+    /// new sheet right after it named `<name> (2)` (or the next free
+    /// number). The copy's formulas read what the original's read, the
+    /// original sheet included. Its charts and sparklines read the copy
+    /// where the original's read the original, as Excel's copies do; what
+    /// they read on other sheets stays.
     pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
         let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let mut data = self.sheets[index].clone();
@@ -840,10 +856,13 @@ impl Book {
         let id = SheetId(self.next_id);
         self.next_id += 1;
         data.id = id;
-        // The copy has no part in the file the original came from.
+        // The copy has no part in the file the original came from, but
+        // what its drawings refer to is in the original's.
+        data.drawings_from = data.drawings_from.or(data.file_id);
         data.file_id = None;
         data.visibility = SheetVisibility::Visible;
-        drawings::detach(&mut data.grid);
+        drawings::retarget(&mut data.grid, &base, &data.name);
+        sparklines::retarget(&mut data.grid, &base, &data.name);
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);

@@ -174,8 +174,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   deleted rows and columns and renamed sheets, but not cells moved by
   dragging or cut and paste, nor a deleted sheet. The values cached in a
   chart part go stale until Excel refreshes them.
-- **Copying a sheet** leaves its charts and shapes behind, and its
-  sparklines still read the sheet they were copied from.
+- **Copying a sheet** takes its charts, shapes and pictures along, and
+  its charts and sparklines read the copy where they read the original,
+  as Excel's copies do. A copy saved, and saved again after the sheet it
+  was copied from was deleted, has its charts written afresh (dropping
+  formatting zcel does not model) and loses its shapes.
 - **Pictures.** No cropping, rotation, effects or alternative-text editing.
   EMF and WMF pictures and shapes show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot

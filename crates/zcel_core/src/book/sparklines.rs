@@ -353,6 +353,20 @@ impl Book {
     }
 }
 
+/// Makes a copied sheet's sparklines read the copy where they read the
+/// sheet it was copied from, named `from`; what they read elsewhere stays.
+pub(super) fn retarget(grid: &mut super::Grid, from: &str, to: &str) {
+    let rename = |f: &str| formula::rename_sheet_references(f, from, Some(to));
+    grid.sparklines = grid.sparklines.map(|g| {
+        let mut g = g.clone();
+        for sparkline in &mut g.sparklines {
+            sparkline.formula = rename(&sparkline.formula);
+        }
+        g.date_axis = g.date_axis.as_deref().map(rename);
+        g
+    });
+}
+
 /// Lays a sparkline out in a cell `w` by `h` pixels. `shared` is the
 /// range of the whole group's values, for groups that share an axis.
 pub fn layout(
@@ -736,5 +750,27 @@ mod tests {
         assert_eq!(book.sparkline_group_range(S, &g), None);
         g.max = AxisBound::Group;
         assert_eq!(book.sparkline_group_range(S, &g), Some((-1., 10.)));
+    }
+
+    #[test]
+    fn a_copied_sheets_sparklines_read_the_copy_and_other_sheets_as_before() {
+        let mut book = book();
+        let mut own = group(
+            SparklineKind::Line,
+            &[("F1", "Sheet1!A1:E1"), ("F2", "Other!A1:E1")],
+        );
+        own.date_axis = Some("Sheet1!A3:E3".to_owned());
+        book.add_sparkline_group(S, own);
+        let copy = book.duplicate_sheet(S).unwrap();
+        let groups = book.sparklines(copy).unwrap().groups();
+        let formulas: Vec<&str> = groups[0]
+            .sparklines
+            .iter()
+            .map(|s| s.formula.as_str())
+            .collect();
+        assert_eq!(formulas, ["'Sheet1 (2)'!A1:E1", "Other!A1:E1"]);
+        assert_eq!(groups[0].date_axis.as_deref(), Some("'Sheet1 (2)'!A3:E3"));
+        let original = &book.sparklines(S).unwrap().groups()[0];
+        assert_eq!(original.sparklines[0].formula, "Sheet1!A1:E1");
     }
 }

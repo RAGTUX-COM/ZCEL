@@ -528,15 +528,18 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     }
 }
 
-/// Makes a copied sheet's drawings its own: the copy has no drawing part
-/// in the file, so pictures become new ones and what cannot be written
-/// afresh (charts, shapes) is left behind.
-pub(super) fn detach(grid: &mut Grid) {
-    grid.drawings
-        .items
-        .retain(|d| matches!(d.kind, DrawingKind::Picture(_)));
+/// Makes a copied sheet's drawings its own: its charts read the copy
+/// where they read the sheet it was copied from, named `from`, and what
+/// they read elsewhere stays. Each keeps the element it was read from,
+/// which a save writes into the copy's own drawing part.
+pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
     for drawing in &mut grid.drawings.items {
-        drawing.source = None;
+        if let DrawingKind::Chart(chart) = &drawing.kind
+            && let Some(chart) =
+                chart.with_formulas(&|f| crate::formula::rename_sheet_references(f, from, Some(to)))
+        {
+            drawing.kind = DrawingKind::Chart(Arc::new(chart));
+        }
     }
 }
 
@@ -649,33 +652,70 @@ mod tests {
     }
 
     #[test]
-    fn a_copied_sheet_takes_its_pictures_along() {
+    fn a_copied_sheet_takes_its_drawings_along_and_its_charts_read_the_copy() {
+        use crate::chart::ChartType;
+        use crate::{CellRange, CellRef};
         let mut book = Book::new();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        for (cell, text) in [("A1", "x"), ("B1", "y"), ("A2", "1"), ("B2", "2")] {
+            book.set_input(S, cell.parse().unwrap(), text).unwrap();
+            book.set_input(other, cell.parse().unwrap(), text).unwrap();
+        }
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(1, 1));
+        let own = book.chart_from_range(S, range, ChartType::Column).unwrap();
+        let elsewhere = book
+            .chart_from_range(other, range, ChartType::Line)
+            .unwrap();
         let anchor = two_cell((1, 1), (3, 4));
+        let loaded = |name: &str, kind: DrawingKind, xml: &str| LoadedDrawing {
+            name: name.into(),
+            description: None,
+            anchor,
+            kind,
+            xml: xml.into(),
+        };
         book.load_drawings(
             S,
             vec![
-                LoadedDrawing {
-                    name: "Picture 1".into(),
-                    description: None,
-                    anchor,
-                    kind: picture(),
-                    xml: "<a/>".into(),
-                },
-                LoadedDrawing {
-                    name: "Shape 2".into(),
-                    description: None,
-                    anchor,
-                    kind: DrawingKind::Other("sp".into()),
-                    xml: "<b/>".into(),
-                },
+                loaded("Picture 1", picture(), "<a/>"),
+                loaded("Shape 2", DrawingKind::Other("sp".into()), "<b/>"),
+                loaded("Chart 3", DrawingKind::Chart(Arc::new(own)), "<c/>"),
+                loaded("Chart 4", DrawingKind::Chart(Arc::new(elsewhere)), "<d/>"),
             ],
         );
+        book.set_file_sheet_id(S, Some(7));
         let copy = book.duplicate_sheet(S).unwrap();
+        assert_eq!(book.sheet_name(copy), "Sheet1 (2)");
+        assert_eq!(book.drawings_file_sheet(copy), Some(7));
+        assert_eq!(book.file_sheet_id(copy), None);
         let copied: Vec<&Drawing> = book.drawings(copy).collect();
-        assert_eq!(copied.len(), 1);
-        assert_eq!(copied[0].source, None);
-        assert_eq!(book.drawings(S).count(), 2);
-        assert!(book.drawings(S).all(|d| d.source.is_some()));
+        assert_eq!(copied.len(), 4, "pictures, shapes and charts all go along");
+        assert!(copied.iter().all(|d| d.source.is_some()));
+        let formulas = |d: &Drawing| match &d.kind {
+            DrawingKind::Chart(chart) => chart
+                .all_series()
+                .flat_map(|s| [&s.name, &s.categories, &s.values])
+                .filter_map(|s| s.as_ref()?.formula.clone())
+                .collect::<Vec<_>>(),
+            _ => unreachable!(),
+        };
+        let own = formulas(copied[2]);
+        assert!(!own.is_empty());
+        assert!(
+            own.iter().all(|f| f.starts_with("'Sheet1 (2)'!")),
+            "{own:?}"
+        );
+        let elsewhere = formulas(copied[3]);
+        assert!(
+            elsewhere.iter().all(|f| f.starts_with("Other!")),
+            "{elsewhere:?}"
+        );
+        // The original's charts still read the original.
+        let first = book.drawings(S).nth(2).unwrap();
+        assert!(formulas(first).iter().all(|f| f.starts_with("Sheet1!")));
+        // A copy of the copy reads from the same drawing part.
+        let again = book.duplicate_sheet(copy).unwrap();
+        assert_eq!(book.drawings_file_sheet(again), Some(7));
+        assert_eq!(book.drawings_file_sheet(other), None);
     }
 }

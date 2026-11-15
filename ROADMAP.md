@@ -1818,11 +1818,29 @@ with PR #6; the entries below that said otherwise were out of date.
 - **M** ~~Check the pivot layout grids against Excel (M6).~~ Done before
   0.1.0: `pivot_layouts_match_excel` compares twelve layouts Excel
   arranged and refreshed, in every test run.
-- **M** Copies that leave things behind: a copied sheet leaves charts and
+- **M** Copies that leave things behind: ~~a copied sheet leaves charts and
   shapes behind, and its sparklines still read the sheet they were copied
-  from; sparklines are not copied, filled or sorted with their cells;
+  from;~~ sparklines are not copied, filled or sorted with their cells;
   notes do not copy or sort with cells (M2, M6). Each is content the user
-  did not ask to lose.
+  did not ask to lose. The sheet half is done 2026-11-14.
+  `Book::duplicate_sheet` keeps every drawing with the element it was
+  read from, notes whose drawing part that was
+  (`Book::drawings_file_sheet`), and renames the original sheet to the
+  copy in its charts' and sparklines' ranges, leaving ranges on other
+  sheets as they were, which is what Excel's own copy does. A save gives
+  the copy a drawing part of its own holding the original's elements,
+  with copies of their charts (styles and colours too) taken from the
+  loaded file and their formulas patched; the image is shared, as in
+  Excel (`package/drawings.rs`, `Sources`). A deleted sheet's drawing and
+  charts now leave the file with it (`package::drawing_parts`). Excel
+  made `sheet-copy.xlsx` (two charts, one also reading another sheet, a
+  shape, a picture and sparklines); Excel opens zcel's copies (copied,
+  copied twice, copied with the original deleted, saved twice) without
+  repair and shows each copy's charts and shapes reading the copy.
+  `a_copied_sheet_takes_its_charts_shapes_and_pictures_along` keeps it
+  so. Still open: a copy saved, then saved again after its original was
+  deleted, has its charts rebuilt and loses its shapes, since the second
+  save cannot find the part they came from.
 - **S** Changing a chart's kind drops data labels, trendlines, error bars
   and secondary axes from the plot area (M6). Keep them as preserved XML
   even where they are not drawn, or warn before the change.

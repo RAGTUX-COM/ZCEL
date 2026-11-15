@@ -308,19 +308,19 @@ pub fn save_as(
                 .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
                 .collect();
             let generated = write_xlsx(book, &keep_notes)?;
-            let package = match original {
+            let package = match &original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
-                    archive::check_bytes(&original)?;
-                    if format == Format::Xlsm && !package::has_macros(&original) {
+                    archive::check_bytes(original)?;
+                    if format == Format::Xlsm && !package::has_macros(original) {
                         return Err(Error::NoMacros);
                     }
-                    package::merge(&original, &generated, &file_ids, &keep_notes, format)?
+                    package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
                 None if format == Format::Xlsm => return Err(Error::NoMacros),
                 None => generated,
             };
-            let package = package::drawings::apply(package, book, merged)?;
+            let package = package::drawings::apply(package, book, original.as_deref())?;
             package::pivots::apply(package, book)?
         }
     };

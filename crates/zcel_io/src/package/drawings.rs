@@ -16,8 +16,8 @@ use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Mark
 
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, THEME, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER,
-    bytes_of, children, escape, local, malformed, rels_part, required, rewrite_zip, sheet_entries,
-    split_element, text, zip_error,
+    Zip, bytes_of, children, escape, fresh_part, local, malformed, rels_part, required, resolve,
+    rewrite_zip, sheet_entries, split_element, text, zip_error,
 };
 use crate::Error;
 use crate::archive::Archive;
@@ -251,11 +251,19 @@ fn marker(element: &Child) -> Marker {
 
 // ---- Writing -----------------------------------------------------------
 
-/// `package` with each sheet's drawings as the book has them. `merged`
-/// says the package was built on the file the book was loaded from, so
-/// what the elements the book read refer to is in it; otherwise only
-/// pictures, which the book holds whole, can be written.
-pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u8>, Error> {
+/// `package` with each sheet's drawings as the book has them. `original`
+/// is the file the book was loaded from, when the package was built on
+/// it, so that what the elements the book read refer to is in it;
+/// without it only pictures and charts, which the book holds whole, can
+/// be written. A copy of a sheet gets a drawing part of its own, with
+/// copies of the charts (and of what they refer to) of the part the
+/// original's drawings were read from.
+pub(crate) fn apply(
+    package: Vec<u8>,
+    book: &Book,
+    original: Option<&[u8]>,
+) -> Result<Vec<u8>, Error> {
+    let merged = original.is_some();
     let sheets = book.sheet_ids();
     // A book with no drawings written from scratch has none to place.
     if !merged && sheets.iter().all(|&s| book.drawings(s).next().is_none()) {
@@ -274,6 +282,12 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
     let mut added: Vec<(String, Vec<u8>)> = Vec::new();
     // Image parts written in this save, by the picture they hold.
     let mut media: Vec<(Arc<Picture>, String)> = Vec::new();
+    // The original file, for the drawing parts copies of its sheets take
+    // their drawings from.
+    let mut copied_from = match original {
+        Some(bytes) if sheets.iter().any(|&s| is_copy(book, s)) => Some(Sources::open(bytes)?),
+        _ => None,
+    };
 
     for (entry, &sheet) in sheet_entries(&workbook, &rels).iter().zip(&sheets) {
         if !entry.kind.ends_with("/worksheet") {
@@ -296,7 +310,24 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
             }
             None => None,
         };
-        if original.is_none() && !book.drawings(sheet).any(is_whole) {
+        // A copy's drawings were read from the part of the sheet it was
+        // copied from, which its elements' relationships are in.
+        let copy_of = match (&existing, &mut copied_from) {
+            (None, Some(sources)) if is_copy(book, sheet) => book
+                .drawings_file_sheet(sheet)
+                .and_then(|id| sources.drawing_part(id)),
+            _ => None,
+        };
+        let copies = |drawing: &Drawing| {
+            copy_of.as_ref().is_some_and(|from| {
+                drawing.source.as_ref().is_some_and(|(xml, _)| {
+                    relationship_ids(xml)
+                        .iter()
+                        .all(|id| from.rels.by_id(id).is_some())
+                })
+            })
+        };
+        if original.is_none() && !book.drawings(sheet).any(|d| is_whole(d) || copies(d)) {
             continue;
         }
         let part = existing.clone().unwrap_or_else(|| {
@@ -306,6 +337,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
                 .expect("some number is free")
         });
         let part_rels_name = rels_part(&part);
+        // Before anything a copy brings along is named.
+        taken.insert(part.clone());
+        taken.insert(part_rels_name.clone());
         let part_rels_xml = text(&mut zip, &part_rels_name);
         let mut part_rels = match &part_rels_xml {
             Some(xml) => Rels::parse(xml).ok_or_else(|| malformed(&part_rels_name))?,
@@ -320,9 +354,6 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
             .unwrap_or(1)
             + 1;
 
-        // An element the book read can go back if the part still has
-        // every relationship it names.
-        let bound: HashSet<String> = part_rels.all().into_iter().map(|r| r.id).collect();
         // A chart whose ranges moved has them written into its part,
         // whether or not the chart itself moved.
         if merged && original.is_some() {
@@ -346,10 +377,57 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
                 }
             }
         }
+        // A copy takes what its elements refer to along under the same
+        // relationship ids: images shared, charts and the rest copied,
+        // each chart's ranges as the copy has them.
+        if let (Some(from), Some(sources)) = (&copy_of, &mut copied_from) {
+            let mut copied: HashMap<String, String> = HashMap::new();
+            for drawing in book.drawings(sheet).filter(|d| copies(d)) {
+                let Some((xml, _)) = &drawing.source else {
+                    continue;
+                };
+                for rid in relationship_ids(xml) {
+                    let Some(rel) = from.rels.by_id(&rid) else {
+                        continue;
+                    };
+                    if part_rels.by_id(&rid).is_some() {
+                        continue;
+                    }
+                    if rel.external {
+                        part_rels.add_external(&rid, &rel.kind, &rel.target);
+                        continue;
+                    }
+                    let target = rel.part(dir_of(&from.part));
+                    let name = sources.copy_part(
+                        &target,
+                        &mut copied,
+                        &mut taken,
+                        &mut types,
+                        &mut added,
+                    )?;
+                    if let DrawingKind::Chart(chart) = &drawing.kind
+                        && rel.kind.ends_with("/chart")
+                        && let Some((_, bytes)) = added.iter_mut().find(|(n, _)| *n == name)
+                        && let Some(new) = super::chart_parts::patched(
+                            &String::from_utf8_lossy(bytes),
+                            chart,
+                            book,
+                            sheet,
+                        )
+                    {
+                        *bytes = new.into_bytes();
+                    }
+                    part_rels.add(&rid, &rel.kind, &relative(dir_of(&part), &name));
+                }
+            }
+        }
+        // An element the book read can go back if the part still has
+        // every relationship it names.
+        let bound: HashSet<String> = part_rels.all().into_iter().map(|r| r.id).collect();
         let keeps = |drawing: &Drawing| {
             drawing.source.as_ref().is_some_and(|(xml, _)| {
                 merged
-                    && original.is_some()
+                    && (original.is_some() || copies(drawing))
                     && relationship_ids(xml).iter().all(|id| bound.contains(id))
             })
         };
@@ -475,7 +553,11 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
             next_shape_id += 1;
         }
 
-        let doc = match original {
+        let doc = match original.or_else(|| copy_of.as_ref().map(|from| from.doc.clone())) {
+            Some(mut doc) if copy_of.is_some() => {
+                doc.children = anchors;
+                doc
+            }
             Some(mut doc) => {
                 // Nothing moved, came or went: the part stays as it is.
                 if doc.children.len() == anchors.len()
@@ -523,8 +605,6 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
         if existing.is_none() {
             // Bind the new part in: a relationship, a content type and the
             // sheet's `<drawing>` element in its place.
-            taken.insert(part.clone());
-            taken.insert(part_rels_name);
             types.add_override(&part, DRAWING_TYPE);
             let rid = sheet_rels.fresh_id();
             sheet_rels.add(
@@ -573,6 +653,139 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, merged: bool) -> Result<Vec<u
     }
     replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
     rewrite_zip(&mut zip, replaced, &HashSet::new(), added)
+}
+
+/// Whether a sheet is a copy whose drawings were read from another
+/// sheet's drawing part in the file.
+fn is_copy(book: &Book, sheet: zcel_core::SheetId) -> bool {
+    book.file_sheet_id(sheet).is_none() && book.drawings_file_sheet(sheet).is_some()
+}
+
+/// The file a book was loaded from, read for the drawing parts its sheets
+/// had, which copies of those sheets take their drawings from.
+struct Sources<'a> {
+    zip: Zip<'a>,
+    types: Types,
+    /// Each worksheet's part, by `sheetId`.
+    sheets: HashMap<u32, String>,
+}
+
+/// A sheet's drawing part in the file, with its relationships.
+struct DrawingPart {
+    part: String,
+    doc: Doc,
+    rels: Rels,
+}
+
+impl<'a> Sources<'a> {
+    fn open(bytes: &'a [u8]) -> Result<Self, Error> {
+        let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(zip_error)?;
+        let workbook =
+            Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
+        let rels = Rels::parse(&required(&mut zip, WORKBOOK_RELS)?)
+            .ok_or_else(|| malformed(WORKBOOK_RELS))?;
+        let types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
+            .ok_or_else(|| malformed(CONTENT_TYPES))?;
+        let sheets = sheet_entries(&workbook, &rels)
+            .into_iter()
+            .filter(|s| s.kind.ends_with("/worksheet"))
+            .map(|s| (s.sheet_id, s.part))
+            .collect();
+        Ok(Self { zip, types, sheets })
+    }
+
+    /// The drawing part of the sheet the file gave `sheet_id`, if it has
+    /// one that can be read.
+    fn drawing_part(&mut self, sheet_id: u32) -> Option<DrawingPart> {
+        let sheet = self.sheets.get(&sheet_id)?;
+        let part = Rels::parse(&text(&mut self.zip, &rels_part(sheet))?)?
+            .all()
+            .into_iter()
+            .find(|r| r.kind.ends_with("/drawing") && !r.external)?
+            .part(dir_of(sheet));
+        let doc = Doc::parse(&text(&mut self.zip, &part)?)?;
+        let rels = match text(&mut self.zip, &rels_part(&part)) {
+            Some(xml) => Rels::parse(&xml)?,
+            None => Rels::empty(),
+        };
+        Some(DrawingPart { part, doc, rels })
+    }
+
+    /// Copies `part` of the file into the package under a name not
+    /// `taken`, with what it refers to in turn, and returns the copy's
+    /// name. An image is not copied: the copy shows the one there is, as
+    /// Excel's copies do. `copied` holds what this copy has copied
+    /// already, by the original's name.
+    fn copy_part(
+        &mut self,
+        part: &str,
+        copied: &mut HashMap<String, String>,
+        taken: &mut HashSet<String>,
+        types: &mut Types,
+        added: &mut Vec<(String, Vec<u8>)>,
+    ) -> Result<String, Error> {
+        if part.starts_with("xl/media/") {
+            return Ok(part.to_owned());
+        }
+        if let Some(name) = copied.get(part) {
+            return Ok(name.clone());
+        }
+        let name = fresh_part(part, taken);
+        taken.insert(name.clone());
+        copied.insert(part.to_owned(), name.clone());
+        let bytes = bytes_of(&mut self.zip, part)?;
+        match self.types.override_of(part) {
+            Some(content_type) => types.add_override(&name, &content_type),
+            None => {
+                if let Some(extension) = name.rsplit('.').next()
+                    && types.type_of(&name).is_none()
+                    && let Some(content_type) = self.types.type_of(part)
+                {
+                    types.add_default(extension, &content_type);
+                }
+            }
+        }
+        let rels_name = rels_part(part);
+        if let Some(xml) = text(&mut self.zip, &rels_name) {
+            let mut rels = Rels::parse(&xml).ok_or_else(|| malformed(&rels_name))?;
+            for child in &mut rels.doc.children {
+                let Some((mut tag, inner)) = split_element(&child.xml) else {
+                    continue;
+                };
+                if tag.get("TargetMode").as_deref() == Some("External") {
+                    continue;
+                }
+                let Some(target) = tag.get("Target") else {
+                    continue;
+                };
+                let to = resolve(dir_of(part), &target);
+                let new = self.copy_part(&to, copied, taken, types, added)?;
+                if new != to {
+                    tag.set("Target", escape(&relative(dir_of(&name), &new)));
+                    child.xml = tag.to_xml(inner);
+                }
+            }
+            taken.insert(rels_part(&name));
+            added.push((rels_part(&name), rels.to_xml().into_bytes()));
+        }
+        added.push((name.clone(), bytes));
+        Ok(name)
+    }
+}
+
+/// The target a relationship from a part in `dir` gives `part`.
+fn relative(dir: &str, part: &str) -> String {
+    let from: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    let to: Vec<&str> = part.split('/').filter(|s| !s.is_empty()).collect();
+    let common = from
+        .iter()
+        .zip(&to)
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(to.len().saturating_sub(1));
+    let mut out: Vec<&str> = vec![".."; from.len() - common];
+    out.extend(&to[common..]);
+    out.join("/")
 }
 
 /// A chart part with the values it caches beside each formula left out.

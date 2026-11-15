@@ -9,6 +9,8 @@
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
 //! - `header-picture.xlsx`: a picture in the header beside a note, each in
 //!   a VML drawing of its own.
+//! - `sheet-copy.xlsx`: a sheet with two charts, a shape, a picture and
+//!   sparklines, one chart and one sparkline also reading another sheet.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //!
@@ -246,6 +248,234 @@ fn header_pictures_outlive_the_notes_beside_them() {
     }
 }
 
+/// The text of a part of the package at `path`.
+fn part_text(path: &Path, name: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut text)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    text
+}
+
+/// The parts a part's relationships point at, by relationship id, each
+/// resolved from the part's directory.
+fn related(path: &Path, part: &str) -> Vec<(String, String)> {
+    let (dir, file) = part.rsplit_once('/').unwrap();
+    let rels = part_text(path, &format!("{dir}/_rels/{file}.rels"));
+    rels.split("<Relationship ")
+        .skip(1)
+        .map(|r| {
+            let attr = |key: &str| {
+                r.split(&format!("{key}=\""))
+                    .nth(1)
+                    .and_then(|v| v.split('"').next())
+                    .unwrap()
+                    .to_owned()
+            };
+            let target = attr("Target");
+            let mut at: Vec<&str> = dir.split('/').collect();
+            for step in target.split('/') {
+                match step {
+                    ".." => {
+                        at.pop();
+                    }
+                    step => at.push(step),
+                }
+            }
+            (attr("Id"), at.join("/").trim_start_matches('/').to_owned())
+        })
+        .collect()
+}
+
+/// The drawing part of the sheet named `name`.
+fn drawing_of(path: &Path, name: &str) -> String {
+    let workbook = part_text(path, "xl/workbook.xml");
+    let rid = workbook
+        .split(&format!("<sheet name=\"{name}\""))
+        .nth(1)
+        .and_then(|rest| rest.split("r:id=\"").nth(1))
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_else(|| panic!("no sheet {name}"))
+        .to_owned();
+    let sheet = related(path, "xl/workbook.xml")
+        .into_iter()
+        .find(|(id, _)| *id == rid)
+        .unwrap()
+        .1;
+    related(path, &sheet)
+        .into_iter()
+        .find(|(_, part)| part.starts_with("xl/drawings/drawing"))
+        .unwrap_or_else(|| panic!("{name} has no drawing"))
+        .1
+}
+
+/// The formulas of a chart drawing.
+fn chart_formulas(drawing: &zcel_core::Drawing) -> Vec<String> {
+    match &drawing.kind {
+        DrawingKind::Chart(chart) => chart
+            .all_series()
+            .flat_map(|s| [&s.name, &s.categories, &s.values])
+            .filter_map(|s| s.as_ref()?.formula.clone())
+            .collect(),
+        other => panic!("not a chart: {other:?}"),
+    }
+}
+
+/// A copy of Excel's sheet takes its charts, shape and picture along, in
+/// a drawing part of its own with charts of its own, which read the copy
+/// where the original's read the original, as Excel's copy does; the
+/// original's parts stay as Excel wrote them. Saved again, it still has
+/// them.
+#[test]
+fn a_copied_sheet_takes_its_charts_shapes_and_pictures_along() {
+    let source = fixtures().join("sheet-copy.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let data = book.sheet_by_name("Data").unwrap();
+    let copy = book.duplicate_sheet(data).unwrap();
+    assert_eq!(book.sheet_name(copy), "Data (2)");
+    let out = dir.path().join("copied.xlsx");
+    zcel_io::save_as(&book, data, &out, Some(&source)).unwrap();
+
+    // The original's drawing and charts are as Excel wrote them.
+    let theirs = drawing_of(&out, "Data");
+    assert_eq!(theirs, drawing_of(&source, "Data"));
+    assert_eq!(part_text(&out, &theirs), part_text(&source, &theirs));
+    let their_parts = related(&out, &theirs);
+    for (_, part) in &their_parts {
+        if part.ends_with(".xml") {
+            assert_eq!(part_text(&out, part), part_text(&source, part), "{part}");
+        }
+    }
+    // The copy's are its own, but for the image, which both show.
+    let ours = drawing_of(&out, "Data (2)");
+    assert_ne!(ours, theirs);
+    assert_eq!(part_text(&out, &ours), part_text(&source, &theirs));
+    let our_parts = related(&out, &ours);
+    assert_eq!(our_parts.len(), their_parts.len());
+    let types = part_text(&out, "[Content_Types].xml");
+    for (id, part) in &our_parts {
+        let (_, theirs) = their_parts.iter().find(|(i, _)| i == id).unwrap();
+        if part.starts_with("xl/media/") {
+            assert_eq!(part, theirs);
+            continue;
+        }
+        assert_ne!(part, theirs);
+        assert!(types.contains(&format!("PartName=\"/{part}\"")), "{part}");
+        // Each chart's style and colours are its own too.
+        let styles = related(&out, part);
+        assert_eq!(styles.len(), 2, "{part}");
+        for (_, style) in styles {
+            assert!(!related(&out, theirs).iter().any(|(_, s)| *s == style));
+            assert!(types.contains(&format!("PartName=\"/{style}\"")), "{style}");
+        }
+        let xml = part_text(&out, part);
+        assert!(!xml.contains("<c:f>Data!"), "{xml}");
+        assert!(
+            xml.contains("<c:f>'Data (2)'!$B$2:$D$2</c:f>")
+                || xml.contains("<c:f>Other!$A$1:$A$4</c:f>")
+        );
+    }
+
+    for path in [&out, &dir.path().join("again.xlsx")] {
+        if path != &out {
+            // Saved again, over the file the first save wrote, as a save
+            // in the app does.
+            zcel_io::save_as(&book, data, path, Some(&out)).unwrap();
+        }
+        // Each sheet's drawing and charts, and nothing an earlier save
+        // left behind.
+        let zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let names: Vec<String> = zip
+            .file_names()
+            .filter_map(|n| Some(n.ok()?.into_owned()))
+            .collect();
+        let count = |prefix: &str| names.iter().filter(|n| n.starts_with(prefix)).count();
+        assert_eq!(count("xl/drawings/drawing"), 2);
+        assert_eq!(count("xl/charts/chart"), 4);
+        let again = zcel_io::load(path).unwrap().book;
+        let data = again.sheet_by_name("Data").unwrap();
+        let copy = again.sheet_by_name("Data (2)").unwrap();
+        let kinds = |sheet| {
+            again
+                .drawings(sheet)
+                .map(|d| match &d.kind {
+                    DrawingKind::Picture(_) => "picture".to_owned(),
+                    DrawingKind::Chart(_) => "chart".to_owned(),
+                    DrawingKind::Other(name) => name.to_string(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kinds(copy), ["chart", "chart", "sp", "picture"]);
+        assert_eq!(kinds(copy), kinds(data));
+        let charts: Vec<_> = again.drawings(copy).take(2).collect();
+        assert!(
+            chart_formulas(charts[0])
+                .iter()
+                .all(|f| f.starts_with("'Data (2)'!")),
+            "{:?}",
+            chart_formulas(charts[0])
+        );
+        assert_eq!(
+            chart_formulas(charts[1]),
+            [
+                "'Data (2)'!$B$1",
+                "Other!$A$1:$A$4",
+                "'Data (2)'!$A$2:$A$4",
+                "'Data (2)'!$C$2:$C$4"
+            ]
+        );
+        let first = again.drawings(data).next().unwrap();
+        assert!(chart_formulas(first).iter().all(|f| f.starts_with("Data!")));
+
+        // Its sparklines read the copy, or the other sheet as before.
+        let mut read: Vec<(String, String)> = again
+            .sparklines(copy)
+            .unwrap()
+            .groups()
+            .iter()
+            .flat_map(|g| &g.sparklines)
+            .map(|s| (s.at.to_string(), s.formula.clone()))
+            .collect();
+        read.sort();
+        let read: Vec<(&str, &str)> = read.iter().map(|(a, f)| (&a[..], &f[..])).collect();
+        assert_eq!(
+            read,
+            [
+                ("E2", "'Data (2)'!B2:D2"),
+                ("E3", "'Data (2)'!B3:D3"),
+                ("E4", "'Data (2)'!B4:D4"),
+                ("F2", "Other!A1:D1"),
+            ]
+        );
+    }
+}
+
+/// A deleted sheet's drawing and charts leave the file with it.
+#[test]
+fn a_deleted_sheet_takes_its_drawing_and_charts_out_of_the_file() {
+    let source = fixtures().join("sheet-copy.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let data = book.sheet_by_name("Data").unwrap();
+    book.take_sheet(data).unwrap();
+    let out = dir.path().join("deleted.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &out, Some(&source)).unwrap();
+    let zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let left: Vec<String> = zip
+        .file_names()
+        .filter_map(|n| Some(n.ok()?.into_owned()))
+        .filter(|n| n.starts_with("xl/drawings/") || n.starts_with("xl/charts/"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    let types = part_text(&out, "[Content_Types].xml");
+    assert!(
+        !types.contains("/xl/charts/") && !types.contains("/xl/drawings/"),
+        "{types}"
+    );
+    assert_eq!(zcel_io::load(&out).unwrap().book.sheet_count(), 1);
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -387,6 +617,50 @@ fn write_files_for_excel() {
         )
         .unwrap();
     }
+
+    // Excel's sheet of charts, a shape, a picture and sparklines, copied:
+    // as it is, with the copy's chart moved and the original deleted, and
+    // copied twice.
+    let source = fixtures().join("sheet-copy.xlsx");
+    let edits: [(&str, Edit); 3] = [
+        ("copied", |b| {
+            let s = b.sheet_by_name("Data").unwrap();
+            b.duplicate_sheet(s).unwrap();
+        }),
+        ("copied-original-deleted", |b| {
+            let s = b.sheet_by_name("Data").unwrap();
+            let copy = b.duplicate_sheet(s).unwrap();
+            let chart = b.drawings(copy).next().unwrap().id;
+            b.set_drawing_anchor(copy, chart, anchor(12));
+            b.take_sheet(s).unwrap();
+        }),
+        ("copied-twice", |b| {
+            let s = b.sheet_by_name("Data").unwrap();
+            let copy = b.duplicate_sheet(s).unwrap();
+            b.duplicate_sheet(copy).unwrap();
+        }),
+    ];
+    for (name, edit) in edits {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        edit(&mut book);
+        let sheet = book.first_sheet();
+        zcel_io::save_as(
+            &book,
+            sheet,
+            &out.join(format!("sheet-copy-{name}.xlsx")),
+            Some(&source),
+        )
+        .unwrap();
+    }
+    // A copy saved, then saved again over that file.
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    book.duplicate_sheet(sheet).unwrap();
+    let first = out.join("sheet-copy-saved-once.xlsx");
+    zcel_io::save_as(&book, sheet, &first, Some(&source)).unwrap();
+    let again = out.join("sheet-copy-saved-twice.xlsx");
+    zcel_io::save_as(&book, sheet, &again, Some(&first)).unwrap();
+    std::fs::remove_file(first).unwrap();
 
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");

@@ -4,7 +4,7 @@
 #   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel
 #   threads-src.xlsx   threaded comments and notes written by Excel
 #   header-picture.xlsx  a header picture beside a note, written by Excel
-#   header-picture.xlsx a header picture and a note, written by Excel
+#   sheet-copy.xlsx    charts, a shape, a picture and sparklines on one sheet
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -192,4 +192,32 @@ $s.PageSetup.CenterFooter = 'Page &P'
 $wb.SaveAs("$Out\header-picture.xlsx", 51)
 $wb.Close($false)
 "header-picture.xlsx"
+
+# ---- A sheet with charts, a shape, a picture and sparklines --------------
+# What a copy of the sheet has to take along. One chart and one sparkline
+# also read another sheet, which a copy keeps reading.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Data'
+$o = $wb.Sheets.Add([Type]::Missing, $s); $o.Name = 'Other'
+$rows = @(@('Month', 'North', 'South', 'East'), @('Jan', 10, 20, 30), @('Feb', 15, 18, 25), @('Mar', 12, 22, 28))
+for ($r = 0; $r -lt 4; $r++) { for ($c = 0; $c -lt 4; $c++) { $s.Cells($r + 1, $c + 1).Formula = [string]$rows[$r][$c] } }
+for ($r = 1; $r -le 4; $r++) { $o.Cells($r, 1).Formula = [string](5 * $r); $o.Cells(1, $r).Formula = [string](3 * $r) }
+$chart = $s.Shapes.AddChart2(-1, 51, 300, 10, 300, 180).Chart
+$chart.SetSourceData($s.Range('A1:D4'))
+$chart = $s.Shapes.AddChart2(-1, 4, 300, 200, 300, 180).Chart
+while ($chart.SeriesCollection().Count -gt 0) { $chart.SeriesCollection(1).Delete() }
+$series = $chart.SeriesCollection().NewSeries()
+$series.Values = '=Other!$A$1:$A$4'
+$series.Name = '=Data!$B$1'
+$series = $chart.SeriesCollection().NewSeries()
+$series.Values = '=Data!$C$2:$C$4'
+$series.XValues = '=Data!$A$2:$A$4'
+$box = $s.Shapes.AddShape(1, 10, 120, 120, 50)
+$box.TextFrame2.TextRange.Text = 'A note in a box'
+$s.Shapes.AddPicture($logo, 0, -1, 10, 190, 32, 32) | Out-Null
+$s.Range('E2:E4').SparklineGroups.Add(1, 'Data!B2:D4') | Out-Null
+$s.Range('F2').SparklineGroups.Add(2, 'Other!A1:D1') | Out-Null
+$wb.SaveAs("$Out\sheet-copy.xlsx", 51)
+$wb.Close($false)
+"sheet-copy.xlsx"
 $x.Quit()

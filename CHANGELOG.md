@@ -62,6 +62,10 @@ pull request to build its artefacts regardless.
 
 - Saving a sheet whose notes or threaded comments changed no longer drops
   the pictures in its header or footer.
+- A copied sheet takes its charts and shapes along, not only its
+  pictures, and its charts and sparklines read the copy where they read
+  the original, as in Excel. Deleting a sheet no longer leaves its
+  drawing and charts in the saved file.
 
 ## [0.1.0] - 2026-11-14
 
