@@ -146,7 +146,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Conditional formatting.** Colour scales, data bars and icon sets cannot
   be edited, only deleted and added again. The data bar axis is not drawn.
 - **Filters.** Colour filters look at the cell's own style, not a
-  conditional-format fill.
+  conditional-format fill. There is no Custom Filter dialog of Excel's
+  shape: a condition is set from a preset and its pane, and filter by
+  colour or icon is set only in a file. Equals… writes a condition, where
+  Excel ticks the one value in the list. The relative date periods are
+  checked against Excel only for what it writes, not for which rows they
+  hide.
 - **Protection.** Ranges with their own password cannot be unlocked.
   Protected ranges do not follow row and column edits. Format Cells can
   still change the Locked flag where formatting is allowed. Protecting

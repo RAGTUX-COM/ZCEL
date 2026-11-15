@@ -9,7 +9,8 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
     AutoFilter, CellRange, CellRef, CellStyle, Color, ColumnFilter, Condition, Criteria,
-    DynamicKind, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetView, SortState,
+    DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetView,
+    SortState,
 };
 
 use crate::archive::Archive;
@@ -459,6 +460,14 @@ fn read_filter(
     column: &mut Option<OpenColumn>,
 ) {
     let on = |key: &str| matches!(attrs.get(key).map(String::as_str), Some("1" | "true"));
+    // The numbers Excel writes beside a top or dynamic filter.
+    let number = |key: &str| attrs.get(key).and_then(|v| v.parse::<f64>().ok());
+    let bounds = |val: &str, max: Option<&str>| {
+        Some(FilterBounds {
+            val: number(val)?,
+            max: max.and_then(number),
+        })
+    };
     match tag {
         "autoFilter" => {
             layout.auto_filter = attrs
@@ -516,6 +525,7 @@ fn read_filter(
                     percent: on("percent"),
                     count,
                 });
+                c.filter.bounds = bounds("filterVal", None);
             }
         }
         "dynamicFilter" => {
@@ -524,6 +534,7 @@ fn read_filter(
             {
                 c.known = true;
                 c.filter.criteria = Some(Criteria::Dynamic(kind));
+                c.filter.bounds = bounds("val", Some("maxVal"));
             }
         }
         "colorFilter" => {
@@ -972,6 +983,7 @@ mod tests {
                         values: vec!["East".into(), "North & up".into()],
                         blanks: true,
                         criteria: None,
+                        bounds: None,
                     }
                 ),
                 (
@@ -980,6 +992,7 @@ mod tests {
                         values: vec!["7".into()],
                         blanks: false,
                         criteria: None,
+                        bounds: None,
                     }
                 ),
                 (

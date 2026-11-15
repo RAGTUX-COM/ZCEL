@@ -26,11 +26,11 @@ mod value;
 pub use address::{CellRef, Direction, MAX_COLS, MAX_ROWS, ParseCellRefError, column_name};
 pub use book::{
     AutoFilter, Book, CellInput, ColumnFilter, Condition, Criteria, DEFAULT_ROW_POINTS,
-    DefinedName, DynamicKind, ExternalBook, ExternalSheet, FilterOp, FilterSnapshot, Hyperlink,
-    KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError, NameError, Note,
-    NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetError, SheetView, SheetVisibility,
-    SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn, TableError,
-    TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
+    DefinedName, DynamicKind, ExternalBook, ExternalSheet, FilterBounds, FilterOp, FilterSnapshot,
+    Hyperlink, KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, MergeError,
+    NameError, Note, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetError, SheetView,
+    SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn,
+    TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,

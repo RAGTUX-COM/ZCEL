@@ -9,7 +9,8 @@ use gpui::{
     uniform_list,
 };
 use zcel_core::{
-    ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope, SheetId, TextBuffer,
+    CellValue, ColumnFilter, Condition, Criteria, DateSystem, DynamicKind, FilterOp, FilterScope,
+    SheetId, TextBuffer,
 };
 
 use super::document::Notice;
@@ -23,6 +24,8 @@ const ITEM_H: f32 = 22.;
 /// Height of the scrolling list of values.
 const LIST_H: f32 = 176.;
 const MENU_CONTEXT: &str = "FilterMenu";
+/// The tallest the presets popup grows before it scrolls.
+const PRESETS_MAX_H: f32 = 440.;
 
 /// A text field of the filter menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,6 +118,7 @@ impl FilterMenu {
                 .collect(),
             blanks: self.blanks.unwrap_or(false),
             criteria: None,
+            bounds: None,
         })
     }
 
@@ -141,20 +145,33 @@ impl FilterMenu {
         }
     }
 
-    /// The custom pane's condition, or why it is not one.
-    fn custom_criteria(&self) -> Result<Criteria, &'static str> {
-        let first = self.first.text().trim();
+    /// The custom pane's condition, or why it is not one. In a column of
+    /// numbers or dates a value typed as a number or a date (`1,000`,
+    /// `2026-03-01`) is kept as the number it stands for, a date as its
+    /// serial in `system`, as Excel writes it.
+    fn custom_criteria(&self, system: DateSystem) -> Result<Criteria, &'static str> {
+        let value = |text: &str| -> String {
+            let text = text.trim();
+            if self.kind == FilterKind::Text {
+                return text.to_owned();
+            }
+            match CellValue::parse_input_in(text, system) {
+                Some((CellValue::Number(n), _)) => n.to_string(),
+                _ => text.to_owned(),
+            }
+        };
+        let first = value(self.first.text());
         if first.is_empty() {
             return Err("Type a value to compare with");
         }
         let second = self.second_on.then(|| Condition {
             op: self.second_op,
-            value: self.second.text().trim().to_owned(),
+            value: value(self.second.text()),
         });
         Ok(Criteria::Custom {
             first: Condition {
                 op: self.first_op,
-                value: first.to_owned(),
+                value: first,
             },
             second: second.filter(|c| !c.value.is_empty()),
             and: self.and,
@@ -223,6 +240,10 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
             ("Does Not Contain…", Preset::Compare(NotEqual, "*", "*")),
         ],
         FilterKind::Date => vec![
+            ("Equals…", Preset::Compare(Equal, "", "")),
+            ("Before…", Preset::Compare(LessThan, "", "")),
+            ("After…", Preset::Compare(GreaterThan, "", "")),
+            ("Between…", Preset::Between),
             ("Today", Preset::Dynamic(DynamicKind::Today)),
             ("Yesterday", Preset::Dynamic(DynamicKind::Yesterday)),
             ("Tomorrow", Preset::Dynamic(DynamicKind::Tomorrow)),
@@ -232,10 +253,31 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
             ("This Month", Preset::Dynamic(DynamicKind::ThisMonth)),
             ("Last Month", Preset::Dynamic(DynamicKind::LastMonth)),
             ("Next Month", Preset::Dynamic(DynamicKind::NextMonth)),
+            ("Next Quarter", Preset::Dynamic(DynamicKind::NextQuarter)),
             ("This Quarter", Preset::Dynamic(DynamicKind::ThisQuarter)),
+            ("Last Quarter", Preset::Dynamic(DynamicKind::LastQuarter)),
+            ("Next Year", Preset::Dynamic(DynamicKind::NextYear)),
             ("This Year", Preset::Dynamic(DynamicKind::ThisYear)),
             ("Last Year", Preset::Dynamic(DynamicKind::LastYear)),
             ("Year To Date", Preset::Dynamic(DynamicKind::YearToDate)),
+            // Excel's All Dates in the Period: a quarter or month of any
+            // year.
+            ("Quarter 1", Preset::Dynamic(DynamicKind::Quarter(1))),
+            ("Quarter 2", Preset::Dynamic(DynamicKind::Quarter(2))),
+            ("Quarter 3", Preset::Dynamic(DynamicKind::Quarter(3))),
+            ("Quarter 4", Preset::Dynamic(DynamicKind::Quarter(4))),
+            ("January", Preset::Dynamic(DynamicKind::Month(1))),
+            ("February", Preset::Dynamic(DynamicKind::Month(2))),
+            ("March", Preset::Dynamic(DynamicKind::Month(3))),
+            ("April", Preset::Dynamic(DynamicKind::Month(4))),
+            ("May", Preset::Dynamic(DynamicKind::Month(5))),
+            ("June", Preset::Dynamic(DynamicKind::Month(6))),
+            ("July", Preset::Dynamic(DynamicKind::Month(7))),
+            ("August", Preset::Dynamic(DynamicKind::Month(8))),
+            ("September", Preset::Dynamic(DynamicKind::Month(9))),
+            ("October", Preset::Dynamic(DynamicKind::Month(10))),
+            ("November", Preset::Dynamic(DynamicKind::Month(11))),
+            ("December", Preset::Dynamic(DynamicKind::Month(12))),
         ],
     }
 }
@@ -451,7 +493,7 @@ impl Workbook {
                 self.apply_column_filter(filter, window, cx);
                 return;
             }
-            Pane::Custom => menu.custom_criteria(),
+            Pane::Custom => menu.custom_criteria(self.state.book.date_system()),
             Pane::Top => menu.top_criteria(),
         };
         match criteria {
@@ -853,8 +895,12 @@ impl Workbook {
                         .position(*position)
                         .snap_to_window_with_margin(px(4.))
                         .child(
+                            // The date presets run long: they scroll.
                             div()
+                                .id("filter-presets")
                                 .min_w(px(200.))
+                                .max_h(px(PRESETS_MAX_H))
+                                .overflow_y_scroll()
                                 .py_1()
                                 .flex()
                                 .flex_col()
@@ -1129,5 +1175,82 @@ impl Workbook {
                     this.edit_filter_menu(cx, &toggle);
                 }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn menu(kind: FilterKind, first: &str, second: Option<&str>) -> FilterMenu {
+        FilterMenu {
+            sheet: zcel_core::Book::new().first_sheet(),
+            scope: FilterScope::Sheet,
+            col: 0,
+            kind,
+            values: Vec::new(),
+            checked: Vec::new(),
+            blanks: None,
+            criteria: None,
+            pane: Pane::Custom,
+            search: TextBuffer::default(),
+            field: FilterField::First,
+            first_op: FilterOp::GreaterOrEqual,
+            first: TextBuffer::new(first.to_owned()),
+            second_on: second.is_some(),
+            and: true,
+            second_op: FilterOp::LessOrEqual,
+            second: TextBuffer::new(second.unwrap_or_default().to_owned()),
+            top: true,
+            percent: false,
+            count: TextBuffer::default(),
+        }
+    }
+
+    fn values(c: Criteria) -> Vec<String> {
+        match c {
+            Criteria::Custom { first, second, .. } => std::iter::once(first)
+                .chain(second)
+                .map(|c| c.value)
+                .collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn typed_dates_and_numbers_become_the_numbers_excel_writes() {
+        let system = DateSystem::From1900;
+        // Between two dates: their serials, as Excel's Date Filters write.
+        let m = menu(FilterKind::Date, "2026-03-01", Some("2026-03-19"));
+        assert_eq!(
+            values(m.custom_criteria(system).unwrap()),
+            ["46082", "46100"]
+        );
+        let m = menu(FilterKind::Number, "1,000", None);
+        assert_eq!(values(m.custom_criteria(system).unwrap()), ["1000"]);
+        // Text stays as typed, wildcards and all.
+        let m = menu(FilterKind::Text, " 1,000* ", None);
+        assert_eq!(values(m.custom_criteria(system).unwrap()), ["1,000*"]);
+        assert!(
+            menu(FilterKind::Date, " ", None)
+                .custom_criteria(system)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_date_filters_offer_what_excels_do() {
+        let labels: Vec<&str> = presets(FilterKind::Date).iter().map(|p| p.0).collect();
+        for label in [
+            "Equals…",
+            "Before…",
+            "After…",
+            "Between…",
+            "Next Quarter",
+            "Quarter 1",
+            "December",
+        ] {
+            assert!(labels.contains(&label), "{label}");
+        }
     }
 }

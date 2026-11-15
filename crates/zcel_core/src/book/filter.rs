@@ -6,7 +6,7 @@ use std::fmt;
 
 use super::sort::SortValue;
 use super::{Book, Grid};
-use crate::format::{serial_to_datetime, weekday};
+use crate::format::{date_serial, serial_to_datetime, weekday};
 use crate::formula::{self, Expr};
 use crate::{Axis, CellRange, CellRef, CellValue, Color, IconStyle, LineEdit, MAX_ROWS, SheetId};
 
@@ -19,7 +19,23 @@ pub struct ColumnFilter {
     pub blanks: bool,
     /// A condition the cells must meet; the list above is ignored then.
     pub criteria: Option<Criteria>,
+    /// What the condition came to when rows were last filtered, which
+    /// files keep beside it.
+    pub bounds: Option<FilterBounds>,
 }
+
+/// The numbers Excel writes beside a condition, as of the last time it
+/// filtered: a top filter's cut-off (`filterVal`), a column's average, or
+/// the start and end of a period of dates (`val` and `maxVal`, the end
+/// not included), as serials in the workbook's date system.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FilterBounds {
+    pub val: f64,
+    pub max: Option<f64>,
+}
+
+// Bounds are never NaN.
+impl Eq for FilterBounds {}
 
 /// How a filter compares a cell with a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,24 +80,41 @@ pub struct Condition {
 }
 
 impl Condition {
+    /// Whether a cell holding `value` and showing `shown` meets the
+    /// condition, as Excel judges it: numbers are compared with a number
+    /// and text with text, and a cell of the other kind, or an empty one,
+    /// meets only "does not equal". A condition on nothing (Excel writes
+    /// "does not equal" nothing as a space) asks whether the cell is
+    /// empty.
     fn passes(&self, value: Option<&CellValue>, shown: &str) -> bool {
+        let target = self.value.trim();
+        if target.is_empty() {
+            return match self.op {
+                FilterOp::Equal => shown.is_empty(),
+                FilterOp::NotEqual => !shown.is_empty(),
+                _ => false,
+            };
+        }
+        if shown.is_empty() {
+            return self.op == FilterOp::NotEqual;
+        }
         let number = match value {
             Some(CellValue::Number(n)) => Some(*n),
             _ => None,
         };
-        if let (Some(n), Ok(target)) = (number, self.value.trim().parse::<f64>()) {
-            return match self.op {
-                FilterOp::Equal => n == target,
-                FilterOp::NotEqual => n != target,
-                FilterOp::GreaterThan => n > target,
-                FilterOp::GreaterOrEqual => n >= target,
-                FilterOp::LessThan => n < target,
-                FilterOp::LessOrEqual => n <= target,
-            };
-        }
-        if shown.is_empty() {
-            // Only "does not equal" lets empty cells through.
-            return self.op == FilterOp::NotEqual;
+        match (number, target.parse::<f64>()) {
+            (Some(n), Ok(target)) => {
+                return match self.op {
+                    FilterOp::Equal => n == target,
+                    FilterOp::NotEqual => n != target,
+                    FilterOp::GreaterThan => n > target,
+                    FilterOp::GreaterOrEqual => n >= target,
+                    FilterOp::LessThan => n < target,
+                    FilterOp::LessOrEqual => n <= target,
+                };
+            }
+            (None, Err(_)) => {}
+            _ => return self.op == FilterOp::NotEqual,
         }
         let (text, target) = (shown.to_lowercase(), self.value.to_lowercase());
         match self.op {
@@ -95,12 +128,16 @@ impl Condition {
     }
 }
 
-/// Whether `text` matches `pattern`, where `*` stands for any text and
-/// `?` for any one character.
+/// Whether `text` matches `pattern`, where `*` stands for any text, `?`
+/// for any one character, and `~` before either (or itself) for that
+/// character.
 fn wildcard_match(pattern: &str, text: &str) -> bool {
     fn go(p: &[char], t: &[char]) -> bool {
         match p.split_first() {
             None => t.is_empty(),
+            Some(('~', [c @ ('*' | '?' | '~'), rest @ ..])) => {
+                t.first() == Some(c) && go(rest, &t[1..])
+            }
             Some(('*', rest)) => (0..=t.len()).any(|i| go(rest, &t[i..])),
             Some(('?', rest)) => !t.is_empty() && go(rest, &t[1..]),
             Some((c, rest)) => t.first() == Some(c) && go(rest, &t[1..]),
@@ -196,6 +233,46 @@ impl DynamicKind {
     /// Whether the kind looks at dates (rather than at the average).
     pub fn is_date(self) -> bool {
         !matches!(self, Self::AboveAverage | Self::BelowAverage)
+    }
+
+    /// The days of a period relative to today, `today` being a 1900
+    /// serial: its first day and the day after its last, as Excel writes
+    /// them beside the filter. `None` for a quarter or month of any year
+    /// and the averages.
+    pub fn period(self, today: f64) -> Option<(f64, f64)> {
+        let t = today.floor();
+        let date = serial_to_datetime(t)?;
+        let week = t - weekday(t) as f64;
+        let month = |offset: i64| {
+            let m = date.year * 12 + i64::from(date.month) - 1 + offset;
+            date_serial(m.div_euclid(12), m.rem_euclid(12) + 1, 1)
+        };
+        let quarter = |offset: i64| {
+            let q = date.year * 4 + i64::from((date.month - 1) / 3) + offset;
+            date_serial(q.div_euclid(4), q.rem_euclid(4) * 3 + 1, 1)
+        };
+        let year = |offset: i64| date_serial(date.year + offset, 1, 1);
+        Some(match self {
+            Self::Today => (t, t + 1.),
+            Self::Tomorrow => (t + 1., t + 2.),
+            Self::Yesterday => (t - 1., t),
+            Self::ThisWeek => (week, week + 7.),
+            Self::NextWeek => (week + 7., week + 14.),
+            Self::LastWeek => (week - 7., week),
+            Self::ThisMonth => (month(0), month(1)),
+            Self::NextMonth => (month(1), month(2)),
+            Self::LastMonth => (month(-1), month(0)),
+            Self::ThisQuarter => (quarter(0), quarter(1)),
+            Self::NextQuarter => (quarter(1), quarter(2)),
+            Self::LastQuarter => (quarter(-1), quarter(0)),
+            Self::ThisYear => (year(0), year(1)),
+            Self::NextYear => (year(1), year(2)),
+            Self::LastYear => (year(-1), year(0)),
+            Self::YearToDate => (year(0), t + 1.),
+            Self::Quarter(_) | Self::Month(_) | Self::AboveAverage | Self::BelowAverage => {
+                return None;
+            }
+        })
     }
 
     /// Whether the day `day` falls in the period, today being `today`,
@@ -338,16 +415,15 @@ impl ColumnFilter {
         Self {
             values,
             blanks,
-            criteria: None,
+            ..Self::default()
         }
     }
 
     /// A filter by a condition.
     pub fn by(criteria: Criteria) -> Self {
         Self {
-            values: Vec::new(),
-            blanks: false,
             criteria: Some(criteria),
+            ..Self::default()
         }
     }
 
@@ -589,6 +665,10 @@ impl Book {
             .iter()
             .map(|(col, f)| (*col, f, self.column_stats(sheet, *col, &data, f)))
             .collect();
+        let bounds: Vec<(u32, Option<FilterBounds>)> = stats
+            .iter()
+            .map(|(col, f, st)| (*col, self.bounds_of(f, st)))
+            .collect();
         let hidden: Vec<(u32, bool)> = (data.start.row..=data.end.row)
             .map(|row| {
                 let shows = stats.iter().all(|(col, f, st)| {
@@ -606,7 +686,30 @@ impl Book {
         let (hide, show): (Vec<u32>, Vec<u32>) = (rows(true).collect(), rows(false).collect());
         self.set_lines_hidden(sheet, Axis::Rows, hide, true);
         self.set_lines_hidden(sheet, Axis::Rows, show, false);
+        for (col, b) in bounds {
+            if let Some(f) = filter.columns.get_mut(&col) {
+                f.bounds = b;
+            }
+        }
         self.set_filter_in(sheet, scope, Some(filter));
+    }
+
+    /// What a column's condition came to, for the file.
+    fn bounds_of(&self, filter: &ColumnFilter, stats: &ColumnStats) -> Option<FilterBounds> {
+        let single = |val: f64| FilterBounds { val, max: None };
+        match filter.criteria.as_ref()? {
+            Criteria::Top { .. } => stats.top_bound.map(single),
+            Criteria::Dynamic(kind) if !kind.is_date() => stats.average.map(single),
+            Criteria::Dynamic(kind) => {
+                let (start, end) = kind.period(stats.today)?;
+                let system = self.date_system();
+                Some(FilterBounds {
+                    val: system.from_1900(start),
+                    max: Some(system.from_1900(end)),
+                })
+            }
+            _ => None,
+        }
     }
 
     /// What a column's criterion measures its cells against.
@@ -643,8 +746,10 @@ impl Book {
                 if *top {
                     nums.reverse();
                 }
+                // A percentage is rounded down, to one at least, as Excel does:
+                // 50% of seven numbers is three.
                 let n = if *percent {
-                    (nums.len() as f64 * f64::from(*count) / 100.).ceil() as usize
+                    (nums.len() as f64 * f64::from(*count) / 100.).floor() as usize
                 } else {
                     *count as usize
                 };
@@ -1118,6 +1223,7 @@ mod tests {
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks: false,
             criteria: None,
+            bounds: None,
         }
     }
 
@@ -1147,6 +1253,7 @@ mod tests {
                 values: Vec::new(),
                 blanks: true,
                 criteria: None,
+                bounds: None,
             }),
         );
         assert_eq!(hidden(&book), [2, 3, 4, 6]);
@@ -1241,5 +1348,69 @@ mod tests {
         assert_eq!(col("A"), ["Fruit", "Fig", "pear", "Apple", "", "apple"]);
         assert_eq!(col("B"), ["Qty", "4", "5", "3", "2", "1"]);
         assert_eq!(hidden(&book), [3, 5]);
+    }
+}
+
+#[cfg(test)]
+mod excel_rules {
+    use super::*;
+
+    fn passes(op: FilterOp, target: &str, value: Option<CellValue>, shown: &str) -> bool {
+        Condition {
+            op,
+            value: target.to_owned(),
+        }
+        .passes(value.as_ref(), shown)
+    }
+
+    #[test]
+    fn numbers_meet_numbers_and_text_meets_text_as_in_excel() {
+        use FilterOp::*;
+        let ten = || Some(CellValue::Number(10.));
+        let text = |t: &str| Some(CellValue::Text(t.into()));
+        // A number against a number.
+        assert!(passes(GreaterThan, "5", ten(), "10"));
+        // Text that looks like a number is not one: only "does not
+        // equal" lets it through a number, as Excel showed text "10"
+        // under <>10 and hid it under >=1.
+        assert!(passes(NotEqual, "10", text("10"), "10"));
+        assert!(!passes(GreaterOrEqual, "1", text("1"), "1"));
+        // Text conditions, wildcards included, never match a number.
+        assert!(!passes(Equal, "*1*", ten(), "10"));
+        assert!(passes(NotEqual, "*1*", ten(), "10"));
+        assert!(!passes(LessThan, "b", ten(), "10"));
+        assert!(passes(GreaterThan, "b", text("b2"), "b2"));
+        // ~ makes a wildcard plain.
+        assert!(passes(Equal, "*~**", text("a*b"), "a*b"));
+        assert!(!passes(Equal, "*~**", text("ab"), "ab"));
+        // "Does not equal" nothing, written as a space, is "not empty".
+        assert!(passes(NotEqual, " ", text("x"), "x"));
+        assert!(!passes(NotEqual, " ", None, ""));
+        assert!(passes(Equal, "", None, ""));
+        // An empty cell meets only "does not equal".
+        assert!(passes(NotEqual, "5", None, ""));
+        assert!(!passes(LessThan, "5", None, ""));
+    }
+
+    #[test]
+    fn periods_run_as_excel_writes_them() {
+        // Excel on Sunday 2026-11-15 (46341) wrote these val and maxVal.
+        let today = 46341.;
+        for (kind, start, end) in [
+            (DynamicKind::Today, 46341., 46342.),
+            (DynamicKind::Tomorrow, 46342., 46343.),
+            (DynamicKind::ThisWeek, 46341., 46348.),
+            (DynamicKind::LastWeek, 46334., 46341.),
+            (DynamicKind::ThisMonth, 46327., 46357.),
+            (DynamicKind::NextMonth, 46357., 46388.),
+            (DynamicKind::LastQuarter, 46204., 46296.),
+            (DynamicKind::ThisYear, 46023., 46388.),
+            (DynamicKind::NextYear, 46388., 46753.),
+            (DynamicKind::YearToDate, 46023., 46342.),
+        ] {
+            assert_eq!(kind.period(today), Some((start, end)), "{kind:?}");
+        }
+        assert_eq!(DynamicKind::Quarter(1).period(today), None);
+        assert_eq!(DynamicKind::AboveAverage.period(today), None);
     }
 }

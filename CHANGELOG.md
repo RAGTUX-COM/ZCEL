@@ -64,9 +64,16 @@ pull request to build its artefacts regardless.
   and their colours, line weight, value axis, date range, and empty and
   hidden cells. A group with a date range spaces its points by date, as
   Excel does.
+- Date Filters offers Equals, Before, After and Between, Next and Last
+  Quarter, Next Year, and every quarter and month of any year.
 
 ### Fixed
 
+- AutoFilter conditions hide the rows Excel hides: numbers and text no
+  longer match each other's conditions, `~` escapes a wildcard, "does not
+  equal" nothing shows the cells that are not empty, and Top N percent
+  rounds down. Conditions are saved as Excel writes them, with the
+  cut-off, average or dates they came to.
 - Excel now shows the sparklines zcel writes. It passed over every one
   before, because zcel spelt the extension's name in other capitals.
 - Sparklines without a date range place each point in the middle of its

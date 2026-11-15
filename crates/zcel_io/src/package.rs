@@ -28,7 +28,7 @@ use zip::write::SimpleFileOptions;
 
 use zcel_core::{
     AutoFilter, CellRange, CellRef, Color, ColumnFilter, CommentMeta, Condition, Criteria,
-    Hyperlink, LinkTarget, Note, Person, SheetView,
+    FilterOp, Hyperlink, LinkTarget, Note, Person, SheetView,
 };
 
 use crate::archive::Archive;
@@ -1942,12 +1942,14 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
     };
     Some(match criteria {
         Criteria::Custom { first, second, and } => {
-            let condition = |c: &Condition| {
-                format!(
+            // Excel leaves out the operator when it is "equal".
+            let condition = |c: &Condition| match c.op {
+                FilterOp::Equal => format!(r#"<customFilter val="{}"/>"#, escape(&c.value)),
+                op => format!(
                     r#"<customFilter operator="{}" val="{}"/>"#,
-                    c.op.name(),
+                    op.name(),
                     escape(&c.value)
-                )
+                ),
             };
             let mut xml = String::from(if *and {
                 r#"<customFilters and="1">"#
@@ -1966,11 +1968,23 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
             percent,
             count,
         } => format!(
-            r#"<top10{}{} val="{count}"/>"#,
+            r#"<top10{}{} val="{count}"{}/>"#,
             if *top { "" } else { r#" top="0""# },
-            if *percent { r#" percent="1""# } else { "" }
+            if *percent { r#" percent="1""# } else { "" },
+            filter
+                .bounds
+                .map_or_else(String::new, |b| format!(r#" filterVal="{}""#, b.val))
         ),
-        Criteria::Dynamic(kind) => format!(r#"<dynamicFilter type="{}"/>"#, kind.name()),
+        Criteria::Dynamic(kind) => {
+            let mut attrs = String::new();
+            if let Some(b) = filter.bounds {
+                attrs.push_str(&format!(r#" val="{}""#, b.val));
+                if let Some(max) = b.max {
+                    attrs.push_str(&format!(r#" maxVal="{max}""#));
+                }
+            }
+            format!(r#"<dynamicFilter type="{}"{attrs}/>"#, kind.name())
+        }
         Criteria::Color { color, font } => {
             let rgb = |c: &Color| format!("FF{:06X}", c.to_rgb());
             let dxf = match (color, font) {

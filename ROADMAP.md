@@ -1995,7 +1995,34 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   the extension's `uri` letter for letter, and zcel wrote `4FD2` for
   Excel's `4fd2`. Left: a style gallery, Group and Ungroup, editing a
   group's ranges and cells, theme colours in the palette.
-- **S** AutoFilter conditions set from the menu, not only lists (M2).
+- **S** ~~AutoFilter conditions set from the menu, not only lists (M2).~~
+  Done 2026-11-15. The Number, Text and Date Filters rows (from
+  2026-11-09) already set comparisons, Between, Top 10, the averages,
+  Begins With, Contains and the date periods; Date Filters now also has
+  Equals, Before, After and Between (a typed date is kept as its serial,
+  a typed number as the number, as Excel writes them), Next and Last
+  Quarter, Next Year and Excel's All Dates in the Period (each quarter
+  and month), in a list that scrolls. Excel made `filters.xlsx`, 26
+  sheets each filtered by one condition through its automation; zcel
+  filtering them again hid other rows than Excel on several, all fixed:
+  a number condition no longer matches text (text "10" passes `<>10`,
+  fails `>=1`), a text condition or wildcard no longer matches a number,
+  `~` escapes a wildcard, "does not equal" nothing (Excel writes a
+  space) shows the cells that are not empty, and Top N percent rounds
+  down to one at least (Excel showed 3 of 7 for 50%). The writer leaves
+  out `operator="equal"` and writes top 10's `filterVal`, the average's
+  `val` and a period's `val` and `maxVal`, kept in a new
+  `ColumnFilter::bounds` when rows are filtered and read back from
+  files. Every sheet now hides Excel's rows and saves the
+  `<filterColumn>` Excel wrote, byte for byte
+  (`autofilter_conditions_hide_the_rows_excel_hides_and_are_written_as_excel_writes_them`,
+  `numbers_meet_numbers_and_text_meets_text_as_in_excel`,
+  `periods_run_as_excel_writes_them`); Excel opens zcel's
+  `filters-new.xlsx` cleanly and `dump-content.ps1` (now listing filter
+  conditions) reads back each operator and criterion zcel set. Left: a
+  Custom Filter dialog, colour and icon filters from the menu, and the
+  relative periods checked against the rows Excel hides (their dates
+  move with today).
 - **S** Rich text (M6): runs in wrapped cells change size, super and
   subscripts are raised, a larger run makes the row taller.
 

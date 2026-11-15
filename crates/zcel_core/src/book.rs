@@ -53,8 +53,8 @@ pub use drawings::{
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
 pub use filter::{
-    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope,
-    FilterSnapshot, SortState,
+    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterOp,
+    FilterScope, FilterSnapshot, SortState,
 };
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};

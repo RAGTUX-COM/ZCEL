@@ -12,6 +12,7 @@
 #   chart-extras.xlsx  a column chart with data labels, a trendline, error
 #                      bars read from cells and a line on a secondary axis
 #   sparkline-dates.xlsx  sparklines spaced by date, and a group with every option
+#   filters.xlsx       AutoFilter conditions of every kind, one per sheet
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -458,4 +459,74 @@ $g.DisplayBlanksAs = 3; $g.DisplayHidden = $true; $g.LineWeight = 1.5
 $wb.SaveAs("$Out\sparkline-dates.xlsx", 51)
 $wb.Close($false)
 "sparkline-dates.xlsx"
+
+# ---- AutoFilter conditions, one per sheet, applied by Excel -------------
+# Text, numbers, dates and a column mixing numbers with text (some of it
+# text that looks like a number), each filtered by a condition of the kind
+# Excel's Number, Text and Date Filters menus set. Excel saves the rows it
+# hid and what it writes for each condition.
+$wb = $x.Workbooks.Add()
+$rows = @(
+    @('Name', 'Amount', 'Date', 'Code'),
+    @('apple', '10', '2026-11-15', '101'),
+    @('banana', '20', '2026-11-14', 'A1'),
+    @('pear', '30', '2026-11-16', '12'),
+    @('Apricot', '5', '2025-10-11', 'b2'),
+    @('grape', '25', '2027-12-20', '1'),
+    @('', '', '', ''),
+    @('mango', '15', '2026-09-16', '210'),
+    @('kiwi', '40', '2027-01-14', 'x'),
+    @('plum', '20', '2026-03-01', "'10"),
+    @('lime', '-5', '2026-03-15', "'1"),
+    @('fig', '35.5', '2025-12-31', 'apple pie'),
+    @('a*b', '0', '2026-01-02', '10')
+)
+$filters = @(
+    @('num-noteq', 2, '<>20', 0, $null),
+    @('num-gt', 2, '>15', 0, $null),
+    @('num-le', 2, '<=15', 0, $null),
+    @('num-between', 2, '>=10', 1, '<=30'),
+    @('num-or', 2, '<10', 2, '>30'),
+    @('text-begins', 1, '=ap*', 0, $null),
+    @('text-ends', 1, '=*e', 0, $null),
+    @('text-contains', 1, '=*an*', 0, $null),
+    @('text-notcontains', 1, '<>*an*', 0, $null),
+    @('text-gt', 1, '>kiwi', 0, $null),
+    @('text-tilde', 1, '=*~**', 0, $null),
+    @('text-or', 1, '=pear', 2, '=fig'),
+    @('mixed-contains', 4, '=*1*', 0, $null),
+    @('mixed-gt', 4, '>10', 0, $null),
+    @('mixed-gt-text', 4, '>b', 0, $null),
+    @('mixed-ne', 4, '<>10', 0, $null),
+    @('mixed-q', 4, '=??', 0, $null),
+    @('mixed-nonblank', 4, '<>', 0, $null),
+    @('top3', 2, '3', 3, $null),
+    @('bottom20pc', 2, '20', 6, $null),
+    @('above-avg', 2, 33, 11, $null),
+    @('below-avg', 2, 34, 11, $null),
+    @('q1', 3, 17, 11, $null),
+    @('march', 3, 23, 11, $null),
+    @('date-after', 3, '>46082', 0, $null),
+    @('date-between', 3, '>=46082', 1, '<=46100')
+)
+$first = $true
+foreach ($f in $filters) {
+    if ($first) { $s = $wb.Sheets(1); $first = $false } else { $s = $wb.Sheets.Add([Type]::Missing, $wb.Sheets($wb.Sheets.Count)) }
+    $s.Name = $f[0]
+    for ($r = 0; $r -lt $rows.Count; $r++) {
+        for ($c = 0; $c -lt 4; $c++) {
+            $v = $rows[$r][$c]
+            if ($v -ne '') { $s.Cells($r + 1, $c + 1).Formula = $v }
+        }
+    }
+    $s.Range('C2:C13').NumberFormat = 'yyyy-mm-dd'
+    $range = $s.Range('A1:D13')
+    if ($null -ne $f[4]) { $range.AutoFilter($f[1], $f[2], $f[3], $f[4]) | Out-Null }
+    elseif ($f[3] -ne 0) { $range.AutoFilter($f[1], $f[2], $f[3]) | Out-Null }
+    else { $range.AutoFilter($f[1], $f[2]) | Out-Null }
+}
+$wb.Sheets(1).Activate()
+$wb.SaveAs("$Out\filters.xlsx", 51)
+$wb.Close($false)
+"filters.xlsx"
 $x.Quit()

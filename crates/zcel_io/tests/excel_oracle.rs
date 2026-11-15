@@ -21,6 +21,9 @@
 //! - `sparkline-dates.xlsx`: sparklines spaced by date (one date range
 //!   with a date missing), columns right to left with the first and last
 //!   points picked out, and a group with every option set.
+//! - `filters.xlsx`: AutoFilter conditions of every kind Excel's Number,
+//!   Text and Date Filters menus set, one per sheet, with the rows Excel
+//!   hid.
 //! - `table-src.xlsx` and `table-unlisted.xlsx`: a table read by structured
 //!   references of every form, before and after Excel's Convert to Range;
 //!   `converting_to_a_range_writes_what_excel_writes` in the app's
@@ -740,6 +743,63 @@ fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
     }
 }
 
+/// The `<filterColumn>` elements of a sheet part.
+fn filter_columns(xml: &str) -> Vec<String> {
+    xml.split("<filterColumn ")
+        .skip(1)
+        .map(|rest| {
+            let end = rest.find("</filterColumn>").expect("closed");
+            format!("<filterColumn {}</filterColumn>", &rest[..end])
+        })
+        .collect()
+}
+
+/// Each of Excel's AutoFilter conditions, applied again by zcel, hides the
+/// rows Excel hid, and saved is written as Excel wrote it.
+#[test]
+fn autofilter_conditions_hide_the_rows_excel_hides_and_are_written_as_excel_writes_them() {
+    let source = fixtures().join("filters.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheets = book.sheet_ids();
+    let mut wrong = Vec::new();
+    for &sheet in &sheets {
+        let excel: Vec<u32> = book.hidden_rows(sheet).collect();
+        assert!(!excel.is_empty(), "{}", book.sheet_name(sheet));
+        book.filter_rows(sheet);
+        let zcel: Vec<u32> = book.hidden_rows(sheet).collect();
+        if zcel != excel {
+            let rows = |r: &[u32]| r.iter().map(|r| r + 1).collect::<Vec<_>>();
+            wrong.push(format!(
+                "{}: Excel hid rows {:?}, zcel {:?}",
+                book.sheet_name(sheet),
+                rows(&excel),
+                rows(&zcel)
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}",
+        wrong.join(
+            "
+"
+        )
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("filters.xlsx");
+    zcel_io::save_as(&book, sheets[0], &out, Some(&source)).unwrap();
+    for (i, &sheet) in sheets.iter().enumerate() {
+        let part = format!("xl/worksheets/sheet{}.xml", i + 1);
+        assert_eq!(
+            filter_columns(&part_text(&out, &part)),
+            filter_columns(&part_text(&source, &part)),
+            "{}",
+            book.sheet_name(sheet)
+        );
+    }
+}
+
 /// The middle of each column of a sparkline laid out `w` by `h`.
 fn column_centres(marks: &[zcel_core::chart::Mark]) -> Vec<(f32, u32)> {
     marks
@@ -1127,5 +1187,108 @@ fn write_files_for_excel() {
     )
     .unwrap();
     zcel_io::save(&book, data, &out.join("sparkline-options-new.xlsx")).unwrap();
+
+    // Excel's filtered sheets, each filtered again by zcel, and a new
+    // book with a condition of each kind zcel's menu sets, one per sheet.
+    let source = fixtures().join("filters.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    for sheet in book.sheet_ids() {
+        book.filter_rows(sheet);
+    }
+    let first = book.first_sheet();
+    zcel_io::save_as(
+        &book,
+        first,
+        &out.join("filters-refiltered.xlsx"),
+        Some(&source),
+    )
+    .unwrap();
+    use zcel_core::{ColumnFilter, Condition, Criteria, DynamicKind, FilterOp};
+    let compare = |op, value: &str| Condition {
+        op,
+        value: value.to_owned(),
+    };
+    let conditions: [(&str, Criteria); 8] = [
+        (
+            "between",
+            Criteria::Custom {
+                first: compare(FilterOp::GreaterOrEqual, "46082"),
+                second: Some(compare(FilterOp::LessOrEqual, "46100")),
+                and: true,
+            },
+        ),
+        (
+            "begins",
+            Criteria::Custom {
+                first: compare(FilterOp::Equal, "ap*"),
+                second: None,
+                and: false,
+            },
+        ),
+        (
+            "not-blank",
+            Criteria::Custom {
+                first: compare(FilterOp::NotEqual, " "),
+                second: None,
+                and: false,
+            },
+        ),
+        (
+            "top",
+            Criteria::Top {
+                top: true,
+                percent: false,
+                count: 2,
+            },
+        ),
+        (
+            "above-average",
+            Criteria::Dynamic(DynamicKind::AboveAverage),
+        ),
+        ("this-month", Criteria::Dynamic(DynamicKind::ThisMonth)),
+        ("last-quarter", Criteria::Dynamic(DynamicKind::LastQuarter)),
+        ("march", Criteria::Dynamic(DynamicKind::Month(3))),
+    ];
+    let mut book = Book::new();
+    for (i, (name, criteria)) in conditions.into_iter().enumerate() {
+        let sheet = if i == 0 {
+            let s = book.first_sheet();
+            book.rename_sheet(s, name).unwrap();
+            s
+        } else {
+            book.add_sheet(Some(name), None).unwrap()
+        };
+        for (r, (text, number, date)) in [
+            ("Name", "Amount", "Date"),
+            ("apple", "10", "2026-03-01"),
+            ("pear", "30", "2026-11-02"),
+            ("", "25", "2026-08-15"),
+            ("apricot", "5", "2026-03-19"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (c, input) in [text, number, date].into_iter().enumerate() {
+                if !input.is_empty() {
+                    book.set_input(sheet, CellRef::new(r as u32, c as u32), input)
+                        .unwrap();
+                }
+            }
+        }
+        let col = match criteria {
+            Criteria::Custom { ref first, .. }
+                if first.value.contains('*') || first.value == " " =>
+            {
+                0
+            }
+            Criteria::Dynamic(kind) if kind.is_date() => 2,
+            Criteria::Custom { .. } => 2,
+            _ => 1,
+        };
+        book.add_auto_filter(sheet, CellRange::new(at("A1"), at("C5")));
+        book.set_column_filter(sheet, col, Some(ColumnFilter::by(criteria)));
+    }
+    let first = book.first_sheet();
+    zcel_io::save(&book, first, &out.join("filters-new.xlsx")).unwrap();
     println!("wrote {}", out.display());
 }
