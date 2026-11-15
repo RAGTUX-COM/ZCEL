@@ -4,8 +4,10 @@
 //! by hand. Each value is put in its group by where the group comes
 //! among the field's names, which are those Excel writes (`groupItems`).
 
+use super::Book;
+use super::pivots::PivotField;
 use crate::format::{date_serial, serial_to_datetime};
-use crate::{CellValue, format_general};
+use crate::{CellRef, CellValue, format_general};
 
 /// A field whose items are groups of the values of field `base`.
 #[derive(Debug, Clone, PartialEq)]
@@ -265,6 +267,309 @@ impl GroupBy {
                 out
             }
         }
+    }
+}
+
+/// What Excel's Grouping dialog asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Grouping {
+    /// Dates by each of `units`, from `start` to `end` (the data's first
+    /// day and the day after its last when `None`), days `days` at a
+    /// time.
+    Dates {
+        units: Vec<DateUnit>,
+        start: Option<f64>,
+        end: Option<f64>,
+        days: f64,
+    },
+    /// Numbers in ranges `by` wide, from `start` to `end` (the data's
+    /// least and greatest when `None`).
+    Numbers {
+        start: Option<f64>,
+        end: Option<f64>,
+        by: f64,
+    },
+    /// These items of the field into a group of their own.
+    Items(Vec<String>),
+}
+
+impl Book {
+    /// The values of field `field`'s column in pivot table `index`'s
+    /// source, record by record.
+    pub fn pivot_field_values(&self, index: usize, field: usize) -> Vec<CellValue> {
+        let Some(pivot) = self.pivots.get(index) else {
+            return Vec::new();
+        };
+        let Some((sheet, source)) = self.pivot_source(pivot) else {
+            return Vec::new();
+        };
+        let Some(name) = pivot.fields.get(field).map(|f| f.name.as_str()) else {
+            return Vec::new();
+        };
+        let Some(col) = (source.start.col..=source.end.col).find(|col| {
+            super::pivots::item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
+                .eq_ignore_ascii_case(name)
+        }) else {
+            return Vec::new();
+        };
+        (source.start.row + 1..=source.end.row)
+            .filter_map(|row| self.get(sheet, CellRef::new(row, col)).cloned())
+            .collect()
+    }
+
+    /// Groups field `field` of pivot table `index` as Excel's Group
+    /// command does: dates into a new field for each unit ("Months
+    /// (Date)"), put on the axis in the date's place, coarsest outermost;
+    /// numbers in ranges in the field itself; items into a new field
+    /// ("Product2") outside the field, the items picked named "Group1"
+    /// (or the next number free) and the others each a group of its own.
+    /// Says why not, changing nothing, when the field cannot be grouped
+    /// so. The table is rearranged, to be refreshed.
+    pub fn group_pivot_field(
+        &mut self,
+        index: usize,
+        field: usize,
+        grouping: &Grouping,
+    ) -> Result<(), String> {
+        let values = self.pivot_field_values(index, field);
+        let pivot = self
+            .pivots
+            .get(index)
+            .ok_or_else(|| "There is no PivotTable here".to_owned())?;
+        let target = pivot
+            .fields
+            .get(field)
+            .ok_or_else(|| "There is no such field".to_owned())?;
+        if target.formula.is_some() || !target.database {
+            return Err("Only a field of the data can be grouped".to_owned());
+        }
+        let numbers: Vec<f64> = values
+            .iter()
+            .filter_map(|v| match v {
+                CellValue::Number(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        let least = numbers.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let name = target.name.clone();
+        let mut pivot = pivot.clone();
+        match grouping {
+            Grouping::Numbers { start, end, by } => {
+                if numbers.is_empty() || *by <= 0. {
+                    return Err("Only numbers can be grouped in ranges".to_owned());
+                }
+                let by = GroupBy::Numbers {
+                    start: start.unwrap_or(least),
+                    end: end.unwrap_or(most),
+                    interval: *by,
+                    auto_start: start.is_none(),
+                    auto_end: end.is_none(),
+                };
+                let f = &mut pivot.fields[field];
+                f.cache_items = by.names();
+                f.items.clone_from(&f.cache_items);
+                f.hidden.clear();
+                f.group = Some(FieldGroup { base: field, by });
+            }
+            Grouping::Dates {
+                units,
+                start,
+                end,
+                days,
+            } => {
+                if numbers.is_empty() || units.is_empty() {
+                    return Err("Only dates can be grouped by days, months or years".to_owned());
+                }
+                let start_at = start.unwrap_or(least.floor());
+                let end_at = end.unwrap_or(most.floor() + 1.);
+                let mut made = Vec::new();
+                for unit in units {
+                    let by = GroupBy::Dates {
+                        unit: *unit,
+                        start: start_at,
+                        end: end_at,
+                        interval: if *unit == DateUnit::Days {
+                            days.max(1.)
+                        } else {
+                            1.
+                        },
+                        auto_start: start.is_none(),
+                        auto_end: end.is_none(),
+                    };
+                    let names = by.names();
+                    made.push(pivot.fields.len());
+                    pivot.fields.push(PivotField {
+                        name: format!("{} ({name})", unit.label()),
+                        items: names.clone(),
+                        cache_items: names,
+                        group: Some(FieldGroup { base: field, by }),
+                        database: false,
+                        ..PivotField::default()
+                    });
+                }
+                // Coarsest outermost, where the date was.
+                made.reverse();
+                place_instead(&mut pivot.rows, field, &made);
+                place_instead(&mut pivot.cols, field, &made);
+            }
+            Grouping::Items(picked) => {
+                if picked.is_empty() {
+                    return Err("Select the items to group".to_owned());
+                }
+                // The field's values as its cache lists them, or, for a
+                // table not yet refreshed, as the data has them.
+                let mut base_items = if target.cache_items.is_empty() {
+                    target.items.clone()
+                } else {
+                    target.cache_items.clone()
+                };
+                for value in &values {
+                    let text = super::pivots::item_text(Some(value));
+                    if target.cache_items.is_empty() && !base_items.contains(&text) {
+                        base_items.push(text);
+                    }
+                }
+                let group_name = (1..)
+                    .map(|n| format!("Group{n}"))
+                    .find(|g| !base_items.iter().any(|i| i.eq_ignore_ascii_case(g)))
+                    .unwrap_or_default();
+                // The groups' names A to Z: the group, and each item left
+                // out under its own name.
+                let mut names: Vec<String> = base_items
+                    .iter()
+                    .filter(|i| !picked.contains(i))
+                    .cloned()
+                    .chain(std::iter::once(group_name.clone()))
+                    .collect();
+                names.sort_by_key(|n| n.to_lowercase());
+                let of: Vec<usize> = base_items
+                    .iter()
+                    .map(|i| {
+                        let shown = if picked.contains(i) { &group_name } else { i };
+                        names.iter().position(|n| n == shown).unwrap_or(0)
+                    })
+                    .collect();
+                let fresh = (2..)
+                    .map(|n| format!("{name}{n}"))
+                    .find(|n| !pivot.fields.iter().any(|f| f.name.eq_ignore_ascii_case(n)))
+                    .unwrap_or_default();
+                // In the order the field shows its items, each group where
+                // its first item is.
+                let mut order: Vec<String> = Vec::new();
+                let shown = if pivot.fields[field].items.is_empty() {
+                    &base_items
+                } else {
+                    &pivot.fields[field].items
+                };
+                for item in shown {
+                    if let Some(i) = base_items.iter().position(|b| b == item)
+                        && let Some(n) = of.get(i).and_then(|g| names.get(*g))
+                        && !order.contains(n)
+                    {
+                        order.push(n.clone());
+                    }
+                }
+                let at = pivot.fields.len();
+                // The groups name the values by where the cache lists them.
+                pivot.fields[field].cache_items.clone_from(&base_items);
+                pivot.fields.push(PivotField {
+                    name: fresh,
+                    items: order,
+                    cache_items: names,
+                    group: Some(FieldGroup {
+                        base: field,
+                        by: GroupBy::Items(of),
+                    }),
+                    database: false,
+                    ..PivotField::default()
+                });
+                for axis in [&mut pivot.rows, &mut pivot.cols] {
+                    if let Some(p) = axis.iter().position(|f| *f == field) {
+                        axis.insert(p, at);
+                    }
+                }
+            }
+        }
+        self.arrange_pivot(index, |p| *p = pivot);
+        Ok(())
+    }
+
+    /// Takes the grouping of field `field` away, as Excel's Ungroup does:
+    /// fields grouping dates or items go, the field they grouped taking
+    /// their place; numbers grouped in place are their own values again.
+    pub fn ungroup_pivot_field(&mut self, index: usize, field: usize) -> Result<(), String> {
+        let pivot = self
+            .pivots
+            .get(index)
+            .ok_or_else(|| "There is no PivotTable here".to_owned())?;
+        let Some(group) = pivot.fields.get(field).and_then(|f| f.group.clone()) else {
+            return Err("The field is not grouped".to_owned());
+        };
+        let mut pivot = pivot.clone();
+        if group.base == field {
+            let f = &mut pivot.fields[field];
+            f.group = None;
+            f.cache_items.clear();
+            f.items.clear();
+            f.hidden.clear();
+            self.arrange_pivot(index, |p| *p = pivot);
+            return Ok(());
+        }
+        // Every field grouping the same values goes.
+        let gone: Vec<usize> = (0..pivot.fields.len())
+            .filter(|f| {
+                *f != group.base
+                    && pivot.fields[*f]
+                        .group
+                        .as_ref()
+                        .is_some_and(|g| g.base == group.base)
+            })
+            .collect();
+        for axis in [&mut pivot.rows, &mut pivot.cols] {
+            if let Some(p) = axis.iter().position(|f| gone.contains(f)) {
+                axis.retain(|f| !gone.contains(f));
+                if !axis.contains(&group.base) {
+                    axis.insert(p.min(axis.len()), group.base);
+                }
+            }
+        }
+        pivot.filters.retain(|(f, _)| !gone.contains(f));
+        pivot.data.retain(|d| !gone.contains(&d.field));
+        // Later fields move down into the places of those gone.
+        let moved = |f: usize| f - gone.iter().filter(|g| **g < f).count();
+        for f in pivot.rows.iter_mut().chain(pivot.cols.iter_mut()) {
+            *f = moved(*f);
+        }
+        for (f, _) in &mut pivot.filters {
+            *f = moved(*f);
+        }
+        for d in &mut pivot.data {
+            d.field = moved(d.field);
+            if gone.contains(&d.base_field) {
+                d.base_field = group.base;
+            }
+            d.base_field = moved(d.base_field);
+        }
+        for f in &mut pivot.fields {
+            if let Some(g) = &mut f.group {
+                g.base = moved(g.base);
+            }
+        }
+        let mut i = 0;
+        pivot.fields.retain(|_| {
+            i += 1;
+            !gone.contains(&(i - 1))
+        });
+        self.arrange_pivot(index, |p| *p = pivot);
+        Ok(())
+    }
+}
+
+/// `axis` with `made` in the place of `field`, if it is there.
+fn place_instead(axis: &mut Vec<usize>, field: usize, made: &[usize]) {
+    if let Some(at) = axis.iter().position(|f| *f == field) {
+        axis.splice(at..=at, made.iter().copied());
     }
 }
 

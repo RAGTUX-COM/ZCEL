@@ -73,7 +73,7 @@ pub use notes::{
     BoxCorner, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
     comment_time_now, comment_time_shown, new_comment_id,
 };
-pub use pivot_groups::{DateUnit, FieldGroup, GroupBy};
+pub use pivot_groups::{DateUnit, FieldGroup, GroupBy, Grouping};
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout,

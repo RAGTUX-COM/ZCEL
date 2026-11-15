@@ -596,6 +596,10 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
             attrs.push_str(r#" dataField="1""#);
         }
         let field = &pivot.fields[index];
+        // A calculated field goes only in the values.
+        if field.formula.is_some() {
+            attrs.push_str(r#" dragToRow="0" dragToCol="0" dragToPage="0""#);
+        }
         for (key, value, default) in field_flags(field) {
             if value != default {
                 attrs.push_str(&format!(r#" {key}="{}""#, u8::from(value)));
@@ -823,18 +827,11 @@ fn source_attrs(source: &PivotSource) -> String {
 
 /// A cache definition with the fields' names and nothing cached, for
 /// Excel to fill on opening the file.
-fn cache_xml(pivot: &PivotTable) -> String {
-    let fields: String = pivot
-        .fields
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            format!(
-                r#"<cacheField name="{}" numFmtId="0">{}</cacheField>"#,
-                escape(&f.name),
-                shared_items_xml(&cache_list(pivot, i, true))
-            )
-        })
+/// `dates` are the values of each field others group as dates, from the
+/// data, which Excel needs listed to group them.
+fn cache_xml(pivot: &PivotTable, dates: &HashMap<usize, Vec<f64>>) -> String {
+    let fields: String = (0..pivot.fields.len())
+        .map(|i| cache_field_xml(pivot, i, dates))
         .collect();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -842,6 +839,190 @@ fn cache_xml(pivot: &PivotTable) -> String {
         source_attrs(&pivot.source),
         pivot.fields.len()
     )
+}
+
+/// A cache's date from a serial, as Excel writes one.
+fn cache_date_text(serial: f64) -> String {
+    match zcel_core::format::serial_to_datetime(serial) {
+        Some(d) => format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+            d.year, d.month, d.day, d.hour, d.minute, d.second
+        ),
+        None => "1900-01-01T00:00:00".to_owned(),
+    }
+}
+
+/// The last field grouping field `index`'s values, other than itself
+/// (the `par` of its `fieldGroup`).
+fn group_parent(pivot: &PivotTable, index: usize) -> Option<usize> {
+    (0..pivot.fields.len()).rev().find(|f| {
+        *f != index
+            && pivot.fields[*f]
+                .group
+                .as_ref()
+                .is_some_and(|g| g.base == index)
+    })
+}
+
+/// The `fieldGroup` of cache field `index`, as Excel writes it: how it
+/// groups values (`base`, `rangePr` or `discretePr`, `groupItems`) and
+/// which field groups its own (`par`); `None` when it has neither.
+fn field_group_xml(pivot: &PivotTable, index: usize) -> Option<String> {
+    let field = &pivot.fields[index];
+    let par = group_parent(pivot, index).map_or_else(String::new, |p| format!(r#" par="{p}""#));
+    let Some(group) = &field.group else {
+        return (!par.is_empty()).then(|| format!("<fieldGroup{par}/>"));
+    };
+    let flag = |key: &str, on: bool| {
+        if on {
+            String::new()
+        } else {
+            format!(r#" {key}="0""#)
+        }
+    };
+    let how = match &group.by {
+        GroupBy::Numbers {
+            start,
+            end,
+            interval,
+            auto_start,
+            auto_end,
+        } => format!(
+            r#"<rangePr{}{} startNum="{start}" endNum="{end}" groupInterval="{interval}"/>"#,
+            flag("autoStart", *auto_start),
+            flag("autoEnd", *auto_end)
+        ),
+        GroupBy::Dates {
+            unit,
+            start,
+            end,
+            interval,
+            auto_start,
+            auto_end,
+        } => format!(
+            r#"<rangePr{}{} groupBy="{}" startDate="{}" endDate="{}"{}/>"#,
+            flag("autoStart", *auto_start),
+            flag("autoEnd", *auto_end),
+            unit.file_name(),
+            cache_date_text(*start),
+            cache_date_text(*end),
+            if *interval == 1. {
+                String::new()
+            } else {
+                format!(r#" groupInterval="{interval}""#)
+            }
+        ),
+        GroupBy::Items(of) => format!(
+            r#"<discretePr count="{}">{}</discretePr>"#,
+            of.len(),
+            of.iter()
+                .map(|x| format!(r#"<x v="{x}"/>"#))
+                .collect::<String>()
+        ),
+    };
+    let names: String = field
+        .cache_items
+        .iter()
+        .map(|n| format!(r#"<s v="{}"/>"#, escape(n)))
+        .collect();
+    Some(format!(
+        r#"<fieldGroup{par} base="{}">{how}<groupItems count="{}">{names}</groupItems></fieldGroup>"#,
+        group.base,
+        field.cache_items.len()
+    ))
+}
+
+/// A cache field written afresh for field `index`: a column of the data
+/// with the values it lists, a calculated field with its formula, or a
+/// field grouping another's values. Dates others group are listed from
+/// `dates`.
+fn cache_field_xml(pivot: &PivotTable, index: usize, dates: &HashMap<usize, Vec<f64>>) -> String {
+    let field = &pivot.fields[index];
+    let name = escape(&field.name);
+    if let Some(formula) = &field.formula {
+        return format!(
+            r#"<cacheField name="{name}" numFmtId="0" formula="{}" databaseField="0"/>"#,
+            escape(formula)
+        );
+    }
+    let group = field_group_xml(pivot, index).unwrap_or_default();
+    if !field.database {
+        return format!(
+            r#"<cacheField name="{name}" numFmtId="0" databaseField="0">{group}</cacheField>"#
+        );
+    }
+    // Numbers grouped in place list no values of their own here: Excel
+    // lists them when it refreshes the cache on opening the file. Dates
+    // others group are listed, as Excel lists them (it opens no file
+    // whose grouped dates it cannot see), the last a day on.
+    let shared = if let Some(values) = dates.get(&index).filter(|v| !v.is_empty()) {
+        let least = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let listed: String = values
+            .iter()
+            .map(|d| format!(r#"<d v="{}"/>"#, cache_date_text(*d)))
+            .collect();
+        format!(
+            r#"<sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsDate="1" containsString="0" minDate="{}" maxDate="{}" count="{}">{listed}</sharedItems>"#,
+            cache_date_text(least),
+            cache_date_text(most.floor() + 1.),
+            values.len()
+        )
+    } else if field.group.as_ref().is_some_and(|g| g.base == index) {
+        r#"<sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1"/>"#
+            .to_owned()
+    } else {
+        shared_items_xml(&cache_list(pivot, index, true))
+    };
+    format!(r#"<cacheField name="{name}" numFmtId="0">{shared}{group}</cacheField>"#)
+}
+
+/// A cache's `cacheFields` with `pivot`'s fields: the file's own for each
+/// field it has by name, its `fieldGroup` written afresh where zcel's
+/// grouping differs from it, and fields zcel added (groups, calculated
+/// fields) written afresh. Fields zcel took away go.
+fn with_fields(xml: &str, pivot: &PivotTable) -> Option<String> {
+    let (mut tag, _) = split_element(xml)?;
+    let theirs = children(xml);
+    let name_of = |c: &Child| Tag::parse(&c.xml).and_then(|t| t.get("name"));
+    let mut out = Vec::new();
+    for (i, field) in pivot.fields.iter().enumerate() {
+        let Some(kept) = theirs
+            .iter()
+            .find(|c| name_of(c).as_deref() == Some(field.name.as_str()))
+        else {
+            out.push(cache_field_xml(pivot, i, &HashMap::new()));
+            continue;
+        };
+        let read = Node::parse(&kept.xml);
+        let node = read.as_ref().and_then(|n| n.child("cacheField"));
+        let their_group = node.and_then(|n| n.child("fieldGroup"));
+        let same = their_group.and_then(|g| field_group(g, i)) == field.group
+            && their_group
+                .and_then(|g| g.attr("par"))
+                .and_then(|p| p.parse::<usize>().ok())
+                == group_parent(pivot, i);
+        if same {
+            out.push(kept.xml.clone());
+            continue;
+        }
+        let (field_tag, _) = split_element(&kept.xml)?;
+        let mut parts: Vec<String> = children(&kept.xml)
+            .into_iter()
+            .filter(|c| local(&c.name) != "fieldGroup")
+            .map(|c| c.xml)
+            .collect();
+        let at = parts
+            .iter()
+            .position(|p| p.starts_with("<mpMap") || p.starts_with("<extLst"))
+            .unwrap_or(parts.len());
+        if let Some(group) = field_group_xml(pivot, i) {
+            parts.insert(at, group);
+        }
+        out.push(field_tag.to_xml(&parts.concat()));
+    }
+    tag.set("count", out.len().to_string());
+    Some(tag.to_xml(&out.concat()))
 }
 
 /// A value as a cache lists it among a field's shared items.
@@ -931,6 +1112,7 @@ fn refreshed_cache(xml: &str, pivot: &PivotTable) -> Option<String> {
     for child in &mut doc.children {
         if local(&child.name) == "cacheFields" {
             child.xml = with_page_values(&child.xml, pivot)?;
+            child.xml = with_fields(&child.xml, pivot)?;
             continue;
         }
         if local(&child.name) != "cacheSource" {
@@ -2046,7 +2228,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             removed.insert(part);
             changed = true;
         }
-        for pivot in pivots.iter().filter(|p| p.sheet == sheet) {
+        for (index, pivot) in pivots.iter().enumerate().filter(|(_, p)| p.sheet == sheet) {
             let existing = pivot
                 .part
                 .as_ref()
@@ -2122,7 +2304,27 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     caches.push((cache_id, rid, cache_part.clone()));
                     types.add_override(&cache_part, CACHE_TYPE);
                     types.add_override(&part, TABLE_TYPE);
-                    added.push((cache_part.clone(), cache_xml(pivot).into_bytes()));
+                    // The values of each field grouped as dates, from the
+                    // data, each once.
+                    let mut dates: HashMap<usize, Vec<f64>> = HashMap::new();
+                    for f in &pivot.fields {
+                        if let Some(FieldGroup {
+                            base,
+                            by: GroupBy::Dates { .. },
+                        }) = &f.group
+                        {
+                            let mut list: Vec<f64> = Vec::new();
+                            for value in book.pivot_field_values(index, *base) {
+                                if let zcel_core::CellValue::Number(n) = value
+                                    && !list.contains(&n)
+                                {
+                                    list.push(n);
+                                }
+                            }
+                            dates.insert(*base, list);
+                        }
+                    }
+                    added.push((cache_part.clone(), cache_xml(pivot, &dates).into_bytes()));
                     added.push((part.clone(), table_xml(pivot, cache_id, true).into_bytes()));
                     let file = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
                     let mut table_rels = Rels::empty();
@@ -2636,7 +2838,7 @@ mod tests {
         let mut made = pivot.clone();
         made.set_subtotals(zcel_core::PivotSubtotals::Bottom);
         let xml = table_xml(&made, 3, true);
-        let read = read_table(&xml, Some(&cache_xml(&made)), sheet()).unwrap();
+        let read = read_table(&xml, Some(&cache_xml(&made, &HashMap::new())), sheet()).unwrap();
         assert_eq!(layout_of(&read), layout_of(&made));
         assert_eq!(read.layout(), Some(zcel_core::PivotLayout::Tabular));
         assert!(!read.compact_data && !read.outline_data);
@@ -2647,7 +2849,7 @@ mod tests {
         let mut pivot = read_table(TABLE, Some(CACHE), sheet()).unwrap();
         pivot.range = super::super::parse_range("B5:F20").unwrap();
         let xml = table_xml(&pivot, 7, true);
-        let cache = cache_xml(&pivot);
+        let cache = cache_xml(&pivot, &HashMap::new());
         let again = read_table(&xml, Some(&cache), sheet()).unwrap();
         assert_eq!(again.range, pivot.range);
         assert_eq!(

@@ -348,6 +348,32 @@ pub struct DataField {
     pub base_item: BaseItem,
 }
 
+impl DataField {
+    /// Shows the field's summaries as `show_as` says, by `base_field` and
+    /// `base_item` where it needs them, as Excel's Value Field Settings
+    /// does: a share takes the percentage format (`numFmtId` 10) where the
+    /// field had none, and gives it up for a calculation that is no share.
+    pub fn set_show_as(&mut self, show_as: ShowAs, base_field: usize, base_item: BaseItem) {
+        const PERCENT: u32 = 10;
+        let had_percent = self.num_fmt.as_ref().is_some_and(|f| f.id == PERCENT);
+        if show_as.is_percentage() && self.num_fmt.is_none() {
+            self.num_fmt = Some(PivotNumFmt {
+                id: PERCENT,
+                code: Some("0.00%".to_owned()),
+            });
+        } else if !show_as.is_percentage() && had_percent {
+            self.num_fmt = None;
+        }
+        self.show_as = show_as;
+        if show_as.needs_field() {
+            self.base_field = base_field;
+        }
+        if show_as.needs_item() {
+            self.base_item = base_item;
+        }
+    }
+}
+
 /// What Excel's "Show Values As" does to a value field's summaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShowAs {
@@ -1389,7 +1415,7 @@ impl Book {
 
     /// The sheet and cells a pivot table's records are read from, the
     /// header row first.
-    fn pivot_source(&self, pivot: &PivotTable) -> Option<(SheetId, CellRange)> {
+    pub(super) fn pivot_source(&self, pivot: &PivotTable) -> Option<(SheetId, CellRange)> {
         if let Some(name) = &pivot.source.name {
             if let Some(table) = self
                 .tables
@@ -2335,6 +2361,7 @@ impl Book {
 mod tests {
     use super::*;
     use crate::Axis;
+    use crate::book::pivot_groups::{DateUnit, Grouping};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -3195,5 +3222,236 @@ mod tests {
             Some(Aggregate::CountNumbers)
         );
         assert_eq!(Aggregate::from_file("nope"), None);
+    }
+
+    // The grids below are Excel's (pivot-filter-multi*.xlsx,
+    // pivot-show-*.xlsx, pivot-group-*.xlsx and pivot-calc-*.xlsx in the
+    // oracle fixtures, which the oracle test compares whole).
+
+    #[test]
+    fn a_filter_on_several_items_lets_through_those_it_does_not_hide() {
+        let (mut book, sheet, index) = book();
+        book.arrange_pivot(index, |p| {
+            p.rows = vec![0];
+            p.filters = vec![(1, None)];
+            p.fields[1].multiple = true;
+            p.fields[1].hidden = vec!["Figs".to_owned()];
+            p.range = CellRange::single(at("A1"));
+        });
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(row(&book, sheet, 1, 2), ["Product", "(Multiple Items)"]);
+        assert_eq!(row(&book, sheet, 5, 4), ["North", "200", "240", "440"]);
+        assert_eq!(
+            row(&book, sheet, 8, 4),
+            ["Grand Total", "365", "515", "880"]
+        );
+        // With one item left, the filter shows it.
+        book.arrange_pivot(index, |p| p.fields[1].hidden.push("Apples".to_owned()));
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(row(&book, sheet, 1, 2), ["Product", "Pears"]);
+        assert_eq!(row(&book, sheet, 8, 4), ["Grand Total", "80", "260", "340"]);
+    }
+
+    #[test]
+    fn values_are_shown_as_shares_differences_running_totals_and_ranks() {
+        let shown_as = |show_as: ShowAs, base_field: usize, base_item: BaseItem| {
+            let (book, index) = laid_out(|p| {
+                p.data[0].show_as = show_as;
+                p.data[0].base_field = base_field;
+                p.data[0].base_item = base_item;
+                p.data[0].num_fmt = show_as.is_percentage().then(|| PivotNumFmt {
+                    id: 10,
+                    code: Some("0.00%".to_owned()),
+                });
+            });
+            grid(&book, index)
+        };
+        let g = shown_as(ShowAs::PercentOfCol, 0, BaseItem::default());
+        // A cell with no records is a share of nothing.
+        assert_eq!(g[2], ["North", "51.28%", "46.15%", "48.21%"]);
+        assert_eq!(g[5], ["Figs", "0.00%", "5.13%", "3.08%"]);
+        assert_eq!(g[14], ["Grand Total", "100.00%", "100.00%", "100.00%"]);
+        // % of Q1: no Q1 sale is #NULL!, a total over quarters is empty.
+        let g = shown_as(ShowAs::Percent, 2, BaseItem::Item(0));
+        assert_eq!(g[2], ["North", "100.00%", "135.00%", ""]);
+        assert_eq!(g[11], ["Apples", "100.00%", "#NULL!", ""]);
+        assert_eq!(g[5], ["Figs", "", "", ""]);
+        // Difference from the next product; the last has none.
+        let g = shown_as(ShowAs::Difference, 1, BaseItem::Next);
+        assert_eq!(g[3], ["Apples", "40", "60", "100"]);
+        assert_eq!(g[11], ["Apples", "70", "-60", "10"]);
+        assert_eq!(g[5], ["Figs", "", "", ""]);
+        assert_eq!(g[2], ["North", "", "", ""]);
+        // Running total down the products of each region.
+        let g = shown_as(ShowAs::RunningTotal, 1, BaseItem::default());
+        assert_eq!(g[5], ["Figs", "200", "270", "470"]);
+        assert_eq!(g[11], ["Apples", "70", "0", "70"]);
+        // Ranks among the regions, largest first.
+        let g = shown_as(ShowAs::RankDescending, 0, BaseItem::default());
+        assert_eq!(g[2], ["North", "1", "1", "1"]);
+        // A share of each region's own total.
+        let g = shown_as(ShowAs::PercentOfParent, 0, BaseItem::default());
+        assert_eq!(g[3], ["Apples", "60.00%", "55.56%", "57.45%"]);
+        assert_eq!(g[14], ["Grand Total", "", "", ""]);
+        let g = shown_as(ShowAs::Index, 0, BaseItem::default());
+        assert_eq!(g[3][2], "0.925925925925925");
+        assert_eq!(
+            ShowAs::from_file("percentOfParentRow"),
+            Some(ShowAs::PercentOfParentRow)
+        );
+        assert!(ShowAs::PercentOfParentRow.is_extended() && !ShowAs::Percent.is_extended());
+        assert_eq!(BaseItem::from_file(1_048_828), BaseItem::Previous);
+    }
+
+    /// The fixture with a Date column, as Excel's grouping fixtures have.
+    fn dated() -> (Book, SheetId, usize) {
+        let (mut book, sheet, index) = book();
+        let data = book.first_sheet();
+        book.set_input(data, at("F1"), "Date").unwrap();
+        let dates = [
+            (2024, 1, 15),
+            (2024, 2, 20),
+            (2024, 4, 3),
+            (2024, 5, 28),
+            (2024, 7, 4),
+            (2024, 8, 19),
+            (2024, 10, 1),
+            (2024, 12, 24),
+            (2025, 1, 9),
+            (2025, 3, 14),
+            (2025, 6, 30),
+            (2025, 11, 11),
+        ];
+        for (i, (y, m, d)) in dates.iter().enumerate() {
+            book.set_input(data, CellRef::new(i as u32 + 1, 5), &format!("{m}/{d}/{y}"))
+                .unwrap();
+        }
+        book.arrange_pivot(index, |p| {
+            p.source.range = Some(range("A1:F13"));
+            p.fields.push(PivotField {
+                name: "Date".to_owned(),
+                ..PivotField::default()
+            });
+        });
+        (book, sheet, index)
+    }
+
+    #[test]
+    fn dates_numbers_and_items_are_grouped_and_ungrouped_as_excel_groups_them() {
+        // Dates by quarter and year, the years outermost.
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| p.rows = vec![5]);
+        book.group_pivot_field(
+            index,
+            5,
+            &Grouping::Dates {
+                units: vec![DateUnit::Quarters, DateUnit::Years],
+                start: None,
+                end: None,
+                days: 1.,
+            },
+        )
+        .unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.rows, [7, 6]);
+        assert_eq!(pivot.fields[6].name, "Quarters (Date)");
+        assert_eq!(
+            pivot.fields[7].cache_items,
+            ["<1/15/2024", "2024", "2025", ">11/12/2025"]
+        );
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..6],
+            lines(&[
+                &["2024", "365", "360", "725"],
+                &["Qtr1", "200", "", "200"],
+                &["Qtr2", "95", "40", "135"],
+                &["Qtr3", "", "210", "210"],
+            ])
+        );
+        assert_eq!(grid(&book, index)[10], ["Qtr4", "", "90", "90"]);
+        // Ungrouping brings the dates back in their place.
+        book.ungroup_pivot_field(index, 6).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!((pivot.rows.clone(), pivot.fields.len()), (vec![5], 6));
+
+        // Units in ranges of four from 1 to 12.
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| p.rows = vec![4]);
+        let grouping = Grouping::Numbers {
+            start: Some(1.),
+            end: Some(12.),
+            by: 4.,
+        };
+        book.group_pivot_field(index, 4, &grouping).unwrap();
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..6],
+            lines(&[
+                &["1-4", "25", "70", "95"],
+                &["5-8", "150", "260", "410"],
+                &["9-12", "215", "255", "470"],
+                &["Grand Total", "390", "585", "975"],
+            ])
+        );
+        book.ungroup_pivot_field(index, 4).unwrap();
+        assert!(book.pivot_tables()[index].fields[4].group.is_none());
+
+        // Apples and Pears into Group1, outside the products.
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| p.rows = vec![1]);
+        let picked = vec!["Apples".to_owned(), "Pears".to_owned()];
+        book.group_pivot_field(index, 1, &Grouping::Items(picked))
+            .unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.rows, [6, 1]);
+        assert_eq!(pivot.fields[6].name, "Product2");
+        assert_eq!(pivot.fields[6].cache_items, ["Figs", "Group1"]);
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..8],
+            lines(&[
+                &["Group1", "365", "515", "880"],
+                &["Apples", "285", "255", "540"],
+                &["Pears", "80", "260", "340"],
+                &["Figs", "25", "70", "95"],
+                &["Figs", "25", "70", "95"],
+                &["Grand Total", "390", "585", "975"],
+            ])
+        );
+        // Text is not grouped in ranges.
+        assert!(book.group_pivot_field(index, 0, &grouping).is_err());
+    }
+
+    #[test]
+    fn a_calculated_field_works_on_the_sums_of_the_fields_it_names() {
+        let (mut book, _, index) = book();
+        book.arrange_pivot(index, |p| p.data.clear());
+        let field = book
+            .add_calculated_field(index, "Price", "=Amount/Units")
+            .unwrap();
+        assert_eq!(field, 5);
+        assert_eq!(book.pivot_tables()[index].data[0].name, "Sum of Price");
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        // The sum of the amounts over the sum of the units, not the sum of
+        // each record's price; nothing over nothing where there are none.
+        assert_eq!(
+            g[2],
+            [
+                "North",
+                "11.7647058823529",
+                "12.2727272727272",
+                "12.051282051282"
+            ]
+        );
+        assert_eq!(g[5], ["Figs", "#DIV/0!", "15", "15"]);
+        assert_eq!(g[14][3], "12.037037037037");
+        assert!(book.add_calculated_field(index, "price", "=1").is_err());
+        assert!(
+            book.add_calculated_field(index, "Odd", "=Amount+(")
+                .is_err()
+        );
+        assert!(book.add_calculated_field(index, "None", "=2*3").is_err());
     }
 }

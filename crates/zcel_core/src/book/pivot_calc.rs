@@ -4,6 +4,7 @@
 //! `Amount/Units` is the total amount over the total units.
 
 use super::Book;
+use super::pivots::{DataField, PivotField};
 use crate::formula::{self, Expr};
 use crate::{CellError, CellValue, SheetId};
 
@@ -90,6 +91,67 @@ pub fn formula_fields(formula: &str, known: &[&str]) -> Vec<String> {
 }
 
 impl Book {
+    /// Adds a calculated field `name` to pivot table `index`, worked out
+    /// by `formula` (with or without its `=`) from the fields it names,
+    /// and sums it in the values, as Excel's Insert Calculated Field does
+    /// ("Sum of Profit"). Says why not, changing nothing, when the name is
+    /// taken or the formula does not read. Returns the field's index; the
+    /// table is rearranged, to be refreshed.
+    pub fn add_calculated_field(
+        &mut self,
+        index: usize,
+        name: &str,
+        formula: &str,
+    ) -> Result<usize, String> {
+        let pivot = self
+            .pivots
+            .get(index)
+            .ok_or_else(|| "There is no PivotTable here".to_owned())?;
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the calculated field a name".to_owned());
+        }
+        if pivot
+            .fields
+            .iter()
+            .any(|f| f.name.eq_ignore_ascii_case(name))
+        {
+            return Err(format!(
+                "There is already a field named \u{201c}{name}\u{201d}"
+            ));
+        }
+        let text = formula.trim().trim_start_matches('=').trim();
+        if text.is_empty() || formula::parse(&unquoted(text).0).is_err() {
+            return Err("The formula can\u{2019}t be read".to_owned());
+        }
+        let known: Vec<&str> = pivot
+            .fields
+            .iter()
+            .filter(|f| f.database && f.formula.is_none())
+            .map(|f| f.name.as_str())
+            .collect();
+        if formula_fields(text, &known).is_empty() {
+            return Err("The formula names none of the PivotTable\u{2019}s fields".to_owned());
+        }
+        let field = pivot.fields.len();
+        let (name, text) = (name.to_owned(), text.to_owned());
+        self.arrange_pivot(index, |p| {
+            p.fields.push(PivotField {
+                name: name.clone(),
+                formula: Some(text),
+                database: false,
+                subtotal: false,
+                ..PivotField::default()
+            });
+            p.data.push(DataField {
+                field,
+                name: format!("Sum of {name}"),
+                ..DataField::default()
+            });
+        });
+        Ok(field)
+    }
+
     /// What a calculated field's `formula` comes to when each field it
     /// names is `value` of that field's name (its sum over the records of
     /// a cell); `None` from `value` is a field the table does not have,

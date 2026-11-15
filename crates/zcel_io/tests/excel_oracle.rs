@@ -375,7 +375,16 @@ fn cache_of(path: &Path) -> (Vec<String>, Vec<Vec<String>>) {
     let fields: Vec<String> = definition
         .split("<cacheField ")
         .skip(1)
-        .map(|f| format!("<cacheField {}", &f[..f.find("</cacheField>").unwrap()]))
+        .map(|f| {
+            // A calculated field's has no children.
+            let tag = &f[..f.find('>').unwrap()];
+            let end = if tag.ends_with('/') {
+                tag.len()
+            } else {
+                f.find("</cacheField>").unwrap()
+            };
+            format!("<cacheField {}", &f[..end])
+        })
         .collect();
     // The values a field lists, each as written.
     let lists: Vec<Vec<String>> = fields
@@ -383,7 +392,11 @@ fn cache_of(path: &Path) -> (Vec<String>, Vec<Vec<String>>) {
         .map(|f| {
             f.split('<')
                 .skip(1)
-                .filter(|v| v.starts_with("s ") || v.starts_with("n ") || v.starts_with("m"))
+                .filter(|v| {
+                    ["s ", "n ", "d ", "b ", "e ", "m"]
+                        .iter()
+                        .any(|k| v.starts_with(k))
+                })
                 .map(|v| format!("<{v}"))
                 .collect()
         })
@@ -540,6 +553,140 @@ fn rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_sa
                 .collect()
         };
         assert_eq!(captions(pivot), captions(excel_pivot), "{name}");
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// The corpus table given in zcel what Excel gave it for each file: a
+/// filter letting all but one item through, values shown as a share of
+/// an item and of the parent row, a calculated field; and Excel's
+/// grouped tables ungrouped and grouped again in zcel as Excel grouped
+/// them. zcel's save says what Excel's does, part for part, the cache's
+/// grouped and calculated fields among them.
+#[test]
+fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_them() {
+    use zcel_core::{BaseItem, DateUnit, Grouping, ShowAs};
+    type Arrange = fn(&mut Book);
+    let cases: [(&str, PathBuf, Arrange); 7] = [
+        ("filter-multi", corpus("pivot.xlsx"), |b| {
+            b.arrange_pivot(0, |p| {
+                p.rows = vec![0];
+                p.filters = vec![(1, None)];
+                p.fields[1].multiple = true;
+                p.fields[1].hidden = vec!["Figs".to_owned()];
+            });
+        }),
+        ("show-of", corpus("pivot.xlsx"), |b| {
+            b.arrange_pivot(0, |p| {
+                p.data[0].set_show_as(ShowAs::Percent, 2, BaseItem::Item(0))
+            });
+        }),
+        ("show-parent-row", corpus("pivot.xlsx"), |b| {
+            b.arrange_pivot(0, |p| {
+                p.data[0].set_show_as(ShowAs::PercentOfParentRow, 0, BaseItem::default());
+            });
+        }),
+        ("calc-field", corpus("pivot.xlsx"), |b| {
+            b.add_calculated_field(0, "Profit", "=Amount-Units*5")
+                .unwrap();
+        }),
+        (
+            "group-number",
+            fixtures().join("pivot-group-number.xlsx"),
+            |b| {
+                b.ungroup_pivot_field(0, 4).unwrap();
+                let grouping = Grouping::Numbers {
+                    start: Some(1.),
+                    end: Some(12.),
+                    by: 4.,
+                };
+                b.group_pivot_field(0, 4, &grouping).unwrap();
+            },
+        ),
+        (
+            "group-quarters",
+            fixtures().join("pivot-group-quarters.xlsx"),
+            |b| {
+                b.ungroup_pivot_field(0, 6).unwrap();
+                let grouping = Grouping::Dates {
+                    units: vec![DateUnit::Quarters, DateUnit::Years],
+                    start: None,
+                    end: None,
+                    days: 1.,
+                };
+                b.group_pivot_field(0, 5, &grouping).unwrap();
+            },
+        ),
+        (
+            "group-items",
+            fixtures().join("pivot-group-items.xlsx"),
+            |b| {
+                b.ungroup_pivot_field(0, 6).unwrap();
+                let picked = vec!["Apples".to_owned(), "Pears".to_owned()];
+                b.group_pivot_field(0, 1, &Grouping::Items(picked)).unwrap();
+            },
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let mut failed = Vec::new();
+    for (name, source, arrange) in cases {
+        let excel = fixtures().join(format!("pivot-{name}.xlsx"));
+        let mut book = zcel_io::load(&source).unwrap().book;
+        arrange(&mut book);
+        assert!(book.pivot_tables()[0].rearranged, "{name}");
+        book.refresh_pivot(0).unwrap();
+        let ours = dir.path().join(format!("{name}.xlsx"));
+        zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+        for difference in table_differences(&ours, &excel) {
+            failed.push(format!("{name}: {difference}"));
+        }
+        // The cache's fields: groups and calculated fields as Excel wrote
+        // them.
+        let fields = |path: &Path| {
+            let file = std::fs::File::open(path).unwrap();
+            let names: Vec<String> = zip::ZipArchive::new(file)
+                .unwrap()
+                .file_names()
+                .filter_map(|n| Some(n.ok()?.into_owned()))
+                .collect();
+            let part = names
+                .iter()
+                .find(|n| n.starts_with("xl/pivotCache/pivotCacheDefinition"))
+                .unwrap();
+            let cache = part_text(path, part);
+            let all = element_of(&cache, "cacheFields").unwrap_or_default();
+            all.split("<cacheField ")
+                .skip(1)
+                .filter(|f| f.contains("<fieldGroup") || f.contains("formula="))
+                .map(|f| {
+                    // The dates' own values and kinds are Excel's to list.
+                    f.find("<fieldGroup").map_or(f, |at| &f[at..]).to_owned()
+                })
+                .collect::<Vec<String>>()
+        };
+        if fields(&ours) != fields(&excel) {
+            failed.push(format!(
+                "{name}: cache fields\n  zcel:  {:?}\n  excel: {:?}",
+                fields(&ours),
+                fields(&excel)
+            ));
+        }
+        // And in a cache zcel writes whole, as for a table it made.
+        let mut made = book.clone();
+        made.arrange_pivot(0, |p| (p.part, p.cache_part) = (None, None));
+        let fresh = dir.path().join(format!("{name}-made.xlsx"));
+        zcel_io::save_as(&made, made.first_sheet(), &fresh, Some(&source)).unwrap();
+        let fresh_fields: Vec<String> = fields(&fresh);
+        if fresh_fields != fields(&excel) {
+            failed.push(format!(
+                "{name}: cache fields written whole\n  zcel:  {fresh_fields:?}\n  excel: {:?}",
+                fields(&excel)
+            ));
+        }
+        // Reopened, the table is Excel's without a refresh.
+        let again = zcel_io::load(&ours).unwrap().book;
+        let excel_book = zcel_io::load(&excel).unwrap().book;
+        assert_eq!(shown(&again, 0), shown(&excel_book, 0), "{name}");
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
@@ -3155,6 +3302,130 @@ fn write_files_for_excel() {
         book.arrange_pivot(0, arrange);
         book.refresh_pivot(0).unwrap();
         write(&book, name, Some(from));
+    }
+    // Filters on several items, values shown otherwise, groups and
+    // calculated fields made in zcel: in the corpus table, in Excel's
+    // grouped tables ungrouped and grouped otherwise, and in tables zcel
+    // made whole.
+    {
+        use zcel_core::{BaseItem, DateUnit, Grouping, ShowAs};
+        let number = fixtures().join("pivot-group-number.xlsx");
+        let quarters = fixtures().join("pivot-group-quarters.xlsx");
+        let items = fixtures().join("pivot-group-items.xlsx");
+        type Change = fn(&mut Book);
+        let changes: [(&str, &Path, Change); 13] = [
+            ("fields-filter-multi", &source, |b| {
+                b.arrange_pivot(0, |p| {
+                    p.rows = vec![0];
+                    p.filters = vec![(1, None)];
+                    p.fields[1].multiple = true;
+                    p.fields[1].hidden = vec!["Figs".to_owned(), "Apples".to_owned()];
+                });
+            }),
+            ("fields-show-of", &source, |b| {
+                b.arrange_pivot(0, |p| {
+                    p.data[0].set_show_as(ShowAs::Percent, 0, BaseItem::Item(1));
+                });
+            }),
+            ("fields-show-parent-row", &source, |b| {
+                b.arrange_pivot(0, |p| {
+                    p.data[0].set_show_as(ShowAs::PercentOfParentRow, 0, BaseItem::default());
+                });
+            }),
+            ("fields-show-diff-prev", &source, |b| {
+                b.arrange_pivot(0, |p| {
+                    p.data[0].set_show_as(ShowAs::Difference, 1, BaseItem::Previous);
+                });
+            }),
+            ("fields-show-rank", &source, |b| {
+                b.arrange_pivot(0, |p| {
+                    p.data.push(sum_of_units());
+                    p.data[1].set_show_as(ShowAs::RankAscending, 1, BaseItem::default());
+                });
+            }),
+            ("fields-calc", &source, |b| {
+                b.add_calculated_field(0, "Price", "=Amount/Units").unwrap();
+            }),
+            ("fields-group-number", &number, |b| {
+                b.ungroup_pivot_field(0, 4).unwrap();
+                let by = Grouping::Numbers {
+                    start: None,
+                    end: None,
+                    by: 3.,
+                };
+                b.group_pivot_field(0, 4, &by).unwrap();
+            }),
+            ("fields-group-number-off", &number, |b| {
+                b.ungroup_pivot_field(0, 4).unwrap();
+            }),
+            ("fields-group-months", &quarters, |b| {
+                b.ungroup_pivot_field(0, 6).unwrap();
+                let by = Grouping::Dates {
+                    units: vec![DateUnit::Months, DateUnit::Years],
+                    start: None,
+                    end: None,
+                    days: 1.,
+                };
+                b.group_pivot_field(0, 5, &by).unwrap();
+            }),
+            ("fields-group-days", &quarters, |b| {
+                b.ungroup_pivot_field(0, 6).unwrap();
+                let by = Grouping::Dates {
+                    units: vec![DateUnit::Days],
+                    start: None,
+                    end: None,
+                    days: 90.,
+                };
+                b.group_pivot_field(0, 5, &by).unwrap();
+            }),
+            ("fields-group-items", &items, |b| {
+                b.ungroup_pivot_field(0, 6).unwrap();
+                let picked = vec!["Pears".to_owned(), "Figs".to_owned()];
+                b.group_pivot_field(0, 1, &Grouping::Items(picked)).unwrap();
+            }),
+            // Tables zcel made, their caches written whole.
+            ("fields-made-groups", &quarters, |b| {
+                let sheet = b.add_sheet(Some("Made"), None).unwrap();
+                let mut made = b.pivot_tables()[0].clone();
+                (made.name, made.sheet) = ("Made".to_owned(), sheet);
+                made.range = CellRange::single(at("A3"));
+                (made.part, made.cache_part) = (None, None);
+                let made = b.add_pivot_table(made);
+                b.ungroup_pivot_field(made, 6).unwrap();
+                let by = Grouping::Dates {
+                    units: vec![DateUnit::Quarters, DateUnit::Years],
+                    start: None,
+                    end: None,
+                    days: 1.,
+                };
+                b.group_pivot_field(made, 5, &by).unwrap();
+                let picked = vec!["Apples".to_owned(), "Figs".to_owned()];
+                b.arrange_pivot(made, |p| p.cols = vec![1]);
+                b.group_pivot_field(made, 1, &Grouping::Items(picked))
+                    .unwrap();
+                b.refresh_pivot(made).unwrap();
+            }),
+            ("fields-made-calc", &source, |b| {
+                let sheet = b.add_sheet(Some("Made"), None).unwrap();
+                let mut made = b.pivot_tables()[0].clone();
+                (made.name, made.sheet) = ("Made".to_owned(), sheet);
+                made.range = CellRange::single(at("A3"));
+                (made.part, made.cache_part) = (None, None);
+                let made = b.add_pivot_table(made);
+                b.add_calculated_field(made, "Profit", "=Amount-Units*5")
+                    .unwrap();
+                b.arrange_pivot(made, |p| {
+                    p.data[1].set_show_as(ShowAs::PercentOfCol, 0, BaseItem::default());
+                });
+                b.refresh_pivot(made).unwrap();
+            }),
+        ];
+        for (name, from, change) in changes {
+            let mut book = zcel_io::load(from).unwrap().book;
+            change(&mut book);
+            book.refresh_pivot(0).unwrap();
+            write(&book, name, Some(from));
+        }
     }
 
     // Excel's phonetic guides, saved beside a changed cell, with and
