@@ -3,7 +3,7 @@
 use gpui::{
     App, Context, CursorStyle, Div, ExternalPaths, FocusHandle, Focusable, Menu, MenuItem,
     MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollEvent,
-    SharedString, Window, actions, div, prelude::*, px,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -206,6 +206,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
+mod a11y;
 mod breaks;
 mod calc;
 mod charts;
@@ -1678,8 +1679,11 @@ impl Workbook {
             },
         );
         match self.state.split() {
-            None => self.render_grid_area(None, window, cx).flex_1(),
-            Some(split) => self.render_split(split, window, cx),
+            None => self
+                .render_grid_area(None, window, cx)
+                .flex_1()
+                .into_any_element(),
+            Some(split) => self.render_split(split, window, cx).into_any_element(),
         }
     }
 
@@ -1690,7 +1694,7 @@ impl Workbook {
         pane: Option<zcel_core::PaneId>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let bounds = self.state.pane_bounds(self.state.entered_pane());
         let (grid_w, grid_h) = (self.state.viewport_width(), self.state.viewport_height());
         // Where the cell area starts, from the top of the window.
@@ -1721,6 +1725,7 @@ impl Workbook {
         ];
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
+        let cell_nodes = self.grid_nodes(&rows, &cols, window);
         let selection = self.state.selection();
 
         let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
@@ -1855,6 +1860,13 @@ impl Workbook {
         let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
 
         div()
+            // The grid in the accessibility tree, its cells pushed as
+            // nodes of their own (see `a11y.rs`).
+            .id(("grid", pane.map_or(0, |p| p as usize + 1)))
+            .role(gpui::Role::Grid)
+            .aria_label(self.state.book.sheet_name(sheet).to_string())
+            .when(active, |d| d.aria_active_descendant())
+            .a11y_synthetic_children(move |builder| cell_nodes.push(builder))
             .relative()
             .flex()
             .flex_col()
@@ -2660,7 +2672,13 @@ impl Render for Workbook {
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
-        root.children(menu_bar)
+        root
+            // The focus is here while the grid has the keyboard; with an id
+            // and a role it is in the accessibility tree, so the grid can
+            // hand the focus on to its active cell (see `a11y.rs`).
+            .id("workbook")
+            .role(gpui::Role::Group)
+            .children(menu_bar)
             .children(toolbar)
             .child(self.render_formula_bar(window, cx))
             .children(find_bar)
