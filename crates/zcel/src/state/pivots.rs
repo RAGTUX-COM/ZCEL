@@ -3,8 +3,8 @@
 //! fields and taking it away, each as one undoable step.
 
 use zcel_core::{
-    Aggregate, CellRange, CellRef, CellValue, DataField, PivotField, PivotLayout, PivotSnapshot,
-    PivotSource, PivotSubtotals, PivotTable,
+    Aggregate, CellRange, CellRef, CellValue, DataField, FieldLayout, PivotDim, PivotField,
+    PivotLayout, PivotLine, PivotSnapshot, PivotSource, PivotSubtotals, PivotTable,
 };
 
 use super::{Change, GridState};
@@ -235,6 +235,70 @@ impl GridState {
             .active_pivot()
             .ok_or("Select a cell in a PivotTable first")?;
         self.arrange_pivot(index, |p| design.apply(p))
+    }
+
+    /// The field of the pivot table at the active cell whose label or
+    /// heading the cell holds (by table and field), as Excel's Field
+    /// Settings takes it; elsewhere in the table, its first row or column
+    /// field.
+    pub fn active_pivot_field(&self) -> Option<(usize, usize)> {
+        let index = self.active_pivot()?;
+        let pivot = &self.book.pivot_tables()[index];
+        let at = self.active;
+        let start = pivot.range.start;
+        let (row, col) = (at.row - start.row, at.col - start.col);
+        let field = |dim: Option<&PivotDim>| match dim {
+            Some(PivotDim::Field(f)) => Some(*f),
+            _ => None,
+        };
+        let (rows, cols) = (pivot.row_dims(), pivot.col_dims());
+        let level_in = |col: u32| {
+            (0..rows.len()).find(|l| pivot.label_place(*l).is_some_and(|(c, _)| c == col))
+        };
+        let found = if col < pivot.label_cols {
+            if row >= pivot.header_rows {
+                // A label down the side: the level of its line, or of the
+                // first in its column.
+                match pivot.lines.get((row - pivot.header_rows) as usize) {
+                    Some(PivotLine::Item { level } | PivotLine::Subtotal { level })
+                        if pivot.label_place(usize::from(*level)).map(|(c, _)| c) == Some(col) =>
+                    {
+                        field(rows.get(usize::from(*level)))
+                    }
+                    _ => level_in(col).and_then(|l| field(rows.get(l))),
+                }
+            } else {
+                level_in(col).and_then(|l| field(rows.get(l)))
+            }
+        } else if row == 0 && pivot.header_rows > 1 {
+            // The fields' names across the top, outside the compact form.
+            field(cols.get((col - pivot.label_cols) as usize)).or_else(|| field(cols.first()))
+        } else if row > 0 && row < pivot.header_rows {
+            field(cols.get(row as usize - 1))
+        } else {
+            None
+        };
+        let first = || pivot.rows.first().or(pivot.cols.first()).copied();
+        Some((index, found.or_else(first)?))
+    }
+
+    /// Lays out the field `field` of the pivot table `index` as `layout`
+    /// says and works the table out again, as one undoable step.
+    pub fn set_pivot_field_layout(
+        &mut self,
+        index: usize,
+        field: usize,
+        layout: FieldLayout,
+    ) -> Result<(), String> {
+        if self
+            .book
+            .pivot_tables()
+            .get(index)
+            .is_none_or(|p| p.fields.len() <= field)
+        {
+            return Err("There is no such PivotTable field".to_owned());
+        }
+        self.arrange_pivot(index, |p| p.fields[field].set_field_layout(layout))
     }
 
     /// Whether the pivot table at the active cell is laid out as `design`
@@ -477,6 +541,109 @@ mod tests {
         state.select(at("F9"), false);
         assert!(state.design_pivot(tabular).is_err());
         assert_eq!(state.pivot_design_is(tabular), None);
+    }
+
+    /// Sales by region and product, a pivot table of them on a new sheet
+    /// with both down the side.
+    fn sales() -> GridState {
+        let mut state = GridState::new(Book::new());
+        let rows = [
+            ["Region", "Product", "Amount"],
+            ["North", "Apples", "10"],
+            ["North", "Pears", "20"],
+            ["South", "Apples", "5"],
+        ];
+        for (r, line) in rows.iter().enumerate() {
+            for (c, text) in line.iter().enumerate() {
+                state.select(CellRef::new(r as u32, c as u32), false);
+                state.type_text(text);
+                state.commit();
+            }
+        }
+        state.select(at("A2"), false);
+        state.insert_pivot_table().unwrap();
+        state.arrange_pivot(0, |p| p.rows = vec![0, 1]).unwrap();
+        state
+    }
+
+    fn column(state: &GridState, col: char, rows: std::ops::RangeInclusive<u32>) -> Vec<String> {
+        rows.map(|r| shown(state, &format!("{col}{r}"))).collect()
+    }
+
+    #[test]
+    fn a_fields_layout_is_set_from_its_label_and_undoes() {
+        let mut state = sales();
+        assert_eq!(
+            column(&state, 'A', 3..=9),
+            [
+                "Row Labels",
+                "North",
+                "Apples",
+                "Pears",
+                "South",
+                "Apples",
+                "Grand Total"
+            ]
+        );
+        // The label picks its field; the heading and the values pick the
+        // first.
+        state.select(at("A5"), false);
+        assert_eq!(state.active_pivot_field(), Some((0, 1)));
+        state.select(at("A4"), false);
+        assert_eq!(state.active_pivot_field(), Some((0, 0)));
+        state.select(at("B5"), false);
+        assert_eq!(state.active_pivot_field(), Some((0, 0)));
+        state.select(at("H9"), false);
+        assert_eq!(state.active_pivot_field(), None);
+
+        // Region in the tabular form, its labels repeated, a blank line
+        // and its totals under each group.
+        let layout = FieldLayout {
+            form: PivotLayout::Tabular,
+            subtotals: PivotSubtotals::Bottom,
+            blank_row: true,
+            repeat_labels: true,
+            show_all: false,
+        };
+        state.set_pivot_field_layout(0, 0, layout).unwrap();
+        let pivot = &state.book.pivot_tables()[0];
+        assert_eq!(pivot.fields[0].field_layout(), layout);
+        assert_eq!(
+            column(&state, 'A', 3..=10),
+            [
+                "Row Labels",
+                "North",
+                "North",
+                "North Total",
+                "",
+                "South",
+                "South Total",
+                ""
+            ]
+        );
+        assert_eq!(
+            column(&state, 'B', 3..=6),
+            ["Product", "Apples", "Pears", ""]
+        );
+        assert_eq!(shown(&state, "C6"), "30");
+        // Its items with no data too: South shows Pears, empty.
+        state
+            .set_pivot_field_layout(
+                0,
+                1,
+                FieldLayout {
+                    show_all: true,
+                    ..state.book.pivot_tables()[0].fields[1].field_layout()
+                },
+            )
+            .unwrap();
+        assert_eq!(column(&state, 'B', 8..=9), ["Apples", "Pears"]);
+        assert_eq!(shown(&state, "C9"), "");
+        state.undo();
+        assert_eq!(column(&state, 'B', 8..=9), ["Apples", ""]);
+        state.undo();
+        assert_eq!(shown(&state, "A5"), "Apples");
+        assert!(state.set_pivot_field_layout(0, 9, layout).is_err());
     }
 
     #[test]
