@@ -329,7 +329,10 @@ jobs:
   publish:
     name: publish the Forgejo release
     needs: [plan, build]
-    if: needs.plan.outputs.publish == 'true'
+    # always(): an experimental arm64 entry failing must not hold back the
+    # release, whether or not the runner honours continue-on-error for
+    # needs. The gather step below insists on the required builds instead.
+    if: always() && needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -341,6 +344,12 @@ jobs:
           path: artifacts
       - name: Gather the files and write SHA256SUMS
         run: |
+          for required in dist-macOS dist-Linux dist-Windows; do
+            if [ ! -d "artifacts/$required" ]; then
+              echo "::error::$required is missing; a required build failed"
+              exit 1
+            fi
+          done
           mkdir -p dist
           cp artifacts/dist-*/* dist/
           cp artifacts/notes/notes.md .
