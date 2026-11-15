@@ -1440,7 +1440,13 @@ mod tests {
             }),
             ("resized", |s| {
                 s.toggle_table_option(TableOption::TotalRow).unwrap();
-                let (id, _) = s.table_corners()[0];
+                // T, the table above U; the order of the corners is not
+                // the order of the tables on the sheet.
+                let (id, _) = s
+                    .table_corners()
+                    .into_iter()
+                    .min_by_key(|(_, corner)| corner.row)
+                    .unwrap();
                 s.drop_table_handle(id, range("B2", "E8")).unwrap();
             }),
         ];
