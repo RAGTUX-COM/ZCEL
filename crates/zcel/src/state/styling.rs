@@ -392,11 +392,11 @@ mod tests {
         let mut s = state();
         s.type_text("hello");
         s.toggle_font(FontToggle::Bold);
-        assert_eq!(s.input(at("A1")), Some("hello"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("hello"));
         assert!(s.style_at(at("A1")).bold);
         s.undo();
         assert!(!s.style_at(at("A1")).bold);
-        assert_eq!(s.input(at("A1")), Some("hello"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("hello"));
     }
 
     #[test]

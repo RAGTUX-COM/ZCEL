@@ -23,6 +23,7 @@ mod print;
 mod protection;
 mod report;
 mod rich;
+mod shared_formulas;
 mod styles;
 mod survey;
 mod tables;
@@ -1250,6 +1251,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
     // Package entries of the sheets that show formulas, which the writer
     // cannot mark; see `patched`.
     let mut formula_sheets = Vec::new();
+    // Package entries of the sheets with shared formulas, and those
+    // formulas; see `shared_formulas`.
+    let mut shared_sheets: Vec<(String, Vec<shared_formulas::Run>)> = Vec::new();
     let threads = package::threads::Plan::new(book, keep_notes);
     for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
         let worksheet = workbook.add_worksheet();
@@ -1383,6 +1387,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
         let Some(used) = book.used_range(sheet) else {
             continue;
         };
+        let mut shared = shared_formulas::Runs::default();
         for (at, input) in book.inputs_in(sheet, used) {
             let (row, col) = (at.row, at.col as u16);
             let value = book.get(sheet, at);
@@ -1399,7 +1404,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
                     let mut format_of = |cell| format_of(book, sheet, cell);
-                    arrays::write_formula(book, sheet, at, src, worksheet, &mut format_of)?;
+                    let written =
+                        arrays::write_formula(book, sheet, at, src, worksheet, &mut format_of)?;
+                    if let Some(text) = written {
+                        shared.add(at, &text, book.is_shared_formula(sheet, at));
+                    }
                 }
                 _ => match value {
                     Some(CellValue::Number(n)) => {
@@ -1426,6 +1435,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
                     None => {}
                 },
             }
+        }
+        let runs = shared.finish();
+        if !runs.is_empty() {
+            shared_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), runs));
         }
     }
     // The colours cell formats named by theme, once every cell is in.
@@ -1492,17 +1505,24 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
-    if !dates_1904 && formula_sheets.is_empty() {
+    if !dates_1904 && formula_sheets.is_empty() && shared_sheets.is_empty() {
         return Ok(bytes);
     }
     patched(&bytes, |name, xml| {
         if name == "xl/workbook.xml" && dates_1904 {
-            Some(with_1904_dates(xml))
-        } else if formula_sheets.iter().any(|s| s == name) {
-            Some(with_show_formulas(xml))
-        } else {
-            None
+            return Some(with_1904_dates(xml));
         }
+        let shows = formula_sheets.iter().any(|s| s == name);
+        let runs = shared_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, r)| r);
+        let xml = match runs {
+            Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
+            None if shows => xml.to_owned(),
+            None => return None,
+        };
+        Some(if shows { with_show_formulas(&xml) } else { xml })
     })
 }
 
@@ -1744,13 +1764,16 @@ mod tests {
         let book = load(&path).unwrap().book;
         let s = book.first_sheet();
 
-        assert_eq!(book.input(s, at("A2")), Some("Apples, red"));
+        assert_eq!(book.input(s, at("A2")).as_deref(), Some("Apples, red"));
         assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(3.0)));
         // Formulas come back upper-cased, and are recalculated on load.
-        assert_eq!(book.input(s, at("C2")), Some("=B2*2"));
+        assert_eq!(book.input(s, at("C2")).as_deref(), Some("=B2*2"));
         assert_eq!(book.get(s, at("C2")), Some(&CellValue::Number(6.0)));
-        assert_eq!(book.input(s, at("D2")), Some("=CONCAT(A2, \"!\")"));
-        assert_eq!(book.input(s, at("A3")), Some("'007"));
+        assert_eq!(
+            book.input(s, at("D2")).as_deref(),
+            Some("=CONCAT(A2, \"!\")")
+        );
+        assert_eq!(book.input(s, at("A3")).as_deref(), Some("'007"));
         assert_eq!(book.get(s, at("B3")), Some(&CellValue::Bool(true)));
         assert_eq!(
             book.get(s, at("C3")),
@@ -1951,12 +1974,66 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         assert_eq!(
-            loaded.input(s, at("C1")),
+            loaded.input(s, at("C1")).as_deref(),
             Some("=XLOOKUP(\"x\", A1:A2, B1:B2)")
         );
         assert_eq!(loaded.display(s, at("C1")).as_deref(), Some("7"));
         assert_eq!(loaded.display(s, at("C2")).as_deref(), Some("big"));
         assert_eq!(loaded.display(s, at("C3")).as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn filled_columns_are_written_and_read_as_shared_formulas() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared.xlsx");
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let mut edits = Vec::new();
+        for r in 1..=50 {
+            let b = match r {
+                // Typed differently, it ends one run and the next starts
+                // below it.
+                20 => "=A20*3".to_owned(),
+                r => format!("=A{r}*2+SUM($A$1:A{r})"),
+            };
+            edits.push((s, at(&format!("A{r}")), r.to_string()));
+            edits.push((s, at(&format!("B{r}")), b));
+            edits.push((
+                s,
+                at(&format!("C{r}")),
+                format!("=IF(B{r}>50,\"big\",\"small\")"),
+            ));
+            // Excel refuses shared formulas that name a sheet.
+            edits.push((s, at(&format!("D{r}")), format!("=Sheet1!A{r}+1")));
+        }
+        book.apply(&edits);
+        assert_eq!(book.shared_formula_cells(s), 149);
+        save(&book, s, &path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut xml = String::new();
+        zip.by_name("xl/worksheets/sheet1.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        assert!(xml.contains(r#"<f t="shared" ref="B1:B19" si="0">A1*2+SUM($A$1:A1)</f>"#));
+        assert!(xml.contains(r#"<f t="shared" ref="C1:C50" si="1">"#));
+        assert!(xml.contains(r#"<f t="shared" ref="B21:B50" si="2">A21*2+SUM($A$1:A21)</f>"#));
+        assert!(xml.contains("<f>A20*3</f>"));
+        assert!(xml.contains("<f>Sheet1!A2+1</f>"));
+        assert_eq!(xml.matches(r#"<f t="shared" si="#).count(), 18 + 49 + 29);
+
+        let loaded = load(&path).unwrap().book;
+        let s = loaded.first_sheet();
+        for r in 1..=50 {
+            for c in ["A", "B", "C", "D"] {
+                let cell = at(&format!("{c}{r}"));
+                assert_eq!(loaded.input(s, cell), book.input(s, cell), "{cell}");
+                assert_eq!(loaded.display(s, cell), book.display(s, cell), "{cell}");
+            }
+        }
+        assert_eq!(loaded.shared_formula_cells(s), 149, "read back as copies");
     }
 
     #[test]
@@ -2010,9 +2087,12 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let ls = loaded.first_sheet();
         let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
-        assert_eq!(loaded.input(ls, at("B1")), Some("=SORT(A1:A3, 1, -1)"));
-        assert_eq!(loaded.input(ls, at("C1")), Some("=SUM(B1#)"));
-        assert_eq!(loaded.input(ls, at("D1")), Some("={1,2;3,4}"));
+        assert_eq!(
+            loaded.input(ls, at("B1")).as_deref(),
+            Some("=SORT(A1:A3, 1, -1)")
+        );
+        assert_eq!(loaded.input(ls, at("C1")).as_deref(), Some("=SUM(B1#)"));
+        assert_eq!(loaded.input(ls, at("D1")).as_deref(), Some("={1,2;3,4}"));
         assert_eq!(loaded.input(ls, at("B2")), None, "spilled, not stored");
         assert_eq!(
             loaded.spill_range(ls, at("B2")),
@@ -2085,7 +2165,7 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let ls = loaded.first_sheet();
         for (cell, input) in formulas {
-            assert_eq!(loaded.input(ls, at(cell)), Some(input), "{cell}");
+            assert_eq!(loaded.input(ls, at(cell)).as_deref(), Some(input), "{cell}");
         }
         let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
         for (cell, want) in [
@@ -2173,7 +2253,7 @@ mod tests {
         let ls = loaded.first_sheet();
         for (row, src) in (1..).zip(formulas) {
             let cell = at(&format!("B{row}"));
-            assert_eq!(loaded.input(ls, cell), Some(src));
+            assert_eq!(loaded.input(ls, cell).as_deref(), Some(src));
             assert_eq!(loaded.display(ls, cell), book.display(s, cell), "{src}");
         }
     }
@@ -2202,7 +2282,7 @@ mod tests {
         assert_eq!(names, ["Summary", "Raw data"]);
         let summary = loaded.first_sheet();
         assert_eq!(
-            loaded.input(summary, at("A1")),
+            loaded.input(summary, at("A1")).as_deref(),
             Some("=SUM('Raw data'!A1:A2)")
         );
         assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("12"));
@@ -2252,7 +2332,10 @@ mod tests {
         let summary = loaded.first_sheet();
         let data = loaded.sheet_by_name("Q1 Data").unwrap();
         // Names keep their case in formulas; functions are upper-cased.
-        assert_eq!(loaded.input(summary, at("A1")), Some("=SUM(Sales)*Rate"));
+        assert_eq!(
+            loaded.input(summary, at("A1")).as_deref(),
+            Some("=SUM(Sales)*Rate")
+        );
         assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("24"));
         assert_eq!(loaded.display(data, at("C1")).as_deref(), Some("6"));
         assert_eq!(
@@ -2359,7 +2442,7 @@ mod tests {
             .map(|&s| (loaded.show_gridlines(s), loaded.show_formulas(s)))
             .collect();
         assert_eq!(views, [(true, false), (false, false), (true, true)]);
-        assert_eq!(loaded.input(ids[2], at("A1")), Some("=1+1"));
+        assert_eq!(loaded.input(ids[2], at("A1")).as_deref(), Some("=1+1"));
     }
 
     #[test]
@@ -2459,7 +2542,7 @@ mod tests {
         );
         assert_eq!(book.get(s, at("A2")), Some(&CellValue::Number(42.)));
         assert_eq!(link("B4"), Some(tipped), "a range keeps all its cells");
-        assert_eq!(book.input(s, at("A3")), Some("=A2*2"));
+        assert_eq!(book.input(s, at("A3")).as_deref(), Some("=A2*2"));
         assert_eq!(
             link("A5"),
             None,
@@ -2783,7 +2866,11 @@ mod tests {
         let book = read_csv("x;y\n007;0.5\n").unwrap();
         let s = book.first_sheet();
         assert_eq!(book.get(s, at("A2")), Some(&CellValue::Text("007".into())));
-        assert_eq!(book.input(s, at("A2")), Some("'007"), "leading zeros stay");
+        assert_eq!(
+            book.input(s, at("A2")).as_deref(),
+            Some("'007"),
+            "leading zeros stay"
+        );
         assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(0.5)));
 
         assert_eq!(decode_text(b"\xEF\xBB\xBFa,b"), "a,b");
@@ -2885,18 +2972,18 @@ mod tests {
         let loaded = load(&path).unwrap();
         let (book, s) = (&loaded.book, loaded.book.first_sheet());
         assert_eq!(book.sheet_name(s), "Data");
-        assert_eq!(book.input(s, at("A1")), Some("Qty"));
-        assert_eq!(book.input(s, at("B1")), Some("Unit price"));
+        assert_eq!(book.input(s, at("A1")).as_deref(), Some("Qty"));
+        assert_eq!(book.input(s, at("B1")).as_deref(), Some("Unit price"));
         for (cell, formula, value) in [
             ("C2", "=A2*B2", 10.),
             ("C3", "=A3*B3", 15.),
             ("C4", "=A4*B4", 20.),
         ] {
-            assert_eq!(book.input(s, at(cell)), Some(formula), "{cell}");
+            assert_eq!(book.input(s, at(cell)).as_deref(), Some(formula), "{cell}");
             assert_eq!(book.get(s, at(cell)), Some(&CellValue::Number(value)));
         }
         // A date is its serial, shown through its cell's format.
-        assert_eq!(book.input(s, at("A6")), Some("45000.5"));
+        assert_eq!(book.input(s, at("A6")).as_deref(), Some("45000.5"));
         assert_eq!(book.get(s, at("A6")), Some(&CellValue::Number(45000.5)));
         assert_eq!(
             book.format_at(s, at("A6")).map(|f| f.code()),

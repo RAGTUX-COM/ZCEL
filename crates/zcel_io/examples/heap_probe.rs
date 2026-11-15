@@ -1,6 +1,7 @@
 //! Prints how much heap a cell of each kind costs, and how many
 //! allocations of which sizes make that up, by counting what is live
-//! after building a column of them:
+//! after building a column of them. A column of formulas is a filled
+//! column, whose copies share one tree:
 //! `cargo run --release -p zcel_io --example heap_probe`.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -85,5 +86,15 @@ fn main() {
     });
     probe("=VLOOKUP(A1,$H$1:$J$9,3,FALSE)", n, |r| {
         format!("=VLOOKUP(A{r},$H$1:$J$9,3,FALSE)")
+    });
+    probe("long, seven references", n, |r| {
+        format!(
+            "=IF(AND(A{r}>0,B{r}<100),ROUND(SUM(A{r}:D{r})*C{r}/MAX(1,E{r}),2),             IFERROR(INDEX($X$1:$X$100,MATCH(A{r},$Y$1:$Y$100,0)),\"none\"))"
+        )
+    });
+    // Each a formula of its own, not a copy of the one above: what a
+    // formula costs that shares its tree with nothing.
+    probe("=A1*B1-C1, not copies", n, |r| {
+        format!("=A{r}*B{r}-C{r}*{r}")
     });
 }

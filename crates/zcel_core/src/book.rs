@@ -1,8 +1,10 @@
 //! A workbook: named sheets of cells whose formulas are kept up to date,
 //! including formulas that read other sheets.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+use std::sync::Arc;
 
 use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
 use crate::panes::Frozen;
@@ -24,8 +26,9 @@ pub use styles::StyleEdit;
 mod calc;
 mod cells;
 mod conditional;
+mod copies;
 mod deps;
-use deps::FastMap;
+use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
 mod drawings;
@@ -40,6 +43,7 @@ mod notes;
 mod pivot_styles;
 mod pivots;
 mod print;
+mod runs;
 mod sort;
 mod sparklines;
 mod spatial;
@@ -89,6 +93,7 @@ pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, Ta
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
+use copies::{Copied, FormulaOf};
 use spatial::Indexed;
 
 /// Longest sheet name other spreadsheets accept.
@@ -150,6 +155,8 @@ struct Formula {
 enum Content {
     Value(CellValue),
     Formula(Box<Formula>),
+    /// A formula sharing its tree with the copies around it.
+    Copy(Box<Copied>),
     /// A formula zcel cannot evaluate, showing the value its file stored.
     Kept(Box<KeptFormula>),
     /// Text in runs of their own fonts (see `rich.rs`); its value is the
@@ -213,8 +220,10 @@ impl From<&str> for CellInput {
 
 #[derive(Debug, Clone)]
 struct Cell {
-    /// Exactly what the user typed, shown when the cell is edited.
-    input: String,
+    /// Exactly what the user typed, shown when the cell is edited. Empty
+    /// for a copy sharing its tree, whose text the tree gives (see
+    /// [`Cell::input`]).
+    text: String,
     content: Content,
     /// The format implied by the input (`12%`, `2026-11-07`), or for a
     /// formula, by what it refers to when entered. Derived from the input,
@@ -223,18 +232,29 @@ struct Cell {
 }
 
 impl Cell {
+    /// Exactly what the user typed, or what copying the formula a copy's
+    /// tree was made from there wrote, which is the same.
+    fn input(&self) -> Cow<'_, str> {
+        match &self.content {
+            Content::Copy(c) => Cow::Owned(format!("={}", c.text())),
+            _ => Cow::Borrowed(&self.text),
+        }
+    }
+
     fn value(&self) -> &CellValue {
         match &self.content {
             Content::Value(v) => v,
             Content::Formula(f) => &f.value,
+            Content::Copy(c) => &c.value,
             Content::Kept(k) => &k.value,
             Content::Rich(r) => &r.value,
         }
     }
 
-    fn formula(&self) -> Option<&Formula> {
+    fn formula(&self) -> Option<FormulaOf<'_>> {
         match &self.content {
-            Content::Formula(f) => Some(f),
+            Content::Formula(f) => Some(FormulaOf::Own(f)),
+            Content::Copy(c) => Some(FormulaOf::Copy(c)),
             Content::Value(_) | Content::Kept(_) | Content::Rich(_) => None,
         }
     }
@@ -242,7 +262,7 @@ impl Cell {
     fn kept(&self) -> Option<&KeptFormula> {
         match &self.content {
             Content::Kept(k) => Some(k),
-            Content::Value(_) | Content::Formula(_) | Content::Rich(_) => None,
+            Content::Value(_) | Content::Formula(_) | Content::Copy(_) | Content::Rich(_) => None,
         }
     }
 
@@ -260,13 +280,15 @@ impl Cell {
             Content::Formula(f) if f.fixed.is_some() => {
                 let (rows, cols) = f.fixed.expect("checked");
                 CellInput::Array {
-                    formula: self.input.clone(),
+                    formula: self.text.clone(),
                     rows,
                     cols,
                 }
             }
             Content::Rich(r) => CellInput::Rich(r.text.clone()),
-            Content::Formula(_) | Content::Value(_) => CellInput::Typed(self.input.clone()),
+            Content::Formula(_) | Content::Copy(_) | Content::Value(_) => {
+                CellInput::Typed(self.input().into_owned())
+            }
         }
     }
 }
@@ -479,7 +501,10 @@ pub struct Book {
     sheets: Vec<SheetData>,
     next_id: u32,
     /// The formulas reading each cell through the references they hold.
+    /// Copies sharing a tree are in it by the run they stand in.
     dependents: deps::Readers,
+    /// The runs of copies in `dependents` (see `runs.rs`).
+    runs: Arc<runs::Runs>,
     /// Defined names, in the order they were defined.
     names: Vec<DefinedName>,
     /// Volatile formulas and the references they resolved when they ran.
@@ -543,6 +568,7 @@ impl Book {
             table_looks: derived::Derived::default(),
             workbook_protection: None,
             dependents: deps::Readers::default(),
+            runs: Arc::default(),
             names: Vec::new(),
             calc: calc::Calc::default(),
             settings: calc::CalcSettings::default(),
@@ -713,13 +739,36 @@ impl Book {
             .ok_or(SheetError::NoSuchSheet)?
             .name
             .clone();
+        // Copies of one tree all name the sheet or none does; each tree
+        // whose text changes is written anew once, for all of them.
+        let mut renamed: FastMap<usize, Arc<formula::SharedTree>> = FastMap::default();
         for addr in self.formulas_reading(sheet) {
             let cell = self.cell_mut(addr).expect("formula cells exist");
-            let src = cell.input.strip_prefix('=').unwrap_or(&cell.input);
-            cell.input = format!(
-                "={}",
-                formula::rename_sheet_references(src, &old, Some(name))
-            );
+            match &mut cell.content {
+                Content::Copy(c) => {
+                    let key = Arc::as_ptr(&c.tree) as usize;
+                    if let Some(tree) = renamed.get(&key) {
+                        c.tree = tree.clone();
+                        continue;
+                    }
+                    let text = formula::rename_sheet_references(c.tree.text(), &old, Some(name));
+                    if text != c.tree.text() {
+                        c.tree = Arc::new(c.tree.with_text(&text));
+                    }
+                    renamed.insert(key, c.tree.clone());
+                }
+                _ => {
+                    let src = cell.text.strip_prefix('=').unwrap_or(&cell.text);
+                    cell.text = format!(
+                        "={}",
+                        formula::rename_sheet_references(src, &old, Some(name))
+                    );
+                }
+            }
+        }
+        renamed.retain(|old, tree| Arc::as_ptr(tree) as usize != *old);
+        if !renamed.is_empty() {
+            Arc::make_mut(&mut self.runs).retree(&renamed);
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
@@ -760,7 +809,10 @@ impl Book {
             .map(|a| {
                 (
                     *a,
-                    self.cell(*a).expect("formula cells exist").input.clone(),
+                    self.cell(*a)
+                        .expect("formula cells exist")
+                        .input()
+                        .into_owned(),
                 )
             })
             .collect();
@@ -784,11 +836,14 @@ impl Book {
         self.rename_sheet_in_conditional(&old, None);
 
         for addr in &reader_addrs {
-            let input = self.cell(*addr).expect("formula cells exist").input.clone();
+            let input = self
+                .cell(*addr)
+                .expect("formula cells exist")
+                .input()
+                .into_owned();
             let src = input.strip_prefix('=').unwrap_or(&input);
             let rewritten = format!("={}", formula::rename_sheet_references(src, &old, None));
-            let content = self.lenient_content(&rewritten);
-            self.write(*addr, &rewritten, content);
+            self.write_input(*addr, &rewritten);
         }
         if had_names {
             self.names_changed(reader_addrs);
@@ -834,8 +889,7 @@ impl Book {
             touched.push(addr);
         }
         for (addr, input) in readers {
-            let content = self.lenient_content(&input);
-            self.write(addr, &input, content);
+            self.write_input(addr, &input);
             touched.push(addr);
         }
         self.recalculate(&touched);
@@ -872,8 +926,13 @@ impl Book {
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
         let mut touched = Vec::with_capacity(cells.len());
-        for (at, cell) in cells {
+        for (at, mut cell) in cells {
             let addr = Addr { sheet: id, at };
+            // What the copy's formulas read on their own sheet is on the
+            // copy.
+            if let Content::Formula(f) = &mut cell.content {
+                f.deps = self.dependencies(id, Some(at), &f.expr);
+            }
             self.put(addr, cell);
             touched.push(addr);
         }
@@ -915,7 +974,9 @@ impl Book {
 
     /// Formula cells (on any sheet) that read anything on `sheet`, sorted.
     fn formulas_reading(&self, sheet: SheetId) -> Vec<Addr> {
-        self.dependents.formulas_reading(sheet)
+        let mut out = self.dependents.formulas_reading(sheet);
+        self.every_copy_in_runs(&mut out);
+        out
     }
 
     fn data(&self, sheet: SheetId) -> Option<&SheetData> {
@@ -951,8 +1012,10 @@ impl Book {
     }
 
     /// The raw text the user entered in a cell, including any leading `=`.
-    pub fn input(&self, sheet: SheetId, at: CellRef) -> Option<&str> {
-        self.cell(Addr { sheet, at }).map(|c| c.input.as_str())
+    /// Made for the occasion for a formula sharing its tree with copies
+    /// beside it, so held by value then.
+    pub fn input(&self, sheet: SheetId, at: CellRef) -> Option<Cow<'_, str>> {
+        self.cell(Addr { sheet, at }).map(Cell::input)
     }
 
     pub fn is_occupied(&self, sheet: SheetId, at: CellRef) -> bool {
@@ -970,6 +1033,26 @@ impl Book {
     /// that is what the cell holds. Its input is `=` followed by the text.
     pub fn kept_formula(&self, sheet: SheetId, at: CellRef) -> Option<&KeptFormula> {
         self.cell(Addr { sheet, at }).and_then(Cell::kept)
+    }
+
+    /// How many formulas on `sheet` share their tree with copies of them
+    /// beside them, rather than keeping one of their own (see
+    /// `book/copies.rs`). For measuring.
+    pub fn shared_formula_cells(&self, sheet: SheetId) -> usize {
+        self.grid(sheet).map_or(0, |g| {
+            g.cells
+                .values()
+                .filter(|c| matches!(c.content, Content::Copy(_)))
+                .count()
+        })
+    }
+
+    /// Whether the formula in a cell shares its tree with copies of it
+    /// beside it (see `book/copies.rs`), and so reads only plain cells
+    /// and ranges.
+    pub fn is_shared_formula(&self, sheet: SheetId, at: CellRef) -> bool {
+        self.cell(Addr { sheet, at })
+            .is_some_and(|c| matches!(c.content, Content::Copy(_)))
     }
 
     pub fn has_formulas(&self, sheet: SheetId) -> bool {
@@ -1047,7 +1130,7 @@ impl Book {
             .spills
             .anchor_of(Addr { sheet, at })
             .unwrap_or(Addr { sheet, at });
-        let (rows, cols) = self.cell(anchor)?.formula()?.fixed?;
+        let (rows, cols) = self.cell(anchor)?.formula()?.fixed()?;
         let range = CellRange::new(
             anchor.at,
             anchor.at.offset(i64::from(rows) - 1, i64::from(cols) - 1),
@@ -1106,8 +1189,11 @@ impl Book {
         at: CellRef,
         input: &str,
     ) -> Result<(), FormulaError> {
-        let content = self.content_of(input)?;
         let addr = Addr { sheet, at };
+        let content = match self.copy_of_neighbour(addr, input) {
+            Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
+            None => self.content_of(input)?,
+        };
         self.write(addr, input, content);
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
@@ -1154,10 +1240,7 @@ impl Book {
                 .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
             previous.push((*sheet, *at, old));
             match input {
-                CellInput::Typed(input) => {
-                    let content = self.lenient_content(input);
-                    self.write(addr, input, content);
-                }
+                CellInput::Typed(input) => self.write_input(addr, input),
                 CellInput::Kept(kept) => {
                     let input = format!("={}", kept.formula);
                     let content = Some((Content::Kept(Box::new(kept.clone())), None));
@@ -1206,11 +1289,11 @@ impl Book {
     }
 
     /// The raw inputs of occupied cells in `range`, in row-major order.
-    pub fn inputs_in(&self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, &str)> {
+    pub fn inputs_in(&self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, Cow<'_, str>)> {
         self.grid(sheet)
             .into_iter()
             .flat_map(|g| g.cells.range(range))
-            .map(|(at, c)| (at, c.input.as_str()))
+            .map(|(at, c)| (at, c.input()))
             .collect()
     }
 
@@ -1309,21 +1392,55 @@ impl Book {
             .unwrap_or_else(|_| Some((Content::Value(CellValue::Text(input.to_owned())), None)))
     }
 
+    /// Writes text as typed, or as a rewrite of a formula's references
+    /// made it, without recalculating: a copy of a neighbour's formula
+    /// shares its tree, and anything else is parsed (see
+    /// [`Book::lenient_content`]).
+    fn write_input(&mut self, addr: Addr, input: &str) {
+        let content = match self.copy_of_neighbour(addr, input) {
+            Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
+            None => self.lenient_content(input),
+        };
+        self.write(addr, input, content);
+    }
+
     /// Replaces a cell's content and dependency links, without recalculating.
     fn write(&mut self, addr: Addr, input: &str, content: Option<(Content, Option<NumberFormat>)>) {
         self.remove(addr);
         let Some((mut content, mut implicit)) = content else {
             return;
         };
-        if let Content::Formula(f) = &mut content {
-            f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
-            let deps = f.deps.clone();
-            self.link(addr, &deps);
-            implicit = self.infer_format(addr.sheet, &f.expr);
+        match &mut content {
+            Content::Formula(f) => {
+                f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
+                let deps = f.deps.clone();
+                self.link(addr, &deps);
+                implicit = self.infer_format(addr.sheet, &f.expr);
+            }
+            Content::Copy(c) => {
+                let expr = c.expr();
+                #[cfg(debug_assertions)]
+                {
+                    let parsed = input
+                        .strip_prefix('=')
+                        .and_then(|src| formula::parse_with(src, &|n| self.sheet_by_name(n)).ok());
+                    debug_assert_eq!(parsed.as_ref(), Some(&*expr), "a copy parses as its tree");
+                }
+                implicit = self.infer_format(addr.sheet, &expr);
+                drop(expr);
+                let (tree, offset) = (c.tree.clone(), c.offset);
+                self.join_run(addr, &tree, offset);
+            }
+            _ => {}
         }
         if let Some(grid) = self.grid_mut(addr.sheet) {
+            // A copy's text is its tree's.
+            let text = match content {
+                Content::Copy(_) => String::new(),
+                _ => input.to_owned(),
+            };
             let cell = Cell {
-                input: input.to_owned(),
+                text,
                 content,
                 implicit,
             };
@@ -1697,10 +1814,18 @@ impl Book {
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
         self.restore_pivots(pivots);
+        // The copies put back join their runs together.
+        let back: FastSet<CellRef> = before.iter().map(|(addr, _)| addr.at).collect();
+        self.leave_runs_where(sheet, |at| back.contains(&at));
+        let mut rejoin = Vec::new();
         for (addr, cell) in before {
-            self.put(addr, cell);
+            if let Content::Copy(c) = &cell.content {
+                rejoin.push((addr, c.tree.clone(), c.offset));
+            }
+            self.put_cell(addr, cell, false);
             touched.push(addr);
         }
+        self.join_runs(rejoin);
         if !self.names.is_empty() {
             touched.extend(self.relink_name_users());
         }
@@ -1722,15 +1847,15 @@ impl Book {
             // References that all end before the edit read the same cells
             // afterwards, in the same words.
             let reaches = cell.formula().is_some_and(|f| {
-                f.deps.iter().any(|(s, r)| {
+                f.deps(addr.sheet).iter().any(|(s, r)| {
                     *s == sheet && edit.axis.of(r.start).max(edit.axis.of(r.end)) >= edit.start
                 })
             });
             if !reaches {
                 continue;
             }
-            let input = &cell.input;
-            let src = input.strip_prefix('=').unwrap_or(input);
+            let input = cell.input();
+            let src = input.strip_prefix('=').unwrap_or(&input);
             let on_edited_sheet = |name: Option<&str>| match name {
                 None => addr.sheet == sheet,
                 Some(name) => self.sheet_by_name(name) == Some(sheet),
@@ -1797,12 +1922,15 @@ impl Book {
         // spills on the sheet, every formula reading a moving cell is among
         // `readers` already.
         let spills_here = self.calc.spills.anchors_on(sheet).next().is_some();
-        let mut moving: Vec<(CellRef, Vec<(SheetId, CellRange)>)> = Vec::new();
+        // Copies are relinked through their runs, not their references.
+        type Deps = Vec<(SheetId, CellRange)>;
+        let mut moving: Vec<(CellRef, Option<Deps>)> = Vec::new();
         let mut values: Vec<CellRef> = Vec::new();
         if let Some(grid) = self.grid(sheet) {
             for (at, cell) in grid.cells.range(lines_from(edit.axis, edit.start)) {
                 match cell.formula() {
-                    Some(f) => moving.push((at, f.deps.clone())),
+                    Some(FormulaOf::Own(f)) => moving.push((at, Some(f.deps.clone()))),
+                    Some(FormulaOf::Copy(_)) => moving.push((at, None)),
                     None if spills_here => values.push(at),
                     None => {}
                 }
@@ -1810,18 +1938,26 @@ impl Book {
         }
         let mut in_place: Vec<Addr> = rewrites.keys().filter(|a| !moved(a)).copied().collect();
         in_place.sort_unstable();
+        // The copies that move leave their runs together.
+        self.leave_runs_where(sheet, |at| edit.axis.of(at) >= edit.start);
         for &addr in &in_place {
-            let deps = self
-                .cell(addr)
-                .and_then(Cell::formula)
-                .map(|f| f.deps.clone());
-            self.unlink(addr, &deps.unwrap_or_default());
+            match self.cell(addr).and_then(Cell::formula) {
+                Some(FormulaOf::Own(f)) => {
+                    let deps = f.deps.clone();
+                    self.unlink(addr, &deps);
+                }
+                Some(FormulaOf::Copy(_)) => self.leave_run(addr),
+                None => {}
+            }
             self.calc.forget(addr);
             self.calc.spills.vacated(addr);
         }
         for (at, deps) in &moving {
             let addr = Addr { sheet, at: *at };
-            self.unlink(addr, deps);
+            match deps {
+                Some(deps) => self.unlink(addr, deps),
+                None => self.leave_run(addr),
+            }
             self.calc.forget(addr);
         }
         if spills_here {
@@ -1847,19 +1983,27 @@ impl Book {
             .filter(|a| !moved(a) && !rewrites.contains_key(*a))
             .copied()
             .collect();
+        let mut rewritten = Vec::with_capacity(rewrites.len());
+        let mut rejoin = Vec::new();
         for (at, deps) in moving {
             let from = Addr { sheet, at };
             let Some(to) = edit.map_cell(at) else {
                 continue;
             };
             let to = Addr { sheet, at: to };
-            match rewrites.remove(&from) {
-                Some(input) => {
+            match (rewrites.remove(&from), deps) {
+                (Some(input), _) => {
                     if let Some(old) = self.rewrite_formula(to, input) {
                         before.push((from, old));
                     }
+                    rewritten.push(to);
                 }
-                None => self.link(to, &deps),
+                (None, Some(deps)) => self.link(to, &deps),
+                (None, None) => {
+                    if let Some(Content::Copy(c)) = self.cell(to).map(|c| &c.content) {
+                        rejoin.push((to, c.tree.clone(), c.offset));
+                    }
+                }
             }
             touched.push(to);
         }
@@ -1868,8 +2012,23 @@ impl Book {
             if let Some(old) = self.rewrite_formula(addr, input) {
                 before.push((addr, old));
             }
+            rewritten.push(addr);
             touched.push(addr);
         }
+        self.join_runs(rejoin);
+        // With every other formula linked again, rewritten copies share
+        // again, and the rest are linked by what they read.
+        rewritten.sort_unstable();
+        let mut shared = Vec::new();
+        for addr in rewritten {
+            if let Some(copy) = self.share_if_copy(addr) {
+                shared.push(copy);
+            } else if let Some(Content::Formula(f)) = self.cell(addr).map(|c| &c.content) {
+                let deps = f.deps.clone();
+                self.link(addr, &deps);
+            }
+        }
+        self.join_runs(shared);
         touched.extend(
             values
                 .into_iter()
@@ -1879,26 +2038,26 @@ impl Book {
         (before, touched)
     }
 
-    /// Replaces an unlinked formula with `input` where it is, linking the
-    /// new one, and returns the cell as it was. Its references moved, not
-    /// what it computes, so it keeps the format it had, and the block it
-    /// fills.
+    /// Replaces an unlinked formula with `input` where it is, leaving the
+    /// new one unlinked, and returns the cell as it was. Its references
+    /// moved, not what it computes, so it keeps the format it had, and the
+    /// block it fills.
     fn rewrite_formula(&mut self, addr: Addr, input: String) -> Option<Cell> {
         let old = self.cell(addr)?;
         let implicit = old.implicit.clone();
-        let fixed = old.formula().and_then(|f| f.fixed);
+        let fixed = old.formula().and_then(FormulaOf::fixed);
+        // Not shared yet: its neighbours may be unlinked while their lines
+        // move (see `Book::share_if_copy`).
         let (mut content, _) = self.lenient_content(&input)?;
         if let Content::Formula(f) = &mut content {
             f.fixed = fixed;
             f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
-            let deps = f.deps.clone();
-            self.link(addr, &deps);
         }
         let cell = self.cell_mut(addr)?;
         Some(std::mem::replace(
             cell,
             Cell {
-                input,
+                text: input,
                 content,
                 implicit,
             },
@@ -1955,7 +2114,10 @@ impl Book {
         self.lookups.invalidate(addr.sheet, addr.at);
         let cell = self.grid_mut(addr.sheet)?.cells.remove(&addr.at)?;
         if let Some(f) = cell.formula() {
-            self.unlink(addr, &f.deps);
+            match f {
+                FormulaOf::Own(f) => self.unlink(addr, &f.deps),
+                FormulaOf::Copy(_) => self.leave_run(addr),
+            }
             self.calc.forget(addr);
             // Its spill, if it had one, is gone.
             self.forget_spilled_lookups();
@@ -1974,10 +2136,19 @@ impl Book {
 
     /// Stores a cell as it is, linking its formula, without recalculating.
     fn put(&mut self, addr: Addr, cell: Cell) {
+        self.put_cell(addr, cell, true);
+    }
+
+    /// [`Book::put`], leaving a copy out of the runs unless `join`.
+    fn put_cell(&mut self, addr: Addr, cell: Cell, join: bool) {
         self.remove(addr);
-        if let Some(f) = cell.formula() {
-            let deps = f.deps.clone();
-            self.link(addr, &deps);
+        match &cell.content {
+            Content::Formula(f) => {
+                let deps = f.deps.clone();
+                self.link(addr, &deps);
+            }
+            Content::Copy(c) if join => self.join_run(addr, &c.tree, c.offset),
+            _ => {}
         }
         if let Some(grid) = self.grid_mut(addr.sheet) {
             grid.cells.insert(addr.at, cell);
@@ -2000,6 +2171,7 @@ impl Book {
     fn dependents_of(&self, addr: Addr) -> Vec<Addr> {
         let mut out = Vec::new();
         self.dependents.readers_of(addr, &mut out);
+        self.expand_runs(addr, &mut out);
         self.calc.readers_of(addr, &mut out);
         out.sort_unstable();
         out.dedup();
@@ -2059,7 +2231,9 @@ impl CellSource for Book {
     fn formula_text(&self, sheet: SheetId, at: CellRef) -> Option<String> {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
-            Content::Formula(_) | Content::Kept(_) => Some(cell.input.clone()),
+            Content::Formula(_) | Content::Copy(_) | Content::Kept(_) => {
+                Some(cell.input().into_owned())
+            }
             Content::Value(_) | Content::Rich(_) => None,
         }
     }
@@ -2163,7 +2337,7 @@ mod tests {
         let a1 = at("A1");
         book.set_input(S, a1, "3.5").unwrap();
         assert_eq!(book.get(S, a1), Some(&CellValue::Number(3.5)));
-        assert_eq!(book.input(S, a1), Some("3.5"));
+        assert_eq!(book.input(S, a1).as_deref(), Some("3.5"));
         book.set_input(S, a1, "").unwrap();
         assert!(book.is_empty());
     }
@@ -2171,8 +2345,8 @@ mod tests {
     #[test]
     fn keeps_raw_input() {
         let book = book(&[("A1", "3.50"), ("B1", "=A1*2")]);
-        assert_eq!(book.input(S, at("A1")), Some("3.50"));
-        assert_eq!(book.input(S, at("B1")), Some("=A1*2"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("3.50"));
+        assert_eq!(book.input(S, at("B1")).as_deref(), Some("=A1*2"));
         assert!(book.is_formula(S, at("B1")));
         assert_eq!(show(&book, "B1"), "7");
     }
@@ -2198,13 +2372,12 @@ mod tests {
         assert_eq!(show(&book, "B1"), "#VALUE!");
         // Undoing restores the original values, even for repeated cells.
         book.apply_inputs(&previous);
-        assert_eq!(book.input(S, at("A1")), Some("1"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("1"));
         assert_eq!(book.input(S, at("A2")), None);
         assert_eq!(show(&book, "B1"), "1");
-        assert_eq!(
-            book.inputs_in(S, CellRange::new(at("A1"), at("B9"))),
-            [(at("A1"), "1"), (at("B1"), "=A1+A2")]
-        );
+        let inputs = book.inputs_in(S, CellRange::new(at("A1"), at("B9")));
+        let inputs: Vec<(CellRef, &str)> = inputs.iter().map(|(at, i)| (*at, &**i)).collect();
+        assert_eq!(inputs, [(at("A1"), "1"), (at("B1"), "=A1+A2")]);
     }
 
     #[test]
@@ -2508,12 +2681,12 @@ mod tests {
         let undo = book
             .edit_lines(S, LineEdit::insert(Axis::Rows, 1, 2))
             .unwrap();
-        assert_eq!(book.input(S, at("A5")), Some("3"));
-        assert_eq!(book.input(S, at("B1")), Some("=SUM(A1:A5)"));
-        assert_eq!(book.input(S, at("B4")), Some("=A5*10"));
-        assert_eq!(book.input(S, at("B5")), Some("=$A$1+A4"));
+        assert_eq!(book.input(S, at("A5")).as_deref(), Some("3"));
+        assert_eq!(book.input(S, at("B1")).as_deref(), Some("=SUM(A1:A5)"));
+        assert_eq!(book.input(S, at("B4")).as_deref(), Some("=A5*10"));
+        assert_eq!(book.input(S, at("B5")).as_deref(), Some("=$A$1+A4"));
         assert_eq!(
-            book.input(other, at("A1")),
+            book.input(other, at("A1")).as_deref(),
             Some("=Sheet1!A5+SUM(Sheet1!A1:A5)")
         );
         assert_eq!(show(&book, "A5"), "3.00", "stored formats move too");
@@ -2558,13 +2731,17 @@ mod tests {
         let undo = book
             .edit_lines(S, LineEdit::delete(Axis::Rows, 1, 2)) // rows 2 and 3
             .unwrap();
-        assert_eq!(book.input(S, at("A2")), Some("4"));
-        assert_eq!(book.input(S, at("B1")), Some("=SUM(A1:A2)"));
+        assert_eq!(book.input(S, at("A2")).as_deref(), Some("4"));
+        assert_eq!(book.input(S, at("B1")).as_deref(), Some("=SUM(A1:A2)"));
         assert_eq!(show(&book, "B1"), "5");
-        assert_eq!(book.input(S, at("B2")), Some("=A2+A1"), "B4 moved up");
-        assert_eq!(book.input(S, at("C1")), Some("=SUM(#REF!)"));
+        assert_eq!(
+            book.input(S, at("B2")).as_deref(),
+            Some("=A2+A1"),
+            "B4 moved up"
+        );
+        assert_eq!(book.input(S, at("C1")).as_deref(), Some("=SUM(#REF!)"));
         assert_eq!(show(&book, "C1"), "#REF!");
-        assert_eq!(book.input(S, at("D1")), Some("=SUM(A2:A2)"));
+        assert_eq!(book.input(S, at("D1")).as_deref(), Some("=SUM(A2:A2)"));
         assert_eq!(
             show(&book, "A2"),
             "4.0",
@@ -2586,15 +2763,15 @@ mod tests {
 
         // Redoing gives the same result as the first time.
         let undo = book.edit_lines(sheet, edit).unwrap();
-        assert_eq!(book.input(S, at("D1")), Some("=SUM(A2:A2)"));
+        assert_eq!(book.input(S, at("D1")).as_deref(), Some("=SUM(A2:A2)"));
         book.undo_lines(undo);
 
         // Deleting column A breaks everything that read it; widths move left.
         let undo = book
             .edit_lines(S, LineEdit::delete(Axis::Cols, 0, 1))
             .unwrap();
-        assert_eq!(book.input(S, at("A1")), Some("=SUM(#REF!)"));
-        assert_eq!(book.input(S, at("A4")), Some("=#REF!+#REF!"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("=SUM(#REF!)"));
+        assert_eq!(book.input(S, at("A4")).as_deref(), Some("=#REF!+#REF!"));
         assert_eq!(book.col_width(S, 1), Some(20.));
         assert_eq!(book.col_width(S, 2), None);
         book.undo_lines(undo);
@@ -2693,7 +2870,7 @@ mod tests {
         // Inserting columns is fine: nothing sits in the last column.
         book.edit_lines(S, LineEdit::insert(Axis::Cols, 0, 3))
             .unwrap();
-        assert_eq!(book.input(S, at("D1048576")), Some("x"));
+        assert_eq!(book.input(S, at("D1048576")).as_deref(), Some("x"));
     }
 
     #[test]
@@ -2701,11 +2878,17 @@ mod tests {
         let mut book = book(&[("A5", "5"), ("B1", "=SUM(A1:A1048576)")]);
         book.edit_lines(S, LineEdit::insert(Axis::Rows, 0, 2))
             .unwrap();
-        assert_eq!(book.input(S, at("B3")), Some("=SUM(A1:A1048576)"));
+        assert_eq!(
+            book.input(S, at("B3")).as_deref(),
+            Some("=SUM(A1:A1048576)")
+        );
         assert_eq!(show(&book, "B3"), "5");
         book.edit_lines(S, LineEdit::delete(Axis::Rows, 0, 1))
             .unwrap();
-        assert_eq!(book.input(S, at("B2")), Some("=SUM(A1:A1048576)"));
+        assert_eq!(
+            book.input(S, at("B2")).as_deref(),
+            Some("=SUM(A1:A1048576)")
+        );
         book.set_input(S, at("A1"), "1").unwrap();
         assert_eq!(show(&book, "B2"), "6");
     }
@@ -2719,7 +2902,10 @@ mod tests {
         book.set_input(S, at("A1"), "=Sheet2!A1+1").unwrap();
 
         book.rename_sheet(data, "Inputs 2026").unwrap();
-        assert_eq!(book.input(S, at("A1")), Some("='Inputs 2026'!A1+1"));
+        assert_eq!(
+            book.input(S, at("A1")).as_deref(),
+            Some("='Inputs 2026'!A1+1")
+        );
         assert_eq!(show(&book, "A1"), "8");
         assert_eq!(book.sheet_by_name("inputs 2026"), Some(data));
 
@@ -2743,7 +2929,7 @@ mod tests {
         assert_eq!(book.sheet_name(middle), "Sheet3");
 
         book.remove_sheet(data).unwrap();
-        assert_eq!(book.input(S, at("A1")), Some("=#REF!+1"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("=#REF!+1"));
         assert_eq!(show(&book, "A1"), "#REF!");
         book.remove_sheet(middle).unwrap();
         assert_eq!(book.remove_sheet(S), Err(SheetError::LastSheet));
@@ -2762,7 +2948,7 @@ mod tests {
         let removed = book.take_sheet(data).unwrap();
         assert_eq!((removed.id(), removed.name()), (data, "Data"));
         assert_eq!(book.sheet_ids(), [S, last]);
-        assert_eq!(book.input(S, at("A1")), Some("=#REF!+1"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("=#REF!+1"));
 
         book.restore_sheet(removed);
         assert_eq!(
@@ -2770,8 +2956,8 @@ mod tests {
             [S, data, last],
             "back in its place, with its id"
         );
-        assert_eq!(book.input(data, at("A2")), Some("=A1*2"));
-        assert_eq!(book.input(S, at("A1")), Some("=Data!A2+1"));
+        assert_eq!(book.input(data, at("A2")).as_deref(), Some("=A1*2"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("=Data!A2+1"));
         assert_eq!(
             show(&book, "A1"),
             "15",
@@ -2823,7 +3009,7 @@ mod tests {
             previous,
             vec![(S, at("A1"), CellInput::Typed(String::new()))]
         );
-        assert_eq!(book.input(S, at("A1")), Some("=A:A B1:B9"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("=A:A B1:B9"));
         assert_eq!(book.get(S, at("A1")), Some(&CellValue::Number(21.)));
         assert_eq!(book.display(S, at("A1")).as_deref(), Some("21"));
         assert_eq!(book.get(S, at("B1")), Some(&CellValue::Number(42.)));
@@ -2848,7 +3034,10 @@ mod tests {
         assert!(book.kept_formula(S, at("A1")).is_none());
         let redo = book.apply_inputs(&previous);
         assert_eq!(redo, vec![(S, at("A1"), CellInput::Typed("7".into()))]);
-        assert_eq!(book.input(S, at("A1")), Some("=Sheet1:Sheet3!A1"));
+        assert_eq!(
+            book.input(S, at("A1")).as_deref(),
+            Some("=Sheet1:Sheet3!A1")
+        );
         assert_eq!(book.get(S, at("A1")), Some(&CellValue::Text("x".into())));
         // Clearing it undoes the same way.
         let previous = book.apply(&[(S, at("A1"), String::new())]);
@@ -2863,8 +3052,8 @@ mod tests {
         book.apply_inputs(&[(S, at("B1"), kept("A:A", CellValue::Number(1.)))]);
         let range = CellRange::new(at("A1"), at("B2"));
         book.sort(S, range, &[SortKey::ascending(0)]).unwrap();
-        assert_eq!(book.input(S, at("A1")), Some("a"));
-        assert_eq!(book.input(S, at("B2")), Some("=A:A"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("a"));
+        assert_eq!(book.input(S, at("B2")).as_deref(), Some("=A:A"));
         assert_eq!(book.get(S, at("B2")), Some(&CellValue::Number(1.)));
         assert!(book.kept_formula(S, at("B2")).is_some());
     }

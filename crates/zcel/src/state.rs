@@ -580,7 +580,7 @@ impl GridState {
         self.book.get(self.sheet, at)
     }
 
-    pub fn input(&self, at: CellRef) -> Option<&str> {
+    pub fn input(&self, at: CellRef) -> Option<std::borrow::Cow<'_, str>> {
         self.book.input(self.sheet, at)
     }
 
@@ -977,11 +977,14 @@ impl GridState {
         }
         if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
             let formula = self.input(block.start).unwrap_or_default();
-            let formula = self.formula_locale.localize_input(formula);
+            let formula = self.formula_locale.localize_input(&formula);
             return Cow::Owned(format!("{{{formula}}}"));
         }
-        self.formula_locale
-            .localize_input(self.input(self.active).unwrap_or_default())
+        let input = self.input(self.active).unwrap_or_default();
+        match self.formula_locale.localize_input(&input) {
+            Cow::Owned(text) => Cow::Owned(text),
+            Cow::Borrowed(_) => input,
+        }
     }
 
     /// The language formulas are shown and typed in, for the dialogs
@@ -2230,7 +2233,7 @@ impl GridState {
                     return;
                 }
                 let input = self.input(self.active).unwrap_or_default();
-                let text = self.formula_locale.localize_input(input).into_owned();
+                let text = self.formula_locale.localize_input(&input).into_owned();
                 self.editor = Some(Editor::new(
                     &text,
                     EditKind::Edit,
@@ -2855,7 +2858,7 @@ mod tests {
         assert_eq!(s.kept_formula(at("A1")), None);
         s.undo();
         assert_eq!(s.kept_formula(at("A1")), Some(&kept));
-        assert_eq!(s.input(at("A1")), Some("=SUM(A:A)"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=SUM(A:A)"));
         s.redo();
         assert_eq!(s.value(at("A1")), Some(&CellValue::Number(4.)));
     }
@@ -2878,7 +2881,7 @@ mod tests {
         s.set_cell(at("A1"), "old").unwrap();
         s.type_text("n");
         s.confirm(true);
-        assert_eq!(s.input(at("A1")), Some("n"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("n"));
     }
 
     #[test]
@@ -2887,7 +2890,7 @@ mod tests {
         s.set_cell(at("A1"), "keep").unwrap();
         s.type_text("x");
         s.cancel();
-        assert_eq!(s.input(at("A1")), Some("keep"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("keep"));
         assert_eq!(s.active(), at("A1"));
     }
 
@@ -2896,7 +2899,7 @@ mod tests {
         let mut s = state();
         s.type_text("a");
         s.arrow(Direction::Right, false);
-        assert_eq!(s.input(at("A1")), Some("a"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("a"));
         assert_eq!(s.active(), at("B1"));
 
         s.select(at("A1"), false);
@@ -2906,7 +2909,7 @@ mod tests {
         assert_eq!(s.formula_text(), "ba");
         s.arrow(Direction::Down, false); // commits a single-line entry
         assert_eq!(s.active(), at("A2"));
-        assert_eq!(s.input(at("A1")), Some("ba"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("ba"));
     }
 
     #[test]
@@ -2934,7 +2937,7 @@ mod tests {
         s.arrow(Direction::Down, true); // no line below: selects to the end
         assert_eq!(s.editor().unwrap().buffer.cursor(), 6);
         s.arrow(Direction::Down, false);
-        assert_eq!(s.input(at("A1")), Some("ox\ntwo"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("ox\ntwo"));
         assert_eq!(s.active(), at("A2"));
         // A line break turns on Wrap Text, undone along with the entry.
         assert!(s.style_at(at("A1")).wraps());
@@ -2961,7 +2964,7 @@ mod tests {
         assert_eq!(s.editor().unwrap().buffer.selected_text(), "=SUM(A1:B2");
         s.cancel();
         s.delete_word_back();
-        assert_eq!(s.input(at("A1")), Some("=SUM(A1:B2)"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=SUM(A1:B2)"));
     }
 
     #[test]
@@ -3026,7 +3029,7 @@ mod tests {
         s.backspace();
         assert_eq!(s.mode_label(), "Enter");
         s.cancel(); // Escape keeps the content
-        assert_eq!(s.input(at("B1")), Some("x"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("x"));
         s.backspace();
         s.confirm(true);
         assert!(s.book.is_empty());
@@ -3160,7 +3163,7 @@ mod tests {
         // After a finished reference nothing fits, so the arrow commits and moves.
         s.arrow(Direction::Down, false);
         assert_eq!(s.active(), at("C4"));
-        assert_eq!(s.input(at("C3")), Some("=B2:B3*2+D3 "));
+        assert_eq!(s.input(at("C3")).as_deref(), Some("=B2:B3*2+D3 "));
     }
 
     #[test]
@@ -3179,7 +3182,7 @@ mod tests {
         s.type_text("text");
         s.click(at("D4"), false);
         assert_eq!(s.active(), at("D4"));
-        assert_eq!(s.input(at("A2")), Some("text"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("text"));
     }
 
     #[test]
@@ -3205,7 +3208,7 @@ mod tests {
         assert!(s.book.is_empty());
 
         s.undo();
-        assert_eq!(s.input(at("A2")), Some("=A1*2"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("=A1*2"));
         assert_eq!(s.selection().to_string(), "A1:A2");
         s.undo();
         assert_eq!(s.input(at("A2")), None);
@@ -3249,8 +3252,8 @@ mod tests {
 
         s.select(at("D5"), false);
         s.paste(Some("1\t1\n2\t"));
-        assert_eq!(s.input(at("E5")), Some("=D5*$A$1"));
-        assert_eq!(s.input(at("D6")), Some("2"));
+        assert_eq!(s.input(at("E5")).as_deref(), Some("=D5*$A$1"));
+        assert_eq!(s.input(at("D6")).as_deref(), Some("2"));
         assert_eq!(s.selection().to_string(), "D5:E6");
         // Copy marquee survives a paste, so it can be pasted again.
         assert!(s.clip_range().is_some());
@@ -3259,7 +3262,7 @@ mod tests {
         s.select(at("G1"), false);
         s.select(at("H4"), true);
         s.paste(None);
-        assert_eq!(s.input(at("H3")), Some("=G3*$A$1"));
+        assert_eq!(s.input(at("H3")).as_deref(), Some("=G3*$A$1"));
         s.undo();
         assert_eq!(s.input(at("H3")), None);
     }
@@ -3274,10 +3277,10 @@ mod tests {
         s.select(at("B3"), false);
         s.paste(None);
         assert_eq!(s.input(at("B1")), None);
-        assert_eq!(s.input(at("B3")), Some("=A1+1"));
+        assert_eq!(s.input(at("B3")).as_deref(), Some("=A1+1"));
         assert_eq!(s.clip_range(), None);
         s.undo();
-        assert_eq!(s.input(at("B1")), Some("=A1+1"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=A1+1"));
         assert_eq!(s.input(at("B3")), None);
     }
 
@@ -3287,8 +3290,8 @@ mod tests {
         s.set_cell(at("B2"), "old").unwrap();
         s.select(at("A2"), false);
         s.paste(Some("name\tqty\n\"a, b\"\t\n=1+1\t3\n"));
-        assert_eq!(s.input(at("B2")), Some("qty"));
-        assert_eq!(s.input(at("A3")), Some("a, b"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("qty"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("a, b"));
         assert_eq!(s.input(at("B3")), None, "blank in the paste clears");
         assert_eq!(s.value(at("A4")), Some(&CellValue::Number(2.0)));
         assert_eq!(s.selection().to_string(), "A2:B4");
@@ -3628,7 +3631,7 @@ mod tests {
         assert_eq!(s.sheet(), first);
         assert_eq!(s.input(at("A1")), None);
         s.redo();
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
     }
 
     #[test]
@@ -3652,7 +3655,7 @@ mod tests {
         );
         assert_eq!(s.sheet(), second, "and it is shown");
         s.redo();
-        assert_eq!(s.input(at("A1")), Some("5"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("5"));
     }
 
     #[test]
@@ -3668,10 +3671,16 @@ mod tests {
         s.switch_sheet(first);
         s.rename_sheet("Data").unwrap();
         assert_eq!(s.book.sheet_name(first), "Data");
-        assert_eq!(s.book.input(second, at("A1")), Some("=Data!A1*2"));
+        assert_eq!(
+            s.book.input(second, at("A1")).as_deref(),
+            Some("=Data!A1*2")
+        );
         s.undo();
         assert_eq!(s.book.sheet_name(first), "Sheet1");
-        assert_eq!(s.book.input(second, at("A1")), Some("=Sheet1!A1*2"));
+        assert_eq!(
+            s.book.input(second, at("A1")).as_deref(),
+            Some("=Sheet1!A1*2")
+        );
         s.undo();
         assert_eq!(
             s.book.input(second, at("A1")),
@@ -3681,7 +3690,10 @@ mod tests {
         s.redo();
         s.redo();
         assert_eq!(s.book.sheet_name(first), "Data");
-        assert_eq!(s.book.input(second, at("A1")), Some("=Data!A1*2"));
+        assert_eq!(
+            s.book.input(second, at("A1")).as_deref(),
+            Some("=Data!A1*2")
+        );
     }
 
     #[test]
@@ -3695,7 +3707,7 @@ mod tests {
         s.confirm(true);
         s.remove_sheet().unwrap();
         assert_eq!(s.sheet(), first);
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         s.undo();
         assert_eq!(
             s.input(at("A1")),
@@ -3718,11 +3730,11 @@ mod tests {
         }
         assert!(!s.can_undo());
         assert_eq!(
-            s.input(at("A1")),
+            s.input(at("A1")).as_deref(),
             Some("0"),
             "the oldest steps are kept as done"
         );
-        assert_eq!(s.input(at("A21")), None);
+        assert_eq!(s.input(at("A21")).as_deref(), None);
     }
 
     #[test]
@@ -3735,11 +3747,11 @@ mod tests {
         let second = s.sheet();
         assert_eq!(s.clip_range(), None, "marquee only shows on its own sheet");
         s.paste(None);
-        assert_eq!(s.input(at("A1")), Some("moved"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("moved"));
         assert_eq!(s.book.input(first, at("A1")), None);
         s.undo();
         assert_eq!(s.sheet(), second);
-        assert_eq!(s.book.input(first, at("A1")), Some("moved"));
+        assert_eq!(s.book.input(first, at("A1")).as_deref(), Some("moved"));
     }
 
     #[test]
@@ -3763,7 +3775,7 @@ mod tests {
         s.cycle_sheet(1);
         s.remove_sheet().unwrap();
         assert_eq!(s.sheet(), first);
-        assert_eq!(s.input(at("A1")), Some("=#REF!*2"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=#REF!*2"));
         assert_eq!(s.remove_sheet(), Err(SheetError::LastSheet));
     }
 
@@ -3780,8 +3792,8 @@ mod tests {
         }
         s.select_rows(1, false);
         s.insert_lines(Axis::Rows).unwrap();
-        assert_eq!(s.input(at("A3")), Some("2"));
-        assert_eq!(s.input(at("B1")), Some("=SUM(A1:A3)"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("2"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=SUM(A1:A3)"));
         assert_eq!(
             s.selection().to_string(),
             "2:2",
@@ -3791,20 +3803,20 @@ mod tests {
         s.select(at("B1"), false);
         s.select(at("C1"), true);
         s.delete_lines(Axis::Cols).unwrap();
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         assert_eq!(s.book.len(s.sheet()), 2);
 
         s.undo();
-        assert_eq!(s.input(at("C1")), Some("=A3"));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("=A3"));
         assert_eq!(s.selection().to_string(), "B1:C1");
         s.undo();
-        assert_eq!(s.input(at("A2")), Some("2"));
-        assert_eq!(s.input(at("B1")), Some("=SUM(A1:A2)"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("2"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=SUM(A1:A2)"));
         assert_eq!(s.selection().to_string(), "2:2");
         s.redo();
-        assert_eq!(s.input(at("C1")), Some("=A3"));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("=A3"));
         s.redo();
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         assert!(!s.is_occupied(at("C1")));
 
         // A refused insert changes nothing and records nothing.
@@ -3842,7 +3854,7 @@ mod tests {
         let copy = s.sheet();
         assert_ne!(copy, first);
         assert_eq!(s.book.sheet_name(copy), "Sheet1 (2)");
-        assert_eq!(s.input(at("A1")), Some("=1+1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=1+1"));
         assert_eq!(s.value(at("A1")), Some(&CellValue::Number(2.)));
         assert!(s.style_at(at("A1")).bold);
         assert_eq!(s.book.sheet_ids(), [first, copy]);

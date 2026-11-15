@@ -379,7 +379,7 @@ impl GridState {
     /// Enters a value chosen from the active cell's dropdown, as one
     /// undoable step.
     pub fn pick_choice(&mut self, value: &str) {
-        if self.editor.is_some() || self.input(self.active) == Some(value) {
+        if self.editor.is_some() || self.input(self.active).as_deref() == Some(value) {
             return;
         }
         self.clip = None;
@@ -477,7 +477,7 @@ mod tests {
         assert!(alert.text().1.unwrap().ends_with("Continue?"));
         s.resolve_alert(AlertChoice::Accept);
         // Kept, and Enter's move down happens.
-        assert_eq!(s.input(at("A1")), Some("42"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("42"));
         assert_eq!(s.active(), at("A2"));
         // No: back to editing.
         type_and_enter(&mut s, "43");
@@ -489,14 +489,20 @@ mod tests {
         s.type_text("99");
         s.tab(true);
         s.resolve_alert(AlertChoice::Accept);
-        assert_eq!((s.input(at("A1")), s.active()), (Some("99"), at("B1")));
+        assert_eq!(
+            (s.input(at("A1")).as_deref(), s.active()),
+            (Some("99"), at("B1"))
+        );
         // Arrow keys commit too, and move on once kept.
         s.select(at("A2"), false);
         s.type_text("0");
         s.arrow(Direction::Down, false);
         assert!(s.validation_alert().is_some());
         s.resolve_alert(AlertChoice::Accept);
-        assert_eq!((s.input(at("A2")), s.active()), (Some("0"), at("A3")));
+        assert_eq!(
+            (s.input(at("A2")).as_deref(), s.active()),
+            (Some("0"), at("A3"))
+        );
     }
 
     #[test]
@@ -507,7 +513,7 @@ mod tests {
         });
         type_and_enter(&mut s, "42");
         assert!(s.validation_alert().is_none());
-        assert_eq!(s.input(at("A1")), Some("42"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("42"));
     }
 
     #[test]
@@ -558,7 +564,7 @@ mod tests {
         s.set_cell(at("D3"), "Blue").unwrap();
         assert_eq!(s.list_choices(), ["Red", "Green", "Blue"]);
         s.pick_choice("Blue");
-        assert_eq!(s.input(at("A1")), Some("Blue"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("Blue"));
         s.undo();
         assert_eq!(s.input(at("A1")), None);
         type_and_enter(&mut s, "Purple");
@@ -590,7 +596,7 @@ mod tests {
         s.copy(false);
         s.select(at("A3"), false);
         s.paste(None);
-        assert_eq!(s.input(at("A3")), Some("500"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("500"));
         assert_eq!(kind(&s, "A3"), None, "E1 had no rule");
         s.undo();
         assert_eq!(kind(&s, "A3"), Some(ValidationKind::WholeNumber));

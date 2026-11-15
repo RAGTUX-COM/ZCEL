@@ -2296,13 +2296,53 @@ Exit: memory per formula in a filled column no longer grows with the size
 of its tree, and no function rescans a large range per call where a cache
 would do.
 
-- **L** One formula tree shared by a filled column (M5, the open part of
-  the shared formula item). References are kept relative in the tree and
-  the evaluator offsets them, which touches every reader of a reference:
-  evaluation, dependency registration, reference adjustment on insert and
-  delete, and the writer's shared-formula output. Measure with
-  `heap_probe` first and set a target, since `=SUM(A1:D1)` is already
-  393 bytes.
+- **L** ~~One formula tree shared by a filled column (M5, the open part of
+  the shared formula item).~~ Done 2026-11-15. A formula written beside one
+  it is a copy of, its text being what copying the neighbour there writes
+  (`shift_references`), keeps no tree, text or references of its own: it
+  holds the neighbour's `SharedTree` (`formula/shared.rs`: the first
+  formula's text and tree, and which row and column numbers of its
+  references move, learnt by parsing a copy one row and column away) and its
+  distance from that formula (`book/copies.rs`). Its tree, text and
+  references are made from those when asked for, and since the text decides
+  that it is a copy, they are what parsing its own text gives; the rest of
+  the book does not know which formulas share. Copies in a line down a
+  column or across a row are one dependency index entry per reference of the
+  tree, not one per copy, and the readers of a changed cell are worked out
+  exactly from how the reference moves along the run (`book/runs.rs`).
+  Filling, loading (a file's shared formulas, expanded per cell, join up
+  again), sorting, line edits (rewritten formulas share again), undo and
+  sheet renames keep copies sharing; typing over one copy leaves the rest.
+  Saving writes a run of copies down a column as Excel's `t="shared"`
+  formula (`zcel_io/src/shared_formulas.rs`), except one naming a sheet:
+  Excel 365 refuses to open a file whose shared formula reads another sheet
+  or names its own (the open check caught it). Bytes per formula in a filled
+  column of 100,000, counted by allocator (the target was at most 200):
+  `=SUM(A1:D1)` 393 to 153, `=A1*B1+C1` 652 to 153,
+  `=IF(A1>0,VLOOKUP(A1,$X$1:$Y$100,2,FALSE),"")` 878 to 153, a nested
+  formula of seven references 1,923 to 157; a number is 120, and a formula
+  sharing with nothing costs what it did. `heap_probe` shows the same at
+  50,000. Over a 100,000-row column, building it took 1.1 to 4.3 s against
+  1.0 to 6.3 s before and recalculating it 95 to 200 ms against 100 to 225
+  ms; inserting a row above it is up to 20% slower (0.65 to 3.3 s against
+  0.57 to 2.7 s), undoing that no slower. `perf_check` is unchanged (its
+  column alternates five formulas, so nothing shares): open 1.23 to 1.24 s,
+  recalculating after an edit 15.0 to 13.3 ms, a screen of cells 0.66 to
+  0.65 ms, everything 84 to 79 ms, saving 3.54 to 3.28 s. Tests run every
+  edit on two books, one sharing and one not, and compare inputs, values,
+  the readers of each cell and a recalculation from scratch
+  (`copies_match_their_twins_through_random_edits` and seven more in
+  `copies.rs`); `filled_columns_are_written_and_read_as_shared_formulas`
+  checks the file. Excel 365 for Windows opens `shared-formulas.xlsx`
+  (filled columns with a row inserted and a copy retyped) and the re-saved
+  corpus, whose `functions6.xlsx` holds Excel's shared formulas, without
+  repair, and reads back the formulas written shared over whole columns and
+  rows, mixed references, text and volatile functions as zcel wrote them.
+  Known gaps: formulas using defined names, LET or LAMBDA, table references
+  or runs of sheets do not share; a copy's tree is made afresh each time it
+  is evaluated and its text each time it is asked for (Find in formulas,
+  copying a range), which costs a little per copy; copies across a row, and
+  copies naming a sheet, are saved written out in full.
 - **M** ~~GROUPBY and PIVOTBY gather each group afresh, so large ranges are
   slow (M4). Cache the grouping per source range like the lookup index.
   Check headers with several column fields and numeric functions over

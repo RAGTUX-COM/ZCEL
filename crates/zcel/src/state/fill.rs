@@ -320,7 +320,7 @@ impl GridState {
                     .map(|&at| {
                         let date = book.format_at(sheet, at).is_some_and(NumberFormat::is_date);
                         Seed::of(
-                            book.input(sheet, at).unwrap_or_default(),
+                            &book.input(sheet, at).unwrap_or_default(),
                             book.get(sheet, at),
                             date,
                         )
@@ -394,7 +394,7 @@ impl GridState {
                                         zcel_core::CellInput::Rich(runs.clone()),
                                     ));
                                 }
-                                input.to_owned()
+                                input.into_owned()
                             }
                         })
                     }
@@ -513,7 +513,7 @@ mod tests {
     fn inputs(s: &GridState, cells: &[&str]) -> Vec<String> {
         cells
             .iter()
-            .map(|c| s.input(at(c)).unwrap_or_default().to_owned())
+            .map(|c| s.input(at(c)).as_deref().unwrap_or_default().to_owned())
             .collect()
     }
 
@@ -780,19 +780,19 @@ mod tests {
         let target = s.fill_to_adjacent().unwrap();
         assert_eq!(target, CellRange::new(at("B1"), at("B5")));
         s.fill_to(target);
-        assert_eq!(s.input(at("B3")), Some("Wed"));
-        assert_eq!(s.input(at("B5")), Some("Fri"));
+        assert_eq!(s.input(at("B3")).as_deref(), Some("Wed"));
+        assert_eq!(s.input(at("B5")).as_deref(), Some("Fri"));
         s.select(at("D1"), false);
         assert_eq!(s.fill_to_adjacent(), None, "nothing beside D1");
         // Ctrl: copies instead of continuing the series.
         s.set_cell(at("C1"), "1").unwrap();
         s.select(at("C1"), false);
         s.fill_to_with(CellRange::new(at("C1"), at("C3")), false);
-        assert_eq!(s.input(at("C3")), Some("1"));
+        assert_eq!(s.input(at("C3")).as_deref(), Some("1"));
         s.set_custom_lists(vec![vec!["Low".into(), "High".into()]]);
         s.set_cell(at("E1"), "Low").unwrap();
         s.select(at("E1"), false);
         s.fill_to(CellRange::new(at("E1"), at("E2")));
-        assert_eq!(s.input(at("E2")), Some("High"));
+        assert_eq!(s.input(at("E2")).as_deref(), Some("High"));
     }
 }

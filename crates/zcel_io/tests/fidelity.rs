@@ -300,13 +300,19 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
 
     // Each shows the value Excel stored and its formula text, but is not a
     // formula zcel evaluates.
-    assert_eq!(book.input(s, at("E5")), Some("=SUM(Table1[Amount])"));
+    assert_eq!(
+        book.input(s, at("E5")).as_deref(),
+        Some("=SUM(Table1[Amount])")
+    );
     assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
     assert!(!book.is_formula(s, at("E5")));
     let kept = book.kept_formula(s, at("E5")).unwrap();
     assert_eq!(kept.formula, "SUM(Table1[Amount])");
     assert_eq!(kept.array, None);
-    assert_eq!(book.input(s, at("F5")), Some("=INDEX(Table1[Item],2)"));
+    assert_eq!(
+        book.input(s, at("F5")).as_deref(),
+        Some("=INDEX(Table1[Item],2)")
+    );
     assert_eq!(book.get(s, at("F5")), Some(&CellValue::Text("Rent".into())));
     // An array formula keeps its range and kind, and the cells it covered
     // their values.
@@ -315,7 +321,7 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
     assert!(!kept.dynamic);
     assert_eq!(book.get(s, at("G5")), Some(&CellValue::Number(1.)));
     assert_eq!(book.get(s, at("G6")), Some(&CellValue::Number(2.)));
-    assert_eq!(book.input(s, at("G6")), Some("2"));
+    assert_eq!(book.input(s, at("G6")).as_deref(), Some("2"));
     let kept = book.kept_formula(s, at("H5")).unwrap();
     assert_eq!(kept.array.map(|r| r.to_string()).as_deref(), Some("H5:H6"));
     assert!(kept.dynamic);
@@ -349,7 +355,10 @@ fn formulas_zcel_cannot_parse_are_kept_and_written_back() {
 
     let again = zcel_io::load(&saved).unwrap().book;
     let s = again.sheet_by_name("Budget").unwrap();
-    assert_eq!(again.input(s, at("E5")), Some("=SUM(Table1[Amount])"));
+    assert_eq!(
+        again.input(s, at("E5")).as_deref(),
+        Some("=SUM(Table1[Amount])")
+    );
     assert_eq!(again.get(s, at("E5")), Some(&CellValue::Number(1234.5)));
     assert_eq!(
         again.get(s, at("F5")),
@@ -489,9 +498,9 @@ fn legacy_formulas_keep_their_meaning_and_array_blocks_their_shape() {
     let book = zcel_io::load(&path).unwrap().book;
     let s = book.sheet_by_name("Budget").unwrap();
     // A formula from before dynamic arrays reads its own row, marked `@`.
-    assert_eq!(book.input(s, at("E5")), Some("=@A2:A5*2"));
+    assert_eq!(book.input(s, at("E5")).as_deref(), Some("=@A2:A5*2"));
     assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(14.)));
-    assert_eq!(book.input(s, at("F5")), Some("=SUM(A2:A5)"));
+    assert_eq!(book.input(s, at("F5")).as_deref(), Some("=SUM(A2:A5)"));
     // A Ctrl+Shift+Enter block keeps its size, a dynamic one spills.
     assert_eq!(
         book.fixed_array(s, at("G6"))
@@ -529,7 +538,7 @@ fn legacy_formulas_keep_their_meaning_and_array_blocks_their_shape() {
     );
     let again = zcel_io::load(&saved).unwrap().book;
     let s = again.sheet_by_name("Budget").unwrap();
-    assert_eq!(again.input(s, at("E5")), Some("=@A2:A5*2"));
+    assert_eq!(again.input(s, at("E5")).as_deref(), Some("=@A2:A5*2"));
     assert_eq!(
         again
             .fixed_array(s, at("G7"))
@@ -595,6 +604,9 @@ fn let_parameters_carry_their_file_prefix() {
         "{sheet}"
     );
     let again = zcel_io::load(&saved).unwrap().book;
-    assert_eq!(again.input(s, at("B1")), Some("=LET(x,A1,y,x+1,x*y)"));
+    assert_eq!(
+        again.input(s, at("B1")).as_deref(),
+        Some("=LET(x,A1,y,x+1,x*y)")
+    );
     assert_eq!(again.get(s, at("B1")), Some(&CellValue::Number(12.)));
 }

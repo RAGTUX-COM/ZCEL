@@ -297,14 +297,14 @@ impl Book {
             let to = CellRef::new(dest[&from.row], from.col);
             let addr = Addr { sheet, at: to };
             let shifted = cell.formula().map(|_| {
-                let src = cell.input.strip_prefix('=').unwrap_or(&cell.input);
+                let input = cell.input();
+                let src = input.strip_prefix('=').unwrap_or(&input);
                 let rows = i64::from(to.row) - i64::from(from.row);
                 format!("={}", formula::shift_references(src, rows, 0))
             });
             match shifted {
                 Some(input) => {
-                    let content = self.lenient_content(&input);
-                    self.write(addr, &input, content);
+                    self.write_input(addr, &input);
                     // It computes what it did before, so keeps its format.
                     if let Some(c) = self.cell_mut(addr) {
                         c.implicit = cell.implicit.clone();
@@ -707,17 +707,17 @@ mod tests {
         ]);
         let before: Vec<_> = ["C1", "C2", "C3", "F2", "F3"]
             .iter()
-            .map(|c| book.input(S, at(c)).unwrap().to_owned())
+            .map(|c| book.input(S, at(c)).unwrap().into_owned())
             .collect();
         let undo = book
             .sort(S, range("A1:D3"), &[SortKey::ascending(0)])
             .unwrap();
-        assert_eq!(book.input(S, at("C1")), Some("=A1*B1"));
-        assert_eq!(book.input(S, at("D3")), Some("=A3/$F$1"));
+        assert_eq!(book.input(S, at("C1")).as_deref(), Some("=A1*B1"));
+        assert_eq!(book.input(S, at("D3")).as_deref(), Some("=A3/$F$1"));
         assert_eq!(column(&book, "C", 1..=3), ["10", "40", "90"]);
         assert_eq!(column(&book, "D", 1..=3), ["0.1", "0.2", "0.3"]);
         // Formulas outside the range keep reading the same cells.
-        assert_eq!(book.input(S, at("F3")), Some("=C1"));
+        assert_eq!(book.input(S, at("F3")).as_deref(), Some("=C1"));
         assert_eq!(book.display(S, at("F3")).as_deref(), Some("10"));
         assert_eq!(book.display(S, at("F2")).as_deref(), Some("140"));
         // Moved cells keep recalculating from their new places.
@@ -728,7 +728,7 @@ mod tests {
         book.undo_sort(undo);
         let after: Vec<_> = ["C1", "C2", "C3", "F2", "F3"]
             .iter()
-            .map(|c| book.input(S, at(c)).unwrap().to_owned())
+            .map(|c| book.input(S, at(c)).unwrap().into_owned())
             .collect();
         assert_eq!(after, before);
         assert_eq!(column(&book, "C", 1..=3), ["90", "10", "40"]);
@@ -741,8 +741,8 @@ mod tests {
         book.sort(S, range("A1:B2"), &[SortKey::ascending(0)])
             .unwrap();
         // B2 moved up to row 1, so "the row above" is off the sheet.
-        assert_eq!(book.input(S, at("B1")), Some("=#REF!+A1"));
-        assert_eq!(book.input(S, at("B2")), Some("=A2"));
+        assert_eq!(book.input(S, at("B1")).as_deref(), Some("=#REF!+A1"));
+        assert_eq!(book.input(S, at("B2")).as_deref(), Some("=A2"));
     }
 
     #[test]

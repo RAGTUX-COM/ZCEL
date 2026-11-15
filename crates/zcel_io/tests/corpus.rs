@@ -307,12 +307,12 @@ fn a_table_header_cell_gets_no_implicit_intersection() {
         .unwrap();
     let book = zcel_io::load(&path).unwrap().book;
     let sheet = book.first_sheet();
-    let headers: Vec<&str> = book
+    let headers: Vec<String> = book
         .used_range(sheet)
         .map(|used| book.inputs_in(sheet, used))
         .unwrap_or_default()
         .into_iter()
-        .map(|(_, input)| input)
+        .map(|(_, input)| input.into_owned())
         .filter(|input| input.contains("[[#Headers],[Q1]]"))
         .collect();
     assert_eq!(headers, ["=Sales[[#Headers],[Q1]]"]);

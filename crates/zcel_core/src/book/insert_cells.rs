@@ -164,7 +164,8 @@ impl Book {
             let Some(cell) = self.cell(addr) else {
                 continue;
             };
-            let src = cell.input.strip_prefix('=').unwrap_or(&cell.input);
+            let input = cell.input();
+            let src = input.strip_prefix('=').unwrap_or(&input);
             let on_sheet = on_sheet_of(Some(addr.sheet));
             let text = formula::insert_cells_references(src, &edit, &on_sheet, lanes, cut);
             if text != src {

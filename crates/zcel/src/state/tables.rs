@@ -879,7 +879,7 @@ mod tests {
         assert_eq!(s.input(at("D5")), None);
         s.undo();
         s.undo();
-        assert_eq!(s.input(at("D3")), Some("x"));
+        assert_eq!(s.input(at("D3")).as_deref(), Some("x"));
         s.undo();
         assert_eq!(
             s.book.table_named("Table1").unwrap().range,
@@ -902,12 +902,12 @@ mod tests {
         let header = s.style_at(at("B2"));
         s.convert_table_to_range().unwrap();
         assert!(s.book.tables().is_empty());
-        assert_eq!(s.input(at("E2")), Some("=SUM(Sheet1!$C$3:$C$5)"));
+        assert_eq!(s.input(at("E2")).as_deref(), Some("=SUM(Sheet1!$C$3:$C$5)"));
         assert_eq!(s.style_at(at("B2")).fill, header.fill);
         assert!(s.style_at(at("B2")).bold);
         s.undo();
         assert!(s.active_table().is_some());
-        assert_eq!(s.input(at("E2")), Some("=SUM(Table1[Score])"));
+        assert_eq!(s.input(at("E2")).as_deref(), Some("=SUM(Table1[Score])"));
         assert_eq!(
             s.book.style_at(s.sheet(), at("B2")).fill,
             None,
@@ -922,14 +922,14 @@ mod tests {
         s.set_cell(at("E2"), "=ROWS(Table1[Score])").unwrap();
         s.select(at("B3"), false);
         s.rename_table("Scores").unwrap();
-        assert_eq!(s.input(at("E2")), Some("=ROWS(Scores[Score])"));
+        assert_eq!(s.input(at("E2")).as_deref(), Some("=ROWS(Scores[Score])"));
         assert!(s.rename_table("Bad Name").is_err());
         s.resize_table(range("B2", "C4")).unwrap();
         assert_eq!(s.display(at("E2")).as_deref(), Some("2"));
         s.undo();
         assert_eq!(s.display(at("E2")).as_deref(), Some("3"));
         s.undo();
-        assert_eq!(s.input(at("E2")), Some("=ROWS(Table1[Score])"));
+        assert_eq!(s.input(at("E2")).as_deref(), Some("=ROWS(Table1[Score])"));
     }
 
     /// Names and scores in B2:C5 with `extra` cells written first, made a
@@ -991,7 +991,7 @@ mod tests {
         assert_eq!(s.undo_len(), undo_len + 1, "one step");
         assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
         assert_eq!(s.display(at("B6")).as_deref(), Some("Total"));
-        assert_eq!(s.input(at("C6")), Some("=SUBTOTAL(109,[Score])"));
+        assert_eq!(s.input(at("C6")).as_deref(), Some("=SUBTOTAL(109,[Score])"));
         for (cell, input) in [
             ("B7", "x6"),
             ("C8", "y7"),
@@ -1003,7 +1003,7 @@ mod tests {
             ("F4", "=D6"),
             ("F5", "=SUM(B6:D6)"),
         ] {
-            assert_eq!(s.input(at(cell)), Some(input), "{cell}");
+            assert_eq!(s.input(at(cell)).as_deref(), Some(input), "{cell}");
         }
         assert_eq!(s.display(at("F1")).as_deref(), Some("x6y7"));
         assert_eq!(s.book.name_formula("Below", None), Some("Sheet1!$B$7"));
@@ -1018,7 +1018,7 @@ mod tests {
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
         for (cell, input) in [("B6", "x6"), ("C7", "y7"), ("F1", "=B6&C7")] {
-            assert_eq!(s.input(at(cell)), Some(input), "{cell}");
+            assert_eq!(s.input(at(cell)).as_deref(), Some(input), "{cell}");
         }
         assert_eq!(s.input(at("B7")), None);
         assert_eq!(s.book.name_formula("Below", None), Some("Sheet1!$B$6"));
@@ -1028,7 +1028,7 @@ mod tests {
         );
         assert!(s.book.validation_at(sheet, at("B6")).is_some());
         s.redo();
-        assert_eq!(s.input(at("B7")), Some("x6"));
+        assert_eq!(s.input(at("B7")).as_deref(), Some("x6"));
         assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
     }
 
@@ -1059,14 +1059,14 @@ mod tests {
         s.book.merge(sheet, range("C8", "D8")).unwrap();
         assert!(s.toggle_table_option(TableOption::TotalRow).is_err());
         assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
-        assert_eq!(s.input(at("B6")), Some("x"));
+        assert_eq!(s.input(at("B6")).as_deref(), Some("x"));
         // A merge within the columns moves down with the cells.
         let mut s = table_with(&[("B6", "x")]);
         let sheet = s.sheet();
         s.book.merge(sheet, range("B7", "C7")).unwrap();
         s.toggle_table_option(TableOption::TotalRow).unwrap();
         assert_eq!(s.book.merge_at(sheet, at("B8")), Some(range("B8", "C8")));
-        assert_eq!(s.input(at("B7")), Some("x"));
+        assert_eq!(s.input(at("B7")).as_deref(), Some("x"));
     }
 
     /// Excel's `ShowHeaders` on a table whose row above is taken: the
@@ -1093,17 +1093,17 @@ mod tests {
             ("F1", "=C4"),
             ("F2", "=B7"),
         ] {
-            assert_eq!(s.input(at(cell)), Some(input), "{cell}");
+            assert_eq!(s.input(at(cell)).as_deref(), Some(input), "{cell}");
         }
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B3", "C5"));
-        assert_eq!(s.input(at("B3")), Some("cat"));
-        assert_eq!(s.input(at("F1")), Some("=C3"));
+        assert_eq!(s.input(at("B3")).as_deref(), Some("cat"));
+        assert_eq!(s.input(at("F1")).as_deref(), Some("=C3"));
         // With the row above free, the header takes it.
         s.set_cell(at("B2"), "").unwrap();
         s.toggle_table_option(TableOption::HeaderRow).unwrap();
         assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
-        assert_eq!(s.input(at("B6")), Some("x6"));
+        assert_eq!(s.input(at("B6")).as_deref(), Some("x6"));
     }
 
     /// Excel's tables grow over a paste under them (Excel 365 for Windows,
@@ -1160,14 +1160,14 @@ mod tests {
         s.select(at("D3"), false);
         s.type_text("=[@Score]*2");
         s.confirm(true);
-        assert_eq!(s.input(at("D5")), Some("=[@Score]*2"));
+        assert_eq!(s.input(at("D5")).as_deref(), Some("=[@Score]*2"));
         s.select(at("E10"), false);
         s.select(at("F10"), true);
         s.copy(false);
         s.select(at("B6"), false);
         s.paste(None);
         assert_eq!(table_range(&s, "Table1"), range("B2", "D6"));
-        assert_eq!(s.input(at("D6")), Some("=[@Score]*2"));
+        assert_eq!(s.input(at("D6")).as_deref(), Some("=[@Score]*2"));
         assert_eq!(s.display(at("D6")).as_deref(), Some("8"));
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
@@ -1201,10 +1201,10 @@ mod tests {
         assert_eq!(s.undo_len(), undo_len + 1);
         assert_eq!(table_range(&s, "Table1"), range("B2", "D6"));
         assert_eq!(s.active(), at("B6"));
-        assert_eq!(s.input(at("B7")), Some("x6"));
-        assert_eq!(s.input(at("F1")), Some("=B7"));
-        assert_eq!(s.input(at("E6")), Some("e6"), "beside the table");
-        assert_eq!(s.input(at("D6")), Some("=[@Score]*2"));
+        assert_eq!(s.input(at("B7")).as_deref(), Some("x6"));
+        assert_eq!(s.input(at("F1")).as_deref(), Some("=B7"));
+        assert_eq!(s.input(at("E6")).as_deref(), Some("e6"), "beside the table");
+        assert_eq!(s.input(at("D6")).as_deref(), Some("=[@Score]*2"));
         assert_eq!(s.input(at("B6")), None);
         // Typing and Enter there goes back to where the Tabs began.
         s.type_text("owl");
@@ -1213,7 +1213,7 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
-        assert_eq!(s.input(at("B6")), Some("x6"));
+        assert_eq!(s.input(at("B6")).as_deref(), Some("x6"));
 
         // Typing into the last cell and pressing Tab: the typing is a step
         // of its own.
@@ -1226,7 +1226,7 @@ mod tests {
         assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
-        assert_eq!(s.input(at("C5")), Some("9"));
+        assert_eq!(s.input(at("C5")).as_deref(), Some("9"));
 
         // With a totals row, the row goes above it; from the totals row's
         // last cell, Tab only moves on.
@@ -1236,7 +1236,7 @@ mod tests {
         s.tab(true);
         assert_eq!(table_range(&s, "Table1"), range("B2", "C7"));
         assert_eq!(s.display(at("B7")).as_deref(), Some("Total"));
-        assert_eq!(s.input(at("C7")), Some("=SUBTOTAL(109,[Score])"));
+        assert_eq!(s.input(at("C7")).as_deref(), Some("=SUBTOTAL(109,[Score])"));
         assert_eq!(s.active(), at("B6"));
         s.select(at("C7"), false);
         s.tab(true);
@@ -1272,7 +1272,7 @@ mod tests {
         // With a totals row: Excel's Resize to B2:C8 put the totals in row
         // 8 and moved x8 under it.
         s.toggle_table_option(TableOption::TotalRow).unwrap();
-        assert_eq!(s.input(at("B9")), Some("x8"));
+        assert_eq!(s.input(at("B9")).as_deref(), Some("x8"));
         s.set_cell(at("B9"), "").unwrap();
         s.set_cell(at("B8"), "x8").unwrap();
         let undo_len = s.undo_len();
@@ -1280,13 +1280,13 @@ mod tests {
         assert_eq!(s.undo_len(), undo_len + 1);
         assert_eq!(table_range(&s, "Table1"), range("B2", "C8"));
         assert_eq!(s.display(at("B8")).as_deref(), Some("Total"));
-        assert_eq!(s.input(at("C8")), Some("=SUBTOTAL(109,[Score])"));
+        assert_eq!(s.input(at("C8")).as_deref(), Some("=SUBTOTAL(109,[Score])"));
         assert_eq!(s.input(at("B6")), None);
-        assert_eq!(s.input(at("B9")), Some("x8"));
+        assert_eq!(s.input(at("B9")).as_deref(), Some("x8"));
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
         assert_eq!(s.display(at("B6")).as_deref(), Some("Total"));
-        assert_eq!(s.input(at("B8")), Some("x8"));
+        assert_eq!(s.input(at("B8")).as_deref(), Some("x8"));
     }
 
     /// What a sheet holds, to compare with what Excel made of the same

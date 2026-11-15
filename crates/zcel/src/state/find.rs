@@ -73,7 +73,7 @@ impl GridState {
         let (sheet, at) = (self.sheet, self.active);
         let mut done = Replaced::default();
         match search.replacement(&self.book, sheet, at, with) {
-            Some(Ok(new)) if Some(new.as_str()) != self.input(at) => {
+            Some(Ok(new)) if Some(new.as_str()) != self.input(at).as_deref() => {
                 self.clip = None;
                 self.apply(vec![(sheet, at, new)]);
                 done.cells = 1;
@@ -188,11 +188,11 @@ mod tests {
                 invalid: 0
             }
         );
-        assert_eq!(s.input(at("A2")), Some("dog nap"));
-        assert_eq!(s.input(at("A3")), Some("=LEN(\"dog\")"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("dog nap"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("=LEN(\"dog\")"));
         s.undo();
-        assert_eq!(s.input(at("A1")), Some("cat"));
-        assert_eq!(s.input(at("A3")), Some("=LEN(\"cat\")"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("cat"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("=LEN(\"cat\")"));
         assert!(!s.can_undo());
 
         // A replacement that would break a formula is skipped and counted.
@@ -204,7 +204,7 @@ mod tests {
                 invalid: 1
             }
         );
-        assert_eq!(s.input(at("A3")), Some("=LEN(\"cat\")"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("=LEN(\"cat\")"));
         assert!(!s.can_undo());
     }
 
@@ -221,13 +221,13 @@ mod tests {
         assert_eq!(s.replace_current(&one, within, "1"), Replaced::default());
         assert_eq!(s.active(), at("B2"));
         assert_eq!(s.replace_current(&one, within, "1").cells, 1);
-        assert_eq!(s.input(at("B2")), Some("1 more"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("1 more"));
         assert_eq!(s.active(), at("C3"));
         s.replace_current(&one, within, "1");
-        assert_eq!(s.input(at("C3")), Some("n1"));
+        assert_eq!(s.input(at("C3")).as_deref(), Some("n1"));
         assert_eq!(s.active(), at("A1"), "wraps around");
         s.undo();
-        assert_eq!(s.input(at("C3")), Some("none"));
-        assert_eq!(s.input(at("B2")), Some("1 more"));
+        assert_eq!(s.input(at("C3")).as_deref(), Some("none"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("1 more"));
     }
 }

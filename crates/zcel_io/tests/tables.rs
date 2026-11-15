@@ -158,7 +158,7 @@ fn a_loaded_table_follows_edits_and_keeps_what_zcel_does_not_model() {
         .unwrap();
     book.apply(&[(s, at("C5"), "Second".to_owned())]);
     assert_eq!(
-        book.input(s, at("C9")),
+        book.input(s, at("C9")).as_deref(),
         Some("=SUBTOTAL(109,Sales[Second])")
     );
     let dir = tempfile::tempdir().unwrap();

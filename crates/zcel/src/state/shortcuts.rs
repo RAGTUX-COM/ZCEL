@@ -210,9 +210,9 @@ mod tests {
         s.select(at("B3"), true);
         s.type_text("=A1*10");
         s.confirm_all();
-        assert_eq!(s.input(at("B1")), Some("=A1*10"));
-        assert_eq!(s.input(at("B2")), Some("=A2*10"));
-        assert_eq!(s.input(at("B3")), Some("=A3*10"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=A1*10"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("=A2*10"));
+        assert_eq!(s.input(at("B3")).as_deref(), Some("=A3*10"));
         assert_eq!(s.value(at("B3")), Some(&CellValue::Number(30.)));
         // The selection stays and the active cell does not move.
         assert_eq!(s.selection(), CellRange::new(at("B1"), at("B3")));
@@ -335,7 +335,7 @@ mod tests {
         assert!(s.hyperlink_at(at("A1")).is_none());
         assert!(s.revision() > steps_before);
         s.undo();
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         assert!(s.style_at(at("A1")).bold);
         assert_eq!(s.format_at(at("A1")).unwrap().code(), "0%");
         assert!(s.note_at(at("A1")).is_some());

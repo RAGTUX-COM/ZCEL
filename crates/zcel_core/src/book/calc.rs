@@ -93,7 +93,7 @@ impl Book {
     fn recalculate_manually(&mut self, changed: &[Addr]) {
         for &cell in changed {
             if let Some(f) = self.cell(cell).and_then(Cell::formula) {
-                let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
+                let result = formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at);
                 self.calc.record(cell, &result);
                 let shown = self.place(cell, result.value, result.spill);
                 self.set_result(cell, shown);
@@ -260,7 +260,7 @@ impl Book {
                         None => self
                             .cell(cell)
                             .and_then(Cell::formula)
-                            .map(|f| formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at)),
+                            .map(|f| formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at)),
                     };
                     if let Some(result) = result {
                         let changed_reads = self.calc.record(cell, &result);
@@ -388,7 +388,7 @@ impl Book {
         let evaluate = |cell: &Addr| {
             self.cell(*cell)
                 .and_then(Cell::formula)
-                .map(|f| formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at))
+                .map(|f| formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at))
         };
         // Threads take the next chunk that nobody has, so a chunk of slow
         // formulas does not leave the other threads idle.
@@ -447,8 +447,8 @@ impl Book {
                 let Some(f) = self.cell(cell).and_then(Cell::formula) else {
                     continue;
                 };
-                let before = f.value.clone();
-                let result = formula::evaluate_cell(&f.expr, self, cell.sheet, cell.at);
+                let before = f.value().clone();
+                let result = formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at);
                 self.calc.record(cell, &result);
                 let shown = self.place(cell, result.value, result.spill);
                 let change = match (&before, &shown) {
@@ -468,20 +468,20 @@ impl Book {
     fn set_result(&mut self, addr: Addr, value: CellValue) {
         // Leaving an unchanged result alone keeps a row shared with a
         // clone of the book (see `cells.rs`) from being copied.
-        let same = match (self.cell(addr).map(|c| &c.content), &value) {
-            (Some(Content::Formula(f)), CellValue::Number(n)) => {
-                matches!(f.value, CellValue::Number(m) if m.to_bits() == n.to_bits())
+        let same = match (self.cell(addr).and_then(Cell::formula), &value) {
+            (Some(f), CellValue::Number(n)) => {
+                matches!(f.value(), CellValue::Number(m) if m.to_bits() == n.to_bits())
             }
-            (Some(Content::Formula(f)), v) => f.value == *v,
+            (Some(f), v) => f.value() == v,
             _ => false,
         };
-        if !same
-            && let Some(Cell {
-                content: Content::Formula(f),
-                ..
-            }) = self.cell_mut(addr)
-        {
-            f.value = value;
+        let slot = match self.cell_mut(addr).map(|c| &mut c.content) {
+            Some(Content::Formula(f)) => Some(&mut f.value),
+            Some(Content::Copy(c)) => Some(&mut c.value),
+            _ => None,
+        };
+        if !same && let Some(slot) = slot {
+            *slot = value;
             self.lookups.invalidate(addr.sheet, addr.at);
         }
         // Placing the result may have spilled it, or ended a spill.

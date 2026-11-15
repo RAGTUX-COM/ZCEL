@@ -97,7 +97,7 @@ mod tests {
         let a1: CellRef = "A1".parse().unwrap();
         book.load_rich(s, a1, &rich());
         assert_eq!(book.display(s, a1).as_deref(), Some("12 apples"));
-        assert_eq!(book.input(s, a1), Some("12 apples"));
+        assert_eq!(book.input(s, a1).as_deref(), Some("12 apples"));
         assert_eq!(book.rich_text(s, a1), Some(&rich()));
         // Typing over it leaves plain text; undo puts the runs back.
         let undo = book.apply(&[(s, a1, "pears".to_owned())]);
@@ -114,7 +114,7 @@ mod tests {
         };
         book.apply_inputs(&[(s, a1, CellInput::Rich(plain))]);
         assert_eq!(book.rich_text(s, a1), None);
-        assert_eq!(book.input(s, a1), Some("'7"));
+        assert_eq!(book.input(s, a1).as_deref(), Some("'7"));
         assert_eq!(book.display(s, a1).as_deref(), Some("7"));
     }
 

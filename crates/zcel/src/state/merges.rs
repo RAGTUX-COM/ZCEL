@@ -419,7 +419,7 @@ mod tests {
 
         s.undo();
         assert!(s.merges().is_empty());
-        assert_eq!(s.input(at("B2")), Some("lose"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("lose"));
         s.redo();
         assert_eq!(merges(&s), ["A1:B2"]);
         assert_eq!(s.input(at("B2")), None);
@@ -427,7 +427,7 @@ mod tests {
         // Merging a merged cell again unmerges it.
         assert_eq!(s.merge_cells(MergeKind::Center), Ok(0));
         assert!(s.merges().is_empty());
-        assert_eq!(s.input(at("A1")), Some("keep"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("keep"));
         s.undo();
         assert_eq!(merges(&s), ["A1:B2"]);
     }
@@ -437,10 +437,14 @@ mod tests {
         let mut s = with(&[("B1", "title"), ("C2", "x")], "A1:C2");
         assert_eq!(s.merge_cells(MergeKind::Across), Ok(0), "a value per row");
         assert_eq!(merges(&s), ["A1:C1", "A2:C2"]);
-        assert_eq!(s.input(at("A1")), Some("title"), "moved to the anchor");
-        assert_eq!(s.input(at("A2")), Some("x"));
+        assert_eq!(
+            s.input(at("A1")).as_deref(),
+            Some("title"),
+            "moved to the anchor"
+        );
+        assert_eq!(s.input(at("A2")).as_deref(), Some("x"));
         s.undo();
-        assert_eq!(s.input(at("B1")), Some("title"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("title"));
 
         assert_eq!(s.merge_cells(MergeKind::Center), Ok(1));
         assert_eq!(merges(&s), ["A1:C2"]);
@@ -491,7 +495,7 @@ mod tests {
         s.select(at("C2"), false);
         s.type_text("hi");
         s.confirm(true);
-        assert_eq!(s.input(at("B2")), Some("hi"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("hi"));
         assert_eq!(s.active(), at("B4"), "Enter steps below the merged cell");
         s.select(at("C3"), false);
         assert_eq!(s.formula_text(), "hi");
@@ -552,8 +556,8 @@ mod tests {
         s.select(at("A5"), false);
         s.paste(None);
         assert_eq!(merges(&s), ["A1:B1", "A5:B5"]);
-        assert_eq!(s.input(at("A5")), Some("head"));
-        assert_eq!(s.input(at("C5")), Some("x"));
+        assert_eq!(s.input(at("A5")).as_deref(), Some("head"));
+        assert_eq!(s.input(at("C5")).as_deref(), Some("x"));
         s.undo();
         assert_eq!(merges(&s), ["A1:B1"]);
 
@@ -595,7 +599,7 @@ mod tests {
         s.copy(false);
         s.select(at("B8"), false);
         assert_eq!(s.try_paste(None), Ok(()));
-        assert_eq!(s.input(at("A8")), Some("x"));
+        assert_eq!(s.input(at("A8")).as_deref(), Some("x"));
         assert!(merges(&s).contains(&"A8:C8".to_owned()));
 
         // Cutting moves them.
@@ -605,7 +609,7 @@ mod tests {
         s.paste(None);
         assert!(merges(&s).contains(&"H1:I1".to_owned()));
         assert!(!merges(&s).contains(&"A5:B5".to_owned()));
-        assert_eq!(s.input(at("H1")), Some("head"));
+        assert_eq!(s.input(at("H1")).as_deref(), Some("head"));
     }
 
     #[test]

@@ -170,13 +170,13 @@ impl Book {
         let mut discarded = 0;
         let inputs = self.inputs_in(sheet, range);
         // Row-major order puts each row's cells together.
-        let groups: Vec<&[(CellRef, &str)]> = if across {
+        let groups: Vec<&[(CellRef, std::borrow::Cow<'_, str>)]> = if across {
             inputs.chunk_by(|a, b| a.0.row == b.0.row).collect()
         } else {
             vec![inputs.as_slice()]
         };
         for group in groups {
-            let Some((&(first, input), rest)) = group.split_first() else {
+            let Some(((first, input), rest)) = group.split_first() else {
                 continue;
             };
             let anchor = if across {
@@ -184,9 +184,9 @@ impl Book {
             } else {
                 range.start
             };
-            if first != anchor {
-                edits.push((sheet, first, String::new()));
-                edits.push((sheet, anchor, input.to_owned()));
+            if *first != anchor {
+                edits.push((sheet, *first, String::new()));
+                edits.push((sheet, anchor, input.to_string()));
             }
             edits.extend(rest.iter().map(|(at, _)| (sheet, *at, String::new())));
             discarded += rest.len();
@@ -313,16 +313,16 @@ mod tests {
         assert_eq!(discarded, 2);
         let previous = book.apply(&edits);
         assert_eq!(book.inputs_in(S, range("A1:C5")).len(), 2);
-        assert_eq!(book.input(S, at("A1")), Some("a"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("a"));
         book.apply_inputs(&previous);
-        assert_eq!(book.input(S, at("A2")), Some("=1+1"));
+        assert_eq!(book.input(S, at("A2")).as_deref(), Some("=1+1"));
 
         // An empty anchor takes the first value there is.
         book.set_input(S, at("A1"), "").unwrap();
         let (edits, discarded) = book.merge_edits(S, range("A1:B2"), false);
         assert_eq!(discarded, 1);
         book.apply(&edits);
-        assert_eq!(book.input(S, at("A1")), Some("b"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("b"));
         assert_eq!(book.input(S, at("B1")), None);
         assert_eq!(book.input(S, at("A2")), None);
         assert_eq!(book.merge_edits(S, range("D1:E9"), false), (Vec::new(), 0));
@@ -334,7 +334,8 @@ mod tests {
         let (edits, discarded) = book.merge_edits(S, range("A3:C4"), true);
         assert_eq!(discarded, 1);
         book.apply(&edits);
-        let kept: Vec<_> = book.inputs_in(S, range("A3:C4"));
+        let kept = book.inputs_in(S, range("A3:C4"));
+        let kept: Vec<(CellRef, &str)> = kept.iter().map(|(at, i)| (*at, &**i)).collect();
         assert_eq!(kept, [(at("A3"), "x"), (at("A4"), "z")]);
     }
 
@@ -407,7 +408,7 @@ mod tests {
             book.merge(S, m).unwrap();
         }
         book.sort(S, data, &keys).unwrap();
-        assert_eq!(book.input(S, at("A1")), Some("a"));
+        assert_eq!(book.input(S, at("A1")).as_deref(), Some("a"));
         assert_eq!(book.merges(S).len(), 3);
 
         // A row merged differently, or not at all, does not.

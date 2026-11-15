@@ -74,7 +74,8 @@ does not model and what was not understood, so the user is told once.
 - **xlsx/xlsm** are read by zcel's own code over the zip package
   (`archive.rs`): `cells.rs` streams each worksheet's XML in one pass,
   reading values the way calamine does (shared strings, shared formulas
-  expanded with `calamine::expand_shared_formula`); `layout.rs`, `styles.rs`,
+  expanded with `calamine::expand_shared_formula`, whose cells then share
+  one tree again as copies); `layout.rs`, `styles.rs`,
   `names.rs`, `conditional.rs`, `validation.rs`, `tables.rs`, `metadata.rs`
   and the `package/*` modules read the rest. Formula text has its
   `_xlfn.` prefixes stripped and `ANCHORARRAY(A1)` turned back into `A1#`
@@ -90,7 +91,9 @@ does not model and what was not understood, so the user is told once.
 
 Saving runs on a background task with a clone of the book
 (`workbook/document.rs`, `save_to`). `zcel_io::save_as` builds a fresh
-package with `rust_xlsxwriter` (`write_xlsx`). If the book was loaded from
+package with `rust_xlsxwriter` (`write_xlsx`); a run of copies down a
+column, each what copying the first writes, is then marked as one shared
+formula unless it names a sheet (`shared_formulas.rs`). If the book was loaded from
 a package, `package::merge` (`crates/zcel_io/src/package.rs`) then puts the
 generated parts into the original: shared strings, styles and cell
 metadata come from the generated side; the workbook and each worksheet
@@ -138,14 +141,34 @@ are not (see below).
 
 A `Cell` keeps:
 
-- `input`: exactly what was typed, shown when the cell is edited;
+- `text`: exactly what was typed, shown when the cell is edited (empty
+  for a copy, below);
 - `content`: one of `Content::Value(CellValue)`, `Content::Formula`
   (parsed `Expr`, its static references, last computed value, and for
-  Ctrl+Shift+Enter arrays the fixed block size), `Content::Kept` (an
-  unevaluable file formula with its stored value) or `Content::Rich`
-  (rich text runs and their joined value);
+  Ctrl+Shift+Enter arrays the fixed block size), `Content::Copy` (a
+  formula sharing its tree, below), `Content::Kept` (an unevaluable
+  file formula with its stored value) or `Content::Rich` (rich text runs
+  and their joined value);
 - `implicit`: a number format implied by the input (`12%`, a date), or
   for a formula by what it refers to.
+
+### Copies share one tree
+
+A filled column holds thousands of formulas that differ only in where
+their relative references point (`book/copies.rs`). A formula written
+beside one it is a copy of, its text being what copying the neighbour
+there writes (`formula::shift_references`), becomes `Content::Copy`: an
+`Arc<SharedTree>` and its distance from the formula the tree was made
+from, plus its result. `SharedTree` (`formula/shared.rs`) holds that
+formula's text and `Expr`, and which row and column numbers of its
+references move in a copy, learnt by parsing a copy one row and column
+away and comparing. A copy's text, tree and references are made from
+those when asked for (`Book::input` therefore returns a `Cow`), and
+equal what parsing its own text gives, since the text is what decides
+that it is a copy; formulas with defined names, table references or runs
+of sheets are never shared. Line edits and sorts rewrite copies' text as
+they rewrite any formula's, then share the rewritten ones again;
+overwriting one copy leaves the others as they are.
 
 `CellValue` (`crates/zcel_core/src/value.rs`) is `Number(f64)`, `Text`,
 `Bool` or `Error(CellError)`. There is no stored blank value.
@@ -189,6 +212,16 @@ sheet's 2^14 columns, and within each column node an interval tree over
 the 2^20 rows, so the readers of one cell are found in roughly
 logarithmic time rather than by scanning wide ranges such as `A:A`.
 Nodes are numbered implicitly and stored only when non-empty.
+
+Copies are not indexed one by one. Copies of one tree standing in a line
+down a column or across a row, each one step further from the tree's
+formula, form a run (`book/runs.rs`), which is indexed once per
+reference of the tree, over everything the run's copies read through it,
+under an entry standing for the run. `Book::dependents_of` replaces such
+an entry with the copies that read the changed cell, worked out from how
+the reference moves along the run: the copy in its row for `A1`, every
+copy for `$X$1:$Y$100`. A copy joins a run when written beside one and
+leaves it when taken out, re-registering the run's references.
 
 ### Order and dirty tracking
 
