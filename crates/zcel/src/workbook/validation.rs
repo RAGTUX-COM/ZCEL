@@ -91,11 +91,10 @@ impl Dialog {
         system: zcel_core::DateSystem,
         locale: FormulaLocale,
     ) -> Self {
-        // Formulas are shown in the formula language.
+        // Formulas are shown in the formula language, and the items of a
+        // typed list split by its list separator.
         let entry = |formula: &str| {
-            locale
-                .localize_input(&entry_from_formula(v.kind, formula, system))
-                .into_owned()
+            shown_entry(locale, v.kind, &entry_from_formula(v.kind, formula, system))
         };
         let texts = [
             TextBuffer::new(entry(&v.formula1)),
@@ -208,9 +207,7 @@ impl Dialog {
                 return Ok(String::new());
             }
             // A formula typed in the formula language is kept invariant.
-            let text = state
-                .formula_locale()
-                .delocalize_input(self.text(field).trim());
+            let text = taken_entry(state.formula_locale(), self.kind, self.text(field).trim());
             state.validation_formula(self.kind, &text, self.label(field).1)
         };
         Ok(DataValidation {
@@ -233,6 +230,26 @@ impl Dialog {
             error_message: self.text(Field::ErrorMessage).to_owned(),
         })
     }
+}
+
+/// What a dialog field shows for `entry` (from [`entry_from_formula`])
+/// in `locale`: a formula as that language writes it, and a typed list's
+/// items split by its list separator, `a;b;c`, as Excel shows them there.
+fn shown_entry(locale: FormulaLocale, kind: ValidationKind, entry: &str) -> String {
+    if kind == ValidationKind::List && !entry.starts_with('=') {
+        return locale.localize_list(entry).into_owned();
+    }
+    locale.localize_input(entry).into_owned()
+}
+
+/// What was typed in a dialog field, `typed` in `locale`, as
+/// [`zcel_core::validation::formula_from_entry`] takes it: formulas and lists in the invariant
+/// form.
+fn taken_entry(locale: FormulaLocale, kind: ValidationKind, typed: &str) -> String {
+    if kind == ValidationKind::List && !typed.starts_with('=') {
+        return locale.delocalize_list(typed).into_owned();
+    }
+    locale.delocalize_input(typed).into_owned()
 }
 
 /// The open dropdown of a list cell.
@@ -990,5 +1007,38 @@ mod tests {
         dialog.texts[Field::First.index()] = TextBuffer::new("=ODER(A1>1,5;A1<0)".to_owned());
         let v = dialog.validation(&state).unwrap();
         assert_eq!(v.formula1, "OR(A1>1.5,A1<0)");
+    }
+
+    #[test]
+    fn list_items_are_split_by_the_formula_languages_list_separator() {
+        let mut state = GridState::new(Book::new());
+        state.set_formula_locale(FormulaLocale::SvSe);
+        let open = |state: &GridState, v: DataValidation| {
+            let system = state.book.date_system();
+            Dialog::new(
+                v,
+                state.sheet(),
+                state.selection(),
+                system,
+                state.formula_locale(),
+            )
+        };
+        let mut dialog = open(&state, DataValidation::list(&["Ja", "Nej", "Kanske"]));
+        assert_eq!(dialog.text(Field::First), "Ja;Nej;Kanske");
+        dialog.texts[Field::First.index()] = TextBuffer::new("Röd; Grön;Blå".to_owned());
+        let v = dialog.validation(&state).unwrap();
+        assert_eq!(v.formula1, "\"Röd, Grön,Blå\"");
+        // A source given as a formula is translated as one.
+        dialog.texts[Field::First.index()] = TextBuffer::new("=FÖRSKJUTNING(A1;0;0;3)".to_owned());
+        let v = dialog.validation(&state).unwrap();
+        assert_eq!(v.formula1, "OFFSET(A1,0,0,3)");
+        assert_eq!(
+            open(&state, v).text(Field::First),
+            "=FÖRSKJUTNING(A1;0;0;3)"
+        );
+        // In English the list keeps its commas.
+        state.set_formula_locale(FormulaLocale::EnUs);
+        let dialog = open(&state, DataValidation::list(&["a", "b"]));
+        assert_eq!(dialog.text(Field::First), "a,b");
     }
 }

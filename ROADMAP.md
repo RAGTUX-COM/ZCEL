@@ -3481,7 +3481,86 @@ something zcel does (as opposed to a format that cannot hold it).
   copies are not saved shared; copies naming a sheet or a table are saved
   in full, as Excel refuses them shared; copies that read more than their
   references are linked one entry per reference each, not as runs.
-- **S** Error values in the eight languages added in 0.2-C (0.2-C).
+- **S** ~~Error values in the eight languages added in 0.2-C, shown in
+  cells and taken in formulas; validation lists and Find in the formula
+  language; more of Microsoft's reference for Polish, Russian and
+  Hungarian (0.2-C).~~ Done 2026-11-15.
+  - Error values (`formula/locale.rs`) for Swedish, Danish, Norwegian,
+    Finnish, Polish, Russian, Czech and Hungarian come from the table in
+    Microsoft's ERROR.TYPE article in each language, which lists
+    `#NULL!` to `#GETTING_DATA` (it gives the German and Dutch values
+    zcel already had exactly as they are), and for `#SPILL!` and
+    `#CALC!` from the headings of Microsoft's "How to correct a … error"
+    articles, taken only when the article's text uses the same value
+    (several headings are only part translated: Finnish "#CALC
+    korjaaminen!", Swedish "#DIV/0-fel!"). Czech's ERROR.TYPE table
+    leaves `#REF!`, `#NUM!` and `#N/A` in English where the articles on
+    them give `#ODKAZ!`, `#ČÍSLO!` and `#NENÍ_K_DISPOZICI`; the
+    articles' are taken. `tools/formula_names/microsoft.py` now reads
+    both and writes them into `microsoft/<lang>.tsv` (`--errors` updates
+    only those rows). LibreOffice's translations (`formula/messages.po`
+    at 9c82ddc) differ from Microsoft's in many, and Microsoft's are
+    taken: Swedish `#NULL!`/`#SKÄRNING!`, `#DIV/0!`/`#DIVISION/0!`,
+    `#VÄRDE!`/`#VÄRDEFEL!`, `#REF!`/`#REFERENS!`, `#NUM!`/`#OGILTIGT!`,
+    `#SAKNAS`/`#SAKNAS!`; Danish `#NULL!`/`#NUL!`,
+    `#DIV/0!`/`#DIVISION/0!`, `#REF!`/`#REFERENCE!`, `#N/A`/`#I/T`;
+    Norwegian `#IT`/`#I/T`, `#SØLE!`/`#OVERFLYT!`; Finnish
+    `#NULL!`/`#TYHJÄ!`, `#NUM!`/`#LUKU!`, `#N/A`/`#PUUTTUU!`; Polish
+    `#N/D`/`#N/D!`; Russian `#NULL!`/`#ПУСТО!`; Czech has no LibreOffice
+    error values. They agree on the rest, all seven Hungarian among
+    them, and on Danish `#OVERLØB!`, Finnish `#LEVITTYMINEN!`, Polish
+    `#ROZLANIE!` and Russian `#ПЕРЕНОС!`. `#CALC!` has no LibreOffice
+    translation. Microsoft gives `#SPILL!` and `#CALC!` in English for
+    Swedish, and `#CALC!` for Finnish, Russian and Hungarian. Hungarian
+    `#SPILL!` stays English: the heading's `#KITÖLTÉS` (LibreOffice's,
+    with a `!`) lacks the `!` and the article's text says `#KIBONTÁS!`.
+    Values neither source gives (`#CIRC!`, `#CONNECT!`, `#BLOCKED!`, …)
+    stay English.
+  - Cells show error values in the formula language, in all fourteen
+    languages that have them (`#NV` for `#N/A` in German), as Excel's
+    localised versions do (`GridState::value_text`, used where the grid
+    draws a cell's text).
+  - The data validation dialog shows a typed list's items split by the
+    language's list separator (`Ja;Nej;Kanske` in Swedish) and takes
+    them so, storing commas as files do
+    (`FormulaLocale::localize_list`).
+  - Find and Replace (`search.rs`, `SearchOptions::language`) read a
+    cell's formula as the formula bar shows it, so `SUMME(` and `1,5`
+    are found in German and `SUM(` is not; a replacement is made in that
+    text and stored in the invariant form. Looking in values, error
+    values are read in the formula language.
+  - Microsoft's function reference was read in full for Polish, Russian
+    and Hungarian (1,413 articles, three seconds apart, none refused;
+    `microsoft/pl-pl.tsv`, `ru-ru.tsv`, `hu-hu.tsv`), and
+    `locale_names.rs` written again. Where both give a localised name
+    they mostly agree (Polish 349 of 366, Russian 338 of 371, Hungarian
+    298 of 298), and Microsoft's is taken for the rest: Polish `ORAZ`
+    for AND, `ILE.LICZB` for COUNT, `NR.KOLUMNY` for COLUMN, where
+    LibreOffice has `I`, `LICZBA`, `KOLUMNA`; Russian `ЛЕВСИМВ`,
+    `ПРАВСИМВ`, `СЧЁТЗ`, `БДСУММ`, `СТАНДОТКЛОН` and `ПРОМЕЖУТОЧНЫЕ.ИТОГИ`
+    where it has `ЛЕВ`, `ПРАВ`, `СЧЁТА`, `ДСУММ`, `СТОТКЛ` and `ИТОГ`.
+    Microsoft adds 11 Polish, 13 Russian and 101 Hungarian names
+    LibreOffice leaves in English (the tables grow from 402, 429 and 324
+    names to 413, 442 and 425). Russian's heading for T.DIST gives
+    TDIST's `СТЬЮДРАСП`, taken for a slip. Both scripts read the
+    function list from `formula/catalog.rs` now (they still looked in
+    `editing.rs`); run again with the 0.2-C inputs they write
+    `locale_names.rs` as it was. Of the other five languages only the
+    error value articles were read.
+  `error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_them`,
+  `cells_show_error_values_in_the_formula_language`,
+  `error_values_are_typed_and_shown_in_the_formula_language`,
+  `list_items_are_split_by_the_formula_languages_list_separator`,
+  `validation_lists_are_split_by_the_list_separator` and
+  `find_and_replace_read_formulas_in_the_formula_language` keep it so.
+  Left: the check against a localised Excel, German and French above
+  all (no language pack here; `formula-local.ps1` is ready for it), which
+  would settle the error values too; `#SPILL!`, `#CALC!` and
+  `#GETTING_DATA` in the first six languages (still English);
+  TRUE/FALSE in cells, and error values and booleans typed as constants
+  (not formulas), copied as text or printed, which stay English; a `,` typed
+  inside a list item in a `;` language still splits it, unchecked
+  against Excel; Find reads constants as typed (`1.5`, not `1,5`).
 - **M** Windows arm64: build tools on w11, and the first run of the
   Linux aarch64 job (0.2-D).
 - **L** 0.2-E carried over: move to `gpui-pre`, then the grid's

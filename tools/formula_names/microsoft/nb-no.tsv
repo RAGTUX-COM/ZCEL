@@ -2,6 +2,12 @@
 # the English ones, written by tools/formula_names/microsoft.py.
 # Incomplete: 189 of 469 articles were not read (the site
 # refused further requests), so their names are not here.
+#CALC!	#BEREGN!
+#GETTING_DATA	#HENTER_DATA
+#N/A	#I/T
+#NAME?	#NAVN?
+#SPILL!	#OVERFLYT!
+#VALUE!	#VERDI!
 BETA.DIST	BETA.FORDELING.N
 BETADIST	BETA.FORDELING
 BETAINV	INVERS.BETA.FORDELING

@@ -5,6 +5,7 @@ use gpui::{
     App, Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Window, div,
     prelude::*, px,
 };
+use zcel_core::formula::FormulaLocale;
 use zcel_core::{Found, LookIn, Search, SearchOptions, SearchOrder, TextBuffer};
 
 use super::document::Notice;
@@ -77,8 +78,13 @@ impl FindBar {
 
     /// The search the bar describes, or `None` with no query. Replacing
     /// works on what was typed, so the replace bar always looks in formulas.
-    fn search(&self) -> Option<Search> {
-        let mut options = self.options;
+    /// Formulas are read and replaced in `language`, as the formula bar
+    /// shows them.
+    fn search(&self, language: FormulaLocale) -> Option<Search> {
+        let mut options = SearchOptions {
+            language,
+            ..self.options
+        };
         if self.replacing {
             options.look_in = LookIn::Formulas;
         }
@@ -134,7 +140,7 @@ impl Workbook {
     /// Goes to the next (or previous) match. With nothing to search for,
     /// opens the find bar instead.
     pub(super) fn find_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(search) = self.find.search() else {
+        let Some(search) = self.find.search(self.state.formula_locale()) else {
             self.open_find(self.find.replacing, window, cx);
             return;
         };
@@ -151,7 +157,7 @@ impl Workbook {
     }
 
     fn replace(&mut self, all: bool, cx: &mut Context<Self>) {
-        let Some(search) = self.find.search() else {
+        let Some(search) = self.find.search(self.state.formula_locale()) else {
             return;
         };
         let within = self.state.search_scope(self.find.all_sheets);
@@ -210,7 +216,7 @@ impl Workbook {
 
     /// "3 of 12": where the active cell is among the matches.
     fn match_count(&mut self) -> String {
-        let Some(search) = self.find.search() else {
+        let Some(search) = self.find.search(self.state.formula_locale()) else {
             return String::new();
         };
         let (revision, sheet) = (self.state.revision(), self.state.sheet());

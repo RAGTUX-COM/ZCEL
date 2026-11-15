@@ -27,7 +27,7 @@ do.
 where <dir> holds one folder per language (`de`, `fr`, `es`, `it`, `nl`,
 `pt`, `pt-BR`, `sv`, `da`, `nb`, `fi`, `pl`, `ru`, `cs`, `hu`), each with that language's `formula/messages.po` saved as
 `messages.po` and `scaddins/messages.po` saved as `scaddins.po`. Only functions
-zcel knows (the list in crates/zcel_core/src/formula/editing.rs) are
+zcel knows (the list in crates/zcel_core/src/formula/catalog.rs) are
 written, and only names that differ from the English one. Names that
 would make translation ambiguous (two functions with one localised name,
 or a localised name that is another function's English name) are left
@@ -103,13 +103,13 @@ OVERRIDES = {
 }
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EDITING = os.path.join(HERE, "..", "..", "crates", "zcel_core", "src", "formula", "editing.rs")
+CATALOG = os.path.join(HERE, "..", "..", "crates", "zcel_core", "src", "formula", "catalog.rs")
 
 
 def zcel_functions():
-    text = open(EDITING, encoding="utf-8").read()
-    body = text.split("const FUNCTION_NAMES: &[&str] = &[", 1)[1].split("];", 1)[0]
-    return re.findall(r'"([^"]+)"', body)
+    text = open(CATALOG, encoding="utf-8").read()
+    body = text.split("const FUNCTIONS: &[FunctionInfo] = &[", 1)[1].split("\n];", 1)[0]
+    return re.findall(r'f\(\s*"([^"]+)"', body)
 
 
 def unquote(s):

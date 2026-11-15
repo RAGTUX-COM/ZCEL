@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 
 use super::editing::{self, CallContext, RefSpan};
 use super::locale_names;
+use crate::CellError;
 
 /// A language (and country) whose way of writing formulas zcel knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -126,6 +127,97 @@ const PT_ERRORS: Errors = &[
     ("#NAME?", "#NOME?"),
     ("#NUM!", "#NÚM!"),
     ("#N/A", "#N/D"),
+];
+// The eight below are from the table in Microsoft's article on ERROR.TYPE
+// in each language (#NULL! to #GETTING_DATA), which gives the German and
+// Dutch ones above as they are, and for #SPILL! and #CALC! from the
+// headings of Microsoft's articles on correcting them. Czech's ERROR.TYPE
+// table leaves #REF!, #NUM! and #N/A in English where those articles
+// give them in Czech, and the articles' are taken. LibreOffice's
+// translations differ in many (`tools/formula_names/microsoft.py`,
+// ROADMAP 0.3-C).
+const SV_ERRORS: Errors = &[
+    ("#NULL!", "#SKÄRNING!"),
+    ("#DIV/0!", "#DIVISION/0!"),
+    ("#VALUE!", "#VÄRDEFEL!"),
+    ("#REF!", "#REFERENS!"),
+    ("#NAME?", "#NAMN?"),
+    ("#NUM!", "#OGILTIGT!"),
+    ("#N/A", "#SAKNAS!"),
+    ("#GETTING_DATA", "#HÄMTAR_DATA"),
+];
+const DA_ERRORS: Errors = &[
+    ("#NULL!", "#NUL!"),
+    ("#DIV/0!", "#DIVISION/0!"),
+    ("#VALUE!", "#VÆRDI!"),
+    ("#REF!", "#REFERENCE!"),
+    ("#NAME?", "#NAVN?"),
+    ("#N/A", "#I/T"),
+    ("#GETTING_DATA", "#HENTER_DATA"),
+    ("#SPILL!", "#OVERLØB!"),
+    ("#CALC!", "#BEREGN!"),
+];
+const NB_ERRORS: Errors = &[
+    ("#VALUE!", "#VERDI!"),
+    ("#NAME?", "#NAVN?"),
+    ("#N/A", "#I/T"),
+    ("#GETTING_DATA", "#HENTER_DATA"),
+    ("#SPILL!", "#OVERFLYT!"),
+    ("#CALC!", "#BEREGN!"),
+];
+const FI_ERRORS: Errors = &[
+    ("#NULL!", "#TYHJÄ!"),
+    ("#DIV/0!", "#JAKO/0!"),
+    ("#VALUE!", "#ARVO!"),
+    ("#REF!", "#VIITTAUS!"),
+    ("#NAME?", "#NIMI?"),
+    ("#NUM!", "#LUKU!"),
+    ("#N/A", "#PUUTTUU!"),
+    ("#GETTING_DATA", "#HAETAAN_TIETOJA"),
+    ("#SPILL!", "#LEVITTYMINEN!"),
+];
+const PL_ERRORS: Errors = &[
+    ("#NULL!", "#ZERO!"),
+    ("#DIV/0!", "#DZIEL/0!"),
+    ("#VALUE!", "#ARG!"),
+    ("#REF!", "#ADR!"),
+    ("#NAME?", "#NAZWA?"),
+    ("#NUM!", "#LICZBA!"),
+    ("#N/A", "#N/D!"),
+    ("#GETTING_DATA", "#POBIERANIE_DANYCH"),
+    ("#SPILL!", "#ROZLANIE!"),
+    ("#CALC!", "#OBL!"),
+];
+const RU_ERRORS: Errors = &[
+    ("#NULL!", "#ПУСТО!"),
+    ("#DIV/0!", "#ДЕЛ/0!"),
+    ("#VALUE!", "#ЗНАЧ!"),
+    ("#REF!", "#ССЫЛ!"),
+    ("#NAME?", "#ИМЯ?"),
+    ("#NUM!", "#ЧИСЛО!"),
+    ("#N/A", "#Н/Д"),
+    ("#GETTING_DATA", "#ОЖИДАНИЕ_ДАННЫХ"),
+    ("#SPILL!", "#ПЕРЕНОС!"),
+];
+const CS_ERRORS: Errors = &[
+    ("#VALUE!", "#HODNOTA!"),
+    ("#REF!", "#ODKAZ!"),
+    ("#NAME?", "#NÁZEV?"),
+    ("#NUM!", "#ČÍSLO!"),
+    ("#N/A", "#NENÍ_K_DISPOZICI"),
+    ("#GETTING_DATA", "#NAČÍTÁNÍ_DAT"),
+    ("#SPILL!", "#PRESAH!"),
+    ("#CALC!", "#VÝPOČET!"),
+];
+const HU_ERRORS: Errors = &[
+    ("#NULL!", "#NULLA!"),
+    ("#DIV/0!", "#ZÉRÓOSZTÓ!"),
+    ("#VALUE!", "#ÉRTÉK!"),
+    ("#REF!", "#HIV!"),
+    ("#NAME?", "#NÉV?"),
+    ("#NUM!", "#SZÁM!"),
+    ("#N/A", "#HIÁNYZIK"),
+    ("#GETTING_DATA", "#VÁRAKOZÁS_ADATRA"),
 ];
 
 impl FormulaLocale {
@@ -275,8 +367,26 @@ impl FormulaLocale {
             Self::ItIt => IT_ERRORS,
             Self::NlNl => NL_ERRORS,
             Self::PtPt | Self::PtBr => PT_ERRORS,
-            _ => &[],
+            Self::SvSe => SV_ERRORS,
+            Self::DaDk => DA_ERRORS,
+            Self::NbNo => NB_ERRORS,
+            Self::FiFi => FI_ERRORS,
+            Self::PlPl => PL_ERRORS,
+            Self::RuRu => RU_ERRORS,
+            Self::CsCz => CS_ERRORS,
+            Self::HuHu => HU_ERRORS,
+            Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => &[],
         }
+    }
+
+    /// An error value as this language writes it, in cells and formulas:
+    /// `#NV` for `#N/A` in German.
+    pub fn error_value(self, error: CellError) -> &'static str {
+        let invariant = error.as_str();
+        self.errors()
+            .iter()
+            .find(|(en, _)| *en == invariant)
+            .map_or(invariant, |(_, local)| local)
     }
 
     /// Whether formulas read the same here as in the invariant form.
@@ -363,6 +473,25 @@ impl FormulaLocale {
                 Cow::Owned(s) => Cow::Owned(format!("={s}")),
             },
             None => Cow::Borrowed(typed),
+        }
+    }
+
+    /// The items of a list typed into a validation rule, `a,b,c` as files
+    /// keep them, as this language separates them: `a;b;c` where
+    /// arguments are split by `;`.
+    pub fn localize_list(self, items: &str) -> Cow<'_, str> {
+        match self.list_separator() {
+            ',' => Cow::Borrowed(items),
+            sep => Cow::Owned(items.replace(',', &sep.to_string())),
+        }
+    }
+
+    /// A validation list typed with this language's separator, as files
+    /// keep it. A `,` typed between items is taken as well.
+    pub fn delocalize_list(self, typed: &str) -> Cow<'_, str> {
+        match self.list_separator() {
+            ',' => Cow::Borrowed(typed),
+            sep => Cow::Owned(typed.replace(sep, ",")),
         }
     }
 

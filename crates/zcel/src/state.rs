@@ -622,6 +622,16 @@ impl GridState {
         self.book.display(self.sheet, at)
     }
 
+    /// How a cell shows a value other than a number: error values in the
+    /// formula language (`#NV` for `#N/A` in German), as Excel's
+    /// localised versions show them.
+    pub fn value_text(&self, value: &CellValue) -> String {
+        match value {
+            CellValue::Error(e) => self.formula_locale.error_value(*e).to_owned(),
+            other => other.to_string(),
+        }
+    }
+
     pub fn format_at(&self, at: CellRef) -> Option<&NumberFormat> {
         self.book.format_at(self.sheet, at)
     }

@@ -151,8 +151,98 @@ fn the_other_european_languages() {
         "KDYŽ(PRAVDA;SUMA(1,5);NEPRAVDA)",
     );
     check(HuHu, "IF(TRUE,SUM(1.5))", "HA(IGAZ;SZUM(1,5))");
+    // Microsoft's reference over LibreOffice's names where they differ.
+    check(
+        PlPl,
+        "AND(COUNT(A1:A3),TRUE)",
+        "ORAZ(ILE.LICZB(A1:A3);PRAWDA)",
+    );
+    check(RuRu, "LEFT(A1,2)&RIGHT(A1)", "ЛЕВСИМВ(A1;2)&ПРАВСИМВ(A1)");
     // Typed in any case, as Excel takes them.
     assert_eq!(RuRu.delocalize("сумм(1;2)"), "SUM(1,2)");
+}
+
+#[test]
+fn error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_them() {
+    const ALL: &str = "#NULL!&#DIV/0!&#VALUE!&#REF!&#NAME?&#NUM!&#N/A&#GETTING_DATA&#SPILL!&#CALC!";
+    let cases = [
+        (
+            SvSe,
+            "#SKÄRNING!&#DIVISION/0!&#VÄRDEFEL!&#REFERENS!&#NAMN?&#OGILTIGT!&#SAKNAS!&#HÄMTAR_DATA&#SPILL!&#CALC!",
+        ),
+        (
+            DaDk,
+            "#NUL!&#DIVISION/0!&#VÆRDI!&#REFERENCE!&#NAVN?&#NUM!&#I/T&#HENTER_DATA&#OVERLØB!&#BEREGN!",
+        ),
+        (
+            NbNo,
+            "#NULL!&#DIV/0!&#VERDI!&#REF!&#NAVN?&#NUM!&#I/T&#HENTER_DATA&#OVERFLYT!&#BEREGN!",
+        ),
+        (
+            FiFi,
+            "#TYHJÄ!&#JAKO/0!&#ARVO!&#VIITTAUS!&#NIMI?&#LUKU!&#PUUTTUU!&#HAETAAN_TIETOJA&#LEVITTYMINEN!&#CALC!",
+        ),
+        (
+            PlPl,
+            "#ZERO!&#DZIEL/0!&#ARG!&#ADR!&#NAZWA?&#LICZBA!&#N/D!&#POBIERANIE_DANYCH&#ROZLANIE!&#OBL!",
+        ),
+        (
+            RuRu,
+            "#ПУСТО!&#ДЕЛ/0!&#ЗНАЧ!&#ССЫЛ!&#ИМЯ?&#ЧИСЛО!&#Н/Д&#ОЖИДАНИЕ_ДАННЫХ&#ПЕРЕНОС!&#CALC!",
+        ),
+        (
+            CsCz,
+            "#NULL!&#DIV/0!&#HODNOTA!&#ODKAZ!&#NÁZEV?&#ČÍSLO!&#NENÍ_K_DISPOZICI&#NAČÍTÁNÍ_DAT&#PRESAH!&#VÝPOČET!",
+        ),
+        (
+            HuHu,
+            "#NULLA!&#ZÉRÓOSZTÓ!&#ÉRTÉK!&#HIV!&#NÉV?&#SZÁM!&#HIÁNYZIK&#VÁRAKOZÁS_ADATRA&#SPILL!&#CALC!",
+        ),
+    ];
+    for (locale, local) in cases {
+        check(locale, ALL, local);
+        // Each one is what a cell shows, too.
+        let shown: Vec<_> = CellError::ALL
+            .into_iter()
+            .filter(|e| ALL.split('&').any(|a| a == e.as_str()))
+            .map(|e| (e.as_str(), locale.error_value(e)))
+            .collect();
+        for (en, local_one) in shown {
+            assert_eq!(locale.localize(en), local_one, "{locale:?} {en}");
+        }
+        // Typed in English or in lower case, they are taken too.
+        assert_eq!(locale.delocalize(ALL), ALL, "{locale:?}");
+        let typed = locale.delocalize(&local.to_lowercase()).to_uppercase();
+        assert_eq!(typed, ALL, "{locale:?}");
+    }
+    // A Danish #NUL! is not the start of an English #NULL!.
+    assert_eq!(
+        DaDk.delocalize("HVIS(SAND;#NULL!;#NUL!)"),
+        "IF(TRUE,#NULL!,#NULL!)"
+    );
+    assert_eq!(HuHu.delocalize("#NULL!+#NULLA!"), "#NULL!+#NULL!");
+}
+
+#[test]
+fn cells_show_error_values_in_the_formula_language() {
+    assert_eq!(DeDe.error_value(CellError::NA), "#NV");
+    assert_eq!(SvSe.error_value(CellError::Div0), "#DIVISION/0!");
+    assert_eq!(RuRu.error_value(CellError::Value), "#ЗНАЧ!");
+    // Those a language writes as English does, and the ones no source
+    // gives, stay English.
+    assert_eq!(NbNo.error_value(CellError::Ref), "#REF!");
+    assert_eq!(FiFi.error_value(CellError::Circular), "#CIRC!");
+    assert_eq!(EnUs.error_value(CellError::NA), "#N/A");
+    assert_eq!(JaJp.error_value(CellError::NA), "#N/A");
+}
+
+#[test]
+fn validation_lists_are_split_by_the_list_separator() {
+    assert_eq!(SvSe.localize_list("Ja,Nej, Kanske"), "Ja;Nej; Kanske");
+    assert_eq!(SvSe.delocalize_list("Ja;Nej; Kanske"), "Ja,Nej, Kanske");
+    assert_eq!(DeDe.delocalize_list("a,b;c"), "a,b,c");
+    assert!(matches!(EnUs.localize_list("a,b"), Cow::Borrowed("a,b")));
+    assert_eq!(JaJp.delocalize_list("a;b"), "a;b");
 }
 
 #[test]

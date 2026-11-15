@@ -2,6 +2,15 @@
 # the English ones, written by tools/formula_names/microsoft.py.
 # Incomplete: 354 of 469 articles were not read (the site
 # refused further requests), so their names are not here.
+#DIV/0!	#JAKO/0!
+#GETTING_DATA	#HAETAAN_TIETOJA
+#N/A	#PUUTTUU!
+#NAME?	#NIMI?
+#NULL!	#TYHJÄ!
+#NUM!	#LUKU!
+#REF!	#VIITTAUS!
+#SPILL!	#LEVITTYMINEN!
+#VALUE!	#ARVO!
 ABS	ITSEISARVO
 ACCRINT	KERTYNYT.KORKO
 ACCRINTM	KERTYNYT.KORKO.LOPUSSA

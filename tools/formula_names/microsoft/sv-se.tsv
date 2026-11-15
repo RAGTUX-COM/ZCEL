@@ -2,6 +2,14 @@
 # the English ones, written by tools/formula_names/microsoft.py.
 # Incomplete: 198 of 469 articles were not read (the site
 # refused further requests), so their names are not here.
+#DIV/0!	#DIVISION/0!
+#GETTING_DATA	#HÄMTAR_DATA
+#N/A	#SAKNAS!
+#NAME?	#NAMN?
+#NULL!	#SKÄRNING!
+#NUM!	#OGILTIGT!
+#REF!	#REFERENS!
+#VALUE!	#VÄRDEFEL!
 DCOUNT	DANTAL
 DCOUNTA	DANTALV
 DEC2HEX	DEC.TILL.HEX
