@@ -19,6 +19,7 @@
 use std::collections::BTreeMap;
 
 use super::Book;
+use super::pivot_formats::{FormatUndo, PivotFormat};
 use crate::{
     CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
     formula,
@@ -443,6 +444,15 @@ pub struct PivotTable {
     /// (values listed down the rows, calculated fields, grouping), which
     /// keeps it from being refreshed here.
     pub unsupported: Option<&'static str>,
+    /// What the table calls its grand totals (`grandTotalCaption`), its
+    /// rows' labels (`rowHeaderCaption`) and its columns'
+    /// (`colHeaderCaption`) in place of "Grand Total", "Row Labels" and
+    /// "Column Labels".
+    pub grand_total_caption: Option<String>,
+    pub row_header_caption: Option<String>,
+    pub col_header_caption: Option<String>,
+    /// Formatting applied to parts of the table, in the file's order.
+    pub formats: Vec<PivotFormat>,
 }
 
 impl PivotTable {
@@ -487,6 +497,10 @@ impl PivotTable {
             refreshed: false,
             rearranged: false,
             unsupported: None,
+            grand_total_caption: None,
+            row_header_caption: None,
+            col_header_caption: None,
+            formats: Vec::new(),
         }
     }
 
@@ -914,6 +928,7 @@ fn page_area(range: CellRange, rows: u32) -> Option<CellRange> {
 pub struct PivotSnapshot(
     Vec<PivotTable>,
     Vec<(SheetId, Vec<(CellRange, NumberFormat)>)>,
+    Vec<FormatUndo>,
 );
 
 /// A record that passed the filters: the items of its row fields, those
@@ -1229,7 +1244,8 @@ impl Book {
                     })
                     .collect()
             } else if prefix {
-                vec![(None, "Grand Total".to_owned())]
+                let caption = pivot.grand_total_caption.as_deref();
+                vec![(None, caption.unwrap_or("Grand Total").to_owned())]
             } else {
                 vec![(None, format!("{item} Total"))]
             }
@@ -1442,7 +1458,7 @@ impl Book {
             // is the compact one (`compact`), whatever the form of the
             // fields in it; other columns go by their first level's name.
             let head = if form.cols[level] == 0 && pivot.compact {
-                text("Row Labels")
+                text(pivot.row_header_caption.as_deref().unwrap_or("Row Labels"))
             } else {
                 text(&pivot.dim_name(*dim))
             };
@@ -1454,7 +1470,8 @@ impl Book {
                 cells.push((at(0, 0), text(&names[0])));
             }
             if pivot.compact {
-                cells.push((at(0, label_cols), text("Column Labels")));
+                let caption = pivot.col_header_caption.as_deref();
+                cells.push((at(0, label_cols), text(caption.unwrap_or("Column Labels"))));
             } else {
                 for (k, dim) in col_dims.iter().enumerate() {
                     cells.push((at(0, label_cols + k as u32), text(&pivot.dim_name(*dim))));
@@ -1645,6 +1662,7 @@ impl Book {
             field.items = items;
         }
         pivot.refreshed = true;
+        self.lay_pivot_formats(index, old);
         Ok(before)
     }
 
@@ -1654,6 +1672,7 @@ impl Book {
         if let Some(pivot) = self.pivots.get_mut(index) {
             let before = pivot.clone();
             change(pivot);
+            pivot.follow_formats(&before);
             if *pivot != before {
                 // A change of layout alone (the form, subtotals, grand
                 // totals) is written into the file's own definition; one
@@ -1663,6 +1682,10 @@ impl Book {
                 }
                 pivot.refreshed = true;
             }
+            // What formats taken off with their fields gave the cells
+            // goes with them.
+            let (sheet, range, after) = (pivot.sheet, pivot.range, pivot.formats.clone());
+            self.clear_dropped_formats(sheet, range, &before.formats, &after);
         }
     }
 
@@ -1750,7 +1773,11 @@ impl Book {
 
     /// Every pivot table, to put back with [`Book::restore_pivots`].
     pub fn pivot_snapshot(&self) -> PivotSnapshot {
-        PivotSnapshot(self.pivots.clone(), self.pivot_sheet_formats())
+        PivotSnapshot(
+            self.pivots.clone(),
+            self.pivot_sheet_formats(),
+            self.pivot_format_state(),
+        )
     }
 
     /// The number format layers of each sheet with a pivot table, which
@@ -1774,10 +1801,25 @@ impl Book {
                 formats.push((*sheet, self.format_layers(*sheet).to_vec()));
             }
         }
+        let mut state = self.pivot_format_state();
+        for (sheet, _, _) in &snapshot.2 {
+            if !state.iter().any(|(s, _, _)| s == sheet) {
+                state.push((
+                    *sheet,
+                    self.style_layers(*sheet).to_vec(),
+                    self.conditional_rules(*sheet).to_vec(),
+                ));
+            }
+        }
         for (sheet, layers) in snapshot.1 {
             self.set_format_layers(sheet, layers);
         }
-        PivotSnapshot(std::mem::replace(&mut self.pivots, snapshot.0), formats)
+        self.restore_pivot_format_state(snapshot.2);
+        PivotSnapshot(
+            std::mem::replace(&mut self.pivots, snapshot.0),
+            formats,
+            state,
+        )
     }
 }
 

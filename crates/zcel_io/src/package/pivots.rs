@@ -15,10 +15,11 @@ use std::io::Cursor;
 use zip::ZipArchive;
 
 use zcel_core::{
-    Aggregate, Book, DataField, PivotDim, PivotField, PivotLine, PivotNumFmt, PivotSource,
-    PivotStyleInfo, PivotTable, SheetId,
+    Aggregate, Book, DataField, PivotDim, PivotField, PivotFormatKind, PivotLine, PivotNumFmt,
+    PivotSource, PivotStyleInfo, PivotTable, SheetId,
 };
 
+use super::pivot_formats;
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, STYLES, STYLES_ORDER, Tag, Types, WORKBOOK, WORKBOOK_ORDER,
     WORKBOOK_RELS, children, escape, local, malformed, merge_children, rels_part, required,
@@ -54,10 +55,13 @@ pub(crate) fn read(
 ) -> Option<Vec<PivotTable>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
     let rels = Rels::parse(&archive.read_entry(WORKBOOK_RELS)?)?;
-    let formats = archive
-        .read_entry(STYLES)
-        .map(|xml| NumFmts::parse(&xml).codes)
-        .unwrap_or_default();
+    let styles = archive.read_entry(STYLES).unwrap_or_default();
+    let formats = NumFmts::parse(&styles).codes;
+    let theme = archive.read_entry("xl/theme/theme1.xml");
+    let dxfs = crate::styles::dxf_styles(
+        &styles,
+        &crate::styles::Palette::new(&styles, theme.as_deref()),
+    );
     let mut out = Vec::new();
     for sheet in sheet_entries(&workbook, &rels) {
         let Some(id) = sheet_named(&sheet.name) else {
@@ -86,7 +90,7 @@ pub(crate) fn read(
             let cache = cache_part.as_ref().and_then(|p| archive.read_entry(p));
             if let Some(mut pivot) = archive
                 .read_entry(&part)
-                .and_then(|xml| read_table_in(&xml, cache.as_deref(), id, &formats))
+                .and_then(|xml| read_table_in(&xml, cache.as_deref(), id, &formats, &dxfs))
             {
                 pivot.part = Some(part);
                 pivot.cache_part = cache_part;
@@ -158,16 +162,18 @@ fn cache_value_text(node: &Node) -> String {
 /// A pivot table on `sheet` from its part and its cache's definition.
 #[cfg(test)]
 fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTable> {
-    read_table_in(xml, cache, sheet, &HashMap::new())
+    read_table_in(xml, cache, sheet, &HashMap::new(), &[])
 }
 
 /// A pivot table on `sheet` from its part and its cache's definition, in
-/// a file whose own number formats are `formats` (id and code).
+/// a file whose own number formats are `formats` (id and code) and whose
+/// differential formats are `dxfs`.
 fn read_table_in(
     xml: &str,
     cache: Option<&str>,
     sheet: SheetId,
     formats: &HashMap<u32, String>,
+    dxfs: &[zcel_core::StylePatch],
 ) -> Option<PivotTable> {
     let root = Node::parse(xml)?;
     let def = root.child("pivotTableDefinition")?;
@@ -193,6 +199,9 @@ fn read_table_in(
     pivot.outline = flag(def, "outline", false);
     pivot.compact_data = flag(def, "compactData", true);
     pivot.outline_data = flag(def, "outlineData", false);
+    pivot.grand_total_caption = def.attr("grandTotalCaption").map(str::to_owned);
+    pivot.row_header_caption = def.attr("rowHeaderCaption").map(str::to_owned);
+    pivot.col_header_caption = def.attr("colHeaderCaption").map(str::to_owned);
     // The classic layout puts drop zones in the grid and heads it
     // differently, which zcel does not lay out.
     if flag(def, "gridDropZones", false) {
@@ -253,7 +262,9 @@ fn read_table_in(
         }
     }
     // The table's own word on each field: the order of its items, the
-    // hidden ones, whether it shows subtotals and in which form.
+    // hidden ones, whether it shows subtotals and in which form. Each
+    // field's `item`s by place, which pivot areas name them by.
+    let mut listed: Vec<Vec<Option<String>>> = Vec::new();
     for (index, field) in def
         .child("pivotFields")
         .into_iter()
@@ -265,6 +276,17 @@ fn read_table_in(
             shared.push(Vec::new());
         }
         let target = &mut pivot.fields[index];
+        listed.push(
+            field
+                .child("items")
+                .into_iter()
+                .flat_map(|i| i.all("item"))
+                .map(|item| {
+                    let x = item.attr("x")?.parse::<usize>().ok()?;
+                    shared[index].get(x).cloned()
+                })
+                .collect(),
+        );
         target.subtotal = flag(field, "defaultSubtotal", true);
         target.outline = flag(field, "outline", true);
         target.compact = flag(field, "compact", true);
@@ -395,6 +417,7 @@ fn read_table_in(
     } else {
         pivot.style = PivotStyleInfo::default();
     }
+    pivot.formats = super::pivot_formats::read(def, &listed, dxfs);
     Some(pivot)
 }
 
@@ -1554,6 +1577,45 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
     Some(doc.to_xml())
 }
 
+/// A definition written afresh (`ours`) with the formats the table keeps
+/// from the file's own (`theirs`), their areas naming items by where the
+/// written fields list them, and its conditional formats the priorities
+/// their rules are written with (`written`). `None` when it has none.
+fn with_format_lists(
+    ours: &str,
+    theirs: &str,
+    pivot: &PivotTable,
+    written: &HashMap<u32, u32>,
+) -> Option<String> {
+    if pivot.formats.is_empty() {
+        return None;
+    }
+    let their_doc = Doc::parse(theirs)?;
+    let items = |f: usize| -> Vec<String> {
+        if !on_an_axis(pivot, f) {
+            return Vec::new();
+        }
+        let list = cache_list(pivot, f, false);
+        let order = field_items(pivot, f, &list);
+        if order.iter().all(|i| list.contains(i)) {
+            order
+        } else {
+            Vec::new()
+        }
+    };
+    let lists = pivot_formats::lists(pivot, &their_doc, &items, written);
+    if lists.is_empty() {
+        return None;
+    }
+    let doc = Doc::parse(ours)?;
+    let replace: std::collections::BTreeMap<&str, Vec<String>> = lists
+        .into_iter()
+        .map(|(name, xml)| (name, vec![xml]))
+        .collect();
+    let body = merge_children(&doc.children, &replace, TABLE_ORDER);
+    Some(format!("{}{}", doc.prolog, doc.root.to_xml(&body.concat())))
+}
+
 /// The number formats a stylesheet defines (`numFmts`), and those a save
 /// adds for value fields whose format the written stylesheet lacks.
 #[derive(Debug, Default)]
@@ -1815,30 +1877,56 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             .is_some_and(|b| b.data != p.data)
     };
     let kept: HashSet<&str> = pivots.iter().filter_map(|p| p.part.as_deref()).collect();
-    let untouched = pivots.iter().all(|p| {
-        !p.refreshed
-            && !formats_moved(p)
-            && p.part
-                .as_deref()
-                .is_some_and(|part| in_file.iter().any(|n| n == part))
-    });
-    if untouched && in_file.iter().all(|n| kept.contains(n.as_str())) {
-        return Ok(package);
-    }
     let mut workbook =
         Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
     let mut workbook_rels =
         Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let sheets = book.sheet_ids();
+    let entries = sheet_entries(&workbook, &workbook_rels);
+    // The priority each pivot table's rule on a sheet is written with,
+    // and the sheets marking those rules as the tables' (`pivot="1"`),
+    // without which Excel refuses a table's conditional formats.
+    let mut priorities: HashMap<SheetId, HashMap<u32, u32>> = HashMap::new();
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for (entry, &sheet) in entries.iter().zip(&sheets) {
+        let (by_id, empty) = pivot_formats::written_priorities(book, sheet);
+        let written: Vec<u32> = by_id.values().copied().collect();
+        priorities.insert(sheet, by_id);
+        if written.is_empty() {
+            continue;
+        }
+        if let Some(xml) = text(&mut zip, &entry.part)
+            && let Some(new) = pivot_formats::sheet_with_pivot_rules(&xml, &written, &empty)
+        {
+            replaced.insert(entry.part.clone(), new.into_bytes());
+        }
+    }
+    let rules_moved = |p: &PivotTable| {
+        p.formats.iter().any(|f| match f.kind {
+            PivotFormatKind::Conditional(id) => {
+                priorities.get(&p.sheet).and_then(|w| w.get(&id)) != Some(&id)
+            }
+            _ => false,
+        })
+    };
+    let untouched = pivots.iter().all(|p| {
+        !p.refreshed
+            && !formats_moved(p)
+            && !rules_moved(p)
+            && p.part
+                .as_deref()
+                .is_some_and(|part| in_file.iter().any(|n| n == part))
+    });
+    if untouched && replaced.is_empty() && in_file.iter().all(|n| kept.contains(n.as_str())) {
+        return Ok(package);
+    }
     let mut types = Types::parse(&required(&mut zip, CONTENT_TYPES)?)
         .ok_or_else(|| malformed(CONTENT_TYPES))?;
     let mut taken: HashSet<String> = (0..zip.len())
         .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
         .collect();
-    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
     let mut removed: HashSet<String> = HashSet::new();
     let mut added: Vec<(String, Vec<u8>)> = Vec::new();
-    let sheets = book.sheet_ids();
-    let entries = sheet_entries(&workbook, &workbook_rels);
     // The caches the workbook lists: id, relationship and part.
     let mut caches: Vec<(u32, String, String)> = workbook
         .child("pivotCaches")
@@ -1892,6 +1980,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
             removed.insert(part);
             changed = true;
         }
+        let written = &priorities[&sheet];
         for pivot in pivots.iter().filter(|p| p.sheet == sheet) {
             let existing = pivot
                 .part
@@ -1899,10 +1988,20 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                 .filter(|part| in_file.contains(part) && !removed.contains(*part));
             match existing {
                 Some(part) if !pivot.refreshed => {
-                    // Untouched but for the ids of its formats.
-                    if formats_moved(pivot)
-                        && let Some(new) = with_data_formats(&required(&mut zip, part)?, pivot)
+                    // Untouched but for the ids of its formats and the
+                    // priorities of its rules.
+                    let old = required(&mut zip, part)?;
+                    let mut new = None;
+                    if formats_moved(pivot) {
+                        new = with_data_formats(&old, pivot);
+                    }
+                    if rules_moved(pivot)
+                        && let Some(xml) =
+                            pivot_formats::with_priorities(new.as_deref().unwrap_or(&old), written)
                     {
+                        new = Some(xml);
+                    }
+                    if let Some(new) = new {
                         replaced.insert(part.clone(), new.into_bytes());
                     }
                 }
@@ -1939,10 +2038,12 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     });
                     let new = if pivot.rearranged {
                         let ours = table_xml(&pivot, cache_id, false);
-                        Some(table_kept(&ours, &old).unwrap_or(ours))
+                        let ours = table_kept(&ours, &old).unwrap_or(ours);
+                        Some(with_format_lists(&ours, &old, &pivot, written).unwrap_or(ours))
                     } else {
                         patched_table(&old, &pivot)
                             .map(|new| with_data_formats(&new, &pivot).unwrap_or(new))
+                            .map(|new| pivot_formats::with_priorities(&new, written).unwrap_or(new))
                     };
                     if let Some(new) = new {
                         replaced.insert(part.clone(), new.into_bytes());
@@ -2504,7 +2605,7 @@ mod tests {
         let table = excel_part(file, "xl/pivotTables/pivotTable1.xml");
         let cache = excel_part(file, "xl/pivotCache/pivotCacheDefinition1.xml");
         let styles = NumFmts::parse(&excel_part(file, "xl/styles.xml"));
-        let pivot = read_table_in(&table, Some(&cache), sheet(), &styles.codes).unwrap();
+        let pivot = read_table_in(&table, Some(&cache), sheet(), &styles.codes, &[]).unwrap();
         let region = &pivot.fields[0];
         assert_eq!(
             (region.name.as_str(), region.shown_name()),

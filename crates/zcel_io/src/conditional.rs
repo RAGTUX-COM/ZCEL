@@ -130,11 +130,19 @@ fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> (Vec<Condit
     // Where each rule with an x14 extension ended up, by its id.
     let mut by_id: HashMap<String, usize> = HashMap::new();
     for cf in doc.children_named("conditionalFormatting") {
-        let ranges = Tag::parse(&cf.xml)
+        let tag = Tag::parse(&cf.xml);
+        let ranges = tag
+            .as_ref()
             .and_then(|t| t.get("sqref"))
             .map(|s| parse_sqref(&s))
             .unwrap_or_default();
-        if ranges.is_empty() {
+        // A pivot table's rule, which the table names by its priority;
+        // Excel writes one whose parts of the table show nothing (a
+        // field moved to the filters) over no cells.
+        let pivot = tag
+            .and_then(|t| t.get("pivot"))
+            .is_some_and(|p| matches!(p.as_str(), "1" | "true"));
+        if ranges.is_empty() && !pivot {
             continue;
         }
         for rule in children(&cf.xml)
@@ -144,7 +152,10 @@ fn sheet_rules(xml: &str, dxfs: &[StylePatch], palette: &Palette) -> (Vec<Condit
             let file = file_rule(&rule.xml, palette);
             let id = file.x14_id.clone();
             match convert(file, ranges.clone(), dxfs) {
-                Some(rule) => {
+                Some(mut rule) => {
+                    if pivot {
+                        rule.1.pivot = Some(rule.0);
+                    }
                     if let Some(id) = id {
                         by_id.insert(id, found.len());
                     }
@@ -379,9 +390,6 @@ fn convert(
     ranges: Vec<CellRange>,
     dxfs: &[StylePatch],
 ) -> Option<(u32, ConditionalRule)> {
-    if ranges.is_empty() {
-        return None;
-    }
     let a = &file.attrs;
     let formulas: Vec<String> = file.formulas.iter().map(|f| our_formula(f)).collect();
     let kind = a.get("type").map(String::as_str)?;
@@ -614,8 +622,14 @@ pub fn write_conditional_formats(
     worksheet: &mut Worksheet,
 ) -> Result<(), XlsxError> {
     for rule in book.conditional_rules(sheet) {
-        let Some(first) = rule.ranges.first() else {
-            continue;
+        // A pivot table's rule over no cells goes at A1 for now; the
+        // package takes its range away (`package::pivot_formats`).
+        let first = match rule.ranges.first() {
+            Some(first) => *first,
+            None if rule.pivot.is_some() => {
+                zcel_core::CellRange::single(zcel_core::CellRef::new(0, 0))
+            }
+            None => continue,
         };
         let file = file_format(rule);
         // MAX_COLS is 16 384, so every column fits in a u16.
