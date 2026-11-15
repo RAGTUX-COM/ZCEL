@@ -2827,7 +2827,11 @@ something zcel does (as opposed to a format that cannot hold it).
   plan. Hyperlinks in the moving lanes, the ranges charts read and kept
   formulas follow the cells in the same step (`Book::shift_links_in_lanes`
   and `Book::shift_cells_in_charts` from the plan's `edit` and `lanes`,
-  kept formulas through the plan's inputs and `Book::rewritten_input`);
+  kept formulas through the plan's inputs and `Book::rewritten_input`;
+  `inserting_and_deleting_cells_moves_shrinks_and_grows_links_in_their_lanes`,
+  `chart_ranges_follow_inserted_and_deleted_cells_and_undo_with_them`,
+  where a series all deleted is `Data!#REF!`, and
+  `inserting_and_deleting_cells_rewrites_kept_formulas_and_undoes`);
   anything else can use `ShiftCells::moved_cell`, `moved_area` and
   `moved_formula`. `make-insert-cells.ps1` had Excel make
   `insert-cells-src.xlsx` and its four edits, and a table source and three

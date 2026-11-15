@@ -386,6 +386,245 @@ mod tests {
         assert_eq!(s.input(at("B3")).as_deref(), Some("1"));
     }
 
+    /// A book with a sheet called Data shown, as Excel names the sheet in
+    /// `Data!#REF!`.
+    fn data_sheet() -> GridState {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.rename_sheet(sheet, "Data").unwrap();
+        GridState::new(book)
+    }
+
+    fn pick(s: &mut GridState, a: &str, b: &str) {
+        s.select(at(a), false);
+        s.select(at(b), true);
+    }
+
+    /// The links of the sheet shown, as `range->host`, sorted.
+    fn links(s: &GridState) -> Vec<String> {
+        let mut out: Vec<String> = s
+            .book
+            .hyperlinks(s.sheet())
+            .iter()
+            .map(|(r, l)| {
+                let host = l.target.address();
+                let host = host.trim_start_matches("https://").trim_end_matches('/');
+                format!("{}:{}->{host}", r.start, r.end)
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Insert and Delete Cells, down, up, right and left, move the links
+    /// wholly in the moving lanes as whole lines would (growing over cells
+    /// inserted inside them and shrinking by cells deleted from them,
+    /// those all deleted going) and leave the links reaching out of the
+    /// lanes, as Excel does; each undoes with the cells in one step.
+    #[test]
+    fn inserting_and_deleting_cells_moves_shrinks_and_grows_links_in_their_lanes() {
+        let mut s = data_sheet();
+        for (a, b, host) in [
+            ("B3", "B4", "b"),
+            ("B8", "B8", "gone"),
+            ("A6", "B6", "across"),
+            ("D2", "E2", "row"),
+        ] {
+            pick(&mut s, a, b);
+            s.set_hyperlink(&format!("https://{host}/"), None).unwrap();
+        }
+        let was = links(&s);
+        let cases: [(&str, &str, bool, Axis, &[&str]); 4] = [
+            // Shift Down inside B3:B4 grows it; A6:B6 reaches out, stays.
+            (
+                "B4",
+                "B4",
+                true,
+                Axis::Rows,
+                &["A6:B6->across", "B3:B5->b", "B9:B9->gone", "D2:E2->row"],
+            ),
+            // Shift Up takes B8's link and shrinks B3:B4.
+            (
+                "B4",
+                "B8",
+                false,
+                Axis::Rows,
+                &["A6:B6->across", "B3:B3->b", "D2:E2->row"],
+            ),
+            // Shift Right moves D2:E2 along its row.
+            (
+                "C2",
+                "C2",
+                true,
+                Axis::Cols,
+                &["A6:B6->across", "B3:B4->b", "B8:B8->gone", "E2:F2->row"],
+            ),
+            // Shift Left over part of it shrinks it.
+            (
+                "D2",
+                "D2",
+                false,
+                Axis::Cols,
+                &["A6:B6->across", "B3:B4->b", "B8:B8->gone", "D2:D2->row"],
+            ),
+        ];
+        for (a, b, insert, axis, want) in cases {
+            pick(&mut s, a, b);
+            s.shift_cells(insert, axis).unwrap();
+            assert_eq!(links(&s), want, "{a}:{b} {insert} {axis:?}");
+            s.undo();
+            assert_eq!(links(&s), was, "{a}:{b} {insert} {axis:?} undone");
+        }
+    }
+
+    /// The ranges a chart reads move with Insert and Delete Cells as
+    /// formulas do: they move, grow and shrink, and one whose cells are
+    /// all deleted becomes `Data!#REF!`, keeping its sheet as Excel does.
+    /// Each undoes in the step that moved the cells.
+    #[test]
+    fn chart_ranges_follow_inserted_and_deleted_cells_and_undo_with_them() {
+        use zcel_core::DrawingKind;
+        use zcel_core::chart::ChartType;
+        let mut s = data_sheet();
+        for (cell, text) in [
+            ("A1", "Month"),
+            ("B1", "North"),
+            ("A2", "Jan"),
+            ("B2", "1"),
+            ("A3", "Feb"),
+            ("B3", "2"),
+            ("A4", "Mar"),
+            ("B4", "3"),
+        ] {
+            s.set_cell(at(cell), text).unwrap();
+        }
+        pick(&mut s, "A1", "B4");
+        s.insert_chart(ChartType::Column).unwrap();
+        let id = s.selected_chart().unwrap().0;
+        let series = |s: &GridState| match &s.book.drawing(s.sheet(), id).unwrap().kind {
+            DrawingKind::Chart(c) => {
+                let series = &c.plots[0].series[0];
+                let categories = series.categories.as_ref().and_then(|r| r.formula.clone());
+                let values = series.values.as_ref().and_then(|r| r.formula.clone());
+                (categories.unwrap_or_default(), values.unwrap_or_default())
+            }
+            _ => unreachable!(),
+        };
+        let was = series(&s);
+        assert_eq!(
+            was,
+            ("Data!$A$2:$A$4".to_owned(), "Data!$B$2:$B$4".to_owned())
+        );
+        let cases = [
+            // Shift Right in the rows read moves both ranges along.
+            (
+                "A1",
+                "A4",
+                true,
+                Axis::Cols,
+                "Data!$B$2:$B$4",
+                "Data!$C$2:$C$4",
+            ),
+            // Shift Down inside them grows both.
+            (
+                "A3",
+                "B3",
+                true,
+                Axis::Rows,
+                "Data!$A$2:$A$5",
+                "Data!$B$2:$B$5",
+            ),
+            // Shift Up of a value shrinks the values only.
+            (
+                "B3",
+                "B3",
+                false,
+                Axis::Rows,
+                "Data!$A$2:$A$4",
+                "Data!$B$2:$B$3",
+            ),
+            // Shift Left over all of the values: they are lost, keeping
+            // their sheet, and the categories stay.
+            (
+                "B1",
+                "B4",
+                false,
+                Axis::Cols,
+                "Data!$A$2:$A$4",
+                "Data!#REF!",
+            ),
+        ];
+        for (a, b, insert, axis, categories, values) in cases {
+            pick(&mut s, a, b);
+            s.shift_cells(insert, axis).unwrap();
+            assert_eq!(
+                series(&s),
+                (categories.to_owned(), values.to_owned()),
+                "{a}:{b} {insert} {axis:?}"
+            );
+            s.undo();
+            assert_eq!(series(&s), was, "{a}:{b} {insert} {axis:?} undone");
+            assert_eq!(s.input(at("B3")).as_deref(), Some("2"));
+        }
+    }
+
+    /// Formulas zcel keeps unparsed (a range chain, a range with a sheet on
+    /// both ends) are rewritten by Insert and Delete Cells as Excel
+    /// rewrites them, stay kept with their values, move with their cells,
+    /// and undo in the same step.
+    #[test]
+    fn inserting_and_deleting_cells_rewrites_kept_formulas_and_undoes() {
+        use zcel_core::{CellInput, CellValue, KeptFormula, SheetId};
+        let mut s = data_sheet();
+        let data = s.sheet();
+        let other = s.book.add_sheet(Some("Other"), None).unwrap();
+        let keep = |s: &mut GridState, sheet: SheetId, cell: &str, formula: &str| {
+            let kept = KeptFormula {
+                formula: formula.to_owned(),
+                value: CellValue::Number(5.),
+                array: None,
+                dynamic: false,
+            };
+            s.book
+                .apply_inputs(&[(sheet, at(cell), CellInput::Kept(kept))]);
+        };
+        keep(&mut s, data, "A5", "SUM(B1:C1:D1)");
+        keep(&mut s, data, "B4", "SUM(B2:B3:C2)");
+        keep(&mut s, other, "A1", "SUM(Data!B1:Data!C1)");
+        let kept = |s: &GridState, sheet: SheetId, cell: &str| {
+            s.book
+                .kept_formula(sheet, at(cell))
+                .map(|k| (k.formula.clone(), k.value.clone()))
+        };
+        let k = |text: &str| Some((text.to_owned(), CellValue::Number(5.)));
+
+        // Shift Right in row 1 moves the chain along.
+        pick(&mut s, "A1", "A1");
+        s.shift_cells(true, Axis::Cols).unwrap();
+        assert_eq!(kept(&s, data, "A5"), k("SUM(C1:D1:E1)"));
+        assert_eq!(kept(&s, other, "A1"), k("SUM(Data!C1:Data!D1)"));
+        s.undo();
+        assert_eq!(kept(&s, data, "A5"), k("SUM(B1:C1:D1)"));
+        assert_eq!(kept(&s, other, "A1"), k("SUM(Data!B1:Data!C1)"));
+
+        // Shift Left over B1: its reference is lost, keeping its sheet.
+        pick(&mut s, "B1", "B1");
+        s.shift_cells(false, Axis::Cols).unwrap();
+        assert_eq!(kept(&s, other, "A1"), k("SUM(Data!#REF!:Data!B1)"));
+        s.undo();
+        assert_eq!(kept(&s, other, "A1"), k("SUM(Data!B1:Data!C1)"));
+
+        // Shift Up in column B moves the kept formula in B4 itself, and
+        // the references it has in the column.
+        pick(&mut s, "B1", "B1");
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert_eq!(kept(&s, data, "B4"), None);
+        assert_eq!(kept(&s, data, "B3"), k("SUM(B1:B2:C2)"));
+        s.undo();
+        assert_eq!(kept(&s, data, "B3"), None);
+        assert_eq!(kept(&s, data, "B4"), k("SUM(B2:B3:C2)"));
+    }
+
     /// Writes zcel's saves of the edits compared with Excel's above into
     /// `ZCEL_ORACLE_DIR/zcel`, for `tools/oracle/windows/open-check.ps1`.
     #[test]
