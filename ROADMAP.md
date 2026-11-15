@@ -3230,9 +3230,78 @@ something zcel does (as opposed to a format that cannot hold it).
 
 ### 0.3-C. Engine, platform, accessibility
 
-- **M** Shared formula trees for formulas using defined names, LET,
+- **M** ~~Shared formula trees for formulas using defined names, LET,
   LAMBDA and table references; write copies across a row as shared
-  formulas (0.2-C).
+  formulas (0.2-C).~~ Done 2026-11-15. Copies of a formula using defined
+  names (relative ones too), LET and LAMBDA names, table references or
+  runs of sheets share one tree (`formula/shared.rs`): names and table
+  references are the same in every copy, as copying the text leaves them,
+  a LET-bound name is not a reference, and a run of sheets moves its
+  cells. What such a formula reads depends on the book, and a `[@Q1]` on
+  the copy's own row, so its copies keep the list of what they read and
+  are linked by it one by one, not as a run; names and tables changing
+  relink them as they do formulas with trees of their own
+  (`Book::relink_formula`, `book/copies.rs`). Copies are now calculated
+  from the shared tree: each of its reference nodes that copies move is
+  known by its address, and is read where the copy's reference points
+  (`Moved`, `evaluate_copy`); a LAMBDA written in a copy keeps the copy's
+  body. A copy's own tree is made only when asked for, and its text is
+  written from where the references are in the tree's text
+  (`TextTemplate`), without tokenizing it again. Excel 365 for Windows was
+  asked what it writes (COM, probe scripts kept out of the repo): filling
+  a row right writes one shared formula over it (`D8:H8`), and filling a
+  block right and then down one over the block (`D10:F14`, beside
+  `C11:C14` down the first column, the cell filled from written plainly);
+  it writes LET shared, and formulas naming a sheet, a run of sheets, a
+  defined name or a table, and a LAMBDA called in place (an array
+  formula), written out in full. Its own file with each column made one
+  shared formula showed which it refuses (Open fails): another sheet, its
+  own sheet by name, a quoted sheet name, a run of sheets, `Sales[@Q1]`
+  and `Sales[Q2]`; it opens defined names, LET and a LAMBDA called in
+  place, and reads them back right. zcel's saves now write copies across a
+  row and over a block as one shared formula (the block of copies right
+  and down from the first not yet written, or the column below it when
+  that holds more; `zcel_io/src/shared_formulas.rs`), copies using defined
+  names included, and `!` and `[` inside text in quotes no longer stop
+  one. Bytes per formula in a filled column of 50,000 (`heap_probe`):
+  `=A1*Rate` 422 to 318, `=LET(x,A1,x*2)` 522 to 318, `=LAMBDA(v,v*2)(A1)`
+  654 to 318; plain copies 153 to 161, the slot for the list (the same
+  48-byte block where allocations round to 16 bytes). Over 100,000 rows
+  (`just bench filled_column`, `fill_a_column`, `evaluate_copies`, base
+  and branch run one after the other, other builds running alongside):
+  evaluating copies of a formula of seven references 277 ms making each
+  tree to 143 ms from the shared one; recalculating a filled column of
+  `=A1*B1+C1` 173 to 164 ms, of a name 323 to 200 ms, of LET 339 to 214 ms
+  and of a LAMBDA 363 to 218 ms; filling the column with a name 1.30 to
+  0.58 s, LET 2.04 to 0.68 s, a LAMBDA 2.05 to 0.62 s, plain 3.41 to 3.28
+  s. `perf_check` (nothing in it shares), five runs each of base and
+  branch, alternated: open 1.28 to 1.63 s against 1.30 to 1.59 s,
+  recalculating after an edit 13.0 to 24.8 ms against 15.5 to 23.4 ms, a
+  screen of cells 640 to 666 µs against 694 to 706 µs, everything 78 to
+  176 ms against 79 to 257 ms, saving 3.54 to 4.34 s against 3.44 to 4.60
+  s; `just bench`'s `recalculate_one_edit` and `read_a_screen_of_cells`,
+  alternated twice, are the same both ways (24 to 26 ms, 698 to 724 µs).
+  The twin test (`copies_match_their_twins_through_random_edits`) now
+  fills names, a name relative to the row, LET, LAMBDA with an optional
+  parameter, MAP, `[@Q1]`, `[[#This Row],[Q2]]`, a table's column and runs
+  of sheets, redefines the name and changes what names, the table and runs
+  of sheets read; it passes for 40 more seeds (`..._of_many_seeds`,
+  ignored as slow). It found that undoing Insert or Delete took the copies
+  on the edited sheet out of their runs wherever a formula on another
+  sheet that read it stood at the same address, leaving them unlinked;
+  fixed. `a_copy_evaluates_its_references_where_they_point`,
+  `names_tables_and_runs_of_sheets_share_and_read_more`,
+  `runs_go_across_rows_and_over_blocks_as_excel_writes_them`,
+  `names_let_and_lambda_share_and_text_in_quotes_does_not_count` and
+  `rows_blocks_names_and_let_are_written_and_read_as_shared_formulas` keep
+  the rest. Excel 365 opens `shared-formulas-more.xlsx` (a row, a block, a
+  name, text with `!` and `[`, LET, LAMBDA, a table's row and column and a
+  run of sheets) and `shared-formulas.xlsx` without repair, and reads back
+  each formula as zcel wrote it. Left: zcel writes LET and LAMBDA formulas
+  as dynamic array formulas, where Excel writes LET plainly, so their
+  copies are not saved shared; copies naming a sheet or a table are saved
+  in full, as Excel refuses them shared; copies that read more than their
+  references are linked one entry per reference each, not as runs.
 - **S** Error values in the eight languages added in 0.2-C (0.2-C).
 - **M** Windows arm64: build tools on w11, and the first run of the
   Linux aarch64 job (0.2-D).
