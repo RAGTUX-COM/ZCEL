@@ -2029,9 +2029,6 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   and a secondary category axis are not drawn. Excel steps an
   automatic axis by the chart's height (often by 5 where zcel steps by
   10), which is older than this item.
-- **M** Tables (M6): showing a header or totals row moves cells down, as in
-  Excel, rather than being refused; pasting under a table grows it; Tab
-  from the last cell adds a row; a resize handle on the corner.
 - **M** ~~Tables (M6): showing a header or totals row moves cells down, as
   in Excel, rather than being refused; pasting under a table grows it; Tab
   from the last cell adds a row; a resize handle on the corner.~~ Done
