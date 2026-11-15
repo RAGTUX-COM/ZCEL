@@ -62,6 +62,52 @@ impl FontSize {
     }
 }
 
+/// A workbook's default font: the Normal style's, which text whose style
+/// names no family or size of its own is in, with the height a row takes
+/// in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DefaultFont {
+    pub family: FontFamily,
+    pub size: FontSize,
+    /// The height of a row nobody has resized, in points: what Excel makes
+    /// of the font on the screen it last saved on, as `defaultRowHeight`
+    /// without `customHeight` records it.
+    pub row_points: f32,
+}
+
+impl DefaultFont {
+    /// New books' font, Calibri 11, whose rows are 15 points.
+    pub fn calibri() -> Self {
+        Self {
+            family: FontFamily::named("Calibri"),
+            size: FontSize::from_points(11.),
+            row_points: crate::DEFAULT_ROW_POINTS,
+        }
+    }
+
+    /// Whether this is new books' font, in family and size.
+    pub fn is_calibri_11(&self) -> bool {
+        let calibri = Self::calibri();
+        self.family == calibri.family && self.size == calibri.size
+    }
+
+    /// The family text with `family` of its own is in.
+    pub fn family_of(&self, family: Option<FontFamily>) -> FontFamily {
+        family.unwrap_or(self.family)
+    }
+
+    /// The size text with `size` of its own is in, in points.
+    pub fn points_of(&self, size: Option<FontSize>) -> f32 {
+        size.unwrap_or(self.size).points()
+    }
+}
+
+impl Default for DefaultFont {
+    fn default() -> Self {
+        Self::calibri()
+    }
+}
+
 /// Text rotation of a cell. Files store angles from -90 to 90 degrees
 /// (counter-clockwise positive), or letters stacked one above the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -477,9 +523,10 @@ impl Borders {
 /// borders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct CellStyle {
-    /// `None` is the book's default font (Calibri in new books).
+    /// `None` is the book's default font (see [`DefaultFont`]; Calibri in
+    /// new books).
     pub font_family: Option<FontFamily>,
-    /// `None` is the default size (11 points in new books).
+    /// `None` is the default font's size (11 points in new books).
     pub font_size: Option<FontSize>,
     pub bold: bool,
     pub italic: bool,

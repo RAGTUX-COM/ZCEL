@@ -436,6 +436,34 @@ impl Palette {
     }
 }
 
+/// The family and size of the book's default font in `styles.xml`: the
+/// first font, which the Normal style and cells without a font of their
+/// own use. What it leaves out is Calibri 11's.
+pub fn default_font(styles: &str) -> (FontFamily, FontSize) {
+    let calibri = zcel_core::DefaultFont::calibri();
+    let first = parse(styles).fonts.into_iter().next().unwrap_or_default();
+    (
+        first
+            .name
+            .filter(|n| !n.trim().is_empty())
+            .map_or(calibri.family, |n| FontFamily::named(&n)),
+        first.size.unwrap_or(calibri.size),
+    )
+}
+
+/// The writer format of text in `font` and nothing else: the format of
+/// cells with no style. New books' Calibri 11 is the writer's own default,
+/// named by the theme (`scheme="minor"`) as Excel names it.
+pub fn default_format(font: &zcel_core::DefaultFont) -> XlsxFormat {
+    if font.is_calibri_11() {
+        XlsxFormat::new()
+    } else {
+        XlsxFormat::new()
+            .set_font_name(font.family.name())
+            .set_font_size(font.size.points())
+    }
+}
+
 /// The style of each cell format (`s` attribute) in `styles.xml`, with
 /// theme colours taken from `theme` (the package's `theme1.xml`).
 pub fn cell_styles(styles: &str, theme: Option<&str>) -> Vec<CellStyle> {
@@ -754,10 +782,13 @@ fn border_kind(style: BorderStyle) -> FormatBorder {
     }
 }
 
-/// The writer format for a cell with number format `code` and `style`.
-pub fn xlsx_format(code: Option<&str>, style: &CellStyle) -> XlsxFormat {
+/// The writer format for a cell with number format `code` and `style`,
+/// from `base`, the format of the book's default font
+/// ([`default_format`]), which text with no family or size of its own is
+/// in.
+pub fn xlsx_format(code: Option<&str>, style: &CellStyle, base: &XlsxFormat) -> XlsxFormat {
     let color = |c: Color| XlsxColor::RGB(c.to_rgb());
-    let mut f = XlsxFormat::new();
+    let mut f = base.clone();
     if let Some(code) = code {
         f = f.set_num_format(code);
     }
@@ -1048,6 +1079,61 @@ mod tests {
         assert_eq!(courier.font_family, Some(FontFamily::named("Courier New")));
         assert_eq!(courier.font_size, Some(FontSize::from_points(9.5)));
         assert!(!courier.bold && courier.font_color.is_none());
+    }
+
+    #[test]
+    fn the_default_font_is_the_first_and_calibri_11_where_it_says_nothing() {
+        assert_eq!(
+            default_font(STYLES),
+            (
+                FontFamily::named("Aptos Narrow"),
+                FontSize::from_points(12.)
+            )
+        );
+        let calibri = (FontFamily::named("Calibri"), FontSize::from_points(11.));
+        assert_eq!(default_font(""), calibri);
+        assert_eq!(
+            default_font(r#"<styleSheet><fonts><font><b/></font></fonts></styleSheet>"#),
+            calibri
+        );
+        assert_eq!(
+            default_font(r#"<styleSheet><fonts><font><sz val="10"/></font></fonts></styleSheet>"#),
+            (calibri.0, FontSize::from_points(10.))
+        );
+    }
+
+    #[test]
+    fn cells_without_a_font_of_their_own_are_written_in_the_default_one() {
+        let arial = zcel_core::DefaultFont {
+            family: FontFamily::named("Arial"),
+            size: FontSize::from_points(10.),
+            row_points: 12.75,
+        };
+        let base = default_format(&arial);
+        assert_eq!(
+            base,
+            XlsxFormat::new().set_font_name("Arial").set_font_size(10)
+        );
+        assert_eq!(xlsx_format(None, &CellStyle::default(), &base), base);
+        let bold = CellStyle {
+            bold: true,
+            ..CellStyle::default()
+        };
+        assert_eq!(xlsx_format(None, &bold, &base), base.clone().set_bold());
+        let large = CellStyle {
+            font_family: Some(FontFamily::named("Calibri")),
+            font_size: Some(FontSize::from_points(14.)),
+            ..CellStyle::default()
+        };
+        assert_eq!(
+            xlsx_format(None, &large, &base),
+            XlsxFormat::new().set_font_name("Calibri").set_font_size(14)
+        );
+        assert_eq!(
+            default_format(&zcel_core::DefaultFont::calibri()),
+            XlsxFormat::new(),
+            "new books' font is the writer's own"
+        );
     }
 
     #[test]

@@ -197,12 +197,12 @@ impl GridState {
         });
     }
 
-    /// The active cell's font size in points, the default when it has
-    /// none of its own.
+    /// The active cell's font size in points, the default font's when it
+    /// has none of its own.
     pub fn active_font_points(&self) -> f32 {
-        self.own_style(self.active)
-            .font_size
-            .map_or(DEFAULT_FONT_POINTS, FontSize::points)
+        self.book
+            .default_font()
+            .points_of(self.own_style(self.active).font_size)
     }
 
     /// Steps the selection's font size up (`larger`) or down through
@@ -216,7 +216,8 @@ impl GridState {
             FONT_SIZES.iter().rev().find(|s| **s < current)
         };
         if let Some(points) = next {
-            let size = (*points != DEFAULT_FONT_POINTS).then(|| FontSize::from_points(*points));
+            let default = self.book.default_font().size.points();
+            let size = (*points != default).then(|| FontSize::from_points(*points));
             self.set_font_size(size);
         }
     }
@@ -336,6 +337,26 @@ mod tests {
         s.redo();
         assert!(s.style_at(at("B2")).bold);
         assert_eq!(s.active(), at("B2"), "redo restores the selection");
+    }
+
+    #[test]
+    fn font_sizes_step_from_the_books_default_font() {
+        let mut s = state();
+        s.book.set_default_font(zcel_core::DefaultFont {
+            family: FontFamily::named("Arial"),
+            size: FontSize::from_points(10.),
+            row_points: 12.75,
+        });
+        s.select(at("B2"), false);
+        assert_eq!(s.active_font_points(), 10., "the default font's size");
+        s.change_font_size(true);
+        assert_eq!(
+            s.style_at(at("B2")).font_size,
+            Some(FontSize::from_points(11.)),
+            "11 points is a size of its own in a 10-point book"
+        );
+        s.change_font_size(false);
+        assert_eq!(s.style_at(at("B2")).font_size, None, "back to the default");
     }
 
     #[test]

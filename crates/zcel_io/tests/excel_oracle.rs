@@ -46,6 +46,11 @@
 //!   none, and a sheet where only unlocked cells may be selected, from
 //!   `tools/oracle/windows/make-protection.ps1`.
 //!
+//! - `default-font-{arial,aptos,meiryo}.xlsx`: books whose Normal style is
+//!   Arial 10, Aptos Narrow 11 and Meiryo 11, with a bold cell, a Calibri
+//!   11 cell and a 14-point cell, from
+//!   `tools/oracle/windows/make-default-fonts.ps1`.
+//!
 //! All but the threads and tables are compared with zcel here, in every
 //! test run. The last
 //! test is ignored: it writes files for Excel to open into
@@ -597,6 +602,151 @@ fn phonetic_guides_survive_a_save() {
         let after = &again.rich_text(s, at("A2")).unwrap().phonetic;
         assert_eq!(guides_of(after), guides_of(&before));
     }
+}
+
+/// The default fonts Excel made, by file: family, size and the row height
+/// Excel gave them (on the 120 dpi screen it ran on).
+const DEFAULT_FONTS: [(&str, &str, f32, f32); 3] = [
+    ("default-font-arial.xlsx", "Arial", 10., 12.5),
+    ("default-font-aptos.xlsx", "Aptos Narrow", 11., 14.5),
+    ("default-font-meiryo.xlsx", "Meiryo", 11., 18.),
+];
+
+/// The `<font>` elements of a saved stylesheet's `<fonts>`.
+fn fonts_of(path: &Path) -> Vec<String> {
+    let styles = String::from_utf8(zip_part(path, "xl/styles.xml").unwrap()).unwrap();
+    let fonts = styles.split("<fonts").nth(1).unwrap();
+    let fonts = &fonts[..fonts.find("</fonts>").unwrap()];
+    fonts
+        .split("<font>")
+        .skip(1)
+        .map(|f| format!("<font>{}", &f[..f.find("</font>").unwrap() + 7]))
+        .collect()
+}
+
+/// A book's default font is the first font of Excel's stylesheet, and
+/// cells that leave out family or size are in it.
+#[test]
+fn the_default_font_is_read_as_excel_wrote_it() {
+    use zcel_core::{FontFamily, FontSize};
+    for (file, family, size, row) in DEFAULT_FONTS {
+        let book = zcel_io::load(&fixtures().join(file)).unwrap().book;
+        let s = book.first_sheet();
+        let font = book.default_font();
+        assert_eq!(font.family, FontFamily::named(family), "{file}");
+        assert_eq!(font.size, FontSize::from_points(size), "{file}");
+        assert_eq!(font.row_points, row, "{file}");
+        assert_eq!(book.default_row_height(s), row, "{file}");
+        assert_eq!(book.custom_default_row_height(s), None, "{file}");
+        let plain = book.style_at(s, at("A1"));
+        assert_eq!((plain.font_family, plain.font_size), (None, None), "{file}");
+        let bold = book.style_at(s, at("A2"));
+        assert!(bold.bold && bold.font_family.is_none() && bold.font_size.is_none());
+        // Calibri 11: its size is the default's in an 11-point book.
+        let calibri = book.style_at(s, at("A3"));
+        assert_eq!(
+            (calibri.font_family, calibri.font_size),
+            (
+                Some(FontFamily::named("Calibri")),
+                (size != 11.).then(|| FontSize::from_points(11.))
+            ),
+            "{file}"
+        );
+        let large = book.style_at(s, at("A4"));
+        assert_eq!(
+            (large.font_family, large.font_size),
+            (None, Some(FontSize::from_points(14.))),
+            "{file}"
+        );
+        // Column widths are in characters of the default font, kept.
+        assert_eq!(book.col_width(s, 1).map(|w| w > 20.5), Some(true), "{file}");
+    }
+}
+
+/// Saved into Excel's file or written afresh, the book keeps its default
+/// font: the stylesheet's first font is it (as Excel wrote it, with the
+/// theme's scheme and the charset, when saved into Excel's file), a bold
+/// cell's font is in its family and size, and the sheet's default row
+/// height is left to the font, not set.
+#[test]
+fn the_default_font_survives_a_save() {
+    use zcel_core::{FontFamily, FontSize};
+    let dir = tempfile::tempdir().unwrap();
+    for (file, family, size, row) in DEFAULT_FONTS {
+        let source = fixtures().join(file);
+        let excel = fonts_of(&source);
+        for into_excels in [true, false] {
+            let mut book = zcel_io::load(&source).unwrap().book;
+            let s = book.first_sheet();
+            book.set_input(s, at("C1"), "added").unwrap();
+            let out = dir.path().join(format!("{into_excels}-{file}"));
+            let from = into_excels.then_some(source.as_path());
+            zcel_io::save_as(&book, s, &out, from).unwrap();
+            let fonts = fonts_of(&out);
+            let name = format!(r#"<name val="{family}"/>"#);
+            let sz = format!(r#"<sz val="{size}"/>"#);
+            if into_excels {
+                assert_eq!(fonts[0], excel[0], "{file}");
+            } else {
+                assert!(
+                    fonts[0].contains(&name) && fonts[0].contains(&sz),
+                    "{fonts:?}"
+                );
+            }
+            assert!(
+                fonts
+                    .iter()
+                    .any(|f| f.contains("<b/>") && f.contains(&name) && f.contains(&sz)),
+                "{file}: {fonts:?}"
+            );
+            let sheet =
+                String::from_utf8(zip_part(&out, "xl/worksheets/sheet1.xml").unwrap()).unwrap();
+            let format_pr = sheet.split("<sheetFormatPr").nth(1).unwrap();
+            let format_pr = &format_pr[..format_pr.find('>').unwrap()];
+            assert!(!format_pr.contains("customHeight"), "{file}: {format_pr}");
+
+            let again = zcel_io::load(&out).unwrap().book;
+            let s = again.first_sheet();
+            let font = again.default_font();
+            assert_eq!(font.family, FontFamily::named(family), "{file}");
+            assert_eq!(font.size, FontSize::from_points(size), "{file}");
+            // In the writer's whole pixels.
+            assert!((font.row_points - row).abs() <= 0.375, "{file}: {font:?}");
+            for cell in ["A1", "A2", "A3", "A4"] {
+                assert_eq!(
+                    again.style_at(s, at(cell)),
+                    book.style_at(book.first_sheet(), at(cell)),
+                    "{file} {cell}"
+                );
+            }
+            // Widths are written in sevenths, as before.
+            let (a, b) = (
+                again.col_width(s, 1).unwrap(),
+                book.col_width(book.first_sheet(), 1).unwrap(),
+            );
+            assert!((a - b).abs() < 1. / 7., "{file}: {a} {b}");
+        }
+    }
+}
+
+/// A new book is Calibri 11, written as the writer always wrote it.
+#[test]
+fn a_new_book_keeps_calibri_11() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, at("A1"), "new").unwrap();
+    let out = dir.path().join("new.xlsx");
+    zcel_io::save(&book, s, &out).unwrap();
+    let fonts = fonts_of(&out);
+    assert!(
+        fonts[0].contains(r#"<name val="Calibri"/>"#)
+            && fonts[0].contains(r#"<sz val="11"/>"#)
+            && fonts[0].contains(r#"<scheme val="minor"/>"#),
+        "{fonts:?}"
+    );
+    let again = zcel_io::load(&out).unwrap().book;
+    assert_eq!(again.default_font(), zcel_core::DefaultFont::calibri());
 }
 
 fn zip_names(path: &Path) -> Vec<String> {
@@ -1785,5 +1935,32 @@ fn write_files_for_excel() {
     }
     let first = book.first_sheet();
     zcel_io::save(&book, first, &out.join("filters-new.xlsx")).unwrap();
+
+    // Excel's books in other default fonts, edited and saved into a copy
+    // of Excel's file (`-saved`) and written afresh (`-new`): Excel should
+    // read back the same Normal font.
+    for (file, ..) in DEFAULT_FONTS {
+        let source = fixtures().join(file);
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let s = book.first_sheet();
+        book.set_input(s, at("C1"), "added by zcel").unwrap();
+        let _ = book.set_style(
+            s,
+            CellRange::single(at("C2")),
+            zcel_core::StylePatch {
+                bold: Some(true),
+                ..Default::default()
+            },
+        );
+        book.set_input(s, at("C2"), "bold by zcel").unwrap();
+        let stem = file.trim_end_matches(".xlsx");
+        let saved = out.join(format!("{stem}-saved.xlsx"));
+        std::fs::copy(&source, &saved).unwrap();
+        zcel_io::save(&book, s, &saved).unwrap();
+        let new = out.join(format!("{stem}-new.xlsx"));
+        // Not saved into an earlier run's file.
+        let _ = std::fs::remove_file(&new);
+        zcel_io::save_as(&book, s, &new, None).unwrap();
+    }
     println!("wrote {}", out.display());
 }

@@ -1,7 +1,7 @@
 //! Merged cells in xlsx: read from, and written to, each worksheet's
 //! `<mergeCells>`.
 
-use rust_xlsxwriter::{Format as XlsxFormat, Worksheet};
+use rust_xlsxwriter::Worksheet;
 use zcel_core::{Book, CellRange, SheetId};
 
 use crate::archive::Archive;
@@ -53,7 +53,7 @@ pub(crate) fn write_merges(
 ) -> Result<(), Error> {
     let mut merges = book.merges(sheet).to_vec();
     merges.sort_unstable_by_key(|m| (m.start, m.end));
-    let blank = XlsxFormat::new();
+    let blank = crate::styles::default_format(&book.default_font());
     for m in merges {
         // MAX_COLS is 16 384, so every column fits in a u16.
         worksheet.merge_range(

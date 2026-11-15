@@ -29,6 +29,9 @@ pub struct SheetLayout {
     pub row_heights: Vec<(u32, RowHeight)>,
     /// The height of the other rows, in points, when the sheet says.
     pub default_row_height: Option<f32>,
+    /// Someone set that height (`customHeight`); otherwise it is what
+    /// the default font makes it, which Excel works out again on opening.
+    pub custom_default_height: bool,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
@@ -384,10 +387,12 @@ fn sheet_layout(
                 }
                 "tabColor" => layout.tab_color_attrs = Some(attributes(&e)),
                 "sheetFormatPr" => {
-                    layout.default_row_height = attributes(&e)
+                    let attrs = attributes(&e);
+                    layout.default_row_height = attrs
                         .get("defaultRowHeight")
                         .and_then(|h| h.parse::<f32>().ok())
                         .filter(|h| *h > 0.);
+                    layout.custom_default_height = col_flag(&attrs, "customHeight");
                 }
                 "col" => {
                     let attrs = attributes(&e);
@@ -933,6 +938,7 @@ mod tests {
             </sheetData></worksheet>"#;
         let layout = sheet_layout(xml.as_bytes(), &[], &[]);
         assert_eq!(layout.default_row_height, Some(18.));
+        assert!(layout.custom_default_height);
         assert_eq!(
             layout.row_heights,
             [
@@ -950,6 +956,7 @@ mod tests {
             &[],
         );
         assert_eq!(plain.default_row_height, Some(15.));
+        assert!(!plain.custom_default_height);
         assert!(plain.row_heights.is_empty());
     }
 

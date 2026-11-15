@@ -6,8 +6,8 @@ use gpui::{
     Styled, UnderlineStyle, Window, actions, canvas, div, point, prelude::*, px, rgb,
 };
 use zcel_core::{
-    Border, CellRef, CellStyle, CellValue, Color, FontFamily, FontSize, HAlign, Side, Underline,
-    VAlign,
+    Border, CellRef, CellStyle, CellValue, Color, DefaultFont, FontFamily, FontSize, HAlign, Side,
+    Underline, VAlign,
 };
 
 use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook, primary};
@@ -20,6 +20,10 @@ const FONT_SIZE: f32 = 14.;
 thread_local! {
     /// The zoom the cells are drawn at this frame; see [`set_zoom`].
     static ZOOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
+    /// The family and size text without its own is drawn in this frame;
+    /// see [`set_book_font`].
+    static BOOK_FONT: std::cell::Cell<(Option<FontFamily>, f32)> =
+        const { std::cell::Cell::new((None, DEFAULT_FONT_POINTS)) };
 }
 
 /// Makes `zoom` the factor cell fonts draw at, for the frame being drawn.
@@ -29,6 +33,31 @@ pub(super) fn set_zoom(zoom: f32) {
 
 fn zoom() -> f32 {
     ZOOM.with(std::cell::Cell::get)
+}
+
+/// Makes the book's default font what cells without a family or size of
+/// their own draw in, for the frame being drawn. Calibri, new books'
+/// family, is drawn in the grid's own font, as cells always were.
+pub(super) fn set_book_font(font: DefaultFont) {
+    let family = (font.family != DefaultFont::calibri().family).then_some(font.family);
+    BOOK_FONT.with(|f| f.set((family, font.size.points())));
+}
+
+/// The size in points of text whose style has none.
+pub(super) fn default_points() -> f32 {
+    BOOK_FONT.with(std::cell::Cell::get).1
+}
+
+/// The family a cell's text draws in, when not the grid's own font.
+fn shown_family(style: &CellStyle) -> Option<FontFamily> {
+    style
+        .font_family
+        .or_else(|| BOOK_FONT.with(std::cell::Cell::get).0)
+}
+
+/// Whether a cell's text draws at a size other than the grid's own.
+pub(super) fn own_size(style: &CellStyle) -> bool {
+    style.font_size.is_some() || default_points() != DEFAULT_FONT_POINTS
 }
 /// Shrink-to-fit never goes below this font size.
 const MIN_FONT_SIZE: f32 = 6.;
@@ -292,10 +321,10 @@ pub(super) fn color(c: Color) -> Rgba {
 /// The size a cell's text draws at, in pixels: the grid's font size
 /// scaled by the cell's own point size, if it has one.
 pub(super) fn font_px(style: &CellStyle) -> f32 {
-    style
+    let points = style
         .font_size
-        .map_or(FONT_SIZE, |s| FONT_SIZE * s.points() / DEFAULT_FONT_POINTS)
-        * zoom()
+        .map_or_else(default_points, FontSize::points);
+    FONT_SIZE * points / DEFAULT_FONT_POINTS * zoom()
 }
 
 /// The height of a line of a cell's text, in pixels.
@@ -312,10 +341,10 @@ pub(super) fn natural_font_px(style: &CellStyle) -> f32 {
 
 /// `el` with its text drawn in a cell's font and colour.
 pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
-    if let Some(family) = style.font_family {
+    if let Some(family) = shown_family(style) {
         el = el.font_family(family.name());
     }
-    if style.font_size.is_some() {
+    if own_size(style) {
         el = el
             .text_size(px(font_px(style)))
             .line_height(px(line_px(style)));
@@ -373,7 +402,7 @@ pub(super) fn contrast_text(fill: Color) -> Rgba {
 /// as `style` says.
 fn text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
     let mut text_style = window.text_style();
-    if let Some(family) = style.font_family {
+    if let Some(family) = shown_family(style) {
         text_style.font_family = family.name().into();
     }
     text_style.font_size = px(font_px(style)).into();
@@ -614,5 +643,36 @@ impl Workbook {
             }
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_without_a_font_of_their_own_draw_in_the_books_default() {
+        let plain = CellStyle::default();
+        let own = CellStyle {
+            font_family: Some(FontFamily::named("Courier New")),
+            font_size: Some(FontSize::from_points(22.)),
+            ..CellStyle::default()
+        };
+        set_zoom(1.);
+        set_book_font(DefaultFont::calibri());
+        assert_eq!(shown_family(&plain), None, "Calibri books draw as ever");
+        assert!(!own_size(&plain));
+        assert_eq!(font_px(&plain), FONT_SIZE);
+        set_book_font(DefaultFont {
+            family: FontFamily::named("Arial"),
+            size: FontSize::from_points(10.),
+            row_points: 12.75,
+        });
+        assert_eq!(shown_family(&plain), Some(FontFamily::named("Arial")));
+        assert!(own_size(&plain));
+        assert_eq!(font_px(&plain), FONT_SIZE * 10. / 11.);
+        assert_eq!(shown_family(&own), own.font_family, "a cell's own wins");
+        assert_eq!(font_px(&own), FONT_SIZE * 2.);
+        set_book_font(DefaultFont::calibri());
     }
 }

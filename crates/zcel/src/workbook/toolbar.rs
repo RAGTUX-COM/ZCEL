@@ -12,7 +12,6 @@ use super::{
     DecreaseDecimal, FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent,
     FormatScientific, FormatTime, IncreaseDecimal, Workbook, colors, merges, styling,
 };
-use crate::state::DEFAULT_FONT_POINTS;
 
 actions!(zcel, [ToggleToolbar]);
 
@@ -166,7 +165,7 @@ impl Workbook {
         let family = style
             .font_family
             .map_or_else(|| "Default".to_owned(), |f| f.name().to_owned());
-        let size = style.font_size.map_or(DEFAULT_FONT_POINTS, |s| s.points());
+        let size = self.state.book.default_font().points_of(style.font_size);
         let size = format!("{size}");
         let format = format_label(self.state.format_at(active));
         let separator = || {

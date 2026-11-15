@@ -2263,6 +2263,7 @@ impl Render for Workbook {
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
         styling::set_zoom(self.state.zoom());
+        styling::set_book_font(self.state.book.default_font());
         let title = self.window_title();
         if title != self.title {
             window.set_window_title(&title);
