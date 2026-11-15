@@ -114,7 +114,7 @@ pub(super) fn open_window_with(
                 .detach();
             make(cx)
         });
-        window.focus(&view.focus_handle(cx));
+        window.focus(&view.focus_handle(cx), cx);
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |wb, cx| {
@@ -143,7 +143,7 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
                 .detach();
             Workbook::new(Book::new(), None, None, cx)
         });
-        window.focus(&view.focus_handle(cx));
+        window.focus(&view.focus_handle(cx), cx);
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |wb, cx| {
@@ -215,7 +215,7 @@ fn open_path_window(cx: &mut App, path: PathBuf) -> Option<WindowHandle<Workbook
                 .detach();
             Workbook::new(Book::new(), None, Some(notice), cx)
         });
-        window.focus(&view.focus_handle(cx));
+        window.focus(&view.focus_handle(cx), cx);
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |wb, cx| {

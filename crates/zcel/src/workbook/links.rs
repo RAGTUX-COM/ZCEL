@@ -88,7 +88,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new(
-        &super::primary("k"),
+        super::primary("k"),
         InsertHyperlink,
         Some(CONTEXT),
     )]
@@ -133,13 +133,13 @@ impl Workbook {
         self.links.address = TextBuffer::new(address);
         self.links.text = TextBuffer::new(self.state.display(active).unwrap_or_default());
         self.links.open = true;
-        window.focus(&self.links.address_focus);
+        window.focus(&self.links.address_focus, cx);
         cx.notify();
     }
 
     fn close_link_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.links.open = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -326,7 +326,7 @@ impl Workbook {
             Field::Address => Field::Text,
             Field::Text => Field::Address,
         };
-        window.focus(self.links.focus_handle(to));
+        window.focus(self.links.focus_handle(to), cx);
         cx.notify();
     }
 }

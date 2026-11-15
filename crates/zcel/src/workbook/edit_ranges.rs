@@ -130,7 +130,7 @@ impl Workbook {
                 form: None,
                 error: None,
             });
-            window.focus(&this.edit_ranges.focus);
+            window.focus(&this.edit_ranges.focus, cx);
             cx.notify();
         }))
     }
@@ -148,7 +148,7 @@ impl Workbook {
 
     fn close_edit_ranges(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_ranges.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -334,7 +334,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.edit_ranges.focus);
+                    window.focus(&this.edit_ranges.focus, cx);
                     let same = this.edit_ranges.form().is_some_and(|f| f.field == field);
                     if same {
                         this.text_mouse_down(

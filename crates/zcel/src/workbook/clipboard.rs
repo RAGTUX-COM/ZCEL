@@ -48,8 +48,8 @@ impl PasteSpecialUi {
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
     let mut bindings = vec![
-        KeyBinding::new(&primary("shift-v"), PasteValues, ctx),
-        KeyBinding::new(&primary("alt-v"), PasteSpecialDialog, ctx),
+        KeyBinding::new(primary("shift-v"), PasteValues, ctx),
+        KeyBinding::new(primary("alt-v"), PasteSpecialDialog, ctx),
     ];
     // Cmd+Ctrl+V is Excel for Mac's Paste Special. Elsewhere the primary
     // key is Ctrl itself, so the same pattern would take Ctrl+V from Paste.
@@ -115,6 +115,7 @@ impl Workbook {
                 i.entries().iter().find_map(|e| match e {
                     gpui::ClipboardEntry::Image(image) => Some(image),
                     gpui::ClipboardEntry::String(_) => None,
+                    gpui::ClipboardEntry::ExternalPaths(_) => None,
                 })
             })
             && let Some(picture) = zcel_core::Picture::from_bytes(
@@ -127,6 +128,8 @@ impl Workbook {
                     gpui::ImageFormat::Svg => "svg",
                     gpui::ImageFormat::Bmp => "bmp",
                     gpui::ImageFormat::Tiff => "tiff",
+                    gpui::ImageFormat::Ico => "ico",
+                    gpui::ImageFormat::Pnm => "pnm",
                 }),
             )
         {
@@ -156,13 +159,13 @@ impl Workbook {
             return;
         }
         self.paste_special.dialog = Some(PasteSpecial::default());
-        window.focus(&self.paste_special.focus);
+        window.focus(&self.paste_special.focus, cx);
         cx.notify();
     }
 
     fn close_paste_special(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.paste_special.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

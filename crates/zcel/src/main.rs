@@ -8,7 +8,7 @@ mod workbook;
 
 use std::path::PathBuf;
 
-use gpui::{App, Application};
+use gpui::App;
 use zcel_core::Book;
 
 use workbook::Quit;
@@ -27,7 +27,7 @@ fn main() {
     // icon) arrive on a platform callback without the app; they queue
     // here and a task opens them.
     let (urls_tx, urls_rx) = std::sync::mpsc::channel::<Vec<String>>();
-    let app = Application::new();
+    let app = gpui_platform::application();
     app.on_open_urls(move |urls| {
         let _ = urls_tx.send(urls);
     });
@@ -50,11 +50,11 @@ fn main() {
             loop {
                 timer.timer(std::time::Duration::from_millis(250)).await;
                 for path in urls_rx.try_iter().flatten().map(url_to_path) {
-                    let _ = cx.update(|cx| workbook::open_path_in_new_window(cx, path));
+                    cx.update(|cx| workbook::open_path_in_new_window(cx, path));
                 }
                 #[cfg(windows)]
                 for files in handed_off.iter().flat_map(|rx| rx.try_iter()) {
-                    let _ = cx.update(|cx| workbook::open_handed_off(cx, files));
+                    cx.update(|cx| workbook::open_handed_off(cx, files));
                 }
             }
         })
@@ -62,7 +62,7 @@ fn main() {
         // Out of the key press's window update, which would hide that
         // window (and its unsaved changes) from the windows quitting asks.
         cx.on_action(|_: &Quit, cx| cx.defer(workbook::quit));
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }

@@ -200,6 +200,7 @@ pub fn formula_language_menu() -> MenuItem {
         )
     }));
     MenuItem::submenu(Menu {
+        disabled: false,
         name: "Formula Language".into(),
         items,
     })

@@ -74,9 +74,9 @@ pub(super) type StatsDue = (
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
     vec![
-        KeyBinding::new(&primary("="), ZoomIn, ctx),
-        KeyBinding::new(&primary("_"), ZoomOut, ctx),
-        KeyBinding::new(&primary("shift--"), ZoomOut, ctx),
+        KeyBinding::new(primary("="), ZoomIn, ctx),
+        KeyBinding::new(primary("_"), ZoomOut, ctx),
+        KeyBinding::new(primary("shift--"), ZoomOut, ctx),
     ]
 }
 

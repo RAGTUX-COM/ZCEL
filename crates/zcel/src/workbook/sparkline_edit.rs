@@ -144,14 +144,14 @@ impl Workbook {
         };
         let data = if single { own } else { data };
         self.sparkline_ui.edit = Some(EditDialog::new(single, data, location));
-        window.focus(&self.sparkline_ui.focus);
+        window.focus(&self.sparkline_ui.focus, cx);
         cx.notify();
     }
 
     fn close_sparkline_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sparkline_ui.edit = None;
         self.sparkline_ui.styles = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -223,7 +223,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.sparkline_ui.focus);
+                    window.focus(&this.sparkline_ui.focus, cx);
                     let moved = this
                         .sparkline_ui
                         .edit
@@ -323,7 +323,7 @@ impl Workbook {
             return;
         }
         self.sparkline_ui.styles = Some(None);
-        window.focus(&self.sparkline_ui.focus);
+        window.focus(&self.sparkline_ui.focus, cx);
         cx.notify();
     }
 

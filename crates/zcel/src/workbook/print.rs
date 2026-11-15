@@ -425,7 +425,7 @@ impl PrintUi {
 }
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new(&primary("p"), PrintPreview, Some(CONTEXT))]
+    vec![KeyBinding::new(primary("p"), PrintPreview, Some(CONTEXT))]
 }
 
 /// The File menu's printing commands.
@@ -434,6 +434,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Page Setup…", OpenPageSetup),
         MenuItem::submenu(gpui::Menu {
+            disabled: false,
             name: "Print Area".into(),
             items: vec![
                 MenuItem::action("Set Print Area", SetPrintArea),
@@ -442,6 +443,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
             ],
         }),
         MenuItem::submenu(gpui::Menu {
+            disabled: false,
             name: "Page Breaks".into(),
             items: vec![
                 MenuItem::action("Insert Page Break", InsertPageBreak),
@@ -554,16 +556,16 @@ impl Workbook {
             self.state.book.sheet_name(sheet),
             self.state.page_setup().clone(),
         ));
-        window.focus(&self.print_ui.focus);
+        window.focus(&self.print_ui.focus, cx);
         cx.notify();
     }
 
     fn close_page_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.print_ui.dialog = None;
         if self.print_ui.preview.is_some() {
-            window.focus(&self.print_ui.preview_focus);
+            window.focus(&self.print_ui.preview_focus, cx);
         } else {
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -775,7 +777,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.print_ui.focus);
+                    window.focus(&this.print_ui.focus, cx);
                     let same = this
                         .print_ui
                         .dialog
@@ -950,7 +952,7 @@ impl Workbook {
         .into_iter()
         .map(|(label, code)| {
             dialog::button(label, cx, move |this, window, cx| {
-                window.focus(&this.print_ui.focus);
+                window.focus(&this.print_ui.focus, cx);
                 this.edit_page_setup(cx, |d| d.buffer().insert(code));
             })
         })

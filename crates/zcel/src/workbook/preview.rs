@@ -121,7 +121,7 @@ impl Workbook {
             page: 0,
             laid: None,
         });
-        window.focus(&self.print_ui.preview_focus);
+        window.focus(&self.print_ui.preview_focus, cx);
         cx.notify();
     }
 
@@ -147,7 +147,7 @@ impl Workbook {
 
     fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.print_ui.preview = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -436,7 +436,7 @@ fn paint_page(
                         Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
                     let b = Bounds::new(at(rect.x, rect.y), size(px(rect.w * k), px(rect.h * k)));
                     window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                        let _ = window.paint_image(b, gpui::Corners::default(), data, 0, false);
+                        let _ = window.paint_image(b, b, gpui::Corners::default(), data, 0, false);
                     });
                 }
                 Item::Line {
@@ -527,7 +527,7 @@ fn paint_page(
                     let mask =
                         clip.map(|c| Bounds::new(at(c.x, c.y), size(px(c.w * k), px(c.h * k))));
                     window.with_content_mask(mask.map(|bounds| ContentMask { bounds }), |window| {
-                        let _ = line.paint(origin, height, window, cx);
+                        let _ = line.paint(origin, height, gpui::TextAlign::Left, None, window, cx);
                     });
                 }
                 // GPUI 0.2 sets text level only (it can turn paths and
@@ -572,7 +572,7 @@ fn paint_page(
                     let mask =
                         Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
                     window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                        let _ = line.paint(origin, height, window, cx);
+                        let _ = line.paint(origin, height, gpui::TextAlign::Left, None, window, cx);
                     });
                 }
             }

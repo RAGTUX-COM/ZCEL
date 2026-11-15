@@ -70,6 +70,7 @@ fn color_menu() -> MenuItem {
         )
     }));
     MenuItem::submenu(gpui::Menu {
+        disabled: false,
         name: "Tab Color".into(),
         items,
     })
@@ -138,6 +139,7 @@ impl Workbook {
         let hidden = self.state.hidden_sheets();
         if !hidden.is_empty() {
             items.push(MenuItem::submenu(gpui::Menu {
+                disabled: false,
                 name: "Unhide".into(),
                 items: hidden
                     .into_iter()
@@ -257,7 +259,7 @@ impl Workbook {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     this.update(cx, |s| s.add_sheet());
                 }),
             );
@@ -361,7 +363,7 @@ impl Workbook {
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     this.update(cx, |s| s.switch_sheet(sheet));
                     let items = this.tab_menu_items();
                     this.open_menu(items, event.position, cx);
@@ -372,7 +374,7 @@ impl Workbook {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     // Keep the root from refocusing itself after we choose focus.
                     cx.stop_propagation();
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     this.update(cx, |s| s.switch_sheet(sheet));
                     if event.click_count >= 2 {
                         this.start_rename(window, cx);
@@ -432,7 +434,7 @@ impl Workbook {
         let mut buffer = TextBuffer::new(name);
         buffer.select_all();
         self.renaming = Some(buffer);
-        window.focus(&self.rename_focus);
+        window.focus(&self.rename_focus, cx);
         cx.notify();
     }
 
@@ -445,14 +447,14 @@ impl Workbook {
         if keep && let Err(e) = self.state.rename_sheet(buffer.text().trim()) {
             self.notice = Some(Notice::error(e.to_string()));
             self.renaming = Some(buffer);
-            window.focus(&self.rename_focus);
+            window.focus(&self.rename_focus, cx);
             cx.notify();
             return;
         }
         if keep {
             self.notice = None;
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

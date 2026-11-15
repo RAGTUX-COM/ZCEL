@@ -2,8 +2,8 @@
 
 use gpui::{
     App, Context, CursorStyle, Div, ExternalPaths, FocusHandle, Focusable, Menu, MenuItem,
-    MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollWheelEvent,
-    SharedString, Window, actions, div, prelude::*, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel, ScrollDelta, ScrollEvent,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -206,6 +206,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
     styling::styled_text_width(window, text, &CellStyle::default())
 }
 
+mod a11y;
 mod breaks;
 mod calc;
 mod charts;
@@ -276,8 +277,15 @@ pub const PRIMARY: &str = if cfg!(target_os = "macos") {
 
 /// `keys` with the primary modifier in front: `primary("s")` is `cmd-s`
 /// on macOS and `ctrl-s` elsewhere.
-pub fn primary(keys: &str) -> String {
-    format!("{PRIMARY}-{keys}")
+pub fn primary(keys: &str) -> &'static str {
+    leak(format!("{PRIMARY}-{keys}"))
+}
+
+/// A key binding's keys, which GPUI wants for the life of the program
+/// (`KeyBinding::new` takes `&'static str`). The bindings are made once
+/// when the app starts, so the few strings kept are a fixed cost.
+pub fn leak(keys: String) -> &'static str {
+    keys.leak()
 }
 
 /// Width of the name box beside the formula bar, past the row headers.
@@ -738,7 +746,7 @@ impl Workbook {
         .detach();
     }
 
-    fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         // Cmd/Ctrl and the wheel zoom, as in other spreadsheets.
         if event.modifiers.platform || event.modifiers.control {
             let dy = match event.delta {
@@ -786,7 +794,7 @@ impl Workbook {
             self.drag = Drag::Cells;
             return;
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
             && event.click_count == 1
@@ -899,7 +907,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         if self.state.editor().is_some() {
             return;
         }
@@ -979,7 +987,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let extend = event.modifiers.shift;
         self.update(cx, |s| match line {
             Line::Column(col) => s.select_columns(col, extend),
@@ -1247,7 +1255,7 @@ impl Workbook {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.update(cx, act);
                     }),
                 )
@@ -1296,7 +1304,7 @@ impl Workbook {
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            window.focus(&this.focus);
+                            window.focus(&this.focus, cx);
                             if this.state.editor().is_none() {
                                 this.edit_active(GridState::begin_edit, window, cx);
                             }
@@ -1671,8 +1679,11 @@ impl Workbook {
             },
         );
         match self.state.split() {
-            None => self.render_grid_area(None, window, cx).flex_1(),
-            Some(split) => self.render_split(split, window, cx),
+            None => self
+                .render_grid_area(None, window, cx)
+                .flex_1()
+                .into_any_element(),
+            Some(split) => self.render_split(split, window, cx).into_any_element(),
         }
     }
 
@@ -1683,7 +1694,7 @@ impl Workbook {
         pane: Option<zcel_core::PaneId>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let bounds = self.state.pane_bounds(self.state.entered_pane());
         let (grid_w, grid_h) = (self.state.viewport_width(), self.state.viewport_height());
         // Where the cell area starts, from the top of the window.
@@ -1714,12 +1725,13 @@ impl Workbook {
         ];
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
+        let cell_nodes = self.grid_nodes(&rows, &cols, window);
         let selection = self.state.selection();
 
         let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
                 this.update(cx, GridState::select_all);
             }),
         );
@@ -1848,11 +1860,18 @@ impl Workbook {
         let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
 
         div()
+            // The grid in the accessibility tree, its cells pushed as
+            // nodes of their own (see `a11y.rs`).
+            .id(("grid", pane.map_or(0, |p| p as usize + 1)))
+            .role(gpui::Role::Grid)
+            .aria_label(self.state.book.sheet_name(sheet).to_string())
+            .when(active, |d| d.aria_active_descendant())
+            .a11y_synthetic_children(move |builder| cell_nodes.push(builder))
             .relative()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .on_scroll_wheel(cx.listener(move |this, event, window, cx| match pane {
+            .on_scroll(cx.listener(move |this, event, window, cx| match pane {
                 // The wheel scrolls the pane under the pointer.
                 Some(pane) => {
                     let was = this.state.entered_pane();
@@ -2092,7 +2111,7 @@ impl Workbook {
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         if this.state.editing_points() {
                             let extend = event.modifiers.shift;
                             this.update(cx, |s| s.click(active, extend));
@@ -2114,7 +2133,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         if !self.state.selection().contains(cell) {
             self.update(cx, |s| s.click(cell, false));
         }
@@ -2126,6 +2145,7 @@ impl Workbook {
             MenuItem::action("Paste Special…", clipboard::PasteSpecialDialog),
             MenuItem::separator(),
             MenuItem::submenu(Menu {
+                disabled: false,
                 name: "Insert Cells".into(),
                 items: vec![
                     MenuItem::action("Shift Down", InsertCellsDown),
@@ -2135,6 +2155,7 @@ impl Workbook {
                 ],
             }),
             MenuItem::submenu(Menu {
+                disabled: false,
                 name: "Delete Cells".into(),
                 items: vec![
                     MenuItem::action("Shift Up", DeleteCellsUp),
@@ -2144,6 +2165,7 @@ impl Workbook {
                 ],
             }),
             MenuItem::submenu(Menu {
+                disabled: false,
                 name: "Clear".into(),
                 items: vec![
                     MenuItem::action("All", ClearAll),
@@ -2153,6 +2175,7 @@ impl Workbook {
             }),
             MenuItem::separator(),
             MenuItem::submenu(Menu {
+                disabled: false,
                 name: "Number Format".into(),
                 items: vec![
                     MenuItem::action("General", FormatGeneral),
@@ -2164,6 +2187,7 @@ impl Workbook {
                 ],
             }),
             MenuItem::submenu(Menu {
+                disabled: false,
                 name: "Format".into(),
                 items: styling::menu_items(),
             }),
@@ -2193,7 +2217,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let selection = self.state.selection();
         let (within, whole) = match line {
             Line::Column(col) => (selection.contains_col(col), self.state.whole_lines().0),
@@ -2538,7 +2562,7 @@ impl Render for Workbook {
                 this.save(true, window, cx).detach();
             }))
             .on_action(cx.listener(|this, _: &InsertSheet, window, cx| {
-                window.focus(&this.focus);
+                window.focus(&this.focus, cx);
                 this.update(cx, GridState::add_sheet);
             }))
             .on_action(
@@ -2648,7 +2672,13 @@ impl Render for Workbook {
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
-        root.children(menu_bar)
+        root
+            // The focus is here while the grid has the keyboard; with an id
+            // and a role it is in the accessibility tree, so the grid can
+            // hand the focus on to its active cell (see `a11y.rs`).
+            .id("workbook")
+            .role(gpui::Role::Group)
+            .children(menu_bar)
             .children(toolbar)
             .child(self.render_formula_bar(window, cx))
             .children(find_bar)
@@ -2735,55 +2765,55 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     ]);
     let m = PRIMARY;
     bindings.extend([
-        KeyBinding::new(&format!("{m}-up"), JumpUp, ctx),
-        KeyBinding::new(&format!("{m}-down"), JumpDown, ctx),
-        KeyBinding::new(&format!("{m}-left"), JumpLeft, ctx),
-        KeyBinding::new(&format!("{m}-right"), JumpRight, ctx),
-        KeyBinding::new(&format!("{m}-shift-up"), JumpSelectUp, ctx),
-        KeyBinding::new(&format!("{m}-shift-down"), JumpSelectDown, ctx),
-        KeyBinding::new(&format!("{m}-shift-left"), JumpSelectLeft, ctx),
-        KeyBinding::new(&format!("{m}-shift-right"), JumpSelectRight, ctx),
-        KeyBinding::new(&format!("{m}-home"), GoToStart, ctx),
-        KeyBinding::new(&format!("{m}-end"), GoToEnd, ctx),
-        KeyBinding::new(&format!("{m}-shift-home"), SelectToStart, ctx),
-        KeyBinding::new(&format!("{m}-shift-end"), SelectToEnd, ctx),
-        KeyBinding::new(&format!("{m}-space"), SelectColumn, ctx),
-        KeyBinding::new(&format!("{m}-enter"), FillSelection, ctx),
-        KeyBinding::new(&format!("{m}-;"), InsertDate, ctx),
+        KeyBinding::new(leak(format!("{m}-up")), JumpUp, ctx),
+        KeyBinding::new(leak(format!("{m}-down")), JumpDown, ctx),
+        KeyBinding::new(leak(format!("{m}-left")), JumpLeft, ctx),
+        KeyBinding::new(leak(format!("{m}-right")), JumpRight, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-up")), JumpSelectUp, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-down")), JumpSelectDown, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-left")), JumpSelectLeft, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-right")), JumpSelectRight, ctx),
+        KeyBinding::new(leak(format!("{m}-home")), GoToStart, ctx),
+        KeyBinding::new(leak(format!("{m}-end")), GoToEnd, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-home")), SelectToStart, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-end")), SelectToEnd, ctx),
+        KeyBinding::new(leak(format!("{m}-space")), SelectColumn, ctx),
+        KeyBinding::new(leak(format!("{m}-enter")), FillSelection, ctx),
+        KeyBinding::new(leak(format!("{m}-;")), InsertDate, ctx),
         // Shift+; is reported as either key depending on the platform.
-        KeyBinding::new(&format!("{m}-shift-;"), InsertTime, ctx),
-        KeyBinding::new(&format!("{m}-:"), InsertTime, ctx),
-        KeyBinding::new(&format!("{m}-a"), SelectAll, ctx),
-        KeyBinding::new(&format!("{m}-z"), Undo, ctx),
-        KeyBinding::new(&format!("{m}-shift-z"), Redo, ctx),
-        KeyBinding::new(&format!("{m}-y"), Redo, ctx),
-        KeyBinding::new(&format!("{m}-c"), Copy, ctx),
-        KeyBinding::new(&format!("{m}-x"), Cut, ctx),
-        KeyBinding::new(&format!("{m}-v"), Paste, ctx),
-        KeyBinding::new(&format!("{m}-d"), FillDown, ctx),
-        KeyBinding::new(&format!("{m}-r"), FillRight, ctx),
-        KeyBinding::new(&format!("{m}-n"), NewWindow, ctx),
-        KeyBinding::new(&format!("{m}-o"), Open, ctx),
-        KeyBinding::new(&format!("{m}-s"), Save, ctx),
-        KeyBinding::new(&format!("{m}-shift-s"), SaveAs, ctx),
-        KeyBinding::new(&format!("{m}-w"), CloseWindow, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-;")), InsertTime, ctx),
+        KeyBinding::new(leak(format!("{m}-:")), InsertTime, ctx),
+        KeyBinding::new(leak(format!("{m}-a")), SelectAll, ctx),
+        KeyBinding::new(leak(format!("{m}-z")), Undo, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-z")), Redo, ctx),
+        KeyBinding::new(leak(format!("{m}-y")), Redo, ctx),
+        KeyBinding::new(leak(format!("{m}-c")), Copy, ctx),
+        KeyBinding::new(leak(format!("{m}-x")), Cut, ctx),
+        KeyBinding::new(leak(format!("{m}-v")), Paste, ctx),
+        KeyBinding::new(leak(format!("{m}-d")), FillDown, ctx),
+        KeyBinding::new(leak(format!("{m}-r")), FillRight, ctx),
+        KeyBinding::new(leak(format!("{m}-n")), NewWindow, ctx),
+        KeyBinding::new(leak(format!("{m}-o")), Open, ctx),
+        KeyBinding::new(leak(format!("{m}-s")), Save, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-s")), SaveAs, ctx),
+        KeyBinding::new(leak(format!("{m}-w")), CloseWindow, ctx),
         // Shift+= is reported as either key depending on the platform.
-        KeyBinding::new(&format!("{m}-shift-="), InsertLines, ctx),
-        KeyBinding::new(&format!("{m}-+"), InsertLines, ctx),
-        KeyBinding::new(&format!("{m}--"), DeleteLines, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-=")), InsertLines, ctx),
+        KeyBinding::new(leak(format!("{m}-+")), InsertLines, ctx),
+        KeyBinding::new(leak(format!("{m}--")), DeleteLines, ctx),
         // Shift+9 and Shift+0 are reported as either key depending on
         // the platform.
-        KeyBinding::new(&format!("{m}-9"), HideRows, ctx),
-        KeyBinding::new(&format!("{m}-shift-9"), UnhideRows, ctx),
-        KeyBinding::new(&format!("{m}-("), UnhideRows, ctx),
-        KeyBinding::new(&format!("{m}-0"), HideColumns, ctx),
-        KeyBinding::new(&format!("{m}-shift-0"), UnhideColumns, ctx),
-        KeyBinding::new(&format!("{m}-)"), UnhideColumns, ctx),
-        KeyBinding::new(&format!("{m}-f"), Find, ctx),
-        KeyBinding::new(&format!("{m}-g"), FindNext, ctx),
-        KeyBinding::new(&format!("{m}-shift-g"), FindPrevious, ctx),
-        KeyBinding::new(&format!("{m}-shift-l"), ToggleFilter, ctx),
-        KeyBinding::new(&format!("{m}-q"), Quit, None),
+        KeyBinding::new(leak(format!("{m}-9")), HideRows, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-9")), UnhideRows, ctx),
+        KeyBinding::new(leak(format!("{m}-(")), UnhideRows, ctx),
+        KeyBinding::new(leak(format!("{m}-0")), HideColumns, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-0")), UnhideColumns, ctx),
+        KeyBinding::new(leak(format!("{m}-)")), UnhideColumns, ctx),
+        KeyBinding::new(leak(format!("{m}-f")), Find, ctx),
+        KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
+        KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
+        KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other
     // spreadsheets. Shift+digit is reported as either key depending on
@@ -2791,8 +2821,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     macro_rules! format_keys {
         ($($digit:literal, $shifted:literal => $action:expr),* $(,)?) => {
             $(
-                bindings.push(KeyBinding::new(&format!("{m}-shift-{}", $digit), $action, ctx));
-                bindings.push(KeyBinding::new(&format!("{m}-{}", $shifted), $action, ctx));
+                bindings.push(KeyBinding::new(leak(format!("{m}-shift-{}", $digit)), $action, ctx));
+                bindings.push(KeyBinding::new(leak(format!("{m}-{}", $shifted)), $action, ctx));
             )*
         };
     }
@@ -2858,10 +2888,12 @@ pub fn menus() -> Vec<gpui::Menu> {
     let recent = recent::recent_files();
     vec![
         Menu {
+            disabled: false,
             name: "zcel".into(),
             items: vec![MenuItem::action("Quit zcel", Quit)],
         },
         Menu {
+            disabled: false,
             name: "File".into(),
             items: vec![
                 MenuItem::action("New", NewWindow),
@@ -2877,6 +2909,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .collect(),
         },
         Menu {
+            disabled: false,
             name: "Edit".into(),
             items: vec![
                 MenuItem::action("Undo", Undo),
@@ -2893,6 +2926,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Fill Right", FillRight),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Clear".into(),
                     items: vec![
                         MenuItem::action("All", ClearAll),
@@ -2919,6 +2953,7 @@ pub fn menus() -> Vec<gpui::Menu> {
         panes::view_menu(),
         calc::menu(),
         Menu {
+            disabled: false,
             name: "Sheet".into(),
             items: vec![
                 MenuItem::action("Insert Sheet", InsertSheet),
@@ -2946,6 +2981,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .collect(),
         },
         Menu {
+            disabled: false,
             name: "Format".into(),
             items: vec![
                 format_cells::menu_item(),
@@ -2962,6 +2998,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::action("Decrease Decimal", DecreaseDecimal),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Row".into(),
                     items: vec![
                         MenuItem::action("Height…", sizes::RowHeightDialog),
@@ -2970,6 +3007,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                     ],
                 }),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Column".into(),
                     items: vec![
                         MenuItem::action("Width…", sizes::ColumnWidthDialog),
@@ -2985,6 +3023,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             .collect(),
         },
         Menu {
+            disabled: false,
             name: "Data".into(),
             items: vec![
                 MenuItem::action("Sort Ascending", SortAscending),
@@ -3017,7 +3056,7 @@ mod tests {
     }
 
     /// The action the workbook's keymap runs for `keys`.
-    fn bound_to(keys: &str) -> Option<&'static str> {
+    fn bound_to(keys: &'static str) -> Option<&'static str> {
         let keymap = gpui::Keymap::new(super::key_bindings());
         let context = [gpui::KeyContext::parse(super::CONTEXT).unwrap()];
         let input: Vec<_> = keys
@@ -3034,7 +3073,11 @@ mod tests {
         // same keys silently takes them over.
         let mut seen = std::collections::HashMap::new();
         for binding in super::key_bindings() {
-            let keys: Vec<_> = binding.keystrokes().iter().map(|k| k.unparse()).collect();
+            let keys: Vec<_> = binding
+                .keystrokes()
+                .iter()
+                .map(|k| k.unparse(gpui::OperatingSystem::Windows))
+                .collect();
             let action = binding.action().name();
             if let Some(earlier) = seen.insert(keys.clone(), action) {
                 assert_eq!(
@@ -3047,9 +3090,8 @@ mod tests {
 
     #[test]
     fn primary_v_pastes() {
-        let keys = format!("{}-v", super::PRIMARY);
         assert_eq!(
-            bound_to(&keys).map(|n| n.rsplit("::").next().unwrap()),
+            bound_to(super::primary("v")).map(|n| n.rsplit("::").next().unwrap()),
             Some("Paste")
         );
     }

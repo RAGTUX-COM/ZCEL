@@ -156,12 +156,6 @@ sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libfontconfig-dev \
 
 On NixOS, run `nix-shell` first to get them.
 
-### Note on the `libc` pin
-
-`Cargo.lock` pins `libc` to `0.2.189`. `gpui 0.2.2` depends (via
-`zed-async-tar`) on `xattr 0.2.3`, which fails to compile against `libc >= 0.2.190`
-because `ENOATTR` was removed on Linux. Drop the pin once gpui updates that dependency.
-
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/zcel-org/.github/blob/main/CONTRIBUTING.md).

@@ -455,9 +455,11 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Conditional Formatting".into(),
             items: vec![
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Highlight Cells Rules".into(),
                     items: vec![
                         MenuItem::action("Greater Than…", HighlightGreaterThan),
@@ -471,6 +473,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                     ],
                 }),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Top/Bottom Rules".into(),
                     items: vec![
                         MenuItem::action("Top Items…", HighlightTopItems),
@@ -482,6 +485,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                     ],
                 }),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Color Scales".into(),
                     items: vec![
                         MenuItem::action("Green - Yellow - Red", ScaleGreenYellowRed),
@@ -494,6 +498,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                     ],
                 }),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Data Bars".into(),
                     items: vec![
                         MenuItem::action("Blue", BarsBlue),
@@ -503,6 +508,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                     ],
                 }),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: "Icon Sets".into(),
                     items: vec![
                         MenuItem::action("3 Arrows", IconsArrows),
@@ -697,9 +703,9 @@ impl Workbook {
             ui.preset = 0;
         }
         if pending.fields() > 0 {
-            window.focus(&ui.first_focus);
+            window.focus(&ui.first_focus, cx);
         } else {
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -740,9 +746,9 @@ impl Workbook {
         ui.custom_format = Some(rule.format);
         ui.panel = false;
         if pending.fields() > 0 {
-            window.focus(&ui.first_focus);
+            window.focus(&ui.first_focus, cx);
         } else {
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -765,9 +771,9 @@ impl Workbook {
         ui.custom_format = Some(format);
         ui.preset = PRESETS.len();
         if ui.pending.is_some_and(|p| p.fields() > 0) {
-            window.focus(&ui.first_focus);
+            window.focus(&ui.first_focus, cx);
         } else {
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -776,7 +782,7 @@ impl Workbook {
         self.conditional.pending = None;
         self.conditional.graded = None;
         self.conditional.editing = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -1015,7 +1021,7 @@ impl Workbook {
                 None => fields.first(),
             };
             if let Some(next) = next {
-                window.focus(&self.conditional.value_focus[*next]);
+                window.focus(&self.conditional.value_focus[*next], cx);
                 cx.notify();
             }
             return;
@@ -1026,7 +1032,7 @@ impl Workbook {
             } else {
                 Field::First
             };
-            window.focus(self.conditional.focus_handle(to));
+            window.focus(self.conditional.focus_handle(to), cx);
             cx.notify();
         }
     }

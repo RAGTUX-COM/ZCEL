@@ -615,13 +615,13 @@ impl Workbook {
             percent: false,
             count: TextBuffer::new("10"),
         });
-        window.focus(&self.filter_focus);
+        window.focus(&self.filter_focus, cx);
         cx.notify();
     }
 
     fn close_filter_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter_menu = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -799,7 +799,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.filter_focus);
+                    window.focus(&this.filter_focus, cx);
                     let same = this.filter_menu.as_ref().is_some_and(|m| m.field == field);
                     if same {
                         this.text_mouse_down(
@@ -899,7 +899,7 @@ impl Workbook {
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            window.focus(&this.filter_focus);
+                            window.focus(&this.filter_focus, cx);
                             // A click beside an open list or popup closes it.
                             this.edit_filter_menu(cx, |m| {
                                 m.op_list = None;

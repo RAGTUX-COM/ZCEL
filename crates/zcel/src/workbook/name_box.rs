@@ -23,7 +23,7 @@ impl Workbook {
         let mut buffer = TextBuffer::new(self.state.name_box_text());
         buffer.select_all();
         self.name_box = Some(buffer);
-        window.focus(&self.name_box_focus);
+        window.focus(&self.name_box_focus, cx);
         cx.notify();
     }
 
@@ -39,12 +39,12 @@ impl Workbook {
             if let Err(e) = result {
                 self.notice = Some(Notice::error(e));
                 self.name_box = Some(buffer);
-                window.focus(&self.name_box_focus);
+                window.focus(&self.name_box_focus, cx);
                 cx.notify();
                 return;
             }
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

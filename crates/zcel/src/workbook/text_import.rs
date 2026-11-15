@@ -110,7 +110,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         self.text_files.dialog = Some(TextImport::new(path, Arc::new(bytes)));
-        window.focus(&self.text_files.focus);
+        window.focus(&self.text_files.focus, cx);
         cx.notify();
     }
 
@@ -128,7 +128,7 @@ impl Workbook {
                 d.path.file_name().unwrap_or_default().to_string_lossy()
             )));
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -136,7 +136,7 @@ impl Workbook {
         let Some(d) = self.text_files.dialog.take() else {
             return;
         };
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let bytes = d.bytes();
         self.load_text_file(d.path, d.options, Some(bytes), window, cx);
     }

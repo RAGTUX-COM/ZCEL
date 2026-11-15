@@ -168,7 +168,7 @@ impl Workbook {
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            window.focus(&this.focus);
+                            window.focus(&this.focus, cx);
                             this.update(cx, |s| s.accept_completion(name));
                         }),
                     )

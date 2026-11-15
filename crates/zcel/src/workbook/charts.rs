@@ -590,6 +590,7 @@ pub(super) fn insert_items() -> Vec<MenuItem> {
 pub(super) fn menu_items() -> Vec<MenuItem> {
     vec![
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Chart".into(),
             items: insert_items(),
         }),
@@ -643,7 +644,7 @@ impl Workbook {
             return;
         };
         self.charts.dialog = Some(ChartDialog::new(id, (*chart).clone()));
-        window.focus(&self.charts.focus);
+        window.focus(&self.charts.focus, cx);
         cx.notify();
     }
 
@@ -653,7 +654,7 @@ impl Workbook {
         {
             self.state.select_drawing(Some(d.id));
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -688,7 +689,7 @@ impl Workbook {
     /// Starts picking the range of field `index` on the grid: the dialog
     /// steps aside to a line above the grid until Enter or Esc.
     fn begin_chart_pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.charts.focus);
+        window.focus(&self.charts.focus, cx);
         self.chart_dialog_mut(cx, |d| d.begin_pick(index));
     }
 
@@ -701,7 +702,7 @@ impl Workbook {
         d.end_pick(keep);
         let id = d.id;
         self.state.select_drawing(Some(id));
-        window.focus(&self.charts.focus);
+        window.focus(&self.charts.focus, cx);
         cx.notify();
     }
 
@@ -714,7 +715,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.charts.focus);
+        window.focus(&self.charts.focus, cx);
         self.state.select(cell, extend);
         self.chart_pick_from_selection(cx);
     }
@@ -763,7 +764,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.charts.focus);
+                    window.focus(&this.charts.focus, cx);
                     let moved = this
                         .charts
                         .dialog

@@ -223,7 +223,7 @@ impl Workbook {
         self.notes.text = TextBuffer::new(text);
         self.notes.mentioned.clear();
         self.notes.open = true;
-        window.focus(&self.notes.focus);
+        window.focus(&self.notes.focus, cx);
         cx.notify();
     }
 
@@ -240,7 +240,7 @@ impl Workbook {
         {
             self.notes.mode = BarMode::Edit(index);
             self.notes.text = TextBuffer::new(text);
-            window.focus(&self.notes.focus);
+            window.focus(&self.notes.focus, cx);
             cx.notify();
         }
     }
@@ -252,7 +252,7 @@ impl Workbook {
 
     fn close_note_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notes.open = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -551,7 +551,7 @@ impl Workbook {
         if !self.notes.mentioned.contains(&id) {
             self.notes.mentioned.push(id);
         }
-        window.focus(&self.notes.focus);
+        window.focus(&self.notes.focus, cx);
         cx.notify();
     }
 

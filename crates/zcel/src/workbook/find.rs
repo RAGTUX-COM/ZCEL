@@ -117,13 +117,13 @@ impl Workbook {
         }
         self.find.open = true;
         self.find.replacing = replace;
-        window.focus(&self.find.query_focus);
+        window.focus(&self.find.query_focus, cx);
         cx.notify();
     }
 
     fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find.open = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -491,7 +491,7 @@ impl Workbook {
             } else {
                 Field::Query
             };
-            window.focus(self.find.focus_handle(to));
+            window.focus(self.find.focus_handle(to), cx);
             cx.notify();
         }
     }
