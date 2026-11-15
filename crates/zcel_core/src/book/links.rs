@@ -128,10 +128,8 @@ impl Book {
             return Some(link.target.clone());
         }
         let cell = self.cell(super::Addr { sheet, at })?;
-        let super::Content::Formula(f) = &cell.content else {
-            return None;
-        };
-        let Expr::Call(name, args) = &f.expr else {
+        let expr = cell.formula()?.expr();
+        let Expr::Call(name, args) = &*expr else {
             return None;
         };
         if name != "HYPERLINK" {

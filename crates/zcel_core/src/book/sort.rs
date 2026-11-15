@@ -303,8 +303,7 @@ impl Book {
             });
             match shifted {
                 Some(input) => {
-                    let content = self.lenient_content(&input);
-                    self.write(addr, &input, content);
+                    self.write_input(addr, &input);
                     // It computes what it did before, so keeps its format.
                     if let Some(c) = self.cell_mut(addr) {
                         c.implicit = cell.implicit.clone();

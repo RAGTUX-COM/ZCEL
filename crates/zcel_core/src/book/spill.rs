@@ -212,7 +212,7 @@ impl Book {
         value: CellValue,
         spill: Option<Spilled>,
     ) -> CellValue {
-        if let Some((rows, cols)) = self.cell(anchor).and_then(|c| c.formula()?.fixed) {
+        if let Some((rows, cols)) = self.cell(anchor).and_then(|c| c.formula()?.fixed()) {
             return self.place_fixed(anchor, value, spill, rows, cols);
         }
         let Some(Spilled { rows, cols, values }) = spill else {
@@ -333,7 +333,7 @@ impl Book {
         let Some(f) = self.cell(anchor).and_then(|c| c.formula()) else {
             return false;
         };
-        f.deps
+        f.deps(anchor.sheet)
             .iter()
             .chain(self.calc.reads_of(anchor))
             .filter(|(sheet, _)| *sheet == anchor.sheet)

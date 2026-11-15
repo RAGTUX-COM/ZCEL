@@ -918,7 +918,7 @@ impl Book {
                     continue;
                 };
                 let mut any = false;
-                formula.expr.for_each_structured(&mut |_| any = true);
+                formula.shape().for_each_structured(&mut |_| any = true);
                 if !any {
                     continue;
                 }
@@ -943,8 +943,7 @@ impl Book {
         for (at, name) in headers {
             let addr = Addr { sheet, at };
             let input = text_input(&name);
-            let content = self.lenient_content(&input);
-            self.write(addr, &input, content);
+            self.write_input(addr, &input);
             out.push(addr);
         }
         out
@@ -986,8 +985,7 @@ impl Book {
             };
             if wanted != shown {
                 let input = text_input(&wanted);
-                let content = self.lenient_content(&input);
-                self.write(addr, &input, content);
+                self.write_input(addr, &input);
                 out.push(addr);
             }
             let old = self.tables[ti].columns[index].name.clone();
@@ -1017,8 +1015,7 @@ impl Book {
             }
             for (sheet, at, input) in rewrites {
                 let addr = Addr { sheet, at };
-                let content = self.lenient_content(&input);
-                self.write(addr, &input, content);
+                self.write_input(addr, &input);
                 out.push(addr);
             }
             renamed = true;

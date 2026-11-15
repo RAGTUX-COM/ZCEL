@@ -24,6 +24,7 @@ pub use styles::StyleEdit;
 mod calc;
 mod cells;
 mod conditional;
+mod copies;
 mod deps;
 use deps::FastMap;
 use rich::rich_content;
@@ -89,6 +90,7 @@ pub use tables::{ExternalBook, ExternalSheet, Table, TableColumn, TableError, Ta
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::SheetView;
 
+use copies::{Copied, FormulaOf};
 use spatial::Indexed;
 
 /// Longest sheet name other spreadsheets accept.
@@ -150,6 +152,8 @@ struct Formula {
 enum Content {
     Value(CellValue),
     Formula(Box<Formula>),
+    /// A formula sharing its tree with the copies around it.
+    Copy(Box<Copied>),
     /// A formula zcel cannot evaluate, showing the value its file stored.
     Kept(Box<KeptFormula>),
     /// Text in runs of their own fonts (see `rich.rs`); its value is the
@@ -227,14 +231,16 @@ impl Cell {
         match &self.content {
             Content::Value(v) => v,
             Content::Formula(f) => &f.value,
+            Content::Copy(c) => &c.value,
             Content::Kept(k) => &k.value,
             Content::Rich(r) => &r.value,
         }
     }
 
-    fn formula(&self) -> Option<&Formula> {
+    fn formula(&self) -> Option<FormulaOf<'_>> {
         match &self.content {
-            Content::Formula(f) => Some(f),
+            Content::Formula(f) => Some(FormulaOf::Own(f)),
+            Content::Copy(c) => Some(FormulaOf::Copy(c)),
             Content::Value(_) | Content::Kept(_) | Content::Rich(_) => None,
         }
     }
@@ -242,7 +248,7 @@ impl Cell {
     fn kept(&self) -> Option<&KeptFormula> {
         match &self.content {
             Content::Kept(k) => Some(k),
-            Content::Value(_) | Content::Formula(_) | Content::Rich(_) => None,
+            Content::Value(_) | Content::Formula(_) | Content::Copy(_) | Content::Rich(_) => None,
         }
     }
 
@@ -266,7 +272,9 @@ impl Cell {
                 }
             }
             Content::Rich(r) => CellInput::Rich(r.text.clone()),
-            Content::Formula(_) | Content::Value(_) => CellInput::Typed(self.input.clone()),
+            Content::Formula(_) | Content::Copy(_) | Content::Value(_) => {
+                CellInput::Typed(self.input.clone())
+            }
         }
     }
 }
@@ -787,8 +795,7 @@ impl Book {
             let input = self.cell(*addr).expect("formula cells exist").input.clone();
             let src = input.strip_prefix('=').unwrap_or(&input);
             let rewritten = format!("={}", formula::rename_sheet_references(src, &old, None));
-            let content = self.lenient_content(&rewritten);
-            self.write(*addr, &rewritten, content);
+            self.write_input(*addr, &rewritten);
         }
         if had_names {
             self.names_changed(reader_addrs);
@@ -834,8 +841,7 @@ impl Book {
             touched.push(addr);
         }
         for (addr, input) in readers {
-            let content = self.lenient_content(&input);
-            self.write(addr, &input, content);
+            self.write_input(addr, &input);
             touched.push(addr);
         }
         self.recalculate(&touched);
@@ -872,8 +878,13 @@ impl Book {
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
         let mut touched = Vec::with_capacity(cells.len());
-        for (at, cell) in cells {
+        for (at, mut cell) in cells {
             let addr = Addr { sheet: id, at };
+            // What the copy's formulas read on their own sheet is on the
+            // copy.
+            if let Content::Formula(f) = &mut cell.content {
+                f.deps = self.dependencies(id, Some(at), &f.expr);
+            }
             self.put(addr, cell);
             touched.push(addr);
         }
@@ -1047,7 +1058,7 @@ impl Book {
             .spills
             .anchor_of(Addr { sheet, at })
             .unwrap_or(Addr { sheet, at });
-        let (rows, cols) = self.cell(anchor)?.formula()?.fixed?;
+        let (rows, cols) = self.cell(anchor)?.formula()?.fixed()?;
         let range = CellRange::new(
             anchor.at,
             anchor.at.offset(i64::from(rows) - 1, i64::from(cols) - 1),
@@ -1106,8 +1117,11 @@ impl Book {
         at: CellRef,
         input: &str,
     ) -> Result<(), FormulaError> {
-        let content = self.content_of(input)?;
         let addr = Addr { sheet, at };
+        let content = match self.copy_of_neighbour(addr, input) {
+            Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
+            None => self.content_of(input)?,
+        };
         self.write(addr, input, content);
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
@@ -1154,10 +1168,7 @@ impl Book {
                 .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
             previous.push((*sheet, *at, old));
             match input {
-                CellInput::Typed(input) => {
-                    let content = self.lenient_content(input);
-                    self.write(addr, input, content);
-                }
+                CellInput::Typed(input) => self.write_input(addr, input),
                 CellInput::Kept(kept) => {
                     let input = format!("={}", kept.formula);
                     let content = Some((Content::Kept(Box::new(kept.clone())), None));
@@ -1309,17 +1320,46 @@ impl Book {
             .unwrap_or_else(|_| Some((Content::Value(CellValue::Text(input.to_owned())), None)))
     }
 
+    /// Writes text as typed, or as a rewrite of a formula's references
+    /// made it, without recalculating: a copy of a neighbour's formula
+    /// shares its tree, and anything else is parsed (see
+    /// [`Book::lenient_content`]).
+    fn write_input(&mut self, addr: Addr, input: &str) {
+        let content = match self.copy_of_neighbour(addr, input) {
+            Some(copy) => Some((Content::Copy(Box::new(copy)), None)),
+            None => self.lenient_content(input),
+        };
+        self.write(addr, input, content);
+    }
+
     /// Replaces a cell's content and dependency links, without recalculating.
     fn write(&mut self, addr: Addr, input: &str, content: Option<(Content, Option<NumberFormat>)>) {
         self.remove(addr);
         let Some((mut content, mut implicit)) = content else {
             return;
         };
-        if let Content::Formula(f) = &mut content {
-            f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
-            let deps = f.deps.clone();
-            self.link(addr, &deps);
-            implicit = self.infer_format(addr.sheet, &f.expr);
+        match &mut content {
+            Content::Formula(f) => {
+                f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
+                let deps = f.deps.clone();
+                self.link(addr, &deps);
+                implicit = self.infer_format(addr.sheet, &f.expr);
+            }
+            Content::Copy(c) => {
+                let expr = c.expr();
+                #[cfg(debug_assertions)]
+                {
+                    let parsed = input
+                        .strip_prefix('=')
+                        .and_then(|src| formula::parse_with(src, &|n| self.sheet_by_name(n)).ok());
+                    debug_assert_eq!(parsed.as_ref(), Some(&*expr), "a copy parses as its tree");
+                }
+                implicit = self.infer_format(addr.sheet, &expr);
+                drop(expr);
+                let deps = c.deps(addr.sheet);
+                self.link(addr, &deps);
+            }
+            _ => {}
         }
         if let Some(grid) = self.grid_mut(addr.sheet) {
             let cell = Cell {
@@ -1722,7 +1762,7 @@ impl Book {
             // References that all end before the edit read the same cells
             // afterwards, in the same words.
             let reaches = cell.formula().is_some_and(|f| {
-                f.deps.iter().any(|(s, r)| {
+                f.deps(addr.sheet).iter().any(|(s, r)| {
                     *s == sheet && edit.axis.of(r.start).max(edit.axis.of(r.end)) >= edit.start
                 })
             });
@@ -1802,7 +1842,7 @@ impl Book {
         if let Some(grid) = self.grid(sheet) {
             for (at, cell) in grid.cells.range(lines_from(edit.axis, edit.start)) {
                 match cell.formula() {
-                    Some(f) => moving.push((at, f.deps.clone())),
+                    Some(f) => moving.push((at, f.deps(sheet).into_owned())),
                     None if spills_here => values.push(at),
                     None => {}
                 }
@@ -1814,7 +1854,7 @@ impl Book {
             let deps = self
                 .cell(addr)
                 .and_then(Cell::formula)
-                .map(|f| f.deps.clone());
+                .map(|f| f.deps(addr.sheet).into_owned());
             self.unlink(addr, &deps.unwrap_or_default());
             self.calc.forget(addr);
             self.calc.spills.vacated(addr);
@@ -1886,14 +1926,28 @@ impl Book {
     fn rewrite_formula(&mut self, addr: Addr, input: String) -> Option<Cell> {
         let old = self.cell(addr)?;
         let implicit = old.implicit.clone();
-        let fixed = old.formula().and_then(|f| f.fixed);
-        let (mut content, _) = self.lenient_content(&input)?;
-        if let Content::Formula(f) = &mut content {
-            f.fixed = fixed;
-            f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
-            let deps = f.deps.clone();
-            self.link(addr, &deps);
-        }
+        let fixed = old.formula().and_then(FormulaOf::fixed);
+        let copy = match fixed {
+            None => self.copy_of_neighbour(addr, &input),
+            Some(_) => None,
+        };
+        let content = match copy {
+            Some(copy) => {
+                let deps = copy.deps(addr.sheet);
+                self.link(addr, &deps);
+                Content::Copy(Box::new(copy))
+            }
+            None => {
+                let (mut content, _) = self.lenient_content(&input)?;
+                if let Content::Formula(f) = &mut content {
+                    f.fixed = fixed;
+                    f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
+                    let deps = f.deps.clone();
+                    self.link(addr, &deps);
+                }
+                content
+            }
+        };
         let cell = self.cell_mut(addr)?;
         Some(std::mem::replace(
             cell,
@@ -1955,7 +2009,7 @@ impl Book {
         self.lookups.invalidate(addr.sheet, addr.at);
         let cell = self.grid_mut(addr.sheet)?.cells.remove(&addr.at)?;
         if let Some(f) = cell.formula() {
-            self.unlink(addr, &f.deps);
+            self.unlink(addr, &f.deps(addr.sheet));
             self.calc.forget(addr);
             // Its spill, if it had one, is gone.
             self.forget_spilled_lookups();
@@ -1976,7 +2030,7 @@ impl Book {
     fn put(&mut self, addr: Addr, cell: Cell) {
         self.remove(addr);
         if let Some(f) = cell.formula() {
-            let deps = f.deps.clone();
+            let deps = f.deps(addr.sheet).into_owned();
             self.link(addr, &deps);
         }
         if let Some(grid) = self.grid_mut(addr.sheet) {
@@ -2059,7 +2113,7 @@ impl CellSource for Book {
     fn formula_text(&self, sheet: SheetId, at: CellRef) -> Option<String> {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
-            Content::Formula(_) | Content::Kept(_) => Some(cell.input.clone()),
+            Content::Formula(_) | Content::Copy(_) | Content::Kept(_) => Some(cell.input.clone()),
             Content::Value(_) | Content::Rich(_) => None,
         }
     }

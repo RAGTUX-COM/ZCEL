@@ -383,13 +383,14 @@ impl Book {
             .iter()
             .flat_map(|data| {
                 data.grid.cells.iter().filter_map(move |(at, cell)| {
-                    let uses = cell.formula()?.expr.uses_names();
+                    let uses = cell.formula()?.shape().uses_names();
                     uses.then_some(Addr { sheet: data.id, at })
                 })
             })
             .collect();
         for &addr in &users {
-            let Some(f) = self.cell(addr).and_then(|c| c.formula()) else {
+            // Copies share trees without names, so these have their own.
+            let Some(super::FormulaOf::Own(f)) = self.cell(addr).and_then(|c| c.formula()) else {
                 continue;
             };
             let old = f.deps.clone();

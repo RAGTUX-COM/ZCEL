@@ -502,14 +502,16 @@ impl Book {
                 data.grid.cells.iter().filter_map(move |(at, cell)| {
                     let mut any = false;
                     cell.formula()?
-                        .expr
+                        .shape()
                         .for_each_structured(&mut |_| any = true);
                     any.then_some(super::Addr { sheet: data.id, at })
                 })
             })
             .collect();
         for &addr in &users {
-            let Some(f) = self.cell(addr).and_then(|c| c.formula()) else {
+            // Copies share trees without table references, so these have
+            // their own.
+            let Some(super::FormulaOf::Own(f)) = self.cell(addr).and_then(|c| c.formula()) else {
                 continue;
             };
             let old = f.deps.clone();
