@@ -13,12 +13,21 @@
 //!   accent written as one; a line's colour goes to its markers' outline
 //!   too;
 //! - an axis' bounds are `max` and `min` in its `scaling`, its unit
-//!   `majorUnit`, its format a `numFmt` not linked to the source.
+//!   `majorUnit`, its format a `numFmt` not linked to the source, and a
+//!   title read from a cell a `strRef` in its `tx`; the secondary value
+//!   axis is edited as the primary one is;
+//! - a point's colour is a `dPt` holding the series' shape properties
+//!   with that fill;
+//! - Change Colors writes every series (and slice) without a colour of
+//!   its own in the new palette's colour, as a scheme colour with its
+//!   shade or tint, and a monochromatic palette writes them all again
+//!   when a series is added; the chart's `c:style` follows.
 
-use zcel_core::chart::{AxisOptions, Chart, Plot, PlotKind, Series, automatic_color};
+use zcel_core::chart::palette::{self, DEFAULT_PALETTE};
+use zcel_core::chart::{AxisOptions, Chart, Plot, PlotKind, Series, Source};
 
 use super::super::{Child, Tag, children, local};
-use super::{Data, child, declared, esc, num, rebuilt, series_xml, with_val};
+use super::{Data, child, declared, esc, num, rebuilt, series_xml, title_is, with_val};
 
 /// The fill elements a shape or a line has one of.
 const FILLS: [&str; 6] = [
@@ -54,19 +63,27 @@ fn solid(rgb: u32, accents: &[u32; 6]) -> String {
     }
 }
 
-/// Whether a series has its automatic colours.
-fn automatic(s: &Series, accents: &[u32; 6]) -> bool {
-    own(s.fill, accents, s.index).is_none() && own(s.line, accents, s.index).is_none()
+/// Whether a series has the automatic colours of `chart`'s palette.
+fn automatic(s: &Series, chart: &Chart) -> bool {
+    own(s.fill, chart, s.index).is_none() && own(s.line, chart, s.index).is_none()
 }
 
 /// A colour of a series' own: one that is not its automatic one.
-fn own(color: Option<u32>, accents: &[u32; 6], index: u32) -> Option<u32> {
-    color.filter(|c| *c != automatic_color(accents, index))
+fn own(color: Option<u32>, chart: &Chart, index: u32) -> Option<u32> {
+    color.filter(|c| *c != chart.automatic_color(index))
+}
+
+/// A solid fill of a palette's colour.
+fn toned(tone: palette::Tone) -> String {
+    format!("<a:solidFill>{}</a:solidFill>", tone.xml())
 }
 
 struct Ctx<'a> {
     accents: &'a [u32; 6],
     decls: &'a str,
+    /// The chart as the file has it, and as it is now.
+    was: &'a Chart,
+    chart: &'a Chart,
 }
 
 impl Ctx<'_> {
@@ -74,16 +91,16 @@ impl Ctx<'_> {
         child(name, declared(&xml, self.decls))
     }
 
-    /// `kids` (a shape's or a line's) with their fill set to `rgb`, or
-    /// taken away for the automatic one. `at` is where a fill goes.
-    fn set_fill(&self, kids: &mut Vec<Child>, rgb: Option<u32>, at: usize) {
+    /// `kids` (a shape's or a line's) with their fill set to `fill` (a
+    /// solid fill's element), or taken away. `at` is where a fill goes.
+    fn set_fill(&self, kids: &mut Vec<Child>, fill: Option<&str>, at: usize) {
         let i = kids.iter().position(|k| FILLS.contains(&local(&k.name)));
         let at = i.unwrap_or(at);
         if let Some(i) = i {
             kids.remove(i);
         }
-        if let Some(rgb) = rgb {
-            kids.insert(at, self.el("a:solidFill", solid(rgb, self.accents)));
+        if let Some(fill) = fill {
+            kids.insert(at, self.el("a:solidFill", fill.to_owned()));
         }
     }
 
@@ -92,7 +109,7 @@ impl Ctx<'_> {
     fn set_line(
         &self,
         ln: Option<&str>,
-        color: Option<Option<u32>>,
+        color: Option<Option<&str>>,
         width: Option<Option<f32>>,
     ) -> Option<String> {
         let xml = ln.map_or_else(|| declared("<a:ln/>", self.decls), str::to_owned);
@@ -116,8 +133,8 @@ impl Ctx<'_> {
     fn set_shape(
         &self,
         sp: Option<&str>,
-        fill: Option<Option<u32>>,
-        line: Option<Option<u32>>,
+        fill: Option<Option<&str>>,
+        line: Option<Option<&str>>,
         width: Option<Option<f32>>,
     ) -> Option<String> {
         let xml = sp.map_or_else(|| declared("<c:spPr/>", self.decls), str::to_owned);
@@ -154,27 +171,56 @@ fn is_bare(xml: &str) -> bool {
     Tag::parse(xml).is_some_and(|t| t.attrs.is_empty()) && children(xml).is_empty()
 }
 
-/// The `ser` of `old` changed to show `new`'s colour, line width and
-/// markers; `None` if nothing about them changed.
+/// The `ser` of `old` changed to show `new`'s colour, line width,
+/// markers and points' colours; `None` if nothing about them changed.
+/// `points` is how many points the series has.
 fn patch_series(
     xml: &str,
     old: &Series,
     new: &Series,
-    lined: bool,
+    plot: &Plot,
+    points: u32,
     ctx: &Ctx<'_>,
 ) -> Option<String> {
-    let mine = |c| own(c, ctx.accents, new.index);
-    let fill = (mine(old.fill) != mine(new.fill)).then_some(new.fill);
-    let line = (mine(old.line) != mine(new.line)).then_some(new.line);
+    let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
+    let (old_auto, new_auto) = (
+        ctx.was.automatic_color(old.index),
+        ctx.chart.automatic_color(new.index),
+    );
+    let tone = toned(ctx.chart.automatic_tone(new.index));
+    let palette = ctx.chart.palette != DEFAULT_PALETTE;
+    let on_line = lined && !new.no_line;
+    // What to paint a fill or a line (`used`: the one the series' colour
+    // is drawn with) with, if that changed: a colour of its own, or the
+    // palette's, written out where the file had one or the palette is not
+    // the default, as Excel writes them.
+    let paint = |o: Option<u32>, n: Option<u32>, used: bool| -> Option<Option<String>> {
+        let own_old = o.filter(|c| *c != old_auto);
+        let own_new = n.filter(|c| *c != new_auto);
+        if own_old != own_new {
+            return Some(match own_new {
+                Some(c) => Some(solid(c, ctx.accents)),
+                None if used && (o.is_some() || palette) => Some(tone.clone()),
+                None => None,
+            });
+        }
+        // Both automatic, and the palette gives another colour now.
+        (own_new.is_none() && used && old_auto != new_auto).then(|| Some(tone.clone()))
+    };
+    let fill = paint(old.fill, new.fill, !on_line);
+    let line = paint(old.line, new.line, on_line);
     let width = (lined && old.line_width != new.line_width).then_some(new.line_width);
     let markers = (lined && old.markers != new.markers).then_some(new.markers);
-    if fill.is_none() && line.is_none() && width.is_none() && markers.is_none() {
-        return None;
-    }
     let mut kids = children(xml);
+    let mut changed = false;
     if fill.is_some() || line.is_some() || width.is_some() {
         let i = find(&kids, "spPr");
-        let sp = ctx.set_shape(i.map(|i| kids[i].xml.as_str()), fill, line, width);
+        let sp = ctx.set_shape(
+            i.map(|i| kids[i].xml.as_str()),
+            fill.as_ref().map(Option::as_deref),
+            line.as_ref().map(Option::as_deref),
+            width,
+        );
         match (i, sp) {
             (Some(i), Some(sp)) => kids[i].xml = sp,
             (Some(i), None) => {
@@ -186,11 +232,162 @@ fn patch_series(
             }
             (None, None) => {}
         }
+        changed = true;
     }
     if lined && (markers.is_some() || fill.is_some() || line.is_some()) {
-        patch_marker(&mut kids, new, fill, line, markers, ctx);
+        patch_marker(
+            &mut kids,
+            new,
+            fill.as_ref().map(Option::as_deref),
+            line.as_ref().map(Option::as_deref),
+            markers,
+            ctx,
+        );
+        changed = true;
+    }
+    if matches!(plot.kind, PlotKind::Bar { .. } | PlotKind::Pie { .. }) {
+        let varies = matches!(plot.kind, PlotKind::Pie { .. })
+            || (plot.vary_colors && plot.series.len() == 1);
+        changed |= patch_points(&mut kids, old, new, varies, points, ctx);
+    }
+    if !changed {
+        return None;
     }
     rebuilt(xml, &kids)
+}
+
+/// The `dPt` elements of a bar or pie series' `kids` made to give each
+/// point the colour it has in `new`: its own, or for points that vary
+/// (slices) the palette's, written out as Excel writes them. `true` if
+/// any changed.
+fn patch_points(
+    kids: &mut Vec<Child>,
+    old: &Series,
+    new: &Series,
+    varies: bool,
+    count: u32,
+    ctx: &Ctx<'_>,
+) -> bool {
+    let bars = !varies || find(kids, "invertIfNegative").is_some();
+    let taken = |chart: &Chart, s: &Series, p: u32| {
+        if varies {
+            chart.automatic_point_tone(p, count).rgb(&chart.accents)
+        } else {
+            s.fill
+                .or(s.line)
+                .unwrap_or_else(|| chart.automatic_color(s.index))
+        }
+    };
+    let own = |chart: &Chart, s: &Series, p: u32| {
+        s.point_fills
+            .iter()
+            .find(|(i, _)| *i == p)
+            .map(|(_, c)| *c)
+            .filter(|c| *c != taken(chart, s, p))
+    };
+    let mut points: Vec<u32> = old
+        .point_fills
+        .iter()
+        .chain(&new.point_fills)
+        .map(|(i, _)| *i)
+        .collect();
+    if varies {
+        points.extend(0..count);
+    }
+    points.sort_unstable();
+    points.dedup();
+    let mut changed = false;
+    for p in points {
+        let (own_old, own_new) = (own(ctx.was, old, p), own(ctx.chart, new, p));
+        let (taken_old, taken_new) = (taken(ctx.was, old, p), taken(ctx.chart, new, p));
+        if own_old == own_new && (own_new.is_some() || taken_old == taken_new) {
+            continue;
+        }
+        let fill = match own_new {
+            Some(c) => Some(solid(c, ctx.accents)),
+            None if varies => Some(toned(ctx.chart.automatic_point_tone(p, count))),
+            None => None,
+        };
+        let at = kids
+            .iter()
+            .position(|k| local(&k.name) == "dPt" && index_of(&k.xml) == Some(p));
+        match (at, fill) {
+            (Some(i), Some(fill)) => {
+                let mut parts = children(&kids[i].xml);
+                let sp = find(&parts, "spPr");
+                let shape = ctx.set_shape(
+                    sp.map(|s| parts[s].xml.as_str()),
+                    Some(Some(&fill)),
+                    None,
+                    None,
+                );
+                match (sp, shape) {
+                    (Some(s), Some(shape)) => parts[s].xml = shape,
+                    (None, Some(shape)) => {
+                        let at = after(
+                            &parts,
+                            &["idx", "invertIfNegative", "marker", "bubble3D", "explosion"],
+                            1,
+                        );
+                        parts.insert(at, child("c:spPr", shape));
+                    }
+                    _ => {}
+                }
+                if let Some(xml) = rebuilt(&kids[i].xml, &parts) {
+                    kids[i].xml = xml;
+                }
+            }
+            (None, Some(fill)) => {
+                // The series' look, in the point's colour.
+                let sp = find(kids, "spPr").map(|s| kids[s].xml.clone());
+                let shape = ctx
+                    .set_shape(sp.as_deref(), Some(Some(&fill)), None, None)
+                    .unwrap_or_default();
+                let invert = if bars {
+                    r#"<c:invertIfNegative val="0"/>"#
+                } else {
+                    ""
+                };
+                let point = ctx.el(
+                    "c:dPt",
+                    format!(
+                        r#"<c:dPt><c:idx val="{p}"/>{invert}<c:bubble3D val="0"/>{shape}</c:dPt>"#
+                    ),
+                );
+                // In order of index, after what a series starts with.
+                let start = after(
+                    kids,
+                    &[
+                        "idx",
+                        "order",
+                        "tx",
+                        "spPr",
+                        "invertIfNegative",
+                        "pictureOptions",
+                        "explosion",
+                        "marker",
+                    ],
+                    0,
+                );
+                let at = kids
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take_while(|(_, k)| local(&k.name) == "dPt")
+                    .filter(|(_, k)| index_of(&k.xml).is_some_and(|i| i < p))
+                    .map(|(i, _)| i + 1)
+                    .last()
+                    .unwrap_or(start);
+                kids.insert(at, point);
+            }
+            (Some(i), None) => {
+                kids.remove(i);
+            }
+            (None, None) => continue,
+        }
+        changed = true;
+    }
+    changed
 }
 
 /// A line or scatter series' marker: shown or not, and its colours
@@ -199,8 +396,8 @@ fn patch_series(
 fn patch_marker(
     kids: &mut Vec<Child>,
     new: &Series,
-    fill: Option<Option<u32>>,
-    line: Option<Option<u32>>,
+    fill: Option<Option<&str>>,
+    line: Option<Option<&str>>,
     markers: Option<Option<bool>>,
     ctx: &Ctx<'_>,
 ) {
@@ -273,22 +470,19 @@ fn patch_marker(
     }
 }
 
-/// Swaps the accent of the series of `from` for that of `to` in `xml`,
-/// the look of one series made another's; `None` unless both are among
-/// the first six, which take the accents plain.
-fn reaccent(xml: &str, from: u32, to: u32) -> Option<String> {
-    if from >= 6 || to >= 6 {
-        return None;
-    }
-    let old = format!(r#"val="accent{}""#, from + 1);
-    let new = format!(r#"val="accent{}""#, to + 1);
-    Some(xml.replace(&old, &new))
+/// `xml` with the colour the palette gave a series (`from`, as the file
+/// has it) swapped for the one it gives another (`to`): the look of one
+/// series made another's. `None` unless `xml` names `from`.
+fn retoned(xml: &str, from: palette::Tone, to: palette::Tone) -> Option<String> {
+    let old = from.xml();
+    xml.contains(&old).then(|| xml.replace(&old, &to.xml()))
 }
 
 /// A new series in `plot`, written from the book. It takes the shape
 /// properties of the series before it (`sibling`, as the file has it) in
-/// its own accent, as Excel's new series takes the look of the others,
-/// when both have their automatic colours and the same line.
+/// its own colour from the palette, as Excel's new series takes the look
+/// of the others in the chart's colours, when both have their automatic
+/// colours and the same line.
 fn new_series(
     plot: &Plot,
     series: &Series,
@@ -303,8 +497,8 @@ fn new_series(
     let Some((was, sibling_xml)) = sibling else {
         return xml;
     };
-    if !automatic(was, ctx.accents)
-        || !automatic(series, ctx.accents)
+    if !automatic(was, ctx.was)
+        || !automatic(series, ctx.chart)
         || was.no_line != series.no_line
         || was.line_width != series.line_width
     {
@@ -314,7 +508,11 @@ fn new_series(
     let Some(look) = find(&theirs, "spPr").and_then(|i| {
         Some((
             theirs[i].name.clone(),
-            reaccent(&theirs[i].xml, was.index, series.index)?,
+            retoned(
+                &theirs[i].xml,
+                ctx.was.automatic_tone(was.index),
+                ctx.chart.automatic_tone(series.index),
+            )?,
         ))
     }) else {
         return xml;
@@ -340,7 +538,7 @@ pub(super) fn same_series(old: &Series, new: &Series) -> bool {
     old.index == new.index && placed(old) == placed(new)
 }
 
-/// The `ser` elements' `idx`.
+/// The `idx` of a `ser` or a `dPt`.
 fn index_of(xml: &str) -> Option<u32> {
     let kids = children(xml);
     super::val_of(&kids[find(&kids, "idx")?].xml)?.parse().ok()
@@ -363,7 +561,6 @@ fn patch_plot(
         .filter(|(_, k)| local(&k.name) == "ser")
         .map(|(i, k)| (i, index_of(&k.xml)))
         .collect();
-    let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
     // The file's series each of the chart's is, by place: the file's
     // series are read in the order they are written.
     if sers.len() != was.series.len() {
@@ -386,7 +583,11 @@ fn patch_plot(
         match matched[k] {
             Some(j) => {
                 let (i, _) = sers[j];
-                match patch_series(&kids[i].xml, &was.series[j], series, lined, ctx) {
+                let points = series
+                    .values
+                    .as_ref()
+                    .map_or(0, |v| data.points(v, data.visible_only).0.len() as u32);
+                match patch_series(&kids[i].xml, &was.series[j], series, plot, points, ctx) {
                     Some(new) => {
                         changed = true;
                         written.push(child(&kids[i].name, new));
@@ -402,7 +603,7 @@ fn patch_plot(
                 let sibling = k.checked_sub(1).and_then(|before| {
                     let j = matched[before]?;
                     let now = &plot.series[before];
-                    automatic(now, ctx.accents)
+                    automatic(now, ctx.chart)
                         .then_some((&was.series[j], kids[sers[j].0].xml.as_str()))
                 });
                 let xml = new_series(plot, series, sibling, data, ctx);
@@ -498,8 +699,32 @@ fn close_up_orders(plots: &mut [Child]) {
     }
 }
 
+/// The text body of an axis title as Excel's default chart style writes
+/// it, on its side when `turned`.
+fn title_body(turned: bool) -> String {
+    format!(
+        r#"<a:bodyPr rot="{}" spcFirstLastPara="1" vertOverflow="ellipsis" vert="horz" wrap="square" anchor="ctr" anchorCtr="1"/><a:lstStyle/>"#,
+        if turned { "-5400000" } else { "0" }
+    )
+}
+
+/// The font of an axis title in Excel's default chart style.
+const TITLE_FONT: &str = r#"<a:defRPr sz="1000" b="0" i="0" u="none" strike="noStrike" kern="1200" baseline="0"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr>"#;
+
+/// What follows a new axis title's text, as Excel writes it in its
+/// default chart style: no fill or line, and the font. A title without
+/// them makes Excel take the chart for one of no style (`ChartStyle` and
+/// `ChartColor` read 2).
+fn title_look(turned: bool) -> String {
+    format!(
+        r#"<c:overlay val="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln><a:effectLst/></c:spPr><c:txPr>{}<a:p><a:pPr>{TITLE_FONT}</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>"#,
+        title_body(turned)
+    )
+}
+
 /// A title's rich text with `text` in it, keeping the look of `old` (its
-/// body, paragraph and first run's properties) when it had rich text.
+/// body, paragraph and first run's properties) when it had rich text, and
+/// else in Excel's default style.
 fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str) -> String {
     let rich = old.and_then(|t| {
         let tx = children(t).into_iter().find(|k| local(&k.name) == "tx")?;
@@ -508,7 +733,12 @@ fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str) -> String 
             .find(|k| local(&k.name) == "rich")
     });
     let Some(rich) = rich else {
-        return declared(&super::rich(text, turned), decls);
+        let rich = format!(
+            r#"<c:rich>{}<a:p><a:pPr>{TITLE_FONT}</a:pPr><a:r><a:rPr lang="en-US"/><a:t>{}</a:t></a:r></a:p></c:rich>"#,
+            title_body(turned),
+            esc(text)
+        );
+        return declared(&rich, decls);
     };
     let kids = children(&rich.xml);
     let keep = |name: &str| {
@@ -554,7 +784,13 @@ fn retitled(old: Option<&str>, text: &str, turned: bool, decls: &str) -> String 
 
 /// An axis element changed to show `new` where it differs from `old`:
 /// its title, bounds, unit, format and gridlines. `None` if nothing did.
-fn patch_axis(xml: &str, old: &AxisOptions, new: &AxisOptions, ctx: &Ctx<'_>) -> Option<String> {
+fn patch_axis(
+    xml: &str,
+    old: &AxisOptions,
+    new: &AxisOptions,
+    data: &Data<'_>,
+    ctx: &Ctx<'_>,
+) -> Option<String> {
     let values = Tag::parse(xml).is_some_and(|t| local(&t.name) == "valAx");
     let mut kids = children(xml);
     let mut changed = false;
@@ -593,24 +829,40 @@ fn patch_axis(xml: &str, old: &AxisOptions, new: &AxisOptions, ctx: &Ctx<'_>) ->
         }
         changed = true;
     }
-    if old.title != new.title {
+    // A title read from a cell whose formula changed in its place is
+    // patched with the formulas; one typed afresh is written here.
+    let retyped = |t: &Option<Source>| {
+        t.as_ref()
+            .is_some_and(|t| t.formula.is_some() && t.slot.is_none())
+    };
+    if title_is(old.title.as_ref()) != title_is(new.title.as_ref())
+        || (retyped(&new.title)
+            && old.title.as_ref().and_then(|t| t.formula.as_ref())
+                != new.title.as_ref().and_then(|t| t.formula.as_ref()))
+    {
         let i = find(&kids, "title");
+        let tx = |source: &Source, old: Option<&str>| match &source.formula {
+            Some(_) => ctx.el("c:tx", format!("<c:tx>{}</c:tx>", data.text(source))),
+            None => {
+                let rich = retitled(old, &source.input(), turned, ctx.decls);
+                ctx.el("c:tx", format!("<c:tx>{rich}</c:tx>"))
+            }
+        };
         match (&new.title, i) {
             (None, Some(i)) => {
                 kids.remove(i);
             }
-            (Some(text), Some(i)) => {
+            (Some(source), Some(i)) => {
                 let mut parts = children(&kids[i].xml);
-                let rich = retitled(Some(&kids[i].xml), text, turned, ctx.decls);
-                let tx = ctx.el("c:tx", format!("<c:tx>{rich}</c:tx>"));
+                let tx = tx(source, Some(&kids[i].xml));
                 match find(&parts, "tx") {
                     Some(t) => parts[t] = tx,
                     None => parts.insert(0, tx),
                 }
                 kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
             }
-            (Some(text), None) => {
-                let rich = retitled(None, text, turned, ctx.decls);
+            (Some(source), None) => {
+                let tx = tx(source, None).xml;
                 let at = after(
                     &kids,
                     &[
@@ -627,7 +879,7 @@ fn patch_axis(xml: &str, old: &AxisOptions, new: &AxisOptions, ctx: &Ctx<'_>) ->
                     at,
                     ctx.el(
                         "c:title",
-                        format!(r#"<c:title><c:tx>{rich}</c:tx><c:overlay val="0"/></c:title>"#),
+                        format!("<c:title>{tx}{}</c:title>", title_look(turned)),
                     ),
                 );
             }
@@ -695,6 +947,58 @@ fn rebuilt_or_empty(xml: &str, kids: &[Child]) -> Option<String> {
     Some(tag.to_xml(&inner))
 }
 
+/// The secondary value axis, found as `charts::read` finds it: a value
+/// axis the first plot with axes does not name, not along the bottom or
+/// top.
+fn secondary_axis(area: &[Child]) -> Option<usize> {
+    let ids = |xml: &str| super::axis_ids(&children(xml));
+    let primary = area
+        .iter()
+        .filter(|c| local(&c.name).ends_with("Chart"))
+        .map(|c| ids(&c.xml))
+        .find(|ids| !ids.is_empty())?;
+    area.iter().position(|c| {
+        if local(&c.name) != "valAx" || ids(&c.xml).first().is_none_or(|id| primary.contains(id)) {
+            return false;
+        }
+        let kids = children(&c.xml);
+        find(&kids, "axPos")
+            .and_then(|p| super::val_of(&kids[p].xml))
+            .is_none_or(|p| p != "b" && p != "t")
+    })
+}
+
+/// `xml` (the chart space's `c:style`, or the `mc:AlternateContent`
+/// holding it and `c14:style`) with every chart style in it set to
+/// `legacy`, and the `c14:style` beside it to 100 more, as Change Colors
+/// sets them.
+fn restyled(xml: &str, legacy: u32) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(at) = rest.find("style val=\"") {
+        let tag_start = rest[..at].rfind('<').unwrap_or(0);
+        let name = &rest[tag_start + 1..at + 5];
+        let value_at = at + "style val=\"".len();
+        let Some(end) = rest[value_at..].find('"') else {
+            break;
+        };
+        out.push_str(&rest[..value_at]);
+        if name == "style" || name.ends_with(":style") {
+            let v = if name.starts_with("c14:") {
+                legacy + 100
+            } else {
+                legacy
+            };
+            out.push_str(&v.to_string());
+        } else {
+            out.push_str(&rest[value_at..value_at + end]);
+        }
+        rest = &rest[value_at + end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Which of the plot area's axes are the primary category (or x) and
 /// value axes, found as `charts::read` finds them.
 fn primary_axes(area: &[Child], scatter: bool) -> (Option<usize>, Option<usize>) {
@@ -757,6 +1061,8 @@ pub(super) fn apply(
     let ctx = Ctx {
         accents: &chart.accents,
         decls,
+        was,
+        chart,
     };
     let mut doc = super::super::Doc::parse(xml)?;
     let at = find(&doc.children, "chart")?;
@@ -796,15 +1102,40 @@ pub(super) fn apply(
             .first()
             .is_some_and(|p| matches!(p.kind, PlotKind::Scatter { .. }));
         let (category, value) = primary_axes(&area, scatter);
+        let secondary = chart
+            .plots
+            .iter()
+            .any(|p| p.secondary)
+            .then(|| secondary_axis(&area))
+            .flatten();
         for (i, old, new) in [
             (category, &was.category_axis, &chart.category_axis),
             (value, &was.value_axis, &chart.value_axis),
+            (
+                secondary,
+                &was.secondary_value_axis,
+                &chart.secondary_value_axis,
+            ),
         ] {
             if let Some(i) = i
-                && let Some(xml) = patch_axis(&area[i].xml, old, new, &ctx)
+                && let Some(xml) = patch_axis(&area[i].xml, old, new, data, &ctx)
             {
                 area[i].xml = xml;
                 changed = true;
+            }
+        }
+    }
+
+    // A new palette sets the chart's style beside it.
+    if was.palette != chart.palette {
+        let legacy = palette::legacy_style(chart.palette);
+        for k in doc.children.iter_mut() {
+            if matches!(local(&k.name), "style" | "AlternateContent") {
+                let new = restyled(&k.xml, legacy);
+                if new != k.xml {
+                    k.xml = new;
+                    changed = true;
+                }
             }
         }
     }

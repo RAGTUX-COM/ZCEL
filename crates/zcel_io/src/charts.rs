@@ -208,11 +208,17 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             kind,
         });
     }
+    // A title is written in the chart, or read from a cell (`strRef`).
+    let title_of = |t: &Node| {
+        t.at(&["tx", "strRef"])
+            .map(source)
+            .unwrap_or_else(|| literal(&t.rich_text()))
+    };
     let axis = |node: &Node| AxisOptions {
         title: node
             .child("title")
-            .map(Node::rich_text)
-            .filter(|t| !t.is_empty()),
+            .map(title_of)
+            .filter(|t| t.formula.is_some() || !t.cached.is_empty()),
         deleted: node.flag("delete").unwrap_or(false),
         min: node
             .at(&["scaling", "min"])
@@ -265,11 +271,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     } else {
         (category.map(axis), value_axes.first().map(|n| axis(n)))
     };
-    let title = chart.child("title").map(|t| {
-        t.at(&["tx", "strRef"])
-            .map(source)
-            .unwrap_or_else(|| literal(&t.rich_text()))
-    });
+    let title = chart.child("title").map(title_of);
     let mut chart = Chart {
         title: title.filter(|t| t.formula.is_some() || !t.cached.is_empty()),
         auto_title_deleted: chart.flag("autoTitleDeleted").unwrap_or(false),
@@ -284,6 +286,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         value_axis: value_axis.unwrap_or_default(),
         secondary_value_axis: secondary_value_axis.unwrap_or_default(),
         accents,
+        palette: zcel_core::chart::palette::DEFAULT_PALETTE,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
         other_formulas: Vec::new(),
     };
@@ -493,25 +496,14 @@ fn color(fill: &Node, accents: &[u32; 6]) -> Option<u32> {
         };
         (scheme, base)
     };
-    let share = |name: &str| {
-        node.val(name)
-            .and_then(|v| v.parse::<f32>().ok())
-            .map(|v| v / 100_000.)
-    };
-    let (scale, lift) = (share("lumMod").unwrap_or(1.), share("lumOff").unwrap_or(0.));
-    let (shade, tint) = (share("shade"), share("tint"));
-    let channel = |shift: u32| {
-        let mut c = ((base >> shift) & 0xff) as f32;
-        c = c * scale + 255. * lift;
-        if let Some(shade) = shade {
-            c *= shade;
-        }
-        if let Some(tint) = tint {
-            c = c * tint + 255. * (1. - tint);
-        }
-        (c.round().clamp(0., 255.) as u32) << shift
-    };
-    Some(channel(16) | channel(8) | channel(0))
+    let share = |name: &str| node.val(name).and_then(|v| v.parse::<u32>().ok());
+    Some(zcel_core::chart::palette::changed(
+        base,
+        share("lumMod"),
+        share("lumOff"),
+        share("shade"),
+        share("tint"),
+    ))
 }
 
 /// What a `dLbls` shows; `None` when it is deleted.
@@ -777,7 +769,15 @@ mod tests {
             values.cached,
             [Some(Datum::Number(1.5)), Some(Datum::Number(2.)), None]
         );
-        assert_eq!(chart.category_axis.title.as_deref(), Some("Month"));
+        assert_eq!(
+            chart
+                .category_axis
+                .title
+                .as_ref()
+                .map(|t| t.input())
+                .as_deref(),
+            Some("Month")
+        );
         assert!(chart.category_axis.reversed && !chart.category_axis.deleted);
         let value = &chart.value_axis;
         assert_eq!(
@@ -855,7 +855,15 @@ mod tests {
             series.values.as_ref().and_then(|v| v.formula.as_deref()),
             Some("A!$B:$B")
         );
-        assert_eq!(scatter.category_axis.title.as_deref(), Some("x"));
+        assert_eq!(
+            scatter
+                .category_axis
+                .title
+                .as_ref()
+                .map(|t| t.input())
+                .as_deref(),
+            Some("x")
+        );
         assert!(scatter.value_axis.gridlines && !scatter.category_axis.gridlines);
         // Its formulas are numbered as the file has them, and one zcel
         // makes no use of is kept track of.

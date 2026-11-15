@@ -52,6 +52,8 @@ struct Data<'a> {
     book: &'a Book,
     sheet: SheetId,
     visible_only: bool,
+    /// The chart being written, whose palette colours its series.
+    chart: &'a Chart,
 }
 
 impl Data<'_> {
@@ -186,10 +188,28 @@ fn color(rgb: u32) -> String {
     format!(r#"<a:solidFill><a:srgbClr val="{rgb:06X}"/></a:solidFill>"#)
 }
 
-/// A series' own fill and line, if it has any.
-fn shape(series: &Series) -> String {
-    let fill = series.fill.map(color).unwrap_or_default();
-    let line = if series.no_line || series.line.is_some() || series.line_width.is_some() {
+/// A series' own fill and line, if it has any. In a palette other than
+/// the default, a series without a colour of its own is given the
+/// palette's (`lined`: on its line), as Excel writes them out.
+fn shape(series: &Series, lined: bool, chart: &Chart) -> String {
+    let auto = chart.automatic_color(series.index);
+    let palette = chart.palette != zcel_core::chart::palette::DEFAULT_PALETTE;
+    let tone = || {
+        format!(
+            "<a:solidFill>{}</a:solidFill>",
+            chart.automatic_tone(series.index).xml()
+        )
+    };
+    let paint = |c: Option<u32>, used: bool| match c {
+        Some(c) if palette && c == auto => tone(),
+        Some(c) => color(c),
+        None if palette && used => tone(),
+        None => String::new(),
+    };
+    let on_line = lined && !series.no_line;
+    let fill = paint(series.fill, !on_line);
+    let line_paint = paint(series.line, on_line);
+    let line = if series.no_line || !line_paint.is_empty() || series.line_width.is_some() {
         let width = series
             .line_width
             .map(|w| format!(r#" w="{}""#, (w * 12_700.).round() as i64))
@@ -197,7 +217,7 @@ fn shape(series: &Series) -> String {
         let paint = if series.no_line {
             "<a:noFill/>".to_owned()
         } else {
-            series.line.map(color).unwrap_or_default()
+            line_paint
         };
         format!("<a:ln{width}>{paint}</a:ln>")
     } else {
@@ -218,8 +238,8 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
     if let Some(name) = &series.name {
         out += &data.series_name(name);
     }
-    out += &shape(series);
     let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
+    out += &shape(series, lined, data.chart);
     if matches!(plot.kind, PlotKind::Bar { .. }) {
         out += r#"<c:invertIfNegative val="0"/>"#;
     }
@@ -230,11 +250,33 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) 
             r#"<c:marker><c:symbol val="none"/></c:marker>"#
         };
     }
-    for (index, fill) in &series.point_fills {
-        out += &format!(
-            r#"<c:dPt><c:idx val="{index}"/><c:spPr>{}</c:spPr></c:dPt>"#,
-            color(*fill)
-        );
+    // Points of their own colours; in a palette other than the default,
+    // every slice of a pie (or point that varies), as Excel writes them.
+    let varies =
+        matches!(plot.kind, PlotKind::Pie { .. }) || (plot.vary_colors && plot.series.len() == 1);
+    let chart = data.chart;
+    let count = if varies && chart.palette != zcel_core::chart::palette::DEFAULT_PALETTE {
+        series
+            .values
+            .as_ref()
+            .map_or(0, |v| data.points(v, data.visible_only).0.len() as u32)
+    } else {
+        0
+    };
+    let mut points: Vec<(u32, String)> = series
+        .point_fills
+        .iter()
+        .map(|(i, fill)| (*i, color(*fill)))
+        .collect();
+    for p in 0..count {
+        if !points.iter().any(|(i, _)| *i == p) {
+            let tone = chart.automatic_point_tone(p, count).xml();
+            points.push((p, format!("<a:solidFill>{tone}</a:solidFill>")));
+        }
+    }
+    points.sort_by_key(|(i, _)| *i);
+    for (index, fill) in points {
+        out += &format!(r#"<c:dPt><c:idx val="{index}"/><c:spPr>{fill}</c:spPr></c:dPt>"#);
     }
     let kept = carried.series_parts(series.index, &plot.kind);
     out += &kept.before_data;
@@ -352,7 +394,16 @@ enum Side {
     Left,
 }
 
-fn axis_common(id: u32, opts: &AxisOptions, side: Side) -> String {
+/// An axis' title: the text written on it, or the cell it reads.
+fn axis_title(source: &Source, turned: bool, data: &Data<'_>) -> String {
+    let tx = match &source.formula {
+        Some(_) => data.text(source),
+        None => rich(&source.input(), turned),
+    };
+    format!(r#"<c:title><c:tx>{tx}</c:tx><c:overlay val="0"/></c:title>"#)
+}
+
+fn axis_common(id: u32, opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
     let mut out = format!(
         r#"<c:axId val="{id}"/><c:scaling><c:orientation val="{}"/>"#,
         if opts.reversed { "maxMin" } else { "minMax" }
@@ -375,10 +426,7 @@ fn axis_common(id: u32, opts: &AxisOptions, side: Side) -> String {
         out += "<c:majorGridlines/>";
     }
     if let Some(title) = &opts.title {
-        out += &format!(
-            r#"<c:title><c:tx>{}</c:tx><c:overlay val="0"/></c:title>"#,
-            rich(title, matches!(side, Side::Left))
-        );
+        out += &axis_title(title, matches!(side, Side::Left), data);
     }
     out
 }
@@ -389,7 +437,7 @@ fn ticks(cross: u32) -> String {
     )
 }
 
-fn category_axis(opts: &AxisOptions, side: Side) -> String {
+fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
     let format = opts
         .format
         .as_deref()
@@ -397,12 +445,19 @@ fn category_axis(opts: &AxisOptions, side: Side) -> String {
         .unwrap_or_default();
     format!(
         r#"<c:catAx>{}{format}{}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#,
-        axis_common(CATEGORY_AXIS, opts, side),
+        axis_common(CATEGORY_AXIS, opts, side, data),
         ticks(VALUE_AXIS)
     )
 }
 
-fn value_axis(id: u32, cross: u32, opts: &AxisOptions, side: Side, between: bool) -> String {
+fn value_axis(
+    id: u32,
+    cross: u32,
+    opts: &AxisOptions,
+    side: Side,
+    between: bool,
+    data: &Data<'_>,
+) -> String {
     let format = match &opts.format {
         Some(f) => format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)),
         None => r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned(),
@@ -413,7 +468,7 @@ fn value_axis(id: u32, cross: u32, opts: &AxisOptions, side: Side, between: bool
         .unwrap_or_default();
     format!(
         r#"<c:valAx>{}{format}{}<c:crossBetween val="{}"/>{unit}</c:valAx>"#,
-        axis_common(id, opts, side),
+        axis_common(id, opts, side, data),
         ticks(cross),
         if between { "between" } else { "midCat" }
     )
@@ -455,6 +510,7 @@ fn plot_area(
             sideways,
             between,
             carried.secondary_value_axis.as_deref(),
+            (&chart.secondary_value_axis, data),
         )
     } else {
         String::new()
@@ -470,12 +526,14 @@ fn plot_area(
             &chart.category_axis,
             Side::Bottom,
             false,
+            data,
         ) + &value_axis(
             VALUE_AXIS,
             CATEGORY_AXIS,
             &chart.value_axis,
             Side::Left,
             false,
+            data,
         )
     } else {
         let (cat_side, val_side) = if sideways {
@@ -483,13 +541,14 @@ fn plot_area(
         } else {
             (Side::Bottom, Side::Left)
         };
-        category_axis(&chart.category_axis, cat_side)
+        category_axis(&chart.category_axis, cat_side, data)
             + &value_axis(
                 VALUE_AXIS,
                 CATEGORY_AXIS,
                 &chart.value_axis,
                 val_side,
                 between,
+                data,
             )
     };
     Some(format!(
@@ -506,6 +565,7 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
         book,
         sheet,
         visible_only: chart.visible_only,
+        chart,
     };
     let plot_area = plot_area(chart, &data, None, None, &Carried::default())?;
     let title = chart
@@ -769,7 +829,13 @@ fn ext_for(xml: &str, kind: &PlotKind) -> String {
 /// secondary value axis the part had) when there is one, and a category
 /// (or, for a scatter chart, x) axis it crosses, hidden, as Excel makes
 /// them.
-fn secondary_axes(scatter: bool, sideways: bool, between: bool, carried: Option<&str>) -> String {
+fn secondary_axes(
+    scatter: bool,
+    sideways: bool,
+    between: bool,
+    carried: Option<&str>,
+    (opts, data): (&AxisOptions, &Data<'_>),
+) -> String {
     let (cat_pos, val_pos) = if sideways { ("l", "t") } else { ("b", "r") };
     let cross_between = if between { "between" } else { "midCat" };
     let value = carried
@@ -788,8 +854,30 @@ fn secondary_axes(scatter: bool, sideways: bool, between: bool, carried: Option<
             rebuilt(xml, &kids)
         })
         .unwrap_or_else(|| {
+            // As Excel makes one, with what the chart says of it.
+            let mut scaling = r#"<c:orientation val="minMax"/>"#.to_owned();
+            if let Some(max) = opts.max {
+                scaling += &format!(r#"<c:max val="{}"/>"#, num(max));
+            }
+            if let Some(min) = opts.min {
+                scaling += &format!(r#"<c:min val="{}"/>"#, num(min));
+            }
+            let title = opts
+                .title
+                .as_ref()
+                .map(|t| axis_title(t, !sideways, data))
+                .unwrap_or_default();
+            let format = match &opts.format {
+                Some(f) => format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)),
+                None => r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned(),
+            };
+            let unit = opts
+                .major_unit
+                .map(|u| format!(r#"<c:majorUnit val="{}"/>"#, num(u)))
+                .unwrap_or_default();
             format!(
-                r#"<c:valAx><c:axId val="{SECONDARY_VALUE_AXIS}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{val_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_CATEGORY_AXIS}"/><c:crosses val="max"/><c:crossBetween val="{cross_between}"/></c:valAx>"#
+                r#"<c:valAx><c:axId val="{SECONDARY_VALUE_AXIS}"/><c:scaling>{scaling}</c:scaling><c:delete val="{}"/><c:axPos val="{val_pos}"/>{title}{format}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_CATEGORY_AXIS}"/><c:crosses val="max"/><c:crossBetween val="{cross_between}"/>{unit}</c:valAx>"#,
+                bool_val(opts.deleted)
             )
         });
     let common = format!(
@@ -827,9 +915,17 @@ fn title_is(title: Option<&Source>) -> TitleIs {
 }
 
 /// `xml`, a chart part the file had, changed to show `chart`; `None` if
-/// it already does, or cannot be read.
-pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
-    let was = crate::charts::read(xml, chart.accents)?;
+/// it already does, or cannot be read. `palette` is the one the file's
+/// colours part names for it.
+pub(crate) fn patched(
+    xml: &str,
+    chart: &Chart,
+    book: &Book,
+    sheet: SheetId,
+    palette: u32,
+) -> Option<String> {
+    let mut was = crate::charts::read(xml, chart.accents)?;
+    was.palette = palette;
 
     // Formulas, in the places the part has them now, with the sources
     // that hold them.
@@ -847,6 +943,9 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
     }
     let mut slots: Slots<'_> = (Vec::new(), Vec::new());
     pair(&mut slots, was.title.as_ref(), chart.title.as_ref());
+    for (old, new) in was.axes().into_iter().zip(chart.axes()) {
+        pair(&mut slots, old.title.as_ref(), new.title.as_ref());
+    }
     // A series is the file's it was read from; one the chart added has its
     // formulas written with it below, and a plot area written afresh has
     // them all from the book.
@@ -869,12 +968,14 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
         book,
         sheet,
         visible_only: chart.visible_only,
+        chart,
     };
     // A formula that changed has its cache filled from the cells it reads
     // now, so the part does not show what they held before.
     let names: Vec<u32> = was
         .title
         .iter()
+        .chain(was.axes().into_iter().filter_map(|a| a.title.as_ref()))
         .chain(was.all_series().filter_map(|s| s.name.as_ref()))
         .filter_map(|s| s.slot)
         .collect();
@@ -907,7 +1008,9 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
     if let Some(edited) = edits::apply(&out, &was, chart, &data, &namespaces(&out)) {
         out = edited;
     }
-    let same_plots = chart.same_plots(&crate::charts::read(&out, chart.accents)?);
+    let mut now = crate::charts::read(&out, chart.accents)?;
+    now.palette = chart.palette;
+    let same_plots = chart.same_plots(&now);
 
     let title_changed = title_is(was.title.as_ref()) != title_is(chart.title.as_ref())
         || was.auto_title_deleted != chart.auto_title_deleted;
@@ -1132,6 +1235,9 @@ mod tests {
             }
         };
         clear(&mut chart.title);
+        clear(&mut chart.category_axis.title);
+        clear(&mut chart.value_axis.title);
+        clear(&mut chart.secondary_value_axis.title);
         for plot in &mut chart.plots {
             for s in &mut plot.series {
                 clear(&mut s.name);
@@ -1458,7 +1564,7 @@ mod tests {
         for kind in ChartType::ALL {
             let mut chart = made(&book, kind);
             chart.set_title("Sales <2025>");
-            chart.value_axis.title = Some("Units".into());
+            chart.value_axis.title = Some(Source::text("Units"));
             chart.value_axis.max = Some(60.);
             chart.value_axis.major_unit = Some(20.);
             chart.value_axis.format = Some("0.0".into());
@@ -1532,7 +1638,7 @@ mod tests {
 
     #[test]
     fn an_untouched_chart_is_left_alone() {
-        assert_eq!(patched(EXCEL, &excel(), &book(), s()), None);
+        assert_eq!(patched(EXCEL, &excel(), &book(), s(), 10), None);
     }
 
     #[test]
@@ -1541,7 +1647,7 @@ mod tests {
         chart
             .set_series_input(0, SeriesPart::Values, "=Sheet1!$C$2:$C$4")
             .unwrap();
-        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
         let cache = r#"<c:formatCode>General</c:formatCode><c:ptCount val="3"/>"#;
         assert_eq!(
             out,
@@ -1554,7 +1660,7 @@ mod tests {
             ),
             "nothing else changes"
         );
-        assert_eq!(patched(&out, &chart, &book(), s()), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
     }
 
     /// Excel writes `Sheet1!#REF!` for a range whose cells are gone, and
@@ -1567,7 +1673,7 @@ mod tests {
                 f => f.to_owned(),
             })
             .unwrap();
-        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
         assert!(out.contains(
             r#"<c:f>Sheet1!#REF!</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>#REF!</c:v></c:pt></c:strCache>"#
         ));
@@ -1576,7 +1682,7 @@ mod tests {
         ));
         // A formula with no cache after it gets none.
         assert!(out.contains("<c:f>Sheet1!$B$1</c:f></c:strRef>"));
-        assert_eq!(patched(&out, &chart, &book(), s()), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
     }
 
     #[test]
@@ -1584,7 +1690,7 @@ mod tests {
         let mut chart = excel();
         chart.set_title("Sales & costs");
         chart.legend = Some(LegendPos::Bottom);
-        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
         check_order(&out);
         // The title's font and the legend's stay.
         assert!(out.contains(r#"<a:defRPr sz="1400" b="1"/>"#));
@@ -1597,12 +1703,12 @@ mod tests {
         let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         assert_eq!(read.title_input(), "Sales & costs");
         assert_eq!(read.legend, Some(LegendPos::Bottom));
-        assert_eq!(patched(&out, &chart, &book(), s()), None, "settled");
+        assert_eq!(patched(&out, &chart, &book(), s(), 10), None, "settled");
 
         // Taken away, then put back.
         chart.set_title("");
         chart.legend = None;
-        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
         check_order(&out);
         assert!(!out.contains("<c:title>"));
         assert!(out.contains(r#"<c:autoTitleDeleted val="1"/>"#));
@@ -1611,7 +1717,7 @@ mod tests {
         assert_eq!((read.title, read.legend), (None, None));
         chart.set_title("Back");
         chart.legend = Some(LegendPos::Top);
-        let again = patched(&out, &chart, &book(), s()).unwrap();
+        let again = patched(&out, &chart, &book(), s(), 10).unwrap();
         check_order(&again);
         let read = crate::charts::read(&again, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         assert_eq!(read.title_input(), "Back");
@@ -1622,7 +1728,7 @@ mod tests {
     fn a_new_kind_rewrites_the_plot_area_only() {
         let mut chart = excel();
         chart.set_type(ChartType::Line);
-        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
         check_order(&out);
         assert!(out.contains("<c:lineChart>") && !out.contains("<c:barChart>"));
         // The plot area's layout and fill, and all outside it, stay.
@@ -1640,11 +1746,11 @@ mod tests {
         assert_eq!(read.chart_type(), Some(ChartType::Line));
         // Saving again changes nothing, and a range moved afterwards is
         // patched where the new part has it.
-        assert_eq!(patched(&out, &chart, &book(), s()), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
         chart
             .set_series_input(0, SeriesPart::Categories, "=Sheet1!$A$2:$A$3")
             .unwrap();
-        let moved = patched(&out, &chart, &book(), s()).unwrap();
+        let moved = patched(&out, &chart, &book(), s(), 10).unwrap();
         assert!(moved.contains("<c:f>Sheet1!$A$2:$A$3</c:f>"));
         assert!(moved.contains("<c:f>Sheet1!$B$2:$B$4</c:f>"));
         assert!(moved.contains("<c:f>Sheet1!$A$1</c:f>"));
@@ -1668,7 +1774,7 @@ mod tests {
         let to = |kind: ChartType| {
             let mut chart = was.clone();
             chart.set_type(kind);
-            let out = patched(SCATTER, &chart, &book(), s()).unwrap();
+            let out = patched(SCATTER, &chart, &book(), s(), 10).unwrap();
             check_order(&out);
             let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
             assert_eq!(
@@ -1676,7 +1782,7 @@ mod tests {
                 chart.plots[0].series[0].extras
             );
             assert_eq!(
-                patched(&out, &chart, &book(), s()),
+                patched(&out, &chart, &book(), s(), 10),
                 None,
                 "{kind:?} settled"
             );
@@ -1717,13 +1823,13 @@ mod tests {
         assert_eq!(chart.other_formulas.len(), 1, "the error bars' range");
         // The cells the error bars read moved.
         chart.other_formulas[0].1 = "Sheet1!$E$2:$E$4".to_owned();
-        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
         check_order(&out);
         assert!(out.contains(
             r#"<c:errBars><c:errDir val="y"/><c:errBarType val="both"/><c:errValType val="cust"/><c:plus><c:numRef><c:f>Sheet1!$E$2:$E$4</c:f>"#
         ));
         assert!(out.contains(r#"<c:dLbls><c:showVal val="1"/></c:dLbls>"#));
-        assert_eq!(patched(&out, &chart, &book(), s()), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
     }
 
     #[test]
@@ -1732,7 +1838,7 @@ mod tests {
         let mut chart = crate::charts::read(&xml, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         chart.legend = None;
         chart.set_title("Plain");
-        let out = patched(&xml, &chart, &book(), s()).unwrap();
+        let out = patched(&xml, &chart, &book(), s(), 10).unwrap();
         assert!(out.contains(&format!(r#"<c:tx xmlns:c="{CHART_NS}">"#)));
         let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         assert_eq!(read.title_input(), "Plain");
@@ -1744,5 +1850,93 @@ mod tests {
         assert_eq!(num(60.), "60");
         assert_eq!(num(0.25), "0.25");
         assert_eq!(num(-3.5), "-3.5");
+    }
+
+    #[test]
+    fn a_palette_point_colours_and_axis_titles_from_cells_are_written_whole() {
+        use zcel_core::chart::{AxisField, AxisPart};
+        let book = book();
+        let mut chart = made(&book, ChartType::Column);
+        chart.set_palette(14);
+        assert!(chart.set_point_color(0, 2, Some(0xFF0000)));
+        chart
+            .set_axis_input(AxisPart::Value, AxisField::Title, "=Sheet1!$C$1")
+            .unwrap();
+        let xml = part(&chart, &book, s()).unwrap();
+        check_order(&xml);
+        // Two series in Monochromatic Palette 1, as Excel shades them.
+        for kept in [
+            r#"<a:schemeClr val="accent1"><a:shade val="76000"/></a:schemeClr>"#,
+            r#"<a:schemeClr val="accent1"><a:tint val="77000"/></a:schemeClr>"#,
+            r#"<c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/>"#,
+            r#"<c:title><c:tx><c:strRef><c:f>Sheet1!$C$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>South &amp; east</c:v>"#,
+        ] {
+            assert!(xml.contains(kept), "{kept}");
+        }
+        let mut back = crate::charts::read(&xml, chart.accents).unwrap();
+        strip(&mut back);
+        back.palette = 14;
+        assert!(chart.same_plots(&back));
+        assert_eq!(
+            back.axis_input(AxisPart::Value, AxisField::Title),
+            "=Sheet1!$C$1"
+        );
+        assert_eq!(back.plots[0].series[0].point_fills, [(2, 0xFF0000)]);
+        // A pie in the palette has each slice written out in its shade.
+        let mut pie = made(&book, ChartType::Pie);
+        pie.set_palette(14);
+        let slices = part(&pie, &book, s()).unwrap();
+        check_order(&slices);
+        for kept in [
+            r#"<c:dPt><c:idx val="0"/><c:spPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="65000"/>"#,
+            r#"<c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:schemeClr val="accent1"/>"#,
+            r#"<c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:schemeClr val="accent1"><a:tint val="65000"/>"#,
+        ] {
+            assert!(slices.contains(kept), "{kept}");
+        }
+        // A new kind keeps the title read from the cell.
+        chart.set_type(ChartType::Line);
+        let lines = part(&chart, &book, s()).unwrap();
+        assert!(lines.contains("<c:strRef><c:f>Sheet1!$C$1</c:f>"));
+        assert!(
+            lines.contains(
+                r#"<a:ln><a:solidFill><a:schemeClr val="accent1"><a:shade val="76000"/>"#
+            )
+        );
+    }
+
+    #[test]
+    fn a_secondary_axis_written_afresh_has_its_title_bounds_unit_and_format() {
+        use zcel_core::chart::{AxisField, AxisPart};
+        let book = book();
+        let mut chart = made(&book, ChartType::Column);
+        let mut line = chart.plots[0].clone();
+        line.kind = ChartType::Line.plot_kind();
+        line.series = vec![line.series.remove(1)];
+        line.secondary = true;
+        chart.plots[0].series.truncate(1);
+        chart.plots.push(line);
+        let a = AxisPart::SecondaryValue;
+        for (field, input) in [
+            (AxisField::Title, "South"),
+            (AxisField::Min, "-10"),
+            (AxisField::Max, "40"),
+            (AxisField::MajorUnit, "10"),
+            (AxisField::Format, "0.0"),
+        ] {
+            chart.set_axis_input(a, field, input).unwrap();
+        }
+        let xml = part(&chart, &book, s()).unwrap();
+        check_order(&xml);
+        let back = read_back(&xml);
+        for field in [
+            AxisField::Title,
+            AxisField::Min,
+            AxisField::Max,
+            AxisField::MajorUnit,
+            AxisField::Format,
+        ] {
+            assert_eq!(back.axis_input(a, field), chart.axis_input(a, field));
+        }
     }
 }

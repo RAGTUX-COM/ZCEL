@@ -29,6 +29,9 @@ const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/r
 const CHART_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const DRAWING_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
 const CHART_TYPE: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+/// A chart's colours part (`cs:colorStyle`): its Change Colors palette.
+const COLORS_REL: &str = "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle";
+const COLORS_TYPE: &str = "application/vnd.ms-office.chartcolorstyle+xml";
 const XDR_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -80,8 +83,25 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
             if rel.external || !rel.kind.ends_with("/chart") {
                 return None;
             }
-            let xml = archive.read_entry(&rel.part(dir_of(&part)))?;
-            crate::charts::read(&xml, accents).map(Arc::new)
+            let name = rel.part(dir_of(&part));
+            let xml = archive.read_entry(&name)?;
+            let mut chart = crate::charts::read(&xml, accents)?;
+            // Its palette is in the colours part beside it.
+            if let Some(palette) = archive
+                .read_entry(&rels_part(&name))
+                .and_then(|x| Rels::parse(&x))
+                .and_then(|rels| {
+                    let rel = rels
+                        .all()
+                        .into_iter()
+                        .find(|r| !r.external && r.kind == COLORS_REL)?;
+                    archive.read_entry(&rel.part(dir_of(&name)))
+                })
+                .and_then(|x| zcel_core::chart::palette::read_colors_part(&x))
+            {
+                chart.palette = palette;
+            }
+            Some(Arc::new(chart))
         };
         let drawings: Vec<LoadedDrawing> = doc
             .children
@@ -373,11 +393,19 @@ pub(crate) fn apply(
                 else {
                     continue;
                 };
+                let palette = file_palette(&mut zip, &chart_part);
                 if let Some(new) = text(&mut zip, &chart_part)
-                    .and_then(|xml| super::chart_parts::patched(&xml, chart, book, sheet))
+                    .and_then(|xml| super::chart_parts::patched(&xml, chart, book, sheet, palette))
                 {
-                    replaced.insert(chart_part, new.into_bytes());
+                    replaced.insert(chart_part.clone(), new.into_bytes());
                 }
+                let mut out = Out {
+                    replaced: &mut replaced,
+                    added: &mut added,
+                    taken: &mut taken,
+                    types: &mut types,
+                };
+                write_palette(&mut zip, &chart_part, chart.palette, &mut out);
             }
         }
         // A copy takes what its elements refer to along under the same
@@ -416,6 +444,7 @@ pub(crate) fn apply(
                             chart,
                             book,
                             sheet,
+                            chart.palette,
                         )
                     {
                         *bytes = new.into_bytes();
@@ -473,8 +502,15 @@ pub(crate) fn apply(
                     Some(rel) => {
                         let name = rel.part(dir_of(&part));
                         if text(&mut zip, &name).as_deref() != Some(xml.as_str()) {
-                            replaced.insert(name, xml.into_bytes());
+                            replaced.insert(name.clone(), xml.into_bytes());
                         }
+                        let mut out = Out {
+                            replaced: &mut replaced,
+                            added: &mut added,
+                            taken: &mut taken,
+                            types: &mut types,
+                        };
+                        write_palette(&mut zip, &name, chart.palette, &mut out);
                         rel.id
                     }
                     None => {
@@ -486,7 +522,14 @@ pub(crate) fn apply(
                         types.add_override(&name, CHART_TYPE);
                         let target =
                             format!("../charts/{}", name.rsplit('/').next().unwrap_or(&name));
-                        added.push((name, xml.into_bytes()));
+                        added.push((name.clone(), xml.into_bytes()));
+                        let mut out = Out {
+                            replaced: &mut replaced,
+                            added: &mut added,
+                            taken: &mut taken,
+                            types: &mut types,
+                        };
+                        write_palette(&mut zip, &name, chart.palette, &mut out);
                         let rid = part_rels.fresh_id();
                         part_rels.add(&rid, CHART_REL, &target);
                         rid
@@ -904,6 +947,82 @@ fn is_whole(drawing: &Drawing) -> bool {
 
 /// Files `xml` as the new content of `name`: replacing the entry the
 /// package has, or as a new one.
+/// Where a save puts the parts it changes and adds.
+struct Out<'a> {
+    replaced: &'a mut HashMap<String, Vec<u8>>,
+    added: &'a mut Vec<(String, Vec<u8>)>,
+    taken: &'a mut HashSet<String>,
+    types: &'a mut Types,
+}
+
+/// The palette the colours part beside chart part `chart_part` names,
+/// or the default when it has none.
+fn file_palette(zip: &mut Zip<'_>, chart_part: &str) -> u32 {
+    use zcel_core::chart::palette as p;
+    text(zip, &rels_part(chart_part))
+        .as_deref()
+        .and_then(Rels::parse)
+        .and_then(|rels| {
+            let rel = rels
+                .all()
+                .into_iter()
+                .find(|r| !r.external && r.kind == COLORS_REL)?;
+            text(zip, &rel.part(dir_of(chart_part)))
+        })
+        .and_then(|x| p::read_colors_part(&x))
+        .unwrap_or(p::DEFAULT_PALETTE)
+}
+
+/// Gives the chart part `chart_part` the colours part of `palette`, as
+/// Excel's Change Colors writes it: the one it has rewritten when it
+/// names another palette, or a new one beside it when it has none and the
+/// palette is not the default (a chart without one takes that).
+fn write_palette(zip: &mut Zip<'_>, chart_part: &str, palette: u32, out: &mut Out<'_>) {
+    use zcel_core::chart::palette as p;
+    let rels_name = rels_part(chart_part);
+    let rels_xml = out
+        .replaced
+        .get(&rels_name)
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .or_else(|| text(zip, &rels_name));
+    let mut rels = rels_xml
+        .as_deref()
+        .and_then(Rels::parse)
+        .unwrap_or_else(Rels::empty);
+    let colors = rels
+        .all()
+        .into_iter()
+        .find(|r| !r.external && r.kind == COLORS_REL);
+    if let Some(rel) = colors {
+        let name = rel.part(dir_of(chart_part));
+        let had = text(zip, &name).and_then(|x| p::read_colors_part(&x));
+        if had.unwrap_or(p::DEFAULT_PALETTE) != palette {
+            out.replaced
+                .insert(name, p::colors_part(palette).into_bytes());
+        }
+        return;
+    }
+    if palette == p::DEFAULT_PALETTE {
+        return;
+    }
+    let name = (1..)
+        .map(|n| format!("xl/charts/colors{n}.xml"))
+        .find(|name| !out.taken.contains(name))
+        .expect("some number is free");
+    out.taken.insert(name.clone());
+    out.types.add_override(&name, COLORS_TYPE);
+    let rid = rels.fresh_id();
+    rels.add(&rid, COLORS_REL, name.rsplit('/').next().unwrap_or(&name));
+    out.added.push((name, p::colors_part(palette).into_bytes()));
+    put(
+        out.replaced,
+        out.added,
+        &rels_name,
+        rels.to_xml(),
+        rels_xml.is_some(),
+    );
+}
+
 fn put(
     replaced: &mut HashMap<String, Vec<u8>>,
     added: &mut Vec<(String, Vec<u8>)>,

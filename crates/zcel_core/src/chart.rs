@@ -10,6 +10,7 @@
 mod decor;
 mod edit;
 mod fit;
+pub mod palette;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use fit::{Fit, error_extents, fit};
@@ -277,7 +278,8 @@ pub enum LegendPos {
 /// What the file says about an axis.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AxisOptions {
-    pub title: Option<String>,
+    /// The title written on the axis, or the cell it is read from.
+    pub title: Option<Source>,
     pub deleted: bool,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -287,6 +289,23 @@ pub struct AxisOptions {
     pub format: Option<String>,
     /// The axis runs the other way (`orientation="maxMin"`).
     pub reversed: bool,
+}
+
+impl AxisOptions {
+    /// Whether two axes say the same, a title read from a cell being the
+    /// same whatever its place in the file and its cache.
+    pub fn same_as(&self, other: &Self) -> bool {
+        let bare = |a: &Self| {
+            let mut a = a.clone();
+            if let Some(t) = a.title.as_mut().filter(|t| t.formula.is_some()) {
+                t.slot = None;
+                t.cached.clear();
+                t.format = None;
+            }
+            a
+        };
+        bare(self) == bare(other)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -303,6 +322,10 @@ pub struct Chart {
     pub secondary_value_axis: AxisOptions,
     /// The theme's six accent colours, which series take in turn.
     pub accents: [u32; 6],
+    /// The Change Colors palette (Excel's `ChartColor`, the number its
+    /// colours part has), which gives series without a colour of their
+    /// own theirs.
+    pub palette: u32,
     /// Rows and columns that are hidden are left out.
     pub visible_only: bool,
     /// The part's formulas that no source above holds (an axis title read
@@ -341,6 +364,13 @@ impl Chart {
             }
         };
         source(&mut chart.title, &text);
+        for axis in [
+            &mut chart.category_axis,
+            &mut chart.value_axis,
+            &mut chart.secondary_value_axis,
+        ] {
+            source(&mut axis.title, &text);
+        }
         for series in chart.plots.iter_mut().flat_map(|p| &mut p.series) {
             source(&mut series.name, &text);
             source(&mut series.categories, &[]);
@@ -363,6 +393,7 @@ impl Chart {
         });
         self.title
             .iter()
+            .chain(self.axes().into_iter().filter_map(|a| a.title.as_ref()))
             .chain(series)
             .filter_map(|s| Some((s.slot?, s.formula.as_deref()?)))
             .chain(self.other_formulas.iter().map(|(i, f)| (*i, f.as_str())))
@@ -388,6 +419,7 @@ impl Default for Chart {
             value_axis: AxisOptions::default(),
             secondary_value_axis: AxisOptions::default(),
             accents: OFFICE_ACCENTS,
+            palette: palette::DEFAULT_PALETTE,
             visible_only: true,
             other_formulas: Vec::new(),
         }
@@ -424,6 +456,9 @@ pub type ErrorValues = (Vec<Option<f64>>, Vec<Option<f64>>);
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChartData {
     pub title: Option<String>,
+    /// The titles of the category, value and secondary value axes that
+    /// are read from cells, as the cells show them now.
+    pub axis_titles: [Option<String>; 3],
     pub plots: Vec<Vec<SeriesData>>,
     /// The number format of the first value cell, for the value axis.
     pub value_format: Option<NumberFormat>,
@@ -602,8 +637,20 @@ impl Book {
                     .collect()
             })
             .collect();
+        let axis_title = |axis: &AxisOptions| {
+            axis.title
+                .as_ref()
+                .filter(|t| t.formula.is_some())
+                .map(text)
+                .filter(|t| !t.is_empty())
+        };
         ChartData {
             title: chart.title.as_ref().map(text).filter(|t| !t.is_empty()),
+            axis_titles: [
+                axis_title(&chart.category_axis),
+                axis_title(&chart.value_axis),
+                axis_title(&chart.secondary_value_axis),
+            ],
             plots,
             value_format,
         }
@@ -664,23 +711,45 @@ const LABEL_SIZE: f32 = 12.;
 /// Height of a line of text as a multiple of its size.
 const LINE: f32 = 1.3;
 
-/// The automatic colour of the `index`th series or point: the accents in
-/// turn, then darker and lighter rounds of them, as Excel varies them.
+/// The automatic colour of the `index`th series or point in the default
+/// palette: the accents in turn, then darker and lighter rounds of them,
+/// as Excel varies them.
 pub fn automatic_color(accents: &[u32; 6], index: u32) -> u32 {
-    let base = accents[(index % 6) as usize];
-    let (scale, lift) = match (index / 6) % 6 {
-        0 => (1., 0.),
-        1 => (0.6, 0.),
-        2 => (0.8, 0.2),
-        3 => (0.8, 0.),
-        4 => (0.6, 0.4),
-        _ => (0.5, 0.),
-    };
-    let channel = |shift: u32| {
-        let c = ((base >> shift) & 0xff) as f32;
-        ((c * scale + 255. * lift).round().clamp(0., 255.) as u32) << shift
-    };
-    channel(16) | channel(8) | channel(0)
+    palette::tone(palette::DEFAULT_PALETTE, index, index, 1).rgb(accents)
+}
+
+impl Chart {
+    /// The chart's three value and category axes: category, value,
+    /// secondary value.
+    pub fn axes(&self) -> [&AxisOptions; 3] {
+        [
+            &self.category_axis,
+            &self.value_axis,
+            &self.secondary_value_axis,
+        ]
+    }
+
+    /// The colour the chart's palette gives the series of `index`: by
+    /// index, or for a monochromatic palette by its place among them all.
+    pub fn automatic_tone(&self, index: u32) -> palette::Tone {
+        let count = self.all_series().count() as u32;
+        let place = self
+            .all_series()
+            .position(|s| s.index == index)
+            .map_or(index, |p| p as u32);
+        palette::tone(self.palette, index, place, count)
+    }
+
+    /// [`Chart::automatic_tone`] as `0xRRGGBB`.
+    pub fn automatic_color(&self, index: u32) -> u32 {
+        self.automatic_tone(index).rgb(&self.accents)
+    }
+
+    /// The colour the palette gives point `point` of `count`, in a series
+    /// whose points vary.
+    pub fn automatic_point_tone(&self, point: u32, count: u32) -> palette::Tone {
+        palette::tone(self.palette, point, point, count)
+    }
 }
 
 /// Round numbers for an axis covering `lo..=hi`: where it starts, where
@@ -824,7 +893,7 @@ pub fn layout(
                         .unwrap_or_else(|| (i + 1).to_string());
                     (
                         label,
-                        point_color(chart, &plot.series[0], i as u32, true),
+                        point_color(chart, &plot.series[0], i as u32, s.values.len(), true),
                         false,
                     )
                 })
@@ -961,6 +1030,17 @@ pub fn layout(
     marks
 }
 
+/// The title of axis `n` (category, value, secondary value) as drawn:
+/// the text of the cell it reads, or the text written on it.
+fn axis_title(chart: &Chart, data: &ChartData, n: usize) -> Option<String> {
+    let source = chart.axes()[n].title.as_ref()?;
+    if source.formula.is_some() {
+        // As `Book::chart_data` read the cells.
+        return data.axis_titles[n].clone();
+    }
+    Some(source.input()).filter(|t| !t.is_empty())
+}
+
 /// The colour of a series: the file's, or its automatic one.
 fn series_color(chart: &Chart, plot: &Plot, series: &Series) -> u32 {
     let lined = matches!(plot.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. });
@@ -969,23 +1049,27 @@ fn series_color(chart: &Chart, plot: &Plot, series: &Series) -> u32 {
     } else {
         series.fill.or(series.line)
     };
-    explicit.unwrap_or_else(|| automatic_color(&chart.accents, series.index))
+    explicit.unwrap_or_else(|| chart.automatic_color(series.index))
 }
 
-/// The colour of one point of a series whose points vary (`vary`), or
-/// that sets a fill for this point.
-fn point_color(chart: &Chart, series: &Series, point: u32, vary: bool) -> u32 {
+/// The colour of one point of `count` in a series whose points vary
+/// (`vary`), or that sets a fill for this point.
+fn point_color(chart: &Chart, series: &Series, point: u32, count: usize, vary: bool) -> u32 {
     series
         .point_fills
         .iter()
         .find(|(i, _)| *i == point)
         .map(|(_, c)| *c)
         .or(if vary {
-            Some(automatic_color(&chart.accents, point))
+            Some(
+                chart
+                    .automatic_point_tone(point, count as u32)
+                    .rgb(&chart.accents),
+            )
         } else {
             series.fill
         })
-        .unwrap_or_else(|| automatic_color(&chart.accents, series.index))
+        .unwrap_or_else(|| chart.automatic_color(series.index))
 }
 
 fn pie(
@@ -1044,7 +1128,13 @@ fn pie(
         }
         marks.push(Mark::Polygon {
             points,
-            fill: point_color(chart, &chart.plots[0].series[0], i as u32, true),
+            fill: point_color(
+                chart,
+                &chart.plots[0].series[0],
+                i as u32,
+                values.len(),
+                true,
+            ),
         });
         // A white line between slices, as Excel draws.
         if values.len() > 1 {
@@ -1275,8 +1365,8 @@ fn cartesian(
 
     // Room for the axis titles and labels.
     let line = LABEL_SIZE * LINE;
-    let value_title = chart.value_axis.title.clone();
-    let category_title = chart.category_axis.title.clone();
+    let value_title = axis_title(chart, data, 1);
+    let category_title = axis_title(chart, data, 0);
     let (side_title, foot_title) = if horizontal {
         (category_title, value_title)
     } else {
@@ -1297,7 +1387,7 @@ fn cartesian(
         plot_top += line + 4.;
     }
     let secondary_shown = two_axes && !chart.secondary_value_axis.deleted;
-    if two_axes && let Some(title) = chart.secondary_value_axis.title.clone() {
+    if two_axes && let Some(title) = axis_title(chart, data, 2) {
         marks.push(Mark::Text {
             x: r,
             y: t,
@@ -1539,13 +1629,14 @@ fn cartesian(
                     } else {
                         n
                     };
+                    let points = span.len();
                     for (i, span) in span.iter().enumerate() {
                         let Some((from, to)) = span else {
                             continue;
                         };
                         let (a, z) = (value_at(*from), value_at(*to));
                         let across = frame.band_start(i) + inset + bar * slot as f32;
-                        let fill = Some(point_color(chart, s, i as u32, vary));
+                        let fill = Some(point_color(chart, s, i as u32, points, vary));
                         marks.push(if horizontal {
                             Mark::Rect {
                                 x: a.min(z),

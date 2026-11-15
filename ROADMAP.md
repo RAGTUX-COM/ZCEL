@@ -2810,7 +2810,80 @@ something zcel does (as opposed to a format that cannot hold it).
   text").
 - **M** Chart style and colours: Excel's numbered styles, Change Colors,
   per-point colours, the secondary value axis, axis titles read from
-  cells (0.2-B chart editing).
+  cells (0.2-B chart editing). Update 2026-11-15: all but the numbered
+  styles done. Excel 365 for Windows was asked what each writes and
+  draws (COM, probe scripts kept out of the repo, `Chart.Export` and
+  `ForeColor.RGB`). An axis title set by `AxisTitle.Formula` is a
+  `strRef` in the title's `tx` with the cell's text cached; a point
+  coloured is a `dPt` holding the series' shape properties in that fill
+  (a pie has one for every slice); the secondary value axis takes
+  bounds, a unit, a format and a title as the primary does. Change
+  Colors (`ChartColor` 10 to 26) rewrites the colours part
+  (`cs:colorStyle`, its `meth` and `id`), `c:style` and `c14:style`, and
+  writes every series and slice without a colour of its own in the
+  palette's colour, a scheme colour with its `lumMod`, `shade` or
+  `tint`; a colour set by hand stays. The four colourful palettes and
+  the grey one cycle through their colours by index, with Excel's nine
+  variations after each round; the monochromatic ones spread shades and
+  tints of one accent over the series there are, from a 30% shade to a
+  30% tint (the shades rounded down, the tints up, measured over one to
+  eight series), so a new series has them all written again while a
+  deleted one leaves the rest their shades. Shades and tints mix in
+  linear light: a 65% shade of `#156082` is `#0F4E6A`. zcel does each:
+  `chart::palette` holds Excel's palettes and their parts,
+  `Chart::palette` is read from the colours part, axis titles are
+  sources (`AxisOptions::title`) drawn with the cells' text and
+  following moved and lost cells like the chart's other formulas, and
+  Edit Chart has a Colours row of the palettes, a Point (or Slice) row
+  with swatches for a bar, column or slice, a secondary value axis
+  section, and axis titles typed as `=` and a cell, kept as references
+  unless retyped (`workbook/charts.rs`). A chart from a file is patched
+  where these are (`package/chart_parts/edits.rs`): a `dPt` put in
+  order or taken out, a title's `tx`, the secondary `valAx`, the series'
+  and slices' fills, the chart's style; a save rewrites or adds the
+  colours part (`drawings.rs`, `write_palette`). A new series takes the
+  look of the one before it in the colour the palette gives it, as
+  Excel's does, and a part written afresh writes a palette's colours as
+  Excel does and keeps axis titles read from cells. A new axis title is
+  written with the look of Excel's default style (no fill, its font):
+  without it Excel reads `ChartStyle` and `ChartColor` as 2. Excel made
+  `chart-style-src.xlsx` and `chart-style-edited.xlsx`
+  (`make-chart-style.ps1`: an axis titled from a cell, a column and a
+  slice coloured, the secondary axis set, Colorful Palette 2 on the pie,
+  Monochromatic Palette 1 and a new series on columns);
+  `chart_styles_colours_and_axes_match_excel` makes the same edits in
+  zcel, which reads and draws them as Excel's (palettes, every series'
+  and point's colour, the same as Excel's `ForeColor.RGB`, titles as
+  typed and drawn, the secondary axis), with Excel's references, points,
+  colours parts and styles in the parts, and a second save changing
+  nothing. Excel 365 for Windows opens zcel's `chart-style-as-excel`,
+  `chart-style-new`, `chart-style-saved` and `chart-style-kind`
+  (`write_files_for_excel`) without repair and reads back the palettes,
+  styles, point colours, titles (`AxisTitle.Formula`) and secondary
+  scales zcel set. Also
+  `a_new_palette_recolours_the_series_without_colours_of_their_own`,
+  `a_monochromatic_palette_reshades_the_others_for_a_new_series_but_not_for_one_gone`,
+  `bars_and_slices_take_colours_of_their_own_and_give_them_back`,
+  `axis_titles_read_from_cells_show_the_cells_and_stay_references`,
+  `the_secondary_value_axis_is_edited_as_the_primary_one`, three palette
+  tests in `chart/palette.rs`,
+  `a_palette_point_colours_and_axis_titles_from_cells_are_written_whole`,
+  `a_secondary_axis_written_afresh_has_its_title_bounds_unit_and_format`
+  and `the_dialog_sets_the_palette_point_colours_and_the_secondary_axis`.
+  Left: Excel's numbered chart styles (`ChartStyle` 201 and on, the
+  `cs:chartStyle` part, and the formatting each writes over the whole
+  chart: style 209 gives the series gradient fills and shadows and the
+  title another font; set through COM it keeps a colour set by hand,
+  where the gallery is said to clear it, which was not checked); colours
+  of single points of lines, areas and scatter series; the secondary
+  axis' gridlines; a new axis title takes the default style's look
+  whatever the chart's style; a change of kind still drops the points'
+  colours; a copied sheet's chart given another palette before its first
+  save keeps the old colours in the file; `lumMod` and `lumOff` are drawn
+  in RGB rather than Excel's HSL, close for the palettes' variations; a
+  chart zcel made has no style part, so Excel draws its palette's
+  colours but reads its `ChartColor` and `ChartStyle` as 2, as it does
+  for a chart of Excel's whose kind zcel changed.
 - **M** Dialogs Excel has and zcel lacks: Allow Edit Ranges, a Custom
   Filter dialog, filter by colour and icon from the menu, Row Height and
   Column Width (0.2-B, M1, M2).

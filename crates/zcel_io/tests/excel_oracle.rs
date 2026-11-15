@@ -26,6 +26,13 @@
 //! - `chart-edited.xlsx`: the charts of `charts-src.xlsx` edited by Excel:
 //!   a series deleted and series added, colours, a line's width, markers,
 //!   and axis titles, bounds, a unit, a format and gridlines.
+//! - `chart-style-src.xlsx` and `chart-style-edited.xlsx`: three charts
+//!   (columns with a line on a secondary axis and a value axis titled
+//!   from a cell, a pie, columns) before and after Excel titled an axis
+//!   from a cell, coloured a column and a slice, gave the secondary axis
+//!   a title, bounds, a unit and a format, and changed two charts'
+//!   colours (Change Colors), adding a series to one, from
+//!   `tools/oracle/windows/make-chart-style.ps1`.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //! - `phonetic.xlsx`: phonetic guides in the shared strings, saved by Excel.
@@ -1493,6 +1500,188 @@ fn chart_edits_match_excel() {
     }
 }
 
+/// Gives the charts of `chart-style-src.xlsx` the edits Excel made in
+/// `chart-style-edited.xlsx` (see `make-chart-style.ps1`) and saves the
+/// book into `path`.
+fn edit_chart_styles_as_excel_did(path: &Path) {
+    let source = fixtures().join("chart-style-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let charts: Vec<(zcel_core::DrawingId, Chart)> = book
+        .drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+            _ => None,
+        })
+        .collect();
+    let [(columns_id, columns), (pie_id, pie), (mono_id, mono)] = &charts[..] else {
+        panic!("three charts")
+    };
+    let mut c = columns.clone();
+    c.set_axis_input(AxisPart::Category, AxisField::Title, "=Sales!$G$1")
+        .unwrap();
+    assert!(c.set_point_color(0, 1, Some(0xFF0000)));
+    for (field, input) in [
+        (AxisField::Min, "0"),
+        (AxisField::Max, "40"),
+        (AxisField::MajorUnit, "10"),
+        (AxisField::Format, "0.0"),
+        (AxisField::Title, "West units"),
+    ] {
+        c.set_axis_input(AxisPart::SecondaryValue, field, input)
+            .unwrap();
+    }
+    let ids = (*columns_id, *pie_id, *mono_id);
+    let (mut p, mut m) = (pie.clone(), mono.clone());
+    assert!(book.set_chart(s, ids.0, c));
+
+    assert!(p.set_point_color(0, 2, Some(0x00B050)));
+    p.set_palette(11);
+    assert!(book.set_chart(s, ids.1, p));
+
+    m.set_palette(14);
+    let n = m.add_series();
+    m.set_series_input(n, SeriesPart::Name, "=Sales!$D$1")
+        .unwrap();
+    m.set_series_input(n, SeriesPart::Values, "=Sales!$D$2:$D$5")
+        .unwrap();
+    m.set_series_input(n, SeriesPart::Categories, "=Sales!$A$2:$A$5")
+        .unwrap();
+    assert!(book.set_chart(s, ids.2, m));
+    zcel_io::save_as(&book, s, path, Some(&source)).unwrap();
+}
+
+/// What the style edits change in a chart, as zcel reads and draws it:
+/// the palette, each series' colour and its points', and the axes'
+/// titles (as typed, and as drawn), bounds, units and formats.
+fn style_look(book: &Book, chart: &Chart) -> String {
+    let sheet = book.first_sheet();
+    let data = book.chart_data(sheet, chart);
+    let mut out = format!("palette {}\n", chart.palette);
+    for (n, (s, d)) in chart
+        .all_series()
+        .zip(data.plots.iter().flatten())
+        .enumerate()
+    {
+        let count = d.values.len() as u32;
+        let points: Vec<String> = (0..count)
+            .filter(|_| chart.series_has_point_colors(n))
+            .map(|p| format!("{:06X}", chart.point_color(n, p, count).unwrap()))
+            .collect();
+        out += &format!(
+            "series {} {:?} {:06X} points {}\n",
+            s.index,
+            d.name,
+            chart.series_color(n).unwrap(),
+            points.join(" ")
+        );
+    }
+    for axis in [
+        AxisPart::Category,
+        AxisPart::Value,
+        AxisPart::SecondaryValue,
+    ] {
+        let fields: Vec<String> = [
+            AxisField::Title,
+            AxisField::Min,
+            AxisField::Max,
+            AxisField::MajorUnit,
+            AxisField::Format,
+        ]
+        .iter()
+        .map(|&f| chart.axis_input(axis, f))
+        .collect();
+        out += &format!("{axis:?} {fields:?}\n");
+    }
+    out + &format!("titles drawn {:?}\n", data.axis_titles)
+}
+
+fn style_looks(path: &Path) -> Vec<String> {
+    let book = zcel_io::load(path).unwrap().book;
+    let s = book.first_sheet();
+    book.drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some(style_look(&book, c)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// zcel's chart style edits against Excel's: an axis title read from a
+/// cell, a column and a slice given colours of their own, the secondary
+/// value axis given a title, bounds, a unit and a format, Colorful Palette
+/// 2 on a pie and Monochromatic Palette 1 on columns with a series added.
+/// The charts read and draw the same, and the parts have Excel's
+/// references, points, colours and palettes.
+#[test]
+fn chart_styles_colours_and_axes_match_excel() {
+    let source = fixtures().join("chart-style-src.xlsx");
+    let excel = fixtures().join("chart-style-edited.xlsx");
+    // Excel's value axis title reads a cell, shown with its text.
+    let src = style_looks(&source);
+    assert!(src[0].contains(r#"Value ["=Sales!$F$1""#), "{}", src[0]);
+    assert!(src[0].contains(r#"Some("Amount (GBP)")"#), "{}", src[0]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("styled.xlsx");
+    edit_chart_styles_as_excel_did(&path);
+    let (ours, theirs) = (style_looks(&path), style_looks(&excel));
+    for (o, t) in ours.iter().zip(&theirs) {
+        assert_eq!(o, t);
+    }
+    assert_eq!(ours.len(), 3);
+
+    let xml = |p: &Path, n: u32| part_text(p, &format!("xl/charts/chart{n}.xml"));
+    let (columns, pie, mono) = (xml(&path, 1), xml(&path, 2), xml(&path, 3));
+    // The category title is a reference with its cache, as Excel's.
+    for kept in [
+        r#"<c:title><c:tx><c:strRef><c:f>Sales!$G$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Month of sale</c:v></c:pt></c:strCache></c:strRef></c:tx>"#,
+        r#"<c:dPt><c:idx val="1"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#,
+        r#"<c:max val="40"/><c:min val="0"/>"#,
+        r#"<c:majorUnit val="10"/>"#,
+    ] {
+        assert!(columns.contains(kept), "{kept}");
+    }
+    // The palette's colours, written as Excel writes them.
+    for (part, kept) in [
+        (
+            &pie,
+            r#"<a:schemeClr val="accent1"><a:lumMod val="60000"/></a:schemeClr>"#,
+        ),
+        (&pie, r#"<a:srgbClr val="00B050"/>"#),
+        (
+            &mono,
+            r#"<a:schemeClr val="accent1"><a:shade val="65000"/></a:schemeClr>"#,
+        ),
+        (
+            &mono,
+            r#"<a:schemeClr val="accent1"><a:tint val="65000"/></a:schemeClr>"#,
+        ),
+        (&mono, r#"<c14:style val="103"/>"#),
+        (&mono, r#"<c:style val="3"/>"#),
+    ] {
+        assert!(part.contains(kept), "{kept}");
+        let theirs = if std::ptr::eq(part, &pie) {
+            xml(&excel, 2)
+        } else {
+            xml(&excel, 3)
+        };
+        assert!(theirs.contains(kept), "Excel: {kept}");
+    }
+    let colors = |p: &Path, n: u32| part_text(p, &format!("xl/charts/colors{n}.xml"));
+    for n in [1, 2, 3] {
+        assert_eq!(colors(&path, n), colors(&excel, n), "colors{n}");
+    }
+
+    // Saved again, nothing changes.
+    let book = zcel_io::load(&path).unwrap().book;
+    let again = dir.path().join("again.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &again, Some(&path)).unwrap();
+    for n in [1, 2, 3] {
+        assert_eq!(xml(&again, n), xml(&path, n), "chart{n}");
+    }
+}
+
 /// Excel's editable ranges and their passwords, and its sheet on which
 /// only unlocked cells may be selected.
 #[test]
@@ -2097,6 +2286,87 @@ fn write_files_for_excel() {
     edit(&mut chart);
     assert!(book.set_chart(sheet, id, chart));
     zcel_io::save(&book, sheet, &path).unwrap();
+
+    // Excel's charts given Excel's style edits, by zcel.
+    edit_chart_styles_as_excel_did(&out.join("chart-style-as-excel.xlsx"));
+    // Charts of zcel's in a palette, with a column and a slice coloured
+    // and axis titles read from cells: written whole, and patched into
+    // the parts an earlier save wrote (which have no colours part).
+    let style = |chart: &mut Chart| {
+        chart.set_palette(15);
+        assert!(chart.set_point_color(0, 1, Some(0xFF0000)));
+        if chart.has_axes() {
+            chart
+                .set_axis_input(AxisPart::Value, AxisField::Title, "=Sheet1!$C$1")
+                .unwrap();
+            chart
+                .set_axis_input(AxisPart::Category, AxisField::Title, "=Sheet1!$A$1")
+                .unwrap();
+        }
+    };
+    let pie_range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 1));
+    let plain = |book: &mut Book| {
+        let column = book
+            .chart_from_range(sheet, range, ChartType::Column)
+            .unwrap();
+        let pie = book
+            .chart_from_range(sheet, pie_range, ChartType::Pie)
+            .unwrap();
+        for (n, chart) in [column, pie].into_iter().enumerate() {
+            book.add_drawing(
+                sheet,
+                anchor(1 + 16 * n as u32),
+                DrawingKind::Chart(Arc::new(chart)),
+                None,
+            )
+            .unwrap();
+        }
+    };
+    let restyle = |book: &mut Book| {
+        let ids: Vec<(zcel_core::DrawingId, Chart)> = book
+            .drawings(sheet)
+            .filter_map(|d| match &d.kind {
+                DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+                _ => None,
+            })
+            .collect();
+        for (id, mut chart) in ids {
+            style(&mut chart);
+            assert!(book.set_chart(sheet, id, chart));
+        }
+    };
+    let mut book = sales();
+    plain(&mut book);
+    restyle(&mut book);
+    zcel_io::save(&book, sheet, &out.join("chart-style-new.xlsx")).unwrap();
+    let mut book = sales();
+    plain(&mut book);
+    let path = out.join("chart-style-saved.xlsx");
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let mut book = zcel_io::load(&path).unwrap().book;
+    restyle(&mut book);
+    zcel_io::save(&book, sheet, &path).unwrap();
+    // Excel's charts: the columns made a line chart (the plot area
+    // written afresh, its axis title read from a cell kept), the
+    // monochromatic one reversed with a series taken out.
+    let source = fixtures().join("chart-style-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let charts: Vec<(zcel_core::DrawingId, Chart)> = book
+        .drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+            _ => None,
+        })
+        .collect();
+    let mut columns = charts[0].1.clone();
+    columns.set_type(ChartType::Line);
+    assert!(book.set_chart(s, charts[0].0, columns));
+    let mut mono = charts[2].1.clone();
+    mono.set_palette(21);
+    assert!(mono.remove_series(0));
+    assert!(book.set_chart(s, charts[2].0, mono));
+    zcel_io::save_as(&book, s, &out.join("chart-style-kind.xlsx"), Some(&source)).unwrap();
 
     // Excel's chart with labels, a trendline, error bars and a secondary
     // axis, made each kind.
