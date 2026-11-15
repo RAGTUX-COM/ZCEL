@@ -372,6 +372,9 @@ impl GridState {
             .book
             .chart_from_range(self.sheet, scope, kind)
             .ok_or("Select the numbers to chart, with their headings if they have them")?;
+        // Drawn as the first style of its kind draws it, which it is
+        // written in.
+        let chart = zcel_io::chart_in_its_style(&chart, &self.book, self.sheet);
         let zoom = self.zoom();
         let rect = Rect {
             x: self.col_span(0, (scope.end.col + 2).min(zcel_core::MAX_COLS - 1)),

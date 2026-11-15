@@ -11,6 +11,7 @@ mod decor;
 mod edit;
 mod fit;
 pub mod palette;
+pub mod styles;
 
 pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use fit::{Fit, error_extents, fit};
@@ -326,6 +327,10 @@ pub struct Chart {
     /// colours part has), which gives series without a colour of their
     /// own theirs.
     pub palette: u32,
+    /// Excel's numbered chart style (`ChartStyle`, the `id` of the style
+    /// part beside the chart), which formats the whole chart; `None` for
+    /// a chart without one. See [`styles`].
+    pub style: Option<u32>,
     /// Rows and columns that are hidden are left out.
     pub visible_only: bool,
     /// The part's formulas that no source above holds (an axis title read
@@ -420,6 +425,7 @@ impl Default for Chart {
             secondary_value_axis: AxisOptions::default(),
             accents: OFFICE_ACCENTS,
             palette: palette::DEFAULT_PALETTE,
+            style: None,
             visible_only: true,
             other_formulas: Vec::new(),
         }
@@ -428,11 +434,6 @@ impl Default for Chart {
 
 /// The accent colours of the Office theme.
 pub const OFFICE_ACCENTS: [u32; 6] = [0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47];
-
-/// The accent colours of the theme zcel writes into a file of its own
-/// (Office 2007's), which charts in a book not loaded from one take.
-pub const OFFICE_2007_ACCENTS: [u32; 6] =
-    [0x4F81BD, 0xC0504D, 0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646];
 
 /// A series with the data it reads, as of now.
 #[derive(Debug, Clone, PartialEq, Default)]

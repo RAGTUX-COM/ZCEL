@@ -79,6 +79,15 @@
 //!   Arial 10, Aptos Narrow 11 and Meiryo 11, with a bold cell, a Calibri
 //!   11 cell and a 14-point cell, from
 //!   `tools/oracle/windows/make-default-fonts.ps1`.
+//! - `theme-office-2013.xlsx`: a new book given the Office 2013 - 2022
+//!   theme, the theme zcel writes a new book in, from
+//!   `tools/oracle/windows/make-new-book-theme.ps1`.
+//! - `chart-styles-gallery-src.xlsx` and `chart-styles-gallery.xlsx`: a
+//!   column chart with colours set by hand before and after Style 5 of
+//!   Excel's Chart Styles gallery, from
+//!   `tools/oracle/windows/make-chart-styles.ps1`, which also makes
+//!   `src/package/chart_parts/chart-styles.xlsx` (every gallery's styles),
+//!   built into zcel.
 //! - `cf-options.xlsx`: colour scales, data bars and icon sets with every
 //!   option of Excel's Edit Formatting Rule dialog set, and `cf-bars.xlsx`:
 //!   data bars with every axis setting, lengths, ends and direction, whose
@@ -1118,6 +1127,81 @@ fn phonetic_guides_survive_a_save() {
     }
 }
 
+/// A new book is written in the theme zcel draws it in: the Office 2013 -
+/// 2022 theme, as Excel writes it for a book given that theme (no
+/// `defaultThemeVersion`, as Excel writes none for it), so theme colours
+/// open in Excel as zcel showed them. A file's own theme stays when the
+/// book is saved into it.
+#[test]
+fn a_new_book_is_written_in_the_theme_it_is_drawn_in() {
+    use zcel_core::{CellRange, Color, StylePatch};
+    let dir = tempfile::tempdir().unwrap();
+    let excel = fixtures().join("theme-office-2013.xlsx");
+    let text = |path: &Path, name: &str| String::from_utf8(zip_part(path, name).unwrap()).unwrap();
+    let excels_theme = text(&excel, "xl/theme/theme1.xml").replace("\r\n", "\n");
+
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, at("A1"), "Accent 1").unwrap();
+    book.set_style(
+        s,
+        CellRange::new(at("A1"), at("A1")),
+        StylePatch {
+            fill: Some(Some(Color::themed(4, 0., zcel_core::OFFICE_THEME[4]))),
+            ..StylePatch::default()
+        },
+    );
+    let out = dir.path().join("new.xlsx");
+    zcel_io::save(&book, s, &out).unwrap();
+    assert_eq!(
+        text(&out, "xl/theme/theme1.xml").replace("\r\n", "\n"),
+        excels_theme
+    );
+    assert!(!text(&out, "xl/workbook.xml").contains("defaultThemeVersion"));
+
+    // Read back, it is the theme a new book has, as Excel's file is.
+    for path in [&out, &excel] {
+        let again = zcel_io::load(path).unwrap().book;
+        assert_eq!(
+            again.theme_colors(),
+            zcel_core::OFFICE_THEME,
+            "{}",
+            path.display()
+        );
+        let fill = again.style_at(again.first_sheet(), at("A1")).fill;
+        assert_eq!(
+            fill.map(|c| c.to_rgb()),
+            Some(0x4472C4),
+            "{}",
+            path.display()
+        );
+        let font = again.default_font();
+        assert_eq!(
+            font.family,
+            book.default_font().family,
+            "{}",
+            path.display()
+        );
+        assert_eq!(font.size, book.default_font().size, "{}", path.display());
+    }
+
+    // Excel's 2023 theme in a file of its own stays through a save into it.
+    let aptos = fixtures().join("default-font-aptos.xlsx");
+    let mut book = zcel_io::load(&aptos).unwrap().book;
+    let s = book.first_sheet();
+    book.set_input(s, at("C1"), "added").unwrap();
+    let saved = dir.path().join("aptos.xlsx");
+    zcel_io::save_as(&book, s, &saved, Some(&aptos)).unwrap();
+    assert_eq!(
+        theme_of(&saved),
+        theme_of(&aptos),
+        "the file's theme is kept"
+    );
+    fn theme_of(path: &Path) -> Vec<u8> {
+        zip_part(path, "xl/theme/theme1.xml").unwrap()
+    }
+}
+
 /// The default fonts Excel made, by file: family, size and the row height
 /// Excel gave them (on the 120 dpi screen it ran on).
 const DEFAULT_FONTS: [(&str, &str, f32, f32); 3] = [
@@ -1279,6 +1363,304 @@ fn zip_part(path: &Path, name: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Excel's charts in each chart style zcel offers, from
+/// `make-chart-styles.ps1`: built into zcel, and read here from where it
+/// is.
+fn chart_styles() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/package/chart_parts/chart-styles.xlsx")
+}
+
+/// Every chart part of the package at `path` by the style its style part
+/// names.
+fn charts_by_style(path: &Path) -> Vec<(u32, String)> {
+    let names = zip_names(path);
+    let mut out = Vec::new();
+    for name in names
+        .iter()
+        .filter(|n| n.starts_with("xl/charts/chart") && n.ends_with(".xml"))
+    {
+        let Some(style) = related(path, name)
+            .into_iter()
+            .find(|(_, part)| part.contains("/style"))
+            .map(|(_, part)| part_text(path, &part))
+        else {
+            continue;
+        };
+        let id = style
+            .split(" id=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .and_then(|v| v.parse().ok())
+            .unwrap();
+        out.push((id, part_text(path, name)));
+    }
+    out
+}
+
+/// A chart part with what differs between two charts of the same data
+/// and look taken out: the ids of axes and of series and points, caches,
+/// formulas (which quote sheet names as they may), the language, and the
+/// extensions of series and points.
+fn look_of_part(xml: &str) -> String {
+    let mut out = xml.to_owned();
+    for (open, close) in [
+        ("<c:strCache>", "</c:strCache>"),
+        ("<c:numCache>", "</c:numCache>"),
+        ("<c:ext uri=\"{C3380CC4", "</c:ext>"),
+        ("<c:ext uri=\"{02D57815", "</c:ext>"),
+        ("<c:extLst>", "</c:extLst>"),
+        ("<c:f>", "</c:f>"),
+    ] {
+        while let Some(at) = out.find(open) {
+            let end = out[at..].find(close).unwrap() + at + close.len();
+            out.replace_range(at..end, "");
+        }
+    }
+    for tag in ["<c:axId val=\"", "<c:crossAx val=\""] {
+        let mut rest = out.as_str();
+        let mut kept = String::new();
+        while let Some(at) = rest.find(tag) {
+            let end = rest[at + tag.len()..].find('"').unwrap() + at + tag.len();
+            kept.push_str(&rest[..at + tag.len()]);
+            rest = &rest[end..];
+        }
+        kept.push_str(rest);
+        out = kept;
+    }
+    out.replace("<c:lang val=\"en-US\"/>", "")
+}
+
+/// Each of Excel's charts in a style, given another style of its kind's
+/// gallery in zcel (Edit Chart's gallery, `chart_in_style`), is written
+/// as Excel writes a chart of its kind in that style: every element's
+/// look (the chart's and the plot area's fill, the title's and axes'
+/// text, the series' fills, lines, effects and markers, the labels,
+/// gridlines and legend), with the style part Excel writes, and reads back
+/// in the style.
+#[test]
+fn a_style_picked_formats_the_chart_as_excel_does() {
+    let source = chart_styles();
+    let excels = charts_by_style(&source);
+    assert_eq!(excels.len(), 72);
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let mut picked = Vec::new();
+    for sheet in book.sheet_ids() {
+        let charts: Vec<(zcel_core::DrawingId, Chart)> = book
+            .drawings(sheet)
+            .filter_map(|d| match &d.kind {
+                DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+                _ => None,
+            })
+            .collect();
+        for (id, chart) in charts {
+            let styles = chart.styles();
+            let at = styles.iter().position(|s| Some(*s) == chart.style).unwrap();
+            // The next style of the gallery, round to the first.
+            let to = styles[(at + 1) % styles.len()];
+            let styled = zcel_io::chart_in_style(&chart, to, &book, sheet).unwrap();
+            assert_eq!(styled.style, Some(to));
+            assert!(book.set_chart(sheet, id, styled));
+            picked.push(to);
+        }
+    }
+    picked.sort_unstable();
+    assert_eq!(picked.len(), 72);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("styled.xlsx");
+    let s = book.first_sheet();
+    zcel_io::save_as(&book, s, &out, Some(&source)).unwrap();
+    let mut written = charts_by_style(&out);
+    written.sort_by_key(|(id, _)| *id);
+    let ids: Vec<u32> = written.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, picked);
+    let mut differ = Vec::new();
+    for (id, xml) in &written {
+        let (_, excel) = excels.iter().find(|(e, _)| e == id).unwrap();
+        let (mine, theirs) = (look_of_part(xml), look_of_part(excel));
+        if mine != theirs {
+            let at = mine
+                .bytes()
+                .zip(theirs.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(mine.len().min(theirs.len()));
+            let from = at.saturating_sub(200);
+            let upto = |s: &str| (at + 200).min(s.len());
+            differ.push(format!(
+                "style {id} differs at {at}:\nzcel:  {}\nExcel: {}",
+                &mine[from..upto(&mine)],
+                &theirs[from..upto(&theirs)]
+            ));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n\n"));
+    let again = zcel_io::load(&out).unwrap().book;
+    let mut read: Vec<u32> = again
+        .sheet_ids()
+        .iter()
+        .flat_map(|&s| again.drawings(s).collect::<Vec<_>>())
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => c.style,
+            _ => None,
+        })
+        .collect();
+    read.sort_unstable();
+    assert_eq!(read, picked);
+}
+
+/// The data of `chart-styles.xlsx`'s sheets on a sheet named `name` of
+/// a new book.
+fn styled_data(name: &str) -> Book {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.rename_sheet(s, name).unwrap();
+    let rows = [
+        ["Month", "North", "South", "West"],
+        ["Jan", "10", "30", "12"],
+        ["Feb", "40", "25", "18"],
+        ["Mar", "25", "15", "30"],
+        ["Apr", "35", "20", "24"],
+    ];
+    for (r, row) in rows.iter().enumerate() {
+        for (c, text) in row.iter().enumerate() {
+            book.set_input(s, CellRef::new(r as u32, c as u32), text)
+                .unwrap();
+        }
+    }
+    book
+}
+
+/// `look_of_part` from the chart space's children on, without the title,
+/// which Excel's new chart shows on its own (an automatic title zcel does
+/// not write), nor the print settings Excel writes into every chart part.
+fn look_without_title(xml: &str) -> String {
+    let out = look_of_part(xml);
+    // The root's declarations differ too.
+    let mut out = out[out.find("<c:roundedCorners").unwrap()..]
+        // The format a value axis has when it has none of its own, which
+        // zcel's writes and Excel's x axis leaves out.
+        .replace(r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#, "");
+    for (open, close) in [
+        ("<c:title>", "</c:title>"),
+        ("<c:printSettings>", "</c:printSettings>"),
+    ] {
+        if let Some(at) = out.find(open) {
+            let end = out[at..].find(close).unwrap() + at + close.len();
+            out.replace_range(at..end, "");
+        }
+    }
+    out
+}
+
+/// A chart zcel makes of each kind is in the first style of its kind's
+/// gallery, as Excel's new chart is: written as Excel writes its chart of
+/// the same data (but the automatic title), with the style and colours
+/// parts beside it, and read back in that style.
+#[test]
+fn a_new_chart_is_in_its_kinds_first_style_as_excels() {
+    let source = chart_styles();
+    let excels = charts_by_style(&source);
+    let dir = tempfile::tempdir().unwrap();
+    for kind in ChartType::ALL {
+        let mut book = styled_data(kind.name());
+        let s = book.first_sheet();
+        let range = if kind == ChartType::Pie {
+            CellRange::new(at("A1"), at("B5"))
+        } else {
+            CellRange::new(at("A1"), at("D5"))
+        };
+        let chart = book.chart_from_range(s, range, kind).unwrap();
+        let first = zcel_core::chart::styles::gallery_start(kind);
+        assert_eq!(chart.style, Some(first), "{kind:?}");
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        book.add_drawing(s, anchor(6), DrawingKind::Chart(Arc::new(chart)), None)
+            .unwrap();
+        let path = dir.path().join(format!("{}.xlsx", kind.name()));
+        zcel_io::save(&book, s, &path).unwrap();
+        let written = charts_by_style(&path);
+        assert_eq!(written.len(), 1, "{kind:?}");
+        assert_eq!(written[0].0, first, "{kind:?}");
+        let (_, excel) = excels.iter().find(|(id, _)| *id == first).unwrap();
+        let (mine, theirs) = (look_without_title(&written[0].1), look_without_title(excel));
+        if mine != theirs {
+            let at = mine
+                .bytes()
+                .zip(theirs.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(mine.len().min(theirs.len()));
+            let from = at.saturating_sub(200);
+            panic!(
+                "{kind:?} differs at {at}:\nzcel:  {}\nExcel: {}",
+                &mine[from..(at + 200).min(mine.len())],
+                &theirs[from..(at + 200).min(theirs.len())]
+            );
+        }
+        let colours = related(&path, "xl/charts/chart1.xml")
+            .into_iter()
+            .find(|(_, p)| p.contains("/colors"))
+            .map(|(_, p)| part_text(&path, &p))
+            .unwrap();
+        assert!(colours.contains(r#"meth="cycle" id="10""#), "{colours}");
+        let again = zcel_io::load(&path).unwrap().book;
+        let DrawingKind::Chart(read) = &again.drawings(s).next().unwrap().kind else {
+            panic!("a chart")
+        };
+        assert_eq!(read.style, Some(first));
+    }
+}
+
+/// Excel's column chart in `chart-styles-gallery-src.xlsx` (Colorful
+/// Palette 3, a series and a column coloured by hand) given Style 5 of
+/// the gallery in zcel is Excel's in `chart-styles-gallery.xlsx`, given
+/// it from Excel's gallery: the colours set by hand gone, every series in
+/// the palette's colour in the style's look, the style part Excel's.
+#[test]
+fn a_style_from_the_gallery_clears_colours_set_by_hand() {
+    let source = fixtures().join("chart-styles-gallery-src.xlsx");
+    let excel = fixtures().join("chart-styles-gallery.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let drawing = book.drawings(s).next().unwrap();
+    let (id, DrawingKind::Chart(chart)) = (drawing.id, &drawing.kind) else {
+        panic!("a chart")
+    };
+    let chart = (**chart).clone();
+    assert_eq!((chart.style, chart.palette), (Some(201), 12));
+    assert_eq!(chart.all_series().nth(1).unwrap().fill, Some(0xFF0000));
+    assert_eq!(
+        chart.all_series().next().unwrap().point_fills,
+        [(1, 0x00B050)]
+    );
+    let fifth = chart.styles()[4];
+    assert_eq!(fifth, 206);
+    let styled = zcel_io::chart_in_style(&chart, fifth, &book, s).unwrap();
+    assert_eq!(styled.palette, 12);
+    assert!(styled.all_series().all(|s| s.point_fills.is_empty()));
+    assert_ne!(styled.all_series().nth(1).unwrap().fill, Some(0xFF0000));
+    assert!(book.set_chart(s, id, styled));
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("gallery.xlsx");
+    zcel_io::save_as(&book, s, &out, Some(&source)).unwrap();
+    assert_eq!(
+        look_of_part(&part_text(&out, "xl/charts/chart1.xml")),
+        look_of_part(&part_text(&excel, "xl/charts/chart1.xml"))
+    );
+    let style = |path: &Path| {
+        related(path, "xl/charts/chart1.xml")
+            .into_iter()
+            .find(|(_, p)| p.contains("/style"))
+            .map(|(_, p)| part_text(path, &p))
+    };
+    assert_eq!(style(&out), style(&excel));
+    // Read and saved again, nothing changes.
+    let again = dir.path().join("again.xlsx");
+    let book = zcel_io::load(&out).unwrap().book;
+    zcel_io::save_as(&book, s, &again, Some(&out)).unwrap();
+    assert_eq!(
+        zip_part(&again, "xl/charts/chart1.xml"),
+        zip_part(&out, "xl/charts/chart1.xml")
+    );
+}
+
 /// The chart edits the oracle files are made with: a new chart saved in
 /// place, edited and saved again; and Excel's second chart deleted.
 type ChartEdit = fn(&Path);
@@ -1341,8 +1723,9 @@ fn chart_parts_follow_the_charts_across_saves() {
     std::fs::copy(&source, &path).unwrap();
     CHART_EDITS[0].1(&path);
     let names = zip_names(&path);
-    // Excel's two charts with their parts, and one chart part of zcel's.
-    assert_eq!(charts(&names).len(), 9, "{names:?}");
+    // Excel's two charts with their parts, and one chart part of zcel's
+    // with its own style and colours parts.
+    assert_eq!(charts(&names).len(), 12, "{names:?}");
     let book = zcel_io::load(&path).unwrap().book;
     let s = book.first_sheet();
     let titles: Vec<String> = book
@@ -4047,5 +4430,123 @@ fn write_files_for_excel() {
         )
         .unwrap();
     }
+
+    // A new book: a cell in the theme's first accent and a new chart, in
+    // the Office 2013 - 2022 theme and the chart's first style.
+    let mut book = styled_data("Sheet1");
+    let s = book.first_sheet();
+    book.set_style(
+        s,
+        CellRange::single(at("F1")),
+        zcel_core::StylePatch {
+            fill: Some(Some(zcel_core::Color::themed(4, 0., 0x4472C4))),
+            ..zcel_core::StylePatch::default()
+        },
+    );
+    let chart = book
+        .chart_from_range(s, CellRange::new(at("A1"), at("D5")), ChartType::Column)
+        .unwrap();
+    let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+    book.add_drawing(s, anchor(6), DrawingKind::Chart(Arc::new(chart)), None)
+        .unwrap();
+    zcel_io::save(&book, s, &out.join("new-book-theme.xlsx")).unwrap();
+
+    // New charts of each kind, each in its kind's first style; and the
+    // same given the fourth style of their galleries.
+    for (name, place) in [
+        ("chart-styles-new.xlsx", 0),
+        ("chart-styles-fourth.xlsx", 3),
+    ] {
+        let mut book = styled_data("Data");
+        let s = book.first_sheet();
+        for (n, kind) in ChartType::ALL.into_iter().enumerate() {
+            let range = if kind == ChartType::Pie {
+                CellRange::new(at("A1"), at("B5"))
+            } else {
+                CellRange::new(at("A1"), at("D5"))
+            };
+            let chart = book.chart_from_range(s, range, kind).unwrap();
+            let style = zcel_core::chart::styles::gallery(kind)[place];
+            let chart = zcel_io::chart_in_style(&chart, style, &book, s).unwrap();
+            book.add_drawing(
+                s,
+                anchor(1 + 16 * n as u32),
+                DrawingKind::Chart(Arc::new(chart)),
+                None,
+            )
+            .unwrap();
+        }
+        zcel_io::save(&book, s, &out.join(name)).unwrap();
+    }
+
+    // Excel's charts in each style, each given the next style of its
+    // gallery (as `a_style_picked_formats_the_chart_as_excel_does`).
+    let source = chart_styles();
+    let mut book = zcel_io::load(&source).unwrap().book;
+    for sheet in book.sheet_ids() {
+        let charts: Vec<(zcel_core::DrawingId, Chart)> = book
+            .drawings(sheet)
+            .filter_map(|d| match &d.kind {
+                DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+                _ => None,
+            })
+            .collect();
+        for (id, chart) in charts {
+            let styles = chart.styles();
+            let at = styles.iter().position(|s| Some(*s) == chart.style).unwrap();
+            let to = styles[(at + 1) % styles.len()];
+            let styled = zcel_io::chart_in_style(&chart, to, &book, sheet).unwrap();
+            assert!(book.set_chart(sheet, id, styled));
+        }
+    }
+    let s = book.first_sheet();
+    zcel_io::save_as(
+        &book,
+        s,
+        &out.join("chart-styles-picked.xlsx"),
+        Some(&source),
+    )
+    .unwrap();
+
+    // Excel's chart with colours set by hand, given Style 5 of the gallery
+    // (`a_style_from_the_gallery_clears_colours_set_by_hand`).
+    let source = fixtures().join("chart-styles-gallery-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let drawing = book.drawings(s).next().unwrap();
+    let (id, DrawingKind::Chart(chart)) = (drawing.id, &drawing.kind) else {
+        panic!("a chart")
+    };
+    let styled = zcel_io::chart_in_style(chart, chart.styles()[4], &book, s).unwrap();
+    assert!(book.set_chart(s, id, styled));
+    zcel_io::save_as(
+        &book,
+        s,
+        &out.join("chart-styles-gallery.xlsx"),
+        Some(&source),
+    )
+    .unwrap();
+
+    // Excel's charts of `chart-style-src.xlsx` given new kinds, drawn as
+    // their styles draw them: the pie made columns, the monochromatic
+    // columns made lines.
+    let source = fixtures().join("chart-style-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let charts: Vec<(zcel_core::DrawingId, Chart)> = book
+        .drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+            _ => None,
+        })
+        .collect();
+    for (n, kind) in [(1, ChartType::Column), (2, ChartType::Line)] {
+        let (id, chart) = &charts[n];
+        let mut chart = chart.clone();
+        chart.set_type(kind);
+        let chart = zcel_io::chart_in_its_style(&chart, &book, s);
+        assert!(book.set_chart(s, *id, chart));
+    }
+    zcel_io::save_as(&book, s, &out.join("chart-styles-kind.xlsx"), Some(&source)).unwrap();
     println!("wrote {}", out.display());
 }

@@ -15,6 +15,7 @@ use zip::ZipArchive;
 use zcel_core::chart::Chart;
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Follows, LoadedDrawing, Marker, Picture};
 
+use super::chart_parts::styles::{self, STYLE_REL, STYLE_TYPE};
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, THEME, Tag, Types, WORKBOOK, WORKBOOK_RELS, WORKSHEET_ORDER,
     Zip, bytes_of, children, escape, fresh_part, local, malformed, rels_part, required, resolve,
@@ -101,6 +102,18 @@ pub(crate) fn read(archive: &Archive) -> Option<HashMap<String, Vec<LoadedDrawin
             {
                 chart.palette = palette;
             }
+            // And its style in the style part.
+            chart.style = archive
+                .read_entry(&rels_part(&name))
+                .and_then(|x| Rels::parse(&x))
+                .and_then(|rels| {
+                    let rel = rels
+                        .all()
+                        .into_iter()
+                        .find(|r| !r.external && r.kind == STYLE_REL)?;
+                    archive.read_entry(&rel.part(dir_of(&name)))
+                })
+                .and_then(|x| styles::style_id(&x));
             Some(Arc::new(chart))
         };
         let drawings: Vec<LoadedDrawing> = doc
@@ -394,9 +407,10 @@ pub(crate) fn apply(
                     continue;
                 };
                 let palette = file_palette(&mut zip, &chart_part);
-                if let Some(new) = text(&mut zip, &chart_part)
-                    .and_then(|xml| super::chart_parts::patched(&xml, chart, book, sheet, palette))
-                {
+                let style = file_style(&mut zip, &chart_part);
+                if let Some(new) = text(&mut zip, &chart_part).and_then(|xml| {
+                    super::chart_parts::patched(&xml, chart, book, sheet, palette, style)
+                }) {
                     replaced.insert(chart_part.clone(), new.into_bytes());
                 }
                 let mut out = Out {
@@ -405,7 +419,7 @@ pub(crate) fn apply(
                     taken: &mut taken,
                     types: &mut types,
                 };
-                write_palette(&mut zip, &chart_part, chart.palette, &mut out);
+                write_styles(&mut zip, &chart_part, chart, &mut out);
             }
         }
         // A copy takes what its elements refer to along under the same
@@ -445,6 +459,7 @@ pub(crate) fn apply(
                             book,
                             sheet,
                             chart.palette,
+                            chart.style,
                         )
                     {
                         *bytes = new.into_bytes();
@@ -510,7 +525,7 @@ pub(crate) fn apply(
                             taken: &mut taken,
                             types: &mut types,
                         };
-                        write_palette(&mut zip, &name, chart.palette, &mut out);
+                        write_styles(&mut zip, &name, chart, &mut out);
                         rel.id
                     }
                     None => {
@@ -529,7 +544,7 @@ pub(crate) fn apply(
                             taken: &mut taken,
                             types: &mut types,
                         };
-                        write_palette(&mut zip, &name, chart.palette, &mut out);
+                        write_styles(&mut zip, &name, chart, &mut out);
                         let rid = part_rels.fresh_id();
                         part_rels.add(&rid, CHART_REL, &target);
                         rid
@@ -973,11 +988,83 @@ fn file_palette(zip: &mut Zip<'_>, chart_part: &str) -> u32 {
         .unwrap_or(p::DEFAULT_PALETTE)
 }
 
+/// The style the style part beside chart part `chart_part` names.
+fn file_style(zip: &mut Zip<'_>, chart_part: &str) -> Option<u32> {
+    let rels = Rels::parse(&text(zip, &rels_part(chart_part))?)?;
+    let rel = rels
+        .all()
+        .into_iter()
+        .find(|r| !r.external && r.kind == STYLE_REL)?;
+    styles::style_id(&text(zip, &rel.part(dir_of(chart_part)))?)
+}
+
+/// Gives the chart part `chart_part` the colours part of `chart`'s
+/// palette and, when zcel wrote it in a style, the style part, as Excel
+/// writes them beside every chart.
+fn write_styles(zip: &mut Zip<'_>, chart_part: &str, chart: &Chart, out: &mut Out<'_>) {
+    let style = chart
+        .style
+        .filter(|id| styles::has_style(chart, *id))
+        .and_then(|id| Some((id, styles::style_part(id)?)));
+    write_palette(zip, chart_part, chart.palette, style.is_some(), out);
+    let Some((id, part)) = style else {
+        return;
+    };
+    let rels_name = rels_part(chart_part);
+    let rels_xml = out
+        .replaced
+        .get(&rels_name)
+        .or_else(|| {
+            out.added
+                .iter()
+                .find(|(n, _)| *n == rels_name)
+                .map(|(_, b)| b)
+        })
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .or_else(|| text(zip, &rels_name));
+    let mut rels = rels_xml
+        .as_deref()
+        .and_then(Rels::parse)
+        .unwrap_or_else(Rels::empty);
+    if let Some(rel) = rels
+        .all()
+        .into_iter()
+        .find(|r| !r.external && r.kind == STYLE_REL)
+    {
+        let name = rel.part(dir_of(chart_part));
+        if text(zip, &name).as_deref().and_then(styles::style_id) != Some(id) {
+            out.replaced.insert(name, part.as_bytes().to_vec());
+        }
+        return;
+    }
+    let name = (1..)
+        .map(|n| format!("xl/charts/style{n}.xml"))
+        .find(|name| !out.taken.contains(name))
+        .expect("some number is free");
+    out.taken.insert(name.clone());
+    out.types.add_override(&name, STYLE_TYPE);
+    let rid = rels.fresh_id();
+    rels.add(&rid, STYLE_REL, name.rsplit('/').next().unwrap_or(&name));
+    out.added.push((name, part.as_bytes().to_vec()));
+    let xml = rels.to_xml();
+    match out.added.iter_mut().find(|(n, _)| *n == rels_name) {
+        Some((_, bytes)) => *bytes = xml.into_bytes(),
+        None => put(out.replaced, out.added, &rels_name, xml, rels_xml.is_some()),
+    }
+}
+
 /// Gives the chart part `chart_part` the colours part of `palette`, as
 /// Excel's Change Colors writes it: the one it has rewritten when it
 /// names another palette, or a new one beside it when it has none and the
-/// palette is not the default (a chart without one takes that).
-fn write_palette(zip: &mut Zip<'_>, chart_part: &str, palette: u32, out: &mut Out<'_>) {
+/// palette is not the default (a chart without one takes that) or the
+/// chart has a style part (`always`), which Excel writes it beside.
+fn write_palette(
+    zip: &mut Zip<'_>,
+    chart_part: &str,
+    palette: u32,
+    always: bool,
+    out: &mut Out<'_>,
+) {
     use zcel_core::chart::palette as p;
     let rels_name = rels_part(chart_part);
     let rels_xml = out
@@ -1002,7 +1089,7 @@ fn write_palette(zip: &mut Zip<'_>, chart_part: &str, palette: u32, out: &mut Ou
         }
         return;
     }
-    if palette == p::DEFAULT_PALETTE {
+    if palette == p::DEFAULT_PALETTE && !always {
         return;
     }
     let name = (1..)

@@ -1,0 +1,678 @@
+//! Excel's numbered chart styles written into chart parts: the style
+//! part (`cs:chartStyle`) beside a chart, and the formatting the style
+//! gives every element of the chart part, as Excel writes them.
+//!
+//! What each style writes was asked of Excel 365 for Windows: it made
+//! `chart-styles.xlsx` (`tools/oracle/windows/make-chart-styles.ps1`), a
+//! chart of each kind zcel makes in each style of its gallery, picked from
+//! the gallery, and zcel builds that file in. Restyling a part takes from the
+//! chart of the same kind and style, as Excel does when a style is
+//! picked: the chart space's fill, line and text, the title's, the plot
+//! area's fill, the plots' labels, gaps and drop lines, each series'
+//! shape, markers, labels (and a pie's slices), each axis' line, text,
+//! ticks and gridlines and whether it shows, and the legend. Series take
+//! the style's look in their palette's colours: Excel's chart writes the
+//! default palette's accents, which are swapped for the tone the
+//! chart's palette gives each series or slice. What the chart holds that
+//! a style does not set (data, titles' text, scales, formats, trendlines,
+//! error bars, a pie's first angle) stays. Excel reads the style back
+//! (`ChartStyle`) only from a part formatted so, with the style part
+//! beside it.
+
+use std::io::{Cursor, Read};
+use std::sync::OnceLock;
+
+use zcel_core::chart::palette::Tone;
+use zcel_core::chart::styles::gallery_start;
+use zcel_core::chart::{Chart, ChartType};
+
+use super::super::{Child, Doc, Rels, children, local, rels_part, split_element};
+use super::{child, declared, namespaces, rebuilt};
+
+/// The relationship and content type of a chart's style part.
+pub(crate) const STYLE_REL: &str =
+    "http://schemas.microsoft.com/office/2011/relationships/chartStyle";
+pub(crate) const STYLE_TYPE: &str = "application/vnd.ms-office.chartstyle+xml";
+
+/// Excel's charts in each style, from `make-chart-styles.ps1`.
+static EXCELS: &[u8] = include_bytes!("chart-styles.xlsx");
+
+/// A chart Excel made in a style: the first style of its kind's gallery,
+/// the style's number, its chart part and its style part.
+struct Template {
+    first: u32,
+    id: u32,
+    chart: Doc,
+    style: String,
+}
+
+fn templates() -> &'static [Template] {
+    static TEMPLATES: OnceLock<Vec<Template>> = OnceLock::new();
+    TEMPLATES.get_or_init(|| read_templates(EXCELS).unwrap_or_default())
+}
+
+fn read_templates(bytes: &[u8]) -> Option<Vec<Template>> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut text = |name: &str| -> Option<String> {
+        let mut out = String::new();
+        zip.by_name(name).ok()?.read_to_string(&mut out).ok()?;
+        Some(out)
+    };
+    let mut out = Vec::new();
+    for n in 1.. {
+        let name = format!("xl/charts/chart{n}.xml");
+        let Some(xml) = text(&name) else {
+            break;
+        };
+        let rels = Rels::parse(&text(&rels_part(&name))?)?;
+        let rel = rels.all().into_iter().find(|r| r.kind == STYLE_REL)?;
+        let style = text(&rel.part("xl/charts"))?;
+        let chart = crate::charts::read(&xml, zcel_core::chart::OFFICE_ACCENTS)?;
+        let kind = ChartType::of(&chart.plots.first()?.kind)?;
+        out.push(Template {
+            first: gallery_start(kind),
+            id: style_id(&style)?,
+            chart: Doc::parse(&xml)?,
+            style,
+        });
+    }
+    Some(out)
+}
+
+fn template(chart: &Chart, id: u32) -> Option<&'static Template> {
+    let first = chart.first_style()?;
+    templates().iter().find(|t| t.first == first && t.id == id)
+}
+
+/// The number a style part (`cs:chartStyle`) gives its style.
+pub(crate) fn style_id(xml: &str) -> Option<u32> {
+    Doc::parse(xml)?.root.get("id")?.parse().ok()
+}
+
+/// Excel's style part for style `id`, as it writes it.
+pub(crate) fn style_part(id: u32) -> Option<&'static str> {
+    templates()
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| t.style.as_str())
+}
+
+/// Whether zcel can write `chart` in style `id`.
+pub(crate) fn has_style(chart: &Chart, id: u32) -> bool {
+    template(chart, id).is_some()
+}
+
+// ---- The order of elements, as the schema has them -------------------------
+
+const CHART_SPACE: &[&str] = &[
+    "date1904",
+    "lang",
+    "roundedCorners",
+    "AlternateContent",
+    "style",
+    "clrMapOvr",
+    "pivotSource",
+    "protection",
+    "chart",
+    "spPr",
+    "txPr",
+    "externalData",
+    "printSettings",
+    "userShapes",
+    "extLst",
+];
+const CHART: &[&str] = &[
+    "title",
+    "autoTitleDeleted",
+    "pivotFmts",
+    "view3D",
+    "floor",
+    "sideWall",
+    "backWall",
+    "plotArea",
+    "legend",
+    "plotVisOnly",
+    "dispBlanksAs",
+    "showDLblsOverMax",
+    "extLst",
+];
+const TITLE: &[&str] = &["tx", "layout", "overlay", "spPr", "txPr", "extLst"];
+/// `*` stands for any name ending in what follows it.
+const PLOT_AREA: &[&str] = &["layout", "*Chart", "*Ax", "dTable", "spPr", "extLst"];
+/// Every plot's, merged: no plot has two of these in another order.
+const PLOT: &[&str] = &[
+    "barDir",
+    "scatterStyle",
+    "grouping",
+    "varyColors",
+    "ser",
+    "dLbls",
+    "dropLines",
+    "hiLowLines",
+    "upDownBars",
+    "gapWidth",
+    "overlap",
+    "serLines",
+    "marker",
+    "smooth",
+    "firstSliceAng",
+    "holeSize",
+    "axId",
+    "extLst",
+];
+/// Every series', merged likewise.
+const SERIES: &[&str] = &[
+    "idx",
+    "order",
+    "tx",
+    "spPr",
+    "invertIfNegative",
+    "pictureOptions",
+    "marker",
+    "explosion",
+    "dPt",
+    "dLbls",
+    "trendline",
+    "errBars",
+    "cat",
+    "val",
+    "xVal",
+    "yVal",
+    "shape",
+    "smooth",
+    "extLst",
+];
+const AXIS: &[&str] = &[
+    "axId",
+    "scaling",
+    "delete",
+    "axPos",
+    "majorGridlines",
+    "minorGridlines",
+    "title",
+    "numFmt",
+    "majorTickMark",
+    "minorTickMark",
+    "tickLblPos",
+    "spPr",
+    "txPr",
+    "crossAx",
+    "crosses",
+    "crossesAt",
+    "crossBetween",
+    "auto",
+    "lblAlgn",
+    "lblOffset",
+    "tickLblSkip",
+    "tickMarkSkip",
+    "majorUnit",
+    "minorUnit",
+    "dispUnits",
+    "noMultiLvlLbl",
+    "extLst",
+];
+const LABELS: &[&str] = &[
+    "dLbl",
+    "delete",
+    "numFmt",
+    "spPr",
+    "txPr",
+    "dLblPos",
+    "showLegendKey",
+    "showVal",
+    "showCatName",
+    "showSerName",
+    "showPercent",
+    "showBubbleSize",
+    "separator",
+    "showLeaderLines",
+    "leaderLines",
+    "extLst",
+];
+const LEGEND: &[&str] = &[
+    "legendPos",
+    "legendEntry",
+    "layout",
+    "overlay",
+    "spPr",
+    "txPr",
+    "extLst",
+];
+
+fn rank(order: &[&str], name: &str) -> usize {
+    order
+        .iter()
+        .position(|o| match o.strip_prefix('*') {
+            Some(end) => name.ends_with(end),
+            None => *o == name,
+        })
+        .unwrap_or(order.len())
+}
+
+fn find<'a>(kids: &'a [Child], name: &str) -> Option<&'a Child> {
+    kids.iter().find(|k| local(&k.name) == name)
+}
+
+fn position(kids: &[Child], name: &str) -> Option<usize> {
+    kids.iter().position(|k| local(&k.name) == name)
+}
+
+/// `kids` with their elements named in `names` made `from`'s (taken out
+/// where `from` has none), each put where `order` has it.
+fn put(kids: &mut Vec<Child>, names: &[&str], from: &[Child], order: &[&str], decls: &str) {
+    for name in names {
+        kids.retain(|k| local(&k.name) != *name);
+        let rank_of = rank(order, name);
+        for k in from.iter().filter(|k| local(&k.name) == *name) {
+            let at = kids
+                .iter()
+                .position(|o| rank(order, local(&o.name)) > rank_of)
+                .unwrap_or(kids.len());
+            kids.insert(at, child(&k.name, declared(&k.xml, decls)));
+        }
+    }
+}
+
+/// What a style shows rather than how it looks: written as the style has
+/// them only when the style is given ([`restyle`]'s `whole`), else
+/// formatted as the style's where the part and the style both have them
+/// and otherwise left as the part has them.
+const SHOWN: [&str; 5] = [
+    "dLbls",
+    "delete",
+    "majorGridlines",
+    "minorGridlines",
+    "legendPos",
+];
+
+/// [`put`], with what [`SHOWN`] names left as `kids` have it unless
+/// `whole`, or only formatted when both have it.
+fn put_look(
+    kids: &mut Vec<Child>,
+    names: &[&str],
+    from: &[Child],
+    order: &[&str],
+    decls: &str,
+    whole: bool,
+) {
+    for name in names {
+        // Labels shown stay, in the style's look.
+        if !whole && *name == "dLbls" {
+            match (position(kids, name), find(from, name)) {
+                (Some(i), Some(theirs)) => {
+                    let mut parts = children(&kids[i].xml);
+                    put(
+                        &mut parts,
+                        &["spPr", "txPr"],
+                        &children(&theirs.xml),
+                        LABELS,
+                        decls,
+                    );
+                    if let Some(xml) = rebuilt(&kids[i].xml, &parts) {
+                        kids[i].xml = xml;
+                    }
+                }
+                // Labels that show nothing, as Excel writes on a plot.
+                (None, Some(theirs)) if shows_nothing(&theirs.xml) => {
+                    put(kids, &[name], from, order, decls);
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let shown = SHOWN.contains(name);
+        let keep = name == &"delete" || name == &"legendPos";
+        if !whole && shown && (keep || position(kids, name).is_none() || find(from, name).is_none())
+        {
+            continue;
+        }
+        put(kids, &[name], from, order, decls);
+    }
+}
+
+/// Whether data labels (`dLbls`) show none of what labels can show.
+fn shows_nothing(xml: &str) -> bool {
+    children(xml).iter().all(|k| {
+        let name = local(&k.name);
+        !name.starts_with("show")
+            || name == "showLeaderLines"
+            || val_of(&k.xml).as_deref() != Some("1")
+    })
+}
+
+/// `xml` with every `accent{from}` scheme colour in it made `tone`, the
+/// changes it had (a style's shade or transparency) kept after the
+/// tone's own.
+fn recolored(xml: &str, from: u32, tone: &Tone) -> String {
+    let needle = format!(r#"<a:schemeClr val="accent{from}""#);
+    let full = tone.xml();
+    let (open, changes) = match full.strip_suffix("</a:schemeClr>") {
+        Some(rest) => match rest.find('>') {
+            Some(i) => (&rest[..=i], &rest[i + 1..]),
+            None => (rest, ""),
+        },
+        None => (full.trim_end_matches("/>"), ""),
+    };
+    let open = open.trim_end_matches('>');
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(at) = rest.find(&needle) {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + needle.len()..];
+        if let Some(tail) = after.strip_prefix("/>") {
+            out.push_str(&full);
+            rest = tail;
+        } else if let Some(tail) = after.strip_prefix('>') {
+            out.push_str(open);
+            out.push('>');
+            out.push_str(changes);
+            rest = tail;
+        } else {
+            out.push_str(&needle);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn val_of(xml: &str) -> Option<String> {
+    super::val_of(xml)
+}
+
+/// How many points a series' values have, by their cache.
+fn point_count(series: &[Child]) -> Option<u32> {
+    let values = find(series, "val").or_else(|| find(series, "yVal"))?;
+    let at = values.xml.find("ptCount val=\"")? + "ptCount val=\"".len();
+    let len = values.xml[at..].find('"')?;
+    values.xml[at..at + len].parse().ok()
+}
+
+/// A title's look made the style's: its overlay, fill and text, and the
+/// paragraphs of text written in it.
+fn restyle_title(title: &str, from: &[Child], decls: &str) -> Option<String> {
+    let mut kids = children(title);
+    put(&mut kids, &["overlay", "spPr", "txPr"], from, TITLE, decls);
+    // Text written in the title has the style's body and paragraph look.
+    let look = find(from, "txPr").map(|t| children(&t.xml));
+    if let (Some(look), Some(tx)) = (look, position(&kids, "tx")) {
+        let body = find(&look, "bodyPr");
+        let para = find(&look, "p").and_then(|p| find(&children(&p.xml), "pPr").cloned());
+        let mut tx_kids = children(&kids[tx].xml);
+        if let Some(rich) = position(&tx_kids, "rich") {
+            let mut parts = children(&tx_kids[rich].xml);
+            for part in parts.iter_mut() {
+                match local(&part.name) {
+                    "bodyPr" => {
+                        if let Some(body) = body {
+                            *part = child(&body.name, declared(&body.xml, decls));
+                        }
+                    }
+                    "p" => {
+                        let Some(para) = &para else { continue };
+                        let mut p = children(&part.xml);
+                        p.retain(|k| local(&k.name) != "pPr");
+                        p.insert(0, child(&para.name, declared(&para.xml, decls)));
+                        part.xml = rebuilt(&part.xml, &p)?;
+                    }
+                    _ => {}
+                }
+            }
+            tx_kids[rich].xml = rebuilt(&tx_kids[rich].xml, &parts)?;
+            kids[tx].xml = rebuilt(&kids[tx].xml, &tx_kids)?;
+        }
+    }
+    rebuilt(title, &kids)
+}
+
+/// A series of index `index` given the look of `from`, Excel's series of
+/// index `from_index` in the style, in the colours `chart` gives it.
+fn restyle_series(
+    xml: &str,
+    from: &[Child],
+    from_index: u32,
+    chart: &Chart,
+    pie: bool,
+    decls: &str,
+    whole: bool,
+) -> Option<String> {
+    let mut kids = children(xml);
+    let index: u32 = find(&kids, "idx")
+        .and_then(|k| val_of(&k.xml))
+        .and_then(|v| v.parse().ok())?;
+    let tone = chart.automatic_tone(index);
+    let mut look: Vec<Child> = from
+        .iter()
+        .filter(|k| local(&k.name) != "dPt")
+        .map(|k| child(&k.name, recolored(&k.xml, from_index % 6 + 1, &tone)))
+        .collect();
+    if pie {
+        // Each slice in the palette's colour for it, in the look of the
+        // style's slice of the same place in its round.
+        let slices: Vec<&Child> = from.iter().filter(|k| local(&k.name) == "dPt").collect();
+        let count = point_count(&kids).unwrap_or(slices.len() as u32);
+        if !slices.is_empty() {
+            for p in 0..count {
+                let n = (p as usize) % slices.len();
+                let tone = chart.automatic_point_tone(p, count);
+                let mut parts = children(&slices[n].xml);
+                parts.retain(|k| local(&k.name) != "extLst");
+                for part in parts.iter_mut() {
+                    if local(&part.name) == "idx" {
+                        part.xml = super::with_val(&part.xml, &p.to_string());
+                    }
+                }
+                let slice = rebuilt(&slices[n].xml, &parts)?;
+                look.push(child(
+                    &slices[n].name,
+                    recolored(&slice, n as u32 + 1, &tone),
+                ));
+            }
+        }
+    }
+    let names: &[&str] = if pie {
+        &["spPr", "explosion", "dPt", "dLbls"]
+    } else {
+        &["spPr", "invertIfNegative", "marker", "dPt", "dLbls"]
+    };
+    put_look(&mut kids, names, &look, SERIES, decls, whole);
+    rebuilt(xml, &kids)
+}
+
+/// `xml`, a chart part showing `chart`, formatted throughout in style
+/// `id` as Excel formats a chart of its kind given that style; `None` if
+/// zcel has no such style for the chart's kind or the part cannot be
+/// read. `whole` when the style is given to the chart: it then also shows
+/// what the style shows ([`SHOWN`], the legend); else (a chart written
+/// afresh or of a new kind in the style it has) what shows stays.
+pub(crate) fn restyle(xml: &str, chart: &Chart, id: u32, whole: bool) -> Option<String> {
+    let template = template(chart, id)?;
+    let excel = &template.chart;
+    let decls = namespaces(xml);
+    let decls = decls.as_str();
+    let mut doc = Doc::parse(xml)?;
+    put(
+        &mut doc.children,
+        &["AlternateContent", "style", "spPr", "txPr"],
+        &excel.children,
+        CHART_SPACE,
+        decls,
+    );
+    let at = position(&doc.children, "chart")?;
+    let mut kids = children(&doc.children[at].xml);
+    let theirs = children(&find(&excel.children, "chart")?.xml);
+
+    if let (Some(i), Some(title)) = (position(&kids, "title"), find(&theirs, "title")) {
+        kids[i].xml = restyle_title(&kids[i].xml, &children(&title.xml), decls)?;
+    }
+
+    let area_at = position(&kids, "plotArea")?;
+    let mut area = children(&kids[area_at].xml);
+    let their_area = children(&find(&theirs, "plotArea")?.xml);
+    put(&mut area, &["spPr"], &their_area, PLOT_AREA, decls);
+    let pie = chart
+        .plots
+        .first()
+        .is_some_and(|p| matches!(p.kind, zcel_core::chart::PlotKind::Pie { .. }));
+    for plot in area
+        .iter_mut()
+        .filter(|k| local(&k.name).ends_with("Chart"))
+    {
+        let Some(their_plot) = find(&their_area, local(&plot.name)) else {
+            continue;
+        };
+        let their_plot = children(&their_plot.xml);
+        let mut parts = children(&plot.xml);
+        put_look(
+            &mut parts,
+            &[
+                "scatterStyle",
+                "dLbls",
+                "dropLines",
+                "hiLowLines",
+                "upDownBars",
+                "gapWidth",
+                "overlap",
+                "marker",
+                "smooth",
+            ],
+            &their_plot,
+            PLOT,
+            decls,
+            whole,
+        );
+        let their_series: Vec<Vec<Child>> = their_plot
+            .iter()
+            .filter(|k| local(&k.name) == "ser")
+            .map(|k| children(&k.xml))
+            .collect();
+        if !their_series.is_empty() {
+            for part in parts.iter_mut().filter(|k| local(&k.name) == "ser") {
+                let index: u32 = find(&children(&part.xml), "idx")
+                    .and_then(|k| val_of(&k.xml))
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let from = (index as usize) % their_series.len();
+                part.xml = restyle_series(
+                    &part.xml,
+                    &their_series[from],
+                    from as u32,
+                    chart,
+                    pie,
+                    decls,
+                    whole,
+                )?;
+            }
+        }
+        plot.xml = rebuilt(&plot.xml, &parts)?;
+    }
+    // Each axis as Excel's on the same side.
+    let side = |axis: &Child| {
+        let pos = find(&children(&axis.xml), "axPos").and_then(|p| val_of(&p.xml));
+        (local(&axis.name).to_owned(), pos)
+    };
+    let their_axes: Vec<&Child> = their_area
+        .iter()
+        .filter(|k| local(&k.name).ends_with("Ax"))
+        .collect();
+    for axis in area.iter_mut().filter(|k| local(&k.name).ends_with("Ax")) {
+        let Some(theirs) = their_axes.iter().find(|t| side(t) == side(axis)) else {
+            continue;
+        };
+        let mut parts = children(&axis.xml);
+        // A format of the axis' own stays; without one, the style's.
+        if position(&parts, "numFmt").is_none() {
+            put(&mut parts, &["numFmt"], &children(&theirs.xml), AXIS, decls);
+        }
+        put_look(
+            &mut parts,
+            &[
+                "delete",
+                "majorGridlines",
+                "minorGridlines",
+                "majorTickMark",
+                "minorTickMark",
+                "tickLblPos",
+                "spPr",
+                "txPr",
+            ],
+            &children(&theirs.xml),
+            AXIS,
+            decls,
+            whole,
+        );
+        axis.xml = rebuilt(&axis.xml, &parts)?;
+    }
+    kids[area_at].xml = rebuilt(&kids[area_at].xml, &area)?;
+
+    // The legend as the style has it: where, how it looks, or none.
+    match (position(&kids, "legend"), find(&theirs, "legend")) {
+        (Some(i), Some(legend)) => {
+            let mut parts = children(&kids[i].xml);
+            put_look(
+                &mut parts,
+                &["legendPos", "overlay", "spPr", "txPr"],
+                &children(&legend.xml),
+                LEGEND,
+                decls,
+                whole,
+            );
+            kids[i].xml = rebuilt(&kids[i].xml, &parts)?;
+        }
+        (None, Some(_)) | (Some(_), None) if whole => {
+            put(&mut kids, &["legend"], &theirs, CHART, decls);
+        }
+        _ => {}
+    }
+    put(&mut kids, &["showDLblsOverMax"], &theirs, CHART, decls);
+    doc.children[at].xml = rebuilt(&doc.children[at].xml, &kids)?;
+    let out = doc.to_xml();
+    split_element(&out)?;
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excels_charts_give_each_gallery_its_styles() {
+        let mut have: Vec<(u32, u32)> = templates().iter().map(|t| (t.first, t.id)).collect();
+        have.sort_unstable();
+        let mut want = Vec::new();
+        for kind in ChartType::ALL {
+            let gallery = zcel_core::chart::styles::gallery(kind);
+            want.extend(gallery.iter().map(|id| (gallery[0], *id)));
+        }
+        want.sort_unstable();
+        assert_eq!(have, want);
+        for (_, id) in want {
+            let part = style_part(id).unwrap();
+            assert_eq!(style_id(part), Some(id));
+            assert!(part.contains("cs:chartStyle"));
+        }
+    }
+
+    #[test]
+    fn a_style_recolours_its_series_in_the_tone_the_palette_gives_them() {
+        use zcel_core::chart::palette::{Scheme, Tone};
+        let tone = Tone {
+            lum_mod: Some(60_000),
+            ..Tone::plain(Scheme::Accent(2))
+        };
+        let xml = r#"<a:solidFill><a:schemeClr val="accent1"><a:alpha val="85000"/></a:schemeClr></a:solidFill><a:ln><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln><a:schemeClr val="accent10"/>"#;
+        assert_eq!(
+            recolored(xml, 1, &tone),
+            r#"<a:solidFill><a:schemeClr val="accent3"><a:lumMod val="60000"/><a:alpha val="85000"/></a:schemeClr></a:solidFill><a:ln><a:solidFill><a:schemeClr val="accent3"><a:lumMod val="60000"/></a:schemeClr></a:solidFill></a:ln><a:schemeClr val="accent10"/>"#
+        );
+        let plain = Tone::plain(Scheme::Accent(1));
+        assert_eq!(
+            recolored(
+                r#"<a:schemeClr val="accent1"><a:shade val="76000"/></a:schemeClr>"#,
+                1,
+                &plain
+            ),
+            r#"<a:schemeClr val="accent2"><a:shade val="76000"/></a:schemeClr>"#
+        );
+    }
+}

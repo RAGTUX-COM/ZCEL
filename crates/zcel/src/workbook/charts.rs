@@ -113,6 +113,9 @@ pub(super) struct ChartDialog {
     /// hold what the chart has takes nothing.
     base: Chart,
     kind: Option<ChartType>,
+    /// The chart of the kind picked as its style draws that kind (its
+    /// series' lines and markers), which the kind takes.
+    kind_look: Option<Chart>,
     legend: Option<LegendPos>,
     gridlines: bool,
     /// The palette picked (Change Colors), if one was.
@@ -134,6 +137,22 @@ pub(super) struct ChartDialog {
     buffer: TextBuffer,
     error: Option<String>,
     pick: Option<Pick>,
+}
+
+/// `chart` (of a new kind) drawn as `look`, the same chart as its style
+/// draws it: each plot's kind and each series' lines and markers.
+fn take_look(chart: &mut Chart, look: &Chart) {
+    chart.style = look.style;
+    for (plot, theirs) in chart.plots.iter_mut().zip(&look.plots) {
+        plot.kind = theirs.kind.clone();
+        for s in &mut plot.series {
+            if let Some(t) = theirs.series.iter().find(|t| t.index == s.index) {
+                s.markers = t.markers;
+                s.line_width = t.line_width;
+                s.no_line = t.no_line;
+            }
+        }
+    }
 }
 
 fn source_input(s: Option<&Source>) -> String {
@@ -179,6 +198,7 @@ impl ChartDialog {
             gridlines: chart.value_axis.gridlines,
             base: chart.clone(),
             kind: None,
+            kind_look: None,
             palette: None,
             looks: Vec::new(),
             point_looks: Vec::new(),
@@ -198,6 +218,9 @@ impl ChartDialog {
         let mut chart = self.base.clone();
         if let Some(kind) = self.kind {
             chart.set_type(kind);
+            if let Some(look) = &self.kind_look {
+                take_look(&mut chart, look);
+            }
         }
         if let Some(palette) = self.palette {
             chart.set_palette(palette);
@@ -364,6 +387,37 @@ impl ChartDialog {
     fn set_markers(&mut self, index: u32, markers: bool) {
         self.look_mut(index).markers = Some(markers);
         self.rebuild();
+    }
+
+    /// The kind picked drawn as the chart's style draws it, as Excel's
+    /// chart of a new kind is: its series' lines and markers.
+    fn adapt_kind(&mut self, book: &zcel_core::Book, sheet: zcel_core::SheetId) {
+        self.kind_look = self.kind.map(|kind| {
+            let mut chart = self.base.clone();
+            chart.set_type(kind);
+            zcel_io::chart_in_its_style(&chart, book, sheet)
+        });
+        self.rebuild();
+    }
+
+    /// Gives the chart style `id` of its kind's gallery, as Excel's Chart
+    /// Styles does: what the style shows (the legend, axes and gridlines,
+    /// data labels) and how it draws the series, colours set by hand
+    /// kept. What was picked before is then the chart's, which later picks
+    /// start from.
+    fn set_style(&mut self, id: u32, book: &zcel_core::Book, sheet: zcel_core::SheetId) {
+        let Some(styled) = zcel_io::chart_in_style(&self.chart, id, book, sheet) else {
+            return;
+        };
+        self.base = styled.clone();
+        self.kind = None;
+        self.kind_look = None;
+        self.palette = None;
+        self.looks.clear();
+        self.point_looks.clear();
+        self.legend = styled.legend;
+        self.gridlines = styled.value_axis.gridlines;
+        self.chart = styled;
     }
 
     /// Change Colors: the series and slices without colours of their own
@@ -686,6 +740,21 @@ impl Workbook {
         cx.notify();
     }
 
+    /// [`Self::chart_dialog_mut`], with the book and the sheet the chart
+    /// is on.
+    fn chart_dialog_in_book(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut ChartDialog, &zcel_core::Book, zcel_core::SheetId),
+    ) {
+        let sheet = self.state.sheet();
+        if let Some(d) = &mut self.charts.dialog {
+            d.error = None;
+            f(d, &self.state.book, sheet);
+        }
+        cx.notify();
+    }
+
     /// Starts picking the range of field `index` on the grid: the dialog
     /// steps aside to a line above the grid until Enter or Esc.
     fn begin_chart_pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -865,6 +934,22 @@ impl Workbook {
             row = row.child(swatch(Some(*c), cx));
         }
         row
+    }
+
+    /// Excel's Chart Styles gallery for the chart's kind, as Excel names
+    /// them (Style 1 for the first); the chart's own is marked.
+    fn chart_styles(&self, d: &ChartDialog, styles: &[u32], cx: &mut Context<Self>) -> Div {
+        div()
+            .mt_1()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .children(styles.iter().enumerate().map(|(n, &id)| {
+                let name = SharedString::from(format!("Style {}", n + 1));
+                dialog::choice(name, d.chart.style == Some(id), cx, move |this, _, cx| {
+                    this.chart_dialog_in_book(cx, |d, book, sheet| d.set_style(id, book, sheet));
+                })
+            }))
     }
 
     /// Change Colors' palettes, each a strip of its first colours; the
@@ -1127,7 +1212,10 @@ impl Workbook {
             .gap_1()
             .children(ChartType::ALL.map(|k| {
                 dialog::choice(k.name(), kind == Some(k), cx, move |this, _, cx| {
-                    this.chart_dialog_mut(cx, |d| d.set_type(k));
+                    this.chart_dialog_in_book(cx, |d, book, sheet| {
+                        d.set_type(k);
+                        d.adapt_kind(book, sheet);
+                    });
                 })
             }));
         let legends: [(&str, Option<LegendPos>); 5] = [
@@ -1222,9 +1310,14 @@ impl Workbook {
             .child(dialog::section("Legend"))
             .child(legend)
             .child(dialog::section("Colours"))
-            .child(self.chart_palettes(d, cx))
-            .child(dialog::section("Series"))
-            .child(series);
+            .child(self.chart_palettes(d, cx));
+        let styles = d.chart.styles();
+        if !styles.is_empty() {
+            body = body
+                .child(dialog::section("Style"))
+                .child(self.chart_styles(d, styles, cx));
+        }
+        body = body.child(dialog::section("Series")).child(series);
         if d.chart.has_axes() {
             body = body
                 .child(dialog::section("Axes"))
@@ -1517,6 +1610,39 @@ mod tests {
         d.pick_range("Sheet1", CellRange::single(CellRef::new(0, 2)));
         d.end_pick(true);
         assert_eq!(d.fields[name].1, "=Sheet1!$C$1");
+    }
+
+    #[test]
+    fn the_dialog_gives_the_chart_a_style_of_its_gallery() {
+        let book = book();
+        let sheet = book.first_sheet();
+        let chart = zcel_io::chart_in_its_style(&chart(&book), &book, sheet);
+        assert_eq!(chart.style, Some(201));
+        assert_eq!(chart.styles().len(), 14, "Excel's gallery");
+        let mut d = ChartDialog::new(DrawingId(1), chart.clone());
+        // Style 2 (202) puts the legend on top, labels the columns and
+        // takes the value axis away.
+        d.set_palette(12);
+        d.set_style(202, &book, sheet);
+        let styled = d.result(&book, sheet).unwrap();
+        assert_eq!(styled.style, Some(202));
+        assert_eq!(styled.palette, 12, "picked before, kept");
+        assert_eq!(styled.legend, Some(LegendPos::Top));
+        assert!(styled.value_axis.deleted && !styled.value_axis.gridlines);
+        assert!(styled.plots[0].series[0].detail.labels.is_some());
+        // Picks after it change the styled chart.
+        d.set_legend(Some(LegendPos::Bottom));
+        let moved = d.result(&book, sheet).unwrap();
+        assert_eq!(moved.legend, Some(LegendPos::Bottom));
+        assert!(moved.value_axis.deleted);
+        // A new kind draws its lines as the gallery's first line style
+        // does, its style the first of that gallery.
+        d.set_type(ChartType::Line);
+        d.adapt_kind(&book, sheet);
+        let lines = d.result(&book, sheet).unwrap();
+        assert_eq!(lines.style, Some(227));
+        assert_eq!(lines.plots[0].series[0].line_width, Some(2.25));
+        assert_eq!(lines.plots[0].series[0].markers, Some(false));
     }
 
     #[test]

@@ -37,7 +37,7 @@ use crate::{Error, Format};
 mod tables;
 pub(crate) use tables::{header_text, with_tables};
 
-mod chart_parts;
+pub(crate) mod chart_parts;
 pub(crate) mod drawings;
 mod pivot_formats;
 pub(crate) mod pivots;
@@ -60,7 +60,11 @@ const CONTENT_TYPES: &str = "[Content_Types].xml";
 const STYLES: &str = "xl/styles.xml";
 const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
 const METADATA: &str = "xl/metadata.xml";
-const THEME: &str = "xl/theme/theme1.xml";
+pub(crate) const THEME: &str = "xl/theme/theme1.xml";
+/// The Office 2013 - 2022 theme, as Excel 365 writes it for a book given
+/// that theme (`Workbook.ApplyTheme`): the theme zcel draws a new book in
+/// (`zcel_core::OFFICE_THEME`, Calibri).
+pub(crate) const OFFICE_2013_THEME: &str = include_str!("package/office-2013-theme.xml");
 const CALC_CHAIN: &str = "xl/calcChain.xml";
 const VBA_PROJECT: &str = "xl/vbaProject.bin";
 

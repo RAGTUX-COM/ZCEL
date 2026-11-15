@@ -54,12 +54,30 @@ fn bare(chart: &Chart) -> Chart {
         }
     };
     clear(&mut chart.title);
-    for plot in &mut chart.plots {
-        for s in &mut plot.series {
-            clear(&mut s.name);
-            clear(&mut s.categories);
-            clear(&mut s.values);
+    // A series' automatic colour, which a part in a style writes out, is
+    // none of its own.
+    let autos: Vec<u32> = chart
+        .all_series()
+        .map(|s| chart.automatic_color(s.index))
+        .collect();
+    let tones = chart.clone();
+    for (s, auto) in chart
+        .plots
+        .iter_mut()
+        .flat_map(|p| &mut p.series)
+        .zip(autos)
+    {
+        clear(&mut s.name);
+        clear(&mut s.categories);
+        clear(&mut s.values);
+        for c in [&mut s.fill, &mut s.line] {
+            if *c == Some(auto) {
+                *c = None;
+            }
         }
+        let count = s.point_fills.len() as u32;
+        s.point_fills
+            .retain(|(i, c)| *c != tones.automatic_point_tone(*i, count).rgb(&tones.accents));
     }
     chart.other_formulas.clear();
     chart
@@ -163,7 +181,19 @@ fn a_new_chart_is_written_and_read_back() {
         .into_iter()
         .filter(|n| n.starts_with("xl/charts/"))
         .collect();
-    assert_eq!(parts, ["xl/charts/chart1.xml"]);
+    // The chart part, and its style and colours parts as Excel writes
+    // them beside a chart in the first style of its kind's gallery.
+    let mine = [
+        "xl/charts/_rels/chart1.xml.rels",
+        "xl/charts/chart1.xml",
+        "xl/charts/colors1.xml",
+        "xl/charts/style1.xml",
+    ];
+    let mut sorted = parts.clone();
+    sorted.sort();
+    assert_eq!(sorted, mine);
+    assert!(text(&out, "xl/charts/style1.xml").contains(r#"id="201""#));
+    assert!(text(&out, "xl/charts/colors1.xml").contains(r#"id="10""#));
     // Nor after the data changed, which its caches follow.
     book.set_input(sheet, "B2".parse().unwrap(), "11").unwrap();
     zcel_io::save(&book, sheet, &out).unwrap();
@@ -172,7 +202,7 @@ fn a_new_chart_is_written_and_read_back() {
             .iter()
             .filter(|n| n.starts_with("xl/charts/"))
             .count(),
-        1
+        4
     );
     assert!(text(&out, "xl/charts/chart1.xml").contains("<c:v>11</c:v>"));
 }
@@ -274,7 +304,7 @@ fn edited_charts_from_a_file_keep_what_zcel_does_not_model() {
 fn chart_parts(path: &Path) -> (Vec<String>, usize) {
     let parts = names(path)
         .into_iter()
-        .filter(|n| n.starts_with("xl/charts/") && n.ends_with(".xml"))
+        .filter(|n| n.starts_with("xl/charts/chart") && n.ends_with(".xml"))
         .collect();
     let types = text(path, "[Content_Types].xml")
         .matches("drawingml.chart+xml")
@@ -416,7 +446,8 @@ fn series_colours_and_axes_edited_in_place_and_saved_again_unchanged() {
     for written in [
         r#"<c:idx val="1"/><c:order val="0"/>"#,
         r#"<c:idx val="0"/><c:order val="1"/>"#,
-        r#"<a:ln w="38100"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#,
+        // In the look of the line style it was written in.
+        r#"<a:ln cap="rnd" w="38100"><a:solidFill><a:srgbClr val="123456"/></a:solidFill><a:round/></a:ln>"#,
         r#"<c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>"#,
         r#"<c:max val="60"/>"#,
         r##"<c:numFmt formatCode="#,##0" sourceLinked="0"/>"##,

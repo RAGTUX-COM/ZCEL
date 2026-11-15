@@ -257,20 +257,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   series' colour and a line's width and markers set, a bar, column or
   slice given a colour of its own, the palette changed (Change Colors),
   and the axes (the secondary value axis too) given titles, written or
-  read from a cell, bounds, a unit, a number format and gridlines. Not
-  editable: Excel's numbered chart styles (`ChartStyle`, which reformat
-  the whole chart; a chart keeps the one it has), the colours of single
+  read from a cell, bounds, a unit, a number format and gridlines, and
+  given a style of Excel's Chart Styles gallery for its kind, which is
+  written as Excel writes it (with the style's part, so Excel reports
+  it). zcel draws what a style shows (legend, data labels, axes,
+  gridlines) and its series' lines and markers, but not its fills,
+  gradients, patterns, shadows, dark backgrounds or fonts. Stacked
+  plots, doughnuts, scatter charts with lines and combinations of plots
+  have no gallery in zcel and keep the style they have. A series' width
+  or markers, or a colour set by hand, on a chart in a style may leave
+  Excel reporting the style as 2. Not editable: the colours of single
   points of lines, areas and scatter series, and the secondary axis'
-  gridlines. A new axis title takes the look of Excel's default style,
-  whatever style the chart has. A range can be picked only on the
+  gridlines. An axis title keeps its own look rather than the style's;
+  a new one takes the look of Excel's default style. A range can be picked only on the
   chart's own sheet, and not as whole rows or columns. A copied sheet's
   chart given another palette before the copy is first saved keeps its
   series' old colours in the file. Luminance changes (`lumMod`,
   `lumOff`) are drawn by scaling red, green and blue, which comes close
-  to Excel's for the palettes' variations. A chart made in zcel, or one
-  whose kind zcel changed, has no style of Excel's, so Excel draws its
-  palette's colours but reports its palette and style as 2.
-  Removing a series whose error bars read cells leaves the chart's other
+  to Excel's for the palettes' variations. A chart of Excel 2007's (no
+  style) stays without one when its kind changes, so Excel reports its
+  palette and style as 2. Removing a series whose error bars read cells leaves the chart's other
   formulas outside series not following moved cells until the file is
   opened again. Changing a chart's kind rewrites its plot area. Data labels,
   trendlines, error bars and a secondary axis stay where the new kind can
@@ -309,10 +315,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Group and Ungroup, Edit Data for a group and for one sparkline, and
   both Clears. zcel selects one range at a time, so sparklines Excel
   would reach with a Ctrl selection have to be grouped or ungrouped in
-  steps. A new book is written with the Office 2007 theme, so the theme
-  colours of a style or the palette open in Excel in that theme's
-  colours rather than the ones zcel shows (a loaded file keeps its
-  theme). The gallery's pictures are small columns, not Excel's lines.
+  steps. The gallery's pictures are small columns, not Excel's lines.
   A pasted copy keeps its group's date range unshifted.
 - **Pivot tables** are refreshed and rearranged in the compact, outline
   and tabular layouts, each field in a form of its own if need be (Field

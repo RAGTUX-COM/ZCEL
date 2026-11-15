@@ -157,6 +157,14 @@ ordinary code changes meet the optimised build before a tag.
   from a cell (`=Sheet1!$C$1`). Axis titles read from cells show the
   cell's text, and stay references through edits and a change of kind;
   a new series takes the chart's palette colour.
+- Edit Chart has Excel's Chart Styles gallery for the chart's kind
+  (Style 1 and on, in Excel's order: 14 for columns, 12 for bars and
+  pies, 13 for lines, 10 for areas, 11 for scatter charts). A style
+  formats the whole chart as Excel's does, written as Excel writes it:
+  fills, lines, effects, text, gridlines, data labels, the legend and
+  which axes show; as from Excel's gallery, colours set by hand go and
+  the palette stays. zcel draws what the style shows and its lines and
+  markers, not its fills and effects.
 - Pivot tables refresh with several value fields down the rows or across
   the top, at any place among the fields there, and with any number of
   column fields, as Excel lays them out. A filter can be set to an item in
@@ -226,6 +234,15 @@ ordinary code changes meet the optimised build before a tag.
   out too dark. An axis title added to a chart from a file is written in
   Excel's default style, so Excel no longer reads the chart as having
   no style or palette.
+- A chart made in zcel, or given another kind, is written in its style
+  (the first of its kind's gallery for a new one) with the style and
+  colours parts Excel writes beside a chart, so Excel reports its style
+  and palette rather than 2. A new scatter chart has gridlines both ways
+  and a new area chart shows blank cells as zero, as Excel's do.
+- A new book is written in the Office 2013 - 2022 theme zcel draws it
+  in, rather than Office 2007's, so the theme colours of cells, tables,
+  sparklines and charts open in Excel as zcel showed them. A file's own
+  theme is kept.
 
 - A workbook's default font (the Normal style's) is kept when it is
   saved: a book in Arial 10, Aptos Narrow or Meiryo no longer saves with

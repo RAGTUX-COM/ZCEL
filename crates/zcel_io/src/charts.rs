@@ -287,6 +287,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         secondary_value_axis: secondary_value_axis.unwrap_or_default(),
         accents,
         palette: zcel_core::chart::palette::DEFAULT_PALETTE,
+        style: None,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
         other_formulas: Vec::new(),
     };

@@ -19,12 +19,15 @@
 //! The elements are written in the order the chart schema (ECMA-376
 //! part 1, `dml-chart.xsd`) gives, which Excel insists on.
 
-use zcel_core::chart::{AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source};
+use zcel_core::chart::{
+    AxisOptions, Chart, ChartType, Grouping, LegendPos, Plot, PlotKind, Series, Source,
+};
 use zcel_core::{Book, DateSystem, SheetId};
 
 use super::{Doc, Tag, children, local, split_element};
 
 mod edits;
+pub(crate) mod styles;
 
 pub(crate) const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -561,6 +564,108 @@ fn plot_area(
 /// A whole chart part for `chart`, on `sheet` of `book`; `None` if none
 /// of its plots is of a kind zcel can write.
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
+    let plain = plain_part(chart, book, sheet)?;
+    // In its style, as Excel writes a new chart, and then as the chart
+    // is where it differs from the style's (its legend, own colours...):
+    // a chart drawn as its style draws it (`styled`) keeps the style.
+    let Some(styled) = chart
+        .style
+        .and_then(|id| styles::restyle(&plain, chart, id, false))
+    else {
+        return Some(plain);
+    };
+    // Its series are the part's, in the places the part has them.
+    let mut placed = chart.clone();
+    if let Some(read) = crate::charts::read(&styled, chart.accents) {
+        for (s, t) in placed
+            .plots
+            .iter_mut()
+            .flat_map(|p| &mut p.series)
+            .zip(read.all_series())
+        {
+            for (mine, theirs) in [
+                (&mut s.name, &t.name),
+                (&mut s.categories, &t.categories),
+                (&mut s.values, &t.values),
+            ] {
+                if let (Some(mine), Some(theirs)) = (mine.as_mut(), theirs) {
+                    mine.slot = theirs.slot;
+                }
+            }
+        }
+    }
+    Some(reconciled(&styled, &placed, book, sheet, chart.palette).unwrap_or(styled))
+}
+
+/// `chart` as its style leaves it, `read` being the chart read from a
+/// part put in the style: how its series are drawn (colours, line
+/// widths, markers, lines left out) and, when the style is picked for it
+/// (`picked`), what it shows (data labels, the legend, which axes and
+/// gridlines show). A style picked from Excel's gallery clears colours set
+/// by hand; a chart of a new kind keeps its own.
+fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
+    let mut out = chart.clone();
+    if picked {
+        out.legend = read.legend;
+        for (axis, theirs) in [
+            (&mut out.category_axis, &read.category_axis),
+            (&mut out.value_axis, &read.value_axis),
+        ] {
+            axis.deleted = theirs.deleted;
+            axis.gridlines = theirs.gridlines;
+        }
+    }
+    for (plot, theirs) in out.plots.iter_mut().zip(&read.plots) {
+        plot.kind = theirs.kind.clone();
+        for (s, t) in plot.series.iter_mut().zip(&theirs.series) {
+            let auto = chart.automatic_color(s.index);
+            let own = |c: Option<u32>| !picked && c.is_some_and(|c| c != auto);
+            if !own(s.fill) {
+                s.fill = t.fill;
+            }
+            if !own(s.line) {
+                s.line = t.line;
+            }
+            if picked {
+                s.point_fills.clone_from(&t.point_fills);
+                s.detail.labels.clone_from(&t.detail.labels);
+            }
+            s.markers = t.markers;
+            s.line_width = t.line_width;
+            s.no_line = t.no_line;
+        }
+    }
+    out
+}
+
+/// The chart as the book has it put in the style `id` (when zcel has it
+/// for the chart's kind) as `part` writes it, and as that style leaves
+/// it (see [`as_styled`]): `picked` when the style is picked from the
+/// gallery, else the chart's own, kept for a new kind.
+pub(crate) fn styled(
+    chart: &Chart,
+    id: u32,
+    picked: bool,
+    book: &Book,
+    sheet: SheetId,
+) -> Option<Chart> {
+    let mut chart = chart.clone();
+    chart.style = Some(id);
+    if picked {
+        // Colours set by hand go, as the gallery takes them away.
+        for s in chart.plots.iter_mut().flat_map(|p| &mut p.series) {
+            s.fill = None;
+            s.line = None;
+            s.point_fills.clear();
+        }
+    }
+    let plain = plain_part(&chart, book, sheet)?;
+    let xml = styles::restyle(&plain, &chart, id, picked)?;
+    let read = crate::charts::read(&xml, chart.accents)?;
+    Some(as_styled(&chart, &read, picked))
+}
+
+fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let data = Data {
         book,
         sheet,
@@ -581,7 +686,7 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
             r#"<c:chartSpace xmlns:c="{c}" xmlns:a="{a}" xmlns:r="{r}">"#,
             r#"<c:date1904 val="{date1904}"/><c:roundedCorners val="0"/>"#,
             r#"<c:chart>{title}<c:autoTitleDeleted val="{deleted}"/>{plot_area}{legend}"#,
-            r#"<c:plotVisOnly val="{visible}"/><c:dispBlanksAs val="gap"/></c:chart>"#,
+            r#"<c:plotVisOnly val="{visible}"/><c:dispBlanksAs val="{blanks}"/></c:chart>"#,
             r#"<c:spPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill>"#,
             r#"<a:ln w="9525"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill></a:ln></c:spPr>"#,
             "</c:chartSpace>"
@@ -592,6 +697,17 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
         date1904 = bool_val(book.date_system() == DateSystem::From1904),
         deleted = bool_val(chart.auto_title_deleted),
         visible = bool_val(chart.visible_only),
+        // Excel's new area chart takes blank cells as zero, its others
+        // leave gaps.
+        blanks = if chart
+            .plots
+            .first()
+            .is_some_and(|p| matches!(p.kind, PlotKind::Area { .. }))
+        {
+            "zero"
+        } else {
+            "gap"
+        },
         title = title,
         plot_area = plot_area,
         legend = legend,
@@ -915,9 +1031,48 @@ fn title_is(title: Option<&Source>) -> TitleIs {
 }
 
 /// `xml`, a chart part the file had, changed to show `chart`; `None` if
-/// it already does, or cannot be read. `palette` is the one the file's
-/// colours part names for it.
+/// it already does, or cannot be read. `palette` and `style` are the ones
+/// the file's colours and style parts name for it. A chart given another
+/// style, or another kind, is formatted throughout in its style (see
+/// [`styles::restyle`]) once its plots are what it shows.
 pub(crate) fn patched(
+    xml: &str,
+    chart: &Chart,
+    book: &Book,
+    sheet: SheetId,
+    palette: u32,
+    style: Option<u32>,
+) -> Option<String> {
+    let edited = reconciled(xml, chart, book, sheet, palette);
+    let kinds = |c: &Chart| {
+        c.plots
+            .iter()
+            .map(|p| (ChartType::of(&p.kind), p.secondary))
+            .collect::<Vec<_>>()
+    };
+    let rekinded =
+        crate::charts::read(xml, chart.accents).is_some_and(|was| kinds(&was) != kinds(chart));
+    // A style given shows what it shows; a chart of a new kind keeps
+    // what it showed, in its style.
+    let restyled = chart
+        .style
+        .filter(|id| styles::has_style(chart, *id) && (style != Some(*id) || rekinded))
+        .and_then(|id| {
+            let given = style != Some(id) && !rekinded;
+            styles::restyle(edited.as_deref().unwrap_or(xml), chart, id, given)
+        });
+    match restyled {
+        Some(styled) => {
+            Some(reconciled(&styled, chart, book, sheet, chart.palette).unwrap_or(styled))
+        }
+        None => edited,
+    }
+}
+
+/// `xml`, a chart part, changed to show `chart` where it does not; `None`
+/// if it already does, or cannot be read. `palette` is the one the part's
+/// colours part names.
+fn reconciled(
     xml: &str,
     chart: &Chart,
     book: &Book,
@@ -1219,7 +1374,7 @@ mod tests {
     /// The chart a part reads back as, less the caches and slots that
     /// writing adds.
     fn read_back(xml: &str) -> Chart {
-        let mut chart = crate::charts::read(xml, zcel_core::chart::OFFICE_2007_ACCENTS).unwrap();
+        let mut chart = crate::charts::read(xml, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         strip(&mut chart);
         chart
     }
@@ -1238,12 +1393,30 @@ mod tests {
         clear(&mut chart.category_axis.title);
         clear(&mut chart.value_axis.title);
         clear(&mut chart.secondary_value_axis.title);
-        for plot in &mut chart.plots {
-            for s in &mut plot.series {
-                clear(&mut s.name);
-                clear(&mut s.categories);
-                clear(&mut s.values);
+        // A series' automatic colour, which a part in a style writes out,
+        // is none of its own.
+        let autos: Vec<u32> = chart
+            .all_series()
+            .map(|s| chart.automatic_color(s.index))
+            .collect();
+        let tones = chart.clone();
+        for (s, auto) in chart
+            .plots
+            .iter_mut()
+            .flat_map(|p| &mut p.series)
+            .zip(autos)
+        {
+            clear(&mut s.name);
+            clear(&mut s.categories);
+            clear(&mut s.values);
+            for c in [&mut s.fill, &mut s.line] {
+                if *c == Some(auto) {
+                    *c = None;
+                }
             }
+            let count = s.point_fills.len() as u32;
+            s.point_fills
+                .retain(|(i, c)| *c != tones.automatic_point_tone(*i, count).rgb(&tones.accents));
         }
     }
 
@@ -1571,6 +1744,9 @@ mod tests {
             chart.category_axis.reversed = true;
             let xml = part(&chart, &book, s()).unwrap();
             check_order(&xml);
+            // The style is the style part's, beside the chart part.
+            assert_eq!(chart.style, chart.first_style());
+            chart.style = None;
             if kind == ChartType::Pie {
                 // A pie has no axes to write.
                 chart.category_axis = AxisOptions::default();
@@ -1624,6 +1800,7 @@ mod tests {
             .unwrap();
         let xml = part(&literal, &book, s()).unwrap();
         assert!(xml.contains("<c:tx><c:v>Plan</c:v></c:tx>"));
+        literal.style = None;
         assert_eq!(read_back(&xml), literal);
     }
 
@@ -1638,7 +1815,7 @@ mod tests {
 
     #[test]
     fn an_untouched_chart_is_left_alone() {
-        assert_eq!(patched(EXCEL, &excel(), &book(), s(), 10), None);
+        assert_eq!(patched(EXCEL, &excel(), &book(), s(), 10, None), None);
     }
 
     #[test]
@@ -1647,7 +1824,7 @@ mod tests {
         chart
             .set_series_input(0, SeriesPart::Values, "=Sheet1!$C$2:$C$4")
             .unwrap();
-        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
         let cache = r#"<c:formatCode>General</c:formatCode><c:ptCount val="3"/>"#;
         assert_eq!(
             out,
@@ -1660,7 +1837,7 @@ mod tests {
             ),
             "nothing else changes"
         );
-        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10, None), None);
     }
 
     /// Excel writes `Sheet1!#REF!` for a range whose cells are gone, and
@@ -1673,7 +1850,7 @@ mod tests {
                 f => f.to_owned(),
             })
             .unwrap();
-        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
         assert!(out.contains(
             r#"<c:f>Sheet1!#REF!</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>#REF!</c:v></c:pt></c:strCache>"#
         ));
@@ -1682,7 +1859,7 @@ mod tests {
         ));
         // A formula with no cache after it gets none.
         assert!(out.contains("<c:f>Sheet1!$B$1</c:f></c:strRef>"));
-        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10, None), None);
     }
 
     #[test]
@@ -1690,7 +1867,7 @@ mod tests {
         let mut chart = excel();
         chart.set_title("Sales & costs");
         chart.legend = Some(LegendPos::Bottom);
-        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
         check_order(&out);
         // The title's font and the legend's stay.
         assert!(out.contains(r#"<a:defRPr sz="1400" b="1"/>"#));
@@ -1703,12 +1880,16 @@ mod tests {
         let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         assert_eq!(read.title_input(), "Sales & costs");
         assert_eq!(read.legend, Some(LegendPos::Bottom));
-        assert_eq!(patched(&out, &chart, &book(), s(), 10), None, "settled");
+        assert_eq!(
+            patched(&out, &chart, &book(), s(), 10, None),
+            None,
+            "settled"
+        );
 
         // Taken away, then put back.
         chart.set_title("");
         chart.legend = None;
-        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
         check_order(&out);
         assert!(!out.contains("<c:title>"));
         assert!(out.contains(r#"<c:autoTitleDeleted val="1"/>"#));
@@ -1717,7 +1898,7 @@ mod tests {
         assert_eq!((read.title, read.legend), (None, None));
         chart.set_title("Back");
         chart.legend = Some(LegendPos::Top);
-        let again = patched(&out, &chart, &book(), s(), 10).unwrap();
+        let again = patched(&out, &chart, &book(), s(), 10, None).unwrap();
         check_order(&again);
         let read = crate::charts::read(&again, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         assert_eq!(read.title_input(), "Back");
@@ -1728,7 +1909,7 @@ mod tests {
     fn a_new_kind_rewrites_the_plot_area_only() {
         let mut chart = excel();
         chart.set_type(ChartType::Line);
-        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
         check_order(&out);
         assert!(out.contains("<c:lineChart>") && !out.contains("<c:barChart>"));
         // The plot area's layout and fill, and all outside it, stay.
@@ -1746,11 +1927,11 @@ mod tests {
         assert_eq!(read.chart_type(), Some(ChartType::Line));
         // Saving again changes nothing, and a range moved afterwards is
         // patched where the new part has it.
-        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10, None), None);
         chart
             .set_series_input(0, SeriesPart::Categories, "=Sheet1!$A$2:$A$3")
             .unwrap();
-        let moved = patched(&out, &chart, &book(), s(), 10).unwrap();
+        let moved = patched(&out, &chart, &book(), s(), 10, None).unwrap();
         assert!(moved.contains("<c:f>Sheet1!$A$2:$A$3</c:f>"));
         assert!(moved.contains("<c:f>Sheet1!$B$2:$B$4</c:f>"));
         assert!(moved.contains("<c:f>Sheet1!$A$1</c:f>"));
@@ -1774,7 +1955,7 @@ mod tests {
         let to = |kind: ChartType| {
             let mut chart = was.clone();
             chart.set_type(kind);
-            let out = patched(SCATTER, &chart, &book(), s(), 10).unwrap();
+            let out = patched(SCATTER, &chart, &book(), s(), 10, None).unwrap();
             check_order(&out);
             let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
             assert_eq!(
@@ -1782,7 +1963,7 @@ mod tests {
                 chart.plots[0].series[0].extras
             );
             assert_eq!(
-                patched(&out, &chart, &book(), s(), 10),
+                patched(&out, &chart, &book(), s(), 10, None),
                 None,
                 "{kind:?} settled"
             );
@@ -1823,13 +2004,13 @@ mod tests {
         assert_eq!(chart.other_formulas.len(), 1, "the error bars' range");
         // The cells the error bars read moved.
         chart.other_formulas[0].1 = "Sheet1!$E$2:$E$4".to_owned();
-        let out = patched(EXCEL, &chart, &book(), s(), 10).unwrap();
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
         check_order(&out);
         assert!(out.contains(
             r#"<c:errBars><c:errDir val="y"/><c:errBarType val="both"/><c:errValType val="cust"/><c:plus><c:numRef><c:f>Sheet1!$E$2:$E$4</c:f>"#
         ));
         assert!(out.contains(r#"<c:dLbls><c:showVal val="1"/></c:dLbls>"#));
-        assert_eq!(patched(&out, &chart, &book(), s(), 10), None);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10, None), None);
     }
 
     #[test]
@@ -1838,7 +2019,7 @@ mod tests {
         let mut chart = crate::charts::read(&xml, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         chart.legend = None;
         chart.set_title("Plain");
-        let out = patched(&xml, &chart, &book(), s(), 10).unwrap();
+        let out = patched(&xml, &chart, &book(), s(), 10, None).unwrap();
         assert!(out.contains(&format!(r#"<c:tx xmlns:c="{CHART_NS}">"#)));
         let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         assert_eq!(read.title_input(), "Plain");
@@ -1887,22 +2068,35 @@ mod tests {
         pie.set_palette(14);
         let slices = part(&pie, &book, s()).unwrap();
         check_order(&slices);
-        for kept in [
-            r#"<c:dPt><c:idx val="0"/><c:spPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="65000"/>"#,
-            r#"<c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:schemeClr val="accent1"/>"#,
-            r#"<c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:schemeClr val="accent1"><a:tint val="65000"/>"#,
-        ] {
-            assert!(slices.contains(kept), "{kept}");
+        // (In the look of the style's slices: Excel's `bubble3D` before
+        // the fill, a line around it after.)
+        let first = slices.split("</c:ser>").next().unwrap();
+        let dpts: Vec<&str> = first.split("<c:dPt>").skip(1).collect();
+        assert_eq!(dpts.len(), 3);
+        for (dpt, (idx, fill)) in dpts.iter().zip([
+            (
+                "0",
+                r#"<a:solidFill><a:schemeClr val="accent1"><a:shade val="65000"/>"#,
+            ),
+            ("1", r#"<a:solidFill><a:schemeClr val="accent1"/>"#),
+            (
+                "2",
+                r#"<a:solidFill><a:schemeClr val="accent1"><a:tint val="65000"/>"#,
+            ),
+        ]) {
+            assert!(
+                dpt.starts_with(&format!(r#"<c:idx val="{idx}"/>"#)),
+                "{dpt}"
+            );
+            assert!(dpt.contains(&format!("<c:spPr>{fill}")), "{dpt}");
         }
         // A new kind keeps the title read from the cell.
         chart.set_type(ChartType::Line);
         let lines = part(&chart, &book, s()).unwrap();
         assert!(lines.contains("<c:strRef><c:f>Sheet1!$C$1</c:f>"));
-        assert!(
-            lines.contains(
-                r#"<a:ln><a:solidFill><a:schemeClr val="accent1"><a:shade val="76000"/>"#
-            )
-        );
+        assert!(lines.contains(
+            r#"cap="rnd"><a:solidFill><a:schemeClr val="accent1"><a:shade val="76000"/>"#
+        ));
     }
 
     #[test]

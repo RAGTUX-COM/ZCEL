@@ -3070,10 +3070,10 @@ something zcel does (as opposed to a format that cannot hold it).
   plain; phonetic guides are dropped when the text is edited; the
   editor's drawing was checked by tests of its runs and measurements,
   not by eye.
-- **M** Chart style and colours: Excel's numbered styles, Change Colors,
+- **M** ~~Chart style and colours: Excel's numbered styles, Change Colors,
   per-point colours, the secondary value axis, axis titles read from
-  cells (0.2-B chart editing). Update 2026-11-15: all but the numbered
-  styles done. Excel 365 for Windows was asked what each writes and
+  cells (0.2-B chart editing).~~ Done 2026-11-15. Update 2026-11-15: all
+  but the numbered styles done. Excel 365 for Windows was asked what each writes and
   draws (COM, probe scripts kept out of the repo, `Chart.Export` and
   `ForeColor.RGB`). An axis title set by `AxisTitle.Formula` is a
   `strRef` in the title's `tx` with the cell's text cached; a point
@@ -3132,20 +3132,77 @@ something zcel does (as opposed to a format that cannot hold it).
   `a_palette_point_colours_and_axis_titles_from_cells_are_written_whole`,
   `a_secondary_axis_written_afresh_has_its_title_bounds_unit_and_format`
   and `the_dialog_sets_the_palette_point_colours_and_the_secondary_axis`.
-  Left: Excel's numbered chart styles (`ChartStyle` 201 and on, the
-  `cs:chartStyle` part, and the formatting each writes over the whole
-  chart: style 209 gives the series gradient fills and shadows and the
-  title another font; set through COM it keeps a colour set by hand,
-  where the gallery is said to clear it, which was not checked); colours
-  of single points of lines, areas and scatter series; the secondary
-  axis' gridlines; a new axis title takes the default style's look
-  whatever the chart's style; a change of kind still drops the points'
+  Update 2026-11-15, the numbered styles and a new book's theme: Excel
+  365 for Windows was asked what each style of each kind's Chart Styles
+  gallery writes, the gallery driven through UI Automation and
+  `ChartStyle` read after each pick (probe scripts kept out of the
+  repo). The galleries do not run on: columns 201 to 203, 205 to 213,
+  215 and 340; bars 216 to 225, 339 and 341; lines 227, 228, 230 to 237,
+  239, 332 and 342; pies 251 to 261 and 344; areas 276 to 284 and 346;
+  scatter charts 240 to 246, 248 to 250 and 343. A new chart takes the
+  first (stacked plots 297, lines with markers 332). A style formats the
+  whole chart (fills, lines, effects, text, gridlines, data labels, the
+  legend, which axes show, gaps, markers) and has a `cs:chartStyle` part
+  beside it; Excel reads `ChartStyle` and `ChartColor` back only from a
+  part formatted so with that part (zcel's charts had neither and read
+  2; Excel's own scatter chart in style 246 reads 2 once saved). Picked
+  from the gallery a style clears colours set by hand and keeps the
+  palette (COM's `ChartStyle` keeps both); a change of kind keeps the
+  style. Excel made a chart of each kind in each style of its gallery
+  (`chart-styles.xlsx`, `make-chart-styles.ps1`), which zcel builds in:
+  `chart_parts/styles.rs` puts a part in a style by taking each
+  element's look from Excel's chart of the same kind and style, series
+  and slices in the tones their palette gives them, and a style picked
+  also shows what it shows. `Chart::style` is read from the style part
+  and `zcel_core::chart::styles` holds the galleries; Edit Chart has a
+  Style row (Style 1 and on, as Excel names them) giving the chart a
+  style through `zcel_io::chart_in_style`; a new chart, and one given a
+  new kind, is drawn as its style draws it (`chart_in_its_style`) and
+  written in it with its style and colours parts (`write_styles`); a new
+  kind keeps a style its gallery has and otherwise takes its first. A new
+  scatter chart has gridlines both ways and a new area chart takes blank
+  cells as zero, as Excel's do. A new book is now written in the Office
+  2013 - 2022 theme zcel draws it in, as Excel 365 writes that theme for
+  a book given it (`Workbook.ApplyTheme`, which leaves out
+  `defaultThemeVersion`; `theme-office-2013.xlsx`,
+  `make-new-book-theme.ps1`), rather than the writer's Office 2007
+  theme; Excel 365's own new book is in the 2023 Office theme (Aptos
+  Narrow, accent 1 `#156082`), but zcel keeps Calibri 11, as the default
+  font work decided, and that is the 2013 theme's font. A file's own
+  theme stays when the book is saved into it.
+  `a_style_picked_formats_the_chart_as_excel_does` gives each of Excel's
+  72 charts the next style of its gallery and finds Excel's chart part
+  of that style; `a_new_chart_is_in_its_kinds_first_style_as_excels`
+  finds Excel's new chart of each kind;
+  `a_style_from_the_gallery_clears_colours_set_by_hand` matches Excel's
+  gallery on a chart with colours set by hand
+  (`chart-styles-gallery-src.xlsx`, `chart-styles-gallery.xlsx`); also
+  `a_new_book_is_written_in_the_theme_it_is_drawn_in`, three tests in
+  `chart/styles.rs`, two in `chart_parts/styles.rs` and
+  `the_dialog_gives_the_chart_a_style_of_its_gallery`. Excel 365 for
+  Windows opens zcel's `new-book-theme`, `chart-styles-new`,
+  `chart-styles-fourth`, `chart-styles-picked`, `chart-styles-gallery`
+  and `chart-styles-kind` (`write_files_for_excel`) without repair and
+  reads back every chart's style and palette as zcel wrote them (but the
+  scatter chart in 246, as for Excel's own), and the new book's accents
+  and Calibri 11.
+  Left: zcel draws what a style shows and how it draws lines and
+  markers, but not its fills, gradients, patterns, shadows, dark
+  backgrounds or fonts; kinds without a gallery in zcel (stacked plots,
+  doughnuts, scatter charts with lines, combinations of plots) keep the
+  style they have, and a chart without one (Excel 2007's) stays without
+  through a change of kind; a series' width or markers set in Edit Chart,
+  or a colour set by hand, on a chart in a style is written as set,
+  which may leave Excel reading the style as 2; an axis title keeps its
+  look rather than the style's (a new one takes the default style's);
+  colours of single points of lines, areas and scatter series; the
+  secondary axis' gridlines; a change of kind still drops the points'
   colours; a copied sheet's chart given another palette before its first
   save keeps the old colours in the file; `lumMod` and `lumOff` are drawn
   in RGB rather than Excel's HSL, close for the palettes' variations; a
-  chart zcel made has no style part, so Excel draws its palette's
-  colours but reads its `ChartColor` and `ChartStyle` as 2, as it does
-  for a chart of Excel's whose kind zcel changed.
+  book read from a file and written afresh rather than into it takes the
+  2013 theme; Excel's Chart Styles gallery was driven by UI Automation,
+  its Change Colors and Quick Layout were not.
 - **M** ~~Dialogs Excel has and zcel lacks: Allow Edit Ranges, a Custom
   Filter dialog, filter by colour and icon from the menu, Row Height and
   Column Width (0.2-B, M1, M2).~~ Done 2026-11-15. Format > Row >
@@ -3255,10 +3312,11 @@ something zcel does (as opposed to a format that cannot hold it).
   order of groups in the file (Excel puts a new one first) and of
   sparklines in a merged group; the gallery's pictures are columns, not
   Excel's lines; Excel's own wording of the Edit Data refusals (its
-  dialog could not be typed into through UI Automation); and a new
-  book is written with the Office 2007 theme the writer carries, so
-  theme colours zcel shows in the 2013 theme open in Excel in the older
-  colours (a file's own theme is kept).
+  dialog could not be typed into through UI Automation); ~~a new book
+  is written with the Office 2007 theme the writer carries, so theme
+  colours zcel shows in the 2013 theme open in Excel in the older
+  colours~~ (done 2026-11-15 with the chart styles: a new book is
+  written in the Office 2013 - 2022 theme zcel draws).
 - **S** ~~Keyboard navigation in the in-window menu bar; the CSV import
   prompt for locale decimals and day-first dates and a UTF-8 BOM option
   (M3, M2).~~ Done 2026-11-15. The menus (`workbook/menu.rs`) take the

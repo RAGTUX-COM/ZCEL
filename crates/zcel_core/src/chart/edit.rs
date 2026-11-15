@@ -276,6 +276,13 @@ impl Chart {
         if pie && self.legend.is_none() {
             self.legend = Some(LegendPos::Right);
         }
+        // A style stays when the new kind's gallery has it, as Excel's
+        // does; else the chart takes the first of that gallery, so that
+        // the part written for it says how it is formatted. A chart
+        // without one stays without.
+        if self.style.is_some() {
+            self.style = self.gallery_style();
+        }
     }
 
     /// What the chart has that a chart of `kind` cannot, and changing to
@@ -1031,8 +1038,17 @@ impl Book {
             // Excel 2013 on: a legend below when there is more than one
             // thing to tell apart.
             legend: (several || kind == ChartType::Pie).then_some(LegendPos::Bottom),
+            // A scatter chart's x axis has gridlines too, as Excel's style
+            // for it gives them.
+            category_axis: if kind == ChartType::Scatter {
+                gridlines.clone()
+            } else {
+                AxisOptions::default()
+            },
             value_axis: gridlines,
             accents: self.chart_accents(),
+            // The first style of its kind's gallery, as Excel's new chart.
+            style: crate::chart::styles::first_style(&kind.plot_kind()),
             ..Chart::default()
         })
     }
