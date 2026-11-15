@@ -119,7 +119,10 @@ impl Workbook {
     /// Opens the form for a new name (defined as the selection) or for
     /// the selected name.
     fn start_name_form(&mut self, edit: bool, cx: &mut Context<Self>) {
-        let definition = self.state.selection_definition();
+        let locale = self.state.formula_locale();
+        let definition = locale
+            .localize(&self.state.selection_definition())
+            .into_owned();
         self.edit_name_dialog(cx, |d| {
             d.error = None;
             let existing = edit
@@ -129,7 +132,7 @@ impl Workbook {
                 Some(n) => NameForm {
                     editing: Some((n.name.clone(), n.scope)),
                     name: TextBuffer::new(n.name.clone()),
-                    refers_to: TextBuffer::new(format!("={}", n.formula)),
+                    refers_to: TextBuffer::new(format!("={}", locale.localize(&n.formula))),
                     scope: n.scope,
                     field: Field::Name,
                 },
@@ -150,7 +153,13 @@ impl Workbook {
             return;
         };
         let name = form.name.text().trim().to_owned();
-        let refers_to = form.refers_to.text().trim().to_owned();
+        // Typed in the formula language, kept in the invariant form.
+        let typed = form.refers_to.text().trim();
+        let refers_to = self
+            .state
+            .formula_locale()
+            .delocalize(typed.strip_prefix('=').unwrap_or(typed))
+            .into_owned();
         let (scope, editing) = (form.scope, form.editing.clone());
         if refers_to.trim_start_matches('=').is_empty() {
             self.edit_name_dialog(cx, |d| {
@@ -400,6 +409,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let d = self.names.dialog.as_ref()?;
+        let locale = self.state.formula_locale();
         let header = div()
             .flex()
             .px_2()
@@ -439,7 +449,10 @@ impl Workbook {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_color(colors::muted())
-                            .child(SharedString::from(format!("={}", n.formula))),
+                            .child(SharedString::from(format!(
+                                "={}",
+                                locale.localize(&n.formula)
+                            ))),
                     )
                     .child(
                         div()

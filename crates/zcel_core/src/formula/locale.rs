@@ -253,7 +253,17 @@ impl FormulaLocale {
             Self::NlNl => locale_names::NL,
             Self::PtPt => locale_names::PT,
             Self::PtBr => locale_names::PT_BR,
-            _ => &[],
+            Self::SvSe => locale_names::SV,
+            Self::DaDk => locale_names::DA,
+            Self::NbNo => locale_names::NB,
+            Self::FiFi => locale_names::FI,
+            Self::PlPl => locale_names::PL,
+            Self::RuRu => locale_names::RU,
+            Self::CsCz => locale_names::CS,
+            Self::HuHu => locale_names::HU,
+            // Excel keeps the English names in Japanese, Chinese and
+            // Korean.
+            Self::EnUs | Self::JaJp | Self::ZhCn | Self::KoKr => &[],
         }
     }
 

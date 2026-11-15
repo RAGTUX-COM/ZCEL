@@ -1030,7 +1030,8 @@ lost; see M0):
   validation) take invariant formulas; plain numbers typed into cells
   keep a decimal point; error spellings and array separators outside
   the six languages are unverified, and no language has been checked
-  against a localised Excel.
+  against a localised Excel. The names in eight more languages and the
+  dialogs came on 2026-11-15 (the formula localisation item in 0.2-C).
 
 ### M5. Stay fast: scale and performance
 
@@ -2379,7 +2380,44 @@ would do.
 - **M** Formula localisation (M4): function names in the remaining twelve
   languages, localised formulas in the names, conditional format and
   validation dialogs, and a check against a localised Excel for at least
-  German and French.
+  German and French. Done 2026-11-15 except the check:
+  - function names (and TRUE/FALSE) for Swedish, Danish, Norwegian,
+    Finnish, Polish, Russian, Czech and Hungarian, from LibreOffice's
+    translations (`translations` at 9c82ddc) as before, with the headings
+    of Microsoft's function reference in each language taken over
+    LibreOffice's where they differ and fill its gaps
+    (`tools/formula_names/microsoft.py` writes
+    `tools/formula_names/microsoft/<lang>.tsv`; a heading that gives a
+    name another function has is taken for a slip). LibreOffice has no
+    Czech names, so Czech has Microsoft's alone (115 functions). Of
+    Microsoft's articles, 271 Swedish, 229 Danish, 280 Norwegian, 115
+    Finnish and 384 Czech were read before the site refused further
+    requests; Polish, Russian and Hungarian were not read, and their
+    names are LibreOffice's, unchecked. Where both give a localised name
+    they mostly agree (Swedish 117 of 125, Danish 158 of 169, Norwegian
+    171 of 195, Finnish 84 of 91), and Microsoft's is taken for the rest;
+    a further 89 names in these four that Microsoft's headings leave in
+    English keep LibreOffice's, unchecked. Microsoft's added, among
+    others, Swedish SANT/FALSKT and XLETAUPP, where LibreOffice has
+    TRUE/FALSE and LETAMATRIS; LibreOffice names Excel could not have
+    (`SAMMANFOGA_EXCEL` for CONCAT) are dropped. Japanese,
+    Chinese and Korean keep the English names, as Excel does there.
+  - the Name Manager (its list, Refers to), the conditional format bar and
+    rules list, and the validation dialog show formulas in the formula
+    language and store what is typed in the invariant form.
+  - `tools/oracle/windows/formula-local.ps1` has a localised Excel write
+    every function and the cases in `formula-local-cases.txt` through
+    `Formula2Local`, and the ignored test `matches_a_localised_excel`
+    compares zcel with its output. Run here on the English Excel 365
+    (build 20527) it passes; this machine has no German or French
+    language pack (Office UI, help and editing languages are en-US only),
+    so the German and French check is still to be run where one is
+    installed.
+  Left: that check; error values in the eight new languages (neither
+  source was read for them, so they stay English); the Microsoft
+  articles not yet read, Polish, Russian and Hungarian above all; list
+  items typed in a validation rule keep `,` between them; Find still
+  shows and takes the invariant form.
 
 ### 0.2-D. Platform and distribution
 

@@ -66,6 +66,13 @@ pull request to build its artefacts regardless.
   use the lookup indexes instead of reading every cell each time: a
   column of 1,000 such formulas over 100,000 rows recalculates in 20 to
   200 ms instead of 8 to 22 s.
+- Function names and TRUE/FALSE in the formula language for Swedish,
+  Danish, Norwegian, Finnish, Polish, Russian, Czech and Hungarian, from
+  LibreOffice's translations checked against Microsoft's function
+  reference in each language (Czech from Microsoft's alone). The Name
+  Manager, the conditional format bar and rules list, and the data
+  validation dialog now show and take formulas in the formula language
+  too, storing them in the en-US form as cells do.
 
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel

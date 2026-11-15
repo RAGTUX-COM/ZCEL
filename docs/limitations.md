@@ -99,17 +99,26 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel in every case tried.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
-- **Formula language.** Only the cell editor and formula bar translate
-  formulas. The Name Manager, conditional formatting, data validation and
-  Find take and show en-US formulas. Function names are localised for
-  German, French, Spanish, Italian, Dutch and Portuguese only; the other
-  supported languages get the separators but English names. Argument
-  names in hints, structured-reference specifiers (`#Headers`) and the
-  newer error values (`#SPILL!`, `#CALC!`) stay English. Plain numbers
-  typed into cells still need a decimal point. None of this has
-  been checked against a localised Excel: the function names come from
-  LibreOffice's translations, and a name or separator may differ from
-  what Excel accepts in that language.
+- **Formula language.** The cell editor, formula bar, Name Manager,
+  conditional formatting and data validation translate formulas; Find
+  takes and shows en-US formulas, and the items of a validation list
+  typed in the dialog are still split by `,`. Function names are
+  localised for German, French, Spanish, Italian, Dutch, Portuguese,
+  Swedish, Danish, Norwegian, Finnish, Polish, Russian, Czech and
+  Hungarian (Japanese, Chinese and Korean keep the English names, as
+  Excel does). Error values are localised for the first six only; the
+  other eight show and take them in English. Czech has only the 115
+  names Microsoft's reference gave before its site stopped answering, so
+  common functions such as VLOOKUP may still be English there. Argument names in hints,
+  structured-reference specifiers (`#Headers`) and the newer error values
+  (`#SPILL!`, `#CALC!`) stay English. Plain numbers typed into cells
+  still need a decimal point. None of this has been checked against a
+  localised Excel: the names come from LibreOffice's translations and the
+  headings of Microsoft's function reference (Polish, Russian and
+  Hungarian from LibreOffice's alone), and a name or separator may differ
+  from what Excel accepts in that language.
+  `tools/oracle/windows/formula-local.ps1` makes the comparison on a
+  machine with a localised Excel.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
 - **CELL("row")** without a reference returns the formula's own cell, where

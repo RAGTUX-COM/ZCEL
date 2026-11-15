@@ -11,17 +11,30 @@ localised names to match Excel's, so they are the names users of those
 languages type; OVERRIDES puts Excel's name back where LibreOffice's
 differs (checked against Microsoft's function reference in that language).
 
+Where tools/formula_names/microsoft/<lang>.tsv exists (written by
+microsoft.py from the headings of Microsoft's function reference in that
+language), its names are taken over LibreOffice's, and fill in functions
+LibreOffice leaves in English; OVERRIDES still has the last word. A
+LibreOffice name Excel could not have (lower-case letters, `_`) is left
+out. Czech has no LibreOffice names, so its table is Microsoft's alone.
+Japanese, Chinese and Korean are not listed: Excel keeps the English
+names there, as LibreOffice and Microsoft's reference in those languages
+do.
+
     python3 tools/formula_names/generate.py <dir> \
         > crates/zcel_core/src/formula/locale_names.rs
 
 where <dir> holds one folder per language (`de`, `fr`, `es`, `it`, `nl`,
-`pt`, `pt-BR`), each with that language's `formula/messages.po` saved as
+`pt`, `pt-BR`, `sv`, `da`, `nb`, `fi`, `pl`, `ru`, `cs`, `hu`), each with that language's `formula/messages.po` saved as
 `messages.po` and `scaddins/messages.po` saved as `scaddins.po`. Only functions
 zcel knows (the list in crates/zcel_core/src/formula/editing.rs) are
 written, and only names that differ from the English one. Names that
 would make translation ambiguous (two functions with one localised name,
 or a localised name that is another function's English name) are left
 out, and reported on stderr.
+
+locale_names.rs was last written on 2026-11-15 from the translations at
+commit 9c82ddccb523e20fda8d5a855260f97d535bdeb3.
 """
 
 import os
@@ -36,7 +49,34 @@ LANGUAGES = [
     ("nl", "NL"),
     ("pt", "PT"),
     ("pt-BR", "PT_BR"),
+    ("sv", "SV"),
+    ("da", "DA"),
+    ("nb", "NB"),
+    ("fi", "FI"),
+    ("pl", "PL"),
+    ("ru", "RU"),
+    ("cs", "CS"),
+    ("hu", "HU"),
 ]
+
+# The language of Microsoft's reference for each of LANGUAGES.
+MICROSOFT = {
+    "de": "de-de",
+    "fr": "fr-fr",
+    "es": "es-es",
+    "it": "it-it",
+    "nl": "nl-nl",
+    "pt": "pt-pt",
+    "pt-BR": "pt-br",
+    "sv": "sv-se",
+    "da": "da-dk",
+    "nb": "nb-no",
+    "fi": "fi-fi",
+    "pl": "pl-pl",
+    "ru": "ru-ru",
+    "cs": "cs-cz",
+    "hu": "hu-hu",
+}
 
 # Excel's names where LibreOffice's translation differs.
 OVERRIDES = {
@@ -118,6 +158,21 @@ def read_po(path, wanted=lambda ctxt: ctxt == "RID_STRLIST_FUNCTION_NAMES"):
     return out
 
 
+def read_microsoft(lang):
+    """{English: local} from microsoft/<lang>.tsv, or {} without one."""
+    path = os.path.join(HERE, "microsoft", MICROSOFT[lang] + ".tsv")
+    if not os.path.exists(path):
+        return {}
+    out = {}
+    for line in open(path, encoding="utf-8"):
+        line = line.rstrip("\n")
+        if line and not line.startswith("#"):
+            english, local = line.split("\t")
+            if not english.startswith("#"):
+                out[english] = local
+    return out
+
+
 def rust_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -137,13 +192,16 @@ def main():
     print("//! (<https://mozilla.org/MPL/2.0/>). This file, as a work derived from")
     print("//! them, is covered by the MPL 2.0 as well.")
     print("//!")
-    print("//! A few names are corrected to Excel's where LibreOffice's differ.")
+    print("//! Names in Microsoft's function reference for a language are taken over")
+    print("//! LibreOffice's where the two differ (`tools/formula_names/microsoft/`),")
+    print("//! and a few are corrected to Excel's by hand. Czech names come from")
+    print("//! Microsoft's reference alone.")
     print("//!")
     print("//! Each table pairs an English (invariant) name with the localised one,")
     print("//! sorted by the English name; functions missing from a table keep")
     print("//! their English name in that language.")
     print()
-    for lang, ident in LANGUAGES:
+    for n, (lang, ident) in enumerate(LANGUAGES):
         po = read_po(os.path.join(root, lang, "messages.po"))
         po.update(
             read_po(
@@ -151,6 +209,29 @@ def main():
                 lambda ctxt: ctxt.startswith("ANALYSIS_FUNCNAME_"),
             )
         )
+        po = {
+            k: v
+            for k, v in po.items()
+            if v == v.upper() and "_" not in v
+        }
+        microsoft = read_microsoft(lang)
+        for name, local in microsoft.items():
+            # A heading naming the function as another one is named, by
+            # either source, is taken for a slip in the heading.
+            clash = [
+                other
+                for other in known
+                if other != name
+                and local in (po.get(other), microsoft.get(other))
+            ]
+            if clash:
+                print(
+                    f"{lang}: not taking Microsoft's {name} -> {local}"
+                    f" (also {', '.join(sorted(clash))})",
+                    file=sys.stderr,
+                )
+                continue
+            po[name] = local
         po.update(OVERRIDES.get(lang, {}))
         pairs = {}
         for name in functions:
@@ -182,7 +263,8 @@ def main():
         for name in sorted(pairs):
             print(f"    ({rust_str(name)}, {rust_str(pairs[name])}),")
         print("];")
-        print()
+        if n + 1 < len(LANGUAGES):
+            print()
 
 
 if __name__ == "__main__":

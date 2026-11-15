@@ -984,6 +984,12 @@ impl GridState {
             .localize_input(self.input(self.active).unwrap_or_default())
     }
 
+    /// The language formulas are shown and typed in, for the dialogs
+    /// that take formulas.
+    pub fn formula_locale(&self) -> FormulaLocale {
+        self.formula_locale
+    }
+
     /// Shows and takes formulas in `locale` from now on. An entry in
     /// progress is carried over into it.
     pub fn set_formula_locale(&mut self, locale: FormulaLocale) {
