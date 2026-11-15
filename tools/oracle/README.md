@@ -112,6 +112,7 @@ pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs r
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads and notes as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
 ```
 
