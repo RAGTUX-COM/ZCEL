@@ -2468,9 +2468,11 @@ for, and the release workflow builds every target without a hand step.
   files to the running zcel instead of starting a process of its own.~~
   Done 2026-11-15 (`crates/zcel/src/single_instance.rs`). The first zcel
   of a user's Windows session creates a named pipe as its only first
-  instance; a later launch makes its arguments absolute against its own
-  working directory, sends them down the pipe, lets the running zcel take
-  the foreground and exits once it has an answer. The running zcel opens
+  instance, named after the user's SID, the session and whether it runs
+  elevated, with a DACL that lets only that user open it; a later launch
+  makes its arguments absolute against its own working directory, sends
+  them down the pipe, lets the running zcel take the foreground and exits
+  once it has an answer. The running zcel opens
   them as launch files: the first in an untouched Untitled window if it
   has one, the rest in new windows, the last brought to the front. Files
   sent while it is still starting count as its own launch files. A launch
@@ -2478,11 +2480,15 @@ for, and the release workflow builds every target without a hand step.
   like starting zcel. The pipe goes with its process, so a crashed zcel
   leaves nothing stale; a running zcel that does not answer within ten
   seconds leaves the launch to open its files itself.
-  `ZCEL_SINGLE_INSTANCE=0` opts a process out. Gaps: the pipe's name
-  (session, domain and user name) can be taken first by another user of
-  the same session, which zcel would then send paths to; while an
-  elevated zcel owns the pipe an ordinary launch cannot write to it and
-  runs its own zcel; files still open one window each, as at launch.
+  Before sending, a launch reads the user of the pipe's owning process
+  from its token and sends nothing unless it is its own user, so a pipe
+  another user took first under the name gets no paths and the launch
+  runs a zcel of its own. Elevated and ordinary zcels keep apart.
+  `ZCEL_SINGLE_INSTANCE=0` opts a process out. Gaps: the refusal of
+  another user's pipe is not yet tried with a second account; another
+  process of the same user (a sandboxed one included) could still take
+  the name first and receive the paths; files still open one window
+  each, as at launch.
 - **M** arm64 builds: Linux aarch64 and Windows arm64 in the release
   workflow (M7). Needs a runner for each, or cross-compilation with a
   smoke test on hardware.
