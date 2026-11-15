@@ -270,6 +270,15 @@ impl GroupBy {
     }
 }
 
+/// What a field's values are, for grouping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Dates,
+    Numbers,
+    /// Text, or a mix: grouped by hand.
+    Items,
+}
+
 /// What Excel's Grouping dialog asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Grouping {
@@ -315,6 +324,46 @@ impl Book {
         (source.start.row + 1..=source.end.row)
             .filter_map(|row| self.get(sheet, CellRef::new(row, col)).cloned())
             .collect()
+    }
+
+    /// Whether field `field` of pivot table `index` holds dates (its first
+    /// number is shown as one), numbers, or other values, which Excel's
+    /// Group command groups by dates, in ranges or by hand.
+    pub fn pivot_field_kind(&self, index: usize, field: usize) -> FieldKind {
+        let Some(pivot) = self.pivots.get(index) else {
+            return FieldKind::Items;
+        };
+        let Some((sheet, source)) = self.pivot_source(pivot) else {
+            return FieldKind::Items;
+        };
+        let Some(name) = pivot.fields.get(field).map(|f| f.name.as_str()) else {
+            return FieldKind::Items;
+        };
+        let Some(col) = (source.start.col..=source.end.col).find(|col| {
+            super::pivots::item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
+                .eq_ignore_ascii_case(name)
+        }) else {
+            return FieldKind::Items;
+        };
+        let mut kind = None;
+        for row in source.start.row + 1..=source.end.row {
+            let at = CellRef::new(row, col);
+            match self.get(sheet, at) {
+                None => {}
+                Some(CellValue::Number(_)) => {
+                    if kind.is_none() {
+                        let date = self.format_at(sheet, at).is_some_and(|f| f.is_date());
+                        kind = Some(if date {
+                            FieldKind::Dates
+                        } else {
+                            FieldKind::Numbers
+                        });
+                    }
+                }
+                Some(_) => return FieldKind::Items,
+            }
+        }
+        kind.unwrap_or(FieldKind::Items)
     }
 
     /// Groups field `field` of pivot table `index` as Excel's Group

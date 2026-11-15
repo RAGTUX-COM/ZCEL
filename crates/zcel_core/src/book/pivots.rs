@@ -667,6 +667,9 @@ pub struct PivotTable {
     pub refreshed: bool,
     /// Which fields go where has changed since the file was read.
     pub rearranged: bool,
+    /// The value fields' summaries were last shown in number formats of
+    /// their own, which a refresh puts back to General when none has one.
+    pub value_formats_shown: bool,
     /// Something about the file's table that zcel does not work out
     /// (values listed down the rows, calculated fields, grouping), which
     /// keeps it from being refreshed here.
@@ -714,6 +717,7 @@ impl PivotTable {
             cache_part: None,
             refreshed: false,
             rearranged: false,
+            value_formats_shown: false,
             unsupported: None,
         }
     }
@@ -2048,10 +2052,11 @@ impl Book {
         // The body: each line's labels, and its summaries where it has
         // them. Where a value field has a number format, the summaries
         // show in their own field's, column by column.
-        let formatted = pivot
-            .data
-            .iter()
-            .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
+        let formatted = pivot.value_formats_shown
+            || pivot
+                .data
+                .iter()
+                .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
         let mut value_fields: BTreeMap<(u32, u32), usize> = BTreeMap::new();
         for (l, line) in lines.iter().enumerate() {
             let row = header_rows + l as u32;
@@ -2217,6 +2222,10 @@ impl Book {
         pivot.columns = output.columns;
         pivot.line_keys = output.line_keys;
         pivot.column_keys = output.column_keys;
+        pivot.value_formats_shown = pivot
+            .data
+            .iter()
+            .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
         for (field, items) in pivot.fields.iter_mut().zip(output.items) {
             field.items = items;
         }

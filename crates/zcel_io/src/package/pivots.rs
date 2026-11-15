@@ -414,6 +414,7 @@ fn read_table_in(
             base_item: BaseItem::from_file(number("baseItem").unwrap_or(0)),
         });
     }
+    pivot.value_formats_shown = pivot.data.iter().any(|d| d.num_fmt.is_some());
     if let Some(style) = def.child("pivotTableStyleInfo") {
         pivot.style = PivotStyleInfo {
             name: style.attr("name").map(str::to_owned),

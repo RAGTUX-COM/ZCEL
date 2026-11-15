@@ -55,6 +55,9 @@ pub(super) enum TextTarget {
     Size,
     /// A field of the Allow Edit Ranges dialog's range form.
     EditRanges(edit_ranges::Field),
+    /// The current field of the Grouping or Insert Calculated Field
+    /// dialog.
+    Pivot,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -163,6 +166,7 @@ impl Workbook {
             TextTarget::EditRanges(edit_ranges::Field::Cells),
             TextTarget::EditRanges(edit_ranges::Field::Password),
             TextTarget::EditRanges(edit_ranges::Field::Confirm),
+            TextTarget::Pivot,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -189,6 +193,7 @@ impl Workbook {
             TextTarget::Sparkline => &self.sparkline_ui.focus,
             TextTarget::Size => &self.size_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
+            TextTarget::Pivot => &self.pivots.focus,
         }
     }
 
@@ -218,6 +223,7 @@ impl Workbook {
             TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
             TextTarget::Size => self.size_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
+            TextTarget::Pivot => self.pivots.fields.buffer_ref(),
         }
     }
 
@@ -298,6 +304,11 @@ impl Workbook {
             }
             TextTarget::EditRanges(field) => {
                 if let Some(b) = self.edit_ranges.buffer(field) {
+                    f(b);
+                }
+            }
+            TextTarget::Pivot => {
+                if let Some(b) = self.pivots.fields.buffer() {
                     f(b);
                 }
             }

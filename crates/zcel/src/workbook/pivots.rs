@@ -12,6 +12,9 @@ use gpui::{
 use zcel_core::{Aggregate, DataField, FieldLayout, PivotLayout, PivotSubtotals, PivotTable};
 
 use super::document::Notice;
+use super::pivot_dialogs::{
+    FieldDialogs, PivotCalculatedField, PivotGroup, PivotUngroup, PivotValueSettings,
+};
 use super::{Cancel, Confirm, Workbook, colors, dialog};
 use crate::state::{GridState, PivotDesign};
 
@@ -138,6 +141,11 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         MenuItem::action("Refresh", RefreshPivot),
         MenuItem::action("Fields…", PivotFields),
         MenuItem::action("Field Settings…", PivotFieldSettings),
+        MenuItem::action("Value Field Settings…", PivotValueSettings),
+        MenuItem::separator(),
+        MenuItem::action("Group…", PivotGroup),
+        MenuItem::action("Ungroup", PivotUngroup),
+        MenuItem::action("Insert Calculated Field…", PivotCalculatedField),
         MenuItem::separator(),
     ];
     items.extend(design_items(Some(state)));
@@ -190,6 +198,9 @@ pub(super) struct PivotDialog {
     /// for all of them).
     items: Vec<Vec<String>>,
     filter_items: Vec<Option<String>>,
+    /// A filter lets through several items: those not hidden.
+    filter_multi: Vec<bool>,
+    filter_hidden: Vec<Vec<String>>,
     /// Several values go down the side rather than across the top, at
     /// this place among the fields there (`None` after them).
     values_on_rows: bool,
@@ -215,7 +226,9 @@ pub(super) struct FieldDialog {
 pub(super) struct PivotUi {
     pub(super) dialog: Option<PivotDialog>,
     pub(super) field_dialog: Option<FieldDialog>,
-    focus: FocusHandle,
+    /// Value Field Settings, Grouping, Insert Calculated Field.
+    pub(super) fields: FieldDialogs,
+    pub(super) focus: FocusHandle,
 }
 
 impl PivotUi {
@@ -223,6 +236,7 @@ impl PivotUi {
         Self {
             dialog: None,
             field_dialog: None,
+            fields: FieldDialogs::default(),
             focus: cx.focus_handle(),
         }
     }
@@ -237,6 +251,11 @@ pub(super) fn menu() -> Menu {
         MenuItem::action("Insert PivotTable", InsertPivotTable),
         MenuItem::action("Fields…", PivotFields),
         MenuItem::action("Field Settings…", PivotFieldSettings),
+        MenuItem::action("Value Field Settings…", PivotValueSettings),
+        MenuItem::separator(),
+        MenuItem::action("Group…", PivotGroup),
+        MenuItem::action("Ungroup", PivotUngroup),
+        MenuItem::action("Insert Calculated Field…", PivotCalculatedField),
         MenuItem::separator(),
     ];
     items.extend(design_items(None));
@@ -284,7 +303,24 @@ fn arranged(pivot: &mut PivotTable, d: &PivotDialog) {
     pivot.cols = placed(Place::Columns, &pivot.cols);
     pivot.filters = placed(Place::Filter, &had_filters)
         .into_iter()
-        .map(|f| (f, d.filter_items.get(f).cloned().flatten()))
+        .map(|f| {
+            let multi = d.filter_multi.get(f).copied().unwrap_or(false);
+            if let Some(field) = pivot.fields.get_mut(f) {
+                // Several items: those not hidden; one: no others hidden.
+                field.multiple = multi;
+                field.hidden = if multi {
+                    d.filter_hidden.get(f).cloned().unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+            }
+            let item = if multi {
+                None
+            } else {
+                d.filter_items.get(f).cloned().flatten()
+            };
+            (f, item)
+        })
         .collect();
     pivot.data_on_rows = d.values_on_rows;
     pivot.data_position = d.values_at;
@@ -414,6 +450,8 @@ impl Workbook {
                         .and_then(|(_, item)| item.clone())
                 })
                 .collect(),
+            filter_multi: pivot.fields.iter().map(|f| f.multiple).collect(),
+            filter_hidden: pivot.fields.iter().map(|f| f.hidden.clone()).collect(),
             values_on_rows: pivot.data_on_rows,
             values_at: pivot.data_position,
             had_rows: pivot.rows.clone(),
@@ -533,7 +571,9 @@ impl Workbook {
     }
 
     pub(super) fn pivot_dialog_open(&self) -> bool {
-        self.pivots.dialog.is_some() || self.pivots.field_dialog.is_some()
+        self.pivots.dialog.is_some()
+            || self.pivots.field_dialog.is_some()
+            || self.pivots.fields.is_open()
     }
 
     pub(super) fn render_pivot_fields(
@@ -543,6 +583,9 @@ impl Workbook {
     ) -> Option<Div> {
         if self.pivots.field_dialog.is_some() {
             return self.render_field_settings(window, cx);
+        }
+        if self.pivots.fields.is_open() {
+            return self.render_field_dialogs(window, cx);
         }
         // The table may have gone (an undo in another window).
         let still_there = self.pivots.dialog.as_ref().is_some_and(|d| {
@@ -587,16 +630,56 @@ impl Workbook {
                     .child(div().flex().gap_1().children(places))
                     .children(functions),
             );
-            // A filter lets through all its items or the one picked.
+            // A filter lets through all its items, the one picked, or
+            // the several ticked.
             if *place == Place::Filter {
                 let chosen = d.filter_items.get(f).cloned().flatten();
                 let items = d.items.get(f).cloned().unwrap_or_default();
-                let mut choices = vec![dialog::choice(
+                let multi = d.filter_multi.get(f).copied().unwrap_or(false);
+                let mut choices = vec![dialog::checkbox(
+                    "Select multiple items",
+                    multi,
+                    cx,
+                    move |this, _, cx| this.edit_pivot_fields(cx, |d| d.filter_multi[f] ^= true),
+                )];
+                if multi {
+                    let hidden = d.filter_hidden.get(f).cloned().unwrap_or_default();
+                    for item in items.iter().take(MOST_ITEMS) {
+                        let pick = item.clone();
+                        choices.push(dialog::checkbox(
+                            item.clone(),
+                            !hidden.contains(item),
+                            cx,
+                            move |this, _, cx| {
+                                let pick = pick.clone();
+                                this.edit_pivot_fields(cx, |d| {
+                                    let hidden = &mut d.filter_hidden[f];
+                                    match hidden.iter().position(|h| *h == pick) {
+                                        Some(at) => {
+                                            hidden.remove(at);
+                                        }
+                                        None => hidden.push(pick),
+                                    }
+                                });
+                            },
+                        ));
+                    }
+                    rows = rows.child(
+                        div()
+                            .ml(px(118.))
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(choices),
+                    );
+                    continue;
+                }
+                choices.push(dialog::choice(
                     "(All)",
                     chosen.is_none(),
                     cx,
                     move |this, _, cx| this.edit_pivot_fields(cx, |d| d.filter_items[f] = None),
-                )];
+                ));
                 for item in items.iter().take(MOST_ITEMS) {
                     let pick = item.clone();
                     choices.push(dialog::choice(
@@ -908,7 +991,7 @@ mod tests {
     use zcel_core::{Book, CellRef, PivotField};
 
     #[test]
-    fn the_dialogs_places_become_the_tables_layout() {
+    fn the_dialogs_places_and_filters_become_the_tables_layout() {
         let book = Book::new();
         let mut pivot = PivotTable::new("P", book.first_sheet(), CellRef::new(0, 0));
         pivot.fields = ["Region", "Product", "Quarter", "Amount", "Units"]
@@ -935,6 +1018,8 @@ mod tests {
                 .collect(),
             items: vec![Vec::new(); 5],
             filter_items: vec![None; 5],
+            filter_multi: vec![false; 5],
+            filter_hidden: vec![Vec::new(); 5],
             values_on_rows: false,
             values_at: None,
             had_rows: pivot.rows.clone(),
@@ -986,6 +1071,19 @@ mod tests {
             [zcel_core::PivotDim::Values, zcel_core::PivotDim::Field(0)]
         );
         assert_eq!(laid.col_dims(), [zcel_core::PivotDim::Field(2)]);
+        // A filter letting several items through: those not ticked off.
+        d.filter_multi[1] = true;
+        d.filter_hidden[1] = vec!["Figs".to_owned()];
+        let mut laid = pivot.clone();
+        arranged(&mut laid, &d);
+        assert_eq!(laid.filters, [(1, None)]);
+        assert!(laid.fields[1].multiple);
+        assert_eq!(laid.fields[1].hidden, ["Figs"]);
+        // Back to one item, none is hidden.
+        d.filter_multi[1] = false;
+        arranged(&mut laid, &d);
+        assert!(!laid.fields[1].multiple && laid.fields[1].hidden.is_empty());
+        assert_eq!(laid.filters, [(1, Some("Pears".to_owned()))]);
         // The places offered for the values follow the fields placed.
         assert_eq!(placed(&d, Rows, &d.had_rows), [0]);
         assert_eq!(placed(&d, Columns, &d.had_cols), [2]);

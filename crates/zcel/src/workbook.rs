@@ -227,6 +227,7 @@ mod name_box;
 mod names;
 mod notes;
 mod panes;
+mod pivot_dialogs;
 mod pivots;
 mod plain;
 mod preview;
@@ -2418,6 +2419,7 @@ impl Render for Workbook {
         let root = Self::sparkline_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
+        let root = Self::on_pivot_field_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
                 this.edit_active(GridState::toggle_edit, window, cx);

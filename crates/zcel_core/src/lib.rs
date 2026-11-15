@@ -43,10 +43,10 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::{
-    Aggregate, BaseItem, DataField, DateUnit, FieldGroup, FieldLayout, GroupBy, Grouping, PivotDim,
-    PivotError, PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotSnapshot,
-    PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs, pivot_cell_look,
-    under_pivot_look,
+    Aggregate, BaseItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout, GroupBy,
+    Grouping, PivotDim, PivotError, PivotField, PivotLayout, PivotLine, PivotNumFmt, PivotOutput,
+    PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
+    pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
