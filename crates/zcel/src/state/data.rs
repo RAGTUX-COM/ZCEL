@@ -269,6 +269,12 @@ impl GridState {
         self.book.filter_values_in(self.sheet, scope, col)
     }
 
+    /// The fill colours, font colours and icons the column's cells show,
+    /// for Filter by Color.
+    pub fn filter_colors_in(&self, scope: &FilterScope, col: u32) -> zcel_core::FilterColors {
+        self.book.filter_colors_in(self.sheet, scope, col)
+    }
+
     /// What `col` of the filter mostly holds: dates when most of its
     /// numbers show as dates, numbers, or text.
     #[cfg(test)]

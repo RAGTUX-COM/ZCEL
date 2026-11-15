@@ -177,22 +177,28 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Table headers.** Header text is not kept clear of the filter buttons,
   so right-aligned or long headers run under them.
 - **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
-  the Format Cells dialog has neither. There is no Row Height dialog and no
-  UI to apply named cell styles or to edit custom fill-series lists.
+  the Format Cells dialog has neither. There is no UI to apply named
+  cell styles or to edit custom fill-series lists. The Row Height and
+  Column Width dialogs work in Calibri 11's 96 dpi pixels whatever the
+  book's font and the screen: Excel rounds to its screen's pixels, so on
+  a scaled screen it reads 18.8 points where zcel wrote 18.5, and
+  stores other widths than zcel for the same characters. Sizing every
+  column sets each column, not the sheet's default width.
 - **Conditional formatting.** Colour scales, data bars and icon sets cannot
   be edited, only deleted and added again. The data bar axis is not drawn.
-- **Filters.** Colour filters look at the cell's own style, not a
-  conditional-format fill. There is no Custom Filter dialog of Excel's
-  shape: a condition is set from a preset and its pane, and filter by
-  colour or icon is set only in a file. Equals… writes a condition, where
-  Excel ticks the one value in the list. The relative date periods are
+- **Filters.** The Custom Autofilter dialog's values are typed, not
+  picked from the column's values as Excel's boxes offer. Filter by
+  Color shows a colour's swatch, not its name; a colour scale's colours
+  count as fills there, unchecked against Excel. Equals… writes a condition,
+  where Excel ticks the one value in the list. The relative date periods are
   checked against Excel only for what it writes, not for which rows they
   hide.
-- **Protection.** There is no dialog to add, change or remove editable
-  ranges (Allow Edit Ranges); those a file has are kept and work. A
-  range unlocked with its password stays unlocked across Unprotect only
-  until the sheet is protected again, as in Excel, but zcel does not say
-  which ranges are unlocked. Where only unlocked cells may be selected,
+- **Protection.** Allow Edit Ranges has no Permissions… (Windows
+  accounts allowed to edit without the password); what a file keeps of
+  them is kept. Its changes, like protecting, clear the undo history;
+  whether Excel's do was not checked. A range unlocked with its password
+  stays unlocked across Unprotect only until the sheet is protected
+  again, as in Excel. Where only unlocked cells may be selected,
   the mouse can still drag a selection over locked cells, and Page Up,
   Page Down and Ctrl+End do nothing. A file that lets only locked cells
   be selected (no Excel dialog writes one) is treated as letting nothing

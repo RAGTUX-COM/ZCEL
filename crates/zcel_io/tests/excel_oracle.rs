@@ -54,6 +54,10 @@
 //! - `protection.xlsx`: editable ranges under passwords of their own and
 //!   none, and a sheet where only unlocked cells may be selected, from
 //!   `tools/oracle/windows/make-protection.ps1`.
+//! - `dialogs.xlsx`: sheets filtered by cell colour, font colour and icon,
+//!   conditional formats' among them, and by two custom conditions; rows
+//!   and columns sized; editable ranges, from
+//!   `tools/oracle/windows/make-dialogs.ps1`.
 //!
 //! - `default-font-{arial,aptos,meiryo}.xlsx`: books whose Normal style is
 //!   Arial 10, Aptos Narrow 11 and Meiryo 11, with a bold cell, a Calibri
@@ -1741,6 +1745,133 @@ fn charts_follow_moved_and_lost_cells_as_in_excel() {
     }
 }
 
+/// Each `<filterColumn>` of a sheet's part, its `dxfId` replaced by the
+/// format it names, so files whose formats are numbered differently
+/// compare.
+fn filter_columns_with_formats(path: &Path, part: &str) -> Vec<String> {
+    let styles = part_text(path, "xl/styles.xml");
+    let dxfs: Vec<String> = styles
+        .split("<dxfs")
+        .nth(1)
+        .map(|d| {
+            d.split("<dxf>")
+                .skip(1)
+                .map(|x| x[..x.find("</dxf>").unwrap_or(x.len())].to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    filter_columns(&part_text(path, part))
+        .into_iter()
+        .map(|column| match column.split_once(r#"dxfId=""#) {
+            Some((head, rest)) => {
+                let (n, tail) = rest.split_once('"').unwrap();
+                let n: usize = n.parse().unwrap();
+                format!("{head}dxf=\"{}\"{tail}", dxfs[n])
+            }
+            None => column,
+        })
+        .collect()
+}
+
+/// Excel's filters by cell colour, font colour and icon (a conditional
+/// format's fill, font and icons among them) and by two custom
+/// conditions, applied again by zcel, hide the rows Excel hid, and are
+/// written as Excel wrote them, formats and all. Excel's row heights,
+/// column widths and editable ranges set through its automation read
+/// back as set.
+#[test]
+fn colour_icon_and_custom_filters_hide_excels_rows_and_are_written_as_excel_writes_them() {
+    let source = fixtures().join("dialogs.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheets = book.sheet_ids();
+    let mut wrong = Vec::new();
+    for &sheet in &sheets {
+        if book.auto_filter(sheet).is_none() {
+            continue;
+        }
+        let excel: Vec<u32> = book.hidden_rows(sheet).collect();
+        book.filter_rows(sheet);
+        let zcel: Vec<u32> = book.hidden_rows(sheet).collect();
+        if zcel != excel {
+            let rows = |r: &[u32]| r.iter().map(|r| r + 1).collect::<Vec<_>>();
+            wrong.push(format!(
+                "{}: Excel hid rows {:?}, zcel {:?}",
+                book.sheet_name(sheet),
+                rows(&excel),
+                rows(&zcel)
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}",
+        wrong.join(
+            "
+"
+        )
+    );
+
+    // Written afresh, not into Excel's file, so every format is zcel's.
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("dialogs.xlsx");
+    zcel_io::save(&book, sheets[0], &out).unwrap();
+    for (i, &sheet) in sheets.iter().enumerate() {
+        let part = format!("xl/worksheets/sheet{}.xml", i + 1);
+        assert_eq!(
+            filter_columns_with_formats(&out, &part),
+            filter_columns_with_formats(&source, &part),
+            "{}",
+            book.sheet_name(sheet)
+        );
+    }
+
+    // Filter by Color offers what the column's cells show, a conditional
+    // format's green fill and red font among them, in the order Excel's
+    // menu lists them (read from its window): yellow, red, green, No
+    // Fill; red, blue, Automatic; Red Down, Yellow Side and Green Up
+    // Arrow, No Icon. The icons stop at 60, whose rule above the icon set
+    // stops the rules after it.
+    use zcel_core::{Color, FilterScope, IconStyle};
+    let sheet = book.sheet_by_name("FillYellow").unwrap();
+    let colors = book.filter_colors_in(sheet, &FilterScope::Sheet, 0);
+    let rgb = |c: &[Option<Color>]| c.iter().map(|c| c.map(|c| c.to_rgb())).collect::<Vec<_>>();
+    assert_eq!(
+        rgb(&colors.fills),
+        [Some(0xFFFF00), Some(0xFF0000), Some(0x00FF00), None]
+    );
+    assert_eq!(rgb(&colors.fonts), [Some(0xFF0000), Some(0x0000FF), None]);
+    let arrows = |i| Some((IconStyle::Arrows3, i));
+    assert_eq!(colors.icons, [arrows(0), arrows(1), arrows(2), None]);
+
+    let sizes = book.sheet_by_name("Sizes").unwrap();
+    assert!(book.is_row_hidden(sizes, 1) && book.is_col_hidden(sizes, 2));
+    let points = |row| book.row_height(sizes, row).map(|h| (h.points, h.custom));
+    assert_eq!(points(3), Some((30., true)));
+    assert_eq!(points(4), Some((20.25, true)));
+
+    let ranges = book.sheet_by_name("Ranges").unwrap();
+    let ranges = book.protected_ranges(ranges);
+    let listed: Vec<(&str, Vec<String>)> = ranges
+        .iter()
+        .map(|r| {
+            (
+                r.name.as_str(),
+                r.ranges.iter().map(|c| c.to_string()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("Range1", vec!["B2:C4".to_owned()]),
+            ("Open", vec!["E1:E4".to_owned(), "G5".to_owned()]),
+        ]
+    );
+    let hash = ranges[0].password.as_ref().unwrap();
+    assert_eq!(hash.verify("secret"), Some(true));
+    assert!(ranges[1].password.is_none());
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -2493,6 +2624,69 @@ fn write_files_for_excel() {
         sheet,
         &out.join("links-moved-over.xlsx"),
         Some(&source),
+    )
+    .unwrap();
+    // What zcel's new dialogs set, written afresh: Excel's colour, icon
+    // and custom filters made again by zcel, sizes set as the Row Height
+    // and Column Width dialogs set them, and ranges added from Allow Edit
+    // Ranges under a password hashed by zcel.
+    let source = fixtures().join("dialogs.xlsx");
+    let excel = zcel_io::load(&source).unwrap().book;
+    let mut book = zcel_io::load(&source).unwrap().book;
+    for sheet in book.sheet_ids() {
+        if let Some(filter) = excel.auto_filter(sheet).cloned() {
+            book.remove_auto_filter(sheet);
+            for row in 1..12 {
+                book.set_line_hidden(sheet, Axis::Rows, row, false);
+            }
+            book.add_auto_filter(sheet, filter.range);
+            for (col, f) in filter.columns {
+                book.set_column_filter(sheet, col, Some(f));
+            }
+            book.filter_rows(sheet);
+        }
+    }
+    let sizes = book.sheet_by_name("Sizes").unwrap();
+    for row in 0..12 {
+        book.set_row_height(sizes, row, None);
+        book.set_line_hidden(sizes, Axis::Rows, row, false);
+    }
+    for col in 0..8 {
+        book.set_col_width(sizes, col, None);
+        book.set_line_hidden(sizes, Axis::Cols, col, false);
+    }
+    // Rows 3 and 4 at 30 points, row 6 at 18.5; row 8 given 25 and then
+    // 0, so hidden; column B 12.3 characters (13 with padding, 12.29
+    // shown), D 20 (20.71), F given 15 and then 0.
+    for (row, points) in [(2, 30.), (3, 30.), (5, 18.5), (7, 25.)] {
+        book.set_row_height(sizes, row, Some(zcel_core::RowHeight::custom(points)));
+    }
+    book.set_line_hidden(sizes, Axis::Rows, 7, true);
+    for (col, width) in [(1, 13.), (3, 5302. / 256.), (5, 4022. / 256.)] {
+        book.set_col_width(sizes, col, Some(width));
+    }
+    book.set_line_hidden(sizes, Axis::Cols, 5, true);
+    let ranges = book.sheet_by_name("Ranges").unwrap();
+    let mut listed = book.protected_ranges(ranges).to_vec();
+    listed.push(zcel_core::ProtectedRange {
+        name: "Added".to_owned(),
+        ranges: vec![
+            CellRange::new(at("J1"), at("K3")),
+            CellRange::single(at("M7")),
+        ],
+        password: Some(PasswordHash::new("zcel pw")),
+        file_extras: Vec::new(),
+        unlocked: false,
+    });
+    listed[1].name = "Renamed".to_owned();
+    listed[1].password = Some(PasswordHash::new("now"));
+    listed.remove(0);
+    book.set_protected_ranges(ranges, listed);
+    zcel_io::save_as(
+        &book,
+        book.first_sheet(),
+        &out.join("dialogs-new.xlsx"),
+        None,
     )
     .unwrap();
     println!("wrote {}", out.display());

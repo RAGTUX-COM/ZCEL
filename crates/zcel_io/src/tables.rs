@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use zcel_core::{
-    CellRange, CellRef, CellValue, ExternalBook, ExternalSheet, SheetId, StylePatch, Table,
-    TableColumn, TableElement, TableLooks, TableStyleDef, TableStyleInfo,
+    CellRange, CellRef, CellValue, ExternalBook, ExternalSheet, SheetId, Table, TableColumn,
+    TableElement, TableLooks, TableStyleDef, TableStyleInfo,
 };
 
 use crate::archive::Archive;
@@ -30,7 +30,7 @@ pub(crate) fn read_tables(
     let styles = archive.read_entry("xl/styles.xml").unwrap_or_default();
     let theme = archive.read_entry("xl/theme/theme1.xml");
     let palette = crate::styles::Palette::new(&styles, theme.as_deref());
-    let dxfs = crate::styles::dxf_styles(&styles, &palette);
+    let dxfs = crate::styles::dxf_filter_colors(&styles, &palette);
     let Some(entries) = archive.sheet_entries() else {
         return Vec::new();
     };
@@ -92,7 +92,11 @@ fn resolve_target(dir: &str, target: &str) -> String {
     parts.join("/")
 }
 
-pub(crate) fn parse_table(xml: &str, sheet: SheetId, dxfs: &[StylePatch]) -> Option<Table> {
+pub(crate) fn parse_table(
+    xml: &str,
+    sheet: SheetId,
+    dxfs: &[Option<zcel_core::Color>],
+) -> Option<Table> {
     let mut reader = Reader::from_str(xml);
     let mut table: Option<Table> = None;
     let mut columns = Vec::new();

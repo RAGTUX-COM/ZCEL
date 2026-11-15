@@ -214,6 +214,7 @@ mod conditional;
 mod dialog;
 mod document;
 mod drawings;
+mod edit_ranges;
 mod filter;
 mod find;
 mod format_cells;
@@ -237,6 +238,7 @@ mod rich;
 mod settings;
 #[cfg(test)]
 mod shortcut_docs;
+mod sizes;
 mod sort;
 mod sparkline_dialog;
 mod split;
@@ -518,6 +520,10 @@ pub struct Workbook {
     sparkline_ui: sparkline_dialog::SparklineUi,
     /// The protection dialogs.
     protection: protection::ProtectionUi,
+    /// The Row Height and Column Width dialogs.
+    size_ui: sizes::SizeUi,
+    /// The Allow Edit Ranges dialog.
+    edit_ranges: edit_ranges::EditRangesUi,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
     /// The pointer rests on the selection's edge, where a drag moves it.
@@ -615,6 +621,8 @@ impl Workbook {
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
+            size_ui: sizes::SizeUi::new(cx),
+            edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
     }
 
@@ -644,6 +652,8 @@ impl Workbook {
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
+            || self.size_ui.dialog.is_some()
+            || self.edit_ranges.dialog.is_some()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -2184,6 +2194,7 @@ impl Workbook {
                 MenuItem::action("Insert Rows Above", InsertRows),
                 MenuItem::action("Delete Rows", DeleteRows),
                 MenuItem::separator(),
+                MenuItem::action("Row Height…", sizes::RowHeightDialog),
                 MenuItem::action("Hide", HideRows),
                 MenuItem::action("Unhide", UnhideRows),
                 MenuItem::separator(),
@@ -2197,6 +2208,7 @@ impl Workbook {
                 MenuItem::action("Insert Columns Left", InsertColumns),
                 MenuItem::action("Delete Columns", DeleteColumns),
                 MenuItem::separator(),
+                MenuItem::action("Column Width…", sizes::ColumnWidthDialog),
                 MenuItem::action("Hide", HideColumns),
                 MenuItem::action("Unhide", UnhideColumns),
                 MenuItem::separator(),
@@ -2574,6 +2586,8 @@ impl Render for Workbook {
         self.print_start_up(window, cx);
         let root = self.table_actions(root, cx);
         let root = self.protection_actions(root, cx);
+        let root = self.size_actions(root, cx);
+        let root = self.edit_ranges_actions(root, cx);
         let find_bar = self.render_find_bar(window, cx);
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
@@ -2597,6 +2611,8 @@ impl Render for Workbook {
         let chart_dialog = self.render_chart_dialog(window, cx);
         let sparkline_dialog = self.render_sparkline_dialog(window, cx);
         let protection_dialog = self.render_protection_dialog(window, cx);
+        let size_dialog = self.render_size_dialog(window, cx);
+        let edit_ranges_dialog = self.render_edit_ranges_dialog(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2627,6 +2643,8 @@ impl Render for Workbook {
             .children(chart_dialog)
             .children(sparkline_dialog)
             .children(protection_dialog)
+            .children(size_dialog)
+            .children(edit_ranges_dialog)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2907,6 +2925,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::submenu(Menu {
                     name: "Row".into(),
                     items: vec![
+                        MenuItem::action("Height…", sizes::RowHeightDialog),
                         MenuItem::action("Hide", HideRows),
                         MenuItem::action("Unhide", UnhideRows),
                     ],
@@ -2914,6 +2933,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 MenuItem::submenu(Menu {
                     name: "Column".into(),
                     items: vec![
+                        MenuItem::action("Width…", sizes::ColumnWidthDialog),
                         MenuItem::action("Hide", HideColumns),
                         MenuItem::action("Unhide", UnhideColumns),
                     ],

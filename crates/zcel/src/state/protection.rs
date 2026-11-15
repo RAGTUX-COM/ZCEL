@@ -140,16 +140,13 @@ impl GridState {
         {
             return Some(OBJECTS);
         }
-        match &change.size {
-            Some(SizeStep::Row(..) | SizeStep::Hidden(Axis::Rows, _)) if !p.format_rows => {
-                Some(ROWS)
-            }
-            Some(SizeStep::Col(..) | SizeStep::Cols(_) | SizeStep::Hidden(Axis::Cols, _))
-                if !p.format_columns =>
-            {
-                Some(COLUMNS)
-            }
-            _ => None,
+        let axes = change.size.as_ref().map_or_else(Vec::new, SizeStep::axes);
+        if axes.contains(&Axis::Rows) && !p.format_rows {
+            Some(ROWS)
+        } else if axes.contains(&Axis::Cols) && !p.format_columns {
+            Some(COLUMNS)
+        } else {
+            None
         }
     }
 
@@ -446,7 +443,7 @@ impl GridState {
 
     /// After protection changed: the document changed, and the undo
     /// history is dropped, as Excel drops it.
-    fn protection_changed(&mut self) {
+    pub(super) fn protection_changed(&mut self) {
         self.revision += 1;
         self.undo.clear();
         self.redo.clear();

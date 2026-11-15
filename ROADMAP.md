@@ -2811,9 +2811,78 @@ something zcel does (as opposed to a format that cannot hold it).
 - **M** Chart style and colours: Excel's numbered styles, Change Colors,
   per-point colours, the secondary value axis, axis titles read from
   cells (0.2-B chart editing).
-- **M** Dialogs Excel has and zcel lacks: Allow Edit Ranges, a Custom
+- **M** ~~Dialogs Excel has and zcel lacks: Allow Edit Ranges, a Custom
   Filter dialog, filter by colour and icon from the menu, Row Height and
-  Column Width (0.2-B, M1, M2).
+  Column Width (0.2-B, M1, M2).~~ Done 2026-11-15. Format > Row >
+  Height… and Format > Column > Width… (and the header menus) take
+  points and characters as Excel's do: filled in when every selected
+  line has the same size and blank otherwise, 0 to 409 and 0 to 255
+  with Excel's messages, 0 hiding the lines with their size kept and
+  any other size showing them again, all the sheet's rows setting its
+  default height, one undo step (`state/sizes.rs`, a `SizeStep::Rows`
+  and `Steps`); a width is rounded to whole pixels of a 7-pixel digit by
+  ECMA-376's formula, so 12.3 typed is stored as 13 and shows as 12.29.
+  Sheet > Allow Edit Ranges… lists each range's title, cells
+  (`=$B$2:$C$4,$E$1`) and whether it has a password or was unlocked by
+  it, adds, modifies (title, cells, password kept, changed or taken
+  away) and deletes them with Excel's default `RangeN` title and the
+  selection's cells, refuses all three on a protected sheet as Excel's
+  automation does (and a title taken or empty), hashes passwords with
+  the salted SHA-512 spun 100,000 times that Excel writes, and has
+  Protect Sheet… (`state/edit_ranges.rs`). The filter menu's Filter by
+  Color lists the column's cell colours, font colours and icons, then
+  No Fill, Automatic and No Icon, in the order Excel's menu lists them
+  (read from its window through UI Automation), and picks one; colour
+  filters now see a conditional format's fill and font colour, as
+  Excel's do, and the first rule that stops the rules after it stops
+  its icons too. Custom Filter… ends each Number, Text and Date Filters
+  row and opens a Custom Autofilter dialog of Excel's shape: the
+  column's heading, two conditions from Excel's twelve operators (after
+  and before for dates, a blank second), And or Or, Excel's two lines
+  on `?` and `*`; the presets open it with their operator chosen and it
+  opens on the column's conditions as Excel shows them (`ap*` as
+  begins with `ap`, a date's serial as a date). Excel was asked through
+  COM what each writes (`Range.RowHeight`, `ColumnWidth`,
+  `AllowEditRanges.Add` and `ChangePassword`, `AutoFilter` with
+  operators 8 to 14) and, driven by keys in a visible Excel, what its
+  Row Height, Column Width and Custom Autofilter dialogs and Filter by
+  Color menu show. That found zcel reading Excel's colour filters
+  wrong: Excel writes the colour, a font's too, as a solid fill's
+  foreground over white, and zcel took the white (and a font colour as
+  none); it now reads and writes them as Excel does. Excel made
+  `dialogs.xlsx` (`make-dialogs.ps1`): eight sheets filtered by colour
+  or icon over own and conditional fills, fonts and icons, four by two
+  custom conditions, rows and columns sized, and two editable ranges;
+  `colour_icon_and_custom_filters_hide_excels_rows_and_are_written_as_excel_writes_them`
+  filters each again, finds Excel's hidden rows and writes each
+  `<filterColumn>` and its format as Excel did, and lists the colours
+  and icons as Excel's menu. zcel's `dialogs-new.xlsx` (Excel's filters
+  set again, sizes as the dialogs set them, a range renamed under a new
+  password and one added over two areas) opens cleanly in Excel 365,
+  which reads back every filter's operator and criteria and hides the
+  same rows when reapplying them, the ranges' titles and cells, and
+  takes each password and refuses a wrong one. Tests:
+  `the_row_height_dialog_sizes_every_selected_row_as_one_undo_step`,
+  `a_size_of_zero_hides_the_lines_and_another_shows_them_with_it`,
+  `the_column_width_dialog_takes_characters_and_whole_columns`,
+  `sizing_every_row_sets_the_sheets_default_height`,
+  `typed_widths_round_to_pixels_as_excels_column_width_does`,
+  `sizes_out_of_excels_range_are_refused_with_its_messages`,
+  `a_protected_sheet_refuses_sizes_unless_it_allows_formatting_lines`,
+  `ranges_are_added_changed_and_deleted_with_excels_hash`,
+  `a_protected_sheet_lists_its_ranges_and_which_are_unlocked_but_refuses_changes`,
+  `the_custom_autofilters_operators_write_what_excel_writes`,
+  `every_conditions_row_ends_with_custom_filter`. Left (in
+  `docs/limitations.md`): Excel rounds sizes to its screen's pixels, so
+  on a scaled screen it read 18.8 points for zcel's 18.5 and 12.36
+  characters for zcel's 12.29, and its own files hold other widths than
+  zcel would write for the same characters; sizing every column does not
+  set the default width; Allow Edit Ranges has no Permissions…, and
+  whether Excel's changes keep undo was not checked (zcel's drop it, as
+  protecting does); the Custom Autofilter's values are typed, not picked
+  from the column's; Filter by Color shows swatches, not colour names,
+  and a colour scale's colours were not checked against Excel. The
+  dialogs were not tried by hand in a running zcel.
 - **S** Sparklines: Group and Ungroup, editing a group's ranges, a style
   gallery (0.2-B).
 - **S** Keyboard navigation in the in-window menu bar; the CSV import

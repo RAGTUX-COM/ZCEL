@@ -91,6 +91,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Protect Sheet…", ProtectSheet),
         MenuItem::action("Unprotect Sheet…", UnprotectSheet),
+        MenuItem::action("Allow Edit Ranges…", super::edit_ranges::AllowEditRanges),
         MenuItem::action("Protect Workbook…", ProtectWorkbook),
         MenuItem::action("Unprotect Workbook…", UnprotectWorkbook),
     ]
@@ -119,12 +120,7 @@ const ALLOWANCES: [Allowance; 14] = [
 impl Workbook {
     pub(super) fn protection_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &ProtectSheet, window, cx| {
-            if this.state.sheet_protection().is_some() {
-                this.notice = Some(Notice::info("The sheet is protected already."));
-                cx.notify();
-                return;
-            }
-            this.open_protection(Kind::ProtectSheet, window, cx);
+            this.protect_sheet_dialog(window, cx);
         }))
         .on_action(cx.listener(|this, _: &UnprotectSheet, window, cx| {
             if this.state.sheet_protection().is_none() {
@@ -158,6 +154,16 @@ impl Workbook {
                 this.report_protection(result, cx);
             }
         }))
+    }
+
+    /// Opens Protect Sheet, unless the sheet is protected already.
+    pub(super) fn protect_sheet_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.sheet_protection().is_some() {
+            self.notice = Some(Notice::info("The sheet is protected already."));
+            cx.notify();
+            return;
+        }
+        self.open_protection(Kind::ProtectSheet, window, cx);
     }
 
     fn report_protection(&mut self, result: Result<(), &'static str>, cx: &mut Context<Self>) {

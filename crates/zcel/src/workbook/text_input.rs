@@ -17,7 +17,7 @@ use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
     JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, SelectAll, SelectEnd,
     SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-    Workbook, colors, conditional, filter, find, links,
+    Workbook, colors, conditional, edit_ranges, filter, find, links,
 };
 use crate::state::GridState;
 
@@ -51,6 +51,10 @@ pub(super) enum TextTarget {
     Chart,
     /// The Sparkline Options dialog's current field.
     Sparkline,
+    /// The Row Height or Column Width dialog's number.
+    Size,
+    /// A field of the Allow Edit Ranges dialog's range form.
+    EditRanges(edit_ranges::Field),
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -149,6 +153,11 @@ impl Workbook {
             TextTarget::Protection,
             TextTarget::Chart,
             TextTarget::Sparkline,
+            TextTarget::Size,
+            TextTarget::EditRanges(edit_ranges::Field::Title),
+            TextTarget::EditRanges(edit_ranges::Field::Cells),
+            TextTarget::EditRanges(edit_ranges::Field::Password),
+            TextTarget::EditRanges(edit_ranges::Field::Confirm),
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -173,6 +182,8 @@ impl Workbook {
             TextTarget::Protection => &self.protection.focus,
             TextTarget::Chart => &self.charts.focus,
             TextTarget::Sparkline => &self.sparkline_ui.focus,
+            TextTarget::Size => &self.size_ui.focus,
+            TextTarget::EditRanges(_) => &self.edit_ranges.focus,
         }
     }
 
@@ -200,6 +211,8 @@ impl Workbook {
             TextTarget::Protection => self.protection.buffer_ref(),
             TextTarget::Chart => self.charts.buffer_ref(),
             TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
+            TextTarget::Size => self.size_ui.buffer_ref(),
+            TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
         }
     }
 
@@ -270,6 +283,16 @@ impl Workbook {
             }
             TextTarget::Sparkline => {
                 if let Some(b) = self.sparkline_ui.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Size => {
+                if let Some(b) = self.size_ui.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::EditRanges(field) => {
+                if let Some(b) = self.edit_ranges.buffer(field) {
                     f(b);
                 }
             }
@@ -486,12 +509,16 @@ impl Workbook {
                     .when(selected, |d| d.bg(colors::text_selection()))
                     .when(composing, |d| d.text_decoration_1())
                     .when_some(color, |d, c| d.text_color(c))
-                    .child(SharedString::from(if target == TextTarget::Protection {
-                        // Passwords show as bullets.
-                        "\u{2022}".repeat(text[a..b].chars().count())
-                    } else {
-                        text[a..b].to_owned()
-                    }));
+                    .child(SharedString::from(
+                        if target == TextTarget::Protection
+                            || matches!(target, TextTarget::EditRanges(f) if f.secret())
+                        {
+                            // Passwords show as bullets.
+                            "\u{2022}".repeat(text[a..b].chars().count())
+                        } else {
+                            text[a..b].to_owned()
+                        },
+                    ));
                 row = row.child(span);
             }
             if cursor == Some(end) {

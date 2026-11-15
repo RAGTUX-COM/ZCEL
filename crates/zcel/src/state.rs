@@ -41,8 +41,12 @@ mod names;
 pub use names::NameInfo;
 use names::NameStep;
 
+mod edit_ranges;
 mod hidden;
 mod links;
+pub use edit_ranges::{EditRange, NewPassword, PROTECTED as EDIT_RANGES_PROTECTED, RangeAccess};
+mod sizes;
+pub use sizes::format_size;
 mod merges;
 mod validation;
 pub use links::Followed;
@@ -212,9 +216,28 @@ pub(crate) enum SizeStep {
     Col(u32, Option<f32>),
     /// Several columns' widths at once (pasted column widths).
     Cols(Vec<(u32, Option<f32>)>),
+    /// Several rows' heights at once, and the sheet's own default row
+    /// height when it was set too (all its rows were sized).
+    Rows(Vec<(u32, Option<RowHeight>)>, Option<Option<f32>>),
+    /// Several steps taken as one (lines sized and shown again), put back
+    /// last first.
+    Steps(Vec<SizeStep>),
     Hidden(Axis, Vec<(u32, bool)>),
     /// The panes frozen before.
     Frozen(Frozen),
+}
+
+impl SizeStep {
+    /// The axes whose lines the step sizes, hides or shows (none for
+    /// frozen panes), for protection to judge.
+    fn axes(&self) -> Vec<Axis> {
+        match self {
+            Self::Row(..) | Self::Rows(..) | Self::Hidden(Axis::Rows, _) => vec![Axis::Rows],
+            Self::Col(..) | Self::Cols(_) | Self::Hidden(Axis::Cols, _) => vec![Axis::Cols],
+            Self::Steps(steps) => steps.iter().flat_map(Self::axes).collect(),
+            Self::Frozen(_) => Vec::new(),
+        }
+    }
 }
 
 /// The rows zcel fitted to their wrapped text on a sheet, and the state
@@ -1302,6 +1325,31 @@ impl GridState {
                     })
                     .collect(),
             ),
+            SizeStep::Rows(rows, default) => {
+                let rows = rows
+                    .into_iter()
+                    .map(|(row, before)| {
+                        let now = self.book.row_height(sheet, row);
+                        self.book.set_row_height(sheet, row, before);
+                        (row, now)
+                    })
+                    .collect();
+                let default = default.map(|before| {
+                    let now = self.book.custom_default_row_height(sheet);
+                    self.book.set_default_row_height(sheet, before);
+                    now
+                });
+                SizeStep::Rows(rows, default)
+            }
+            SizeStep::Steps(steps) => {
+                let mut again: Vec<SizeStep> = steps
+                    .into_iter()
+                    .rev()
+                    .map(|step| self.revert_size(step, sheet))
+                    .collect();
+                again.reverse();
+                SizeStep::Steps(again)
+            }
             SizeStep::Hidden(axis, lines) => self.revert_hidden(axis, lines, sheet),
             SizeStep::Frozen(before) => {
                 let now = self.book.frozen(sheet);

@@ -556,8 +556,37 @@ pub(crate) fn dxf_styles(styles: &str, palette: &Palette) -> Vec<StylePatch> {
 /// [`dxf_styles`] with the borders between cells that table styles give:
 /// `vertical` and `horizontal`.
 pub(crate) fn dxf_formats(styles: &str, palette: &Palette) -> Vec<zcel_core::TableFormat> {
+    dxf_formats_and_fills(styles, palette).0
+}
+
+/// The colour each format of `<dxfs>` names for a colour filter: Excel
+/// writes a filter's colour, a font's too, as a solid fill's `fgColor`
+/// with white behind it (`None` for no fill or the automatic colour).
+/// Formats written otherwise name their fill's colour, else their
+/// font's.
+pub(crate) fn dxf_filter_colors(styles: &str, palette: &Palette) -> Vec<Option<Color>> {
+    let (formats, solid) = dxf_formats_and_fills(styles, palette);
+    formats
+        .iter()
+        .zip(solid)
+        .map(|(f, solid)| {
+            solid
+                .unwrap_or(f.patch.fill.flatten())
+                .or(f.patch.font_color.flatten())
+        })
+        .collect()
+}
+
+/// [`dxf_formats`], and for each format with a solid fill (`patternType`
+/// given as solid) its `fgColor`.
+fn dxf_formats_and_fills(
+    styles: &str,
+    palette: &Palette,
+) -> (Vec<zcel_core::TableFormat>, Vec<Option<Option<Color>>>) {
     let mut reader = Reader::from_str(styles);
     let mut formats: Vec<zcel_core::TableFormat> = Vec::new();
+    let mut solid_fills: Vec<Option<Option<Color>>> = Vec::new();
+    let mut solid = false;
     let mut in_dxfs = false;
     // The part of the format being read: `font`, `fill` or `border`.
     let mut part = String::new();
@@ -573,9 +602,14 @@ pub(crate) fn dxf_formats(styles: &str, palette: &Palette) -> Vec<zcel_core::Tab
             Ok(Event::End(e)) => {
                 let name = e.local_name();
                 match name.as_ref() {
-                    "dxfs" => return formats,
+                    "dxfs" => return (formats, solid_fills),
                     "fill" if part == "fill" => {
                         let (fg, bg, none) = std::mem::take(&mut fill);
+                        if std::mem::take(&mut solid)
+                            && let Some(last) = solid_fills.last_mut()
+                        {
+                            *last = Some(fg);
+                        }
                         if let (Some(f), false) = (formats.last_mut(), none)
                             && let Some(c) = bg.or(fg)
                         {
@@ -590,14 +624,14 @@ pub(crate) fn dxf_formats(styles: &str, palette: &Palette) -> Vec<zcel_core::Tab
                 }
                 continue;
             }
-            Ok(Event::Eof) | Err(_) => return formats,
+            Ok(Event::Eof) | Err(_) => return (formats, solid_fills),
             _ => continue,
         };
         let name = e.local_name();
         let name = name.as_ref();
         if name == "dxfs" {
             if empty {
-                return formats;
+                return (formats, solid_fills);
             }
             in_dxfs = true;
             continue;
@@ -607,6 +641,7 @@ pub(crate) fn dxf_formats(styles: &str, palette: &Palette) -> Vec<zcel_core::Tab
         }
         if name == "dxf" {
             formats.push(zcel_core::TableFormat::default());
+            solid_fills.push(None);
             continue;
         }
         let a = attributes(&e);
@@ -650,7 +685,9 @@ pub(crate) fn dxf_formats(styles: &str, palette: &Palette) -> Vec<zcel_core::Tab
             ("font", "u") => patch.underline = Some(underline_of(&a)),
             ("font", "color") => patch.font_color = Some(palette.color(&a)),
             ("fill", "patternFill") => {
-                fill.2 = a.get("patternType").map(String::as_str) == Some("none");
+                let pattern = a.get("patternType").map(String::as_str);
+                fill.2 = pattern == Some("none");
+                solid = pattern == Some("solid");
             }
             ("fill", "fgColor") => fill.0 = palette.color(&a),
             ("fill", "bgColor") => fill.1 = palette.color(&a),
