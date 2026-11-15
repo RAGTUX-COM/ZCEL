@@ -80,6 +80,14 @@ pull request to build its artefacts regardless.
   old chart part in the file, and a deleted chart takes its part, style
   and colours with it.
 
+### Added
+
+- Edit Chart adds and removes series, picks the cells a series reads by
+  dragging over the grid (Pick), sets a series' colour and a line's width
+  and markers, and gives the axes titles, bounds, a unit, a number format
+  and gridlines. A chart from a file is patched where it has these, so
+  its other formatting stays.
+
 ## [0.1.0] - 2026-11-14
 
 ### Added

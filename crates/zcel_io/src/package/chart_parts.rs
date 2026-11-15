@@ -24,6 +24,8 @@ use zcel_core::{Book, DateSystem, SheetId};
 
 use super::{Doc, Tag, children, local, split_element};
 
+mod edits;
+
 pub(crate) const CHART_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -828,7 +830,6 @@ fn title_is(title: Option<&Source>) -> TitleIs {
 /// it already does, or cannot be read.
 pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let was = crate::charts::read(xml, chart.accents)?;
-    let same_plots = chart.same_plots(&was);
 
     // Formulas, in the places the part has them now.
     let mut formulas: Vec<(u32, &str)> = Vec::new();
@@ -842,16 +843,20 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
         }
     }
     pair(&mut formulas, was.title.as_ref(), chart.title.as_ref());
-    if same_plots {
-        for (old, new) in was.all_series().zip(chart.all_series()) {
-            pair(&mut formulas, old.name.as_ref(), new.name.as_ref());
-            pair(
-                &mut formulas,
-                old.categories.as_ref(),
-                new.categories.as_ref(),
-            );
-            pair(&mut formulas, old.values.as_ref(), new.values.as_ref());
-        }
+    // A series is the file's it was read from; one the chart added has its
+    // formulas written with it below, and a plot area written afresh has
+    // them all from the book.
+    for new in chart.all_series() {
+        let Some(old) = was.all_series().find(|s| edits::same_series(s, new)) else {
+            continue;
+        };
+        pair(&mut formulas, old.name.as_ref(), new.name.as_ref());
+        pair(
+            &mut formulas,
+            old.categories.as_ref(),
+            new.categories.as_ref(),
+        );
+        pair(&mut formulas, old.values.as_ref(), new.values.as_ref());
     }
     if was.other_formulas.len() == chart.other_formulas.len() {
         for ((slot, _), (_, formula)) in was.other_formulas.iter().zip(&chart.other_formulas) {
@@ -859,16 +864,23 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
         }
     }
     let mut out = crate::charts::with_formulas(xml, &formulas).unwrap_or_else(|| xml.to_owned());
+    let data = Data {
+        book,
+        sheet,
+        visible_only: chart.visible_only,
+    };
+
+    // Series taken out or put in, colours and axes, where they are; what
+    // is left to differ in the plots (a new kind) rewrites the plot area.
+    if let Some(edited) = edits::apply(&out, &was, chart, &data, &namespaces(&out)) {
+        out = edited;
+    }
+    let same_plots = chart.same_plots(&crate::charts::read(&out, chart.accents)?);
 
     let title_changed = title_is(was.title.as_ref()) != title_is(chart.title.as_ref())
         || was.auto_title_deleted != chart.auto_title_deleted;
     let legend_changed = was.legend != chart.legend;
     if !same_plots || title_changed || legend_changed {
-        let data = Data {
-            book,
-            sheet,
-            visible_only: chart.visible_only,
-        };
         out = restructure(
             &out,
             chart,
@@ -879,6 +891,28 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
         )?;
     }
     (out != xml).then_some(out)
+}
+
+/// The declarations a snippet written with `c:` and `a:` needs in `xml`,
+/// a chart part: those its root does not bind so.
+fn namespaces(xml: &str) -> String {
+    let Some(doc) = Doc::parse(xml) else {
+        return String::new();
+    };
+    let binds = |prefix: &str, ns: &str| {
+        doc.root
+            .attrs
+            .iter()
+            .any(|(k, v)| k == &format!("xmlns:{prefix}") && v == ns)
+    };
+    let mut decls = String::new();
+    if !binds("c", CHART_NS) {
+        decls += &format!(r#" xmlns:c="{CHART_NS}""#);
+    }
+    if !binds("a", A_NS) {
+        decls += &format!(r#" xmlns:a="{A_NS}""#);
+    }
+    decls
 }
 
 /// `snippet`, written with `c:` and `a:`, with those prefixes declared on
@@ -927,19 +961,7 @@ fn restructure(
     plots_changed: bool,
 ) -> Option<String> {
     let mut doc = Doc::parse(xml)?;
-    let binds = |prefix: &str, ns: &str| {
-        doc.root
-            .attrs
-            .iter()
-            .any(|(k, v)| k == &format!("xmlns:{prefix}") && v == ns)
-    };
-    let mut decls = String::new();
-    if !binds("c", CHART_NS) {
-        decls += &format!(r#" xmlns:c="{CHART_NS}""#);
-    }
-    if !binds("a", A_NS) {
-        decls += &format!(r#" xmlns:a="{A_NS}""#);
-    }
+    let decls = namespaces(xml);
     let at = doc
         .children
         .iter()

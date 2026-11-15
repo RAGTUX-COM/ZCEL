@@ -11,6 +11,9 @@
 #   charts-src.xlsx    two charts with Excel's style and colour parts
 #   chart-extras.xlsx  a column chart with data labels, a trendline, error
 #                      bars read from cells and a line on a secondary axis
+#   chart-edited.xlsx  the charts of charts-src.xlsx edited by Excel: series
+#                      deleted and added, colours, a line's width, markers,
+#                      axis titles, bounds, a unit and a format
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -402,6 +405,36 @@ $b.Chart.ChartTitle.Text = 'Lines'
 $wb.SaveAs("$Out\charts-src.xlsx", 51)
 $wb.Close($false)
 "charts-src.xlsx"
+
+# ---- Charts edited: series taken out and added, colours, lines, axes -----
+# Excel's own edits to the charts of charts-src.xlsx, which zcel's are
+# compared with: the column chart loses North and gets it back last, South
+# turns red, and its axes get titles, bounds, a unit and a format, the
+# value axis losing its gridlines; the line chart's North gets a green
+# line 4 points wide, South markers, and a series named in the chart.
+$wb = $x.Workbooks.Open("$Out\charts-src.xlsx")
+$s = $wb.Sheets(1)
+$c = $s.ChartObjects(1).Chart
+$c.SeriesCollection(1).Delete()
+$n = $c.SeriesCollection().NewSeries()
+$n.Name = '=Sales!$B$1'; $n.Values = '=Sales!$B$2:$B$4'; $n.XValues = '=Sales!$A$2:$A$4'
+$c.SeriesCollection(1).Format.Fill.ForeColor.RGB = 0x0000FF      # red, as BGR
+$v = $c.Axes(2)
+$v.HasTitle = $true; $v.AxisTitle.Text = 'Amount'
+$v.MinimumScale = -10; $v.MaximumScale = 50; $v.MajorUnit = 10
+$v.TickLabels.NumberFormat = '0.0'
+$v.HasMajorGridlines = $false
+$k = $c.Axes(1); $k.HasTitle = $true; $k.AxisTitle.Text = 'Month'
+$c = $s.ChartObjects(2).Chart
+$l = $c.SeriesCollection(1)
+$l.Format.Line.ForeColor.RGB = 0x50B000                          # 00B050
+$l.Format.Line.Weight = 4
+$c.SeriesCollection(2).MarkerStyle = 8                            # circle
+$n = $c.SeriesCollection().NewSeries()
+$n.Name = 'Copy'; $n.Values = '=Sales!$C$2:$C$4'; $n.XValues = '=Sales!$A$2:$A$4'
+$wb.SaveAs("$Out\chart-edited.xlsx", 51)
+$wb.Close($false)
+"chart-edited.xlsx"
 
 # ---- A chart with what zcel keeps but does not draw ---------------------
 $wb = $x.Workbooks.Add()

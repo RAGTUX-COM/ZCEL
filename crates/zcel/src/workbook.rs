@@ -732,7 +732,13 @@ impl Workbook {
         let (cols, rows) = ((rx / col_w).trunc(), (ry / row_h).trunc());
         self.scroll_remainder = (rx - cols * col_w, ry - rows * row_h);
         if rows != 0. || cols != 0. {
-            self.update(cx, |s| s.scroll_by(rows as i64, cols as i64));
+            let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
+            // A range being picked for a chart may lie further on.
+            if self.charts.picking() {
+                self.apply(cx, scroll);
+            } else {
+                self.update(cx, scroll);
+            }
         }
     }
 
@@ -743,6 +749,12 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Edit Chart is waiting for a range: the press picks it.
+        if self.charts.picking() {
+            self.chart_pick_mouse_down(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
         window.focus(&self.focus);
         // Cmd+click (Ctrl elsewhere) follows a link, as in other editors.
         if event.modifiers.platform
@@ -829,6 +841,9 @@ impl Workbook {
             return;
         }
         if self.state.drag_to(cell) {
+            if self.charts.picking() {
+                self.chart_pick_from_selection(cx);
+            }
             cx.notify();
         }
     }

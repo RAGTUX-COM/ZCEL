@@ -1954,8 +1954,46 @@ with PR #6; the entries below that said otherwise were out of date.
 Exit: features that can be shown but not fully edited can be edited for
 the common cases, and the gaps left are listed in `docs/limitations.md`.
 
-- **L** Chart editing (M6): add and remove series, axis, colour and style
-  editing, picking ranges with the mouse.
+- **L** ~~Chart editing (M6): add and remove series, axis, colour and style
+  editing, picking ranges with the mouse.~~ Mostly done 2026-11-15; the
+  chart style is left. Edit Chart adds and removes series, sets a
+  series' colour (automatic, the theme's accents or Excel's standard
+  ten), a line's width and markers, the primary axes' titles, bounds,
+  unit and number format and the value axis' gridlines, and each range
+  field has a Pick button: the dialog steps aside to a line above the
+  grid, a drag (Shift+click to extend, the wheel to scroll) writes the
+  range as `=Sheet1!$B$2:$B$5`, Enter keeps it and Esc puts the field
+  back (`chart/edit.rs`, `workbook/charts.rs`). A chart from a file is
+  patched where these are (`package/chart_parts/edits.rs`): a deleted
+  `ser` goes, a new one is written after the others, a colour replaces
+  only the fill in the series' `spPr`, an axis gets only its `scaling`,
+  `majorUnit`, `numFmt`, `title` (keeping its font) or gridlines changed,
+  so nothing else in the part is rewritten. Excel 365 for Windows was
+  asked what each does (COM): a deleted series leaves the others their
+  `idx`, so their colours, and closes up `order`; a new one takes the
+  lowest free `idx`, comes last and has its siblings' look in its own
+  accent; a picked colour is a solid `srgbClr` (an accent a `schemeClr`);
+  a line's colour and width go to its `ln`; bounds are `max`/`min` in
+  `scaling`, the format a `numFmt` with `sourceLinked="0"`. zcel does
+  the same. Excel made `chart-edited.xlsx` from `charts-src.xlsx` with
+  the same edits; zcel's edits of `charts-src.xlsx` read back as Excel's
+  do, with Excel's `idx`, `order` and colours in the parts. That save
+  (`chart-edits-as-excel.xlsx`), and a chart of zcel's given the same
+  kinds of edit written whole and patched into an earlier save, open
+  cleanly in Excel 365 for Windows, which reports the series, colours,
+  widths, markers, axis titles, bounds, unit and format zcel set
+  (`chart_edits_match_excel`;
+  `series_colours_and_axes_edited_in_place_and_saved_again_unchanged`;
+  `series_are_added_and_removed_as_in_excel`,
+  `colours_widths_and_markers_go_where_the_kind_draws_them`,
+  `axes_take_titles_bounds_units_and_formats`; and five dialog tests in
+  `workbook/charts.rs`, `a_range_picked_on_the_grid_goes_into_the_field`
+  among them). Left: the chart style (Excel's numbered styles, which strip
+  the formatting, and Change Colors' palettes) and per-point colours;
+  the secondary value axis; axis titles read from cells, which show
+  empty and become text when typed into; picking on another sheet or
+  whole rows and columns; a new series' look comes from the one before
+  it where Excel's comes from the chart style.
 - **M** ~~Draw data labels, trendlines, error bars and secondary axes, in
   that order of frequency in the corpus (M6, the drawing half of the
   chart item).~~ Done 2026-11-15. A chart part's `dLbls`, `trendline`

@@ -1,14 +1,18 @@
 //! Making and changing charts: a chart built from a block of cells the
 //! way Excel infers its series, and the edits the chart dialog makes
-//! (kind, title, legend, a series' ranges).
+//! (kind, title, legend, series added, removed and given ranges, colours,
+//! line widths and markers, and the axes' titles, scales and formats).
 //!
-//! An edit that only changes formulas keeps the chart's plots as they
-//! are, so a save can write the new ranges into the file's chart part in
-//! place. Changing the kind rebuilds the plots from the series, which a
-//! save writes afresh, carrying over what the file had that zcel does not
-//! draw; see `Chart::same_plots` and `Chart::set_type`.
+//! An edit that keeps the kind keeps the chart's plots as they are, so a
+//! save can patch the file's chart part in place: new ranges in their
+//! formulas, a series taken out or put in, a colour or an axis changed
+//! where it is. Changing the kind rebuilds the plots from the series,
+//! which a save writes afresh, carrying over what the file had that zcel
+//! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
-use super::{AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source};
+use super::{
+    AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source, automatic_color,
+};
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
 use crate::{Book, CellRange, CellRef, CellValue, SheetId};
@@ -100,13 +104,39 @@ pub enum SeriesPart {
     Values,
 }
 
-/// What can go wrong setting a series' range.
+/// One of the chart's primary axes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisPart {
+    /// Along the categories, or a scatter chart's x values.
+    Category,
+    Value,
+}
+
+/// What the chart dialog edits of an axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisField {
+    Title,
+    Min,
+    Max,
+    /// The step between labels.
+    MajorUnit,
+    /// The number format of the labels; empty follows the data's.
+    Format,
+}
+
+/// What can go wrong setting a series' range or an axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChartInputError {
     /// Values and categories must name cells.
     NotARange,
     /// There is no such series.
     NoSeries,
+    /// An axis bound or unit must be a number.
+    NotANumber,
+    /// The unit between an axis' labels must be more than zero.
+    NotPositive,
+    /// An axis must start below where it ends.
+    MinNotBelowMax,
 }
 
 impl std::fmt::Display for ChartInputError {
@@ -114,6 +144,9 @@ impl std::fmt::Display for ChartInputError {
         f.write_str(match self {
             Self::NotARange => "Type a range of cells, like =Sheet1!$B$2:$B$5",
             Self::NoSeries => "The chart has no such series",
+            Self::NotANumber => "Type a number, or leave it empty for automatic",
+            Self::NotPositive => "The unit must be more than zero",
+            Self::MinNotBelowMax => "The minimum must be less than the maximum",
         })
     }
 }
@@ -346,13 +379,17 @@ impl Chart {
     pub fn same_plots(&self, other: &Self) -> bool {
         let shape = |s: &Series| {
             let has = |s: &Option<Source>| s.as_ref().map(|s| s.formula.is_some());
+            // A colour that is the series' automatic one is no colour of
+            // its own: Excel writes its accents out on every series.
+            let auto = automatic_color(&self.accents, s.index);
+            let own = |c: Option<u32>| c.filter(|c| *c != auto);
             (
                 s.index,
                 has(&s.name),
                 has(&s.categories),
                 has(&s.values),
-                s.fill,
-                s.line,
+                own(s.fill),
+                own(s.line),
                 s.no_line,
                 s.line_width,
                 s.markers,
@@ -381,6 +418,241 @@ impl Chart {
             && (self.plots.iter().all(|p| matches!(p.kind, PlotKind::Pie { .. }))
                 || (self.category_axis == other.category_axis
                     && self.value_axis == other.value_axis))
+    }
+}
+
+impl Chart {
+    /// Whether the chart has axes to edit: all but pies (and kinds zcel
+    /// does not draw).
+    pub fn has_axes(&self) -> bool {
+        self.plots
+            .iter()
+            .any(|p| !matches!(p.kind, PlotKind::Pie { .. } | PlotKind::Other(_)))
+    }
+
+    pub fn axis(&self, axis: AxisPart) -> &AxisOptions {
+        match axis {
+            AxisPart::Category => &self.category_axis,
+            AxisPart::Value => &self.value_axis,
+        }
+    }
+
+    pub fn axis_mut(&mut self, axis: AxisPart) -> &mut AxisOptions {
+        match axis {
+            AxisPart::Category => &mut self.category_axis,
+            AxisPart::Value => &mut self.value_axis,
+        }
+    }
+
+    /// What the chart dialog shows for `field` of `axis`: empty for
+    /// automatic (or no title).
+    pub fn axis_input(&self, axis: AxisPart, field: AxisField) -> String {
+        let opts = self.axis(axis);
+        let number = |n: Option<f64>| n.map(crate::format_general).unwrap_or_default();
+        match field {
+            AxisField::Title => opts.title.clone().unwrap_or_default(),
+            AxisField::Min => number(opts.min),
+            AxisField::Max => number(opts.max),
+            AxisField::MajorUnit => number(opts.major_unit),
+            AxisField::Format => opts.format.clone().unwrap_or_default(),
+        }
+    }
+
+    /// Sets `field` of `axis` from what was typed; empty takes the title
+    /// away, or makes a bound, the unit or the format automatic.
+    pub fn set_axis_input(
+        &mut self,
+        axis: AxisPart,
+        field: AxisField,
+        input: &str,
+    ) -> Result<(), ChartInputError> {
+        let input = input.trim();
+        let text = (!input.is_empty()).then(|| input.to_owned());
+        let number = || -> Result<Option<f64>, ChartInputError> {
+            if input.is_empty() {
+                return Ok(None);
+            }
+            input
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .map(Some)
+                .ok_or(ChartInputError::NotANumber)
+        };
+        let opts = self.axis_mut(axis);
+        match field {
+            AxisField::Title => opts.title = text,
+            AxisField::Format => opts.format = text,
+            AxisField::Min => opts.min = number()?,
+            AxisField::Max => opts.max = number()?,
+            AxisField::MajorUnit => {
+                let unit = number()?;
+                if unit.is_some_and(|u| u <= 0.) {
+                    return Err(ChartInputError::NotPositive);
+                }
+                opts.major_unit = unit;
+            }
+        }
+        if let (Some(min), Some(max)) = (opts.min, opts.max)
+            && min >= max
+        {
+            return Err(ChartInputError::MinNotBelowMax);
+        }
+        Ok(())
+    }
+
+    /// Adds a series to the chart's first plot, after its others, and
+    /// returns where it is among all the chart's series. Like Excel's, it
+    /// takes the lowest index no series has (which picks its automatic
+    /// colour) and the look of the series before it, and reads the same
+    /// categories; what it reads is left to set.
+    pub fn add_series(&mut self) -> usize {
+        let taken: Vec<u32> = self.all_series().map(|s| s.index).collect();
+        let index = (0..).find(|i| !taken.contains(i)).unwrap_or_default();
+        if self.plots.is_empty() {
+            self.plots.push(Plot {
+                kind: ChartType::Column.plot_kind(),
+                series: Vec::new(),
+                vary_colors: false,
+                secondary: false,
+            });
+        }
+        let plot = &mut self.plots[0];
+        let series = match plot.series.last() {
+            Some(last) => Series {
+                index,
+                categories: last.categories.clone().map(|mut c| {
+                    c.slot = None;
+                    c
+                }),
+                no_line: last.no_line,
+                line_width: last.line_width,
+                markers: last.markers,
+                ..Series::default()
+            },
+            None => Series {
+                index,
+                no_line: matches!(plot.kind, PlotKind::Scatter { lines: false, .. }),
+                ..Series::default()
+            },
+        };
+        plot.series.push(series);
+        plot.series.len() - 1
+    }
+
+    /// Takes the `n`th series out of the chart; a plot left with none goes
+    /// too, unless it is the last. The others keep their indexes, and so
+    /// their colours, as in Excel. `false` if there is no such series.
+    pub fn remove_series(&mut self, n: usize) -> bool {
+        let mut at = n;
+        for p in 0..self.plots.len() {
+            let count = self.plots[p].series.len();
+            if at < count {
+                self.plots[p].series.remove(at);
+                if self.plots[p].series.is_empty() && self.plots.len() > 1 {
+                    self.plots.remove(p);
+                }
+                return true;
+            }
+            at -= count;
+        }
+        false
+    }
+
+    /// The plot the `n`th series is in.
+    fn plot_of(&self, n: usize) -> Option<&Plot> {
+        let mut at = n;
+        for plot in &self.plots {
+            if at < plot.series.len() {
+                return Some(plot);
+            }
+            at -= plot.series.len();
+        }
+        None
+    }
+
+    /// Whether the `n`th series is a line or a scatter series, which has
+    /// a line width and markers to set.
+    pub fn series_is_lined(&self, n: usize) -> bool {
+        self.plot_of(n)
+            .is_some_and(|p| matches!(p.kind, PlotKind::Line { .. } | PlotKind::Scatter { .. }))
+    }
+
+    /// The colour of the `n`th series as drawn: its own, or its automatic
+    /// one.
+    pub fn series_color(&self, n: usize) -> Option<u32> {
+        let lined = self.series_is_lined(n);
+        let s = self.all_series().nth(n)?;
+        let own = if lined && !s.no_line {
+            s.line.or(s.fill)
+        } else {
+            s.fill.or(s.line)
+        };
+        Some(own.unwrap_or_else(|| automatic_color(&self.accents, s.index)))
+    }
+
+    /// Whether the `n`th series has a colour of its own, other than its
+    /// automatic one.
+    pub fn series_has_color(&self, n: usize) -> bool {
+        self.all_series().nth(n).is_some_and(|s| {
+            let auto = automatic_color(&self.accents, s.index);
+            [s.fill, s.line].iter().flatten().any(|c| *c != auto)
+        })
+    }
+
+    /// Gives the `n`th series a colour of its own, or with `None` its
+    /// automatic one: the fill of bars, areas and slices, the line of a
+    /// line or a scatter series, or the markers of a scatter series that
+    /// has no line (whose colour Excel keeps in the fill).
+    pub fn set_series_color(&mut self, n: usize, color: Option<u32>) -> bool {
+        let lined = self.series_is_lined(n);
+        let Some(s) = self.nth_series_mut(n) else {
+            return false;
+        };
+        match color {
+            None => (s.fill, s.line) = (None, None),
+            Some(_) if lined && !s.no_line => s.line = color,
+            Some(_) => s.fill = color,
+        }
+        true
+    }
+
+    /// Sets the line width, in points, of the `n`th series, a line or
+    /// scatter series; `None` for the automatic width.
+    pub fn set_series_line_width(&mut self, n: usize, width: Option<f32>) -> bool {
+        let lined = self.series_is_lined(n);
+        match self.nth_series_mut(n) {
+            Some(s) if lined => {
+                s.line_width = width;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Marks the points of the `n`th series, a line or scatter series, or
+    /// stops marking them.
+    pub fn set_series_markers(&mut self, n: usize, markers: bool) -> bool {
+        let lined = self.series_is_lined(n);
+        match self.nth_series_mut(n) {
+            Some(s) if lined => {
+                s.markers = Some(markers);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the `n`th series marks its points, as drawn.
+    pub fn series_markers(&self, n: usize) -> bool {
+        let default = match self.plot_of(n).map(|p| &p.kind) {
+            Some(PlotKind::Line { markers, .. } | PlotKind::Scatter { markers, .. }) => *markers,
+            _ => return false,
+        };
+        self.all_series()
+            .nth(n)
+            .and_then(|s| s.markers)
+            .unwrap_or(default)
     }
 }
 
@@ -897,5 +1169,152 @@ mod tests {
         assert!(chart.other_formulas.is_empty());
         assert_eq!(chart.legend, Some(LegendPos::Right));
         assert_eq!(chart.type_warning(ChartType::Column), None);
+    }
+
+    fn two_series() -> (Book, Chart) {
+        let book = book(&[
+            ("A1", "Month"),
+            ("B1", "North"),
+            ("C1", "South"),
+            ("A2", "Jan"),
+            ("B2", "1"),
+            ("C2", "2"),
+            ("A3", "Feb"),
+            ("B3", "3"),
+            ("C3", "4"),
+        ]);
+        let chart = book
+            .chart_from_range(S, range("A1:C3"), ChartType::Line)
+            .unwrap();
+        (book, chart)
+    }
+
+    #[test]
+    fn series_are_added_and_removed_as_in_excel() {
+        let (_, mut chart) = two_series();
+        chart.plots[0].series[1].line_width = Some(2.25);
+        let before = chart.clone();
+        // Excel's NewSeries: the lowest index free, the look of the one before,
+        // and here the chart's categories too.
+        let n = chart.add_series();
+        assert_eq!(n, 2);
+        let added = &chart.plots[0].series[2];
+        assert_eq!(added.index, 2);
+        assert_eq!(added.line_width, Some(2.25));
+        assert_eq!(added.markers, Some(false));
+        assert_eq!(added.values, None);
+        assert_eq!(
+            added.categories.as_ref().unwrap().formula.as_deref(),
+            Some("Sheet1!$A$2:$A$3")
+        );
+        assert!(!chart.same_plots(&before));
+        chart
+            .set_series_input(2, SeriesPart::Values, "=Sheet1!$C$2:$C$3")
+            .unwrap();
+        // Deleting the first keeps the others' indexes, so their colours.
+        assert!(chart.remove_series(0));
+        let indexes: Vec<u32> = chart.all_series().map(|s| s.index).collect();
+        assert_eq!(indexes, [1, 2]);
+        assert!(!chart.remove_series(5));
+        // The next one added takes the lowest index free, as in Excel.
+        assert_eq!(chart.add_series(), 2);
+        assert_eq!(chart.plots[0].series[2].index, 0);
+
+        // A plot left empty goes, unless it is the only one.
+        let mut combo = combination();
+        assert!(combo.remove_series(2));
+        assert_eq!(combo.plots.len(), 1);
+        assert!(combo.remove_series(0) && combo.remove_series(0));
+        assert_eq!(combo.plots.len(), 1);
+        assert_eq!(combo.add_series(), 0);
+        assert_eq!(combo.plots[0].series[0].index, 0);
+    }
+
+    #[test]
+    fn colours_widths_and_markers_go_where_the_kind_draws_them() {
+        let (_, mut chart) = two_series();
+        let accents = chart.accents;
+        let accent = |i: usize| accents[i];
+        assert_eq!(chart.series_color(1), Some(accent(1)));
+        assert!(!chart.series_has_color(1));
+        let before = chart.clone();
+        // A line's colour is its line's.
+        assert!(chart.set_series_color(1, Some(0xFF0000)));
+        assert_eq!(chart.plots[0].series[1].line, Some(0xFF0000));
+        assert_eq!(chart.plots[0].series[1].fill, None);
+        assert_eq!(chart.series_color(1), Some(0xFF0000));
+        assert!(chart.series_has_color(1));
+        assert!(!chart.same_plots(&before));
+        assert!(chart.set_series_line_width(1, Some(4.)));
+        assert!(!chart.series_markers(1));
+        assert!(chart.set_series_markers(1, true));
+        assert!(chart.series_markers(1));
+        chart.set_series_color(1, None);
+        assert_eq!(chart.series_color(1), Some(accent(1)));
+
+        // A column's is its fill, and it has no line width or markers.
+        chart.set_type(ChartType::Column);
+        assert!(chart.set_series_color(0, Some(0x00FF00)));
+        assert_eq!(chart.plots[0].series[0].fill, Some(0x00FF00));
+        assert!(!chart.set_series_line_width(0, Some(1.)));
+        assert!(!chart.set_series_markers(0, true));
+        // Scatter points with no line take the fill.
+        chart.set_type(ChartType::Scatter);
+        chart.set_series_color(0, Some(0x0000FF));
+        assert_eq!(chart.plots[0].series[0].fill, Some(0x0000FF));
+        assert_eq!(chart.series_color(0), Some(0x0000FF));
+
+        // An accent written out on a series is no colour of its own.
+        let mut excel = before.clone();
+        excel.plots[0].series[0].line = Some(accent(0));
+        assert!(excel.same_plots(&before));
+    }
+
+    #[test]
+    fn axes_take_titles_bounds_units_and_formats() {
+        let (_, mut chart) = two_series();
+        assert!(chart.has_axes());
+        let before = chart.clone();
+        let (v, c) = (AxisPart::Value, AxisPart::Category);
+        chart
+            .set_axis_input(v, AxisField::Title, " Amount ")
+            .unwrap();
+        chart.set_axis_input(v, AxisField::Min, "-10").unwrap();
+        chart.set_axis_input(v, AxisField::Max, "50").unwrap();
+        chart.set_axis_input(v, AxisField::MajorUnit, "10").unwrap();
+        chart.set_axis_input(v, AxisField::Format, "0.0").unwrap();
+        chart.set_axis_input(c, AxisField::Title, "Month").unwrap();
+        let axis = &chart.value_axis;
+        assert_eq!(axis.title.as_deref(), Some("Amount"));
+        assert_eq!(
+            (axis.min, axis.max, axis.major_unit),
+            (Some(-10.), Some(50.), Some(10.))
+        );
+        assert_eq!(axis.format.as_deref(), Some("0.0"));
+        assert_eq!(chart.axis_input(v, AxisField::Min), "-10");
+        assert_eq!(chart.axis_input(c, AxisField::Title), "Month");
+        assert!(!chart.same_plots(&before));
+        assert_eq!(
+            chart.set_axis_input(v, AxisField::Min, "ten"),
+            Err(ChartInputError::NotANumber)
+        );
+        assert_eq!(
+            chart.set_axis_input(v, AxisField::MajorUnit, "0"),
+            Err(ChartInputError::NotPositive)
+        );
+        assert_eq!(
+            chart.set_axis_input(v, AxisField::Min, "50"),
+            Err(ChartInputError::MinNotBelowMax)
+        );
+        // Empty is automatic again.
+        for field in [AxisField::Min, AxisField::Max, AxisField::Format] {
+            chart.set_axis_input(v, field, "").unwrap();
+        }
+        assert_eq!(
+            (chart.value_axis.min, chart.value_axis.format.clone()),
+            (None, None)
+        );
+        chart.set_type(ChartType::Pie);
+        assert!(!chart.has_axes());
     }
 }

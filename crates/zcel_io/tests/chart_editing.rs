@@ -369,3 +369,82 @@ fn a_deleted_chart_takes_its_part_with_it() {
     let again = zcel_io::load(&out).unwrap().book;
     assert_eq!(charts(&again, again.first_sheet()).len(), 1);
 }
+
+/// A chart's series taken out and put in, its colours, line widths,
+/// markers and axes, on a chart from a file: the part is patched in
+/// place, saving again in the same session changes nothing more, and a
+/// chart never saved writes them all from the book.
+#[test]
+fn series_colours_and_axes_edited_in_place_and_saved_again_unchanged() {
+    use zcel_core::chart::{AxisField, AxisPart};
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = sales();
+    let sheet = book.first_sheet();
+    add_chart(&mut book, ChartType::Line);
+    let saved = dir.path().join("saved.xlsx");
+    zcel_io::save(&book, sheet, &saved).unwrap();
+
+    let mut book = zcel_io::load(&saved).unwrap().book;
+    let id = book.drawings(sheet).next().unwrap().id;
+    let mut chart = (*charts(&book, sheet)[0]).clone();
+    assert!(chart.remove_series(0));
+    let n = chart.add_series();
+    chart
+        .set_series_input(n, SeriesPart::Values, "=Sheet1!$B$2:$B$4")
+        .unwrap();
+    chart
+        .set_series_input(n, SeriesPart::Name, "North again")
+        .unwrap();
+    assert!(chart.set_series_color(0, Some(0x123456)));
+    assert!(chart.set_series_line_width(0, Some(3.)));
+    assert!(chart.set_series_markers(n, true));
+    for (field, input) in [
+        (AxisField::Title, "Units"),
+        (AxisField::Max, "60"),
+        (AxisField::MajorUnit, "20"),
+        (AxisField::Format, "#,##0"),
+    ] {
+        chart.set_axis_input(AxisPart::Value, field, input).unwrap();
+    }
+    chart
+        .set_axis_input(AxisPart::Category, AxisField::Title, "Month")
+        .unwrap();
+    assert!(book.set_chart(sheet, id, chart.clone()));
+    let out = dir.path().join("edited.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&saved)).unwrap();
+    let xml = text(&out, "xl/charts/chart1.xml");
+    for written in [
+        r#"<c:idx val="1"/><c:order val="0"/>"#,
+        r#"<c:idx val="0"/><c:order val="1"/>"#,
+        r#"<a:ln w="38100"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln>"#,
+        r#"<c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>"#,
+        r#"<c:max val="60"/>"#,
+        r##"<c:numFmt formatCode="#,##0" sourceLinked="0"/>"##,
+        r#"<c:majorUnit val="20"/>"#,
+        "<a:t>Units</a:t>",
+        "<a:t>Month</a:t>",
+    ] {
+        assert!(xml.contains(written), "{written} in {xml}");
+    }
+    assert_eq!(xml.matches("<c:ser>").count(), 2);
+    let read = zcel_io::load(&out).unwrap().book;
+    let read = charts(&read, sheet);
+    assert_eq!(bare(&read[0]), bare(&chart));
+
+    // Saved again from the same book, nothing changes.
+    let again = dir.path().join("again.xlsx");
+    zcel_io::save_as(&book, sheet, &again, Some(&out)).unwrap();
+    assert_eq!(text(&again, "xl/charts/chart1.xml"), xml);
+
+    // The same edits on a chart never saved are written whole.
+    let mut fresh = sales();
+    add_chart(&mut fresh, ChartType::Line);
+    let id = fresh.drawings(sheet).next().unwrap().id;
+    let mut edited = bare(&chart);
+    edited.accents = charts(&fresh, sheet)[0].accents;
+    assert!(fresh.set_chart(sheet, id, edited.clone()));
+    let new = dir.path().join("new.xlsx");
+    zcel_io::save(&fresh, sheet, &new).unwrap();
+    let read = zcel_io::load(&new).unwrap().book;
+    assert_eq!(bare(&charts(&read, sheet)[0]), edited);
+}

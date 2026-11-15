@@ -11,7 +11,7 @@ mod decor;
 mod edit;
 mod fit;
 
-pub use edit::{ChartInputError, ChartType, SeriesPart};
+pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use fit::{Fit, error_extents, fit};
 
 use crate::formula::{self, Expr};
