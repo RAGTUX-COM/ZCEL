@@ -2572,6 +2572,67 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
 - **M** Verify with VoiceOver and Narrator by hand; GPUI's headless tests
   check the tree it builds, not what the reader says.
 
+## After 0.2: the 0.3 plan
+
+Drafted 2026-11-15 from the gaps recorded on 0.2 items and in
+`docs/limitations.md`. Same principles: data loss first, Excel as the
+oracle. Each item says where its gap was recorded.
+
+### 0.3-A. Stop the remaining data loss
+
+Exit: no entry in `docs/limitations.md` is marked "Data-loss risk" for
+something zcel does (as opposed to a format that cannot hold it).
+
+- **M** Hyperlinks move with their cells when sorted, and are copied,
+  cut, filled and moved by Insert and Delete Cells with them (M2,
+  limitations "sorting and copying", 0.2-B tables).
+- **M** Chart ranges follow cells moved by cut and paste, dragging and
+  Insert or Delete Cells, and a deleted sheet's ranges become `#REF!` as
+  in Excel (limitations "chart ranges", 0.2-B tables).
+- **S** Keep the workbook's default font (the Normal style) through a
+  save, and draw cells that use it in it (M1, limitations "default
+  font").
+- **M** Kept formulas: rewrite references inside kept text on sheet
+  renames, inserted and deleted lines, cut and paste and the fill handle
+  (M0, limitations "kept formulas").
+- **M** Rearranged pivot tables keep per-field number formats, custom
+  captions and full row and column items in the file (M6, limitations
+  "rearranged pivot tables").
+- **M** Insert and Delete Cells from the menu move names, conditional
+  formats and tables as `Book::plan_insert_cells` does for tables, and a
+  validation rule across the moving cells is split (0.2-B tables).
+
+### 0.3-B. Edit what can only be shown
+
+- **M** Edit colour scales, data bars and icon sets in the rule bar; draw
+  the data bar axis (M2, limitations "conditional formatting").
+- **M** Edit rich text runs in the cell editor (M6, limitations "rich
+  text").
+- **M** Chart style and colours: Excel's numbered styles, Change Colors,
+  per-point colours, the secondary value axis, axis titles read from
+  cells (0.2-B chart editing).
+- **M** Dialogs Excel has and zcel lacks: Allow Edit Ranges, a Custom
+  Filter dialog, filter by colour and icon from the menu, Row Height and
+  Column Width (0.2-B, M1, M2).
+- **S** Sparklines: Group and Ungroup, editing a group's ranges, a style
+  gallery (0.2-B).
+- **S** Keyboard navigation in the in-window menu bar; the CSV import
+  prompt for locale decimals and day-first dates and a UTF-8 BOM option
+  (M3, M2).
+- **L** Pivot tables: calculated and grouped fields, "show values as",
+  a filter set to several items (0.2-B pivots).
+
+### 0.3-C. Engine, platform, accessibility
+
+- **M** Shared formula trees for formulas using defined names, LET,
+  LAMBDA and table references; write copies across a row as shared
+  formulas (0.2-C).
+- **S** Error values in the eight languages added in 0.2-C (0.2-C).
+- **M** Windows arm64: build tools on w11, and the first run of the
+  Linux aarch64 job (0.2-D).
+- **L** 0.2-E carried over: move to `gpui-pre`, then the grid's
+  accessibility tree.
+
 ### Waiting on others
 
 Not scheduled; check each again at the start of 0.3.
