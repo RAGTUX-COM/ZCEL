@@ -5,9 +5,11 @@
 //! renumbered after them, so the ids the sheet's controls refer to still
 //! hold.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use super::{Child, Doc, Tag, add_namespaces, children, local, split_element};
+use zcel_core::{CellRef, NoteBox};
+
+use super::{Child, Doc, Tag, add_namespaces, children, inner_text, local, split_element};
 
 /// What a sheet's original VML drawing holds besides notes.
 pub(crate) enum Others {
@@ -49,6 +51,79 @@ pub(crate) fn without_notes(orig: &Doc) -> String {
         .map(|c| c.xml.as_str())
         .collect();
     format!("{}{}", orig.prolog, orig.root.to_xml(&body))
+}
+
+/// The `x:ClientData` of a note's shape, and the cell it is on.
+fn note_data(shape: &Child) -> Option<(CellRef, Vec<Child>)> {
+    let data = children(&shape.xml)
+        .into_iter()
+        .find(|c| local(&c.name) == "ClientData" && is_note(&c.xml))?;
+    let fields = children(&data.xml);
+    let number = |name: &str| {
+        fields
+            .iter()
+            .find(|f| local(&f.name) == name)
+            .and_then(|f| inner_text(&f.xml).trim().parse::<u32>().ok())
+    };
+    let at = CellRef::new(number("Row")?, number("Column")?);
+    Some((at, fields))
+}
+
+/// Where the note shapes of a drawing put their boxes, by the cell each
+/// note is on: the anchor, and whether the note is shown all the time.
+pub(crate) fn note_boxes(vml: &str) -> Vec<(CellRef, NoteBox)> {
+    let Some(doc) = Doc::parse(vml) else {
+        return Vec::new();
+    };
+    doc.children
+        .iter()
+        .filter(|c| is_shape(c))
+        .filter_map(|shape| {
+            let (at, fields) = note_data(shape)?;
+            let visible = fields.iter().any(|f| local(&f.name) == "Visible");
+            let anchor = fields.iter().find(|f| local(&f.name) == "Anchor")?;
+            Some((at, NoteBox::from_anchor(&inner_text(&anchor.xml), visible)?))
+        })
+        .collect()
+}
+
+/// The drawing the writer made, with the note shapes on the cells of
+/// `boxes` anchored where those say. `None` if it cannot be parsed.
+pub(crate) fn place_notes(generated: &str, boxes: &HashMap<CellRef, NoteBox>) -> Option<String> {
+    let doc = Doc::parse(generated)?;
+    let mut body = String::new();
+    for child in &doc.children {
+        let placed = is_shape(child)
+            .then(|| note_data(child))
+            .flatten()
+            .and_then(|(at, _)| boxes.get(&at));
+        let Some(placed) = placed else {
+            body.push_str(&child.xml);
+            continue;
+        };
+        let (shape, _) = split_element(&child.xml)?;
+        let mut parts = String::new();
+        for part in children(&child.xml) {
+            if local(&part.name) != "ClientData" {
+                parts.push_str(&part.xml);
+                continue;
+            }
+            let (data, _) = split_element(&part.xml)?;
+            let mut fields = String::new();
+            for field in children(&part.xml) {
+                if local(&field.name) == "Anchor" {
+                    let (tag, _) = split_element(&field.xml)?;
+                    fields.push_str(&tag.to_xml(&placed.anchor()));
+                } else {
+                    fields.push_str(&field.xml);
+                }
+            }
+            parts.push_str(&data.to_xml(&fields));
+        }
+        // The writer puts only elements in a shape, so they are all kept.
+        body.push_str(&shape.to_xml(&parts));
+    }
+    Some(format!("{}{}", doc.prolog, doc.root.to_xml(&body)))
 }
 
 /// The number of a shape id, `_x0000_s1025` or `1025`.

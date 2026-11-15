@@ -58,6 +58,124 @@ pub struct Reply {
     pub meta: CommentMeta,
 }
 
+/// One corner of a note's box: a column and row, and how far into each
+/// it is, in pixels, as VML's `x:Anchor` gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BoxCorner {
+    pub col: u32,
+    pub dx: u32,
+    pub row: u32,
+    pub dy: u32,
+}
+
+/// Where a note's box is, as the file placed it: Excel places a note's
+/// box by its anchor (the `style` beside it does not count), keeps it
+/// where the user moved or sized it, and can show it all the time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NoteBox {
+    pub from: BoxCorner,
+    pub to: BoxCorner,
+    /// Shown all the time, not only while the pointer rests on its cell.
+    pub visible: bool,
+}
+
+impl NoteBox {
+    /// The eight numbers of VML's `x:Anchor`, `None` unless there are
+    /// eight.
+    pub fn from_anchor(anchor: &str, visible: bool) -> Option<Self> {
+        let n: Vec<u32> = anchor
+            .split(',')
+            .map(|v| v.trim().parse().ok())
+            .collect::<Option<_>>()?;
+        let &[c1, dx1, r1, dy1, c2, dx2, r2, dy2] = n.as_slice() else {
+            return None;
+        };
+        let corner = |col, dx, row, dy| BoxCorner { col, dx, row, dy };
+        Some(Self {
+            from: corner(c1, dx1, r1, dy1),
+            to: corner(c2, dx2, r2, dy2),
+            visible,
+        })
+    }
+
+    /// The box as VML's `x:Anchor` writes it.
+    pub fn anchor(&self) -> String {
+        let (a, b) = (self.from, self.to);
+        format!(
+            "{}, {}, {}, {}, {}, {}, {}, {}",
+            a.col, a.dx, a.row, a.dy, b.col, b.dx, b.row, b.dy
+        )
+    }
+
+    /// The box moved by `rows` and `cols`, as a cut moves it with its
+    /// cell; a corner stops at the sheet's edge.
+    pub fn moved_by(&self, rows: i64, cols: i64) -> Self {
+        let line = |v: u32, by: i64, max: u32| {
+            u32::try_from((i64::from(v) + by).clamp(0, i64::from(max) - 1)).unwrap_or(0)
+        };
+        let corner = |c: BoxCorner| BoxCorner {
+            col: line(c.col, cols, MAX_COLS),
+            row: line(c.row, rows, MAX_ROWS),
+            ..c
+        };
+        Self {
+            from: corner(self.from),
+            to: corner(self.to),
+            ..*self
+        }
+    }
+
+    /// The box put where Excel puts a pasted note's, beside `at` (a
+    /// column to the right, a row up), keeping the columns and rows it
+    /// spans and so its size.
+    pub fn beside(&self, at: CellRef) -> Self {
+        let col = (at.col + 1).min(MAX_COLS - 1);
+        let (row, dy) = if at.row == 0 {
+            (0, 2)
+        } else {
+            (at.row - 1, 12)
+        };
+        let from = BoxCorner {
+            col,
+            dx: 10,
+            row,
+            dy,
+        };
+        let to = BoxCorner {
+            col: (col + self.to.col.saturating_sub(self.from.col)).min(MAX_COLS - 1),
+            dx: self.to.dx,
+            row: (row + self.to.row.saturating_sub(self.from.row)).min(MAX_ROWS - 1),
+            dy: self.to.dy,
+        };
+        Self { from, to, ..*self }
+    }
+
+    /// The box after rows or columns are inserted or deleted: each corner
+    /// moves with its line, and one on a deleted line goes to where the
+    /// lines were.
+    fn shifted(&self, edit: &LineEdit) -> Self {
+        let line = |v: u32| {
+            edit.map_line(v)
+                .unwrap_or_else(|| edit.start.min(edit.axis.size() - 1))
+        };
+        let corner = |c: BoxCorner| match edit.axis {
+            crate::Axis::Rows => BoxCorner {
+                row: line(c.row),
+                ..c
+            },
+            crate::Axis::Cols => BoxCorner {
+                col: line(c.col),
+                ..c
+            },
+        };
+        Self {
+            from: corner(self.from),
+            to: corner(self.to),
+            ..*self
+        }
+    }
+}
+
 /// A note on a cell, or a threaded comment.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Note {
@@ -73,6 +191,9 @@ pub struct Note {
     pub done: bool,
     /// A threaded comment's first comment: its id, person and the rest.
     pub meta: CommentMeta,
+    /// Where the note's box is, as the file placed it; `None` puts it
+    /// where Excel puts a new note's, beside its cell.
+    pub shape: Option<NoteBox>,
 }
 
 impl Note {
@@ -478,8 +599,18 @@ impl Book {
                 if row >= MAX_ROWS || col >= MAX_COLS {
                     continue;
                 }
-                let note = if copy { note.copied() } else { note.clone() };
-                grid.notes.insert(CellRef::new(row, col), note);
+                let to = CellRef::new(row, col);
+                // A cut takes the box along with its cell; a copy's is put
+                // beside its new cell, keeping its size, as in Excel.
+                let mut note = if copy { note.copied() } else { note.clone() };
+                note.shape = note.shape.map(|b| {
+                    if copy {
+                        b.beside(to)
+                    } else {
+                        b.moved_by(rows, cols)
+                    }
+                });
+                grid.notes.insert(to, note);
             }
         }
     }
@@ -501,7 +632,10 @@ impl Book {
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     grid.notes = std::mem::take(&mut grid.notes)
         .into_iter()
-        .filter_map(|(at, note)| Some((edit.map_cell(at)?, note)))
+        .filter_map(|(at, mut note)| {
+            note.shape = note.shape.map(|b| b.shifted(edit));
+            Some((edit.map_cell(at)?, note))
+        })
         .collect();
 }
 
@@ -738,6 +872,50 @@ mod tests {
         book.set_note(S, at("C1"), Some(Note::new("Plain", None)));
         assert!(!book.reply_to_thread(S, at("C1"), "Ada", "x", date));
         assert!(!book.set_thread_done(S, at("C1"), true));
+    }
+
+    #[test]
+    fn note_boxes_move_as_excel_moves_them() {
+        // Excel's B2 note, moved and resized (notes-src.xlsx).
+        let placed = NoteBox::from_anchor("\n 6, 16, 6, 17, 10, 26, 13, 2", false).unwrap();
+        assert_eq!(placed.anchor(), "6, 16, 6, 17, 10, 26, 13, 2");
+        assert_eq!(NoteBox::from_anchor("1, 2, 3", false), None);
+        assert_eq!(NoteBox::from_anchor("1, 2, 3, 4, 5, 6, 7, x", false), None);
+
+        let mut book = Book::new();
+        let note = Note {
+            shape: Some(placed),
+            ..Note::new("Boxed", None)
+        };
+        book.set_note(S, at("B2"), Some(note));
+        let shape = |book: &Book, cell: &str| book.note_at(S, at(cell)).unwrap().shape.unwrap();
+
+        // Rows inserted above move it down; columns deleted under its left
+        // edge take that edge to where they were.
+        book.edit_lines(S, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(shape(&book, "B4").anchor(), "6, 16, 8, 17, 10, 26, 15, 2");
+        book.edit_lines(S, LineEdit::delete(Axis::Cols, 5, 3))
+            .unwrap();
+        assert_eq!(shape(&book, "B4").anchor(), "5, 16, 8, 17, 7, 26, 15, 2");
+
+        // A cut takes the box along; a copy's goes beside its new cell,
+        // spanning as many columns and rows, as Excel pastes it.
+        let notes = book.notes_in(S, CellRange::new(at("B4"), at("B4")));
+        let dest = CellRange::new(at("H20"), at("H20"));
+        book.paste_notes(S, dest, &notes, &[(16, 6)], false, true);
+        assert_eq!(shape(&book, "H20").anchor(), "8, 10, 18, 12, 10, 26, 25, 2");
+        let cut = book.take_notes(S, CellRange::new(at("B4"), at("B4")));
+        let dest = CellRange::new(at("D5"), at("D5"));
+        book.paste_notes(S, dest, &cut, &[(1, 2)], false, false);
+        assert_eq!(shape(&book, "D5").anchor(), "7, 16, 9, 17, 9, 26, 16, 2");
+
+        // At the top row a copy's box sits on row 1.
+        let notes = book.notes_in(S, dest);
+        let top = CellRange::new(at("A1"), at("A1"));
+        book.paste_notes(S, top, &notes, &[(-4, -3)], false, true);
+        assert_eq!(shape(&book, "A1").from.row, 0);
+        assert_eq!(shape(&book, "A1").from.col, 1);
     }
 
     #[test]

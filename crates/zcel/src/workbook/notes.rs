@@ -410,18 +410,23 @@ impl Workbook {
                         (false, _) => colors::error(),
                     }),
             );
-            if self.hover == Some(cell) || card == Some(cell) {
-                let left = if right + 4. + POPUP_W <= w {
-                    right + 4.
-                } else {
-                    (x - 4. - POPUP_W).max(0.)
+            let shown = note.shape.is_some_and(|b| b.visible) && !note.threaded;
+            if self.hover == Some(cell) || card == Some(cell) || shown {
+                // A note's box goes where the file placed it, at its size;
+                // a new note's, and a thread's card, beside the cell.
+                let placed = self.state.note_box_rect(cell);
+                let (left, top, width) = match placed {
+                    Some(r) => (r.x, r.y, r.w.max(MARK)),
+                    None if right + 4. + POPUP_W <= w => (right + 4., y, POPUP_W),
+                    None => ((x - 4. - POPUP_W).max(0.), y, POPUP_W),
                 };
                 out.push(
                     div()
                         .absolute()
                         .left(px(left))
-                        .top(px(y))
-                        .w(px(POPUP_W))
+                        .top(px(top))
+                        .w(px(width))
+                        .when_some(placed, |d, r| d.h(px(r.h.max(MARK))).overflow_hidden())
                         .p_2()
                         .bg(colors::note_bg())
                         .border_1()

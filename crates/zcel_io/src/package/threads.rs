@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
-use zcel_core::{Book, CellRef, CommentMeta, NO_PROVIDER, Note, Person, new_comment_id};
+use zcel_core::{Book, CellRef, CommentMeta, NO_PROVIDER, Note, NoteBox, Person, new_comment_id};
 use zip::ZipArchive;
 
 use super::{
@@ -83,6 +83,9 @@ pub(crate) struct Plan {
     /// Each sheet's notes whose text is as the file had it, with the runs
     /// the file had it in, to put back in place of the writer's.
     runs: Vec<HashMap<CellRef, String>>,
+    /// Each sheet's notes (and threads' placeholders) whose boxes the
+    /// file placed, to anchor the writer's note shapes where it had them.
+    boxes: Vec<HashMap<CellRef, NoteBox>>,
     persons: Vec<Person>,
 }
 
@@ -128,11 +131,16 @@ impl Plan {
         };
         let mut sheets = Vec::new();
         let mut runs = Vec::new();
+        let mut boxes = Vec::new();
         for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
             let mut threads = Vec::new();
             let mut kept_runs = HashMap::new();
+            let mut placed = HashMap::new();
             let skip = keep.get(index).copied().unwrap_or(false);
             for (&at, note) in book.notes(sheet).filter(|_| !skip).into_iter().flatten() {
+                if let Some(shape) = note.shape {
+                    placed.insert(at, shape);
+                }
                 if !note.threaded {
                     if !note.meta.kept.is_empty() && note.text == note.meta.kept_text {
                         kept_runs.insert(at, note.meta.kept.clone());
@@ -163,10 +171,12 @@ impl Plan {
             }
             sheets.push(threads);
             runs.push(kept_runs);
+            boxes.push(placed);
         }
         Self {
             sheets,
             runs,
+            boxes,
             persons,
         }
     }
@@ -176,7 +186,9 @@ impl Plan {
     }
 
     fn is_empty(&self) -> bool {
-        !self.has_threads() && self.runs.iter().all(HashMap::is_empty)
+        !self.has_threads()
+            && self.runs.iter().all(HashMap::is_empty)
+            && self.boxes.iter().all(HashMap::is_empty)
     }
 }
 
@@ -318,18 +330,32 @@ pub(crate) fn with_threads(generated: Vec<u8>, plan: &Plan) -> Result<Vec<u8>, E
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
     let mut added: Vec<(String, Vec<u8>)> = Vec::new();
     let mut count = 0;
-    for ((sheet, threads), runs) in sheet_entries(&workbook, &rels)
+    for (((sheet, threads), runs), boxes) in sheet_entries(&workbook, &rels)
         .iter()
         .zip(&plan.sheets)
         .zip(&plan.runs)
+        .zip(&plan.boxes)
     {
-        if threads.is_empty() && runs.is_empty() {
+        if threads.is_empty() && runs.is_empty() && boxes.is_empty() {
             continue;
         }
         let rels_name = rels_part(&sheet.part);
         let mut sheet_rels = text(&mut zip, &rels_name)
             .and_then(|xml| Rels::parse(&xml))
             .ok_or_else(|| malformed(&rels_name))?;
+        // The writer put every note's box beside its cell; those the file
+        // placed go back where it had them.
+        if !boxes.is_empty()
+            && let Some(rel) = sheet_rels
+                .all()
+                .into_iter()
+                .find(|r| r.kind.ends_with("/vmlDrawing"))
+        {
+            let part = rel.part("xl/worksheets");
+            let xml = required(&mut zip, &part)?;
+            let placed = super::vml::place_notes(&xml, boxes).ok_or_else(|| malformed(&part))?;
+            replaced.insert(part, placed.into_bytes());
+        }
         // The writer put the placeholders in the sheet's comments part.
         let ids: HashMap<CellRef, String> =
             threads.iter().map(|t| (t.at, t.id().to_owned())).collect();
@@ -473,6 +499,7 @@ pub(crate) fn read_threads(xml: &str, persons: &[Person]) -> Vec<(CellRef, Note)
             date: root.date.clone(),
             done: root.done,
             meta: root.meta.clone(),
+            shape: None,
         });
     }
     out.into_iter().collect()

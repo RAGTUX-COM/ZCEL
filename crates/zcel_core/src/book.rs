@@ -60,8 +60,8 @@ pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};
 pub use notes::{
-    CommentMeta, NO_PROVIDER, Note, NoteSnapshot, Person, Reply, comment_time_now,
-    comment_time_shown, new_comment_id,
+    BoxCorner, CommentMeta, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
+    comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{

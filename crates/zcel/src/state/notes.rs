@@ -2,9 +2,11 @@
 //! cell or taking it off, and starting, answering, editing, resolving and
 //! deleting a thread there, each as an undoable step.
 
-use zcel_core::{Book, CellRef, Note, NoteSnapshot, SheetId};
+use zcel_core::{
+    Anchor, Book, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteSnapshot, SheetId,
+};
 
-use super::{Change, GridState};
+use super::{Change, GridState, Rect};
 
 /// Notes to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
@@ -89,7 +91,12 @@ impl GridState {
             return Err(THREADED.to_owned());
         }
         let author = existing.and_then(|n| n.author.clone()).or_else(author);
-        let note = (!text.trim().is_empty()).then(|| Note::new(text, author.as_deref()));
+        // The box stays where it was, as in Excel.
+        let shape = existing.and_then(|n| n.shape);
+        let note = (!text.trim().is_empty()).then(|| Note {
+            shape,
+            ..Note::new(text, author.as_deref())
+        });
         let before = NoteStep::capture(self);
         let undo_len = self.undo.len();
         self.book.set_note(self.sheet, self.active, note);
@@ -222,6 +229,29 @@ impl GridState {
             return Ok((0, thread.text.clone()));
         }
         Err("You can only edit your own comments; reply to this thread instead".to_owned())
+    }
+
+    /// Where the box of the note on `at` is drawn in the cell area, in
+    /// pixels, when the file placed it: across the cells its anchor
+    /// names, as Excel draws it. `None` for a note placed by default,
+    /// which goes beside its cell, and for a thread, whose card does.
+    pub fn note_box_rect(&self, at: CellRef) -> Option<Rect> {
+        let note = self.note_at(at).filter(|n| !n.threaded)?;
+        let b = note.shape?;
+        let marker = |c: zcel_core::BoxCorner| {
+            Marker::new(
+                c.col,
+                i64::from(c.dx) * EMU_PER_PIXEL,
+                c.row,
+                i64::from(c.dy) * EMU_PER_PIXEL,
+            )
+        };
+        Some(self.drawing_rect(&Anchor::TwoCell {
+            from: marker(b.from),
+            to: marker(b.to),
+            follows: Follows::Stay,
+            size: None,
+        }))
     }
 
     /// The comments of the thread on `at` the user wrote, first to last
@@ -514,6 +544,41 @@ mod tests {
             "Mine, edited"
         );
         assert!(state.comment_to_edit(at("B1")).is_err());
+    }
+
+    #[test]
+    fn a_placed_note_box_is_drawn_where_the_file_put_it_and_kept() {
+        let mut state = GridState::new(Book::new());
+        // From the top-left of B2 to the middle of D4 in Excel's pixels
+        // (a column is 64 of them, a row 20).
+        let placed = zcel_core::NoteBox::from_anchor("1, 0, 1, 0, 3, 32, 3, 10", true).unwrap();
+        let boxed = Note {
+            shape: Some(placed),
+            ..Note::new("Boxed", Some("Ada"))
+        };
+        state.book.set_note(state.sheet(), at("A1"), Some(boxed));
+        state.book.set_note(
+            state.sheet(),
+            at("A5"),
+            Some(Note::new("Default", Some("Ada"))),
+        );
+        let rect = state.note_box_rect(at("A1")).unwrap();
+        let (col, row) = (state.shown_col_width(1), state.shown_row_height(1));
+        assert!((rect.x - state.shown_col_width(0)).abs() < 0.01, "{rect:?}");
+        assert!(
+            (rect.y - state.shown_row_height(0)).abs() < 0.01,
+            "{rect:?}"
+        );
+        assert!((rect.w - 2.5 * col).abs() < 0.5, "{rect:?}");
+        assert!((rect.h - 2.5 * row).abs() < 0.5, "{rect:?}");
+        assert_eq!(state.note_box_rect(at("A5")), None, "beside its cell");
+
+        // Editing the text keeps the box, as in Excel.
+        state.select(at("A1"), false);
+        state.set_note("Boxed\nover two lines").unwrap();
+        let note = state.note_at(at("A1")).unwrap();
+        assert_eq!(note.shape, Some(placed));
+        assert_eq!(note.text, "Boxed\nover two lines");
     }
 
     #[test]

@@ -741,3 +741,71 @@ fn an_earlier_reply_edited_keeps_its_id_and_time() {
     assert_eq!(thread.replies[0].date, first.date);
     assert_eq!(thread.replies[1].text, "Reply two");
 }
+
+/// The VML note shape on `cell` (row and column from 0) in the sheet's
+/// drawing: its `x:Anchor` numbers and whether it has `x:Visible`.
+fn note_shape(entries: &HashMap<String, Vec<u8>>, row: u32, col: u32) -> (String, bool) {
+    let vml = part_named(entries, "xl/drawings/vmlDrawing");
+    let key = format!("<x:Row>{row}</x:Row>");
+    let shapes: Vec<&str> = vml
+        .split("<v:shape ")
+        .filter(|s| s.contains(&key) && s.contains(&format!("<x:Column>{col}</x:Column>")))
+        .collect();
+    assert_eq!(shapes.len(), 1, "{row},{col}: {vml}");
+    let shape = shapes[0];
+    let from = shape.find("<x:Anchor>").unwrap() + "<x:Anchor>".len();
+    let to = shape.find("</x:Anchor>").unwrap();
+    let anchor: Vec<&str> = shape[from..to].split(',').map(str::trim).collect();
+    (anchor.join(", "), shape.contains("<x:Visible/>"))
+}
+
+/// A note's box stays where the file placed it: moved and resized, or
+/// shown all the time, it is anchored and shown as it was when its sheet's
+/// notes are written again, its text edited, and rows inserted above it
+/// move it down with its cell. A note made in zcel goes where Excel puts
+/// a new one.
+#[test]
+fn note_boxes_stay_where_the_file_placed_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    let b2 = book.note_at(s, at("B2")).unwrap().shape.unwrap();
+    assert_eq!(b2.anchor(), "6, 16, 6, 17, 10, 26, 13, 2");
+    assert!(!b2.visible);
+    assert!(book.note_at(s, at("C5")).unwrap().shape.unwrap().visible);
+
+    // B2's text changes, keeping its box (as the note bar keeps it), and
+    // a row goes in above everything.
+    let mut edited = book.note_at(s, at("B2")).unwrap().clone();
+    edited.text = "Edited".into();
+    book.set_note(s, at("B2"), Some(edited));
+    book.edit_lines(s, zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 0, 1))
+        .unwrap();
+    book.set_note(s, at("H20"), Some(Note::new("New", Some("Excel User"))));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = entries(&path);
+    assert_eq!(
+        note_shape(&after, 2, 1),
+        ("6, 16, 7, 17, 10, 26, 14, 2".to_owned(), false)
+    );
+    assert_eq!(
+        note_shape(&after, 5, 2),
+        ("3, 10, 4, 12, 5, 20, 8, 17".to_owned(), true)
+    );
+    assert_eq!(note_shape(&after, 3, 4).0, "5, 10, 2, 12, 7, 20, 6, 17");
+    // The thread's placeholder keeps its box too.
+    assert_eq!(note_shape(&after, 8, 3).0, "4, 10, 7, 12, 6, 20, 11, 17");
+    // The new note is put beside its cell by the writer.
+    let (new, shown) = note_shape(&after, 19, 7);
+    assert!(new.starts_with("8, 15, 18, "), "{new}");
+    assert!(!shown);
+
+    let again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    let b3 = again.note_at(s, at("B3")).unwrap();
+    assert_eq!(b3.text, "Edited");
+    assert_eq!(b3.shape.unwrap().anchor(), "6, 16, 7, 17, 10, 26, 14, 2");
+    assert!(again.note_at(s, at("C6")).unwrap().shape.unwrap().visible);
+}
