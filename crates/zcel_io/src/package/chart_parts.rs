@@ -9,7 +9,10 @@
 //! legend added, moved or taken away touches only the legend; and only
 //! when the plots themselves differ (the kind was changed, or a series
 //! now reads text instead of cells) is the plot area written afresh from
-//! the book, keeping its layout and fill. The patch is worked out from
+//! the book, keeping its layout and fill, each series' data labels,
+//! trendlines, error bars and extensions, the plots' data labels and the
+//! secondary value axis, as far as the new kind can have them (see
+//! `Carried`). The patch is worked out from
 //! the part as it is each time, so saving again over a saved file
 //! changes nothing more.
 //!
@@ -28,6 +31,9 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 /// The ids of the two axes the plots share.
 const CATEGORY_AXIS: u32 = 500_000_001;
 const VALUE_AXIS: u32 = 500_000_002;
+/// And of the two a plot on the secondary axes has.
+const SECONDARY_CATEGORY_AXIS: u32 = 500_000_003;
+const SECONDARY_VALUE_AXIS: u32 = 500_000_004;
 
 fn esc(text: &str) -> String {
     quick_xml::escape::escape(text).into_owned()
@@ -202,7 +208,7 @@ fn shape(series: &Series) -> String {
     }
 }
 
-fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>) -> String {
+fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>, carried: &Carried) -> String {
     let mut out = format!(
         r#"<c:ser><c:idx val="{0}"/><c:order val="{0}"/>"#,
         series.index
@@ -228,6 +234,8 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>) -> String {
             color(*fill)
         );
     }
+    let kept = carried.series_parts(series.index, &plot.kind);
+    out += &kept.before_data;
     let scatter = matches!(plot.kind, PlotKind::Scatter { .. });
     let (cat, val) = if scatter {
         ("xVal", "yVal")
@@ -243,7 +251,7 @@ fn series_xml(plot: &Plot, series: &Series, data: &Data<'_>) -> String {
     if lined {
         out += r#"<c:smooth val="0"/>"#;
     }
-    out + "</c:ser>"
+    out + &kept.ext + "</c:ser>"
 }
 
 fn grouping(grouping: Grouping, bars: bool) -> &'static str {
@@ -261,14 +269,23 @@ fn bool_val(on: bool) -> u8 {
 
 /// A plot as its chart element (`barChart`, `lineChart`...); `None` for
 /// a kind zcel cannot write.
-fn plot_xml(plot: &Plot, data: &Data<'_>) -> Option<String> {
-    let series: String = plot
+fn plot_xml(plot: &Plot, data: &Data<'_>, carried: &Carried) -> Option<String> {
+    let mut series: String = plot
         .series
         .iter()
-        .map(|s| series_xml(plot, s, data))
+        .map(|s| series_xml(plot, s, data, carried))
         .collect();
+    // The plot's own data labels come after its series.
+    if let Some(labels) = &carried.labels[usize::from(plot.secondary)] {
+        series += &labels_for(labels, &plot.kind);
+    }
     let vary = format!(r#"<c:varyColors val="{}"/>"#, bool_val(plot.vary_colors));
-    let axes = format!(r#"<c:axId val="{CATEGORY_AXIS}"/><c:axId val="{VALUE_AXIS}"/>"#);
+    let (cat_id, val_id) = if plot.secondary {
+        (SECONDARY_CATEGORY_AXIS, SECONDARY_VALUE_AXIS)
+    } else {
+        (CATEGORY_AXIS, VALUE_AXIS)
+    };
+    let axes = format!(r#"<c:axId val="{cat_id}"/><c:axId val="{val_id}"/>"#);
     Some(match &plot.kind {
         PlotKind::Bar {
             horizontal,
@@ -408,16 +425,38 @@ fn plot_area(
     data: &Data<'_>,
     layout: Option<&str>,
     fill: Option<&str>,
+    carried: &Carried,
 ) -> Option<String> {
     let plots: String = chart
         .plots
         .iter()
-        .filter_map(|p| plot_xml(p, data))
+        .filter_map(|p| plot_xml(p, data, carried))
         .collect();
     if plots.is_empty() {
         return None;
     }
     let kinds = || chart.plots.iter().map(|p| &p.kind);
+    let sideways = kinds().any(|k| {
+        matches!(
+            k,
+            PlotKind::Bar {
+                horizontal: true,
+                ..
+            }
+        )
+    });
+    let scatter = kinds().any(|k| matches!(k, PlotKind::Scatter { .. }));
+    let between = !scatter && !kinds().all(|k| matches!(k, PlotKind::Area { .. }));
+    let secondary = if chart.plots.iter().any(|p| p.secondary) {
+        secondary_axes(
+            scatter,
+            sideways,
+            between,
+            carried.secondary_value_axis.as_deref(),
+        )
+    } else {
+        String::new()
+    };
     let axes = if kinds().all(|k| matches!(k, PlotKind::Pie { .. } | PlotKind::Other(_))) {
         String::new()
     } else if kinds().any(|k| matches!(k, PlotKind::Scatter { .. })) {
@@ -437,21 +476,11 @@ fn plot_area(
             false,
         )
     } else {
-        let sideways = kinds().any(|k| {
-            matches!(
-                k,
-                PlotKind::Bar {
-                    horizontal: true,
-                    ..
-                }
-            )
-        });
         let (cat_side, val_side) = if sideways {
             (Side::Left, Side::Bottom)
         } else {
             (Side::Bottom, Side::Left)
         };
-        let between = !kinds().all(|k| matches!(k, PlotKind::Area { .. }));
         category_axis(&chart.category_axis, cat_side)
             + &value_axis(
                 VALUE_AXIS,
@@ -462,7 +491,7 @@ fn plot_area(
             )
     };
     Some(format!(
-        "<c:plotArea>{}{plots}{axes}{}</c:plotArea>",
+        "<c:plotArea>{}{plots}{axes}{secondary}{}</c:plotArea>",
         layout.unwrap_or("<c:layout/>"),
         fill.unwrap_or_default()
     ))
@@ -476,7 +505,7 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
         sheet,
         visible_only: chart.visible_only,
     };
-    let plot_area = plot_area(chart, &data, None, None)?;
+    let plot_area = plot_area(chart, &data, None, None, &Carried::default())?;
     let title = chart
         .title
         .as_ref()
@@ -505,6 +534,275 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
         plot_area = plot_area,
         legend = legend,
     ))
+}
+
+// ---- What a rewritten plot area keeps ------------------------------------
+
+/// What the plot area a part had gives the one written in its place: the
+/// elements zcel keeps without drawing them, as the file wrote them.
+#[derive(Default)]
+struct Carried {
+    /// Each series' data labels, trendlines, error bars and extensions,
+    /// by its index (`idx`).
+    series: Vec<(u32, Vec<super::Child>)>,
+    /// The data labels of the primary plot, and of the secondary one.
+    labels: [Option<String>; 2],
+    /// The secondary value axis, which holds its scale and look.
+    secondary_value_axis: Option<String>,
+}
+
+/// What a series gets from the one it was: what goes before its data and
+/// what goes at its end.
+struct SeriesParts {
+    before_data: String,
+    ext: String,
+}
+
+/// The `val` of an empty element as written.
+fn val_of(xml: &str) -> Option<String> {
+    Tag::parse(xml)?.get("val")
+}
+
+/// The ids of the axes a plot's element names.
+fn axis_ids(kids: &[super::Child]) -> Vec<String> {
+    kids.iter()
+        .filter(|k| local(&k.name) == "axId")
+        .filter_map(|k| val_of(&k.xml))
+        .collect()
+}
+
+impl Carried {
+    fn from_plot_area(area: &[super::Child]) -> Self {
+        let mut carried = Self::default();
+        let plots: Vec<Vec<super::Child>> = area
+            .iter()
+            .filter(|c| local(&c.name).ends_with("Chart"))
+            .map(|c| children(&c.xml))
+            .collect();
+        let primary = plots
+            .iter()
+            .map(|kids| axis_ids(kids))
+            .find(|ids| !ids.is_empty())
+            .unwrap_or_default();
+        for kids in &plots {
+            let ids = axis_ids(kids);
+            let secondary = !ids.is_empty() && ids != primary;
+            for kid in kids {
+                match local(&kid.name) {
+                    "ser" => {
+                        let parts = children(&kid.xml);
+                        let Some(index) = parts
+                            .iter()
+                            .find(|p| local(&p.name) == "idx")
+                            .and_then(|p| val_of(&p.xml)?.parse().ok())
+                        else {
+                            continue;
+                        };
+                        let kept = parts
+                            .into_iter()
+                            .filter(|p| {
+                                matches!(
+                                    local(&p.name),
+                                    "dLbls" | "trendline" | "errBars" | "extLst"
+                                )
+                            })
+                            .collect();
+                        carried.series.push((index, kept));
+                    }
+                    "dLbls" => {
+                        let slot = &mut carried.labels[usize::from(secondary)];
+                        slot.get_or_insert_with(|| kid.xml.clone());
+                    }
+                    _ => {}
+                }
+            }
+            // A plot names its category (or x) axis first, then its value
+            // axis.
+            if secondary && carried.secondary_value_axis.is_none() {
+                carried.secondary_value_axis = ids.get(1).and_then(|id| {
+                    area.iter()
+                        .filter(|c| local(&c.name) == "valAx")
+                        .find(|c| axis_ids(&children(&c.xml)).first() == Some(id))
+                        .map(|c| c.xml.clone())
+                });
+            }
+        }
+        carried
+    }
+
+    /// The parts the series of `index` keeps in a plot of `kind`.
+    fn series_parts(&self, index: u32, kind: &PlotKind) -> SeriesParts {
+        let mut parts = SeriesParts {
+            before_data: String::new(),
+            ext: String::new(),
+        };
+        let Some((_, kept)) = self.series.iter().find(|(i, _)| *i == index) else {
+            return parts;
+        };
+        let pie = matches!(kind, PlotKind::Pie { .. });
+        let mut error_bars = 0;
+        for kid in kept {
+            match local(&kid.name) {
+                "dLbls" => parts.before_data += &labels_for(&kid.xml, kind),
+                "trendline" if !pie => parts.before_data += &kid.xml,
+                "errBars" if !pie => {
+                    // A bar or line series has error bars along its values
+                    // only, one set.
+                    if let Some(xml) = error_bars_for(&kid.xml, kind)
+                        && (error_bars == 0 || matches!(kind, PlotKind::Scatter { .. }))
+                    {
+                        parts.before_data += &xml;
+                        error_bars += 1;
+                    }
+                }
+                "extLst" => parts.ext = ext_for(&kid.xml, kind),
+                _ => {}
+            }
+        }
+        parts
+    }
+}
+
+/// The label positions a plot of `kind` allows (`ST_DLblPos`, as Excel
+/// takes them).
+fn label_positions(kind: &PlotKind) -> &'static [&'static str] {
+    match kind {
+        PlotKind::Bar {
+            grouping: Grouping::Standard,
+            ..
+        } => &["ctr", "inBase", "inEnd", "outEnd"],
+        PlotKind::Bar { .. } => &["ctr", "inBase", "inEnd"],
+        PlotKind::Line { .. } | PlotKind::Scatter { .. } => &["ctr", "l", "r", "t", "b"],
+        PlotKind::Pie { hole, .. } if *hole == 0. => &["bestFit", "ctr", "inEnd", "outEnd"],
+        PlotKind::Pie { .. } | PlotKind::Area { .. } | PlotKind::Other(_) => &[],
+    }
+}
+
+/// Data labels (`dLbls`, or one `dLbl`) for a plot of `kind`: a position
+/// it does not allow goes, leaving the kind's own, as Excel does.
+fn labels_for(xml: &str, kind: &PlotKind) -> String {
+    let allowed = label_positions(kind);
+    let kids = children(xml);
+    let mut changed = false;
+    let kept: Vec<super::Child> = kids
+        .into_iter()
+        .filter_map(|mut k| match local(&k.name) {
+            "dLblPos" => {
+                let ok = val_of(&k.xml).is_some_and(|v| allowed.contains(&v.as_str()));
+                changed |= !ok;
+                ok.then_some(k)
+            }
+            "dLbl" => {
+                let new = labels_for(&k.xml, kind);
+                changed |= new != k.xml;
+                k.xml = new;
+                Some(k)
+            }
+            _ => Some(k),
+        })
+        .collect();
+    if changed {
+        rebuilt(xml, &kept).unwrap_or_else(|| xml.to_owned())
+    } else {
+        xml.to_owned()
+    }
+}
+
+/// Error bars for a series of a plot of `kind`, `None` if it cannot have
+/// them: only a scatter series has them along x. Excel names the
+/// direction for every kind but bars, whose bars run along the values.
+fn error_bars_for(xml: &str, kind: &PlotKind) -> Option<String> {
+    let mut kids = children(xml);
+    let dir = kids.iter().position(|k| local(&k.name) == "errDir");
+    let along_x = dir.and_then(|i| val_of(&kids[i].xml)).as_deref() == Some("x");
+    if along_x && !matches!(kind, PlotKind::Scatter { .. }) {
+        return None;
+    }
+    match (kind, dir) {
+        (PlotKind::Bar { .. }, Some(i)) => {
+            kids.remove(i);
+        }
+        (PlotKind::Bar { .. }, None) => return Some(xml.to_owned()),
+        (_, Some(_)) => return Some(xml.to_owned()),
+        (_, None) => {
+            let name = Tag::parse(xml)?.name;
+            let prefix = name.strip_suffix("errBars").unwrap_or_default();
+            kids.insert(
+                0,
+                child(
+                    &format!("{prefix}errDir"),
+                    format!(r#"<{prefix}errDir val="y"/>"#),
+                ),
+            );
+        }
+    }
+    rebuilt(xml, &kids)
+}
+
+/// The extension Excel keeps a bar series' fill for negative values in
+/// (`c14:invertSolidFillFmt`), which only bars have.
+const INVERT_FILL_EXT: &str = "{6F2FDCE9-48DA-4B69-8628-5D25D57E0C4C}";
+
+/// A series' extensions for a series of a plot of `kind`.
+fn ext_for(xml: &str, kind: &PlotKind) -> String {
+    if matches!(kind, PlotKind::Bar { .. }) {
+        return xml.to_owned();
+    }
+    let mut kids = children(xml);
+    let before = kids.len();
+    kids.retain(|k| {
+        Tag::parse(&k.xml)
+            .and_then(|t| t.get("uri"))
+            .is_none_or(|uri| uri != INVERT_FILL_EXT)
+    });
+    match kids.len() {
+        n if n == before => xml.to_owned(),
+        0 => String::new(),
+        _ => rebuilt(xml, &kids).unwrap_or_default(),
+    }
+}
+
+/// The axes of the plots on the secondary axes: a value axis on the side
+/// facing the primary one, keeping the scale and look of `carried` (the
+/// secondary value axis the part had) when there is one, and a category
+/// (or, for a scatter chart, x) axis it crosses, hidden, as Excel makes
+/// them.
+fn secondary_axes(scatter: bool, sideways: bool, between: bool, carried: Option<&str>) -> String {
+    let (cat_pos, val_pos) = if sideways { ("l", "t") } else { ("b", "r") };
+    let cross_between = if between { "between" } else { "midCat" };
+    let value = carried
+        .and_then(|xml| {
+            let mut kids = children(xml);
+            for k in &mut kids {
+                let val = match local(&k.name) {
+                    "axId" => SECONDARY_VALUE_AXIS.to_string(),
+                    "crossAx" => SECONDARY_CATEGORY_AXIS.to_string(),
+                    "axPos" => val_pos.to_owned(),
+                    "crossBetween" => cross_between.to_owned(),
+                    _ => continue,
+                };
+                k.xml = with_val(&k.xml, &val);
+            }
+            rebuilt(xml, &kids)
+        })
+        .unwrap_or_else(|| {
+            format!(
+                r#"<c:valAx><c:axId val="{SECONDARY_VALUE_AXIS}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="{val_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_CATEGORY_AXIS}"/><c:crosses val="max"/><c:crossBetween val="{cross_between}"/></c:valAx>"#
+            )
+        });
+    let common = format!(
+        r#"<c:axId val="{SECONDARY_CATEGORY_AXIS}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="1"/><c:axPos val="{cat_pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{SECONDARY_VALUE_AXIS}"/>"#
+    );
+    let other = if scatter {
+        format!(
+            r#"<c:valAx>{common}<c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>"#
+        )
+    } else {
+        format!(
+            r#"<c:catAx>{common}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#
+        )
+    };
+    value + &other
 }
 
 // ---- Patching a part the file had ------------------------------------
@@ -689,7 +987,8 @@ fn restructure(
                 .map(|k| k.xml.clone())
         };
         let (layout, fill) = (keep("layout"), keep("spPr"));
-        if let Some(area) = plot_area(chart, data, layout.as_deref(), fill.as_deref()) {
+        let carried = Carried::from_plot_area(&old);
+        if let Some(area) = plot_area(chart, data, layout.as_deref(), fill.as_deref(), &carried) {
             kids[i].xml = declared(&area, &decls);
         }
     }
@@ -1266,6 +1565,82 @@ mod tests {
         assert!(moved.contains("<c:f>Sheet1!$A$2:$A$3</c:f>"));
         assert!(moved.contains("<c:f>Sheet1!$B$2:$B$4</c:f>"));
         assert!(moved.contains("<c:f>Sheet1!$A$1</c:f>"));
+    }
+
+    /// A scatter chart's part, cut down: a series labelled above its
+    /// points (one label to the right), with a trendline, error bars
+    /// both ways and Excel's extensions.
+    const SCATTER: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea><c:layout/><c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:dLbls><c:dLbl><c:idx val="1"/><c:dLblPos val="r"/><c:showVal val="1"/></c:dLbl><c:dLblPos val="t"/><c:showVal val="1"/></c:dLbls><c:trendline><c:trendlineType val="linear"/></c:trendline><c:errBars><c:errDir val="x"/><c:errBarType val="both"/><c:errValType val="fixedVal"/><c:val val="1"/></c:errBars><c:errBars><c:errDir val="y"/><c:errBarType val="both"/><c:errValType val="cust"/><c:plus><c:numRef><c:f>Sheet1!$C$2:$C$4</c:f></c:numRef></c:plus></c:errBars><c:xVal><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f></c:numRef></c:xVal><c:yVal><c:numRef><c:f>Sheet1!$C$2:$C$4</c:f></c:numRef></c:yVal><c:smooth val="0"/><c:extLst><c:ext uri="{6F2FDCE9-48DA-4B69-8628-5D25D57E0C4C}"><c14:invertSolidFillFmt xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"/></c:ext><c:ext uri="{C3380CC4-5D6E-409C-BE32-E72D297353CC}"><c16:uniqueId xmlns:c16="http://schemas.microsoft.com/office/drawing/2014/chart" val="{0001}"/></c:ext></c:extLst></c:ser><c:axId val="7"/><c:axId val="8"/></c:scatterChart><c:valAx><c:axId val="7"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="8"/></c:valAx><c:valAx><c:axId val="8"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="7"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
+
+    #[test]
+    fn a_new_kind_keeps_what_it_can_have_of_labels_trendlines_and_error_bars() {
+        let was = crate::charts::read(SCATTER, zcel_core::chart::OFFICE_ACCENTS).unwrap();
+        let extras = was.plots[0].series[0].extras;
+        assert!(extras.labels);
+        assert_eq!(
+            (extras.trendlines, extras.error_bars, extras.x_error_bars),
+            (1, 1, 1)
+        );
+        let to = |kind: ChartType| {
+            let mut chart = was.clone();
+            chart.set_type(kind);
+            let out = patched(SCATTER, &chart, &book(), s()).unwrap();
+            check_order(&out);
+            let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
+            assert_eq!(
+                read.plots[0].series[0].extras,
+                chart.plots[0].series[0].extras
+            );
+            assert_eq!(
+                patched(&out, &chart, &book(), s()),
+                None,
+                "{kind:?} settled"
+            );
+            out
+        };
+
+        // Bars: the error bars along y without their direction, and no
+        // position a bar's labels cannot take.
+        let bars = to(ChartType::Column);
+        assert_eq!(bars.matches("<c:errBars>").count(), 1);
+        assert!(!bars.contains("<c:errDir"));
+        assert!(bars.contains("<c:f>Sheet1!$C$2:$C$4</c:f></c:numRef></c:plus>"));
+        assert!(!bars.contains("<c:dLblPos"));
+        assert!(bars.contains(r#"<c:dLbl><c:idx val="1"/><c:showVal val="1"/></c:dLbl>"#));
+        assert!(bars.contains("<c:trendline><c:trendlineType val=\"linear\"/></c:trendline>"));
+        assert!(bars.contains("invertSolidFillFmt") && bars.contains("uniqueId"));
+
+        // Lines: the positions above and to the right stay, and the
+        // extension only bars have goes.
+        let lines = to(ChartType::Line);
+        assert!(lines.contains(r#"<c:dLblPos val="t"/>"#));
+        assert!(lines.contains(r#"<c:dLblPos val="r"/>"#));
+        assert_eq!(lines.matches("<c:errBars>").count(), 1);
+        assert!(lines.contains(r#"<c:errBars><c:errDir val="y"/>"#));
+        assert!(!lines.contains("invertSolidFillFmt") && lines.contains("uniqueId"));
+
+        // A pie: labels only.
+        let pie = to(ChartType::Pie);
+        assert!(pie.contains("<c:dLbls>") && !pie.contains("<c:dLblPos"));
+        assert!(!pie.contains("<c:trendline>") && !pie.contains("<c:errBars>"));
+        assert!(!pie.contains("<c:valAx>"));
+    }
+
+    #[test]
+    fn formulas_outside_the_series_follow_the_cells_across_a_new_kind() {
+        let mut chart = excel();
+        chart.set_type(ChartType::Line);
+        assert_eq!(chart.other_formulas.len(), 1, "the error bars' range");
+        // The cells the error bars read moved.
+        chart.other_formulas[0].1 = "Sheet1!$E$2:$E$4".to_owned();
+        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        check_order(&out);
+        assert!(out.contains(
+            r#"<c:errBars><c:errDir val="y"/><c:errBarType val="both"/><c:errValType val="cust"/><c:plus><c:numRef><c:f>Sheet1!$E$2:$E$4</c:f>"#
+        ));
+        assert!(out.contains(r#"<c:dLbls><c:showVal val="1"/></c:dLbls>"#));
+        assert_eq!(patched(&out, &chart, &book(), s()), None);
     }
 
     #[test]

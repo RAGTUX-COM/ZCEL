@@ -11,6 +11,8 @@
 //!   a VML drawing of its own.
 //! - `charts-src.xlsx`: two charts, each with Excel's style and colours
 //!   parts.
+//! - `chart-extras.xlsx`: a column chart with data labels, a trendline,
+//!   error bars read from cells and a line on a secondary axis.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //!
@@ -357,6 +359,89 @@ fn chart_parts_follow_the_charts_across_saves() {
     }
 }
 
+/// Excel's chart of `chart-extras.xlsx` made a chart of `kind` by zcel
+/// and saved as `path`.
+fn extras_as(kind: ChartType, path: &Path) {
+    let source = fixtures().join("chart-extras.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let drawing = book.drawings(sheet).next().unwrap();
+    let (id, DrawingKind::Chart(chart)) = (drawing.id, &drawing.kind) else {
+        panic!("a chart")
+    };
+    let mut chart = (**chart).clone();
+    chart.set_type(kind);
+    assert!(book.set_chart(sheet, id, chart));
+    zcel_io::save_as(&book, sheet, path, Some(&source)).unwrap();
+}
+
+/// Excel's column chart with data labels, a trendline, error bars read
+/// from cells and a line on a secondary axis, made each kind by zcel,
+/// keeps what Excel keeps when it changes the kind (`Chart.ChartType`):
+/// the labels everywhere, the trendline and error bars but on a pie. The
+/// secondary axis stays too, where Excel would move the line onto the
+/// primary axis; a pie has no axes.
+#[test]
+fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
+    let dir = tempfile::tempdir().unwrap();
+    for kind in ChartType::ALL {
+        let path = dir.path().join(format!("{}.xlsx", kind.name()));
+        extras_as(kind, &path);
+        let xml = String::from_utf8(zip_part(&path, "xl/charts/chart1.xml").unwrap()).unwrap();
+        let count = |what: &str| xml.matches(what).count();
+        let pie = kind == ChartType::Pie;
+        let book = zcel_io::load(&path).unwrap().book;
+        let s = book.first_sheet();
+        let DrawingKind::Chart(chart) = &book.drawings(s).next().unwrap().kind else {
+            panic!("a chart")
+        };
+        assert_eq!(chart.chart_type(), Some(kind));
+        let secondary: Vec<bool> = chart.plots.iter().map(|p| p.secondary).collect();
+        assert_eq!(secondary, if pie { vec![false] } else { vec![false, true] });
+        // North and Margin are labelled, as are both plots (none shown).
+        assert_eq!(count("<c:dLbls>"), if pie { 3 } else { 4 }, "{kind:?}");
+        let north = chart.all_series().next().unwrap().extras;
+        assert!(north.labels);
+        let trend = u32::from(!pie);
+        assert_eq!(
+            (north.trendlines, north.error_bars),
+            (trend, trend),
+            "{kind:?}"
+        );
+        assert_eq!(count("<c:f>Sales!$E$2:$E$5</c:f>"), if pie { 0 } else { 2 });
+        let margin = chart.all_series().find(|s| s.index == 2).unwrap();
+        assert!(margin.extras.labels);
+        // Excel names the error bars' direction for all but bars.
+        let named = !pie && !matches!(kind, ChartType::Column | ChartType::Bar);
+        assert_eq!(
+            count(r#"<c:errDir val="y"/>"#),
+            usize::from(named),
+            "{kind:?}"
+        );
+        // The secondary value axis keeps Excel's look and faces the
+        // primary one, over a hidden axis of its own.
+        let facing = if kind == ChartType::Bar { "t" } else { "r" };
+        assert_eq!(
+            count(&format!(r#"<c:axPos val="{facing}"/>"#)),
+            usize::from(!pie),
+            "{kind:?}"
+        );
+        assert_eq!(count(r#"<c:crosses val="max"/>"#), usize::from(!pie));
+        assert_eq!(
+            count("<c:valAx>") + count("<c:catAx>"),
+            if pie { 0 } else { 4 }
+        );
+        // Saved again, nothing changes.
+        let again = dir.path().join(format!("{}-again.xlsx", kind.name()));
+        zcel_io::save_as(&book, s, &again, Some(&path)).unwrap();
+        assert_eq!(
+            zip_part(&again, "xl/charts/chart1.xml"),
+            zip_part(&path, "xl/charts/chart1.xml"),
+            "{kind:?}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -504,6 +589,15 @@ fn write_files_for_excel() {
         let path = out.join(format!("charts-{name}.xlsx"));
         std::fs::copy(fixtures().join("charts-src.xlsx"), &path).unwrap();
         edit(&path);
+    }
+
+    // Excel's chart with labels, a trendline, error bars and a secondary
+    // axis, made each kind.
+    for kind in ChartType::ALL {
+        extras_as(
+            kind,
+            &out.join(format!("chart-extras-{}.xlsx", kind.name())),
+        );
     }
 
     // The corpus pivot table rearranged by zcel.

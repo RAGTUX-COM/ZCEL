@@ -6,7 +6,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use zcel_core::chart::{
-    AxisOptions, Chart, Datum, Grouping, LegendPos, Plot, PlotKind, Series, Source,
+    AxisOptions, Chart, Datum, Grouping, LegendPos, Plot, PlotKind, Series, SeriesExtras, Source,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -126,6 +126,20 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     let space = root.child("chartSpace")?;
     let chart = space.child("chart")?;
     let area = chart.child("plotArea")?;
+    let axes_of = |node: &Node| -> Vec<String> {
+        node.all("axId")
+            .filter_map(|a| a.attr("val").map(str::to_owned))
+            .collect()
+    };
+    // The primary axes are the first plot's that has axes; a plot drawn
+    // against others is on the secondary axes.
+    let primary = area
+        .children
+        .iter()
+        .filter(|n| n.name.ends_with("Chart"))
+        .map(axes_of)
+        .find(|axes| !axes.is_empty())
+        .unwrap_or_default();
     let mut plots = Vec::new();
     for node in &area.children {
         let grouping = match node.val("grouping") {
@@ -177,6 +191,10 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             series: node.all("ser").map(|s| series(s, &accents)).collect(),
             // Pies vary their slices unless told not to.
             vary_colors: node.flag("varyColors").unwrap_or(pie),
+            secondary: {
+                let axes = axes_of(node);
+                !axes.is_empty() && axes != primary
+            },
             kind,
         });
     }
@@ -206,10 +224,17 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
     };
     // The category axis is the first that is not a value axis; a scatter
     // chart has two value axes, the one along the bottom standing in.
-    let value_axes: Vec<&Node> = area.all("valAx").collect();
+    // Only the primary axes, when the plots name them.
+    let primary_axis = |n: &&Node| {
+        primary.is_empty()
+            || n.val("axId")
+                .is_some_and(|id| primary.iter().any(|p| p == id))
+    };
+    let value_axes: Vec<&Node> = area.all("valAx").filter(primary_axis).collect();
     let category = area
         .children
         .iter()
+        .filter(primary_axis)
         .find(|n| matches!(n.name.as_str(), "catAx" | "dateAx" | "serAx"));
     let scatter = plots
         .first()
@@ -467,6 +492,20 @@ fn series(node: &Node, accents: &[u32; 6]) -> Series {
                 Some((index, fill))
             })
             .collect(),
+        extras: SeriesExtras {
+            labels: node
+                .child("dLbls")
+                .is_some_and(|l| !l.flag("delete").unwrap_or(false)),
+            trendlines: node.all("trendline").count() as u32,
+            error_bars: node
+                .all("errBars")
+                .filter(|e| e.val("errDir") != Some("x"))
+                .count() as u32,
+            x_error_bars: node
+                .all("errBars")
+                .filter(|e| e.val("errDir") == Some("x"))
+                .count() as u32,
+        },
     }
 }
 

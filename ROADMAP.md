@@ -1377,7 +1377,8 @@ The one item left open is the accessibility tree, which waits on GPUI.
   (`package/chart_parts.rs`). Gaps: the written files were opened
   without repair by Excel 365 for Windows (PR #6, again 2026-11-14), not
   yet by Excel for Mac; changing the kind loses what the old plot area held beyond the
-  model (data labels, trendlines, error bars, secondary axes); no adding
+  model (data labels, trendlines, error bars, secondary axes), kept since
+  2026-11-14 wherever the new kind can have them (0.2-A); no adding
   or removing series, no axis, colour or style editing, no pointing at
   ranges with the mouse. A new chart edited between two saves left its
   first part behind in the file; fixed 2026-11-14 (0.2-A).
@@ -1834,9 +1835,29 @@ with PR #6; the entries below that said otherwise were out of date.
   from; sparklines are not copied, filled or sorted with their cells;
   notes do not copy or sort with cells (M2, M6). Each is content the user
   did not ask to lose.
-- **S** Changing a chart's kind drops data labels, trendlines, error bars
-  and secondary axes from the plot area (M6). Keep them as preserved XML
-  even where they are not drawn, or warn before the change.
+- **S** ~~Changing a chart's kind drops data labels, trendlines, error bars
+  and secondary axes from the plot area (M6).~~ Done 2026-11-14. The
+  rewritten plot area now carries each series' `dLbls`, `trendline`,
+  `errBars` and `extLst`, each plot's `dLbls` and the secondary value
+  axis over from the part as written, wherever the new kind can have
+  them. The rest follows what Excel 365 for Windows does when it changes
+  the kind (`Chart.ChartType`) of the same chart: label positions the
+  kind does not allow go, error bars along x go from all but scatter,
+  `errDir` is named for all but bars, and a pie keeps only the labels.
+  Excel moves a secondary series onto the primary axis; zcel keeps a
+  second plot of the new kind on the secondary axes instead (Excel's own
+  combination charts do the same), so nothing is lost but on a pie.
+  Edit Chart warns before a kind drops something (`Chart::type_warning`),
+  and trying a kind in the dialog no longer loses anything unless OK is
+  pressed. Excel made `chart-extras.xlsx` (a column chart with labels, a
+  linear trendline, error bars read from cells, and a line on a secondary
+  axis); zcel's saves of it as each of the six kinds open cleanly in
+  Excel 365 for Windows, which reports the labels, trendline, error bars
+  and secondary axis on each (none of the last three on the pie)
+  (`a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis`,
+  and two tests in `chart_parts.rs`). A kind change still rewrites the
+  primary axes from what zcel models, losing their formatting and an
+  axis title read from a cell, and drops point formatting (`dPt`).
 - **S** Compare what Convert to Range writes for structured references with
   Excel's (M6, tables).
 - **S** Confirm with a fixture that phonetic guides survive a save in Excel

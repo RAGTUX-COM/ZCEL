@@ -96,6 +96,22 @@ pub struct Series {
     pub markers: Option<bool>,
     /// Fills of single points, by index (pie slices, mostly).
     pub point_fills: Vec<(u32, u32)>,
+    /// What the file gives the series that zcel keeps without drawing.
+    pub extras: SeriesExtras,
+}
+
+/// The data labels, trendlines and error bars a series has in its file.
+/// zcel does not draw them; a save keeps them, across a change of kind
+/// too wherever the new kind can have them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SeriesExtras {
+    /// Its points are labelled.
+    pub labels: bool,
+    pub trendlines: u32,
+    /// Error bars along the values.
+    pub error_bars: u32,
+    /// Error bars along the x values, which only a scatter chart has.
+    pub x_error_bars: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +120,9 @@ pub struct Plot {
     pub series: Vec<Series>,
     /// Each point gets its own colour (pies; bars with one series).
     pub vary_colors: bool,
+    /// The plot is drawn against the second pair of axes (a secondary
+    /// axis), which zcel keeps but does not draw.
+    pub secondary: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1375,6 +1394,7 @@ mod tests {
                 kind,
                 series: vec![series(0, 'B'), series(1, 'C')],
                 vary_colors: false,
+                secondary: false,
             }],
             legend: Some(LegendPos::Right),
             value_axis: AxisOptions {
