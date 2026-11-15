@@ -479,6 +479,32 @@ mod tests {
     }
 
     #[test]
+    fn error_values_are_typed_and_shown_in_the_formula_language() {
+        use zcel_core::formula::FormulaLocale;
+        let mut s = state();
+        s.set_formula_locale(FormulaLocale::FiFi);
+        s.type_text("=JOS(TOSI;#PUUTTUU!;1)");
+        assert!(s.commit());
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=IF(TRUE,#N/A,1)"));
+        let value = s.value(at("A1")).cloned().unwrap();
+        assert_eq!(value, CellValue::Error(zcel_core::CellError::NA));
+        // The cell shows it as Finnish Excel does, the formula bar too.
+        assert_eq!(s.value_text(&value), "#PUUTTUU!");
+        s.select(at("A1"), false);
+        assert_eq!(s.formula_text(), "=JOS(TOSI;#PUUTTUU!;1)");
+        // English values typed there are taken as well.
+        s.select(at("A2"), false);
+        s.type_text("=1/0+#REF!");
+        assert!(s.commit());
+        assert_eq!(s.input(at("A2")).as_deref(), Some("=1/0+#REF!"));
+        let value = s.value(at("A2")).cloned().unwrap();
+        assert_eq!(s.value_text(&value), "#JAKO/0!");
+        s.set_formula_locale(FormulaLocale::EnUs);
+        assert_eq!(s.value_text(&value), "#DIV/0!");
+        assert_eq!(s.value_text(&CellValue::Bool(true)), "TRUE");
+    }
+
+    #[test]
     fn files_get_the_invariant_form_whatever_the_formula_language() {
         use zcel_core::formula::FormulaLocale;
         let mut s = state();

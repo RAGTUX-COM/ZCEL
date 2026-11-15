@@ -338,7 +338,7 @@ impl Workbook {
                         Some(format) => format.format_in(*n, system),
                         None => zcel_core::format_general(*n),
                     },
-                    other => other.to_string(),
+                    other => self.state.value_text(other),
                 };
                 let wraps = style.wraps() && matches!(value, CellValue::Text(_));
                 let shrunk = (style.shrink && !wraps)

@@ -111,7 +111,7 @@ impl Workbook {
                 };
                 let text = match value {
                     CellValue::Number(n) => fit_number(*n, format, system, &style, room, window),
-                    other => other.to_string(),
+                    other => self.state.value_text(other),
                 };
                 // A `*x` fill is laid out by elements.
                 if rendered

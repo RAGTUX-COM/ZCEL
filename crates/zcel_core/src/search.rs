@@ -8,8 +8,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use crate::formula::wildcard_span;
-use crate::{Book, CellRange, CellRef, FormulaError, MAX_COLS, MAX_ROWS, SheetId};
+use crate::formula::{FormulaLocale, wildcard_span};
+use crate::{Book, CellRange, CellRef, CellValue, FormulaError, MAX_COLS, MAX_ROWS, SheetId};
 
 /// What text of a cell a search reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,6 +38,10 @@ pub struct SearchOptions {
     pub whole_cell: bool,
     pub look_in: LookIn,
     pub order: SearchOrder,
+    /// The language formulas are read and replaced in, as the formula bar
+    /// shows them: `=SUMME(A1;2)` in German. Error values in what cells
+    /// show are in it too.
+    pub language: FormulaLocale,
 }
 
 /// Where a search looks.
@@ -142,9 +146,13 @@ impl Search {
 
     /// The text of a cell this search reads.
     fn cell_text<'a>(&self, book: &'a Book, sheet: SheetId, at: CellRef) -> Option<Cow<'a, str>> {
+        let language = self.options.language;
         match self.options.look_in {
-            LookIn::Formulas => book.input(sheet, at),
-            LookIn::Values => book.display(sheet, at).map(Cow::Owned),
+            LookIn::Formulas => Some(localized(language, book.input(sheet, at)?)),
+            LookIn::Values => match book.get(sheet, at)? {
+                CellValue::Error(e) => Some(Cow::Borrowed(language.error_value(*e))),
+                _ => book.display(sheet, at).map(Cow::Owned),
+            },
         }
     }
 
@@ -231,7 +239,9 @@ impl Search {
     /// The input a cell would hold with its matches replaced: `None` when
     /// its input does not match, an error when the result would be a
     /// formula that does not parse. Replacing always works on inputs, so
-    /// formulas can be rewritten, whatever the search looks in.
+    /// formulas can be rewritten, whatever the search looks in; a formula
+    /// is replaced in as the search's language writes it, and comes back
+    /// in the invariant form.
     pub fn replacement(
         &self,
         book: &Book,
@@ -239,7 +249,9 @@ impl Search {
         at: CellRef,
         with: &str,
     ) -> Option<Result<String, FormulaError>> {
-        let new = self.replace(&book.input(sheet, at)?, with)?;
+        let language = self.options.language;
+        let new = self.replace(&localized(language, book.input(sheet, at)?), with)?;
+        let new = language.delocalize_input(&new).into_owned();
         Some(match new.strip_prefix('=') {
             Some(src) => book.check_formula(src).map(|()| new),
             None => Ok(new),
@@ -268,6 +280,14 @@ impl Search {
             }
         }
         out
+    }
+}
+
+/// A cell's input as the formula bar shows it in `language`.
+fn localized(language: FormulaLocale, input: Cow<'_, str>) -> Cow<'_, str> {
+    match language.localize_input(&input) {
+        Cow::Owned(local) => Cow::Owned(local),
+        Cow::Borrowed(_) => input,
     }
 }
 
@@ -519,5 +539,58 @@ mod tests {
         // Replacing reads inputs even when the search looks in values.
         let values = with("A1", |o| o.look_in = LookIn::Values);
         assert_eq!(values.replacements(&book, within, "B9").edits.len(), 4);
+    }
+
+    #[test]
+    fn find_and_replace_read_formulas_in_the_formula_language() {
+        let book = book(&[
+            ("A1", "=SUM(B1:B3)*1.5"),
+            ("A2", "=IF(B1>0,\"SUM\",0)"),
+            ("A3", "SUMME"),
+            ("A4", "=NA()"),
+        ]);
+        let (sheet, within) = (book.first_sheet(), Within::Sheet(book.first_sheet()));
+        let german = |q| with(q, |o| o.language = FormulaLocale::DeDe);
+        // What the formula bar shows is what is found.
+        assert_eq!(names(&german("SUMME(").find_all(&book, within)), ["A1"]);
+        assert_eq!(names(&german("1,5").find_all(&book, within)), ["A1"]);
+        assert_eq!(names(&german(";").find_all(&book, within)), ["A2"]);
+        assert!(german("SUM(").find_all(&book, within).is_empty());
+        // Text in quotes and plain text stay as typed.
+        assert_eq!(names(&german("\"SUM\"").find_all(&book, within)), ["A2"]);
+        assert_eq!(
+            names(&german("summe").find_all(&book, within)),
+            ["A1", "A3"]
+        );
+        // A replacement is typed in the language too, and stored invariant.
+        assert_eq!(
+            german("SUMME(").replacement(&book, sheet, at("A1"), "MITTELWERT("),
+            Some(Ok("=AVERAGE(B1:B3)*1.5".to_owned()))
+        );
+        assert_eq!(
+            german("1,5").replacement(&book, sheet, at("A1"), "2,5"),
+            Some(Ok("=SUM(B1:B3)*2.5".to_owned()))
+        );
+        assert_eq!(
+            german("summe").replacement(&book, sheet, at("A3"), "x;y"),
+            Some(Ok("x;y".to_owned()))
+        );
+        let r = german("SUMME").replacements(&book, within, "PRODUKT");
+        assert_eq!(r.edits.len(), 2);
+        assert_eq!(r.edits[0].2, "=PRODUCT(B1:B3)*1.5");
+        // Error values in what cells show are in the language as well.
+        let values = |q| {
+            with(q, |o| {
+                o.look_in = LookIn::Values;
+                o.language = FormulaLocale::DeDe;
+            })
+        };
+        assert_eq!(names(&values("#NV").find_all(&book, within)), ["A4"]);
+        assert!(values("#N/A").find_all(&book, within).is_empty());
+        assert!(search("#N/A").find_all(&book, within).is_empty());
+        assert_eq!(
+            names(&with("#N/A", |o| o.look_in = LookIn::Values).find_all(&book, within)),
+            ["A4"]
+        );
     }
 }

@@ -1502,7 +1502,7 @@ impl Workbook {
                 Some(format) => format.format_in(*n, system),
                 None => format_general(*n),
             },
-            other => other.to_string(),
+            other => self.state.value_text(other),
         };
         let fill = rendered
             .as_ref()
@@ -1748,7 +1748,9 @@ impl Workbook {
                 .filter_map(|(col, l)| Some((col, l.spill?)))
                 .map(|(col, spill)| {
                     let cell = CellRef::new(row, col);
-                    let text_of = self.shown_value(cell).map(|value| value.to_string());
+                    let text_of = self
+                        .shown_value(cell)
+                        .map(|value| self.state.value_text(&value));
                     let style = self.shown_style(cell);
                     let x = self.state.col_offset(col) - self.state.col_offset(spill.from)
                         + styling::text_x(&style, self.state.col_width(col), spill.text_width);

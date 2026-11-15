@@ -2,6 +2,14 @@
 # the English ones, written by tools/formula_names/microsoft.py.
 # Incomplete: 85 of 469 articles were not read (the site
 # refused further requests), so their names are not here.
+#CALC!	#VÝPOČET!
+#GETTING_DATA	#NAČÍTÁNÍ_DAT
+#N/A	#NENÍ_K_DISPOZICI
+#NAME?	#NÁZEV?
+#NUM!	#ČÍSLO!
+#REF!	#ODKAZ!
+#SPILL!	#PRESAH!
+#VALUE!	#HODNOTA!
 ACOS	ARCCOS
 ACOSH	ARCCOSH
 ADDRESS	ODKAZ

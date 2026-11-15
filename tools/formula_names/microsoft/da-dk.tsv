@@ -2,6 +2,15 @@
 # the English ones, written by tools/formula_names/microsoft.py.
 # Incomplete: 240 of 469 articles were not read (the site
 # refused further requests), so their names are not here.
+#CALC!	#BEREGN!
+#DIV/0!	#DIVISION/0!
+#GETTING_DATA	#HENTER_DATA
+#N/A	#I/T
+#NAME?	#NAVN?
+#NULL!	#NUL!
+#REF!	#REFERENCE!
+#SPILL!	#OVERLØB!
+#VALUE!	#VÆRDI!
 ACCRINT	PÅLØBRENTE
 ACOSH	ARCCOSH
 ACOTH	ARCCOTH
