@@ -839,6 +839,10 @@ pub struct ConditionalRule {
     pub format: StylePatch,
     /// Keep the rules after this one from applying where it matches.
     pub stop_if_true: bool,
+    /// The rule is a pivot table's conditional format (`pivot="1"`),
+    /// which the table names by this (the priority the file gave it) and
+    /// whose ranges it sets when it is refreshed.
+    pub pivot: Option<u32>,
 }
 
 impl ConditionalRule {
@@ -848,6 +852,7 @@ impl ConditionalRule {
             rule,
             format,
             stop_if_true: false,
+            pivot: None,
         }
     }
 

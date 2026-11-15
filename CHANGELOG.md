@@ -323,6 +323,16 @@ ordinary code changes meet the optimised build before a tag.
   field caption no longer stops the table refreshing. A filter set to a
   value of a column of numbers no table had used is saved set, as Excel
   saves it, instead of letting every item through.
+- Formatting Excel applied to parts of a pivot table (its formats,
+  conditional formats and pivot chart formats) is kept when zcel
+  rearranges and refreshes the table, and dropped only where Excel drops
+  it, with the field or value field it is on; a refresh puts each format
+  and each conditional format's rule on the cells it covers in the new
+  layout, as Excel does, and undoes with the refresh. A saved book whose
+  pivot table had conditional formats no longer needs repair in Excel
+  (the rules lost their link to the table). A table's own captions for
+  its grand totals and its "Row Labels" and "Column Labels" headings are
+  shown in place of Excel's defaults.
 
 ### Changed
 

@@ -2798,6 +2798,58 @@ something zcel does (as opposed to a format that cannot hold it).
   still dropped; zcel shows the default grand total and label captions
   where the file has its own; a table made in zcel lists items in the
   data's order where Excel sorts them.
+  Update 2026-11-15: the formatting and the captions done. Excel 365 for
+  Windows was asked what becomes of each area reference as fields move
+  (COM: `PivotSelect` and a format, `FormatConditions` on the selection
+  with each `ScopeType`, a pivot chart's series coloured, then fields
+  moved along and between the rows, columns and filters, taken off and
+  put back, items hidden and sorted, the tabular form, value fields
+  added, swapped and taken off, refreshes; probe scripts kept out of the
+  repo). An area names a field's items by their place in its `items` and
+  value fields by their place among the table's, and moving, hiding,
+  sorting, a new form and a refresh leave every reference as it was; a
+  field taken off takes every format, conditional format and chart
+  format with an area referencing it, and putting it back brings none
+  back; a value field taken off takes those referencing it and the rest
+  follow their value fields' new places, as when they swap. A button's
+  area (`field`, `axis`, `fieldPosition`) follows its field and loses its
+  axis when the field goes; a subtotal label's `offset` turns (`A256` to
+  `IV1`) when its field goes to the columns after another, and goes when
+  it goes first or to the filters. Excel then puts each conditional
+  format's rule (`pivot="1"`, the priority the table names it by) over
+  the cells its areas select, none for a field in the filters or a
+  hidden item (a `conditionalFormatting` without `sqref`). zcel does
+  each: `PivotTable::formats` holds them (`book/pivot_formats.rs`) with
+  their areas' items by name, `Book::arrange_pivot` keeps and drops them
+  as Excel does, and a refresh lays each format's look on the cells
+  `PivotTable::area_cells` finds its areas select (labels with their
+  groups, values on the items named and not their subtotals, a field's
+  level for one naming all its items, grand totals, field headings, the
+  corner, a subtotal's label), clearing what formats taken off left and
+  puts each conditional format's rule over its cells, all undone with the
+  refresh. A save writes the file's own elements with their items and
+  value fields renamed by where the written fields list them, buttons
+  moved, priorities those the rules are written with, and marks the rules
+  `pivot="1"`: zcel used to drop that mark, so a saved book whose table
+  had conditional formats did not open in Excel, untouched or not.
+  `grandTotalCaption`, `rowHeaderCaption` and `colHeaderCaption` are read
+  (`PivotTable::grand_total_caption` and the others) and shown in place
+  of "Grand Total", "Row Labels" and "Column Labels". `make-pivot-formats.ps1`
+  had Excel format the corpus table three ways and make 18 moves of them
+  (`formatted-pivot*.xlsx`);
+  zcel making the same moves writes Excel's formats, conditional formats,
+  rules (ranges included) and chart formats, part for part
+  (`formats_stay_and_go_with_their_fields_as_excel_keeps_them`), and
+  gives every cell of every table the bold, italic, font colour and fill
+  Excel's cells have (`a_refresh_lays_each_format_on_the_cells_excel_formats`,
+  with `a_tables_own_captions_are_shown_for_its_totals_and_headings`,
+  `an_untouched_tables_conditional_formats_stay_its_own` and
+  `undoing_a_refresh_puts_the_formats_back`). Excel 365 for Windows opens
+  without repair the eight new `pivot-formats*` files
+  `write_files_for_excel` writes. Left: zcel cannot add or change a
+  pivot format; a refresh does not draw formats on a filter's cells or
+  their number formats (Excel does when it refreshes); the grand total
+  caption with several value fields was not checked against Excel.
 - **M** ~~Insert and Delete Cells from the menu move names, conditional
   formats and tables as `Book::plan_insert_cells` does for tables, and a
   validation rule across the moving cells is split (0.2-B tables).~~ Done

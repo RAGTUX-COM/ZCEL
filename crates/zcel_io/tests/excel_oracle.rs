@@ -3138,6 +3138,43 @@ fn write_files_for_excel() {
         book.refresh_pivot(0).unwrap();
         write(&book, name, Some(from));
     }
+    // Excel's formatted tables (`formatted-pivot*.xlsx`) left alone, and
+    // rearranged by zcel as Excel did for the tests in pivot_formats.rs:
+    // formats, conditional formats over cells and over none, chart
+    // formats, buttons and an offset kept and moved.
+    type Formats = (&'static str, &'static str, Arrange);
+    let formatted: [Formats; 8] = [
+        ("", "untouched", |_| {}),
+        ("", "moved", |p| {
+            p.rows = vec![2, 0];
+            p.cols = vec![1];
+        }),
+        ("", "regionpage", |p| {
+            p.rows = vec![1];
+            p.filters = vec![(0, None)];
+        }),
+        ("", "addunits", |p| p.data.push(sum_of_units())),
+        ("-values", "noamount", |p| {
+            p.data.remove(0);
+        }),
+        ("-values", "noproduct", |p| p.rows = vec![0]),
+        ("-buttons", "regioncols", |p| {
+            p.rows = vec![1];
+            p.cols = vec![2, 0];
+        }),
+        ("-buttons", "compact", |p| {
+            p.set_layout(PivotLayout::Compact);
+        }),
+    ];
+    for (kind, name, arrange) in formatted {
+        let from = fixtures().join(format!("formatted-pivot{kind}.xlsx"));
+        let mut book = zcel_io::load(&from).unwrap().book;
+        if name != "untouched" {
+            book.arrange_pivot(0, arrange);
+            book.refresh_pivot(0).unwrap();
+        }
+        write(&book, &format!("formats{kind}-{name}"), Some(&from));
+    }
 
     // Excel's phonetic guides, saved beside a changed cell, with and
     // without the file they came from.

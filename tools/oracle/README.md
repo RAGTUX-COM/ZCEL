@@ -118,6 +118,7 @@ pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
+pwsh tools/oracle/windows/make-pivot-formats.ps1        # Excel formats pivot tables and moves their fields, formatted-pivot*.xlsx
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
@@ -170,6 +171,12 @@ Cells (Shift Up, Left), and tables Excel deleted rows and a column from
 and added columns to that way; the app's
 `inserting_and_deleting_cells_moves_what_follows_them_as_excel_does`
 compares zcel's edits with them.
+**make-pivot-formats** writes `formatted-pivot*.xlsx` there: the corpus
+pivot table formatted three ways (formats on items, values, totals and
+the corner and conditional formats of each scope; two value fields,
+sorted fields and a pivot chart; field headings, a subtotal's label and
+captions of its own), each after Excel moved its fields in some way;
+`tests/pivot_formats.rs` makes the same moves in zcel and compares.
 **make-sparklines** drives a visible Excel's Sparkline tab and writes
 `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
 `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and

@@ -41,6 +41,7 @@ mod load;
 mod merges;
 mod names;
 mod notes;
+mod pivot_formats;
 mod pivot_styles;
 mod pivots;
 mod print;
@@ -70,6 +71,9 @@ pub use names::{DefinedName, NameError};
 pub use notes::{
     BoxCorner, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
     comment_time_now, comment_time_shown, new_comment_id,
+};
+pub use pivot_formats::{
+    PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{

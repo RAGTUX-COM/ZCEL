@@ -329,18 +329,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sorting or filtering from the table, drill-down, slicers or pivot charts,
   and refreshing does not happen automatically. Typing into a pivot table
   is refused.
-- **Data-loss risk: formatting of rearranged pivot tables.** A pivot
-  table whose fields were rearranged in zcel keeps its value fields'
-  number formats, its captions, its items' names, each field's other
-  settings and its full row and column items, but formatting Excel
-  applied to parts of the table (PivotTable formats, conditional formats
-  and chart formats on the table) is dropped from the file.
-- Custom captions for the grand totals and the row and column labels
-  (`grandTotalCaption`, `rowHeaderCaption`) are kept in the file but zcel
-  shows "Grand Total", "Row Labels" and "Column Labels". A field's items
-  are listed in the order of the data in a table made in zcel; Excel
-  sorts them when it first puts a field on an axis (zcel does so only for
-  a column of numbers of a file's table that no table had used).
+- Formatting Excel applied to parts of a pivot table (its formats,
+  conditional formats and pivot chart formats) is kept through
+  rearranging and refreshing, and goes with a field or value field taken
+  off as in Excel. zcel cannot apply new ones (format the cells in Excel),
+  and a refresh draws them on the table's labels, values, totals, field
+  headings and corner but not on its filters' cells, nor a format's
+  number format, which Excel puts back when it next refreshes the table.
+  A table's own captions for its grand totals and the compact form's
+  "Row Labels" and "Column Labels" are shown; with several value fields
+  zcel still heads each grand total "Total Sum of ...", which was not
+  checked against Excel. A field's items are listed in the order of the
+  data in a table made in zcel; Excel sorts them when it first puts a
+  field on an axis (zcel does so only for a column of numbers of a
+  file's table that no table had used).
 
 ## Printing and PDF
 
