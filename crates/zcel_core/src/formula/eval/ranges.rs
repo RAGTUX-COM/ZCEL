@@ -5,10 +5,10 @@
 use std::cmp::Ordering;
 
 use super::array::{Area, Array};
-use super::criteria::{Criterion, Glob, Wanted, glob, glob_match_folded, has_wildcards};
+use super::criteria::{Criterion, Glob, glob, glob_match_folded, glob_prefix, has_wildcards};
 use super::fold::{FoldedText, cmp_text};
-use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex};
-use super::{Arg, Eval, Result, Value, compare, compare_numbers};
+use super::index::{Key, MIN_INDEXED_CELLS, RangeIndex, fewest};
+use super::{Arg, Eval, Result, Value, compare};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
 /// How a lookup picks its match among the values of a row or column.
@@ -44,6 +44,15 @@ enum Item<'a> {
 }
 
 impl<'a> Item<'a> {
+    /// Where the kind sorts among the others: numbers, text, booleans.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Number(_) => 0,
+            Self::Text(_) => 1,
+            Self::Bool(_) => 2,
+        }
+    }
+
     fn of_cell(v: &'a CellValue) -> Option<Self> {
         match v {
             CellValue::Number(n) => Some(Self::Number(*n)),
@@ -99,10 +108,11 @@ impl Needle {
         }
     }
 
-    /// Whether a value equals this, or matches the pattern.
+    /// Whether a value equals this, or matches the pattern. Lookups
+    /// match numbers exactly, not to 15 digits as criteria do.
     fn matches(&self, v: Item) -> bool {
         match (self, v) {
-            (Self::Number(n), Item::Number(x)) => compare_numbers(x, *n).is_eq(),
+            (Self::Number(n), Item::Number(x)) => x == *n,
             (Self::Text(t), Item::Text(x)) => t.eq(x),
             (Self::Bool(b), Item::Bool(x)) => x == *b,
             (Self::Pattern(p), Item::Text(x)) => glob_match_folded(p, x),
@@ -110,16 +120,40 @@ impl Needle {
         }
     }
 
-    /// How a value of the same kind orders against this; `None` for other
-    /// kinds, which lookups skip.
+    /// How a value orders against this for a nearest match: numbers
+    /// exactly and before text, text ignoring case and before booleans;
+    /// `None` for a pattern.
     fn cmp(&self, v: Item) -> Option<Ordering> {
-        match (self, v) {
-            (Self::Number(n), Item::Number(x)) => Some(compare_numbers(x, *n)),
-            (Self::Text(t), Item::Text(x)) => Some(t.cmp_text(x)),
-            (Self::Bool(b), Item::Bool(x)) => Some(x.cmp(b)),
-            _ => None,
+        Some(match (self, v) {
+            (Self::Number(n), Item::Number(x)) => exact(x, *n),
+            (Self::Text(t), Item::Text(x)) => t.cmp_text(x),
+            (Self::Bool(b), Item::Bool(x)) => x.cmp(b),
+            (Self::Pattern(_), _) => return None,
+            (Self::Number(_), _) => v.rank().cmp(&0),
+            (Self::Text(_), _) => v.rank().cmp(&1),
+            (Self::Bool(_), _) => v.rank().cmp(&2),
+        })
+    }
+}
+
+/// The filled cells of a range, by position.
+enum Filled {
+    Indexed(std::sync::Arc<RangeIndex>),
+    Scanned(Vec<u32>),
+}
+
+impl Filled {
+    fn positions(&self) -> &[u32] {
+        match self {
+            Self::Indexed(index) => index.filled(),
+            Self::Scanned(positions) => positions,
         }
     }
+}
+
+/// How two numbers order exactly, as lookups compare them.
+fn exact(a: f64, b: f64) -> Ordering {
+    a.partial_cmp(&b).unwrap_or_else(|| a.total_cmp(&b))
 }
 
 /// The best value a nearest-match lookup has found so far, kept without
@@ -127,6 +161,8 @@ impl Needle {
 #[derive(Default)]
 struct Best {
     at: Option<u32>,
+    /// The [`Item::rank`] of its kind.
+    rank: u8,
     number: f64,
     text: String,
     bool: bool,
@@ -135,6 +171,7 @@ struct Best {
 impl Best {
     fn set(&mut self, at: u32, v: Item) {
         self.at = Some(at);
+        self.rank = v.rank();
         match v {
             Item::Number(n) => self.number = n,
             Item::Text(t) => {
@@ -145,10 +182,13 @@ impl Best {
         }
     }
 
-    /// How `v` orders against the best value, of the same kind.
+    /// How `v` orders against the best value, as [`Needle::cmp`] orders.
     fn cmp(&self, v: Item) -> Ordering {
+        if v.rank() != self.rank {
+            return v.rank().cmp(&self.rank);
+        }
         match v {
-            Item::Number(n) => compare_numbers(n, self.number),
+            Item::Number(n) => exact(n, self.number),
             Item::Text(t) => cmp_text(t, &self.text),
             Item::Bool(b) => b.cmp(&self.bool),
         }
@@ -179,11 +219,34 @@ impl Eval<'_> {
     fn seek(&self, line: &Area, target: &Value, seek: Seek, reverse: bool) -> Option<u32> {
         let wildcards = matches!(seek, Seek::Exact { wildcards: true });
         let needle = Needle::new(target, wildcards)?;
-        if let (Seek::Exact { .. }, Area::Range(sheet, range), Some(key)) =
-            (seek, line, needle.key())
+        // A pattern starting with a wildcard could match any text, so it
+        // is tried on every cell.
+        let indexable = match &needle {
+            Needle::Pattern(p) => !glob_prefix(p).is_empty(),
+            _ => true,
+        };
+        if let Area::Range(sheet, range) = line
+            && indexable
             && let Some(index) = self.range_index(*sheet, *range)
         {
-            return index.find(self.cells, key, reverse);
+            let found = match (seek, needle.key(), &needle) {
+                (Seek::Exact { .. }, Some(key), _) => Some(index.find(self.cells, key, reverse)),
+                (Seek::Exact { .. }, None, Needle::Pattern(p)) => {
+                    index.find_pattern(self.cells, p, reverse)
+                }
+                (
+                    Seek::Nearest {
+                        below,
+                        last_of_ties,
+                    },
+                    Some(key),
+                    _,
+                ) => Some(index.nearest(self.cells, key, below, last_of_ties)),
+                _ => None,
+            };
+            if let Some(found) = found {
+                return found;
+            }
         }
         let mut best = Best::default();
         let mut visit = |i: u32, v: Item| match seek {
@@ -234,7 +297,11 @@ impl Eval<'_> {
     /// be worth one and has been searched before (see [`LookupCache`]).
     ///
     /// [`LookupCache`]: super::LookupCache
-    fn range_index(&self, sheet: SheetId, range: CellRange) -> Option<std::sync::Arc<RangeIndex>> {
+    pub(super) fn range_index(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+    ) -> Option<std::sync::Arc<RangeIndex>> {
         let cache = self.cells.lookup_cache()?;
         if u64::from(range.rows()) * u64::from(range.cols()) < MIN_INDEXED_CELLS {
             return None;
@@ -246,39 +313,105 @@ impl Eval<'_> {
     /// descending), lands for `target`: the 0-based position, or `None`
     /// for `#N/A`. This is the search Excel runs for approximate lookups
     /// and XLOOKUP's binary modes, halving the line each step, so it
-    /// gives Excel's answers on unsorted data too. Ascending, equal
-    /// values send it right (the last of a run matches); descending,
-    /// they keep it left (the first does).
-    fn binary_seek(&self, line: &Area, target: &Value, ascending: bool, want: Want) -> Option<u32> {
-        let n = line.line_len()?;
+    /// gives Excel's answers on unsorted data too.
+    ///
+    /// With `skip_blanks`, as the approximate lookups of old (LOOKUP,
+    /// VLOOKUP, HLOOKUP and MATCH) search, the empty cells of a range are
+    /// passed over, so a whole column searches the cells filled in it;
+    /// ascending, an equal value met on the way ends the search at the
+    /// last of the equal values after it, and else equal values send it
+    /// right. XLOOKUP and XMATCH searching up stop at the first of the
+    /// equal values instead (see below). Descending, equal values keep
+    /// the search left (the first matches).
+    fn binary_seek(
+        &self,
+        line: &Area,
+        target: &Value,
+        ascending: bool,
+        want: Want,
+        skip_blanks: bool,
+    ) -> Option<u32> {
+        let filled = match line {
+            Area::Range(sheet, range) if skip_blanks => Some(self.filled(*sheet, *range)),
+            _ => None,
+        };
+        let filled = filled.as_ref().map(Filled::positions);
+        let n = match filled {
+            Some(f) => f.len() as u32,
+            None => line.line_len()?,
+        };
         if n == 0 {
             return None;
         }
+        let place = |i: u32| filled.map_or(i, |f| f[i as usize]);
+        // Numbers sort first, then text and booleans, as Excel orders
+        // mixed data. XLOOKUP's and XMATCH's binary searches take an empty
+        // cell for the largest value of all (and a match for the next
+        // larger); the searches of old meet empty cells only in arrays,
+        // and take them for the smallest.
+        let blank_rank = if skip_blanks { 0 } else { 5 };
         let rank = |v: &Value| match v {
-            Value::Blank => 0u8,
+            Value::Blank => blank_rank,
             Value::Number(_) => 1,
             Value::Text(_) => 2,
             Value::Bool(_) => 3,
             Value::Error(_) | Value::Array(_) | Value::Lambda(_) => 4,
         };
-        // Blanks sort first, then numbers, text and booleans, as Excel
-        // orders mixed data.
         let cmp = |v: &Value| -> Ordering {
             let (rv, rt) = (rank(v), rank(target));
             if rv != rt {
                 rv.cmp(&rt)
+            } else if let (Value::Number(x), Value::Number(n)) = (v, target) {
+                // Lookups compare numbers exactly.
+                exact(*x, *n)
             } else {
                 compare(v, target)
             }
         };
         let get = |i: u32| {
-            let (r, c) = line.line_pos(i);
+            let (r, c) = line.line_pos(place(i));
             self.area_get(line, r, c)
         };
+        if ascending && !skip_blanks {
+            // XLOOKUP's and XMATCH's search up: an equal value ends it at
+            // the first of the equal values before it; else the values
+            // either side of where the target would go, whatever their
+            // kind.
+            let (mut lo, mut hi) = (0i64, i64::from(n) - 1);
+            while lo <= hi {
+                let mid = lo + (hi - lo) / 2;
+                match cmp(&get(mid as u32)) {
+                    Ordering::Equal => {
+                        let mut at = mid as u32;
+                        while at > 0 && cmp(&get(at - 1)) == Ordering::Equal {
+                            at -= 1;
+                        }
+                        return Some(place(at));
+                    }
+                    Ordering::Less => lo = mid + 1,
+                    Ordering::Greater => hi = mid - 1,
+                }
+            }
+            let found = match want {
+                Want::Exact => None,
+                Want::AtMost => u32::try_from(hi).ok(),
+                Want::AtLeast => u32::try_from(lo).ok().filter(|l| *l < n),
+            };
+            return found.map(place);
+        }
         let (mut lo, mut hi) = (0u32, n - 1);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let ord = cmp(&get(mid));
+            if ascending && ord == Ordering::Equal {
+                // An equal value ends the search, at the last of the
+                // equal values from it on.
+                let mut at = mid;
+                while at + 1 < n && cmp(&get(at + 1)) == Ordering::Equal {
+                    at += 1;
+                }
+                return Some(place(at));
+            }
             let go_right = if ascending {
                 ord != Ordering::Greater
             } else {
@@ -291,9 +424,11 @@ impl Eval<'_> {
             }
         }
         let same_kind = |i: u32| rank(&get(i)) == rank(target);
+        // XMATCH's next larger value may be an empty cell.
+        let above = |i: u32| same_kind(i) || (!skip_blanks && get(i) == Value::Blank);
         let at = cmp(&get(lo));
         let previous = lo.checked_sub(1);
-        if ascending {
+        let found = if ascending {
             // `lo` is the first value above the target, or the last value.
             match want {
                 Want::Exact => match at {
@@ -315,11 +450,26 @@ impl Eval<'_> {
                 Want::Exact => (at == Ordering::Equal).then_some(lo),
                 Want::AtMost => (at != Ordering::Greater && same_kind(lo)).then_some(lo),
                 Want::AtLeast => match at {
-                    Ordering::Less => previous.filter(|p| same_kind(*p)),
-                    _ => same_kind(lo).then_some(lo),
+                    Ordering::Less => previous.filter(|p| above(*p)),
+                    _ => above(lo).then_some(lo),
                 },
             }
+        };
+        found.map(place)
+    }
+
+    /// The positions of the filled cells of a range one cell wide or
+    /// high, in order: from its lookup index when it has one, else found
+    /// by going through them.
+    fn filled(&self, sheet: SheetId, range: CellRange) -> Filled {
+        if let Some(index) = self.range_index(sheet, range) {
+            return Filled::Indexed(index);
         }
+        let mut out = Vec::new();
+        self.cells.for_each_cell(sheet, range, &mut |at, _| {
+            out.push(at.row - range.start.row + at.col - range.start.col);
+        });
+        Filled::Scanned(out)
     }
 
     /// VLOOKUP, HLOOKUP, XLOOKUP, MATCH and LOOKUP.
@@ -340,7 +490,7 @@ impl Eval<'_> {
                         area.part(0, 0, rows, 1)
                     };
                     let i = self
-                        .binary_seek(&line, &target, true, Want::AtMost)
+                        .binary_seek(&line, &target, true, Want::AtMost, true)
                         .ok_or(CellError::NA)?;
                     let (r, c) = if wide { (rows - 1, i) } else { (i, cols - 1) };
                     return Ok(self.area_get(&area, r, c));
@@ -349,7 +499,7 @@ impl Eval<'_> {
                 let ret = self.area(result)?;
                 ret.line_len().ok_or(CellError::NA)?;
                 let i = self
-                    .binary_seek(&area, &target, true, Want::AtMost)
+                    .binary_seek(&area, &target, true, Want::AtMost, true)
                     .ok_or(CellError::NA)?;
                 let (r, c) = ret.line_pos(i);
                 match ret {
@@ -387,7 +537,7 @@ impl Eval<'_> {
                     table.part(0, 0, 1, table.cols())
                 };
                 let found = if approximate {
-                    self.binary_seek(&line, &target, true, Want::AtMost)
+                    self.binary_seek(&line, &target, true, Want::AtMost, true)
                 } else {
                     self.seek(&line, &target, Seek::Exact { wildcards: true }, false)
                 };
@@ -408,9 +558,9 @@ impl Eval<'_> {
                 let found = if kind == 0. {
                     self.seek(&line, &target, Seek::Exact { wildcards: true }, false)
                 } else if kind > 0. {
-                    self.binary_seek(&line, &target, true, Want::AtMost)
+                    self.binary_seek(&line, &target, true, Want::AtMost, true)
                 } else {
-                    self.binary_seek(&line, &target, false, Want::AtLeast)
+                    self.binary_seek(&line, &target, false, Want::AtLeast, true)
                 };
                 let i = found.ok_or(CellError::NA)?;
                 Ok(Value::Number(f64::from(i) + 1.))
@@ -472,7 +622,7 @@ impl Eval<'_> {
                     1 => Want::AtLeast,
                     _ => return Err(CellError::Value),
                 };
-                self.binary_seek(lookup, target, search > 0, want)
+                self.binary_seek(lookup, target, search > 0, want, false)
             }
             1 | -1 => {
                 let reverse = search < 0;
@@ -535,17 +685,34 @@ impl Eval<'_> {
             })
         };
         let holds = |dr: u32, dc: u32| holds_but(None, dr, dc);
-        // An equality criterion over a range with an index picks out the
-        // positions where it holds, in order, so only those are visited.
-        let picked = criteria.iter().enumerate().find_map(|(i, (sheet, r, c))| {
-            let key = match c.wanted()? {
-                Wanted::Number(n) => Key::Number(n),
-                Wanted::Text(t) => Key::Text(t),
-                Wanted::Bool(b) => Key::Bool(b),
-            };
-            let index = self.range_index(*sheet, *r)?;
-            Some((i, index.matching(self.cells, key)))
-        });
+        // Criteria over ranges with an index find the cells they pass
+        // there; the one passing fewest picks out the positions visited,
+        // in order. Alone, it only counts them.
+        let counting = values.is_none() && criteria.len() == 1;
+        let indexes: Vec<_> = criteria
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, _, c))| c.indexable(counting))
+            .filter_map(|(i, (sheet, r, _))| Some((i, self.range_index(*sheet, *r)?)))
+            .collect();
+        let selections = indexes
+            .iter()
+            .filter_map(|(i, index)| Some((*i, index.select(self.cells, &criteria[*i].2)?)))
+            .collect();
+        let selected = fewest(selections, self.cells);
+        if counting {
+            if let Some((_, selection)) = &selected {
+                return Ok(Value::Number(selection.count(self.cells) as f64));
+            }
+            // A `<>` criterion passes all but the cells it fails.
+            if let (Some(unequal), Some((_, index))) = (criteria[0].2.unequal(), indexes.first())
+                && let Some(failing) = index.count_failing(self.cells, unequal)
+            {
+                let area = u64::from(rows) * u64::from(cols);
+                return Ok(Value::Number((area - failing as u64) as f64));
+            }
+        }
+        let picked = selected.map(|(i, s)| (i, s.positions(self.cells)));
         let split = |p: u32| (p / cols, p % cols);
 
         let Some(values) = values else {

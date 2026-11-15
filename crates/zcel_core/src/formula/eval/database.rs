@@ -6,6 +6,7 @@
 
 use super::array::Array;
 use super::criteria::{Criterion, has_wildcards};
+use super::index::fewest;
 use super::{Arg, Eval, Result, Value};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
@@ -20,6 +21,45 @@ impl Eval<'_> {
                     .unwrap_or_default()
             })
             .collect()
+    }
+
+    /// The records (0-based, below the headings) that can pass some row
+    /// of tests, in order, found with lookup indexes over the table's
+    /// columns: for each row, the cells its test passing fewest passes.
+    /// `None` when a row has no test an index can answer, and every
+    /// record has to be tried.
+    fn records(
+        &self,
+        sheet: SheetId,
+        table: CellRange,
+        rows_of_tests: &[Vec<(u32, Criterion)>],
+    ) -> Option<Vec<u32>> {
+        let mut found: Vec<u32> = Vec::new();
+        for tests in rows_of_tests {
+            let indexes: Vec<_> = tests
+                .iter()
+                .filter(|(_, c)| c.indexable(false))
+                .filter_map(|(col, c)| {
+                    let col = table.start.col + col;
+                    let column = CellRange::new(
+                        CellRef::new(table.start.row + 1, col),
+                        CellRef::new(table.end.row, col),
+                    );
+                    Some((self.range_index(sheet, column)?, c))
+                })
+                .collect();
+            let selections = indexes
+                .iter()
+                .filter_map(|(index, c)| Some(((), index.select(self.cells, c)?)))
+                .collect();
+            let ((), selection) = fewest(selections, self.cells)?;
+            found.extend(selection.positions(self.cells));
+        }
+        if rows_of_tests.len() > 1 {
+            found.sort_unstable();
+            found.dedup();
+        }
+        Some(found)
     }
 
     pub(super) fn database(&self, name: &str, args: &[Arg]) -> Result<Value> {
@@ -87,7 +127,12 @@ impl Eval<'_> {
         }
         // The values of the field in the records that pass.
         let mut values: Vec<Value> = Vec::new();
-        for row in table.start.row + 1..=table.end.row {
+        let first = table.start.row + 1;
+        let rows: Box<dyn Iterator<Item = u32>> = match self.records(sheet, table, &rows_of_tests) {
+            Some(found) => Box::new(found.into_iter().map(|p| first + p)),
+            None => Box::new(first..=table.end.row),
+        };
+        for row in rows {
             let passes = rows_of_tests.iter().any(|tests| {
                 tests.iter().all(|(col, c)| {
                     c.matches(

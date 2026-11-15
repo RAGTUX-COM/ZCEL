@@ -158,7 +158,9 @@ const KEYS: &[&str] = &[
 /// Values to look for and criteria to test with, the keys among them.
 const NEEDLES: &[&str] = &[
     "a*", "?pple", "*e", "~*", "a~?c", "b*a", ">2", "<=k1", "<>apple", "=", "<>", ">=0.3", "=5",
-    "=apple", "<b", "1000",
+    "=apple", "<b", "1000", "k1*", "K1?", "ΣΑ*", "οδο?", "straß*", "ap*e", "<>5", "<>a*", "<>*e",
+    ">=FALSE", "<TRUE", ">k1", "<>TRUE", "<=0.3", "<-0", ">1E+20", "<ΣΑ", ">=Apple", "<>ΣΑ", "=a*",
+    "a",
 ];
 
 fn at(s: &str) -> CellRef {
@@ -173,6 +175,8 @@ fn formulas(row: u32, n: u32, h: u32) -> Vec<String> {
     let a = format!("A$1:A${n}");
     let b = format!("B$1:B${n}");
     let c = format!("C$1:C${n}");
+    let top = criteria_row(row);
+    let d = format!("$DQ${}:$DR${}", top + 1, top + 3);
     [
         format!("VLOOKUP({e},A$1:B${n},2,FALSE)"),
         format!("VLOOKUP({e},A:B,2,FALSE)"),
@@ -209,10 +213,39 @@ fn formulas(row: u32, n: u32, h: u32) -> Vec<String> {
         format!("MATCH({e},A$9:A${n},0)"),
         format!("COUNTIF(A$9:A${n},{e})"),
         format!("COUNTIF($K${h}:$DF${h},{e})"),
+        // Nearest matches that are not binary searches.
+        format!("XLOOKUP({e},{a},{b},\"none\",-1)"),
+        format!("XLOOKUP({e},A:A,B:B,\"none\",1)"),
+        format!("XLOOKUP({e},{a},{b},\"none\",-1,-1)"),
+        format!("XMATCH({e},{a},1)"),
+        format!("XMATCH({e},$K${h}:$DF${h},-1)"),
+        // Criteria built around the needle, and several to choose from.
+        format!("COUNTIF({a},\"<>\"&{e})"),
+        format!("COUNTIF({a},\">\"&{e})"),
+        format!("COUNTIF({a},\"<=\"&{e})"),
+        format!("COUNTIF({a},{e}&\"*\")"),
+        format!("SUMIF({a},\">=\"&{e},{b})"),
+        format!("SUMIFS({b},{a},{e},{b},\">0\")"),
+        format!("COUNTIFS({a},\"<>\"&{e},{c},\"<>x\")"),
+        format!("MAXIFS({b},{a},\"<\"&{e},{c},\">=1\")"),
+        format!("AVERAGEIFS({b},{a},{e}&\"*\",{a},\"<>apple\")"),
+        // Database functions with a criteria block of their own.
+        format!("DSUM($A$1:$C${n},2,{d})"),
+        format!("DCOUNT($A$1:$C${n},,{d})"),
+        format!("DCOUNTA($A$1:$C${n},1,{d})"),
+        format!("DGET($A$1:$C${n},2,{d})"),
+        format!("DMAX($A$1:$C${n},3,{d})"),
+        format!("DAVERAGE(A1:C{n},\"x\",{d})"),
     ]
     .into_iter()
     .map(|f| format!("={f}"))
     .collect()
+}
+
+/// The first row (0-based) of the criteria block of the database
+/// functions on `row` (1-based): headings, then two rows of conditions.
+fn criteria_row(row: u32) -> u32 {
+    H + 10 + 3 * (row - 1)
 }
 
 /// Rows of keys, and of needles and formulas.
@@ -260,6 +293,18 @@ fn random_book(rng: &mut Rng) -> (Book, SheetId, Vec<CellRef>) {
             rng.pick(KEYS).to_owned()
         };
         edits.push((s, CellRef::new(r, 4), needle));
+        // Headings from the table's, the needle as a condition (bare text
+        // matching as a prefix), and conditions beside and below it.
+        let top = criteria_row(r + 1);
+        let mut put = |dr: u32, dc: u32, input: &str| {
+            edits.push((s, CellRef::new(top + dr, 120 + dc), input.to_owned()));
+        };
+        put(0, 0, "=$A$1");
+        put(0, 1, if rng.below(2) == 0 { "=$B$1" } else { "=$C$1" });
+        put(1, 0, &format!("=E{}", r + 1));
+        put(1, 1, rng.pick(&["", ">0", "<5", "x*", "<>2"]));
+        put(2, 0, rng.pick(&["", "k*", ">=2", "apple", "<>"]));
+        put(2, 1, rng.pick(&["", "", ">=1"]));
         for (i, f) in formulas(r + 1, N, H).into_iter().enumerate() {
             let at = CellRef::new(r, 6 + i as u32);
             edits.push((s, at, f));
@@ -521,4 +566,100 @@ fn removing_and_restoring_a_sheet_updates_lookups() {
     assert_eq!(book.display(s, at("H1")).as_deref(), Some("51"));
     book.set_input(other, at("A1"), "k50").unwrap();
     assert_eq!(book.display(s, at("H1")).as_deref(), Some("1"));
+}
+
+/// Lookups and criteria as Excel computed them (`lookups_excel.txt`):
+/// nearest matches across kinds of value, numbers equal only to 15 digits,
+/// wildcards, comparisons and database criteria. Each formula is entered
+/// three times, so the later ones use the indexes the first made.
+#[test]
+fn lookups_and_criteria_agree_with_excel() {
+    for block in include_str!("lookups_excel.txt").split("=== ").skip(1) {
+        let mut lines = block.lines();
+        let name = lines.next().unwrap_or_default();
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let mut edits = vec![
+            (s, at("F1"), "key".to_owned()),
+            (s, at("G1"), "row".to_owned()),
+        ];
+        let (mut row, mut formulas) = (0u32, Vec::new());
+        for line in lines {
+            match line.split('\t').collect::<Vec<_>>()[..] {
+                ["D", input] => {
+                    edits.push((s, CellRef::new(row, 0), input.to_owned()));
+                    edits.push((s, CellRef::new(row + 1, 5), input.to_owned()));
+                    edits.push((s, CellRef::new(row, 1), (row + 1).to_string()));
+                    edits.push((s, CellRef::new(row + 1, 6), (row + 1).to_string()));
+                    row += 1;
+                }
+                ["C", cell, input] => edits.push((s, at(cell), input.to_owned())),
+                ["F", formula, want] => formulas.push((formula, want)),
+                _ => {}
+            }
+        }
+        const COPIES: u32 = 3;
+        for (i, (formula, _)) in formulas.iter().enumerate() {
+            for k in 0..COPIES {
+                edits.push((s, CellRef::new(i as u32, 11 + k), format!("={formula}")));
+            }
+        }
+        book.apply(&edits);
+        assert!(indexes(&book) > 0, "{name}: the lookups built indexes");
+        let mut wrong = Vec::new();
+        for (i, (formula, want)) in formulas.iter().enumerate() {
+            for k in 0..COPIES {
+                let got = book
+                    .display(s, CellRef::new(i as u32, 11 + k))
+                    .unwrap_or_default();
+                if got != *want {
+                    wrong.push(format!(
+                        "{name}: {formula} (copy {k}) gave {got}, Excel {want}"
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// A nearest match with nothing of its own kind on the near side goes on
+/// to the closest value of the next kind: numbers, then text, then
+/// booleans, as Excel orders them.
+#[test]
+fn nearest_matches_cross_into_other_kinds() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let mut edits = Vec::new();
+    for r in 0..50u32 {
+        edits.push((s, CellRef::new(r, 0), (r + 1).to_string()));
+        edits.push((s, CellRef::new(r + 50, 0), format!("t{:02}", r + 1)));
+    }
+    let cases = [
+        ("XMATCH(FALSE,A1:A100,-1)", "100"),
+        ("XMATCH(TRUE,A1:A100,-1,-1)", "100"),
+        ("XMATCH(\"a\",A1:A100,-1)", "50"),
+        ("XMATCH(100,A1:A100,1)", "51"),
+        ("XMATCH(\"u\",A1:A100,1)", "#N/A"),
+        ("XMATCH(0,A1:A100,-1)", "#N/A"),
+        ("XMATCH(25.5,A1:A100,1,-1)", "26"),
+        ("XMATCH(\"T25\",A1:A100,-1)", "75"),
+    ];
+    for (i, (f, _)) in cases.iter().enumerate() {
+        for k in 0..3 {
+            edits.push((s, CellRef::new(i as u32, 2 + k), format!("={f}")));
+        }
+    }
+    book.apply(&edits);
+    assert!(indexes(&book) > 0);
+    for (i, (f, want)) in cases.iter().enumerate() {
+        for k in 0..3 {
+            let got = book.display(s, CellRef::new(i as u32, 2 + k));
+            assert_eq!(got.as_deref(), Some(*want), "{f} (copy {k})");
+        }
+    }
+    let checked: Vec<CellRef> = (0..cases.len() as u32)
+        .map(|r| CellRef::new(r, 2))
+        .collect();
+    assert_same(&book, s, &checked, "across kinds");
 }

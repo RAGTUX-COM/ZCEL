@@ -86,6 +86,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   its grand total columns empty. Numeric functions over values with
   empty cells were not compared. A custom LAMBDA's column is labelled
   "LAMBDA".
+- **Lookups.** Checked against 805 formulas computed by Excel 365
+  (exact, nearest, wildcard and binary lookups over mixed kinds, numbers
+  equal to 15 digits, empty cells, criteria and database functions). Not
+  compared: binary searches (approximate VLOOKUP, MATCH, LOOKUP and
+  XLOOKUP's binary modes) over unsorted data with empty cells among it,
+  where zcel searches the filled cells and Excel may land elsewhere.
+  Database criteria under a heading the table lacks (computed criteria)
+  are ignored.
 - **Odd-period bonds.** ODDFYIELD with a negative yield returns the
   exact root, where Excel's iteration can stop a little short of it or
   land on a value that is not a root (Excel's own ODDFPRICE then rejects

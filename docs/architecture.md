@@ -248,6 +248,24 @@ built the second time a range is searched and bounded in size. It is never
 checked against the cells; the book invalidates it whenever a shown value
 changes (`Book::set_result`, spill changes).
 
+A `RangeIndex` holds the range's numbers sorted, its text by case-folded
+hash (and, once a search wants it, by text ignoring case), its booleans
+and errors, each with the positions holding them. Exact lookups and
+equality criteria find a value's run; nearest matches, comparisons
+(`">=5"`) and wildcard patterns that start with fixed text find a stretch
+of the sorted values by binary search (`nearest`, `select`,
+`find_pattern`). A criterion's cells come back as a `Selection`; the
+conditional aggregates and the database functions visit the positions of
+the one passing fewest cells (or of two comparisons over one range
+together, `fewest`), put back in order so sums add up as a scan does.
+The approximate lookups of old (`LOOKUP`, `VLOOKUP`, `HLOOKUP`, `MATCH`)
+search the filled cells of a range only, the index's `filled` list once
+there is one.
+
+Lookups compare numbers exactly and criteria to 15 significant digits,
+as Excel does; nearest matches order numbers before text before
+booleans.
+
 ## Spill handling
 
 Spill state lives in `Calc.spills`, a `Spills` (`book/spill.rs`):
