@@ -51,7 +51,6 @@ mod drawings;
 mod notes;
 mod pivots;
 mod protection;
-#[cfg(test)]
 mod rich;
 mod sparklines;
 mod tables;
@@ -301,8 +300,12 @@ pub struct Editor {
 
 impl Editor {
     fn new(text: &str, kind: EditKind, home: (SheetId, CellRef)) -> Self {
+        Self::with_buffer(TextBuffer::new(text), kind, home)
+    }
+
+    fn with_buffer(buffer: TextBuffer, kind: EditKind, home: (SheetId, CellRef)) -> Self {
         Self {
-            buffer: TextBuffer::new(text),
+            buffer,
             kind,
             point: None,
             home,
@@ -2234,8 +2237,10 @@ impl GridState {
                 }
                 let input = self.input(self.active).unwrap_or_default();
                 let text = self.formula_locale.localize_input(&input).into_owned();
-                self.editor = Some(Editor::new(
-                    &text,
+                // A cell of rich text is edited in its runs.
+                let buffer = self.edit_buffer(&text);
+                self.editor = Some(Editor::with_buffer(
+                    buffer,
                     EditKind::Edit,
                     (self.sheet, self.active),
                 ));
@@ -2283,32 +2288,58 @@ impl GridState {
         if !self.passes_validation(&text) {
             return false;
         }
+        // An entry of text in runs goes in as rich text, and the cell
+        // takes its first character's font.
+        let rich = self.rich_commit(&text);
         self.editor = None;
         self.error = None;
-        if self.input(self.active).unwrap_or_default() != text {
-            // Like other spreadsheets, editing a cell ends the copy marquee.
-            self.clip = None;
-            let (sheet, at) = (self.sheet, self.active);
-            // An entry with line breaks turns on Wrap Text, as in Excel,
-            // in the same undo step.
-            let wrap = text.contains('\n') && !self.style_at(at).wraps();
+        let (sheet, at) = (self.sheet, self.active);
+        let typed_changes = self.input(at).unwrap_or_default() != text;
+        let now_rich = self.book.rich_text(sheet, at);
+        let (input, mut patch, changes) = match rich {
+            Some((CellInput::Rich(r), patch)) => {
+                let changes = typed_changes || now_rich != Some(&r);
+                (CellInput::Rich(r), patch, changes)
+            }
+            Some((input, patch)) => (input, patch, typed_changes || now_rich.is_some()),
+            None => (
+                CellInput::Typed(text.clone()),
+                StylePatch::default(),
+                typed_changes,
+            ),
+        };
+        // An entry with line breaks turns on Wrap Text, as in Excel, in
+        // the same undo step.
+        if changes && text.contains('\n') && !self.style_at(at).wraps() {
+            patch.wrap = Some(true);
+        }
+        if !changes && patch.is_empty() {
+            return true;
+        }
+        // Like other spreadsheets, editing a cell ends the copy marquee.
+        self.clip = None;
+        if changes {
             let refusals = self.refusal_count();
-            self.apply(vec![(sheet, at, text)]);
+            self.apply_inputs_with(vec![(sheet, at, input)], None);
             if self.refusal_count() != refusals {
                 return true;
             }
             // A table beside the cell grows over it.
             self.after_table_edit(sheet, at);
-            if wrap {
-                let previous = FormatLayers::capture(&self.book, sheet);
-                let patch = StylePatch {
-                    wrap: Some(true),
-                    ..StylePatch::default()
-                };
-                self.book.set_style(sheet, CellRange::single(at), patch);
+        }
+        if !patch.is_empty() {
+            let previous = FormatLayers::capture(&self.book, sheet);
+            self.book.set_style(sheet, CellRange::single(at), patch);
+            if changes {
                 if let Some(change) = self.undo.last_mut() {
                     change.formats = Some(FormatStep::Layers(previous));
                 }
+            } else {
+                self.revision += 1;
+                self.push_change(Change {
+                    formats: Some(FormatStep::Layers(previous)),
+                    ..Change::at(self.view())
+                });
             }
         }
         true

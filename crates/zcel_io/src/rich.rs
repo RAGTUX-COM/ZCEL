@@ -13,9 +13,12 @@ pub(crate) fn placeholder(index: usize) -> String {
 }
 
 /// The package with each placeholder's string item holding its runs.
+/// `themed` says the package keeps the theme of the file the runs were
+/// read from; without it a run's font is not named by the theme.
 pub(crate) fn with_rich_strings(
     bytes: &[u8],
     riches: &[RichText],
+    themed: bool,
 ) -> Result<Vec<u8>, crate::Error> {
     if riches.is_empty() {
         return Ok(bytes.to_vec());
@@ -23,7 +26,10 @@ pub(crate) fn with_rich_strings(
     let items: HashMap<String, String> = riches
         .iter()
         .enumerate()
-        .map(|(i, rich)| (format!("<si><t>{}</t></si>", placeholder(i)), si_xml(rich)))
+        .map(|(i, rich)| {
+            let item = format!("<si><t>{}</t></si>", placeholder(i));
+            (item, si_xml(rich, themed))
+        })
         .collect();
     crate::patched(bytes, |name, xml| {
         (name == "xl/sharedStrings.xml").then(|| {
@@ -42,13 +48,14 @@ pub(crate) fn with_rich_strings(
     })
 }
 
-/// A `<si>` holding `rich`'s runs and phonetic guides.
-pub(crate) fn si_xml(rich: &RichText) -> String {
+/// A `<si>` holding `rich`'s runs and phonetic guides; see
+/// [`with_rich_strings`] for `themed`.
+pub(crate) fn si_xml(rich: &RichText, themed: bool) -> String {
     let mut out = String::from("<si>");
     for run in &rich.runs {
         out.push_str("<r>");
         if let Some(font) = &run.font {
-            out.push_str(&rpr_xml(font));
+            out.push_str(&rpr_xml(font, themed));
         }
         out.push_str(&t_xml(&run.text));
         out.push_str("</r>");
@@ -69,8 +76,11 @@ pub(crate) fn with_first_font(phonetic: &str) -> String {
     format!("{}0{}", &phonetic[..start], &phonetic[start + len..])
 }
 
-/// A run's `<rPr>`, its elements in the order Excel writes them.
-fn rpr_xml(font: &RunFont) -> String {
+/// A run's `<rPr>`, its elements in the order Excel writes them. Out of
+/// the file's theme (not `themed`), a font the file named by the theme
+/// (`<scheme val="minor"/>`) is named by its family alone: Excel would
+/// draw it in the new theme's font, Calibri where it was Aptos.
+fn rpr_xml(font: &RunFont, themed: bool) -> String {
     let mut out = String::from("<rPr>");
     if font.bold {
         out.push_str("<b/>");
@@ -109,9 +119,24 @@ fn rpr_xml(font: &RunFont) -> String {
     if let Some(family) = font.family {
         out.push_str(&format!(r#"<rFont val="{}"/>"#, escape(family.name())));
     }
-    out.push_str(&font.file_extras);
+    if themed {
+        out.push_str(&font.file_extras);
+    } else {
+        out.push_str(&without_scheme(&font.file_extras));
+    }
     out.push_str("</rPr>");
     out
+}
+
+/// `extras` without a `<scheme .../>`.
+fn without_scheme(extras: &str) -> String {
+    let Some(start) = extras.find("<scheme ") else {
+        return extras.to_owned();
+    };
+    let end = extras[start..]
+        .find("/>")
+        .map_or(extras.len(), |e| start + e + 2);
+    format!("{}{}", &extras[..start], &extras[end..])
 }
 
 /// A `<t>` holding `text`, with Excel's `_xHHHH_` escapes for control
@@ -187,7 +212,7 @@ mod tests {
             phonetic: r#"<phoneticPr fontId="3" type="noConversion"/>"#.into(),
         };
         assert_eq!(
-            si_xml(&rich),
+            si_xml(&rich, true),
             concat!(
                 r#"<si><r><rPr><b/><sz val="11"/><color theme="1"/><rFont val="Calibri"/>"#,
                 r#"<family val="2"/><scheme val="minor"/></rPr><t>E=mc</t></r>"#,
@@ -195,6 +220,26 @@ mod tests {
                 r#"<r><t xml:space="preserve"> &amp; a_x005F_x0041__x0001_</t></r>"#,
                 r#"<phoneticPr fontId="0" type="noConversion"/></si>"#
             )
+        );
+    }
+
+    #[test]
+    fn runs_named_by_the_theme_are_named_by_their_family_out_of_its_file() {
+        let rich = RichText {
+            runs: vec![TextRun {
+                text: "x".into(),
+                font: Some(RunFont {
+                    family: Some(FontFamily::named("Aptos Narrow")),
+                    file_extras: r#"<family val="2"/><scheme val="minor"/>"#.into(),
+                    ..RunFont::default()
+                }),
+            }],
+            phonetic: String::new(),
+        };
+        assert!(si_xml(&rich, true).contains(r#"<scheme val="minor"/>"#));
+        assert_eq!(
+            si_xml(&rich, false),
+            r#"<si><r><rPr><rFont val="Aptos Narrow"/><family val="2"/></rPr><t>x</t></r></si>"#
         );
     }
 }

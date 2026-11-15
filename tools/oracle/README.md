@@ -115,6 +115,7 @@ pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
+pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
@@ -153,6 +154,10 @@ may be selected. **make-default-fonts** writes `default-font-arial.xlsx`,
 `-aptos` and `-meiryo` there, each with its Normal style in that font, a
 bold, a Calibri 11 and a 14-point cell, and prints the row height and
 column widths Excel gives the font on the screen it runs on.
+**make-rich-edit** writes `rich-edit.xlsx` there: cells in column A, and
+in B the same after Excel formatted, typed into or replaced some of
+their characters through `Characters(start, length)`, and prints each
+B's runs as Excel reads them.
 **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks
 for a range's password; `-File` and `-Shift 2` run it on zcel's

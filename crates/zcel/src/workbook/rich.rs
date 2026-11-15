@@ -35,12 +35,12 @@ impl Workbook {
 }
 
 /// The style a run is drawn in, over its cell's.
-fn run_style(font: Option<&RunFont>, style: &CellStyle) -> CellStyle {
+pub(super) fn run_style(font: Option<&RunFont>, style: &CellStyle) -> CellStyle {
     font.map_or(*style, |f| f.over(style))
 }
 
 /// A run's style shrunk for a super- or subscript.
-fn script_style(style: &CellStyle) -> CellStyle {
+pub(super) fn script_style(style: &CellStyle) -> CellStyle {
     let points = style
         .font_size
         .map_or_else(super::styling::default_points, FontSize::points);
@@ -245,27 +245,42 @@ pub(super) fn rich_height(
         .sum::<f32>()
 }
 
+/// The style text in a run's `style` is measured in: smaller for a
+/// super- or subscript.
+pub(super) fn drawn_style(style: &CellStyle, script: VertAlign) -> CellStyle {
+    match script {
+        VertAlign::Baseline => *style,
+        _ => script_style(style),
+    }
+}
+
+/// `el` with its text drawn in a run's `style`, smaller and raised or
+/// lowered for a script. Every attribute is set, so the run does not take
+/// what an element around it sets.
+pub(super) fn run_text(el: Div, style: &CellStyle, script: VertAlign) -> Div {
+    let el = styling::styled_text(el, style)
+        .when(!style.bold, |d| d.font_weight(gpui::FontWeight::NORMAL))
+        .when(!style.italic, |d| d.not_italic());
+    let size = styling::font_px(style);
+    match script {
+        VertAlign::Baseline => el,
+        script => el.text_size(px(size * SCRIPT_SCALE)).relative().top(px(
+            if script == VertAlign::Superscript {
+                -size * SUPER_RISE
+            } else {
+                size * SUB_DROP
+            },
+        )),
+    }
+}
+
 /// Pieces on one line, each in its own font, on a shared baseline.
 fn pieces_row(pieces: &[Piece]) -> Div {
-    div()
-        .flex()
-        .items_baseline()
-        .whitespace_nowrap()
-        .children(pieces.iter().map(|p| {
-            let el =
-                styling::styled_text(div(), &p.style).child(SharedString::from(p.text.clone()));
-            let size = styling::font_px(&p.style);
-            match p.script {
-                VertAlign::Baseline => el,
-                script => el.text_size(px(size * SCRIPT_SCALE)).relative().top(px(
-                    if script == VertAlign::Superscript {
-                        -size * SUPER_RISE
-                    } else {
-                        size * SUB_DROP
-                    },
-                )),
-            }
-        }))
+    div().flex().items_baseline().whitespace_nowrap().children(
+        pieces
+            .iter()
+            .map(|p| run_text(div(), &p.style, p.script).child(SharedString::from(p.text.clone()))),
+    )
 }
 
 /// Text in runs on one line, each in its own font.

@@ -10,7 +10,7 @@ use gpui::{
 };
 use zcel_core::{
     Border, BorderStyle, CellRange, CellStyle, CellValue, Color, FillPattern, FontFamily, FontSize,
-    HAlign, NumberFormat, SheetId, Side, StylePatch, TextBuffer, Underline, VAlign,
+    HAlign, NumberFormat, SheetId, Side, StylePatch, TextBuffer, Underline, VAlign, VertAlign,
 };
 
 use super::text_input::{Surface, TextTarget};
@@ -127,6 +127,10 @@ pub(super) enum Purpose {
     Selection,
     /// Hand the attributes set back as a conditional format's style.
     Conditional,
+    /// Format the characters selected in the text being edited: the Font
+    /// tab only, with super- and subscript, as Excel's dialog while a
+    /// cell is edited.
+    Characters,
 }
 
 /// The dialog, open on the selection.
@@ -147,6 +151,9 @@ pub(super) struct FormatDialog {
     border_style: BorderStyle,
     border_color: Option<Color>,
     error: Option<String>,
+    /// Characters raised or lowered, as they were and as set.
+    original_script: VertAlign,
+    script: VertAlign,
 }
 
 impl FormatDialog {
@@ -169,6 +176,8 @@ impl FormatDialog {
             border_style,
             border_color: None,
             error: None,
+            original_script: VertAlign::Baseline,
+            script: VertAlign::Baseline,
         }
     }
 
@@ -330,6 +339,19 @@ pub(super) fn menu_item() -> MenuItem {
 
 impl Workbook {
     pub(super) fn open_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // While text is edited the dialog formats its characters.
+        if let Some(font) = self.state.entry_font() {
+            let style = font.over(&self.state.style_at(self.state.active()));
+            let mut d = FormatDialog::new(self.state.sheet(), self.state.selection(), style, "");
+            d.purpose = Purpose::Characters;
+            d.tab = Tab::Font;
+            d.original_script = font.vert_align;
+            d.script = font.vert_align;
+            self.format_cells.dialog = Some(d);
+            window.focus(&self.format_cells.focus);
+            cx.notify();
+            return;
+        }
         if !self.state.commit() {
             cx.notify();
             return;
@@ -392,6 +414,14 @@ impl Workbook {
             }
         }
         let patch = d.patch();
+        if d.purpose == Purpose::Characters {
+            let script = (d.script != d.original_script).then_some(d.script);
+            self.close_format_cells(window, cx);
+            self.update(cx, |s| {
+                s.format_entry_characters(&patch, script);
+            });
+            return;
+        }
         if d.purpose == Purpose::Conditional {
             self.close_format_cells(window, cx);
             self.take_conditional_format(patch, window, cx);
@@ -740,6 +770,26 @@ impl Workbook {
             )
             .child(Self::fc_row("Underline").child(div().flex().gap_1().children(underline)))
             .child(Self::fc_row("Color").child(self.fc_palette(d, "Automatic", window, cx)))
+            .when(d.purpose == Purpose::Characters, |tab| {
+                let mut script = |label: &'static str, v: VertAlign| {
+                    Self::fc_check(label, d.script == v, cx, move |d| {
+                        d.script = if d.script == v {
+                            VertAlign::Baseline
+                        } else {
+                            v
+                        };
+                    })
+                };
+                tab.child(
+                    Self::fc_row("Effects").child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .child(script("Superscript", VertAlign::Superscript))
+                            .child(script("Subscript", VertAlign::Subscript)),
+                    ),
+                )
+            })
     }
 
     fn fc_border_tab(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -869,6 +919,7 @@ impl Workbook {
         let shown: &[Tab] = match d.purpose {
             Purpose::Selection => &Tab::ALL,
             Purpose::Conditional => &[Tab::Font, Tab::Border, Tab::Fill],
+            Purpose::Characters => &[Tab::Font],
         };
         let tabs: Vec<Div> = shown
             .iter()
@@ -902,7 +953,7 @@ impl Workbook {
             .child(dialog::button("Cancel", cx, Self::close_format_cells))
             .child(dialog::button("OK", cx, Self::apply_format_cells));
         let title = match d.purpose {
-            Purpose::Selection => "Format Cells",
+            Purpose::Selection | Purpose::Characters => "Format Cells",
             Purpose::Conditional => "Format for the Rule",
         };
         let panel = self.text_keys(

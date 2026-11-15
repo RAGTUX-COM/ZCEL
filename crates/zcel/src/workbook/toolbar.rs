@@ -161,7 +161,17 @@ impl Workbook {
             return None;
         }
         let active = self.state.active();
-        let style = self.state.style_at(active);
+        let mut style = self.state.style_at(active);
+        // While text is edited the font buttons show the characters' font.
+        if let Some(font) = self.state.entry_font() {
+            let cell = style;
+            style = font.over(&cell);
+            if cell.font_family.is_none()
+                && style.font_family == Some(self.state.book.default_font().family)
+            {
+                style.font_family = None;
+            }
+        }
         let family = style
             .font_family
             .map_or_else(|| "Default".to_owned(), |f| f.name().to_owned());

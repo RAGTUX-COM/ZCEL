@@ -166,9 +166,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Cut and paste.** Formulas pointing at cells a paste overwrites are left
   as they are (Excel makes them `#REF!`). Dragging cells to move them does
   not ask before overwriting.
-- **Rich text** runs are drawn and kept but cannot be edited in the cell
-  editor. Wrapped runs break where zcel's fonts end a line, which is not
-  always where Excel's do, and Excel's fitted rows sometimes keep a
+- **Rich text.** While a cell is edited its runs are drawn in the cell,
+  a line per line break rather than wrapped; the formula bar shows the
+  text plain, as Excel's does. Bold and the other toggles switch the
+  selected characters on or off by the first one; Excel was asked
+  through `Characters(start, length).Font`, which sets fonts outright,
+  so that rule was not checked against its cell editor. A formula's entry has no runs: the font commands commit it
+  and format the cell, where Excel disables them. Ctrl+Enter over a
+  selection fills it with the text plain, and phonetic guides are
+  dropped when the text is edited. Wrapped runs break where zcel's fonts
+  end a line, which is not always where Excel's do, and Excel's fitted rows sometimes keep a
   blank line that zcel's do not. Fitted rows come out up to about 4%
   taller than Excel's.
 - **Text drawing.** Rotated text is kept but drawn level. Justified and

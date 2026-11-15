@@ -118,9 +118,24 @@ ordinary code changes meet the optimised build before a tag.
   instead of starting another zcel. Starting zcel again with no file
   brings that window forward or opens a new one.
   `ZCEL_SINGLE_INSTANCE=0` starts a separate process.
+- Characters of a text cell can be formatted while it is edited, as in
+  Excel: with some selected, Bold, Italic, Underline, Strikethrough, the
+  font, size and colour (toolbar, Format menu, Ctrl+B, Ctrl+I, Ctrl+U,
+  Ctrl+5) and Format Cells (Ctrl+1, its Font tab, with Superscript and
+  Subscript) apply to them only; with none selected, to what is typed
+  next. Typing continues the run at the caret, editing a cell of rich
+  text keeps its runs around the edit, and the cell draws each run in
+  its own font while it is edited. On Enter the cell takes its first
+  character's font and keeps runs only where they differ, so runs all
+  in one font leave plain text in that font, as Excel stores it; the
+  edit is one undo step. A number keeps no runs. A formula's entry still
+  formats the whole cell.
 
 ### Fixed
 
+- Rich text read from a file whose runs follow its theme's font keeps
+  its font when saved as a new file, instead of turning to Calibri in
+  Excel.
 - A workbook's default font (the Normal style's) is kept when it is
   saved: a book in Arial 10, Aptos Narrow or Meiryo no longer saves with
   Calibri 11, bold and other styled cells stay in its family and size,

@@ -11,13 +11,13 @@ use gpui::{
     MouseButton, MouseDownEvent, Pixels, Point, SharedString, TextStyle, UTF16Selection, Window,
     canvas, div, prelude::*, px, size,
 };
-use zcel_core::{Direction, TextBuffer};
+use zcel_core::{CellStyle, Direction, TextBuffer, VertAlign};
 
 use super::{
     Backspace, Copy, Cut, Delete, DeleteWordBack, Drag, End, Home, JumpLeft, JumpRight,
     JumpSelectLeft, JumpSelectRight, MoveLeft, MoveRight, NewLine, Paste, SelectAll, SelectEnd,
     SelectHome, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, WordLeft, WordRight,
-    Workbook, colors, conditional, filter, find, links,
+    Workbook, colors, conditional, filter, find, links, rich, styling,
 };
 use crate::state::GridState;
 
@@ -316,6 +316,64 @@ impl Workbook {
         }
     }
 
+    /// The runs the text on `surface` is drawn in, each with the style
+    /// over the cell's it is drawn in: the cell's entry in runs, as the
+    /// cell shows it while it is edited. The formula bar, as Excel's,
+    /// shows the text plain.
+    fn drawn_runs(&self, surface: Surface) -> Vec<(Range<usize>, CellStyle, VertAlign)> {
+        let Some(b) = self
+            .text_of(TextTarget::Cell)
+            .filter(|b| surface == Surface::Cell && b.is_rich())
+        else {
+            return Vec::new();
+        };
+        let style = self.state.style_at(self.state.active());
+        b.spans()
+            .into_iter()
+            .map(|(range, font)| {
+                let script = font.map_or(VertAlign::Baseline, |f| f.vert_align);
+                (range, rich::run_style(font, &style), script)
+            })
+            .collect()
+    }
+
+    /// Where each character boundary of `line`, which starts at byte
+    /// `line_start` of the text on `surface`, is across it: the offset in
+    /// the line and its x. Text in runs is measured run by run.
+    fn line_xs(
+        &self,
+        surface: Surface,
+        layout: &TextLayout,
+        window: &Window,
+        line_start: usize,
+        line: &str,
+    ) -> Vec<(usize, Pixels)> {
+        let ends = line.char_indices().map(|(i, _)| i).chain([line.len()]);
+        let runs = self.drawn_runs(surface);
+        if runs.is_empty() {
+            let shaped = shape(window, layout, line);
+            return ends.map(|i| (i, shaped.x_for_index(i))).collect();
+        }
+        let text = self.surface_text(surface).unwrap_or_default();
+        ends.map(|i| {
+            let upto = line_start + i;
+            let x: f32 = runs
+                .iter()
+                .filter(|(r, _, _)| r.start < upto && r.end > line_start)
+                .map(|(r, style, script)| {
+                    let (a, b) = (r.start.max(line_start), r.end.min(upto));
+                    styling::styled_text_width(
+                        window,
+                        &text[a..b],
+                        &rich::drawn_style(style, *script),
+                    )
+                })
+                .sum();
+            (i, px(x))
+        })
+        .collect()
+    }
+
     /// The byte offset in the text drawn on `surface` nearest to `point`
     /// on screen.
     pub(super) fn text_offset_at(
@@ -332,9 +390,13 @@ impl Workbook {
             .clamp(0., (lines.len() - 1) as f32) as usize;
         let line_start: usize = lines[..line_ix].iter().map(|l| l.len() + 1).sum();
         let line = lines[line_ix];
-        let shaped = shape(window, layout, line);
         let x = point.x - layout.bounds.origin.x;
-        Some(line_start + shaped.closest_index_for_x(x).min(line.len()))
+        let nearest = self
+            .line_xs(surface, layout, window, line_start, line)
+            .into_iter()
+            .min_by(|a, b| f32::from((a.1 - x).abs()).total_cmp(&f32::from((b.1 - x).abs())))
+            .map_or(0, |(i, _)| i);
+        Some(line_start + nearest.min(line.len()))
     }
 
     /// Where byte `offset` of the text drawn on `surface` is on screen:
@@ -351,8 +413,17 @@ impl Workbook {
         let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
         let line_ix = text[..line_start].matches('\n').count();
         let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
-        let shaped = shape(window, layout, &text[line_start..line_end]);
-        let x = shaped.x_for_index(offset - line_start);
+        let x = self
+            .line_xs(
+                surface,
+                layout,
+                window,
+                line_start,
+                &text[line_start..line_end],
+            )
+            .into_iter()
+            .find(|(i, _)| *i == offset - line_start)
+            .map_or(px(0.), |(_, x)| x);
         let y = layout.line_height * line_ix as f32;
         Some((layout.bounds.origin + gpui::point(x, y), layout.line_height))
     }
@@ -442,6 +513,7 @@ impl Workbook {
             Surface::Cell | Surface::FormulaBar | Surface::Grid => self.reference_colors(),
             Surface::Field(_) => Vec::new(),
         };
+        let runs = self.drawn_runs(surface);
         let marked = self.marked.clone().filter(|m| {
             focused
                 && m.end <= text.len()
@@ -460,13 +532,18 @@ impl Workbook {
             for (r, _) in &colored {
                 cuts.extend([r.start, r.end]);
             }
+            for (r, _, _) in &runs {
+                cuts.extend([r.start, r.end]);
+            }
             cuts.extend(cursor);
             cuts.retain(|c| (start..=end).contains(c));
             cuts.sort_unstable();
             cuts.dedup();
+            // Runs share a baseline, as the cell draws them.
             let mut row = div()
                 .flex()
-                .items_center()
+                .when(runs.is_empty(), |d| d.items_center())
+                .when(!runs.is_empty(), |d| d.items_baseline())
                 .h(px(line_h))
                 .whitespace_nowrap();
             for pair in cuts.windows(2) {
@@ -482,7 +559,12 @@ impl Workbook {
                     .iter()
                     .find(|(r, _)| r.start <= a && b <= r.end)
                     .map(|(_, c)| *c);
-                let span = div()
+                let run = runs.iter().find(|(r, _, _)| r.start <= a && b <= r.end);
+                let span = match run {
+                    Some((_, style, script)) => rich::run_text(div(), style, *script),
+                    None => div(),
+                };
+                let span = span
                     .when(selected, |d| d.bg(colors::text_selection()))
                     .when(composing, |d| d.text_decoration_1())
                     .when_some(color, |d, c| d.text_color(c))
@@ -500,7 +582,10 @@ impl Workbook {
             lines = lines.child(row);
             start = end + 1;
         }
-        lines.relative().child(self.text_layer(surface, cx))
+        lines
+            .when(!runs.is_empty(), |d| d.line_height(px(line_h)))
+            .relative()
+            .child(self.text_layer(surface, cx))
     }
 
     /// An invisible layer over a surface's text that remembers where it

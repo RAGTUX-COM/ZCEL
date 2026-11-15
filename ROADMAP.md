@@ -2806,8 +2806,64 @@ something zcel does (as opposed to a format that cannot hold it).
 
 - **M** Edit colour scales, data bars and icon sets in the rule bar; draw
   the data bar axis (M2, limitations "conditional formatting").
-- **M** Edit rich text runs in the cell editor (M6, limitations "rich
-  text").
+- **M** ~~Edit rich text runs in the cell editor (M6, limitations "rich
+  text").~~ Done 2026-11-15. Excel 365 for Windows was asked what it
+  stores when characters of a cell are formatted, typed into and
+  replaced (COM, `Characters(start, length).Font` and `.Insert`, read
+  back per character and from the saved parts). Text put in takes the
+  font of the character before it, or of the first it replaces (of the
+  first character at the start); formatting every character formats the
+  cell, leaving plain text; and on any rich edit the cell takes the font
+  of its first character, whose run is written without an `rPr`, the
+  others in fonts of their own. A number's characters format the whole
+  cell. zcel does the same: `TextBuffer` carries runs (`TextBuffer::rich`,
+  `restyle`, `typing_font`), every edit keeping those around it, and a
+  font change with nothing selected sets what typing takes until the
+  caret moves. While an entry of text (not a formula) is in progress,
+  Bold, Italic, Underline, Strikethrough, the font, size and colour from
+  the toolbar, the Format menu and Ctrl+B, I, U and 5 go to the
+  selection (`GridState::restyle_entry`), and Format Cells opens on its
+  Font tab alone, with Superscript and Subscript, for the characters;
+  the toolbar shows the characters' font. Editing a rich cell starts
+  from its runs (the `'` of text that reads as a number in its first
+  run's font). Enter commits them as one undo step
+  (`GridState::rich_commit`): the cell takes the first character's font,
+  runs in that font lose their own, runs all in one font leave plain
+  text, and a number keeps no runs. The cell editor draws each run in
+  its font, raised and lowered as the grid draws them, on lines as tall
+  as their tallest run, and places the caret by measuring run by run
+  (`text_input.rs`, `rich::run_text`); the formula bar shows the text
+  plain, as Excel's does. Checking zcel's saves in Excel showed that runs
+  Excel names by the theme (`scheme="minor"`) turned to Calibri in a
+  file written afresh, under zcel's theme; they are now written by their
+  family there. Excel made `rich-edit.xlsx` (`make-rich-edit.ps1`): eleven
+  cells before and after such edits.
+  `characters_edited_in_the_cell_take_the_fonts_excel_gives_them` makes
+  the same edits in the cell editor and finds every character in Excel's
+  font and the cells plain where Excel's are, through a save and a load;
+  Excel opens zcel's saves of them, written afresh and into Excel's file
+  (`write_rich_edit_files_for_excel`), and `rich-made.xlsx`
+  (`write_files_for_excel`) without repair, and reads every character of
+  the eleven back in the font it gave its own. Tests also:
+  `a_font_change_applies_to_the_selection_only`,
+  `typing_takes_the_font_of_the_character_before_as_in_excel`,
+  `a_font_change_with_nothing_selected_is_what_typing_takes_until_the_caret_moves`,
+  `deleting_keeps_the_runs_around_it`,
+  `bold_while_editing_applies_to_the_selected_characters_as_one_undo_step`,
+  `editing_a_rich_cell_keeps_its_runs_around_the_edit`,
+  `runs_all_in_one_font_leave_plain_text_in_that_cell_format`,
+  `fonts_sizes_colours_and_scripts_go_to_the_selected_characters`,
+  `a_number_keeps_no_runs_and_takes_its_first_characters_font`,
+  `text_kept_as_text_by_an_apostrophe_keeps_its_runs`,
+  `runs_named_by_the_theme_are_named_by_their_family_out_of_its_file`.
+  Left: Excel's cell editor was not driven by hand, so how its toggles
+  treat a selection of mixed fonts was not checked (zcel goes by the
+  first character); a formula's entry formats the cell where Excel
+  disables the font commands; the entry in the cell is drawn a line per
+  line break, not wrapped; Ctrl+Enter fills a selection with the text
+  plain; phonetic guides are dropped when the text is edited; the
+  editor's drawing was checked by tests of its runs and measurements,
+  not by eye.
 - **M** Chart style and colours: Excel's numbered styles, Change Colors,
   per-point colours, the secondary value axis, axis titles read from
   cells (0.2-B chart editing).
