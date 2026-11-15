@@ -12,6 +12,7 @@ use zcel_core::{
 };
 
 use super::data::DataStep;
+use super::links::LinkStep;
 use super::styling::FormatLayers;
 use super::{Change, FormatStep, GridState};
 
@@ -325,7 +326,8 @@ impl GridState {
     /// Inserts the cells of `band`, moving the cells below it in its
     /// columns down by its height with what follows them (see
     /// [`Book::plan_insert_cells`]): formulas, names, conditional formats,
-    /// validation, notes, sparklines and tables. One undoable step.
+    /// validation, notes, sparklines, hyperlinks and tables. One undoable
+    /// step.
     pub(super) fn insert_cells_down(&mut self, band: CellRange) -> Result<(), &'static str> {
         let InsertCells {
             block,
@@ -343,6 +345,7 @@ impl GridState {
         let (kept, inputs): (Vec<_>, Vec<_>) = inputs
             .into_iter()
             .partition(|(sheet, at, _)| self.book.kept_formula(*sheet, *at).is_some());
+        let (links, refusals) = (LinkStep::capture(self), self.refusal_count());
         self.change_tables(conditional.is_some(), |book, sheet| {
             if let Some(tables) = tables {
                 book.set_tables(tables);
@@ -368,6 +371,10 @@ impl GridState {
             (self.anchor, self.extent, self.active, self.tab_origin) = kept;
         }
         self.merge_changes_since(undo_len);
+        if moved.is_ok() && self.refusal_count() == refusals {
+            let edit = zcel_core::LineEdit::insert(Axis::Rows, band.start.row, band.rows());
+            self.shift_links_in_lanes(links, undo_len, &edit, (band.start.col, band.end.col));
+        }
         moved.map_err(|_| "The cells below can't move down")
     }
 

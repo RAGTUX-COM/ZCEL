@@ -1962,5 +1962,36 @@ fn write_files_for_excel() {
         let _ = std::fs::remove_file(&new);
         zcel_io::save_as(&book, s, &new, None).unwrap();
     }
+    // Excel's links moved by zcel: sorted, copied (cut to the cells, tiled
+    // and joined), cut, shifted by Insert and Delete Cells and cleared,
+    // saved as links-moved.xlsx, then saved again over Excel's file.
+    let source = fixtures().join("links-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+    book.sort(
+        sheet,
+        range("A1", "C6"),
+        &[zcel_core::SortKey::descending(0)],
+    )
+    .unwrap();
+    let copied = book.links_in(sheet, range("A2", "B3"));
+    let tiles = [(0, 5), (2, 5), (4, 5)];
+    book.paste_links(sheet, range("F1", "G6"), &copied, &tiles, false, None);
+    let one = book.links_in(sheet, range("A2", "A2"));
+    let down = [(1, 7), (2, 7), (3, 7)];
+    book.paste_links(sheet, range("H3", "H5"), &one, &down, false, None);
+    book.move_links(sheet, range("A4", "B5"), sheet, at("J10"));
+    book.shift_links_in_lanes(sheet, &LineEdit::insert(Axis::Rows, 1, 2), (1, 1));
+    book.shift_links_in_lanes(sheet, &LineEdit::delete(Axis::Cols, 0, 1), (9, 10));
+    book.remove_links_touching(sheet, range("D2", "D2"));
+    zcel_io::save(&book, sheet, &out.join("links-moved.xlsx")).unwrap();
+    zcel_io::save_as(
+        &book,
+        sheet,
+        &out.join("links-moved-over.xlsx"),
+        Some(&source),
+    )
+    .unwrap();
     println!("wrote {}", out.display());
 }

@@ -188,6 +188,12 @@ ordinary code changes meet the optimised build before a tag.
   paste or by sorting, nor sparklines by copy, cut and paste or fills:
   they come with their cells as in Excel, sparkline ranges shifting as a
   copied formula's references do, and each undoes in one step.
+- Hyperlinks are no longer left behind by sorting, copy, cut and paste,
+  fills or Insert and Delete Cells: they move with their cells as Excel
+  moves them, and each undoes in one step. Delete (Clear Contents) now
+  takes the links of the cells it clears, as in Excel, and a paste on a
+  protected sheet that does not allow inserting hyperlinks brings the
+  cells without their links instead of being refused.
 - A chart made in zcel and edited between two saves no longer leaves its
   old chart part in the file, and a deleted chart takes its part, style
   and colours with it.

@@ -6,8 +6,8 @@
 //! [`zcel_core::fill`]), or, dragged back inside the selection, clears the
 //! cells it leaves out. Formulas shift their relative references as they do
 //! when pasted, and each filled cell takes its source cell's number format.
-//! Sparklines fill too, joining their group, while notes stay put, as in
-//! Excel.
+//! Sparklines fill too, joining their group, and so do hyperlinks, while
+//! notes stay put, as in Excel.
 
 use std::collections::HashMap;
 
@@ -18,6 +18,7 @@ use zcel_core::{
     SheetId, StylePatch,
 };
 
+use super::links::LinkStep;
 use super::styling::FormatLayers;
 use super::{Change, GridState, MAX_TILED_EDITS};
 
@@ -253,7 +254,13 @@ impl GridState {
                 .map(|(at, _)| (sheet, at, String::new()))
                 .collect();
             self.clip = None;
+            let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
+            let refusals = self.refusal_count();
             self.apply(edits);
+            // Cleared as Clear Contents clears, links and all.
+            if self.refusal_count() == refusals {
+                self.clear_links_touching(cleared, links, undo_len);
+            }
         } else {
             let dest = match (vertical, target.end == s.end) {
                 (true, false) => {
@@ -284,8 +291,9 @@ impl GridState {
         self.tab_origin = None;
     }
 
-    /// Writes a fill, with the source's validation rules and sparklines,
-    /// as one undoable step. Notes stay where they are, as in Excel.
+    /// Writes a fill, with the source's validation rules, sparklines and
+    /// hyperlinks, as one undoable step. Notes stay where they are, as in
+    /// Excel.
     fn fill(&mut self, fill: Fill) {
         if self.fill_meets_merges(fill.source, fill.dest) {
             return;
@@ -298,8 +306,39 @@ impl GridState {
             self.book
                 .fill_sparklines(self.sheet, fill.source, fill.dest, fill.vertical);
             self.record_sparklines_since(sparklines, undo_len);
+            self.fill_links(fill, undo_len);
         }
         self.end_fill_validations(validation);
+    }
+
+    /// The source's links repeated over the fill as its cells are, in
+    /// place of those there, as Excel's fills (series or not) do: a link
+    /// with a cell in the source stays.
+    fn fill_links(&mut self, fill: Fill, undo_len: usize) {
+        let (start, len) = fill.source_span();
+        let (start, len) = (i64::from(start), i64::from(len));
+        let span = fill.dest_span();
+        let (first, last) = (i64::from(*span.start()), i64::from(*span.end()));
+        let offsets: Vec<(i64, i64)> = ((first - start).div_euclid(len)
+            ..=(last - start).div_euclid(len))
+            .map(|k| k * len)
+            .map(|by| if fill.vertical { (by, 0) } else { (0, by) })
+            .collect();
+        let links = if self.may_insert_links() {
+            self.book.links_in(self.sheet, fill.source)
+        } else {
+            Vec::new()
+        };
+        let before = LinkStep::capture(self);
+        self.book.paste_links(
+            self.sheet,
+            fill.dest,
+            &links,
+            &offsets,
+            false,
+            Some(fill.source),
+        );
+        self.record_links(before, undo_len);
     }
 
     fn fill_cells(&mut self, fill: Fill) {
@@ -679,6 +718,69 @@ mod tests {
         assert_eq!(groups[0].sparklines.len(), 5);
         assert_eq!(groups[0].kind, zcel_core::SparklineKind::Column);
         assert_eq!(again.note_at(sheet, at("C2")).unwrap().text, "Kept");
+    }
+
+    #[test]
+    fn fills_carry_hyperlinks_over_those_there_as_excel_does() {
+        let mut s = state(&[("A1", "1"), ("C1", "c"), ("E1", "1"), ("E2", "2")]);
+        let links = |s: &GridState| -> Vec<String> {
+            let mut out: Vec<String> = s
+                .book
+                .hyperlinks(s.sheet())
+                .iter()
+                .map(|(r, l)| {
+                    let to = l.target.address();
+                    let to = to.trim_start_matches("https://").trim_end_matches('/');
+                    if r.is_single() {
+                        format!("{}->{to}", r.start)
+                    } else {
+                        format!("{}:{}->{to}", r.start, r.end)
+                    }
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        for (cells, to) in [("A1", "a"), ("A3", "a3"), ("C2:C5", "c"), ("E1", "e")] {
+            select(&mut s, cells);
+            s.set_hyperlink(&format!("https://{to}/"), None).unwrap();
+        }
+
+        // Fill Down puts one link over the cells filled, in place of A3's;
+        // filling from an unlinked cell takes off a link it reaches, whole.
+        select(&mut s, "A1:A4");
+        s.fill_down();
+        select(&mut s, "C1:C3");
+        s.fill_down();
+        assert_eq!(links(&s), ["A1->a", "A2:A4->a", "E1->e"]);
+        s.undo();
+        assert_eq!(links(&s), ["A1->a", "A2:A4->a", "C2:C5->c", "E1->e"]);
+
+        // The handle repeats the links of a series as it does the cells.
+        select(&mut s, "E1:E2");
+        s.fill_to(CellRange::new(at("E1"), at("E6")));
+        assert_eq!(inputs(&s, &["E5", "E6"]), ["5", "6"]);
+        assert_eq!(
+            links(&s),
+            ["A1->a", "A2:A4->a", "C2:C5->c", "E1->e", "E3->e", "E5->e"]
+        );
+
+        // Dragged back inside, the cells left out are cleared, and their
+        // links go whole, as Clear Contents takes them.
+        select(&mut s, "A1:A4");
+        s.fill_to(CellRange::new(at("A1"), at("A3")));
+        assert_eq!(links(&s), ["A1->a", "C2:C5->c", "E1->e", "E3->e", "E5->e"]);
+        s.undo();
+        assert_eq!(links(&s)[1], "A2:A4->a");
+
+        let path =
+            std::env::temp_dir().join(format!("zcel-fill-links-{}.xlsx", std::process::id()));
+        zcel_io::save(&s.book, s.sheet(), &path).unwrap();
+        let again = zcel_io::load(&path).unwrap().book;
+        let _ = std::fs::remove_file(&path);
+        let sheet = again.first_sheet();
+        let at_e = |cell: &str| again.hyperlink_at(sheet, at(cell)).is_some();
+        assert!(at_e("E5") && !at_e("E4") && at_e("A3"));
     }
 
     #[test]

@@ -2688,7 +2688,13 @@ impl GridState {
                     .into_iter()
                     .map(|(at, _)| (sheet, at, String::new()))
                     .collect();
+                let (links, undo_len) = (LinkStep::capture(self), self.undo.len());
+                let refusals = self.refusal_count();
                 self.apply(edits);
+                // Excel's Clear Contents takes the cells' links too.
+                if self.refusal_count() == refusals {
+                    self.clear_links_touching(range, links, undo_len);
+                }
             }
         }
     }
