@@ -641,3 +641,68 @@ fn a_note_changed_in_zcel_gets_the_author_line() {
     let budget = again.sheet_by_name("Budget").unwrap();
     assert_eq!(again.note_at(budget, at("D4")).unwrap().text, "Newer note");
 }
+
+/// Excel's own file of notes in boxes it placed (Notes!B2 moved and
+/// resized, C5 shown all the time, E3 where Excel puts a note) and a
+/// thread on D8 over two lines with two replies, in a copy to save over.
+fn excel_notes(dir: &Path) -> PathBuf {
+    let path = dir.join("notes.xlsx");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/notes-src.xlsx"),
+        &path,
+    )
+    .unwrap();
+    path
+}
+
+/// Line breaks in notes and threads are read as Excel wrote them, and a
+/// note or comment edited over several lines is saved and read back with
+/// its breaks, in the placeholder note too.
+#[test]
+fn notes_and_comments_keep_their_line_breaks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    assert_eq!(
+        book.note_at(s, at("B2")).unwrap().text,
+        "First line\nSecond line"
+    );
+    let thread = book.note_at(s, at("D8")).unwrap();
+    assert_eq!(thread.text, "First line\nsecond line");
+    assert_eq!(thread.replies.len(), 2);
+
+    book.set_note(
+        s,
+        at("E3"),
+        Some(Note::new("One\nTwo\n\nFour", Some("Excel User"))),
+    );
+    assert!(book.edit_thread_comment(s, at("D8"), 1, "Reply one\nnow two lines"));
+    let date = "2026-11-15T10:00:00.00";
+    assert!(book.start_thread(s, at("F9"), "Excel User", "New\nthread", date));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = entries(&path);
+    let threads = part_named(&after, "xl/threadedComments/");
+    assert!(
+        threads.contains("<text>Reply one\nnow two lines</text>"),
+        "{threads}"
+    );
+    let placeholder = comment_on(&after, "D8");
+    assert!(
+        placeholder.contains("Reply:\n    Reply one\nnow two lines\nReply:\n    Reply two"),
+        "{placeholder}"
+    );
+    let again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    assert_eq!(again.note_at(s, at("E3")).unwrap().text, "One\nTwo\n\nFour");
+    assert_eq!(
+        again.note_at(s, at("D8")).unwrap().replies[0].text,
+        "Reply one\nnow two lines"
+    );
+    assert_eq!(again.note_at(s, at("F9")).unwrap().text, "New\nthread");
+    assert_eq!(
+        again.note_at(s, at("B2")).unwrap().text,
+        "First line\nSecond line"
+    );
+}

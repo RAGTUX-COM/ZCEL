@@ -4,6 +4,8 @@
 #   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel
 #   threads-src.xlsx   threaded comments and notes written by Excel
 #   header-picture.xlsx  a header picture beside a note, written by Excel
+#   notes-src.xlsx     notes over two lines, moved, resized and shown, and a
+#                      thread over two lines with two replies
 #   sheet-copy.xlsx    charts, a shape, a picture and sparklines on one sheet
 #   table-src.xlsx     a table read by structured references of every form
 #   table-unlisted.xlsx  the same after Excel's Convert to Range
@@ -198,6 +200,24 @@ $s.PageSetup.CenterFooter = 'Page &P'
 $wb.SaveAs("$Out\header-picture.xlsx", 51)
 $wb.Close($false)
 "header-picture.xlsx"
+
+# ---- Notes in boxes of their own, and threads over several lines -------
+# A note over two lines in a box moved and resized, one shown all the
+# time, one where Excel puts it, and a thread whose first comment has two
+# lines and whose two replies are both the account's.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Notes'
+$s.Range('A1').Value2 = 'Item'; $s.Range('B2').Value2 = 42
+$n = $s.Range('B2').AddComment("First line`nSecond line")
+$n.Shape.Left = 300; $n.Shape.Top = 100; $n.Shape.Width = 200; $n.Shape.Height = 90
+$n = $s.Range('C5').AddComment('Always shown'); $n.Visible = $true
+$s.Range('E3').AddComment('Default box') | Out-Null
+$t = $s.Range('D8').AddCommentThreaded("First line`nsecond line")
+$t.AddReply('Reply one') | Out-Null
+$t.AddReply('Reply two') | Out-Null
+$wb.SaveAs("$Out\notes-src.xlsx", 51)
+$wb.Close($false)
+"notes-src.xlsx"
 
 # ---- A sheet with charts, a shape, a picture and sparklines --------------
 # What a copy of the sheet has to take along. One chart and one sparkline

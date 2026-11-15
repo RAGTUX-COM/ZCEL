@@ -12,7 +12,10 @@ use zcel_core::{CellRef, Note, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
+use super::{
+    CONTEXT, Cancel, Confirm, FillSelection, LINE_H, MoveDown, MoveUp, SelectDown, SelectUp,
+    TabNext, TabPrev, Workbook, colors,
+};
 
 actions!(
     zcel,
@@ -28,8 +31,16 @@ actions!(
 );
 
 const ROW_H: f32 = 32.;
+/// The most lines the bar grows to; longer text scrolls in the field.
+const MAX_LINES: usize = 6;
 const FIELD_W: f32 = 480.;
 const FIELD_CONTEXT: &str = "NoteField";
+/// The keys that save the bar's text, Enter breaking the line.
+const SAVE_KEYS: &str = if cfg!(target_os = "macos") {
+    "Cmd+Return"
+} else {
+    "Ctrl+Enter"
+};
 /// Width of the note shown on hover.
 const POPUP_W: f32 = 240.;
 /// Side of the mark in a cell's corner.
@@ -87,15 +98,30 @@ impl NoteBar {
         }
     }
 
-    /// Height the bar takes from the grid.
+    /// Height the bar takes from the grid: a row, and a line more for
+    /// each line of text after the first, up to [`MAX_LINES`].
     pub(super) fn height(&self) -> f32 {
-        if self.open { ROW_H } else { 0. }
+        if self.open {
+            ROW_H + self.extra_lines() as f32 * LINE_H
+        } else {
+            0.
+        }
+    }
+
+    fn extra_lines(&self) -> usize {
+        extra_lines(self.text.text())
     }
 
     /// Whether the bar is open on a thread.
     fn on_thread(&self) -> bool {
         self.open && self.mode != BarMode::Note
     }
+}
+
+/// The lines the bar grows by for `text`: one for each line after the
+/// first, up to [`MAX_LINES`] in all.
+fn extra_lines(text: &str) -> usize {
+    text.split('\n').count().clamp(1, MAX_LINES) - 1
 }
 
 pub(super) fn menu_items() -> Vec<MenuItem> {
@@ -409,6 +435,7 @@ impl Workbook {
             _ => "Delete",
         };
         let row = Self::row(mode.label())
+            .h(px(self.notes.height()))
             .child(self.render_note_field(window, cx))
             .child(div().w(px(8.)))
             .child(self.find_button("Save", true, cx, |this, window, cx| {
@@ -441,22 +468,31 @@ impl Workbook {
         let content = if focused {
             self.text_view(Surface::Field(TextTarget::Note), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
-            div()
-                .text_color(colors::muted())
-                .child(self.notes.mode.placeholder())
+            div().text_color(colors::muted()).child(format!(
+                "{} ({SAVE_KEYS} to save)",
+                self.notes.mode.placeholder()
+            ))
         } else {
-            div()
-                .whitespace_nowrap()
-                .child(SharedString::from(buffer.text().to_owned()))
+            let mut lines = div().flex().flex_col();
+            for line in buffer.text().split('\n') {
+                lines = lines.child(
+                    div()
+                        .h(px(LINE_H))
+                        .whitespace_nowrap()
+                        .child(SharedString::from(line.to_owned())),
+                );
+            }
+            lines
         };
         let el = div()
             .key_context(FIELD_CONTEXT)
             .track_focus(&focus)
             .w(px(FIELD_W))
-            .h(px(ROW_H - 8.))
+            .h(px(ROW_H - 8. + self.notes.extra_lines() as f32 * LINE_H))
             .px_1()
             .flex()
-            .items_center()
+            .when(self.notes.extra_lines() == 0, |d| d.items_center())
+            .when(self.notes.extra_lines() > 0, |d| d.items_start().pt_1())
             .overflow_hidden()
             .bg(colors::surface())
             .border_1()
@@ -467,8 +503,38 @@ impl Workbook {
             })
             .cursor_text()
             .child(content)
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.save_note(window, cx)))
+            // As in Excel's comment box, Enter breaks the line (so does
+            // Alt+Enter, as in a cell) and Ctrl+Enter, Cmd+Return on a
+            // Mac, posts the comment or saves the note: the keys the
+            // grid binds to Confirm and to filling the selection.
+            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
+                this.edit_text_of(TextTarget::Note, cx, |b| b.insert("\n"));
+            }))
+            .on_action(
+                cx.listener(|this, _: &FillSelection, window, cx| this.save_note(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_note_bar(window, cx)))
+            // Up and Down move between the lines of the text, not the grid.
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                this.edit_text_of(TextTarget::Note, cx, |b| {
+                    b.move_line(true, false);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                this.edit_text_of(TextTarget::Note, cx, |b| {
+                    b.move_line(false, false);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                this.edit_text_of(TextTarget::Note, cx, |b| {
+                    b.move_line(true, true);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                this.edit_text_of(TextTarget::Note, cx, |b| {
+                    b.move_line(false, true);
+                });
+            }))
             // Keep these from reaching the grid while typing here.
             .on_action(cx.listener(|_, _: &TabNext, _, _| {}))
             .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
@@ -544,6 +610,15 @@ mod tests {
     #[test]
     fn key_bindings_parse() {
         assert_eq!(key_bindings().len(), 1);
+    }
+
+    #[test]
+    fn the_bar_grows_with_the_lines_of_its_text() {
+        assert_eq!(extra_lines(""), 0);
+        assert_eq!(extra_lines("one line"), 0);
+        assert_eq!(extra_lines("one\ntwo"), 1);
+        assert_eq!(extra_lines("a\n\n\n"), 3, "empty lines count");
+        assert_eq!(extra_lines(&"x\n".repeat(20)), MAX_LINES - 1);
     }
 
     #[test]
