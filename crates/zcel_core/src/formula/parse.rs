@@ -297,6 +297,65 @@ pub(super) fn tokenize(src: &str) -> Result<Vec<Spanned>, FormulaError> {
     Ok(tokens)
 }
 
+/// The tokens of formula text for rewriting its references, read as far as
+/// they can be: a character, number or error value that does not tokenize
+/// is stepped over, and an unclosed string, bracket or quoted sheet name
+/// ends the tokens, the rest standing as it is. Formulas the parser
+/// rejects (kept from a file, see `KeptFormula`) still have their
+/// references rewritten this way, everything else in them left as written.
+fn rewrite_tokens(src: &str) -> Vec<Spanned> {
+    let mut tokens = Vec::new();
+    let mut from = 0;
+    while from < src.len() {
+        let rest = &src[from..];
+        let shift = |t: Vec<Spanned>| t.into_iter().map(|(t, a, b)| (t, a + from, b + from));
+        match tokenize(rest) {
+            Ok(t) => {
+                tokens.extend(shift(t));
+                break;
+            }
+            Err(e) => {
+                // What comes before the fault reads as it did.
+                let Ok(head) = tokenize(&rest[..e.at]) else {
+                    break;
+                };
+                tokens.extend(shift(head));
+                let Some(c) = rest[e.at..].chars().next() else {
+                    break;
+                };
+                if matches!(c, '"' | '\'' | '[') {
+                    break;
+                }
+                from += e.at + c.len_utf8();
+            }
+        }
+    }
+    split_qualified_ends(tokens)
+}
+
+/// `Sheet1!A2:Sheet1!B3`, a range with a sheet prefix on both ends, reads
+/// to the tokenizer as a prefix and then a run of sheets `A2:Sheet1`. For
+/// rewriting, that run is the cell, the `:` and the second prefix.
+fn split_qualified_ends(tokens: Vec<Spanned>) -> Vec<Spanned> {
+    let mut out: Vec<Spanned> = Vec::with_capacity(tokens.len());
+    for (token, start, end) in tokens {
+        let after_prefix = matches!(out.last(), Some((Token::Sheet(_), _, e)) if *e == start);
+        if let Token::Sheet(name) = &token
+            && after_prefix
+            && let Some((cell, sheet)) = name.split_once(':')
+            && RefText::parse(cell).is_some()
+        {
+            let colon = start + cell.len();
+            out.push((Token::Ident(cell.to_owned()), start, colon));
+            out.push((Token::Colon, colon, colon + 1));
+            out.push((Token::Sheet(sheet.to_owned()), colon + 1, end));
+            continue;
+        }
+        out.push((token, start, end));
+    }
+    out
+}
+
 /// A cell reference as written, with its `$` absolute markers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct RefText {
@@ -737,11 +796,10 @@ fn sheet_prefix(parts: &[&str]) -> String {
 
 /// Rewrites references to sheet `old` (matched case-insensitively): with
 /// `Some(new)` they name the renamed sheet; with `None` the sheet was
-/// deleted and each reference to it becomes `#REF!`.
+/// deleted and each reference to it becomes `#REF!`. Text the parser
+/// rejects is rewritten as far as it reads (see [`rewrite_tokens`]).
 pub fn rename_sheet_references(src: &str, old: &str, new: Option<&str>) -> String {
-    let Ok(tokens) = tokenize(src) else {
-        return src.to_owned();
-    };
+    let tokens = rewrite_tokens(src);
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     let mut i = 0;
@@ -1192,12 +1250,10 @@ pub fn canonical(src: &str) -> String {
 /// Rewrites formula text (without its `=`) for a copy moved by
 /// `(rows, cols)`: relative parts of references shift, `$`-absolute parts
 /// stay, and references pushed off the sheet become `#REF!`. Everything
-/// else, including spacing, is kept verbatim. Text that does not tokenize is
-/// returned unchanged.
+/// else, including spacing, is kept verbatim, in text the parser rejects
+/// too (see [`rewrite_tokens`]).
 pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
-    let Ok(tokens) = tokenize(src) else {
-        return src.to_owned();
-    };
+    let tokens = rewrite_tokens(src);
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     let mut i = 0;
@@ -1295,8 +1351,8 @@ pub fn has_relative_references(src: &str) -> bool {
 /// given sheet prefix (`None`: unqualified) are on that sheet; others are
 /// left alone. References move with their cells whether or not they are
 /// `$`-absolute, ranges grow and shrink (see [`LineEdit::map_span`]), and
-/// references to deleted cells become `#REF!`. Text that does not tokenize
-/// is returned unchanged.
+/// references to deleted cells become `#REF!`, in text the parser rejects
+/// too (see [`rewrite_tokens`]).
 pub fn adjust_references(
     src: &str,
     edit: &LineEdit,
@@ -1340,9 +1396,7 @@ fn adjust_references_where(
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
     keep: &dyn Fn(CellRange) -> bool,
 ) -> String {
-    let Ok(tokens) = tokenize(src) else {
-        return src.to_owned();
-    };
+    let tokens = rewrite_tokens(src);
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     let mut i = 0;
@@ -1383,8 +1437,8 @@ fn adjust_references_where(
 /// this formula's own sheet). When the formula itself is one of the moved
 /// cells landing on another sheet, `stay_prefix` names its old sheet, so
 /// unqualified references to cells that did not move keep pointing at
-/// them. A range moves only when all of it was cut. Text that does not
-/// tokenize is returned unchanged.
+/// them. A range moves only when all of it was cut. Text the parser
+/// rejects is rewritten as far as it reads (see [`rewrite_tokens`]).
 pub fn move_references(
     src: &str,
     on_source_sheet: &dyn Fn(Option<&str>) -> bool,
@@ -1393,9 +1447,7 @@ pub fn move_references(
     dest_prefix: Option<&str>,
     stay_prefix: Option<&str>,
 ) -> String {
-    let Ok(tokens) = tokenize(src) else {
-        return src.to_owned();
-    };
+    let tokens = rewrite_tokens(src);
     let prefixed = |prefix: Option<&str>, text: String| match prefix {
         Some(name) => format!("{}!{text}", quote_sheet_name(name)),
         None => text,
@@ -2520,6 +2572,102 @@ mod tests {
         assert_eq!(
             adjust_references("A5+Data!A5", &del_rows, &elsewhere),
             "A5+Data!A3"
+        );
+    }
+
+    #[test]
+    fn references_in_text_the_parser_rejects_are_rewritten_as_excel_rewrites_them() {
+        use crate::Axis;
+        // Formulas Excel takes and zcel's parser does not (range chains, a
+        // sheet prefix on both ends, another book's whole columns), and
+        // what Excel for Windows made of them (COM, 2026-11-15).
+        let chain = "SUM(A2:B3:C4)";
+        let unquoted = "SUM(Other!A2:Other!B3)";
+        let both = "SUM(Other!A2:'Other'!B3)";
+        let external = "VLOOKUP(A2,[1]Sheet1!$A:$C,2,0)";
+        for src in [chain, both, unquoted, external] {
+            assert!(parse_with(src, &|n| (n == "Other").then_some(SheetId(1))).is_err());
+        }
+        let data = |sheet: Option<&str>| sheet.is_none_or(|s| s == "Data");
+        let rows = LineEdit::insert(Axis::Rows, 1, 1);
+        assert_eq!(adjust_references(chain, &rows, &data), "SUM(A3:B4:C5)");
+        assert_eq!(adjust_references(both, &rows, &data), both);
+        assert_eq!(
+            adjust_references("SUM(Data!A2:Data!B3)", &rows, &data),
+            "SUM(Data!A3:Data!B4)"
+        );
+        assert_eq!(
+            adjust_references(external, &rows, &data),
+            "VLOOKUP(A3,[1]Sheet1!$A:$C,2,0)"
+        );
+        let cols = LineEdit::insert(Axis::Cols, 1, 1);
+        assert_eq!(adjust_references(chain, &cols, &data), "SUM(A2:C3:D4)");
+        let deleted = LineEdit::delete(Axis::Rows, 10, 1);
+        assert_eq!(
+            adjust_references("J10:K11:L12 B3:D3", &deleted, &data),
+            "J10:K10:L11 B3:D3"
+        );
+        assert_eq!(
+            rename_sheet_references(both, "Other", Some("New Name")),
+            "SUM('New Name'!A2:'New Name'!B3)"
+        );
+        assert_eq!(
+            rename_sheet_references(unquoted, "Other", Some("New Name")),
+            "SUM('New Name'!A2:'New Name'!B3)"
+        );
+        assert_eq!(
+            rename_sheet_references(both, "Other", None),
+            "SUM(#REF!:#REF!)"
+        );
+        assert_eq!(shift_references(chain, 7, 0), "SUM(A9:B10:C11)");
+        assert_eq!(
+            shift_references(external, 1, 0),
+            "VLOOKUP(A3,[1]Sheet1!$A:$C,2,0)"
+        );
+        let cut = CellRange::new(a("A3"), a("C5"));
+        let on_data = |sheet: Option<&str>| sheet.is_none();
+        assert_eq!(
+            move_references("SUM(A3:B4:C5)", &on_data, cut, (7, 9), None, None),
+            "SUM(J10:K11:L12)"
+        );
+        // Part of a chain cut moves the operands wholly in the cut, and the
+        // ends of a doubly-prefixed range move on their own (Excel keeps
+        // the moved end's own prefix, `Data!G30:Data!F11`).
+        let part = CellRange::new(a("A2"), a("B3"));
+        assert_eq!(
+            move_references(chain, &on_data, part, (8, 4), None, None),
+            "SUM(E10:F11:C4)"
+        );
+        let here = |sheet: Option<&str>| sheet.is_none_or(|s| s == "Data");
+        assert_eq!(
+            move_references(
+                "SUM(Data!E10:Data!F11)",
+                &here,
+                CellRange::single(a("E10")),
+                (20, 2),
+                None,
+                None
+            ),
+            "SUM(G30:Data!F11)"
+        );
+        assert_eq!(
+            move_references("FOO(J10)+K11", &|_| false, cut, (0, 0), None, Some("Data")),
+            "FOO(Data!J10)+Data!K11"
+        );
+    }
+
+    #[test]
+    fn rewriting_reads_past_what_does_not_tokenize_and_stops_at_an_open_string() {
+        // A stray character is stepped over; the references after it
+        // still move.
+        assert_eq!(shift_references("A1 \u{20ac} B2", 1, 0), "A2 \u{20ac} B3");
+        assert_eq!(shift_references("#BAD! + A1", 1, 0), "#BAD! + A2");
+        // An unclosed string or bracket runs to the end, as text.
+        assert_eq!(shift_references("A1&\"B2", 1, 0), "A2&\"B2");
+        assert_eq!(shift_references("A1+T[B2", 1, 0), "A2+T[B2");
+        assert_eq!(
+            rename_sheet_references("A1+'Old'!B2&\"Old!C3", "Old", Some("Plan")),
+            "A1+Plan!B2&\"Old!C3"
         );
     }
 

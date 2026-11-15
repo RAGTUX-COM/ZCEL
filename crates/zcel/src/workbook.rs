@@ -624,7 +624,8 @@ impl Workbook {
             return None;
         }
         self.state.kept_formula(self.state.active()).map(|_| {
-            "Shows the value saved in the file: zcel can't calculate this formula yet".to_owned()
+            "Shows the value saved in the file, or #N/A for a copy made since: zcel can't              calculate this formula yet"
+                .to_owned()
         })
     }
 

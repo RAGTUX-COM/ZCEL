@@ -173,6 +173,8 @@ impl Book {
                 inputs.push((sheet, at, format!("={text}")));
             }
         }
+        // Kept formulas too, as text for `Book::rewritten_input` to keep.
+        inputs.extend(self.kept_after_insert_cells(sheet, &edit, lanes, cut));
         let names = self
             .names
             .iter()
@@ -345,6 +347,35 @@ mod tests {
         assert_eq!(
             book.plan_insert_cells(s, range("F6", "F6")).unwrap_err(),
             TableError::NoRoom
+        );
+    }
+
+    #[test]
+    fn kept_formulas_reaching_into_inserted_cells_grow_and_stay_kept() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let kept = crate::KeptFormula {
+            formula: "SUM(A1:A8:B8)".to_owned(),
+            value: crate::CellValue::Number(4.),
+            array: None,
+            dynamic: false,
+        };
+        book.apply_inputs(&[(s, at("D1"), crate::CellInput::Kept(kept.clone()))]);
+        let plan = book.plan_insert_cells(s, range("A6", "B6")).unwrap();
+        let (_, _, text) = plan
+            .inputs
+            .iter()
+            .find(|(_, cell, _)| *cell == at("D1"))
+            .expect("rewritten")
+            .clone();
+        assert_eq!(text, "=SUM(A1:A9:B9)");
+        // The caller writes it back as a kept formula with its value.
+        assert_eq!(
+            book.rewritten_input(s, at("D1"), text),
+            crate::CellInput::Kept(crate::KeptFormula {
+                formula: "SUM(A1:A9:B9)".to_owned(),
+                ..kept
+            })
         );
     }
 }

@@ -2592,9 +2592,47 @@ something zcel does (as opposed to a format that cannot hold it).
 - **S** Keep the workbook's default font (the Normal style) through a
   save, and draw cells that use it in it (M1, limitations "default
   font").
-- **M** Kept formulas: rewrite references inside kept text on sheet
+- **M** ~~Kept formulas: rewrite references inside kept text on sheet
   renames, inserted and deleted lines, cut and paste and the fill handle
-  (M0, limitations "kept formulas").
+  (M0, limitations "kept formulas").~~ Done 2026-11-15. What is still kept
+  was found first: the corpus has no kept formulas now, and of the forms
+  tried, zcel's parser still rejects range chains (`SUM(A2:B3:C4)`, `A2:B3
+  B2:D2`), a range with a sheet prefix on both ends (Excel saves
+  `Other!A2:'Other'!B3`), another workbook's whole columns
+  (`[1]Sheet1!$A:$C`), tables and sheets the book lacks, and calls with an
+  argument count zcel's table refuses; unknown functions (`FOO(A1)`) parse.
+  Excel for Windows was asked what it does to those (COM, scripts kept out
+  of the repo): typed in, then a row and a column inserted, a sheet
+  renamed and deleted, the cells copied, filled and cut, and rows deleted.
+  It treats each operand of a chain and each end of a doubly-prefixed
+  range as a reference of its own (a cut of `A2:B3` makes `SUM(A2:B3:C4)`
+  `SUM(E10:F11:C4)`; deleting row 4 makes it `SUM(A2:B3:#REF!)`), so the
+  existing rewriters do the same
+  work on kept text: they now read it token by token through
+  `rewrite_tokens` in `parse.rs` (stepping over what does not tokenize,
+  stopping at an unclosed string or bracket, and reading
+  `Sheet1!A2:Sheet1!B3` as two references), leaving everything else as
+  written. The book rewrites kept cells on renames, deleted sheets (put
+  back on undo), inserted and deleted lines (the block of an array formula
+  moving too) and the table Insert Cells plan (`book/kept.rs`); the app's
+  cut and paste, dragging and Insert and Delete Cells write kept formulas
+  back as kept (`Book::rewritten_input`), and a paste or fill of a kept
+  cell makes a kept copy with shifted references (`KeptFormula::copied`)
+  showing `#N/A`, or the original's value when nothing shifted, until
+  Excel recalculates it. `references_in_text_the_parser_rejects_are_rewritten_as_excel_rewrites_them`,
+  `kept_formulas_follow_renamed_and_deleted_sheets_as_in_excel`,
+  `kept_formulas_follow_inserted_and_deleted_lines_as_in_excel`,
+  `a_copied_kept_formula_pastes_as_one_with_its_references_shifted`,
+  `a_cut_moves_kept_formulas_and_the_references_in_them`,
+  `filling_from_a_kept_formula_makes_kept_copies_with_shifted_references`
+  and `kept_formulas_follow_inserted_rows_and_a_renamed_sheet_through_a_save`
+  keep it so. Left: sorting moves a kept formula without shifting it; a
+  reference to deleted cells drops its sheet prefix (`#REF!` for Excel's
+  `Data!#REF!`), and one moved by a cut onto its own sheet drops a prefix
+  naming that sheet, as for formulas zcel parses; 3-D references
+  (`Sheet1:Sheet3!A1`) in kept text do not follow lines inserted in a
+  sheet of the span; text after an unclosed string or bracket is left
+  alone.
 - **M** Rearranged pivot tables keep per-field number formats, custom
   captions and full row and column items in the file (M6, limitations
   "rearranged pivot tables").

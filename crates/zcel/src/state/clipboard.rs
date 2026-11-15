@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
-    Axis, CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, Note,
-    NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule, delimited,
+    Axis, CellInput, CellRange, CellRef, CellStyle, CellValue, KeptFormula, MAX_COLS, MAX_ROWS,
+    MergeError, Note, NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule, delimited,
 };
 
 use super::notes::NoteStep;
@@ -49,6 +49,9 @@ pub struct Clip {
     pub(super) validations: Vec<ValidationRule>,
     /// The runs of copied cells holding rich text, which pasting brings.
     pub(super) rich: Vec<(CellRef, zcel_core::RichText)>,
+    /// The copied cells holding formulas kept from a file, which paste as
+    /// kept formulas (see [`KeptFormula::copied`]).
+    pub(super) kept: Vec<(CellRef, KeptFormula)>,
     /// The notes and threaded comments on the copied cells.
     pub(super) notes: Vec<(CellRef, Note)>,
     /// The sparklines in the copied cells, by group.
@@ -94,6 +97,7 @@ impl Clip {
             text: text.to_owned(),
             validations: Vec::new(),
             rich: Vec::new(),
+            kept: Vec::new(),
             notes: Vec::new(),
             sparklines: Vec::new(),
             sheet_name: String::new(),
@@ -156,6 +160,11 @@ impl Clip {
                 .rich
                 .iter()
                 .map(|(at, r)| (flip(*at), r.clone()))
+                .collect(),
+            kept: self
+                .kept
+                .iter()
+                .map(|(at, k)| (flip(*at), k.clone()))
                 .collect(),
             notes: self
                 .notes
@@ -466,6 +475,10 @@ impl GridState {
             .iter()
             .filter_map(|(at, _)| Some((*at, book.rich_text(sheet, *at)?.clone())))
             .collect();
+        let kept = cells
+            .iter()
+            .filter_map(|(at, _)| Some((*at, book.kept_formula(sheet, *at)?.clone())))
+            .collect();
         self.clip = Some(Clip {
             id: NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed),
             sheet: Some(sheet),
@@ -481,6 +494,7 @@ impl GridState {
             text: text.clone(),
             validations: book.validations_in(sheet, source),
             rich,
+            kept,
             notes: book.notes_in(sheet, source),
             sparklines: book.sparkline_groups_in(sheet, source),
             sheet_name: book.sheet_name(sheet).to_owned(),
@@ -762,15 +776,14 @@ impl GridState {
         }
 
         // Order matters: later edits to the same cell win.
-        let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+        let mut edits: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
         let moving = clip.cut && clip.sheet.is_some();
         if moving && special.what.inputs() {
             edits.extend(self.moved_reference_edits(&clip, dest));
-            edits.extend(
-                clip.cells
-                    .iter()
-                    .map(|(at, _)| (clip.sheet.expect("moving"), *at, String::new())),
-            );
+            edits.extend(clip.cells.iter().map(|(at, _)| {
+                let sheet = clip.sheet.expect("moving");
+                (sheet, *at, CellInput::Typed(String::new()))
+            }));
         }
         if special.what.inputs() {
             edits.extend(self.pasted_inputs(&clip, &origins, dest, special));
@@ -813,7 +826,7 @@ impl GridState {
             self.paste_formats(&clip, &origins, dest, special);
         }
         let refusals = self.refusal_count();
-        self.apply_with(edits, layers);
+        self.apply_inputs_with(edits, layers);
         let landed = special.what.inputs() && self.refusal_count() == refusals;
         if !rich.is_empty() && self.refusal_count() == refusals {
             let mut inverse = self.book.apply_inputs(&rich);
@@ -914,8 +927,12 @@ impl GridState {
         origins: &[CellRef],
         dest: CellRange,
         special: &PasteSpecial,
-    ) -> Vec<(SheetId, CellRef, String)> {
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
         let sheet = self.sheet;
+        let kept: HashMap<CellRef, &KeptFormula> = match special.what.values() {
+            true => HashMap::new(),
+            false => clip.kept.iter().map(|(at, k)| (*at, k)).collect(),
+        };
         let source_cells: Vec<&(CellRef, String)> = if special.what.values() {
             clip.values.iter().collect()
         } else {
@@ -941,16 +958,33 @@ impl GridState {
                     let to = CellRef::new(row, col);
                     let Some(input) = by_cell.get(&from) else {
                         if !special.skip_blanks && self.book.is_occupied(sheet, to) {
-                            edits.push((sheet, to, String::new()));
+                            edits.push((sheet, to, CellInput::Typed(String::new())));
                         }
                         continue;
                     };
+                    let (dr, dc) = (
+                        i64::from(to.row) - i64::from(from.row),
+                        i64::from(to.col) - i64::from(from.col),
+                    );
+                    // A kept formula pastes as one, as Excel pastes the
+                    // formula, unless the paste computes with it.
+                    if let Some(k) = kept.get(&from)
+                        && special.operation == Operation::None
+                    {
+                        let k = if !clip.verbatim {
+                            k.copied(dr, dc)
+                        } else if clip.cut && clip.sheet.is_some() {
+                            let moved = self.moved_formula(clip, input, dest);
+                            let text = moved.strip_prefix('=').unwrap_or(&moved).to_owned();
+                            k.moved(text, dr, dc)
+                        } else {
+                            (*k).clone()
+                        };
+                        edits.push((sheet, to, CellInput::Kept(k)));
+                        continue;
+                    }
                     let input = match input.strip_prefix('=') {
                         Some(src) if !clip.verbatim && !special.what.values() => {
-                            let (dr, dc) = (
-                                i64::from(to.row) - i64::from(from.row),
-                                i64::from(to.col) - i64::from(from.col),
-                            );
                             format!("={}", shift_references(src, dr, dc))
                         }
                         Some(_) if clip.cut && clip.sheet.is_some() => {
@@ -962,7 +996,7 @@ impl GridState {
                         Operation::None => input,
                         op => self.combined(to, &input, op),
                     };
-                    edits.push((sheet, to, input));
+                    edits.push((sheet, to, CellInput::Typed(input)));
                 }
             }
         }
@@ -1069,7 +1103,7 @@ impl GridState {
         &self,
         clip: &Clip,
         dest: CellRange,
-    ) -> Vec<(SheetId, CellRef, String)> {
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
         let Some(source_sheet) = clip.sheet else {
             return Vec::new();
         };
@@ -1102,7 +1136,8 @@ impl GridState {
                 let moved =
                     move_references(body, &on_source, clip.source, delta, dest_prefix, None);
                 if moved != body {
-                    edits.push((sheet, at, format!("={moved}")));
+                    let input = self.book.rewritten_input(sheet, at, format!("={moved}"));
+                    edits.push((sheet, at, input));
                 }
             }
         }
@@ -1139,7 +1174,7 @@ impl GridState {
 mod tests {
     use super::*;
     use crate::state::FontToggle;
-    use zcel_core::Book;
+    use zcel_core::{Book, CellError};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -1440,6 +1475,99 @@ mod tests {
         assert_eq!(s.col_width_setting(3), s.col_width_setting(0));
         s.undo();
         assert_eq!(s.col_width_setting(2), None);
+    }
+
+    /// A kept formula (one zcel's parser rejects) at `cell`, showing `value`.
+    fn keep(s: &mut GridState, cell: &str, formula: &str, value: f64) {
+        let kept = KeptFormula {
+            formula: formula.to_owned(),
+            value: CellValue::Number(value),
+            array: None,
+            dynamic: false,
+        };
+        s.book
+            .apply_inputs(&[(s.sheet, at(cell), CellInput::Kept(kept))]);
+    }
+
+    fn kept_text(s: &GridState, cell: &str) -> Option<String> {
+        s.kept_formula(at(cell)).map(|k| k.formula.clone())
+    }
+
+    #[test]
+    fn a_copied_kept_formula_pastes_as_one_with_its_references_shifted() {
+        let mut s = state();
+        keep(&mut s, "B1", "SUM(A2:B3:C4)", 6.);
+        keep(&mut s, "C1", "SUM($A$2:$B$3:$C$4)", 6.);
+        select(&mut s, "B1", "C1");
+        s.copy(false).unwrap();
+        s.select(at("B8"), false);
+        s.paste(None);
+        // Excel for Windows: `=SUM(A9:B10:C11)`.
+        assert_eq!(kept_text(&s, "B8").as_deref(), Some("SUM(A9:B10:C11)"));
+        assert_eq!(s.value(at("B8")), Some(&CellValue::Error(CellError::NA)));
+        // Nothing to shift: it shows what the original shows.
+        assert_eq!(kept_text(&s, "C8").as_deref(), Some("SUM($A$2:$B$3:$C$4)"));
+        assert_eq!(s.value(at("C8")), Some(&CellValue::Number(6.)));
+        s.undo();
+        assert_eq!(s.input(at("B8")), None);
+        // Paste Values brings the value it shows.
+        select(&mut s, "B1", "C1");
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+        s.select(at("B8"), false);
+        s.try_paste_from(clip, None, &PasteSpecial::values())
+            .unwrap();
+        assert!(s.kept_formula(at("B8")).is_none());
+        assert_eq!(s.value(at("B8")), Some(&CellValue::Number(6.)));
+    }
+
+    #[test]
+    fn a_cut_moves_kept_formulas_and_the_references_in_them() {
+        let mut s = state();
+        s.set_cell(at("A3"), "1").unwrap();
+        keep(&mut s, "B1", "SUM(A3:B4:C5)", 1.);
+        keep(&mut s, "D1", "FOO(A3)+B4", 2.);
+        let first = s.sheet();
+        // Cells read by kept formulas move, and the formulas follow them,
+        // as Excel rewrites `=SUM(A3:B4:C5)` to `=SUM(J10:K11:L12)`.
+        select(&mut s, "A3", "C5");
+        s.copy(true).unwrap();
+        s.select(at("J10"), false);
+        s.paste(None);
+        assert_eq!(kept_text(&s, "B1").as_deref(), Some("SUM(J10:K11:L12)"));
+        assert_eq!(s.value(at("B1")), Some(&CellValue::Number(1.)));
+        assert_eq!(kept_text(&s, "D1").as_deref(), Some("FOO(J10)+K11"));
+        // A kept formula cut onto another sheet keeps reading this one.
+        s.select(at("D1"), false);
+        s.copy(true).unwrap();
+        s.add_sheet();
+        s.select(at("D1"), false);
+        s.paste(None);
+        assert_eq!(
+            kept_text(&s, "D1").as_deref(),
+            Some("FOO(Sheet1!J10)+Sheet1!K11")
+        );
+        assert_eq!(s.value(at("D1")), Some(&CellValue::Number(2.)));
+        // Undone, it is back where it was, as it was.
+        s.undo();
+        s.switch_sheet(first);
+        assert_eq!(kept_text(&s, "D1").as_deref(), Some("FOO(J10)+K11"));
+        assert_eq!(s.value(at("D1")), Some(&CellValue::Number(2.)));
+    }
+
+    #[test]
+    fn insert_cells_moves_the_references_in_kept_formulas() {
+        let mut s = state();
+        for cell in ["A3", "A4", "A5"] {
+            s.set_cell(at(cell), "1").unwrap();
+        }
+        keep(&mut s, "C1", "SUM(A3:A4:A5)", 1.);
+        select(&mut s, "A2", "A2");
+        s.shift_cells(true, Axis::Rows).unwrap();
+        assert_eq!(kept_text(&s, "C1").as_deref(), Some("SUM(A4:A5:A6)"));
+        assert_eq!(s.value(at("C1")), Some(&CellValue::Number(1.)));
+        s.undo();
+        assert_eq!(kept_text(&s, "C1").as_deref(), Some("SUM(A3:A4:A5)"));
     }
 
     #[test]

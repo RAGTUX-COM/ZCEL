@@ -190,6 +190,15 @@ ordinary code changes meet the optimised build before a tag.
   from.
 - `DELTA(5)` takes its second argument as 0, as Excel does, instead of
   being refused for having too few arguments.
+- Formulas zcel cannot calculate and keeps from the file (range chains
+  such as `SUM(A2:B3:C4)`, `Sheet1!A2:Sheet1!B3`, another workbook's whole
+  columns, tables or sheets the book lacks) have their references
+  rewritten as Excel rewrites them when a sheet is renamed or deleted,
+  rows or columns are inserted or deleted, cells are inserted, deleted,
+  cut and pasted or dragged. Copying, pasting or filling one makes a kept
+  formula with its references shifted, showing `#N/A` until Excel
+  recalculates it, where before it pasted as text; a cut and paste no
+  longer turns kept formulas into text.
 
 ### Changed
 

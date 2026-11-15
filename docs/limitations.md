@@ -38,10 +38,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   with Calibri 11, and cells that used the default show in the window
   font.
 - **Kept formulas.** A formula zcel cannot parse is kept as text with the
-  value the file cached; it is not recalculated. **Data-loss risk:**
-  renaming a sheet, inserting or deleting rows and columns and the fill
-  handle do not rewrite references inside a kept formula, so it can end up
-  pointing at the wrong cells. Copying a kept cell pastes its text as text.
+  value the file cached; it is not recalculated. Its references follow
+  renamed and deleted sheets, inserted and deleted rows, columns and
+  cells, cut and paste and dragging, as in Excel. A copy made by pasting
+  or filling shows `#N/A` (or the original's value when every reference
+  is absolute) until Excel recalculates it on opening the file. Sorting
+  moves a kept formula without shifting its references as Excel would.
 - **Notes and comments.** Note boxes stay where the file placed them but
   cannot be moved or resized in zcel; a new note's box goes where Excel
   puts one, beside its cell. Other people's comments cannot be edited,
