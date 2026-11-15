@@ -667,7 +667,7 @@ impl Workbook {
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                window.focus(&focus);
+                window.focus(&focus, cx);
                 this.text_mouse_down(Surface::Field(target), event, window, cx);
             }),
         )

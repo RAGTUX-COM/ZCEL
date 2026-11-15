@@ -23,6 +23,7 @@ fn split_color() -> Rgba {
 pub(super) fn view_menu() -> gpui::Menu {
     use gpui::MenuItem;
     gpui::Menu {
+        disabled: false,
         name: "View".into(),
         items: vec![
             MenuItem::action("Freeze Panes", FreezePanes),

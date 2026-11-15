@@ -186,7 +186,7 @@ impl Workbook {
             options: SheetProtection::default(),
             error: None,
         });
-        window.focus(&self.protection.focus);
+        window.focus(&self.protection.focus, cx);
         cx.notify();
     }
 
@@ -206,7 +206,7 @@ impl Workbook {
         {
             self.state.cancel_unlock();
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -280,7 +280,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.protection.focus);
+                    window.focus(&this.protection.focus, cx);
                     this.edit_protection(cx, |d| d.second = second);
                 }),
             )

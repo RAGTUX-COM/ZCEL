@@ -107,12 +107,15 @@ fn design_items(state: Option<&GridState>) -> Vec<MenuItem> {
         .into_iter()
         .map(|(name, commands)| {
             MenuItem::submenu(Menu {
+                disabled: false,
                 name: name.into(),
                 items: commands
                     .into_iter()
                     .map(|(label, design)| {
                         let on = state.and_then(|s| s.pivot_design_is(design)) == Some(true);
                         MenuItem::Action {
+                            checked: false,
+                            disabled: false,
                             name: if on {
                                 format!("\u{2713} {label}")
                             } else {
@@ -144,6 +147,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "PivotTable".into(),
             items,
         }),
@@ -248,6 +252,7 @@ pub(super) fn menu() -> Menu {
         MenuItem::action("Convert to Values", RemovePivot),
     ]);
     Menu {
+        disabled: false,
         name: "PivotTable".into(),
         items,
     }
@@ -421,7 +426,7 @@ impl Workbook {
             col_totals: pivot.col_grand_totals,
             error: None,
         });
-        window.focus(&self.pivots.focus);
+        window.focus(&self.pivots.focus, cx);
         cx.notify();
     }
 
@@ -445,13 +450,13 @@ impl Workbook {
             layout: pivot.fields[field].field_layout(),
             error: None,
         });
-        window.focus(&self.pivots.focus);
+        window.focus(&self.pivots.focus, cx);
         cx.notify();
     }
 
     fn close_field_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pivots.field_dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -499,7 +504,7 @@ impl Workbook {
 
     fn close_pivot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pivots.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

@@ -99,13 +99,13 @@ impl Workbook {
             form: None,
             error: None,
         });
-        window.focus(&self.names.focus);
+        window.focus(&self.names.focus, cx);
         cx.notify();
     }
 
     fn close_name_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.names.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -213,7 +213,7 @@ impl Workbook {
     /// Goes to a name's cells, as typing it in the name box would.
     fn go_to_name(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.names.dropdown = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let mut result = Ok(());
         self.update(cx, |s| result = s.name_box_enter(&name));
         if let Err(e) = result {
@@ -383,7 +383,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.names.focus);
+                    window.focus(&this.names.focus, cx);
                     let same = this
                         .names
                         .dialog
@@ -463,7 +463,7 @@ impl Workbook {
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            window.focus(&this.names.focus);
+                            window.focus(&this.names.focus, cx);
                             this.edit_name_dialog(cx, |d| {
                                 d.selected = Some(i);
                                 d.error = None;

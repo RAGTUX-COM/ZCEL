@@ -69,13 +69,13 @@ impl Workbook {
             text,
             error: None,
         });
-        window.focus(&self.size_ui.focus);
+        window.focus(&self.size_ui.focus, cx);
         cx.notify();
     }
 
     fn close_size_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.size_ui.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

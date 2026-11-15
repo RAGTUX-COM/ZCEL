@@ -76,13 +76,13 @@ impl Workbook {
             }],
             error: None,
         });
-        window.focus(&self.sort_ui.focus);
+        window.focus(&self.sort_ui.focus, cx);
         cx.notify();
     }
 
     fn close_sort_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sort_ui.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

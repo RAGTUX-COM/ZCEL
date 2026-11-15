@@ -23,7 +23,12 @@ fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {
     items
         .into_iter()
         .find_map(|item| match item {
-            MenuItem::Submenu(Menu { name: n, items, .. }) if n == name => Some(items),
+            MenuItem::Submenu(Menu {
+                disabled: false,
+                name: n,
+                items,
+                ..
+            }) if n == name => Some(items),
             _ => None,
         })
         .unwrap_or_default()
@@ -98,7 +103,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     window.dispatch_action(Box::new(action.clone()), cx);
                 }),
             )
@@ -133,7 +138,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     let at = point(event.position.x - px(16.), px(bottom));
                     this.open_menu(items(), at, cx);
                 }),

@@ -513,7 +513,7 @@ impl Workbook {
         ui.graded = Some(graded);
         ui.editing = editing;
         ui.panel = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -822,7 +822,7 @@ impl Workbook {
                 .and_then(|g| g.threshold(field))
                 .is_some_and(|t| t.kind.has_value());
             if typed_kind {
-                window.focus(this.conditional.focus_handle(Field::Value(field)));
+                window.focus(this.conditional.focus_handle(Field::Value(field)), cx);
             }
             cx.notify();
         })

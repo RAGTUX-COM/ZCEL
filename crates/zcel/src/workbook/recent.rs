@@ -113,6 +113,7 @@ pub fn menu(paths: &[PathBuf]) -> MenuItem {
         items.push(MenuItem::action("Clear Menu", ClearRecent));
     }
     MenuItem::submenu(Menu {
+        disabled: false,
         name: "Open Recent".into(),
         items,
     })

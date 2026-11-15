@@ -210,15 +210,15 @@ pub(super) fn on_actions(root: Div, cx: &mut Context<Workbook>) -> Div {
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some(CONTEXT);
     let mut bindings = vec![
-        KeyBinding::new(&primary("b"), ToggleBold, ctx),
-        KeyBinding::new(&primary("i"), ToggleItalic, ctx),
-        KeyBinding::new(&primary("u"), ToggleUnderline, ctx),
+        KeyBinding::new(primary("b"), ToggleBold, ctx),
+        KeyBinding::new(primary("i"), ToggleItalic, ctx),
+        KeyBinding::new(primary("u"), ToggleUnderline, ctx),
         // Font size steps are Cmd+Shift+> and Cmd+Shift+<; Shift+. and
         // Shift+, are reported as either key depending on the platform.
-        KeyBinding::new(&primary(">"), IncreaseFontSize, ctx),
-        KeyBinding::new(&primary("shift-."), IncreaseFontSize, ctx),
-        KeyBinding::new(&primary("<"), DecreaseFontSize, ctx),
-        KeyBinding::new(&primary("shift-,"), DecreaseFontSize, ctx),
+        KeyBinding::new(primary(">"), IncreaseFontSize, ctx),
+        KeyBinding::new(primary("shift-."), IncreaseFontSize, ctx),
+        KeyBinding::new(primary("<"), DecreaseFontSize, ctx),
+        KeyBinding::new(primary("shift-,"), DecreaseFontSize, ctx),
     ];
     // Strikethrough is Cmd+Shift+X in Excel for Mac and Ctrl+5 elsewhere.
     if cfg!(target_os = "macos") {
@@ -244,6 +244,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::action("Wrap Text", ToggleWrap),
         MenuItem::separator(),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Font".into(),
             items: vec![
                 MenuItem::action("Default", FontDefault),
@@ -258,6 +259,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
             ],
         }),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Font Size".into(),
             items: vec![
                 MenuItem::action("Increase Font Size", IncreaseFontSize),
@@ -279,6 +281,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
             ],
         }),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Font Color".into(),
             items: vec![
                 MenuItem::action("Automatic", FontColorAutomatic),
@@ -289,6 +292,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
             ],
         }),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Fill Color".into(),
             items: vec![
                 MenuItem::action("No Fill", FillNone),
@@ -300,6 +304,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
             ],
         }),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Borders".into(),
             items: vec![
                 MenuItem::action("All Borders", AllBorders),
@@ -360,9 +365,7 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
         Underline::Single => el = el.underline(),
         // Drawn as one thick line: the text system draws no double lines.
         Underline::Double => {
-            el.text_style()
-                .get_or_insert_with(Default::default)
-                .underline = Some(UnderlineStyle {
+            el.text_style().underline = Some(UnderlineStyle {
                 thickness: px(2.),
                 ..Default::default()
             });

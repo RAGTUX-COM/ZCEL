@@ -331,13 +331,13 @@ impl Workbook {
             self.state.book.date_system(),
             self.state.formula_locale(),
         ));
-        window.focus(&self.validation.dialog_focus);
+        window.focus(&self.validation.dialog_focus, cx);
         cx.notify();
     }
 
     fn close_validation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.validation.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -514,7 +514,7 @@ impl Workbook {
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        window.focus(&this.validation.dialog_focus);
+                        window.focus(&this.validation.dialog_focus, cx);
                         cx.notify();
                     }),
                 )
@@ -589,7 +589,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.validation.dialog_focus);
+                    window.focus(&this.validation.dialog_focus, cx);
                     let same = this
                         .validation
                         .dialog
@@ -703,13 +703,13 @@ impl Workbook {
             highlighted,
             scroll,
         });
-        window.focus(&self.validation.list_focus);
+        window.focus(&self.validation.list_focus, cx);
         cx.notify();
     }
 
     fn close_validation_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.validation.list = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -717,7 +717,7 @@ impl Workbook {
         let Some(menu) = self.validation.list.take() else {
             return;
         };
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         if let Some(item) = menu.items.get(i) {
             self.update(cx, |s| s.pick_choice(item));
         }
@@ -783,7 +783,7 @@ impl Workbook {
                     .collect()
             }),
         )
-        .track_scroll(menu.scroll.clone())
+        .track_scroll(&menu.scroll)
         .h(px(LIST_H.min(LIST_ITEM_H * menu.items.len().max(1) as f32)));
         let empty = menu.items.is_empty().then(|| {
             div()

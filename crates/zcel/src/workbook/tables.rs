@@ -105,6 +105,7 @@ impl TablesUi {
 /// The Table menu of the menu bar.
 pub(super) fn menu() -> Menu {
     Menu {
+        disabled: false,
         name: "Table".into(),
         items: vec![
             MenuItem::action("Insert Table…", InsertTable),
@@ -142,6 +143,8 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
             format!("    {label}")
         };
         MenuItem::Action {
+            checked: false,
+            disabled: false,
             name: name.into(),
             action,
             os_action: None,
@@ -150,6 +153,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     vec![
         MenuItem::separator(),
         MenuItem::submenu(Menu {
+            disabled: false,
             name: "Table".into(),
             items: vec![
                 toggle(
@@ -195,7 +199,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new(
-        &super::primary("t"),
+        super::primary("t"),
         InsertTable,
         Some(CONTEXT),
     )]
@@ -362,14 +366,14 @@ impl Workbook {
             headers,
             error: None,
         });
-        window.focus(&self.tables.focus);
+        window.focus(&self.tables.focus, cx);
         cx.notify();
     }
 
     fn close_table_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tables.dialog = None;
         self.tables.gallery = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -409,7 +413,7 @@ impl Workbook {
             return;
         }
         self.tables.gallery = Some(None);
-        window.focus(&self.tables.focus);
+        window.focus(&self.tables.focus, cx);
         cx.notify();
     }
 
@@ -457,7 +461,7 @@ impl Workbook {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         if let Some(target) = this.state.table_resize_target(table, corner) {
                             this.drag = super::Drag::TableResize { table, target };
                             cx.notify();
@@ -558,7 +562,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.tables.focus);
+                    window.focus(&this.tables.focus, cx);
                     this.text_mouse_down(Surface::Field(TextTarget::Table), event, window, cx);
                 }),
             )

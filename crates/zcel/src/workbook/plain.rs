@@ -303,6 +303,8 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
         let _ = line.paint(
             point(at.x + px(snap(x)), at.y + px(snap(y))),
             line_height,
+            gpui::TextAlign::Left,
+            None,
             window,
             cx,
         );

@@ -30,6 +30,7 @@ pub(super) struct Saved {
 /// The Window menu.
 pub(super) fn window_menu() -> Menu {
     Menu {
+        disabled: false,
         name: "Window".into(),
         items: vec![MenuItem::action("New Window", NewWindowOnBook)],
     }

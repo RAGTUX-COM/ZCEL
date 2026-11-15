@@ -275,13 +275,13 @@ impl Workbook {
             return;
         };
         self.sparkline_ui.dialog = Some(SparklineDialog::new(group));
-        window.focus(&self.sparkline_ui.focus);
+        window.focus(&self.sparkline_ui.focus, cx);
         cx.notify();
     }
 
     fn close_sparkline_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sparkline_ui.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -344,7 +344,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.sparkline_ui.focus);
+                    window.focus(&this.sparkline_ui.focus, cx);
                     let moved = this
                         .sparkline_ui
                         .dialog

@@ -330,7 +330,7 @@ impl FormatCellsUi {
 }
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new(&primary("1"), FormatCells, Some(CONTEXT))]
+    vec![KeyBinding::new(primary("1"), FormatCells, Some(CONTEXT))]
 }
 
 pub(super) fn menu_item() -> MenuItem {
@@ -348,7 +348,7 @@ impl Workbook {
             d.original_script = font.vert_align;
             d.script = font.vert_align;
             self.format_cells.dialog = Some(d);
-            window.focus(&self.format_cells.focus);
+            window.focus(&self.format_cells.focus, cx);
             cx.notify();
             return;
         }
@@ -369,7 +369,7 @@ impl Workbook {
             style,
             &code,
         ));
-        window.focus(&self.format_cells.focus);
+        window.focus(&self.format_cells.focus, cx);
         cx.notify();
     }
 
@@ -389,13 +389,13 @@ impl Workbook {
         d.purpose = Purpose::Conditional;
         d.tab = Tab::Font;
         self.format_cells.dialog = Some(d);
-        window.focus(&self.format_cells.focus);
+        window.focus(&self.format_cells.focus, cx);
         cx.notify();
     }
 
     fn close_format_cells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.format_cells.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -535,7 +535,7 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.format_cells.focus);
+                    window.focus(&this.format_cells.focus, cx);
                     let same = this
                         .format_cells
                         .dialog

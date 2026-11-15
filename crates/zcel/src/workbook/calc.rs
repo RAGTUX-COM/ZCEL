@@ -41,6 +41,7 @@ impl CalcUi {
 
 pub(super) fn menu() -> Menu {
     Menu {
+        disabled: false,
         name: "Formulas".into(),
         items: vec![
             MenuItem::action("Calculate Now", CalculateNow),
@@ -82,13 +83,13 @@ impl Workbook {
             return;
         }
         self.calc_ui.dialog = Some(self.state.calc_settings());
-        window.focus(&self.calc_ui.focus);
+        window.focus(&self.calc_ui.focus, cx);
         cx.notify();
     }
 
     fn close_calc_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.calc_ui.dialog = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 

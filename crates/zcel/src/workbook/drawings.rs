@@ -80,6 +80,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Picture…", InsertPicture),
         MenuItem::submenu(gpui::Menu {
+            disabled: false,
             name: "Sparklines".into(),
             items: vec![
                 MenuItem::action("Line", LineSparklines),
@@ -297,6 +298,7 @@ impl Workbook {
                             if let Some(data) = data {
                                 let _ = window.paint_image(
                                     bounds,
+                                    bounds,
                                     gpui::Corners::default(),
                                     data,
                                     0,
@@ -460,7 +462,7 @@ impl Workbook {
         if self.is_modal() {
             return;
         }
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         self.close_menu(cx);
         self.update(cx, |s| s.select_drawing(Some(id)));
         // A double click on a chart opens it for editing.
@@ -701,7 +703,14 @@ fn chart_canvas(marks: Rc<[Mark]>, zoom: f32) -> impl IntoElement {
                                 Align::End => x - width,
                             };
                             let line_height = px(size * zoom * 1.3);
-                            let _ = line.paint(at(left, *y), line_height, window, cx);
+                            let _ = line.paint(
+                                at(left, *y),
+                                line_height,
+                                gpui::TextAlign::Left,
+                                None,
+                                window,
+                                cx,
+                            );
                         }
                     }
                 }

@@ -734,12 +734,12 @@ impl Workbook {
                 true
             }
             Outcome::Closed => {
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
                 cx.notify();
                 true
             }
             Outcome::Run(action) => {
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
                 cx.notify();
                 window.dispatch_action(action, cx);
                 true
@@ -958,7 +958,7 @@ impl Workbook {
                 OwnedMenuItem::Action { name, action, .. } => {
                     let shortcut = {
                         // GPUI gives the action's name for an unbound action.
-                        let keys = window.keystroke_text_for(action.as_ref());
+                        let keys = window.keystroke_text_for(action.as_ref(), cx);
                         (!keys.is_empty() && keys != action.name()).then(|| shortcut_label(&keys))
                     };
                     let enabled = item_enabled(item, window, cx);
@@ -1002,7 +1002,7 @@ impl Workbook {
                                     return;
                                 }
                                 this.close_menu(cx);
-                                window.focus(&this.focus);
+                                window.focus(&this.focus, cx);
                                 window.dispatch_action(action.boxed_clone(), cx);
                             }),
                         )
@@ -1057,6 +1057,7 @@ mod tests {
     fn bar() -> Vec<OwnedMenu> {
         super::owned_menus(vec![
             Menu {
+                disabled: false,
                 name: "File".into(),
                 items: vec![
                     MenuItem::action("New", New),
@@ -1067,11 +1068,13 @@ mod tests {
                 ],
             },
             Menu {
+                disabled: false,
                 name: "Edit".into(),
                 items: vec![
                     MenuItem::action("Cut", Cut),
                     MenuItem::action("Copy", Copy),
                     MenuItem::submenu(Menu {
+                        disabled: false,
                         name: "Font".into(),
                         items: vec![
                             MenuItem::action("Bold", Bold),
@@ -1082,6 +1085,7 @@ mod tests {
                 ],
             },
             Menu {
+                disabled: false,
                 name: "View".into(),
                 items: vec![MenuItem::action("Bold", Bold)],
             },
@@ -1230,6 +1234,7 @@ mod tests {
     #[test]
     fn a_letter_several_items_share_moves_between_them() {
         let bar = super::owned_menus(vec![Menu {
+            disabled: false,
             name: "File".into(),
             items: vec![
                 MenuItem::action("Bold", Bold),
@@ -1336,7 +1341,7 @@ mod tests {
 
     #[test]
     fn keys_read_as_menu_keys_and_shortcuts_pass_by() {
-        let key = |k: &str| NavKey::of(&Keystroke::parse(k).unwrap());
+        let key = |k: &'static str| NavKey::of(&Keystroke::parse(k).unwrap());
         assert_eq!(key("down"), Some(NavKey::Down));
         assert_eq!(key("escape"), Some(NavKey::Escape));
         assert_eq!(key("alt-f"), Some(NavKey::Char('f')));
