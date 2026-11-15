@@ -61,6 +61,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Other kept content.** `app.xml`'s sheet list and the modified date in
   `core.xml` are not updated on save. `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
+  Phonetic guides are kept but not shown; their font becomes the
+  workbook's first, and a cell's flag to show them is dropped.
 - **Encrypted workbooks** (password to open) are refused with a message.
   An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Very large packages** are refused: more than 100,000 zip entries, more

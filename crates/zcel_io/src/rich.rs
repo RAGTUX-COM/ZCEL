@@ -59,7 +59,8 @@ pub(crate) fn si_xml(rich: &RichText) -> String {
     out
 }
 
-fn with_first_font(phonetic: &str) -> String {
+/// `phonetic` with the font it names (`fontId`) made the first.
+pub(crate) fn with_first_font(phonetic: &str) -> String {
     let Some(i) = phonetic.find("fontId=\"") else {
         return phonetic.to_owned();
     };

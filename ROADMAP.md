@@ -1844,8 +1844,20 @@ with PR #6; the entries below that said otherwise were out of date.
   `converting_to_a_range_writes_what_excel_writes` compares every formula
   and name. A name reading this row of a table (`Sales[@Qty]`) is left
   as it is.
-- **S** Confirm with a fixture that phonetic guides survive a save in Excel
-  (M6, rich text).
+- **S** ~~Confirm with a fixture that phonetic guides survive a save in
+  Excel (M6, rich text).~~ Done 2026-11-14. Excel for Windows writes no
+  guides through COM unless Japanese is one of its editing languages
+  (`Range.Phonetics` is null), so `make-excel-files.ps1` has Excel write
+  the cells, puts guides into its shared strings the way Excel writes
+  them, and has Excel open and save the result as `phonetic.xlsx`: Excel
+  keeps them. zcel's save of it, with and without the source file, opens
+  cleanly in Excel, and Excel's own save of zcel's file still has every
+  guide, with its type and alignment. Fixed: the sheet's `<phoneticPr>`,
+  carried over from the source, named a font that zcel's stylesheet does
+  not have; it now names the first, as the strings' guides do
+  (`package.rs`). `phonetic_guides_survive_a_save` keeps it so. Gaps: the
+  guides' own font (Excel's 6-point one) becomes the workbook's first,
+  and a cell's "show phonetic guides" flag (`ph="1"`) is dropped.
 - **M** Run the open check automatically. Today oracle runs are by hand.
   The Windows scripts make a scheduled or label-triggered job on the w11
   host runner possible: resave the corpus through zcel, open every result

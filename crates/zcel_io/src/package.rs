@@ -904,6 +904,11 @@ fn merge_sheet(
         "extLst",
         merge_extensions(orig.child("extLst"), built.child("extLst")),
     );
+    // The sheet's phonetic font, like each string's, is the writer's
+    // first: the original's numbering of fonts is not kept.
+    if let Some(p) = orig.child("phoneticPr") {
+        replace.insert("phoneticPr", vec![crate::rich::with_first_font(&p.xml)]);
+    }
     let kept: Vec<Child> = orig
         .children
         .iter()

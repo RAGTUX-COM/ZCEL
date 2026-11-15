@@ -6,6 +6,7 @@
 #   header-picture.xlsx  a header picture beside a note, written by Excel
 #   table-src.xlsx     a table read by structured references of every form
 #   table-unlisted.xlsx  the same after Excel's Convert to Range
+#   phonetic.xlsx      phonetic guides in the shared strings, saved by Excel
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -291,4 +292,65 @@ $wb.SaveAs("$Out\table-unlisted.xlsx", 51)
 $wb.Close($false)
 "table-src.xlsx, table-unlisted.xlsx"
 
+# ---- Phonetic guides ----------------------------------------------------
+# Excel authors guides only with Japanese among its editing languages
+# (Range.Phonetics is null and Characters.PhoneticCharacters is ignored
+# otherwise), so Excel writes the cells, the guides are put into its
+# shared strings as Excel writes them, and Excel opens and saves the
+# result, which keeps them.
+function U([int[]] $c) { -join ($c | ForEach-Object { [char]$_ }) }
+$tokyo = U 0x6771, 0x4EAC; $osaka = U 0x5927, 0x962A; $shi = U 0x5E02
+$yamada = U 0x5C71, 0x7530; $taro = U 0x592A, 0x90CE
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Names'
+$s.Range('A1').Value2 = $tokyo
+$s.Range('A2').Value2 = $osaka + $shi
+$s.Range('A3').Value2 = $yamada + $taro
+$s.Range('A3').Characters(1, 2).Font.Bold = $true
+$s.Range('A4').Value2 = 'plain'
+$base = "$env:TEMP\zcel-phonetic-base.xlsx"
+$wb.SaveAs($base, 51)
+$wb.Close($false)
+Add-Type -AssemblyName System.IO.Compression
+$zip = [IO.Compression.ZipFile]::Open($base, 'Update')
+function Patch($name, [scriptblock] $f) {
+    $e = $zip.GetEntry($name)
+    $r = New-Object IO.StreamReader($e.Open()); $xml = $r.ReadToEnd(); $r.Close()
+    $new = & $f $xml
+    $e.Delete()
+    $w = New-Object IO.StreamWriter($zip.CreateEntry($name).Open(), (New-Object Text.UTF8Encoding($false)))
+    $w.Write($new); $w.Close()
+}
+$guide = @{ tokyo = U 0x30C8, 0x30A6, 0x30AD, 0x30E7, 0x30A6
+    osaka = U 0x304A, 0x304A, 0x3055, 0x304B; shi = U 0x3057
+    yamada = U 0x30E4, 0x30DE, 0x30C0; taro = U 0x30BF, 0x30ED, 0x30A6 }
+# The guides' font, added after Excel's own.
+$script:pf = 0
+Patch 'xl/styles.xml' {
+    param($xml)
+    $font = '<font><sz val="6"/><name val="Yu Gothic"/><family val="3"/><charset val="128"/><scheme val="minor"/></font>'
+    $m = [regex]::Match($xml, '<fonts count="(\d+)"')
+    $script:pf = [int]$m.Groups[1].Value
+    $xml.Replace($m.Value, "<fonts count=`"$($script:pf + 1)`"").Replace('</fonts>', "$font</fonts>")
+}
+Patch 'xl/sharedStrings.xml' {
+    param($xml)
+    $xml.Replace("<t>$tokyo</t></si>",
+        "<t>$tokyo</t><rPh sb=`"0`" eb=`"2`"><t>$($guide.tokyo)</t></rPh><phoneticPr fontId=`"$($script:pf)`"/></si>").
+    Replace("<t>$osaka$shi</t></si>",
+        "<t>$osaka$shi</t><rPh sb=`"0`" eb=`"2`"><t>$($guide.osaka)</t></rPh><rPh sb=`"2`" eb=`"3`"><t>$($guide.shi)</t></rPh><phoneticPr fontId=`"$($script:pf)`" type=`"Hiragana`" alignment=`"center`"/></si>").
+    Replace("<t>$taro</t></r></si>",
+        "<t>$taro</t></r><rPh sb=`"0`" eb=`"2`"><t>$($guide.yamada)</t></rPh><rPh sb=`"2`" eb=`"4`"><t>$($guide.taro)</t></rPh><phoneticPr fontId=`"$($script:pf)`"/></si>")
+}
+Patch 'xl/worksheets/sheet1.xml' {
+    param($xml)
+    ($xml -replace '<c r="A1"( s="\d+")? t="s">', '<c r="A1"$1 t="s" ph="1">').
+        Replace('</sheetData>', "</sheetData><phoneticPr fontId=`"$($script:pf)`"/>")
+}
+$zip.Dispose()
+$wb = $x.Workbooks.Open($base)
+$wb.SaveAs("$Out\phonetic.xlsx", 51)
+$wb.Close($false)
+Remove-Item $base
+"phonetic.xlsx"
 $x.Quit()
