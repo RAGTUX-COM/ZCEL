@@ -61,6 +61,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Delete lines | <kbd>Ctrl</kbd>+<kbd>-</kbd> |
 | Toggle absolute | <kbd>F4</kbd> |
 | Show list choices | <kbd>Alt</kbd>+<kbd>↓</kbd> |
+| Focus menu bar | <kbd>Alt</kbd>, <kbd>F10</kbd> |
 
 ## zcel
 

@@ -75,9 +75,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Very large packages** are refused: more than 100,000 zip entries, more
   than 4 GiB uncompressed, or an entry with an extreme compression ratio.
-- **CSV import** has no prompt for locale decimals or day-first dates, and
-  there is no option to write a UTF-8 byte order mark. Fields are always
-  loaded as data, never as formulas.
+- **CSV import** asks for the encoding, delimiter, decimal and thousands
+  separators and date order, but for the whole file: Excel's per-column
+  types (Text, Skip, a date order for one column) are not offered. A
+  trailing minus (`5-`) stays text, leading zeros stay (`007`, which
+  Excel's General drops), and a date with a time stays text. Only UTF-8,
+  UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
+  without a byte order mark, never the system code page Excel's plain
+  CSV type writes. Fields are always loaded as data, never as formulas.
 - **Fraction number formats by built-in id** (12, 13, 69, 70) show as
   General. Typing into a Text-format cell does not store the entry as
   text.
@@ -211,8 +216,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.
-- **Menus.** The in-window menu bar (Linux and Windows) has no keyboard
-  navigation inside a menu.
+- **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
+  access letters, arrows) is tested on its state, not by keys pressed in
+  a window.
 - **Waiting on GPUI.** There is no accessibility tree, so screen readers
   cannot read the grid. Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.

@@ -12,6 +12,7 @@ mod cells;
 mod charts;
 mod compare;
 mod conditional;
+pub mod delimited;
 mod layout;
 mod merges;
 mod metadata;
@@ -45,7 +46,7 @@ pub use compare::{Comparison, Mismatch, TOLERANCE, compare_cached, compare_with}
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
     Book, CellError, CellInput, CellRange, CellRef, CellStyle, CellValue, DateSystem, KeptFormula,
-    MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetVisibility, delimited, formula,
+    MAX_COLS, MAX_ROWS, NumberFormat, SheetId, SheetVisibility, formula,
 };
 
 #[derive(Debug)]
@@ -208,15 +209,7 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
     match format {
         Format::Csv => {
             let bytes = std::fs::read(path)?;
-            let mut book = read_csv(&decode_text(&bytes))?;
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                // Names other spreadsheets reject just keep the default.
-                let _ = book.rename_sheet(book.first_sheet(), stem);
-            }
-            Ok(Loaded {
-                book,
-                report: LoadReport::new(),
-            })
+            load_delimited(path, &bytes, &delimited::ImportOptions::detect(&bytes))
         }
         Format::Xlsx | Format::Xlsm => read_package(path),
         Format::Xls | Format::Xlsb | Format::Ods => {
@@ -225,6 +218,24 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
             Ok(loaded)
         }
     }
+}
+
+/// Reads a delimited file's `bytes` with the import prompt's `options`
+/// into a one-sheet book named after the file at `path`.
+pub fn load_delimited(
+    path: &Path,
+    bytes: &[u8],
+    options: &delimited::ImportOptions,
+) -> Result<Loaded, Error> {
+    let mut book = delimited::read(bytes, options)?;
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        // Names other spreadsheets reject just keep the default.
+        let _ = book.rename_sheet(book.first_sheet(), stem);
+    }
+    Ok(Loaded {
+        book,
+        report: LoadReport::new(),
+    })
 }
 
 /// The signature that starts an OLE compound file, the container of old
@@ -277,12 +288,40 @@ pub fn save_as(
     path: &Path,
     source: Option<&Path>,
 ) -> Result<(), Error> {
+    save_with(book, sheet, path, source, SaveOptions::default())
+}
+
+/// How delimited text is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SaveOptions {
+    /// Start a delimited file with a UTF-8 byte order mark, as Excel's
+    /// "CSV UTF-8" type does (its plain "CSV" writes the system code
+    /// page instead; zcel always writes UTF-8). Other formats ignore it.
+    pub utf8_bom: bool,
+}
+
+/// Like [`save_as`], writing delimited text as `options` say.
+pub fn save_with(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    source: Option<&Path>,
+    options: SaveOptions,
+) -> Result<(), Error> {
     let format = Format::from_path(path)?;
     if format.is_read_only() {
         return Err(Error::ReadOnlyFormat(extension_of(path)));
     }
     let bytes = match format {
-        Format::Csv => write_delimited(book, sheet, delimiter_for(path)).into_bytes(),
+        Format::Csv => {
+            let text = write_delimited(book, sheet, delimiter_for(path));
+            let bom: &[u8] = if options.utf8_bom {
+                &[0xEF, 0xBB, 0xBF]
+            } else {
+                &[]
+            };
+            [bom, text.as_bytes()].concat()
+        }
         Format::Xls | Format::Xlsb | Format::Ods => {
             unreachable!("read-only formats are refused above")
         }
@@ -360,21 +399,13 @@ pub fn read_csv(text: &str) -> Result<Book, Error> {
 /// Parses text split by `delimiter` into a one-sheet book, treating every
 /// field as data.
 pub fn read_delimited(text: &str, delimiter: char) -> Result<Book, Error> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut book = Book::new();
-    let sheet = book.first_sheet();
-    let mut edits = Vec::new();
-    for (row, fields) in delimited::parse(text, delimiter).into_iter().enumerate() {
-        for (col, field) in fields.into_iter().enumerate() {
-            if field.is_empty() {
-                continue;
-            }
-            let at = cell_at(row, col).ok_or(Error::TooLarge)?;
-            edits.push((sheet, at, data_input(&field)));
-        }
-    }
-    book.apply(&edits);
-    Ok(book)
+    delimited::read_text(
+        text,
+        &delimited::ImportOptions {
+            delimiter,
+            ..Default::default()
+        },
+    )
 }
 
 /// The delimiter the text's first lines use most, outside quotes; a comma
@@ -407,32 +438,7 @@ pub fn detect_delimiter(text: &str) -> char {
 /// The text of a file that may be UTF-8 (with or without a byte order
 /// mark), UTF-16 with one, or Windows-1252.
 pub fn decode_text(bytes: &[u8]) -> String {
-    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8_lossy(rest).into_owned();
-    }
-    let utf16 = |rest: &[u8], big_endian: bool| -> String {
-        let units = rest.chunks(2).map(|pair| {
-            let (a, b) = (pair[0], pair.get(1).copied().unwrap_or(0));
-            if big_endian {
-                u16::from_be_bytes([a, b])
-            } else {
-                u16::from_le_bytes([a, b])
-            }
-        });
-        char::decode_utf16(units)
-            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect()
-    };
-    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        return utf16(rest, false);
-    }
-    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        return utf16(rest, true);
-    }
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => bytes.iter().map(|&b| windows_1252(b)).collect(),
-    }
+    delimited::Encoding::detect(bytes).decode(bytes)
 }
 
 /// The character a Windows-1252 byte stands for.
@@ -464,7 +470,7 @@ pub fn write_delimited(book: &Book, sheet: SheetId, delimiter: char) -> String {
     let Some(used) = book.used_range(sheet) else {
         return String::new();
     };
-    let mut text = delimited::write(
+    let mut text = zcel_core::delimited::write(
         (used.start.row..=used.end.row).map(|row| {
             (used.start.col..=used.end.col).map(move |col| {
                 let at = CellRef::new(row, col);
