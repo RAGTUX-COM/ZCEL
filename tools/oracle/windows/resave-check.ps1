@@ -8,7 +8,9 @@
 #   resaved/corpus/        each corpus file loaded and saved by zcel, unedited
 #   resaved/excel-oracle/  the same for the files Excel made
 #   zcel/                  the files write_files_for_excel makes (charts,
-#                          threads, header pictures, pivots edited by zcel)
+#                          threads, header pictures, pivots edited by zcel),
+#                          and the app's write_table_files_for_excel (tables
+#                          given header, totals and new rows by the grid)
 #   canary/broken.xlsx     a file with a truncated sheet, which must fail
 #   failed/                a copy of every file that did not open cleanly
 #   summary.txt            open-check's verdict on each file
@@ -42,6 +44,8 @@ try {
     $env:ZCEL_ORACLE_DIR = $Out
     cargo test --locked -q -p zcel_io --test excel_oracle -- --ignored write_files_for_excel
     if ($LASTEXITCODE) { throw 'write_files_for_excel failed' }
+    cargo test --locked -q -p zcel --bin zcel -- --ignored write_table_files_for_excel
+    if ($LASTEXITCODE) { throw 'write_table_files_for_excel failed' }
 
     # ---- The canary: a sheet cut off mid-way, which Excel must refuse -----
     # Without it, a check that stopped seeing repairs would pass everything.

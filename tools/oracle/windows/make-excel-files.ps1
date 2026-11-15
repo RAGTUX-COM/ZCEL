@@ -11,6 +11,9 @@
 #   charts-src.xlsx    two charts with Excel's style and colour parts
 #   chart-extras.xlsx  a column chart with data labels, a trendline, error
 #                      bars read from cells and a line on a secondary axis
+#   table-rows-*.xlsx  a table with cells under it, and the same after Excel
+#                      showed its totals row, added a row, hid and showed its
+#                      header row, and grew over a paste under it
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -425,4 +428,57 @@ $margin.HasDataLabels = $true
 $wb.SaveAs("$Out\chart-extras.xlsx", 51)
 $wb.Close($false)
 "chart-extras.xlsx"
+
+# ---- A table's header, totals and new rows moving the cells below ---------
+# A table with cells under it in its columns and beside them, formulas, names,
+# a conditional format and validation reading them, and a second table below;
+# then what Excel makes of it when the totals row is shown, a row is added at
+# the end (as Tab from the last cell does), the header row is hidden and shown
+# with the row above it taken, and two rows are pasted under it.
+function TableRowsSource {
+    $wb = $x.Workbooks.Add()
+    $d = $wb.Sheets(1); $d.Name = 'Data'
+    $cells = [ordered]@{
+        B2 = 'Name'; C2 = 'Qty'; B3 = 'a'; C3 = '1'; B4 = 'b'; C4 = '2'; B5 = 'c'; C5 = '3'
+        B6 = 'x6'; C7 = 'y7'; E6 = 'e6'; B9 = 'Code'; C9 = 'Size'; B10 = 'k'; C10 = '9'
+        H1 = 'p'; I1 = '7'; H2 = 'q'; I2 = '8'
+        F1 = '=B6&C7'; F2 = '=SUM(B6:C8)'; F3 = '=SUM(C3:C12)'; F4 = '=E6'; F5 = '=SUM(B6:E6)'
+        F7 = '=C3'
+    }
+    # Written before the tables are made, so none grows over them.
+    foreach ($k in $cells.Keys) { $d.Range($k).Formula = $cells[$k] }
+    $lo = $d.ListObjects.Add(1, $d.Range('B2:C5'), [Type]::Missing, 1); $lo.Name = 'T'
+    $u = $d.ListObjects.Add(1, $d.Range('B9:C10'), [Type]::Missing, 1); $u.Name = 'U'
+    # Typed beside the table, a calculated column joins it.
+    $d.Range('D2').Formula = 'Dbl'
+    $d.Range('D3').Formula = '=[@Qty]*2'
+    $d.Range('F6').Formula = '=SUM(T[Qty])'
+    $wb.Names.Add('Below', '=Data!$B$6') | Out-Null
+    $wb.Names.Add('Span', '=Data!$C$3:$C$12') | Out-Null
+    $fc = $d.Range('B6:C6').FormatConditions.Add(2, 0, '=B6<>""')
+    $fc.Interior.Color = 255
+    $d.Range('C7').Validation.Add(1, 1, 1, '0', '99') | Out-Null
+    $wb, $d, $lo
+}
+$wb, $d, $lo = TableRowsSource
+$wb.SaveAs("$Out\table-rows-src.xlsx", 51)
+$lo.ShowTotals = $true
+$wb.SaveAs("$Out\table-rows-totals.xlsx", 51)
+$wb.Close($false)
+$wb, $d, $lo = TableRowsSource
+$lo.ListRows.Add() | Out-Null
+$wb.SaveAs("$Out\table-rows-added.xlsx", 51)
+$wb.Close($false)
+$wb, $d, $lo = TableRowsSource
+$lo.ShowHeaders = $false
+$d.Range('B2').Formula = 'p2'
+$lo.ShowHeaders = $true
+$wb.SaveAs("$Out\table-rows-header.xlsx", 51)
+$wb.Close($false)
+$wb, $d, $lo = TableRowsSource
+$d.Range('H1:I2').Copy() | Out-Null
+$d.Paste($d.Range('B6'))
+$wb.SaveAs("$Out\table-rows-pasted.xlsx", 51)
+$wb.Close($false)
+"table-rows-src.xlsx, table-rows-totals.xlsx, table-rows-added.xlsx, table-rows-header.xlsx, table-rows-pasted.xlsx"
 $x.Quit()

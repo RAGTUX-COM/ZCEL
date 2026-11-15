@@ -31,6 +31,12 @@ enum Drag {
         target: CellRange,
         copy: bool,
     },
+    /// Dragging the resize handle of the table with id `table`; `target`
+    /// is the range releasing would resize it to.
+    TableResize {
+        table: u32,
+        target: CellRange,
+    },
     /// Dragging the selection by its edge to move it (or with Alt, copy
     /// it): `grab` is the dragged cell's offset within the selection and
     /// `target` where releasing would drop it.
@@ -806,6 +812,13 @@ impl Workbook {
             cx.notify();
             return;
         }
+        if let Drag::TableResize { table, .. } = self.drag {
+            if let Some(target) = self.state.table_resize_target(table, cell) {
+                self.drag = Drag::TableResize { table, target };
+                cx.notify();
+            }
+            return;
+        }
         if let Drag::Move { grab, copy, .. } = self.drag {
             let s = self.state.selection();
             let start = CellRef::new(
@@ -899,6 +912,9 @@ impl Workbook {
                 let copy = copy || alt;
                 self.refusable(cx, |s| s.move_selection(target.start, copy));
             }
+            Drag::TableResize { table, target } => {
+                self.table_command(cx, |s| s.drop_table_handle(table, target));
+            }
             Drag::Tab { sheet, target } => self.drop_tab(sheet, target, cx),
             Drag::Drawing { id, from, now, .. } if now != from => self.drop_drawing(id, now, cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
@@ -983,7 +999,10 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         if event.pressed_button != Some(MouseButton::Left) {
-            if matches!(self.drag, Drag::Fill { .. } | Drag::Move { .. }) {
+            if matches!(
+                self.drag,
+                Drag::Fill { .. } | Drag::Move { .. } | Drag::TableResize { .. }
+            ) {
                 cx.notify();
             }
             self.drag = Drag::None;
@@ -1731,6 +1750,7 @@ impl Workbook {
         let fill_target = match self.drag {
             Drag::Fill { target, .. } if target != selection => Some(target),
             Drag::Move { target, .. } if target != selection => Some(target),
+            Drag::TableResize { target, .. } => Some(target),
             _ => None,
         };
         // The array spilling over the active cell gets a thin outline.
@@ -1789,6 +1809,7 @@ impl Workbook {
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.note_marks((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
+                    .children(self.table_handles((grid_w, grid_h), cx))
                     .children(fill_handle),
             )
             // Over the drawings, which would otherwise cover them. Panes
@@ -2227,6 +2248,9 @@ impl Render for Workbook {
             )
             .when(matches!(self.drag, Drag::Fill { .. }), |d| {
                 d.cursor(CursorStyle::Crosshair)
+            })
+            .when(matches!(self.drag, Drag::TableResize { .. }), |d| {
+                d.cursor(CursorStyle::ResizeUpLeftDownRight)
             })
             .when(matches!(self.drag, Drag::Move { copy: true, .. }), |d| {
                 d.cursor(CursorStyle::DragCopy)

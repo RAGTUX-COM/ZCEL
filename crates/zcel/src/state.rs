@@ -2034,6 +2034,11 @@ impl GridState {
             (true, None) => Some(self.active.col),
             (_, origin) => origin,
         };
+        // From a table's last cell, Tab adds a row and goes to its start.
+        if forward && self.tab_into_new_row() {
+            self.tab_origin = origin;
+            return;
+        }
         self.select(
             self.step_out(self.active, 0, if forward { 1 } else { -1 }),
             false,
