@@ -346,6 +346,7 @@ impl GridState {
             .into_iter()
             .partition(|(sheet, at, _)| self.book.kept_formula(*sheet, *at).is_some());
         let (links, refusals) = (LinkStep::capture(self), self.refusal_count());
+        let drawings = super::drawings::DrawingStep::capture(self);
         self.change_tables(conditional.is_some(), |book, sheet| {
             if let Some(tables) = tables {
                 book.set_tables(tables);
@@ -370,6 +371,8 @@ impl GridState {
             moved = self.move_block(block, block.start.offset(i64::from(band.rows()), 0));
             (self.anchor, self.extent, self.active, self.tab_origin) = kept;
         }
+        let edit = zcel_core::LineEdit::insert(Axis::Rows, band.start.row, band.rows());
+        self.shift_cells_in_charts(drawings, &edit, (band.start.col, band.end.col), undo_len);
         self.merge_changes_since(undo_len);
         if moved.is_ok() && self.refusal_count() == refusals {
             let edit = zcel_core::LineEdit::insert(Axis::Rows, band.start.row, band.rows());

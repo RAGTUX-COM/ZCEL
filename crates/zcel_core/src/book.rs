@@ -382,6 +382,8 @@ pub struct RemovedSheet {
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
+    /// Charts on other sheets that read it, as they were.
+    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
 }
 
 impl RemovedSheet {
@@ -844,6 +846,7 @@ impl Book {
                 .into_iter()
                 .map(|(addr, kept)| (addr, CellInput::Kept(kept))),
         );
+        let charts = self.delete_sheet_in_charts(&old);
 
         for addr in &reader_addrs {
             let input = self
@@ -864,6 +867,7 @@ impl Book {
             index,
             data,
             readers,
+            charts,
         })
     }
 
@@ -878,6 +882,7 @@ impl Book {
             index,
             mut data,
             readers,
+            charts,
         } = removed;
         let sheet = data.id;
         if self.sheet_index(sheet).is_some() {
@@ -902,6 +907,7 @@ impl Book {
             self.write_cell_input(addr, &input);
             touched.push(addr);
         }
+        self.restore_charts(charts);
         self.recalculate(&touched);
     }
 

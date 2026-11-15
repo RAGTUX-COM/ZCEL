@@ -15,7 +15,7 @@ pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 pub use fit::{Fit, error_extents, fit};
 
 use crate::formula::{self, Expr};
-use crate::{Book, CellRange, CellValue, NumberFormat, SheetId, format_general};
+use crate::{Book, CellError, CellRange, CellValue, NumberFormat, SheetId, format_general};
 
 /// How the series of a plot share a category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -311,25 +311,11 @@ pub struct Chart {
 }
 
 impl Chart {
-    /// Every source of the chart.
-    fn sources_mut(&mut self) -> impl Iterator<Item = &mut Source> {
-        self.title
-            .iter_mut()
-            .chain(
-                self.plots
-                    .iter_mut()
-                    .flat_map(|p| &mut p.series)
-                    .flat_map(|s| {
-                        s.name
-                            .iter_mut()
-                            .chain(s.categories.iter_mut())
-                            .chain(s.values.iter_mut())
-                    }),
-            )
-    }
-
     /// The chart with each of its formulas put through `rewrite`, or
-    /// `None` if that changes none of them.
+    /// `None` if that changes none of them. A source whose cells are now
+    /// gone (its formula only `#REF!`) holds what Excel caches for one: a
+    /// name or title reads `#REF!`, values the single number 1, and
+    /// categories nothing.
     pub fn with_formulas(&self, rewrite: &dyn Fn(&str) -> String) -> Option<Self> {
         let mut chart = self.clone();
         let mut changed = false;
@@ -338,13 +324,32 @@ impl Chart {
             if new != *formula {
                 *formula = new;
                 changed = true;
+                return true;
+            }
+            false
+        };
+        let text = [Some(Datum::Text(CellError::Ref.to_string()))];
+        let number = [Some(Datum::Number(1.))];
+        let mut source = |source: &mut Option<Source>, gone: &[Option<Datum>]| {
+            let Some(source) = source else { return };
+            let Some(formula) = source.formula.as_mut() else {
+                return;
+            };
+            if apply(formula) && reads_nothing(formula) {
+                source.cached = gone.to_vec();
+                source.format = None;
             }
         };
+        source(&mut chart.title, &text);
+        for series in chart.plots.iter_mut().flat_map(|p| &mut p.series) {
+            source(&mut series.name, &text);
+            source(&mut series.categories, &[]);
+            source(&mut series.values, &number);
+        }
         chart
-            .sources_mut()
-            .filter_map(|s| s.formula.as_mut())
-            .for_each(&mut apply);
-        chart.other_formulas.iter_mut().for_each(|(_, f)| apply(f));
+            .other_formulas
+            .iter_mut()
+            .for_each(|(_, f)| _ = apply(f));
         changed.then_some(chart)
     }
 
@@ -363,6 +368,13 @@ impl Chart {
             .chain(self.other_formulas.iter().map(|(i, f)| (*i, f.as_str())))
             .collect()
     }
+}
+
+/// Whether a chart's formula reads no cells, its reference gone:
+/// `#REF!`, or `Data!#REF!`.
+pub fn reads_nothing(formula: &str) -> bool {
+    let gone = CellError::Ref.to_string();
+    formula == gone || formula.ends_with(&format!("!{gone}"))
 }
 
 impl Default for Chart {

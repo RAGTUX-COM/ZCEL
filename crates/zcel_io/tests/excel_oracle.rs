@@ -42,6 +42,10 @@
 //!   `state/tables.rs` compares them with zcel's edits, and
 //!   `write_table_files_for_excel` there writes zcel's for Excel to open.
 //!
+//! - `chart-ranges-src.xlsx` and `chart-ranges-*.xlsx`: two charts reading
+//!   cells on two sheets, and the same after Excel cut, cut over, cut to
+//!   another sheet, inserted and deleted cells they read and deleted a
+//!   sheet they read, from `tools/oracle/windows/make-chart-ranges.ps1`.
 //! - `protection.xlsx`: editable ranges under passwords of their own and
 //!   none, and a sheet where only unlocked cells may be selected, from
 //!   `tools/oracle/windows/make-protection.ps1`.
@@ -65,7 +69,7 @@ use std::sync::Arc;
 use zcel_core::chart::{AxisField, AxisPart, Chart, ChartType, SeriesPart, automatic_color};
 use zcel_core::{
     Anchor, Axis, Book, CellRange, CellRef, DrawingKind, Follows, LineEdit, Marker, Note,
-    PasswordHash, PivotLayout, PivotSubtotals,
+    PasswordHash, PivotLayout, PivotSubtotals, SheetId,
 };
 
 fn fixtures() -> PathBuf {
@@ -1286,6 +1290,141 @@ fn sparklines_are_spaced_by_date_as_excel_spaces_them() {
     assert_eq!(all.line_weight, Some(1.5));
 }
 
+/// Moves the cells of `range` on `from` to `to` on `sheet`, inputs only,
+/// as the cut and paste it stands for leaves them.
+fn move_cells(book: &mut Book, from: SheetId, range: CellRange, sheet: SheetId, to: CellRef) {
+    let moved = book.inputs_in(from, range);
+    let mut edits: Vec<(SheetId, CellRef, String)> = moved
+        .iter()
+        .map(|(at, _)| (from, *at, String::new()))
+        .collect();
+    for (at, input) in moved {
+        let landed = CellRef::new(
+            to.row + at.row - range.start.row,
+            to.col + at.col - range.start.col,
+        );
+        edits.push((sheet, landed, input.into_owned()));
+    }
+    book.apply(&edits);
+}
+
+/// An edit of a book, as a test makes it.
+type BookEdit = fn(&mut Book);
+
+/// Excel's edits of `chart-ranges-src.xlsx`, made by
+/// `tools/oracle/windows/make-chart-ranges.ps1`, each made the way the
+/// app makes it: the cells moved and the charts' ranges following.
+const CHART_RANGE_EDITS: [(&str, BookEdit); 6] = [
+    ("cut", |b| {
+        let d = b.sheet_by_name("Data").unwrap();
+        let range = CellRange::new(at("B1"), at("B5"));
+        move_cells(b, d, range, d, at("E1"));
+        b.move_chart_ranges(d, range, d, at("E1"));
+    }),
+    ("cut-over", |b| {
+        let d = b.sheet_by_name("Data").unwrap();
+        let range = CellRange::new(at("F1"), at("F1"));
+        move_cells(b, d, range, d, at("B1"));
+        b.move_chart_ranges(d, range, d, at("B1"));
+    }),
+    ("cut-away", |b| {
+        let d = b.sheet_by_name("Data").unwrap();
+        let o = b.sheet_by_name("Other").unwrap();
+        let range = CellRange::new(at("B1"), at("B5"));
+        move_cells(b, d, range, o, at("D1"));
+        b.move_chart_ranges(d, range, o, at("D1"));
+    }),
+    ("inserted", |b| {
+        let d = b.sheet_by_name("Data").unwrap();
+        move_cells(b, d, CellRange::new(at("B3"), at("B5")), d, at("B4"));
+        let edit = LineEdit::insert(Axis::Rows, 2, 1);
+        b.shift_cells_in_charts(d, &edit, (1, 1));
+    }),
+    ("deleted", |b| {
+        let d = b.sheet_by_name("Data").unwrap();
+        let edits: Vec<_> = (2..=5)
+            .map(|r| (d, at(&format!("B{r}")), String::new()))
+            .collect();
+        b.apply(&edits);
+        let edit = LineEdit::delete(Axis::Rows, 1, 4);
+        b.shift_cells_in_charts(d, &edit, (1, 1));
+    }),
+    ("sheet-deleted", |b| {
+        let o = b.sheet_by_name("Other").unwrap();
+        b.take_sheet(o).unwrap();
+    }),
+];
+
+/// Each formula of each chart part in the file, by part, with the
+/// content of the cache after it.
+fn chart_ranges(path: &Path) -> Vec<(String, Vec<(String, String)>)> {
+    let mut parts: Vec<String> = zip_names(path)
+        .into_iter()
+        .filter(|n| n.starts_with("xl/charts/chart") && n.ends_with(".xml"))
+        .collect();
+    parts.sort();
+    parts
+        .into_iter()
+        .map(|part| {
+            let xml = part_text(path, &part);
+            let mut out = Vec::new();
+            let mut rest = xml.as_str();
+            while let Some(at) = rest.find("<c:f>") {
+                rest = &rest[at + 5..];
+                let end = rest.find("</c:f>").unwrap();
+                let formula = rest[..end].to_owned();
+                rest = &rest[end + 6..];
+                let cache = ["<c:numCache>", "<c:strCache>"]
+                    .iter()
+                    .find(|open| rest.starts_with(**open))
+                    .map(|open| {
+                        let close = open.replace('<', "</");
+                        let inner = &rest[open.len()..];
+                        inner[..inner.find(&close).unwrap()].to_owned()
+                    })
+                    .unwrap_or_default();
+                out.push((formula, cache));
+            }
+            (part, out)
+        })
+        .collect()
+}
+
+/// Chart ranges follow cells cut, cut over, cut to another sheet, and
+/// moved by Insert and Delete Cells, and a deleted sheet's become
+/// `#REF!`, as Excel 365 for Windows rewrote the same charts' parts, with
+/// the caches Excel writes after them. Excel leaves the caches of a chart
+/// on a sheet not shown as they were when its cells are lost, until it
+/// draws the chart; zcel's are those Excel writes once it has.
+#[test]
+fn charts_follow_moved_and_lost_cells_as_in_excel() {
+    let source = fixtures().join("chart-ranges-src.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    for (name, edit) in CHART_RANGE_EDITS {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        edit(&mut book);
+        let out = dir.path().join(format!("{name}.xlsx"));
+        let sheet = book.first_sheet();
+        zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+        let theirs = chart_ranges(&fixtures().join(format!("chart-ranges-{name}.xlsx")));
+        let ours = chart_ranges(&out);
+        assert_eq!(ours.len(), theirs.len(), "{name}");
+        for ((part, ours), (_, theirs)) in ours.iter().zip(&theirs) {
+            let formulas =
+                |r: &[(String, String)]| r.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>();
+            assert_eq!(formulas(ours), formulas(theirs), "{name} {part}");
+            let stale = part.ends_with("chart2.xml") && ["cut-over", "deleted"].contains(&name);
+            if !stale {
+                assert_eq!(ours, theirs, "{name} {part}");
+            }
+        }
+        // Saved again over that file, nothing more changes.
+        let again = dir.path().join(format!("{name}-again.xlsx"));
+        zcel_io::save_as(&book, sheet, &again, Some(&out)).unwrap();
+        assert_eq!(chart_ranges(&again), ours, "{name}");
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -1556,6 +1695,27 @@ fn write_files_for_excel() {
     let again = out.join("sheet-copy-saved-twice.xlsx");
     zcel_io::save_as(&book, sheet, &again, Some(&first)).unwrap();
     std::fs::remove_file(first).unwrap();
+
+    // Excel's charts, their cells cut, cut over, cut to another sheet,
+    // inserted and deleted, and a sheet they read deleted.
+    let source = fixtures().join("chart-ranges-src.xlsx");
+    for (name, edit) in CHART_RANGE_EDITS {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        edit(&mut book);
+        let sheet = book.first_sheet();
+        let path = out.join(format!("chart-ranges-{name}.xlsx"));
+        zcel_io::save_as(&book, sheet, &path, Some(&source)).unwrap();
+    }
+    // Categories lost under a paste, which Excel itself moves out of
+    // `c:cat` into an extension, and rows deleted under every range.
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let d = book.sheet_by_name("Data").unwrap();
+    let range = CellRange::new(at("H1"), at("H5"));
+    book.move_chart_ranges(d, range, d, at("A1"));
+    book.edit_lines(d, LineEdit::delete(Axis::Rows, 1, 4))
+        .unwrap();
+    let path = out.join("chart-ranges-all-lost.xlsx");
+    zcel_io::save_as(&book, d, &path, Some(&source)).unwrap();
 
     // Excel's charts, edited across saves.
     for (name, edit) in CHART_EDITS {
