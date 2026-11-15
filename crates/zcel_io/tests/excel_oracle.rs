@@ -68,6 +68,11 @@
 //!   option of Excel's Edit Formatting Rule dialog set, and `cf-bars.xlsx`:
 //!   data bars with every axis setting, lengths, ends and direction, whose
 //!   pictures Excel drew, from `tools/oracle/windows/make-cond-formats.ps1`.
+//! - `rich-edit.xlsx`: cells before (column A) and after (column B) Excel
+//!   formatted, typed into and replaced some of their characters, from
+//!   `tools/oracle/windows/make-rich-edit.ps1`;
+//!   `characters_edited_in_the_cell_take_the_fonts_excel_gives_them` in
+//!   the app's `state/rich.rs` makes the same edits in the cell editor.
 //!
 //! All but the threads and tables are compared with zcel here, in every
 //! test run. The last
@@ -3096,6 +3101,100 @@ fn write_files_for_excel() {
         )
         .unwrap();
         zcel_io::save(&book, sheet, &out.join("cf-menu-bar.xlsx")).unwrap();
+    }
+    {
+        // Rich text as zcel's cell editor commits it: the cell in its first
+        // character's font, and runs in whole fonts of their own (family and
+        // size written, colours in RGB) where they differ from it, raised and
+        // lowered ones among them. The app's `write_rich_edit_files_for_excel`
+        // writes the editor's own saves of `rich-edit.xlsx`.
+        use zcel_core::{
+            CellInput, Color, FontFamily, FontSize, RichText, RunFont, StylePatch, TextRun,
+            Underline, VertAlign,
+        };
+        let font = |change: fn(&mut RunFont)| {
+            let mut font = RunFont {
+                family: Some(FontFamily::named("Calibri")),
+                size: Some(FontSize::from_points(11.)),
+                ..RunFont::default()
+            };
+            change(&mut font);
+            Some(font)
+        };
+        let run = |text: &str, font: Option<RunFont>| TextRun {
+            text: text.to_owned(),
+            font,
+        };
+        let cells = [
+            (
+                "A1",
+                vec![run("Hello", None), run(" world", font(|_| {}))],
+                true,
+            ),
+            (
+                "A2",
+                vec![
+                    run("E = mc", None),
+                    run("2", font(|f| f.vert_align = VertAlign::Superscript)),
+                    run(" ", None),
+                    run(
+                        "red",
+                        font(|f| {
+                            f.family = Some(FontFamily::named("Arial"));
+                            f.size = Some(FontSize::from_points(14.));
+                            f.italic = true;
+                            f.underline = Underline::Single;
+                            f.strikethrough = true;
+                            f.color = Some(Color::rgb(0xFF0000));
+                        }),
+                    ),
+                ],
+                false,
+            ),
+            (
+                "A3",
+                vec![
+                    run("H", None),
+                    run("2", font(|f| f.vert_align = VertAlign::Subscript)),
+                    run("O", None),
+                ],
+                false,
+            ),
+            // Text that reads as a number, kept text by its apostrophe.
+            ("A4", vec![run("1", None), run("2", font(|_| {}))], true),
+            (
+                "A5",
+                vec![
+                    run("Hello ", None),
+                    run(
+                        "world",
+                        font(|f| {
+                            f.size = Some(FontSize::from_points(16.));
+                            f.color = Some(Color::rgb(0x0070C0));
+                        }),
+                    ),
+                ],
+                false,
+            ),
+        ];
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (cell, runs, bold) in cells {
+            let rich = RichText {
+                runs,
+                phonetic: String::new(),
+            };
+            book.apply_inputs(&[(s, at(cell), CellInput::Rich(rich))]);
+            if bold {
+                let patch = StylePatch {
+                    bold: Some(true),
+                    ..StylePatch::default()
+                };
+                book.set_style(s, CellRange::single(at(cell)), patch);
+            }
+        }
+        assert_eq!(book.input(s, at("A4")).as_deref(), Some("'12"));
+        zcel_io::save(&book, s, &out.join("rich-made.xlsx")).unwrap();
     }
     println!("wrote {}", out.display());
 }

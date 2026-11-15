@@ -2045,10 +2045,23 @@ impl Workbook {
             ),
         };
         let style = self.state.style_at(active);
-        let text = styling::styled_text(
-            self.text_view(Surface::Cell, styling::line_px(&style), window, cx),
-            &style,
-        );
+        // Text in runs draws each run in its own font, on lines as tall as
+        // their tallest run; plain text in the cell's.
+        let text = match self.state.editor().and_then(|e| e.buffer.rich_text()) {
+            Some(runs) => {
+                let line_h = styling::line_px(&style).max(rich::rich_height(
+                    &runs,
+                    &style,
+                    None,
+                    &mut rich::WindowMeasure(window),
+                ));
+                self.text_view(Surface::Cell, line_h, window, cx)
+            }
+            None => styling::styled_text(
+                self.text_view(Surface::Cell, styling::line_px(&style), window, cx),
+                &style,
+            ),
+        };
         Some(
             div()
                 .absolute()

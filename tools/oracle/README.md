@@ -117,6 +117,7 @@ pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
+pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
@@ -167,6 +168,10 @@ compares zcel's edits with them.
 `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
 `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and
 `sparkline-styles.xlsx` (a group in each of the gallery's 36 styles) there.
+**make-rich-edit** writes `rich-edit.xlsx` there: cells in column A, and
+in B the same after Excel formatted, typed into or replaced some of
+their characters through `Characters(start, length)`, and prints each
+B's runs as Excel reads them.
 **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks
 for a range's password; `-File` and `-Shift 2` run it on zcel's

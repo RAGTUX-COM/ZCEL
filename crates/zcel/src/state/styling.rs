@@ -91,7 +91,7 @@ impl GridState {
     }
 
     /// A cell's own style, without conditional formats.
-    fn own_style(&self, at: CellRef) -> CellStyle {
+    pub(super) fn own_style(&self, at: CellRef) -> CellStyle {
         self.book.style_at(self.sheet, at)
     }
 
@@ -142,8 +142,30 @@ impl GridState {
     }
 
     /// Switches a font attribute for the whole selection: off when the
-    /// active cell has it, otherwise on.
+    /// active cell has it, otherwise on. While text is edited it switches
+    /// it for the selected characters, off when the first has it.
     pub fn toggle_font(&mut self, attr: FontToggle) {
+        if let Some(font) = self.entry_font() {
+            let on = match attr {
+                FontToggle::Bold => !font.bold,
+                FontToggle::Italic => !font.italic,
+                FontToggle::Underline => font.underline == zcel_core::Underline::None,
+                FontToggle::Strikethrough => !font.strikethrough,
+            };
+            self.restyle_entry(|f| match attr {
+                FontToggle::Bold => f.bold = on,
+                FontToggle::Italic => f.italic = on,
+                FontToggle::Underline => {
+                    f.underline = if on {
+                        zcel_core::Underline::Single
+                    } else {
+                        zcel_core::Underline::None
+                    };
+                }
+                FontToggle::Strikethrough => f.strikethrough = on,
+            });
+            return;
+        }
         let style = self.own_style(self.active);
         let mut patch = StylePatch::default();
         match attr {
@@ -185,16 +207,26 @@ impl GridState {
         });
     }
 
-    /// Sets (or with `None`, resets) the selection's font family.
+    /// Sets (or with `None`, resets) the selection's font family, or while
+    /// text is edited the selected characters'.
     pub fn set_font_family(&mut self, family: Option<FontFamily>) {
+        let default = self.book.default_font().family;
+        if self.restyle_entry(|f| f.family = Some(family.unwrap_or(default))) {
+            return;
+        }
         self.set_style(StylePatch {
             font_family: Some(family),
             ..StylePatch::default()
         });
     }
 
-    /// Sets (or with `None`, resets) the selection's font size.
+    /// Sets (or with `None`, resets) the selection's font size, or while
+    /// text is edited the selected characters'.
     pub fn set_font_size(&mut self, size: Option<FontSize>) {
+        let default = self.book.default_font().size;
+        if self.restyle_entry(|f| f.size = Some(size.unwrap_or(default))) {
+            return;
+        }
         self.set_style(StylePatch {
             font_size: Some(size),
             ..StylePatch::default()
@@ -204,6 +236,9 @@ impl GridState {
     /// The active cell's font size in points, the default font's when it
     /// has none of its own.
     pub fn active_font_points(&self) -> f32 {
+        if let Some(size) = self.entry_font().and_then(|f| f.size) {
+            return size.points();
+        }
         self.book
             .default_font()
             .points_of(self.own_style(self.active).font_size)
@@ -226,8 +261,12 @@ impl GridState {
         }
     }
 
-    /// Sets (or with `None`, resets) the selection's text colour.
+    /// Sets (or with `None`, resets) the selection's text colour, or while
+    /// text is edited the selected characters'.
     pub fn set_font_color(&mut self, color: Option<Color>) {
+        if self.restyle_entry(|f| f.color = color) {
+            return;
+        }
         self.set_style(StylePatch {
             font_color: Some(color),
             ..StylePatch::default()
@@ -413,15 +452,28 @@ mod tests {
     }
 
     #[test]
-    fn styling_commits_the_edit_in_progress() {
+    fn styling_commits_a_formula_being_typed_but_not_text() {
         let mut s = state();
-        s.type_text("hello");
+        s.type_text("=1+1");
         s.toggle_font(FontToggle::Bold);
-        assert_eq!(s.input(at("A1")).as_deref(), Some("hello"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=1+1"));
         assert!(s.style_at(at("A1")).bold);
         s.undo();
         assert!(!s.style_at(at("A1")).bold);
-        assert_eq!(s.input(at("A1")).as_deref(), Some("hello"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=1+1"));
+        // Text being typed stays an entry, and Bold is for what is typed
+        // next, as in Excel; other formats commit it.
+        s.select(at("B1"), false);
+        s.type_text("hello");
+        s.toggle_font(FontToggle::Bold);
+        assert!(s.editor().is_some());
+        s.type_text(" you");
+        s.align(HAlign::Center);
+        assert!(s.editor().is_none());
+        let runs = s.book.rich_text(s.sheet(), at("B1")).unwrap();
+        assert_eq!(runs.runs[1].text, " you");
+        assert!(runs.runs[1].font.as_ref().unwrap().bold);
+        assert_eq!(s.style_at(at("B1")).h_align, HAlign::Center);
     }
 
     #[test]

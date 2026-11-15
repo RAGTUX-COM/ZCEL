@@ -3,7 +3,7 @@
 //! lowered), as spreadsheet files keep it. A run with no font of its own
 //! takes the cell's.
 
-use crate::style::{CellStyle, Color, FontFamily, FontSize, Underline};
+use crate::style::{CellStyle, Color, DefaultFont, FontFamily, FontSize, Underline};
 
 /// Whether a run sits on the line, above it or below it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -35,7 +35,7 @@ impl VertAlign {
 }
 
 /// A run's own font: what it sets, the rest being the cell's.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RunFont {
     pub family: Option<FontFamily>,
     pub size: Option<FontSize>,
@@ -54,14 +54,14 @@ pub struct RunFont {
 }
 
 /// One run of text and its font; `None` takes the cell's font.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TextRun {
     pub text: String,
     pub font: Option<RunFont>,
 }
 
 /// A text value in runs.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RichText {
     pub runs: Vec<TextRun>,
     /// Phonetic guides (`<rPh>` and `<phoneticPr>`) as a file wrote them,
@@ -108,6 +108,22 @@ impl RichText {
 }
 
 impl RunFont {
+    /// The font of a cell drawn in `style`, as a run's: its family and
+    /// size, or `default`'s where it has none, its emphasis and colour.
+    pub fn of_cell(style: &CellStyle, default: &DefaultFont) -> Self {
+        Self {
+            family: Some(style.font_family.unwrap_or(default.family)),
+            size: Some(style.font_size.unwrap_or(default.size)),
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline,
+            strikethrough: style.strikethrough,
+            color: style.font_color,
+            vert_align: VertAlign::Baseline,
+            file_extras: String::new(),
+        }
+    }
+
     /// The cell's `style` with this run's font over it: the family, size,
     /// emphasis and colour the run's text is drawn in.
     pub fn over(&self, style: &CellStyle) -> CellStyle {

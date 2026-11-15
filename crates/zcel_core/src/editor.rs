@@ -5,8 +5,18 @@
 //! the moving end of the selection; the anchor, when there is one, is
 //! the end that stays put. Text may hold `\n`: Home, End and the line
 //! moves work within lines.
+//!
+//! A cell's text may also carry fonts in runs, as rich text does: then
+//! every edit keeps the runs around it, typed text taking the font of the
+//! character before it (or of the first it replaces), as in Excel.
 
 use std::ops::Range;
+
+use crate::rich::{RichText, RunFont, TextRun};
+
+/// A run of the text: its length in bytes and its font, `None` being the
+/// cell's.
+type Span = (usize, Option<RunFont>);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextBuffer {
@@ -14,6 +24,12 @@ pub struct TextBuffer {
     cursor: usize,
     /// The fixed end of the selection, when text is selected.
     anchor: Option<usize>,
+    /// The text's fonts in runs that add up to its length, once it has
+    /// been given any; `None` for plain text.
+    runs: Option<Vec<Span>>,
+    /// The font the next text typed takes, set by a font change with
+    /// nothing selected; moving the caret drops it.
+    typing: Option<Option<RunFont>>,
 }
 
 /// What kind of character a word boundary separates.
@@ -43,7 +59,146 @@ impl TextBuffer {
             text,
             cursor,
             anchor: None,
+            runs: None,
+            typing: None,
         }
+    }
+
+    /// A buffer holding `rich`'s text in its runs, with the caret at the
+    /// end. Phonetic guides are not carried.
+    pub fn rich(rich: &RichText) -> Self {
+        let mut b = Self::new(rich.text());
+        let mut runs: Vec<Span> = rich
+            .runs
+            .iter()
+            .map(|r| (r.text.len(), r.font.clone()))
+            .collect();
+        normalize(&mut runs);
+        b.runs = Some(runs);
+        b
+    }
+
+    /// Whether the text carries fonts in runs.
+    pub fn is_rich(&self) -> bool {
+        self.runs.is_some()
+    }
+
+    /// The text in its runs, when it carries any: neighbours in the same
+    /// font joined, empty runs left out.
+    pub fn rich_text(&self) -> Option<RichText> {
+        let runs = self.runs.as_ref()?;
+        let mut at = 0;
+        let runs = runs
+            .iter()
+            .map(|(len, font)| {
+                let text = self.text[at..at + len].to_owned();
+                at += len;
+                TextRun {
+                    text,
+                    font: font.clone(),
+                }
+            })
+            .collect();
+        Some(RichText {
+            runs,
+            phonetic: String::new(),
+        })
+    }
+
+    /// The runs with their byte ranges; none for plain text.
+    pub fn spans(&self) -> Vec<(Range<usize>, Option<&RunFont>)> {
+        let mut at = 0;
+        self.runs
+            .iter()
+            .flatten()
+            .map(|(len, font)| {
+                let range = at..at + len;
+                at = range.end;
+                (range, font.as_ref())
+            })
+            .collect()
+    }
+
+    /// The font of the character starting at byte `pos` (`None`: the
+    /// cell's, or past the end).
+    pub fn font_at(&self, pos: usize) -> Option<&RunFont> {
+        let mut at = 0;
+        for (len, font) in self.runs.iter().flatten() {
+            if pos < at + len {
+                return font.as_ref();
+            }
+            at += len;
+        }
+        None
+    }
+
+    /// The font text put in at `range` takes: that of the first character
+    /// it replaces, or with nothing replaced that of the character before
+    /// it (of the first, at the start), as Excel types.
+    fn font_for(&self, range: &Range<usize>) -> Option<RunFont> {
+        if let Some(font) = &self.typing {
+            return font.clone();
+        }
+        let pos = if range.is_empty() && range.start > 0 {
+            self.text[..range.start]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i)
+        } else {
+            range.start
+        };
+        self.font_at(pos).cloned()
+    }
+
+    /// The font typing would put in now, which a font change starts from:
+    /// the first selected character's, else the one typing at the caret
+    /// takes. `None` is the cell's.
+    pub fn typing_font(&self) -> Option<RunFont> {
+        let range = self.selection().unwrap_or(self.cursor..self.cursor);
+        self.font_for(&range)
+    }
+
+    /// Changes the fonts of the selected text with `f`, which is given
+    /// each run's font (`None`: the cell's) and returns the new one. With
+    /// nothing selected it changes the font the next typing takes. Either
+    /// way the text carries runs from now on.
+    pub fn restyle(&mut self, f: impl Fn(Option<&RunFont>) -> Option<RunFont>) {
+        let len = self.text.len();
+        if self.runs.is_none() {
+            self.runs = Some(if len == 0 {
+                Vec::new()
+            } else {
+                vec![(len, None)]
+            });
+        }
+        let Some(range) = self.selection() else {
+            let font = f(self.typing_font().as_ref());
+            self.typing = Some(font);
+            return;
+        };
+        let runs = self.runs.as_mut().expect("rich");
+        let start = split(runs, range.start);
+        let end = split(runs, range.end);
+        for span in &mut runs[start..end] {
+            span.1 = f(span.1.as_ref());
+        }
+        normalize(runs);
+    }
+
+    /// Replaces the bytes in `range` with `s`, keeping the runs around
+    /// them; `s` takes the font typing there takes.
+    fn splice(&mut self, range: Range<usize>, s: &str) {
+        let font = self.runs.is_some().then(|| self.font_for(&range));
+        let emptied = s.is_empty() && !range.is_empty() && range == (0..self.text.len());
+        if let (Some(font), Some(runs)) = (font, &mut self.runs) {
+            let start = split(runs, range.start);
+            let end = split(runs, range.end);
+            runs.splice(start..end, [(s.len(), font.clone())]);
+            normalize(runs);
+            // Text typed after all of it is deleted takes its font.
+            self.typing = emptied.then_some(font);
+        }
+        self.text.replace_range(range, s);
     }
 
     pub fn text(&self) -> &str {
@@ -93,17 +248,20 @@ impl TextBuffer {
             self.anchor = None;
         }
         self.cursor = pos;
+        self.typing = None;
     }
 
     /// Selects `range`, with the caret at its end.
     pub fn select(&mut self, range: Range<usize>) {
         self.anchor = Some(self.boundary(range.start));
         self.cursor = self.boundary(range.end);
+        self.typing = None;
     }
 
     pub fn select_all(&mut self) {
         self.anchor = Some(0);
         self.cursor = self.text.len();
+        self.typing = None;
     }
 
     /// Selects the word around `pos` (a double-click): a run of letters,
@@ -147,7 +305,7 @@ impl TextBuffer {
     /// # Panics
     /// If `range` does not lie on `char` boundaries within the text.
     pub fn replace(&mut self, range: Range<usize>, s: &str) {
-        self.text.replace_range(range.clone(), s);
+        self.splice(range.clone(), s);
         self.cursor = range.start + s.len();
         self.anchor = None;
     }
@@ -159,7 +317,7 @@ impl TextBuffer {
             return;
         }
         let prev = self.prev_boundary();
-        self.text.replace_range(prev..self.cursor, "");
+        self.splice(prev..self.cursor, "");
         self.cursor = prev;
     }
 
@@ -170,7 +328,7 @@ impl TextBuffer {
             return;
         }
         let next = self.next_boundary();
-        self.text.replace_range(self.cursor..next, "");
+        self.splice(self.cursor..next, "");
     }
 
     /// Deletes the selection, or back to the start of the word before the
@@ -370,6 +528,39 @@ impl TextBuffer {
     }
 }
 
+/// Makes `pos` a boundary between runs, and returns the index of the run
+/// starting there (the runs' count at the end).
+fn split(runs: &mut Vec<Span>, pos: usize) -> usize {
+    let mut at = 0;
+    for i in 0..runs.len() {
+        if at == pos {
+            return i;
+        }
+        let len = runs[i].0;
+        if pos < at + len {
+            let font = runs[i].1.clone();
+            runs[i].0 = pos - at;
+            runs.insert(i + 1, (at + len - pos, font));
+            return i + 1;
+        }
+        at += len;
+    }
+    runs.len()
+}
+
+/// Drops empty runs and joins neighbours in the same font.
+fn normalize(runs: &mut Vec<Span>) {
+    runs.retain(|(len, _)| *len > 0);
+    runs.dedup_by(|next, prev| {
+        if next.1 == prev.1 {
+            prev.0 += next.0;
+            true
+        } else {
+            false
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,6 +681,133 @@ mod tests {
         b.move_to(6, false);
         b.move_word(false, false);
         assert_eq!(b.cursor(), 5); // just the newline
+    }
+
+    fn bold() -> Option<RunFont> {
+        Some(RunFont {
+            bold: true,
+            ..RunFont::default()
+        })
+    }
+
+    fn runs(b: &TextBuffer) -> Vec<(String, bool)> {
+        b.rich_text()
+            .unwrap()
+            .runs
+            .into_iter()
+            .map(|r| (r.text, r.font.is_some_and(|f| f.bold)))
+            .collect()
+    }
+
+    fn pairs(v: &[(&str, bool)]) -> Vec<(String, bool)> {
+        v.iter().map(|(t, b)| ((*t).to_owned(), *b)).collect()
+    }
+
+    #[test]
+    fn a_font_change_applies_to_the_selection_only() {
+        let mut b = TextBuffer::new("Hello world");
+        assert!(!b.is_rich());
+        b.select(0..5);
+        b.restyle(|_| bold());
+        assert_eq!(runs(&b), pairs(&[("Hello", true), (" world", false)]));
+        // Unbolding part of the bold run splits it; unbolding the rest joins
+        // the runs again.
+        b.select(2..5);
+        b.restyle(|_| None);
+        assert_eq!(runs(&b), pairs(&[("He", true), ("llo world", false)]));
+        b.select(0..2);
+        b.restyle(|_| None);
+        assert_eq!(runs(&b), pairs(&[("Hello world", false)]));
+    }
+
+    #[test]
+    fn typing_takes_the_font_of_the_character_before_as_in_excel() {
+        // Excel's Characters(3, 0).Insert("XY") in a bold "Hello" is bold,
+        // as is "!" after it; ">" at the start takes the first character's
+        // font; "Bye" over the bold "Hello" is bold.
+        let mut b = TextBuffer::new("Hello world");
+        b.select(0..5);
+        b.restyle(|_| bold());
+        b.move_to(2, false);
+        b.insert("XY");
+        b.move_to(7, false);
+        b.insert("!");
+        assert_eq!(runs(&b), pairs(&[("HeXYllo!", true), (" world", false)]));
+        b.move_to(0, false);
+        b.insert(">");
+        assert_eq!(runs(&b), pairs(&[(">HeXYllo!", true), (" world", false)]));
+        b.select(0..9);
+        b.insert("Bye");
+        assert_eq!(runs(&b), pairs(&[("Bye", true), (" world", false)]));
+        // After the plain space, typing is plain.
+        b.move_to(4, false);
+        b.insert("big ");
+        assert_eq!(runs(&b), pairs(&[("Bye", true), (" big world", false)]));
+    }
+
+    #[test]
+    fn a_font_change_with_nothing_selected_is_what_typing_takes_until_the_caret_moves() {
+        let mut b = TextBuffer::new("ab");
+        b.restyle(|_| bold());
+        assert_eq!(b.typing_font(), bold());
+        b.insert("C");
+        b.insert("D");
+        assert_eq!(runs(&b), pairs(&[("ab", false), ("CD", true)]));
+        b.restyle(|_| None);
+        b.move_left();
+        b.move_right();
+        b.insert("e");
+        assert_eq!(runs(&b), pairs(&[("ab", false), ("CDe", true)]));
+        // Deleting everything keeps the font for what is typed next.
+        b.select_all();
+        b.backspace();
+        b.insert("x");
+        assert_eq!(runs(&b), pairs(&[("x", false)]));
+        assert_eq!(b.spans().len(), 1);
+    }
+
+    #[test]
+    fn deleting_keeps_the_runs_around_it() {
+        let mut b = TextBuffer::rich(&RichText {
+            runs: vec![
+                TextRun {
+                    text: "H".into(),
+                    font: None,
+                },
+                TextRun {
+                    text: "2".into(),
+                    font: bold(),
+                },
+                TextRun {
+                    text: "O".into(),
+                    font: None,
+                },
+            ],
+            phonetic: String::new(),
+        });
+        b.move_to(2, false);
+        b.backspace();
+        assert_eq!(runs(&b), pairs(&[("HO", false)]));
+        assert_eq!(b.text(), "HO");
+        let mut b = TextBuffer::rich(&RichText {
+            runs: vec![
+                TextRun {
+                    text: "ab".into(),
+                    font: bold(),
+                },
+                TextRun {
+                    text: "cd".into(),
+                    font: None,
+                },
+            ],
+            phonetic: String::new(),
+        });
+        b.move_to(1, false);
+        b.delete();
+        b.delete();
+        assert_eq!(runs(&b), pairs(&[("a", true), ("d", false)]));
+        assert_eq!(b.font_at(0), bold().as_ref());
+        assert_eq!(b.font_at(1), None);
     }
 
     #[test]

@@ -347,7 +347,7 @@ pub fn save_with(
                 .zip(&file_ids)
                 .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
                 .collect();
-            let generated = write_xlsx(book, &keep_notes)?;
+            let generated = write_xlsx(book, &keep_notes, merged)?;
             let package = match &original {
                 Some(original) => {
                     // Merging inflates the original's parts too.
@@ -1258,7 +1258,7 @@ fn natural_row_points(size: zcel_core::FontSize) -> f32 {
 /// into the file a book came from merges this into that file.
 /// `keep_notes[i]` says the i-th sheet keeps the comment parts of the file
 /// saved into, so its notes and threads are not written.
-fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
+fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
     // The book's default font is the format of cells with no style, and
     // what every other format's text is in unless it says otherwise.
@@ -1505,7 +1505,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
-    let bytes = rich::with_rich_strings(&bytes, &riches)?;
+    let bytes = rich::with_rich_strings(&bytes, &riches, themed)?;
     // The writer has no hidden flag or comment for names.
     let details: Vec<package::NameDetails> = book
         .names()
