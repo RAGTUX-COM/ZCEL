@@ -3,10 +3,13 @@
 //! rule's value and format, the panel listing a sheet's rules, and the data
 //! bars and icons cells draw.
 
+use std::borrow::Cow;
+
 use gpui::{
     App, Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString,
     Window, actions, div, prelude::*, px, rgb,
 };
+use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Border, BorderStyle, CellRef, CellStyle, CellValue, Color, Comparison, ConditionalRule,
     DataBar, IconSet, IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold,
@@ -154,8 +157,9 @@ impl Pending {
 
     /// The bar's view of an existing rule: what kind it is, the texts of
     /// its values and its period, or `None` for rules the bar cannot
-    /// edit (scales, bars, icon sets, blanks and errors).
-    fn of(rule: &Rule) -> Option<(Self, String, String, usize)> {
+    /// edit (scales, bars, icon sets, blanks and errors). Formulas are
+    /// shown in `locale`.
+    fn of(rule: &Rule, locale: FormulaLocale) -> Option<(Self, String, String, usize)> {
         let typed = |formula: &str| -> String {
             // A quoted string reads back as the text; anything else as a
             // formula, unless it is a plain number or boolean.
@@ -164,7 +168,7 @@ impl Pending {
             }
             match CellValue::parse_input(formula) {
                 Some(CellValue::Number(_) | CellValue::Bool(_)) => formula.to_owned(),
-                _ => format!("={formula}"),
+                _ => format!("={}", locale.localize(formula)),
             }
         };
         Some(match rule {
@@ -175,7 +179,12 @@ impl Pending {
                 0,
             ),
             Rule::Text { op, text } => (Self::Text(*op), text.clone(), String::new(), 0),
-            Rule::Expression(f) => (Self::Formula, format!("={f}"), String::new(), 0),
+            Rule::Expression(f) => (
+                Self::Formula,
+                format!("={}", locale.localize(f)),
+                String::new(),
+                0,
+            ),
             Rule::Top {
                 bottom,
                 percent,
@@ -232,16 +241,22 @@ impl Pending {
         }
     }
 
-    /// The rule for the values typed.
-    fn rule(self, first: &str, second: &str, period: TimePeriod) -> Result<Rule, String> {
+    /// The rule for the values typed, formulas in `locale`.
+    fn rule(
+        self,
+        first: &str,
+        second: &str,
+        period: TimePeriod,
+        locale: FormulaLocale,
+    ) -> Result<Rule, String> {
         let first = first.trim();
         Ok(match self {
             Self::Compare(op) => Rule::CellIs {
                 op,
-                value: comparand(first)?,
+                value: comparand(first, locale)?,
                 second: op
                     .is_range()
-                    .then(|| comparand(second.trim()))
+                    .then(|| comparand(second.trim(), locale))
                     .transpose()?,
             },
             Self::Text(op) => Rule::Text {
@@ -253,7 +268,7 @@ impl Pending {
                 if f.is_empty() {
                     return Err("Type a formula that is true for the cells to format".into());
                 }
-                Rule::Expression(f.to_owned())
+                Rule::Expression(locale.delocalize(f).into_owned())
             }
             Self::Top { bottom, percent } => Rule::Top {
                 bottom,
@@ -277,17 +292,35 @@ impl Pending {
 
 /// A value typed for a comparison, as a formula: `=…` is a formula,
 /// numbers and booleans stand for themselves and anything else is text.
-fn comparand(typed: &str) -> Result<String, String> {
+/// A formula is typed in `locale`.
+fn comparand(typed: &str, locale: FormulaLocale) -> Result<String, String> {
     if typed.is_empty() {
         return Err("Type a value to compare with".into());
     }
     if let Some(f) = typed.strip_prefix('=') {
-        return Ok(f.trim().to_owned());
+        return Ok(locale.delocalize(f.trim()).into_owned());
     }
     Ok(match CellValue::parse_input(typed) {
         Some(CellValue::Number(n)) => zcel_core::format_general(n),
         Some(CellValue::Bool(b)) => if b { "TRUE" } else { "FALSE" }.to_owned(),
         _ => format!("\"{}\"", typed.replace('"', "\"\"")),
+    })
+}
+
+/// `rule` with its formulas as `locale` writes them, for the rules list.
+fn localized(rule: &Rule, locale: FormulaLocale) -> Cow<'_, Rule> {
+    if locale.is_invariant() {
+        return Cow::Borrowed(rule);
+    }
+    let local = |f: &str| locale.localize(f).into_owned();
+    Cow::Owned(match rule {
+        Rule::CellIs { op, value, second } => Rule::CellIs {
+            op: *op,
+            value: local(value),
+            second: second.as_deref().map(local),
+        },
+        Rule::Expression(f) => Rule::Expression(local(f)),
+        _ => return Cow::Borrowed(rule),
     })
 }
 
@@ -626,7 +659,8 @@ impl Workbook {
         let Some(rule) = self.state.conditional_rules().get(index).cloned() else {
             return;
         };
-        let Some((pending, first, second, period)) = Pending::of(&rule.rule) else {
+        let locale = self.state.formula_locale();
+        let Some((pending, first, second, period)) = Pending::of(&rule.rule, locale) else {
             self.notice = Some(Notice::info(
                 "Scales, bars and icon sets are set from the menu; delete and add one to change it",
             ));
@@ -693,7 +727,8 @@ impl Workbook {
             return;
         };
         let period = TimePeriod::ALL[ui.period % TimePeriod::ALL.len()].0;
-        let rule = match pending.rule(ui.first.text(), ui.second.text(), period) {
+        let locale = self.state.formula_locale();
+        let rule = match pending.rule(ui.first.text(), ui.second.text(), period, locale) {
             Ok(rule) => rule,
             Err(e) => {
                 self.notice = Some(Notice::error(e));
@@ -961,6 +996,7 @@ impl Workbook {
         }
         let sheet = self.state.book.sheet_name(self.state.sheet()).to_owned();
         let rules = self.state.conditional_rules();
+        let locale = self.state.formula_locale();
         let count = rules.len();
         let small = |label: &'static str, enabled: bool| {
             div()
@@ -987,13 +1023,9 @@ impl Workbook {
                 .gap_2()
                 .border_b_1()
                 .border_color(colors::grid_line())
-                .child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(SharedString::from(rule.rule.to_string())),
-                )
+                .child(div().flex_1().overflow_hidden().whitespace_nowrap().child(
+                    SharedString::from(localized(&rule.rule, locale).to_string()),
+                ))
                 .child(
                     div()
                         .w(px(110.))
@@ -1037,18 +1069,20 @@ impl Workbook {
                         )
                     }),
                 )
-                .child(small("Edit", Pending::of(&rule.rule).is_some()).when(
-                    Pending::of(&rule.rule).is_some(),
-                    |d| {
-                        d.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.edit_rule(i, window, cx);
-                            }),
-                        )
-                    },
-                ))
+                .child(
+                    small("Edit", Pending::of(&rule.rule, locale).is_some()).when(
+                        Pending::of(&rule.rule, locale).is_some(),
+                        |d| {
+                            d.on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.edit_rule(i, window, cx);
+                                }),
+                            )
+                        },
+                    ),
+                )
                 .child(small("Delete", true).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -1164,14 +1198,16 @@ impl Workbook {
 mod tests {
     use super::*;
 
+    const EN: FormulaLocale = FormulaLocale::EnUs;
+
     #[test]
     fn typed_values_become_formulas() {
-        assert_eq!(comparand("100").unwrap(), "100");
-        assert_eq!(comparand("1,000").unwrap(), "1000");
-        assert_eq!(comparand("=$B$1*2").unwrap(), "$B$1*2");
-        assert_eq!(comparand("true").unwrap(), "TRUE");
-        assert_eq!(comparand("say \"hi\"").unwrap(), "\"say \"\"hi\"\"\"");
-        assert!(comparand("").is_err());
+        assert_eq!(comparand("100", EN).unwrap(), "100");
+        assert_eq!(comparand("1,000", EN).unwrap(), "1000");
+        assert_eq!(comparand("=$B$1*2", EN).unwrap(), "$B$1*2");
+        assert_eq!(comparand("true", EN).unwrap(), "TRUE");
+        assert_eq!(comparand("say \"hi\"", EN).unwrap(), "\"say \"\"hi\"\"\"");
+        assert!(comparand("", EN).is_err());
     }
 
     #[test]
@@ -1179,39 +1215,72 @@ mod tests {
         let today = TimePeriod::Today;
         let between = Pending::Compare(Comparison::Between);
         assert_eq!(
-            between.rule("1", "abc", today).unwrap(),
+            between.rule("1", "abc", today, EN).unwrap(),
             Rule::CellIs {
                 op: Comparison::Between,
                 value: "1".into(),
                 second: Some("\"abc\"".into()),
             }
         );
-        assert!(between.rule("1", "", today).is_err());
+        assert!(between.rule("1", "", today, EN).is_err());
         assert_eq!(
-            Pending::Formula.rule("=$B2>100", "", today).unwrap(),
+            Pending::Formula.rule("=$B2>100", "", today, EN).unwrap(),
             Rule::Expression("$B2>100".into())
         );
-        assert!(Pending::Formula.rule("=", "", today).is_err());
+        assert!(Pending::Formula.rule("=", "", today, EN).is_err());
         let top = Pending::Top {
             bottom: true,
             percent: true,
         };
         assert_eq!(
-            top.rule("15", "", today).unwrap(),
+            top.rule("15", "", today, EN).unwrap(),
             Rule::Top {
                 bottom: true,
                 percent: true,
                 rank: 15
             }
         );
-        assert!(top.rule("0", "", today).is_err());
+        assert!(top.rule("0", "", today, EN).is_err());
         assert_eq!(
-            Pending::Dates.rule("", "", TimePeriod::LastWeek).unwrap(),
+            Pending::Dates
+                .rule("", "", TimePeriod::LastWeek, EN)
+                .unwrap(),
             Rule::TimePeriod(TimePeriod::LastWeek)
         );
         for p in [between, Pending::Formula, top, Pending::Dates] {
             assert!(!p.label().is_empty());
         }
+    }
+
+    #[test]
+    fn rules_are_shown_and_typed_in_the_formula_language() {
+        let de = FormulaLocale::DeDe;
+        let today = TimePeriod::Today;
+        assert_eq!(
+            Pending::Formula
+                .rule("=UND($B2>1,5;ISTZAHL(C1))", "", today, de)
+                .unwrap(),
+            Rule::Expression("AND($B2>1.5,ISNUMBER(C1))".into())
+        );
+        assert_eq!(comparand("=SUMME(A1;2,5)", de).unwrap(), "SUM(A1,2.5)");
+        let rule = Rule::Expression("IF(A1>0.5,TRUE,FALSE)".into());
+        let (_, first, ..) = Pending::of(&rule, de).unwrap();
+        assert_eq!(first, "=WENN(A1>0,5;WAHR;FALSCH)");
+        assert_eq!(
+            localized(&rule, de).to_string(),
+            "Formula: =WENN(A1>0,5;WAHR;FALSCH)"
+        );
+        let cell_is = Rule::CellIs {
+            op: Comparison::Between,
+            value: "MAX(1.5,A1)".into(),
+            second: Some("\"a,b\"".into()),
+        };
+        let (_, first, second, _) = Pending::of(&cell_is, de).unwrap();
+        assert_eq!((first.as_str(), second.as_str()), ("=MAX(1,5;A1)", "a,b"));
+        assert!(matches!(
+            localized(&cell_is, FormulaLocale::EnUs),
+            Cow::Borrowed(_)
+        ));
     }
 
     #[test]

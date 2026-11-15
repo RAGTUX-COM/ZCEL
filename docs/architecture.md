@@ -314,9 +314,12 @@ there again.
   (decimal commas, `;` between arguments, array separators, localised
   function names, `TRUE`/`FALSE` and error values; never strings, sheet
   or defined names). The editing aids read localised text through the
-  same type. Function names come from `formula/locale_names.rs`, written
-  by `tools/formula_names/generate.py` from LibreOffice's translations
-  (MPL 2.0). The language is chosen under Formulas > Formula Language,
+  same type, and so do the dialogs that take formulas (Name Manager,
+  conditional formats, validation), through `GridState::formula_locale`.
+  Function names come from `formula/locale_names.rs`, written by
+  `tools/formula_names/generate.py` from LibreOffice's translations
+  (MPL 2.0) and the headings of Microsoft's function reference
+  (`tools/formula_names/microsoft/`, written by `microsoft.py`). The language is chosen under Formulas > Formula Language,
   kept as `formula-language` in `settings.txt` in the configuration
   directory, and otherwise follows the system's. `ZCEL_FORMULA_LOCALE`
   overrides both at startup; a pick from the menu then takes over for

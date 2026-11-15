@@ -128,10 +128,35 @@ fn french_spanish_italian_dutch_portuguese() {
 }
 
 #[test]
-fn separators_without_names() {
-    // Languages whose names stay English still split with `;`.
-    check(SvSe, "SUM(1.5,A1)", "SUM(1,5;A1)");
+fn the_other_european_languages() {
+    check(SvSe, "SUM(1.5,A1)", "SUMMA(1,5;A1)");
+    check(
+        SvSe,
+        "IF(TRUE,VLOOKUP(1,A1:B2,2,FALSE))",
+        "OM(SANT;LETARAD(1;A1:B2;2;FALSKT))",
+    );
+    check(DaDk, "IF(TRUE,SUM(A1),0.5)", "HVIS(SAND;SUM(A1);0,5)");
+    check(NbNo, "IF(FALSE,SUM(A1))", "HVIS(USANN;SUMMER(A1))");
+    check(FiFi, "IF(TRUE,SUM(1.5))", "JOS(TOSI;SUMMA(1,5))");
+    check(PlPl, "IF(FALSE,SUM(1.5))", "JEŻELI(FAŁSZ;SUMA(1,5))");
+    check(
+        RuRu,
+        "IF(TRUE,VLOOKUP(1,A1:B2,2,FALSE))",
+        "ЕСЛИ(ИСТИНА;ВПР(1;A1:B2;2;ЛОЖЬ))",
+    );
     check(RuRu, "{1,2;3,4}", "{1\\2;3\\4}");
+    check(
+        CsCz,
+        "IF(TRUE,SUM(1.5),FALSE)",
+        "KDYŽ(PRAVDA;SUMA(1,5);NEPRAVDA)",
+    );
+    check(HuHu, "IF(TRUE,SUM(1.5))", "HA(IGAZ;SZUM(1,5))");
+    // Typed in any case, as Excel takes them.
+    assert_eq!(RuRu.delocalize("сумм(1;2)"), "SUM(1,2)");
+}
+
+#[test]
+fn separators_without_names() {
     // English-form languages change nothing.
     for locale in [EnUs, JaJp, ZhCn, KoKr] {
         assert!(locale.is_invariant());
@@ -234,4 +259,74 @@ fn editing_helpers_read_localised_text() {
     assert_eq!(text, "WENN(\"ä;ö\";$A$1;1,5)");
 
     assert_eq!(DeDe.name_prefix_at("SUMME(1;sve", 11), Some(8..11));
+}
+
+/// Compares zcel with a localised Excel: `ZCEL_FORMULA_LOCAL` names the
+/// file `tools/oracle/windows/formula-local.ps1` wrote there, each line an
+/// invariant formula and how that Excel writes it. The locale is the one
+/// for Excel's UI language, or `ZCEL_FORMULA_LOCALE` if set.
+#[test]
+#[ignore = "needs a file from a localised Excel"]
+fn matches_a_localised_excel() {
+    let path = std::env::var("ZCEL_FORMULA_LOCAL").expect("set ZCEL_FORMULA_LOCAL");
+    let text = std::fs::read_to_string(&path).expect("read the file");
+    let mut lines = text.lines();
+    let header = lines.next().unwrap_or_default();
+    let ui: u32 = header
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("ui="))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1033);
+    let locale = std::env::var("ZCEL_FORMULA_LOCALE")
+        .ok()
+        .and_then(|t| FormulaLocale::from_tag(&t))
+        .or_else(|| FormulaLocale::ALL.into_iter().find(|l| lcid(*l) == ui))
+        .unwrap_or_else(|| panic!("no formula locale for LCID {ui}"));
+    let mut wrong = Vec::new();
+    let mut count = 0;
+    for line in lines {
+        let Some((invariant, local)) = line.split_once('\t') else {
+            continue;
+        };
+        count += 1;
+        let shown = locale.localize_input(invariant);
+        let taken = locale.delocalize_input(local);
+        if shown != local || taken != invariant {
+            wrong.push(format!(
+                "{invariant}\n    Excel: {local}\n    zcel shows: {shown}\n    zcel takes Excel's as: {taken}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {count} formulas differ from Excel's in {}:\n{}",
+        wrong.len(),
+        locale.tag(),
+        wrong.join("\n")
+    );
+}
+
+/// Windows' language id for a locale, as Excel reports its UI language.
+fn lcid(locale: FormulaLocale) -> u32 {
+    match locale {
+        EnUs => 1033,
+        DeDe => 1031,
+        FrFr => 1036,
+        EsEs => 3082,
+        ItIt => 1040,
+        NlNl => 1043,
+        PtPt => 2070,
+        PtBr => 1046,
+        SvSe => 1053,
+        DaDk => 1030,
+        NbNo => 1044,
+        FiFi => 1035,
+        PlPl => 1045,
+        RuRu => 1049,
+        CsCz => 1029,
+        HuHu => 1038,
+        JaJp => 1041,
+        ZhCn => 2052,
+        KoKr => 1042,
+    }
 }

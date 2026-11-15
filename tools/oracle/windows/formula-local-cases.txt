@@ -1,0 +1,21 @@
+# Formulas formula-local.ps1 asks Excel to write in its own language, besides
+# a call of every function: separators, constants and error values.
+=SUM(1.5,2.25)
+=IF(TRUE,FALSE,1)
+=TRUE
+=FALSE
+={1,2;3,4}
+={1.5,"a";TRUE,#N/A}
+=SUM((A1:B2,C3))
+=#NULL!
+=#DIV/0!
+=#VALUE!
+=#REF!
+=#NAME?
+=#NUM!
+=#N/A
+=ISERROR(#N/A)
+=IFERROR(1/0,"none, really")
+=Sheet1!A1+'Sheet1'!B2
+=1E+3+2.5E-2
+=LET(x,1.5,x*2)

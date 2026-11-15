@@ -115,6 +115,7 @@ pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
+pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
 ```
 
@@ -137,7 +138,14 @@ into Excel's file and has Excel save it again). **make-bonds** writes `bonds.xls
 ODDLPRICE and ODDLYIELD over a grid of dates on every frequency and
 basis (the `Bonds` sheet) and the formulas in `bond-cases.txt` (the
 `Edges` sheet), which `tests/excel_oracle.rs` compares with zcel.
-**make-protection** writes `protection.xlsx` there: editable ranges under
+**formula-local** needs an Excel whose UI language is the one to check
+(and Windows' regional format of the same country, for the separators);
+it writes every function zcel knows and the cases in
+`formula-local-cases.txt` through `Formula2` and reads them back through
+`Formula2Local`, and `ZCEL_FORMULA_LOCAL=de-DE.tsv cargo test -p
+zcel_core --lib matches_a_localised_excel -- --ignored` compares zcel's
+formula language with them. It stops on an English Excel unless given
+`-AllowEnglish`. **make-protection** writes `protection.xlsx` there: editable ranges under
 passwords of their own and none, and a sheet on which only unlocked cells
 may be selected. **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks

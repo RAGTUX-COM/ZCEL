@@ -9,6 +9,7 @@ use gpui::{
     PromptLevel, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
     prelude::*, px, uniform_list,
 };
+use zcel_core::formula::FormulaLocale;
 use zcel_core::validation::entry_from_formula;
 use zcel_core::{
     CellRange, CellRef, DataValidation, ErrorStyle, MAX_COLS, SheetId, TextBuffer, ValidationKind,
@@ -88,10 +89,17 @@ impl Dialog {
         sheet: SheetId,
         selection: CellRange,
         system: zcel_core::DateSystem,
+        locale: FormulaLocale,
     ) -> Self {
+        // Formulas are shown in the formula language.
+        let entry = |formula: &str| {
+            locale
+                .localize_input(&entry_from_formula(v.kind, formula, system))
+                .into_owned()
+        };
         let texts = [
-            TextBuffer::new(entry_from_formula(v.kind, &v.formula1, system)),
-            TextBuffer::new(entry_from_formula(v.kind, &v.formula2, system)),
+            TextBuffer::new(entry(&v.formula1)),
+            TextBuffer::new(entry(&v.formula2)),
             TextBuffer::new(v.input_title),
             TextBuffer::new(v.input_message),
             TextBuffer::new(v.error_title),
@@ -199,7 +207,11 @@ impl Dialog {
             if !shown.contains(&field) {
                 return Ok(String::new());
             }
-            state.validation_formula(self.kind, self.text(field), self.label(field).1)
+            // A formula typed in the formula language is kept invariant.
+            let text = state
+                .formula_locale()
+                .delocalize_input(self.text(field).trim());
+            state.validation_formula(self.kind, &text, self.label(field).1)
         };
         Ok(DataValidation {
             kind: self.kind,
@@ -317,6 +329,7 @@ impl Workbook {
             self.state.sheet(),
             self.state.selection(),
             self.state.book.date_system(),
+            self.state.formula_locale(),
         ));
         window.focus(&self.validation.dialog_focus);
         cx.notify();
@@ -445,6 +458,7 @@ impl Workbook {
         let sheet = self.state.sheet();
         let selection = self.state.selection();
         let system = self.state.book.date_system();
+        let locale = self.state.formula_locale();
         let buttons = div()
             .mt_3()
             .flex()
@@ -456,6 +470,7 @@ impl Workbook {
                         sheet,
                         selection,
                         system,
+                        locale,
                     );
                 });
             }))
@@ -954,5 +969,26 @@ impl Workbook {
             );
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zcel_core::Book;
+
+    #[test]
+    fn custom_formulas_are_shown_and_typed_in_the_formula_language() {
+        let mut state = GridState::new(Book::new());
+        state.set_formula_locale(FormulaLocale::DeDe);
+        let mut v = DataValidation::new(ValidationKind::Custom);
+        v.formula1 = "AND(ISNUMBER(A1),A1>0.5)".into();
+        let system = state.book.date_system();
+        let locale = state.formula_locale();
+        let mut dialog = Dialog::new(v, state.sheet(), state.selection(), system, locale);
+        assert_eq!(dialog.text(Field::First), "=UND(ISTZAHL(A1);A1>0,5)");
+        dialog.texts[Field::First.index()] = TextBuffer::new("=ODER(A1>1,5;A1<0)".to_owned());
+        let v = dialog.validation(&state).unwrap();
+        assert_eq!(v.formula1, "OR(A1>1.5,A1<0)");
     }
 }

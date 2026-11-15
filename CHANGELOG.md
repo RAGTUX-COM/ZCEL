@@ -60,6 +60,13 @@ pull request to build its artefacts regardless.
 
 ### Added
 
+- Function names and TRUE/FALSE in the formula language for Swedish,
+  Danish, Norwegian, Finnish, Polish, Russian, Czech and Hungarian, from
+  LibreOffice's translations checked against Microsoft's function
+  reference in each language (Czech from Microsoft's alone). The Name
+  Manager, the conditional format bar and rules list, and the data
+  validation dialog now show and take formulas in the formula language
+  too, storing them in the en-US form as cells do.
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
