@@ -1955,8 +1955,42 @@ Exit: features that can be shown but not fully edited can be edited for
 the common cases, and the gaps left are listed in `docs/limitations.md`.
 
 - **L** Chart editing (M6): add and remove series, axis, colour and style
-  editing, picking ranges with the mouse. Draw data labels, trendlines,
-  error bars and secondary axes, in that order of frequency in the corpus.
+  editing, picking ranges with the mouse.
+- **M** ~~Draw data labels, trendlines, error bars and secondary axes, in
+  that order of frequency in the corpus (M6, the drawing half of the
+  chart item).~~ Done 2026-11-15. A chart part's `dLbls`, `trendline`
+  and `errBars` are read into `SeriesDetail` and its secondary value
+  axis into `Chart::secondary_value_axis` (`charts.rs`), and
+  `chart::layout`, which the window and the printed page share, draws
+  them. Labels show the value, category, series name and a pie's share,
+  in the cells' number format or their own, with Excel's separator (a
+  comma; a new line on a pie), at the file's position where the kind
+  allows it and else the kind's default (outside the end of clustered
+  bars, centred when stacked, right of a line's points, best fit on a
+  pie). Trendlines (linear, exponential, logarithmic, polynomial,
+  power, moving average) are fitted by least squares as LINEST fits
+  them, with forecasts and a set intercept, labelled with their
+  equation and R² as Excel writes them (five significant figures, no
+  more than four decimals), and named in the legend as Excel names
+  them. Error bars reach a fixed amount, a percentage, standard
+  deviations about the series' mean, the standard error (STDEV.S/√n)
+  or values read from cells. The automatic axes take in the error bars
+  and trendlines, as Excel's do, and plots on the secondary axes get a
+  scale of their own, labelled on the far side. Excel made
+  `chart-draw.xlsx` (`make-chart-draw.ps1`: ten charts, and LINEST over
+  their data on a Fit sheet); zcel's fits match LINEST to six figures,
+  its trendline labels read as Excel's own (`Trendline.DataLabel.Text`),
+  and its drawing of each chart was set beside Excel's
+  (`Chart.Export`): label places, error-bar reach and both axes' scales
+  agree (`trendlines_fit_as_excels_linest_and_label_them_alike`,
+  `error_bars_reach_as_far_as_excel_draws_them`, five layout tests in
+  `chart.rs` and three in `tests/chart_drawing.rs`). Left: labels that
+  overlap are not moved apart and a pie's best-fit labels stay inside
+  their slices; leader lines, label fonts and fills, labels and
+  trendline labels placed by hand, error bars on percent-stacked plots
+  and a secondary category axis are not drawn. Excel steps an
+  automatic axis by the chart's height (often by 5 where zcel steps by
+  10), which is older than this item.
 - **M** Tables (M6): showing a header or totals row moves cells down, as in
   Excel, rather than being refused; pasting under a table grows it; Tab
   from the last cell adds a row; a resize handle on the corner.

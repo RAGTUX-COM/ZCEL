@@ -58,6 +58,12 @@ pull request to build its artefacts regardless.
 
 ## [Unreleased]
 
+### Added
+
+- Charts draw their data labels, trendlines (with their equation and R²),
+  error bars and secondary value axes, on screen and in print, as Excel
+  places and computes them.
+
 ### Fixed
 
 - Saving a sheet whose notes or threaded comments changed no longer drops

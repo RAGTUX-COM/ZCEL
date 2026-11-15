@@ -176,8 +176,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   error bars. A label position the new kind does not allow falls back to
   its default, as in Excel. The rewrite still loses the primary axes'
   formatting, an axis title read from a cell, and the formatting of
-  single points. Data labels, trendlines, error bars,
-  secondary axes and 3-D depth are not drawn; radar, bubble, stock, surface and the
+  single points. Data labels, trendlines, error bars and a secondary
+  value axis are drawn, but labels do not move apart where they
+  overlap, a pie's best-fit labels stay inside their slices, and leader
+  lines, label fonts and fills, and a label or trendline label moved by
+  hand in Excel are not drawn as set; error bars on percent-stacked
+  plots and a secondary category axis are not drawn. 3-D depth is not
+  drawn; radar, bubble, stock, surface and the
   newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
   sheets are kept but not shown. Text uses the window font.
 - **Data-loss risk: chart ranges.** A chart's ranges follow inserted and
