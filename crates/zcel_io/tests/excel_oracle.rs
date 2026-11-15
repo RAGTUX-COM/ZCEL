@@ -15,6 +15,9 @@
 //!   parts.
 //! - `chart-extras.xlsx`: a column chart with data labels, a trendline,
 //!   error bars read from cells and a line on a secondary axis.
+//! - `chart-edited.xlsx`: the charts of `charts-src.xlsx` edited by Excel:
+//!   a series deleted and series added, colours, a line's width, markers,
+//!   and axis titles, bounds, a unit, a format and gridlines.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //! - `phonetic.xlsx`: phonetic guides in the shared strings, saved by Excel.
@@ -34,7 +37,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use zcel_core::chart::{ChartType, SeriesPart};
+use zcel_core::chart::{AxisField, AxisPart, Chart, ChartType, SeriesPart, automatic_color};
 use zcel_core::{
     Anchor, Book, CellRange, CellRef, DrawingKind, Follows, Marker, Note, PivotLayout,
     PivotSubtotals,
@@ -737,6 +740,165 @@ fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
     }
 }
 
+/// The edits Excel made to the charts of `charts-src.xlsx` to make
+/// `chart-edited.xlsx`, made by zcel (in an order where each new series
+/// follows one not yet edited, whose look it takes, as Excel's takes the
+/// chart style's), saved as `path`.
+fn edit_charts_as_excel_did(path: &Path) {
+    let source = fixtures().join("charts-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    let charts: Vec<(zcel_core::DrawingId, Chart)> = book
+        .drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some((d.id, (**c).clone())),
+            _ => None,
+        })
+        .collect();
+    let [(columns_id, columns), (lines_id, lines)] = &charts[..] else {
+        panic!("two charts")
+    };
+    let read = |c: &mut Chart, n: usize, name: &str, values: &str| {
+        c.set_series_input(n, SeriesPart::Name, name).unwrap();
+        c.set_series_input(n, SeriesPart::Values, values).unwrap();
+        c.set_series_input(n, SeriesPart::Categories, "=Sales!$A$2:$A$4")
+            .unwrap();
+    };
+    let mut c = columns.clone();
+    assert!(c.remove_series(0));
+    let n = c.add_series();
+    read(&mut c, n, "=Sales!$B$1", "=Sales!$B$2:$B$4");
+    assert!(c.set_series_color(0, Some(0xFF0000)));
+    let (v, k) = (AxisPart::Value, AxisPart::Category);
+    for (field, input) in [
+        (AxisField::Title, "Amount"),
+        (AxisField::Min, "-10"),
+        (AxisField::Max, "50"),
+        (AxisField::MajorUnit, "10"),
+        (AxisField::Format, "0.0"),
+    ] {
+        c.set_axis_input(v, field, input).unwrap();
+    }
+    c.value_axis.gridlines = false;
+    c.set_axis_input(k, AxisField::Title, "Month").unwrap();
+    let (columns_id, lines_id) = (*columns_id, *lines_id);
+    let mut l = lines.clone();
+    assert!(book.set_chart(s, columns_id, c));
+
+    let n = l.add_series();
+    read(&mut l, n, "Copy", "=Sales!$C$2:$C$4");
+    assert!(l.set_series_color(0, Some(0x00B050)));
+    assert!(l.set_series_line_width(0, Some(4.)));
+    assert!(l.set_series_markers(1, true));
+    assert!(book.set_chart(s, lines_id, l));
+    zcel_io::save_as(&book, s, path, Some(&source)).unwrap();
+}
+
+/// What a chart shows that the edits change, colours that are a series'
+/// automatic ones as none.
+fn chart_look(chart: &Chart) -> String {
+    let input = |s: &Option<zcel_core::chart::Source>| s.as_ref().map(|s| s.input());
+    let own = |c: Option<u32>, i: u32| c.filter(|c| *c != automatic_color(&chart.accents, i));
+    let series: Vec<String> = chart
+        .all_series()
+        .map(|s| {
+            format!(
+                "{} {:?} {:?} {:?} fill {:?} line {:?} {} {:?} {:?}",
+                s.index,
+                input(&s.name),
+                input(&s.categories),
+                input(&s.values),
+                own(s.fill, s.index),
+                own(s.line, s.index),
+                s.no_line,
+                s.line_width,
+                s.markers
+            )
+        })
+        .collect();
+    format!(
+        "{:?}\n{}\n{:?}\n{:?}",
+        chart.title_input(),
+        series.join("\n"),
+        chart.category_axis,
+        chart.value_axis
+    )
+}
+
+fn chart_looks(path: &Path) -> Vec<String> {
+    let book = zcel_io::load(path).unwrap().book;
+    let s = book.first_sheet();
+    book.drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some(chart_look(c)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// zcel's chart edits against Excel's: a series deleted and added back,
+/// a colour, an axis given a title, bounds, a unit and a format and no
+/// gridlines, the other one a title; a line's colour and width, markers
+/// and a series named in the chart. The charts read the same, and the
+/// parts have Excel's order and accents.
+#[test]
+fn chart_edits_match_excel() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edited.xlsx");
+    edit_charts_as_excel_did(&path);
+    let excel = fixtures().join("chart-edited.xlsx");
+    assert_eq!(chart_looks(&path), chart_looks(&excel));
+
+    let xml = |p: &Path, n: u32| {
+        String::from_utf8(zip_part(p, &format!("xl/charts/chart{n}.xml")).unwrap()).unwrap()
+    };
+    let (ours, theirs) = (xml(&path, 1), xml(&excel, 1));
+    // South keeps its index, and so its colour, and comes first now;
+    // North, back, takes the lowest index free and comes last.
+    let places = |xml: &str| -> Vec<String> {
+        xml.split("<c:ser>")
+            .skip(1)
+            .map(|s| s.split("<c:tx>").next().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(places(&ours), places(&theirs));
+    assert!(ours.contains(r#"<a:srgbClr val="FF0000"/>"#));
+    for kept in [
+        r#"<c:max val="50"/><c:min val="-10"/>"#,
+        r#"<c:numFmt formatCode="0.0" sourceLinked="0"/>"#,
+        r#"<c:majorUnit val="10"/>"#,
+    ] {
+        assert!(ours.contains(kept), "{kept}");
+        assert!(theirs.contains(kept), "{kept}");
+    }
+    // What was not edited stays as Excel wrote it: South's id, the axes'
+    // fonts, the chart's own style.
+    for kept in [
+        "{00000001-4406-4056-B660-5CD669C5A677}",
+        r#"<a:defRPr sz="900" b="0" i="0" u="none" strike="noStrike" kern="1200" baseline="0">"#,
+        r#"<c:style val="2"/>"#,
+    ] {
+        assert!(ours.contains(kept), "{kept}");
+    }
+    let lines = xml(&path, 2);
+    assert!(
+        lines.contains(r#"<a:ln w="50800" cap="rnd"><a:solidFill><a:srgbClr val="00B050"/>"#),
+        "{lines}"
+    );
+    // The new line takes the look of the one before it, in its own accent.
+    assert!(lines.contains(
+        r#"<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:schemeClr val="accent3"/>"#
+    ));
+
+    // Saved again, nothing changes.
+    let book = zcel_io::load(&path).unwrap().book;
+    let again = dir.path().join("again.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &again, Some(&path)).unwrap();
+    for n in [1, 2] {
+        assert_eq!(xml(&again, n), xml(&path, n), "chart{n}");
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -929,6 +1091,64 @@ fn write_files_for_excel() {
         std::fs::copy(fixtures().join("charts-src.xlsx"), &path).unwrap();
         edit(&path);
     }
+
+    // Excel's charts given Excel's edits, by zcel.
+    edit_charts_as_excel_did(&out.join("chart-edits-as-excel.xlsx"));
+
+    // A chart of zcel's with series, colours, lines and axes edited:
+    // written whole, and patched into the part an earlier save wrote.
+    let edit = |chart: &mut zcel_core::chart::Chart| {
+        assert!(chart.remove_series(0));
+        let n = chart.add_series();
+        chart
+            .set_series_input(n, SeriesPart::Values, "=Sheet1!$B$2:$B$4")
+            .unwrap();
+        chart
+            .set_series_input(n, SeriesPart::Name, "North")
+            .unwrap();
+        chart.set_series_color(0, Some(0xC00000));
+        chart.set_series_line_width(0, Some(3.));
+        chart.set_series_markers(n, true);
+        for (field, input) in [
+            (AxisField::Title, "Amount"),
+            (AxisField::Min, "-10"),
+            (AxisField::Max, "60"),
+            (AxisField::MajorUnit, "10"),
+            (AxisField::Format, "0.0"),
+        ] {
+            chart.set_axis_input(AxisPart::Value, field, input).unwrap();
+        }
+        chart
+            .set_axis_input(AxisPart::Category, AxisField::Title, "Month")
+            .unwrap();
+    };
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+    let mut book = sales();
+    let sheet = book.first_sheet();
+    let mut chart = book
+        .chart_from_range(sheet, range, ChartType::Line)
+        .unwrap();
+    edit(&mut chart);
+    book.add_drawing(sheet, anchor(1), DrawingKind::Chart(Arc::new(chart)), None)
+        .unwrap();
+    zcel_io::save(&book, sheet, &out.join("chart-new-series-axes.xlsx")).unwrap();
+    let mut book = sales();
+    let chart = book
+        .chart_from_range(sheet, range, ChartType::Line)
+        .unwrap();
+    book.add_drawing(sheet, anchor(1), DrawingKind::Chart(Arc::new(chart)), None)
+        .unwrap();
+    let path = out.join("chart-saved-series-axes.xlsx");
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let drawing = book.drawings(sheet).next().unwrap();
+    let (id, DrawingKind::Chart(chart)) = (drawing.id, &drawing.kind) else {
+        panic!("a chart")
+    };
+    let mut chart = (**chart).clone();
+    edit(&mut chart);
+    assert!(book.set_chart(sheet, id, chart));
+    zcel_io::save(&book, sheet, &path).unwrap();
 
     // Excel's chart with labels, a trendline, error bars and a secondary
     // axis, made each kind.

@@ -8,7 +8,7 @@
 
 mod edit;
 
-pub use edit::{ChartInputError, ChartType, SeriesPart};
+pub use edit::{AxisField, AxisPart, ChartInputError, ChartType, SeriesPart};
 
 use crate::formula::{self, Expr};
 use crate::{Book, CellRange, CellValue, NumberFormat, SheetId, format_general};
