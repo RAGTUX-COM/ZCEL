@@ -44,8 +44,8 @@ pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, Workbo
 
 pub use book::{
     Aggregate, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout, PivotLine,
-    PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable,
-    pivot_cell_look, under_pivot_look,
+    PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals,
+    PivotTable, pivot_cell_look, under_pivot_look,
 };
 pub use book::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,

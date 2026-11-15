@@ -229,6 +229,7 @@ fn main() -> ExitCode {
                         field: last,
                         name: format!("Sum of {}", pivot.fields[last].name),
                         function: zcel_core::Aggregate::Sum,
+                        num_fmt: None,
                     }];
                     let index = book.add_pivot_table(pivot);
                     return book

@@ -188,6 +188,7 @@ impl GridState {
             field: data_field,
             name: format!("Sum of {}", fields[data_field].name),
             function: Aggregate::Sum,
+            num_fmt: None,
         }];
         pivot.rows = vec![row_field];
         pivot.fields = fields;
@@ -444,6 +445,7 @@ mod tests {
                     field: 2,
                     name: "Count of Units".to_owned(),
                     function: Aggregate::Count,
+                    num_fmt: None,
                 };
             })
             .unwrap();

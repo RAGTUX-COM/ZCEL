@@ -261,7 +261,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and tabular layouts, each field in a form of its own if need be (Field
   Settings), with several value fields down the rows or across the top at
   any place among the fields there, any number of column fields, and
-  filters set to an item from the PivotTable Fields dialog; 28 layouts
+  filters set to an item from the PivotTable Fields dialog; 32 layouts
   Excel for Windows made are compared cell for cell. The classic layout,
   calculated and grouped fields, "show values as" and external sources
   are shown and kept but refused a refresh. A filter lets through one
@@ -274,15 +274,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sorting or filtering from the table, drill-down, slicers or pivot charts,
   and refreshing does not happen automatically. Typing into a pivot table
   is refused.
-- **Data-loss risk: rearranged pivot tables.** A pivot table whose fields
-  were rearranged in zcel is saved without per-field number formats and
-  custom captions until Excel rebuilds it. Its row and column items are
-  saved as a grand total only, so after reopening zcel shows a single
-  line until the table is refreshed in zcel or Excel. (A table whose
-  layout alone changed keeps its full row items.) A filter set in zcel to
-  an item of a column of numbers that no table in the file has used as a
-  field (Excel's cache lists no values for it) is saved letting every
-  item through.
+- **Data-loss risk: formatting of rearranged pivot tables.** A pivot
+  table whose fields were rearranged in zcel keeps its value fields'
+  number formats, its captions, its items' names, each field's other
+  settings and its full row and column items, but formatting Excel
+  applied to parts of the table (PivotTable formats, conditional formats
+  and chart formats on the table) is dropped from the file.
+- Custom captions for the grand totals and the row and column labels
+  (`grandTotalCaption`, `rowHeaderCaption`) are kept in the file but zcel
+  shows "Grand Total", "Row Labels" and "Column Labels". A field's items
+  are listed in the order of the data in a table made in zcel; Excel
+  sorts them when it first puts a field on an axis (zcel does so only for
+  a column of numbers of a file's table that no table had used).
 
 ## Printing and PDF
 

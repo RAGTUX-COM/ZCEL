@@ -121,11 +121,12 @@ python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # b
 
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
 `groupby.xlsx` (GROUPBY and PIVOTBY formulas, one per sheet, listed on the
-`Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in 28
+`Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in 32
 layouts, refreshed by Excel: the three forms with their subtotal,
 blank-line and repeated-label settings, each field set on its own as
 Field Settings does, several value fields down the rows or across the
-top, three column fields, and a filter set to an item), `threads-src.xlsx` (threaded comments and
+top, three column fields, a filter set to an item, number formats, captions and item names, and a
+filter on a column of numbers), `threads-src.xlsx` (threaded comments and
 notes), `header-picture.xlsx` (a header picture beside a note),
 `notes-src.xlsx` (notes over two lines in boxes moved, resized and shown,
 and a thread over two lines with two replies),
