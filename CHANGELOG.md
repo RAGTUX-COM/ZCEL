@@ -355,6 +355,14 @@ ordinary code changes meet the optimised build before a tag.
   cell. Files zcel saves write such columns as shared formulas, as Excel
   does (unless the formula names a sheet, which Excel refuses there),
   and a file's shared formulas load as one.
+- Filled formulas that use defined names, LET, LAMBDA, table references
+  (`[@Q1]` reading each copy's own row) or runs of sheets share one
+  parsed formula too, at about 320 bytes a formula rather than 420 to
+  650, and copies are calculated from the shared formula without making
+  their own. Copies across a row and over a block are saved as shared
+  formulas, as Excel writes a range filled right and down, and so are
+  copies using defined names; those naming a sheet or a table are still
+  written out in full, as Excel 365 refuses them as shared formulas.
 - CI fails when line coverage of `zcel_core` and `zcel_io` falls below
   93% (93.73% when the threshold was set), and the coverage job moved to
   the Windows runner. The release workflow runs a nightly dry run on

@@ -2,18 +2,23 @@
 //! column holds: the first formula's tree, and which parts of its
 //! references move when it is copied. The tree of a copy `(rows, cols)`
 //! away is that tree with the moving parts moved, so the copies need no
-//! tree of their own.
+//! tree of their own. A copy is evaluated from that tree too, each
+//! reference moved as it is read (see [`Moved`]).
 
-use super::parse::{parse_with, shift_references_checked};
+use super::parse::{TextTemplate, parse_with, shift_references_checked};
 use super::{Expr, SheetLookup};
-use crate::{CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId};
+use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId};
 
 /// A formula's text and tree, with what moves in them when it is copied.
-#[derive(Debug, Clone)]
+/// Not `Clone`: its `places` point into its own tree.
+#[derive(Debug)]
 pub struct SharedTree {
     /// The formula's text, without its `=`.
     text: Box<str>,
-    expr: Expr,
+    /// Where the references are in `text`, to write a copy's text.
+    template: Option<TextTemplate>,
+    /// Boxed so that its nodes stay where they are when the tree moves.
+    expr: Box<Expr>,
     /// For each row and column number in the tree's references, in the
     /// order [`visit`] meets them, whether a copy moves it (it was written
     /// without `$`).
@@ -21,6 +26,123 @@ pub struct SharedTree {
     /// What the formula reads, as [`Expr::references`] finds it, with
     /// what moves.
     reads: Box<[Read]>,
+    /// The references of the tree that a copy moves, by where their nodes
+    /// are, so a copy is evaluated from this tree.
+    places: Box<[Place]>,
+    /// Whether the formula reads more than its references: through
+    /// defined names, table references or runs of sheets, which depend
+    /// on the book and not only on the formula's text.
+    reads_more: bool,
+}
+
+/// A reference in a shared tree that copies move: its node's address,
+/// and whether the first row, first column, last row and last column move.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    node: usize,
+    moves: [bool; 4],
+}
+
+/// The references of a copy `(rows, cols)` away from a shared tree's own
+/// formula, for evaluating it from that tree: each reference node of the
+/// tree is read where the copy's reference points. Nodes not in the tree
+/// (a defined name's, say) stay where they are.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Moved<'a> {
+    places: &'a [Place],
+    rows: i64,
+    cols: i64,
+}
+
+impl Moved<'_> {
+    fn moves(&self, node: &Expr) -> Option<[bool; 4]> {
+        let node = std::ptr::from_ref(node) as usize;
+        self.places
+            .binary_search_by_key(&node, |p| p.node)
+            .ok()
+            .map(|i| self.places[i].moves)
+    }
+
+    /// Where the cell `at` of reference `node` is in the copy.
+    pub(crate) fn cell(&self, node: &Expr, at: CellRef) -> Result<CellRef, CellError> {
+        match self.moves(node) {
+            None => Ok(at),
+            Some(moves) => moved(CellRange::single(at), moves, self.rows, self.cols)
+                .map(|r| r.start)
+                .ok_or(CellError::Ref),
+        }
+    }
+
+    /// Where the range `r` of reference `node` is in the copy.
+    pub(crate) fn range(&self, node: &Expr, r: CellRange) -> Result<CellRange, CellError> {
+        match self.moves(node) {
+            None => Ok(r),
+            Some(moves) => moved(r, moves, self.rows, self.cols).ok_or(CellError::Ref),
+        }
+    }
+
+    /// The copy's own tree for the part `e` of the shared tree, as a LAMBDA
+    /// written in the formula keeps its body.
+    pub(crate) fn tree(&self, e: &Expr) -> Expr {
+        let all = |args: &[Expr]| args.iter().map(|a| self.tree(a)).collect::<Vec<Expr>>();
+        let or_ref = |r: Result<Expr, CellError>| r.unwrap_or(Expr::Error(CellError::Ref));
+        let boxed = |e: &Expr| Box::new(self.tree(e));
+        match e {
+            Expr::Ref(at) => or_ref(self.cell(e, *at).map(Expr::Ref)),
+            Expr::Spill(sheet, at) => or_ref(self.cell(e, *at).map(|at| Expr::Spill(*sheet, at))),
+            Expr::Range(r) => or_ref(self.range(e, *r).map(Expr::Range)),
+            Expr::SheetRef(sheet, r) => {
+                or_ref(self.range(e, *r).map(|r| Expr::SheetRef(*sheet, r)))
+            }
+            Expr::SheetSpan(a, b, r) => {
+                or_ref(self.range(e, *r).map(|r| Expr::SheetSpan(*a, *b, r)))
+            }
+            Expr::External(x) => or_ref(self.range(e, x.range).map(|range| {
+                Expr::External(Box::new(super::ExternalRef {
+                    range,
+                    ..(**x).clone()
+                }))
+            })),
+            Expr::Unary(op, x) => Expr::Unary(*op, boxed(x)),
+            Expr::Binary(op, l, r) => Expr::Binary(*op, boxed(l), boxed(r)),
+            Expr::Intersect(l, r) => Expr::Intersect(boxed(l), boxed(r)),
+            Expr::RangeOf(l, r) => Expr::RangeOf(boxed(l), boxed(r)),
+            Expr::Call(name, args) => Expr::Call(*name, all(args).into()),
+            Expr::Union(args) => Expr::Union(all(args).into()),
+            Expr::Apply(callee, args) => Expr::Apply(boxed(callee), all(args)),
+            Expr::Array(rows) => Expr::Array(rows.iter().map(|row| all(row)).collect()),
+            Expr::Number(_)
+            | Expr::Text(_)
+            | Expr::Bool(_)
+            | Expr::Error(_)
+            | Expr::SheetName(..)
+            | Expr::Name(_)
+            | Expr::Empty
+            | Expr::Optional(_)
+            | Expr::Structured(_) => e.clone(),
+        }
+    }
+}
+
+/// `range` with the parts `moves` picks moved by `(rows, cols)`, put back
+/// in order; `None` off the sheet.
+fn moved(range: CellRange, moves: [bool; 4], rows: i64, cols: i64) -> Option<CellRange> {
+    let line = |v: u32, moves: bool, d: i64, max: u32| {
+        let v = i64::from(v) + if moves { d } else { 0 };
+        u32::try_from(v).ok().filter(|v| *v < max)
+    };
+    let [r0, c0, r1, c1] = moves;
+    let (start, end) = (range.start, range.end);
+    Some(CellRange::new(
+        CellRef::new(
+            line(start.row, r0, rows, MAX_ROWS)?,
+            line(start.col, c0, cols, MAX_COLS)?,
+        ),
+        CellRef::new(
+            line(end.row, r1, rows, MAX_ROWS)?,
+            line(end.col, c1, cols, MAX_COLS)?,
+        ),
+    ))
 }
 
 /// A cell or range a shared formula reads, and which of its numbers move
@@ -39,31 +161,16 @@ pub struct Read {
 impl Read {
     /// What the copy `(rows, cols)` away reads, or `None` off the sheet.
     pub fn at(&self, rows: i64, cols: i64) -> Option<CellRange> {
-        let line = |v: u32, moves: bool, d: i64, max: u32| {
-            let v = i64::from(v) + if moves { d } else { 0 };
-            u32::try_from(v).ok().filter(|v| *v < max)
-        };
-        let [r0, c0, r1, c1] = self.moves;
-        let (start, end) = (self.range.start, self.range.end);
-        Some(CellRange::new(
-            CellRef::new(
-                line(start.row, r0, rows, MAX_ROWS)?,
-                line(start.col, c0, cols, MAX_COLS)?,
-            ),
-            CellRef::new(
-                line(end.row, r1, rows, MAX_ROWS)?,
-                line(end.col, c1, cols, MAX_COLS)?,
-            ),
-        ))
+        moved(self.range, self.moves, rows, cols)
     }
 }
 
 impl SharedTree {
     /// The tree of formula text (without its `=`), ready to be shared by
-    /// its copies, or `None` when it cannot be. Only formulas whose
-    /// references are plain cells and ranges are shared: what defined
-    /// names, structured references and runs of sheets read depends on
-    /// more than the formula's text.
+    /// its copies, or `None` when it cannot be. Defined names, LET and
+    /// LAMBDA names and table references are the same in every copy, as
+    /// copying the text leaves them; what they read is worked out for each
+    /// copy (see [`SharedTree::reads_more`]).
     ///
     /// Which parts move is learnt by parsing a copy one row and column
     /// away (or back, for a reference at the sheet's far edge) and
@@ -71,11 +178,6 @@ impl SharedTree {
     /// those parts moved.
     pub fn new(src: &str, sheets: SheetLookup<'_>) -> Option<Self> {
         let expr = parse_with(src, sheets).ok()?;
-        let mut structured = false;
-        expr.for_each_structured(&mut |_| structured = true);
-        if structured || expr.uses_names() || !expr.sheet_spans().is_empty() {
-            return None;
-        }
         let here = coordinates(&expr);
         for step in [1i64, -1] {
             let Some(text) = shift_references_checked(src, step, step) else {
@@ -100,19 +202,50 @@ impl SharedTree {
             let Some(moves) = moves else {
                 continue;
             };
-            let mut reads = Vec::new();
-            collect_reads(&expr, &moves, &mut 0, true, &mut reads);
-            let tree = Self {
-                text: src.into(),
-                expr: expr.clone(),
-                moves,
-                reads: reads.into(),
-            };
+            let tree = Self::build(src, Box::new(expr.clone()), moves);
             if tree.at(step, step).as_ref() == Some(&copy) {
                 return Some(tree);
             }
         }
         None
+    }
+
+    fn build(text: &str, expr: Box<Expr>, moves: Box<[bool]>) -> Self {
+        let mut reads = Vec::new();
+        collect_reads(&expr, &moves, &mut 0, true, &mut reads);
+        let mut places = Vec::new();
+        collect_places(&expr, &moves, &mut 0, &mut places);
+        places.sort_unstable_by_key(|p| p.node);
+        let mut structured = false;
+        expr.for_each_structured(&mut |_| structured = true);
+        let reads_more = structured || expr.uses_names() || !expr.sheet_spans().is_empty();
+        Self {
+            text: text.into(),
+            template: TextTemplate::new(text),
+            expr,
+            moves,
+            reads: reads.into(),
+            places: places.into(),
+            reads_more,
+        }
+    }
+
+    /// Whether the formula reads more than [`SharedTree::reads`]: through
+    /// defined names, table references or runs of sheets, which depend on
+    /// the book (and for `[@Col]`, on the copy's row), so each copy's
+    /// dependencies are worked out for it rather than from the tree.
+    pub fn reads_more(&self) -> bool {
+        self.reads_more
+    }
+
+    /// How the references of the copy `(rows, cols)` away move, to
+    /// evaluate it from this tree.
+    pub(crate) fn moved(&self, rows: i64, cols: i64) -> Moved<'_> {
+        Moved {
+            places: &self.places,
+            rows,
+            cols,
+        }
     }
 
     /// The formula's own text, without its `=`.
@@ -128,16 +261,17 @@ impl SharedTree {
         if (rows, cols) == (0, 0) {
             return Some(std::borrow::Cow::Borrowed(&self.text));
         }
-        shift_references_checked(&self.text, rows, cols).map(std::borrow::Cow::Owned)
+        let text = match &self.template {
+            Some(template) => template.shifted(&self.text, rows, cols),
+            None => shift_references_checked(&self.text, rows, cols),
+        };
+        text.map(std::borrow::Cow::Owned)
     }
 
     /// The same tree for the formula's text written anew, as renaming a
     /// sheet it names writes it; what it reads is unchanged.
     pub fn with_text(&self, text: &str) -> Self {
-        Self {
-            text: text.into(),
-            ..self.clone()
-        }
+        Self::build(text, self.expr.clone(), self.moves.clone())
     }
 
     /// The tree of the formula itself.
@@ -185,7 +319,7 @@ impl SharedTree {
             i += 1;
         });
         debug_assert_eq!(i, self.moves.len(), "the same tree is visited");
-        inside.then_some(expr)
+        inside.then_some(*expr)
     }
 }
 
@@ -200,6 +334,63 @@ pub fn may_be_copy(src: &str, copy: &str) -> bool {
             .collect::<Vec<u8>>()
     };
     shape(src) == shape(copy)
+}
+
+/// Adds the references of the tree that copies move, by node, `moves`
+/// being indexed as [`visit`] meets the numbers (`next` counting them).
+fn collect_places(expr: &Expr, moves: &[bool], next: &mut usize, out: &mut Vec<Place>) {
+    let mut add = |single: bool| {
+        let i = *next;
+        let m = |k: usize| moves.get(i + k).copied().unwrap_or(false);
+        let flags = if single {
+            [m(0), m(1), m(0), m(1)]
+        } else {
+            [m(0), m(1), m(2), m(3)]
+        };
+        *next += if single { 2 } else { 4 };
+        if flags.contains(&true) {
+            out.push(Place {
+                node: std::ptr::from_ref(expr) as usize,
+                moves: flags,
+            });
+        }
+    };
+    match expr {
+        Expr::Ref(_) | Expr::Spill(..) => add(true),
+        Expr::Range(_) | Expr::SheetRef(..) | Expr::SheetSpan(..) | Expr::External(_) => {
+            add(false);
+        }
+        Expr::Unary(_, e) => collect_places(e, moves, next, out),
+        Expr::Binary(_, l, r) | Expr::Intersect(l, r) | Expr::RangeOf(l, r) => {
+            collect_places(l, moves, next, out);
+            collect_places(r, moves, next, out);
+        }
+        Expr::Call(_, args) | Expr::Union(args) => {
+            for a in args.iter() {
+                collect_places(a, moves, next, out);
+            }
+        }
+        Expr::Apply(callee, args) => {
+            collect_places(callee, moves, next, out);
+            for a in args {
+                collect_places(a, moves, next, out);
+            }
+        }
+        Expr::Array(rows) => {
+            for e in rows.iter().flatten() {
+                collect_places(e, moves, next, out);
+            }
+        }
+        Expr::Number(_)
+        | Expr::Text(_)
+        | Expr::Bool(_)
+        | Expr::Error(_)
+        | Expr::SheetName(..)
+        | Expr::Name(_)
+        | Expr::Empty
+        | Expr::Optional(_)
+        | Expr::Structured(_) => {}
+    }
 }
 
 /// The row and column numbers in the tree's references, in visiting order.
@@ -345,6 +536,7 @@ mod tests {
         ] {
             let text = shift_references_checked(src, rows, cols).expect("stays on the sheet");
             assert_eq!(text, shift_references(src, rows, cols), "{src}");
+            assert_eq!(tree.text_at(rows, cols).as_deref(), Some(&*text), "{src}");
             let want = parse_with(&text, &sheets).unwrap();
             assert_eq!(
                 tree.references_at(rows, cols),
@@ -375,17 +567,68 @@ mod tests {
             "{1,2;3,4}*A1",
         ] {
             check(src);
+            assert!(
+                !SharedTree::new(src, &sheets).unwrap().reads_more(),
+                "{src}"
+            );
         }
     }
 
     #[test]
+    fn names_tables_and_runs_of_sheets_share_and_read_more() {
+        // Names (defined, or bound by LET and LAMBDA) and table references
+        // stay as they are in a copy; a run of sheets moves its cells.
+        for src in [
+            "Total*2+A1",
+            "Other!Total+$B$2",
+            "LET(x,A1,y,$B$1:B2,x+SUM(y))",
+            "LAMBDA(x,[y],x+B1)(A1)",
+            "Sales[@Q1]*A1",
+            "SUM(Sales[Q1])+Sales[[#This Row],[Q2]]",
+            "SUM(Other:Third!A1:B2)",
+            "MAP(A1:A3,LAMBDA(v,v+$C$1+C1))",
+        ] {
+            check(src);
+            assert!(SharedTree::new(src, &sheets).unwrap().reads_more(), "{src}");
+        }
+    }
+
+    #[test]
+    fn a_copy_evaluates_its_references_where_they_point() {
+        let tree = SharedTree::new("SUM($A$1:A1)+LAMBDA(x,x+B1)(C1)", &sheets).unwrap();
+        let moved = tree.moved(4, 2);
+        let Expr::Binary(_, sum, call) = tree.expr() else {
+            panic!("a sum");
+        };
+        let Expr::Call(_, args) = &**sum else {
+            panic!("SUM");
+        };
+        assert_eq!(
+            moved.range(&args[0], CellRange::new(at("A1"), at("A1"))),
+            Ok(CellRange::new(at("A1"), at("C5")))
+        );
+        // The body of a LAMBDA written in the copy is the copy's.
+        let Expr::Apply(lambda, _) = &**call else {
+            panic!("a call");
+        };
+        assert_eq!(moved.tree(lambda), parse("LAMBDA(x,x+D5)").unwrap());
+        // A node that is not the tree's stays put, and one moved off the
+        // sheet is `#REF!`.
+        let elsewhere = Expr::Ref(at("B1"));
+        assert_eq!(moved.cell(&elsewhere, at("B1")), Ok(at("B1")));
+        assert_eq!(
+            tree.moved(-3, 0)
+                .range(&args[0], CellRange::single(at("A1"))),
+            Err(crate::CellError::Ref)
+        );
+    }
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    #[test]
     fn what_is_not_shared() {
-        // Names, tables and runs of sheets read more than the text says.
-        assert!(SharedTree::new("Total*2", &sheets).is_none());
-        assert!(SharedTree::new("LET(x,A1,x+1)", &sheets).is_none());
-        assert!(SharedTree::new("LAMBDA(x,x+1)(A1)", &sheets).is_none());
-        assert!(SharedTree::new("Sales[Q1]", &sheets).is_none());
-        assert!(SharedTree::new("SUM(Other:Third!A1)", &sheets).is_none());
         assert!(SharedTree::new("A1+", &sheets).is_none());
     }
 

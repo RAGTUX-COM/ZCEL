@@ -136,13 +136,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   cover 18 languages; other locale ids fall back to English.
 - **Shared formulas.** A formula shares its parsed form with the copies
   beside it only when its text is exactly what copying a neighbour there
-  writes and it reads plain cells and ranges. Formulas that use defined
-  names, LET or LAMBDA, table references or runs of sheets
-  (`Sheet1:Sheet3!A1`) keep one each, at 600 to 2,000 bytes a formula in
-  a filled column rather than about 150. Only runs down a column are
-  saved as shared formulas; copies across a row, and copies whose
-  formula names a sheet (Excel will not open such a shared formula), are
-  written out in full.
+  writes. Copies that use defined names, LET or LAMBDA, table references
+  or runs of sheets (`Sheet1:Sheet3!A1`) keep the list of what they read
+  and are linked one by one rather than as a run, at about 320 bytes a
+  formula in a filled column rather than 160. Copies whose formula names
+  a sheet or a table are written out in full (Excel 365 will not open a
+  shared formula that does), and so are LET and LAMBDA formulas, which
+  zcel writes as dynamic array formulas where Excel writes LET plainly.
 - **CELL("row")** without a reference returns the formula's own cell, where
   Excel uses the last changed cell.
 - **SUBTOTAL and AGGREGATE** treat every hidden row as filtered, because a

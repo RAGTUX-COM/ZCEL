@@ -2580,6 +2580,60 @@ fn write_files_for_excel() {
     book.set_input(s, at("B100"), "=A100*3").unwrap();
     zcel_io::save(&book, s, &out.join("shared-formulas.xlsx")).unwrap();
 
+    // Copies across a row and over a block, written as shared formulas as
+    // Excel writes a range filled right and down; copies using a defined
+    // name, and text with `!` and `[` in quotes, written shared too; LET,
+    // a LAMBDA called in place, a table's row and column and a run of
+    // sheets, written out in full.
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let other = book.add_sheet(Some("Other"), None).unwrap();
+    let mut edits = Vec::new();
+    for r in 1..=30u32 {
+        edits.push((s, CellRef::new(r - 1, 0), r.to_string()));
+        edits.push((other, CellRef::new(r - 1, 0), (r * 10).to_string()));
+        edits.push((s, CellRef::new(r - 1, 1), format!("=A{r}*Rate")));
+        edits.push((s, CellRef::new(r - 1, 2), format!("=A{r}&\"!\"&\"[x]\"")));
+        edits.push((s, CellRef::new(r - 1, 3), format!("=LET(x,A{r},x*x)")));
+        edits.push((s, CellRef::new(r - 1, 4), format!("=LAMBDA(v,v*2)(A{r})")));
+        edits.push((
+            s,
+            CellRef::new(r - 1, 5),
+            format!("=SUM(Sheet1:Other!A{r})"),
+        ));
+    }
+    for c in 7..=12u32 {
+        let left = zcel_core::column_name(c - 7);
+        let at = CellRef::new(31, c);
+        edits.push((s, at, format!("={left}1+{left}$2*Rate")));
+        for r in 34..=40u32 {
+            edits.push((s, CellRef::new(r - 1, c), format!("=$A{r}*{left}$1")));
+        }
+    }
+    edits.push((s, CellRef::new(0, 20), "Q1".to_owned()));
+    for r in 2..=10u32 {
+        edits.push((s, CellRef::new(r - 1, 20), (r * 3).to_string()));
+    }
+    book.apply(&edits);
+    book.define_name("Rate", None, "=Sheet1!$A$2").unwrap();
+    let column = zcel_core::TableColumn {
+        name: "Q1".to_owned(),
+        ..Default::default()
+    };
+    let range = CellRange::new(CellRef::new(0, 20), CellRef::new(9, 20));
+    book.add_table(zcel_core::Table::new(s, "Sales", range, vec![column]))
+        .unwrap();
+    let edits: Vec<_> = (2..=10u32)
+        .flat_map(|r| {
+            [
+                (s, CellRef::new(r - 1, 22), "=Sales[@Q1]*2".to_owned()),
+                (s, CellRef::new(r - 1, 23), format!("=SUM(Sales[Q1])+A{r}")),
+            ]
+        })
+        .collect();
+    book.apply(&edits);
+    zcel_io::save(&book, s, &out.join("shared-formulas-more.xlsx")).unwrap();
+
     // New charts, one kind per file, then every kind in one book.
     let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
     let mut all = sales();

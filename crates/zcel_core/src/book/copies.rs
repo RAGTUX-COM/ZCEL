@@ -5,16 +5,25 @@
 //! A formula written next to one it is a copy of (its text is what
 //! copying the neighbour there would write) keeps no tree of its own: it
 //! holds the neighbour's [`SharedTree`] and how far it is from the
-//! formula that tree was made from, and its tree is made from those when
-//! needed. Its text stays the cell's input, and its dependencies are what
-//! parsing that text would give, so nothing else in the book needs to know
-//! which formulas share.
+//! formula that tree was made from. It is evaluated from the shared tree,
+//! each reference moved as it is read, and its own tree is made only when
+//! something asks for it. Its text stays the cell's input, and its
+//! dependencies are what parsing that text would give, so nothing else in
+//! the book needs to know which formulas share.
+//!
+//! What a copy reads through its references is worked out from the tree,
+//! and copies in a line are linked as one run (see `runs.rs`). A formula
+//! that also reads through defined names, table references or runs of
+//! sheets (`SharedTree::reads_more`) reads what the book makes of those,
+//! and a `[@Col]` reads the copy's own row, so each such copy keeps the
+//! list of what it reads and is linked by it, as a formula with its own
+//! tree is.
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::{Addr, Book, Content, Formula};
-use crate::formula::{self, Expr, SharedTree};
+use crate::formula::{self, Evaluation, Expr, SharedTree};
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// A formula that is a copy of its neighbour's, as filling a column
@@ -30,6 +39,12 @@ pub(super) struct Copied {
     pub(super) offset: (i32, i32),
     /// The last computed result.
     pub(super) value: CellValue,
+    /// For a tree that [reads more](SharedTree::reads_more) than its
+    /// references, everything this copy reads, as [`Formula::deps`]
+    /// holds it, and as it is linked. Boxed twice to keep the copies that
+    /// do not need it small.
+    #[allow(clippy::box_collection)]
+    pub(super) deps: Option<Box<Vec<(SheetId, CellRange)>>>,
 }
 
 impl Copied {
@@ -53,10 +68,12 @@ impl Copied {
         }
     }
 
-    /// What the formula reads, as [`Formula::deps`] holds it. A shared
-    /// tree has no names, tables or runs of sheets, so this is its
-    /// references alone.
+    /// What the formula reads, as [`Formula::deps`] holds it: what it
+    /// keeps, or else its references alone.
     pub(super) fn deps(&self, sheet: SheetId) -> Vec<(SheetId, CellRange)> {
+        if let Some(deps) = &self.deps {
+            return deps.to_vec();
+        }
         let (rows, cols) = self.offset;
         let mut out: Vec<(SheetId, CellRange)> = self
             .tree
@@ -100,9 +117,34 @@ impl<'a> FormulaOf<'a> {
     /// Everything the formula reads (see [`Formula::deps`]), for a formula
     /// in a cell on `sheet`.
     pub(super) fn deps(self, sheet: SheetId) -> Cow<'a, [(SheetId, CellRange)]> {
+        match self.linked() {
+            Some(deps) => Cow::Borrowed(deps),
+            None => match self {
+                Self::Copy(c) => Cow::Owned(c.deps(sheet)),
+                Self::Own(f) => Cow::Borrowed(&f.deps),
+            },
+        }
+    }
+
+    /// What the formula is linked by in the dependency index, for one
+    /// linked by what it reads: one with a tree of its own, or a copy that
+    /// keeps what it reads. `None` for a copy linked through its run.
+    pub(super) fn linked(self) -> Option<&'a [(SheetId, CellRange)]> {
         match self {
-            Self::Own(f) => Cow::Borrowed(&f.deps),
-            Self::Copy(c) => Cow::Owned(c.deps(sheet)),
+            Self::Own(f) => Some(&f.deps),
+            Self::Copy(c) => c.deps.as_deref().map(Vec::as_slice),
+        }
+    }
+
+    /// Evaluates the formula in `at` on `sheet`; a copy from its shared
+    /// tree.
+    pub(super) fn evaluate(self, book: &Book, sheet: SheetId, at: CellRef) -> Evaluation {
+        match self {
+            Self::Own(f) => formula::evaluate_cell(&f.expr, book, sheet, at),
+            Self::Copy(c) => {
+                let (rows, cols) = c.offset;
+                formula::evaluate_copy(&c.tree, (rows.into(), cols.into()), book, sheet, at)
+            }
         }
     }
 
@@ -185,20 +227,24 @@ impl Book {
                 _ => continue,
             };
             // Copies stay on the sheet, since the text did.
-            tree.at(offset.0.into(), offset.1.into())?;
+            let expr = tree.at(offset.0.into(), offset.1.into())?;
+            let deps = tree
+                .reads_more()
+                .then(|| Box::new(self.dependencies(addr.sheet, Some(addr.at), &expr)));
             return Some(Copied {
                 tree,
                 offset,
                 value: CellValue::Number(0.),
+                deps,
             });
         }
         None
     }
 
-    /// Has the formula in `addr`, with a tree of its own and not linked,
-    /// share the tree of a neighbour it is a copy of, if it is one. It is
-    /// left out of the runs, for the caller to add with others: what it
-    /// gives back.
+    /// Has the formula in `addr`, with a tree of its own and linked by
+    /// what it reads, share the tree of a neighbour it is a copy of, if it
+    /// is one. A copy of a tree that reads only its references is left out
+    /// of the runs, for the caller to add with others: what it gives back.
     pub(super) fn share_if_copy(
         &mut self,
         addr: Addr,
@@ -217,9 +263,17 @@ impl Book {
             return None;
         };
         copy.value = std::mem::replace(&mut f.value, CellValue::Number(0.));
+        let old = std::mem::take(&mut f.deps);
         let (tree, offset) = (copy.tree.clone(), copy.offset);
+        let kept = copy.deps.clone();
         cell.content = Content::Copy(Box::new(copy));
         cell.text = String::new();
+        self.unlink(addr, &old);
+        // One that keeps what it reads is linked by it.
+        if let Some(deps) = kept {
+            self.link(addr, &deps);
+            return None;
+        }
         Some((addr, tree, offset))
     }
 
@@ -234,10 +288,13 @@ impl Book {
         };
         let value = std::mem::replace(&mut f.value, CellValue::Number(0.));
         let deps = std::mem::take(&mut f.deps);
+        let reads_more = tree.reads_more();
         let copy = Copied {
             tree: tree.clone(),
             offset: (0, 0),
             value,
+            // Still linked by what it reads.
+            deps: reads_more.then(|| Box::new(deps.clone())),
         };
         debug_assert_eq!(copy.deps(addr.sheet), deps, "a copy reads the same");
         debug_assert_eq!(
@@ -247,9 +304,36 @@ impl Book {
         );
         cell.content = Content::Copy(Box::new(copy));
         cell.text = String::new();
-        // Linked now through its run rather than its references.
-        self.unlink(addr, &deps);
-        self.join_run(addr, &tree, (0, 0));
+        if !reads_more {
+            // Linked now through its run rather than its references.
+            self.unlink(addr, &deps);
+            self.join_run(addr, &tree, (0, 0));
+        }
+    }
+
+    /// Works out again what the formula in `addr` reads, for names or
+    /// tables that changed, and links it by that, if it is linked by what
+    /// it reads. Returns whether it is.
+    pub(super) fn relink_formula(&mut self, addr: Addr) -> bool {
+        let Some(f) = self.cell(addr).and_then(|c| c.formula()) else {
+            return false;
+        };
+        let Some(old) = f.linked() else {
+            return false;
+        };
+        let new = self.dependencies(addr.sheet, Some(addr.at), &f.expr());
+        if old == new.as_slice() {
+            return true;
+        }
+        let old = old.to_vec();
+        self.unlink(addr, &old);
+        self.link(addr, &new);
+        match self.cell_mut(addr).map(|c| &mut c.content) {
+            Some(Content::Formula(f)) => f.deps = new,
+            Some(Content::Copy(c)) => c.deps = Some(Box::new(new)),
+            _ => {}
+        }
+        true
     }
 }
 
@@ -617,7 +701,19 @@ pub(super) mod tests {
 
     #[test]
     fn copies_match_their_twins_through_random_edits() {
-        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        random_edits(0x9e37_79b9_7f4a_7c15);
+    }
+
+    #[test]
+    #[ignore = "slow: more seeds of the random edits"]
+    fn copies_match_their_twins_through_random_edits_of_many_seeds() {
+        for seed in 1..=40u64 {
+            random_edits(seed.wrapping_mul(0x2545_f491_4f6c_dd1d));
+        }
+    }
+
+    fn random_edits(seed: u64) {
+        let mut state = seed;
         let mut next = move |below: u32| {
             state ^= state << 13;
             state ^= state >> 7;
@@ -626,11 +722,38 @@ pub(super) mod tests {
         };
         let mut twins = Twins::new();
         let (other, _) = twins.run(|book| book.add_sheet(Some("Other"), None).unwrap());
+        let (third, _) = twins.run(|book| book.add_sheet(Some("Third"), None).unwrap());
         let (rows, cols) = (30u32, 8u32);
+        // Numbers on Third, which runs of sheets and names read; a table on
+        // the first sheet right of the formulas, which `[@Q1]` reads in the
+        // formula's own row; a name and a name relative to the row.
+        let numbers: Vec<(CellRef, String)> = (0..rows + 5)
+            .flat_map(|r| (0..4).map(move |c| (CellRef::new(r, c), (r * 4 + c).to_string())))
+            .collect();
+        twins.fill(third, &numbers);
+        let mut table = vec![(at("M1"), "Q1".to_owned()), (at("N1"), "Q2".to_owned())];
+        for r in 2..=25 {
+            table.push((at(&format!("M{r}")), (r * 3).to_string()));
+            table.push((at(&format!("N{r}")), (r % 5).to_string()));
+        }
+        twins.fill(S, &table);
+        twins.run(|book| {
+            let columns = ["Q1", "Q2"]
+                .map(|name| crate::TableColumn {
+                    name: name.to_owned(),
+                    ..Default::default()
+                })
+                .to_vec();
+            let range = CellRange::new(at("M1"), at("N25"));
+            book.add_table(crate::Table::new(S, "Sales", range, columns))
+                .unwrap();
+            book.define_name("Rate", None, "=Third!$A$2").unwrap();
+            book.define_name("Here", None, "=Third!$B1").unwrap();
+        });
         let mut undo = None;
         for step in 0..600 {
             let sheet = if next(4) == 0 { other } else { S };
-            match next(12) {
+            match next(14) {
                 0..=5 => {
                     // A formula filled down or across from a random cell;
                     // formulas read only columns to their left, so there
@@ -639,7 +762,7 @@ pub(super) mod tests {
                     let left = crate::column_name(next(start.col));
                     let dollar = |n: u32| if n == 0 { "$" } else { "" };
                     let row = next(rows) + 1;
-                    let src = match next(5) {
+                    let src = match next(12) {
                         0 => format!("{left}{row}*2"),
                         1 => format!(
                             "SUM({}{left}{}{row}:{left}{})",
@@ -649,6 +772,15 @@ pub(super) mod tests {
                         ),
                         2 => format!("{left}{row}+Other!A{}", next(rows) + 1),
                         3 => format!("COUNT({left}:{left})+{left}{row}"),
+                        // Names, defined and bound by LET and LAMBDA.
+                        4 => format!("{left}{row}*Rate+Here"),
+                        5 => format!("LET(x,{left}{row},y,{left}$1,x*x+y)"),
+                        6 => format!("LAMBDA(v,[w],v+{left}{row})({left}{})", row + 1),
+                        7 => format!("MAP({left}{row}:{left}{},LAMBDA(v,v*Rate))", row + 1),
+                        // A table's row and column, and a run of sheets.
+                        8 => format!("Sales[@Q1]+{left}{row}"),
+                        9 => format!("SUM(Sales[Q2])-Sales[[#This Row],[Q2]]*{left}{row}"),
+                        10 => format!("SUM(Other:Third!{left}{row}:{left}{})", row + 1),
                         _ => format!("IF({left}{row}>3,{left}{row},-{left}{row})"),
                     };
                     let down = next(2) == 0;
@@ -690,6 +822,21 @@ pub(super) mod tests {
                     let (a, b) = twins.run(|book| book.edit_lines(sheet, edit).ok());
                     undo = a.zip(b);
                 }
+                11 => {
+                    // What names, tables and runs of sheets read changes.
+                    let at = CellRef::new(next(rows), next(4));
+                    let input = next(100).to_string();
+                    twins.fill(third, &[(at, input)]);
+                    let at = CellRef::new(1 + next(20), 12 + next(2));
+                    let input = next(100).to_string();
+                    twins.fill(S, &[(at, input)]);
+                    undo = None;
+                }
+                12 => {
+                    let to = format!("=Third!$A${}", 1 + next(rows));
+                    twins.run(|book| book.define_name("Rate", None, &to).unwrap());
+                    undo = None;
+                }
                 _ => {
                     if let Some(u) = undo.take() {
                         twins.undo(u, |book, u| {
@@ -704,5 +851,13 @@ pub(super) mod tests {
         }
         twins.check("at the end");
         assert!(copies(&twins.shared, S) > 0);
+        // Some of them read through names, tables or runs of sheets.
+        let reading_more = twins.shared.grid(S).map_or(0, |g| {
+            g.cells
+                .values()
+                .filter(|c| matches!(&c.content, Content::Copy(c) if c.deps.is_some()))
+                .count()
+        });
+        assert!(reading_more > 0);
     }
 }

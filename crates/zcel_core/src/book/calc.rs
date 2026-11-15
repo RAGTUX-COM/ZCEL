@@ -93,7 +93,7 @@ impl Book {
     fn recalculate_manually(&mut self, changed: &[Addr]) {
         for &cell in changed {
             if let Some(f) = self.cell(cell).and_then(Cell::formula) {
-                let result = formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at);
+                let result = f.evaluate(self, cell.sheet, cell.at);
                 self.calc.record(cell, &result);
                 let shown = self.place(cell, result.value, result.spill);
                 self.set_result(cell, shown);
@@ -260,7 +260,7 @@ impl Book {
                         None => self
                             .cell(cell)
                             .and_then(Cell::formula)
-                            .map(|f| formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at)),
+                            .map(|f| f.evaluate(self, cell.sheet, cell.at)),
                     };
                     if let Some(result) = result {
                         let changed_reads = self.calc.record(cell, &result);
@@ -388,7 +388,7 @@ impl Book {
         let evaluate = |cell: &Addr| {
             self.cell(*cell)
                 .and_then(Cell::formula)
-                .map(|f| formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at))
+                .map(|f| f.evaluate(self, cell.sheet, cell.at))
         };
         // Threads take the next chunk that nobody has, so a chunk of slow
         // formulas does not leave the other threads idle.
@@ -448,7 +448,7 @@ impl Book {
                     continue;
                 };
                 let before = f.value().clone();
-                let result = formula::evaluate_cell(&f.expr(), self, cell.sheet, cell.at);
+                let result = f.evaluate(self, cell.sheet, cell.at);
                 self.calc.record(cell, &result);
                 let shown = self.place(cell, result.value, result.spill);
                 let change = match (&before, &shown) {

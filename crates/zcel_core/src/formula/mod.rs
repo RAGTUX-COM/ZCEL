@@ -23,7 +23,9 @@ pub use shared::{SharedTree, may_be_copy};
 pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
 pub(crate) use eval::wildcard_span;
-pub use eval::{CellSource, Evaluation, LookupCache, Spilled, evaluate, evaluate_cell};
+pub use eval::{
+    CellSource, Evaluation, LookupCache, Spilled, evaluate, evaluate_cell, evaluate_copy,
+};
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
