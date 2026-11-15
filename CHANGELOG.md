@@ -62,6 +62,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A screen reader can read the grid: the cells on screen are exposed as
+  a grid of cells, each giving its address, what it shows, its formula
+  and whether it is selected, and the focus follows the active cell.
+  Checked through UI Automation on Windows; the menus, toolbar and
+  dialogs are not exposed yet.
 - The in-window menu bar (Windows and Linux) works from the keyboard as
   Windows menus do: Alt or F10 focuses it, Alt and an underlined letter
   opens a menu (File F, Edit E, View V, Format O, Data D, Window W), the

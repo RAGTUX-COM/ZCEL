@@ -1749,6 +1749,11 @@ support.
   proc-macro-error2 2.0.1 (via stacksafe 0.1.4) still raises E0365
   (rust-lang/rust#127909); block 0.1.6 is macOS-only and unchecked
   here. Both are their latest versions and wait on gpui.
+  Update 2026-11-15: lifted with the move to `gpui-pre` 0.3.12 (0.2-E,
+  branch `03c/gpui-pre`), which drops zed-async-tar, xattr, stacksafe
+  and proc-macro-error2; libc goes to 0.2.191 and Dependabot watches it
+  again. block 0.1.6 stays (macOS). The Linux build that would prove it
+  has not run yet.
 - **S** ~~Release builds for PRs on macOS and Windows, not only after merge.~~
   Done 2026-11-13: the release workflow also runs on pull requests as a
   dry run (nothing is published; artefacts are kept for a week). To keep
@@ -2563,12 +2568,69 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   spans months of Zed's changes. Check whether it lifts the `libc` pin
   (M7) at the same time, and that the Linux, Windows and macOS release
   builds still work on all three runners.
+  Update 2026-11-15 (branch `03c/gpui-pre`, 0.3-C): built on Windows
+  against `gpui-pre` 0.3.12 (`zed@d2a4fb6`), renamed back to `gpui` in
+  the workspace manifest so no import changed, with the platform from
+  `gpui-pre-platform` (`gpui_platform::application()` in place of
+  `Application::new()`). The switch raised 238 errors, all mechanical,
+  and no change to the element or render traits: signatures that gained
+  an argument, 125 (`Window::focus` takes the app, 118;
+  `ShapedLine::paint` an alignment and `paint_image` the image's own
+  bounds, 6; `keystroke_text_for` the app, 1); `KeyBinding::new` and
+  `Keystroke::parse` wanting `&'static str`, 63 (the bindings are made
+  once at start, so their keys are leaked; `primary` now returns
+  `&'static str`); new fields on `Menu` and `MenuItem::Action`
+  (`disabled`, `checked`), 43; new enum variants
+  (`ClipboardEntry::ExternalPaths`, `ImageFormat::Ico` and `Pnm`), 2;
+  and five one-offs (`Application::new`, `on_window_closed` passing the
+  window id, `track_scroll` by reference, `text_style` no longer an
+  `Option`, `AsyncApp::update` no longer a `Result`). The tests then
+  needed three more (`Keystroke::parse` and `unparse`).
+  `ScrollWheelEvent` and `on_scroll_wheel` are renamed `ScrollEvent`
+  and `on_scroll`. The 1,124 tests and clippy pass, the debug and
+  release builds link (the release with `winresource`'s manifest and
+  icon beside gpui's own), and the app draws `charts.xlsx` the same as
+  0.2.2 did. The `libc` pin is lifted: `zed-async-tar`, `xattr`,
+  `stacksafe` and `proc-macro-error2` have left the tree, and `libc`
+  moves to 0.2.191 (Dependabot no longer ignores it). On Linux the
+  renderer is now wgpu (Vulkan) in place of blade, still needing
+  `libvulkan1`; the windowing crates (`xkbcommon`, `wayland-sys`, x11rb)
+  and fonts (`freetype-sys`, `yeslogic-fontconfig-sys`) are as before
+  and AccessKit's AT-SPI adapter talks D-Bus through zbus, so no new
+  system package is expected, and `libclang` is no longer needed
+  (bindgen left). macOS still uses Metal with `font-kit`. Left: the
+  Linux and macOS builds have not been tried (only Windows is here),
+  nor the release workflow on the three runners or the 1.88 MSRV
+  (`gpui-pre` states no `rust-version`; built with 1.100). The menus'
+  own "greyed" items could move to `MenuItem::Action { disabled }`.
 - **L** The grid's tree: the canvas element takes a Table role and pushes
   synthetic row and cell nodes for the cells on screen, built from
   `GridState` (address, shown text, formula as the description,
   selected state, bounds), keyed by cell address so ids stay stable as
   it scrolls. Focus follows the active cell. Then roles and labels on
   the toolbar, formula bar, sheet tabs, menus and dialogs.
+  Update 2026-11-15, first step (branch `03c/gpui-pre`,
+  `workbook/a11y.rs`): each pane's grid area takes the Grid role
+  (interactive, which AccessKit maps to a UIA DataGrid; Table is for
+  static tables), labelled with the sheet's name, and pushes a GridCell
+  node per cell on screen: the address as its name, the shown text as
+  its value, the formula as its description unless the sheet hides it,
+  selected state, row and column index, bounds. Ids come from the
+  address through `synthetic_node_id`. The workbook root, which holds
+  the keyboard focus, is a Group node; the active pane's grid claims
+  the focus with `aria_active_descendant()` and passes it to the active
+  cell through AccessKit's `active_descendant`. Nodes are built only
+  while `window.is_a11y_active()`. Checked through UI Automation on
+  Windows: a DataGrid of 432 DataItems, and the focused element follows
+  the arrows (A1, A2, A3, B3) with value and selected state. Missing:
+  Row nodes (`A11ySubtreeBuilder::push_child` pushes leaves of the
+  element only, so the cells hang off the grid; nesting needs the API
+  to grow or a row element per row), the formula is the typed input
+  rather than localised, merged cells and headers have no nodes,
+  nothing answers a reader's actions (Focus, Click), and AccessKit's
+  Windows adapter implements no UIA Grid, Table or GridItem pattern, so
+  Narrator gets the name and value but not row and column. Then roles
+  and labels on the rest of the window, as above.
 - **M** Verify with VoiceOver and Narrator by hand; GPUI's headless tests
   check the tree it builds, not what the reader says.
 
@@ -3238,12 +3300,19 @@ something zcel does (as opposed to a format that cannot hold it).
   Linux aarch64 job (0.2-D).
 - **L** 0.2-E carried over: move to `gpui-pre`, then the grid's
   accessibility tree.
+  Update 2026-11-15: both started on branch `03c/gpui-pre`; see the
+  updates under 0.2-E. The move builds, tests and draws on Windows (238
+  errors, all mechanical) and lifts the `libc` pin; the grid has a first
+  tree (a Grid node, a cell node per cell on screen, focus on the active
+  cell). Next: the Linux and macOS builds and the release workflow on
+  the three runners, then Narrator and VoiceOver by hand.
 
 ### Waiting on others
 
 Not scheduled; check each again at the start of 0.3.
 
 - **S** Dropping the `libc` pin: waits on the next gpui release (M7).
+  Update 2026-11-15: lifted on branch `03c/gpui-pre` (0.3-C).
 - **L** macOS Developer ID signing and notarisation, **M** Windows
   SmartScreen signing, and a signed AppImage: wait on certificates (M7).
 - HTML on the clipboard and pasting between two zcel processes: wait on
