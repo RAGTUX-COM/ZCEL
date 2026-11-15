@@ -1830,12 +1830,23 @@ with PR #6; the entries below that said otherwise were out of date.
   Excel's (M6, tables).
 - **S** Confirm with a fixture that phonetic guides survive a save in Excel
   (M6, rich text).
-- **M** Run the open check automatically. Today oracle runs are by hand.
-  The Windows scripts make a scheduled or label-triggered job on the w11
-  host runner possible: resave the corpus through zcel, open every result
-  in Excel, fail on a repair prompt. This is step 5 of the test pyramid
-  below. Do it first if the runner's session can drive Excel, since every
-  other 0.2-A item then gets a regression check for free.
+- **M** ~~Run the open check automatically.~~ Done 2026-11-14.
+  `.forgejo/workflows/excel-oracle.yml` runs
+  `tools/oracle/windows/resave-check.ps1` on the w11 runner nightly, by
+  hand, and on pull requests labelled `excel-oracle`: it resaves the
+  corpus and the excel-oracle files through zcel, runs
+  `write_files_for_excel`, and opens all 75 results in Excel 365 for
+  Windows, failing on a repair, an open error or a dialog and keeping the
+  files that failed. The runner can drive Excel: the scheduled task starts
+  it at logon in the user's desktop session, and a job run through it
+  makes and quits an Excel. A file with half a sheet cut off is opened as
+  a canary and must fail, so a check that stopped seeing repairs fails
+  too. `open-check.ps1` now watches and stops only the Excel it started,
+  tries a file that did not open cleanly twice more (a stopped Excel makes
+  the next one start with a safe-mode prompt), and exits 1 on a failure.
+  New writers get the check by adding their files to
+  `write_files_for_excel`. Not yet seen on the runner itself: the first
+  scheduled run will be the first.
 
 ### 0.2-B. Finish the editing that 0.1 started
 
@@ -1995,9 +2006,13 @@ contain user-submitted files of unclear provenance):
    the two packages in `tests/passthrough.rs`.
 4. Cached-value comparison: zcel's results versus the values Excel stored in
    every fixture (today: 577 cells, 96 formulas, no mismatches).
-5. Oracle tests, run locally or on a self-hosted macOS runner: Excel opens
+5. Oracle tests, run locally or on a self-hosted runner: Excel opens
    zcel's output without repair, and Excel's recalculated values match
-   zcel's (today: by hand, with `just oracle open` and `just oracle dump`).
+   zcel's (today: Excel for Windows opens every file zcel resaves or
+   writes for it, nightly and on labelled pull requests, in
+   `excel-oracle.yml` on the w11 runner; Excel for Mac and the value
+   comparison are still by hand, with `just oracle open` and
+   `just oracle dump`).
 6. Property tests for the parser, addressing and reference adjustment; fuzzing
    for every reader.
 7. Benchmarks with regression thresholds (today: `just bench`, and

@@ -1,0 +1,59 @@
+name: Excel oracle
+
+# Step 5 of the test pyramid in ROADMAP.md: Excel itself opens what zcel
+# writes. tools/oracle/windows/resave-check.ps1 saves the corpus and the
+# files Excel made through zcel, writes the files `write_files_for_excel`
+# makes, and opens every one in Excel for Windows through COM. A repair
+# prompt, an open error or a dialog fails the job; the files that failed
+# and the verdict on each file are kept as artefacts.
+#
+# It runs only on the w11 host runner, which has Excel 365 and runs in the
+# desktop session of the user logged on there (a scheduled task at logon),
+# so it waits while nobody is logged on. It runs nightly, by hand, and on
+# pull requests that carry the `excel-oracle` label. Only people who can
+# label a pull request can make it run code on that machine.
+
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  open-check:
+    name: Excel opens what zcel writes
+    # On a pull request: only with the label, and when it was just added,
+    # only if it is that label.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'excel-oracle') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'excel-oracle'))
+    runs-on: windows
+    timeout-minutes: 60
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - name: Resave through zcel and open in Excel
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/oracle/windows/resave-check.ps1 -Out "${{ runner.temp }}/zcel-oracle"
+      - name: Keep the verdicts and the files that failed
+        if: always()
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: excel-oracle
+          path: |
+            ${{ runner.temp }}/zcel-oracle/summary.txt
+            ${{ runner.temp }}/zcel-oracle/failed/
+          if-no-files-found: ignore

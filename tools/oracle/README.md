@@ -3,7 +3,8 @@
 zcel tests against Excel itself where it can. These scripts drive Excel for
 Mac through JavaScript for Automation (JXA) and `osascript`; they need a Mac
 with Excel installed and run outside CI. Scripts for Excel for Windows are
-in `windows/`; see [Excel for Windows](#excel-for-windows).
+in `windows/`, and the open check among them runs in CI on the w11 runner;
+see [Excel for Windows](#excel-for-windows).
 
 ```
 tools/oracle/oracle open book.xlsx            # does Excel open it without repair?
@@ -105,8 +106,9 @@ PowerShell 7. It was first used to check pull request #6 against Excel 365
 (build 20527).
 
 ```
+pwsh tools/oracle/windows/resave-check.ps1             # the whole open check, as CI runs it
 pwsh tools/oracle/windows/make-excel-files.ps1          # Excel makes the excel-oracle fixtures
-pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair) or DIALOG
+pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG or TIMEOUT
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads and notes as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
@@ -133,6 +135,29 @@ pwsh tools/oracle/windows/open-check.ps1 (Get-ChildItem $env:TEMP\oracle\zcel\*.
 pwsh tools/oracle/windows/dump-content.ps1 (Get-ChildItem $env:TEMP\oracle\zcel\*.xlsx)
 ```
 
+**open-check** exits 1 unless every file opened cleanly, and with
+`-Failed dir` copies each file that did not there. `-Timeout` (seconds,
+default 60) bounds each open; a file that takes longer is a `TIMEOUT`.
+
+**resave-check** is the open check end to end, and what
+`.forgejo/workflows/excel-oracle.yml` runs on the w11 runner: nightly, by
+hand, and on pull requests labelled `excel-oracle`. It resaves every file
+in `corpus/` and `excel-oracle/` through zcel's `resave` example with no
+edits, runs `write_files_for_excel`, and has `open-check` open the lot.
+Into `-Out` (default `$env:TEMP\zcel-oracle`) it writes the files,
+`summary.txt` with the verdict on each, and `failed/` with copies of the
+files that did not open; the job keeps those two as its artefact. It also
+cuts a resaved sheet in half and checks that Excel refuses that file: if
+the canary ever opens, the check has stopped seeing repairs, and it fails.
+The script exits 1 if any file zcel wrote fails or the canary opens.
+
+The runner can drive Excel because it is not a service: the "Forgejo
+Runner" scheduled task starts it at logon, as the logged-on user and in
+that user's desktop session, so each job's Excel is an ordinary desktop
+Excel. A job waits while nobody is logged on. Excel from a service or a
+task that runs whether the user is logged on or not lands in session 0,
+which Microsoft does not support for Office.
+
 What bit us:
 
 - **Repairs show as a failed open, not a dialog.** With alerts on, an
@@ -156,4 +181,15 @@ What bit us:
 - **Threaded comments are stamped in UTC** (`dT` with no zone), and Excel
   orders a thread's replies by that stamp, not by their order in the file.
 - Each script quits the Excel it started. Don't kill every `EXCEL.EXE`: one
-  may be the user's.
+  may be the user's. `open-check` finds its Excel's process from the
+  window handle (`Application.Hwnd`), and watches and stops only that one;
+  it once stopped every Excel that had started since the file was opened,
+  which could be another script's.
+- **An Excel stopped while it starts poisons the next one.** The next Excel
+  starts with "Excel couldn't start last time ... start in safe mode?"
+  (logged as Office event 2001, "Rejected Safe Mode action" once answered
+  No), and its open then fails with a null workbook or hangs, so one
+  stopped Excel turned into a run of FAILED and TIMEOUT files, all clean
+  when tried again. `open-check` therefore tries a file that did not open
+  cleanly twice more (`-Retries`, default 2) before it counts; a repair
+  fails every time.
