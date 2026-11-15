@@ -1141,6 +1141,31 @@ fn sparklines_are_spaced_by_date_as_excel_spaces_them() {
 fn write_files_for_excel() {
     let out = out_dir();
 
+    // Filled columns, written as shared formulas: relative, mixed and
+    // absolute references, another sheet, text results, a row inserted
+    // inside the run and a copy typed over in the middle.
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let data = book.add_sheet(Some("Data 2"), None).unwrap();
+    let mut edits = Vec::new();
+    for r in 1..=200u32 {
+        edits.push((s, CellRef::new(r - 1, 0), r.to_string()));
+        edits.push((s, CellRef::new(r - 1, 1), format!("=A{r}*2+$A$1")));
+        edits.push((s, CellRef::new(r - 1, 2), format!("=SUM($A$1:A{r})")));
+        edits.push((
+            s,
+            CellRef::new(r - 1, 3),
+            format!("=IF(B{r}>100,\"big\",\"small\")"),
+        ));
+        edits.push((s, CellRef::new(r - 1, 4), format!("='Data 2'!A{r}+A$1")));
+        edits.push((data, CellRef::new(r - 1, 0), (r * 10).to_string()));
+    }
+    book.apply(&edits);
+    book.edit_lines(s, zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 50, 2))
+        .unwrap();
+    book.set_input(s, at("B100"), "=A100*3").unwrap();
+    zcel_io::save(&book, s, &out.join("shared-formulas.xlsx")).unwrap();
+
     // New charts, one kind per file, then every kind in one book.
     let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
     let mut all = sales();

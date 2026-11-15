@@ -337,6 +337,9 @@ pub(crate) struct ArrayFormula {
 /// Writes a formula cell: a formula whose array spills as a dynamic array
 /// formula over the cells it takes, with their values, and one that
 /// computes arrays without spilling as a one-cell dynamic array formula.
+/// Returns the text of a formula written plainly, as the file has it
+/// without `=` (before the writer's function prefixes), which can be part
+/// of a shared formula.
 pub(crate) fn write_formula(
     book: &Book,
     sheet: SheetId,
@@ -344,7 +347,7 @@ pub(crate) fn write_formula(
     src: &str,
     worksheet: &mut Worksheet,
     format_of: &mut dyn FnMut(CellRef) -> XlsxFormat,
-) -> Result<(), Error> {
+) -> Result<Option<String>, Error> {
     // Files number the other workbooks a formula reads.
     let books = book.external_books();
     let src = formula::map_external_books(src, &|name| {
@@ -356,7 +359,8 @@ pub(crate) fn write_formula(
     // Files spell out `[@Q1]` and name the table of `[Q1]`.
     let table = book.table_at(sheet, at).map(|t| t.name.as_str());
     let src = formula::structured_to_file(&src, table);
-    let mut f = Formula::new(format!("={}", to_file(&src)));
+    let text = to_file(&src);
+    let mut f = Formula::new(format!("={text}"));
     if let Some(v) = book.get(sheet, at) {
         f = f.set_result(v.to_string());
     }
@@ -376,7 +380,7 @@ pub(crate) fn write_formula(
                 }
             }
         }
-        return Ok(());
+        return Ok(None);
     }
     match book.spill_range(sheet, at).filter(|r| r.start == at) {
         Some(area) => {
@@ -401,9 +405,10 @@ pub(crate) fn write_formula(
         }
         None => {
             worksheet.write_formula_with_format(row, col, f, &format)?;
+            return Ok(Some(text));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Writes a formula kept from a file as it was, with the value the file
