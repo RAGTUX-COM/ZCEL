@@ -1957,9 +1957,44 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
 - **L** Chart editing (M6): add and remove series, axis, colour and style
   editing, picking ranges with the mouse. Draw data labels, trendlines,
   error bars and secondary axes, in that order of frequency in the corpus.
-- **M** Tables (M6): showing a header or totals row moves cells down, as in
-  Excel, rather than being refused; pasting under a table grows it; Tab
-  from the last cell adds a row; a resize handle on the corner.
+- **M** ~~Tables (M6): showing a header or totals row moves cells down, as
+  in Excel, rather than being refused; pasting under a table grows it; Tab
+  from the last cell adds a row; a resize handle on the corner.~~ Done
+  2026-11-15. Excel 365 for Windows was asked first (COM, and the Tab key
+  sent to it): showing the totals row inserts cells in the table's columns
+  under it, even over an empty row, so what is below moves down a row and
+  cells beside it stay; a table or merged cell within the columns moves
+  too, one across their edges stops the move, and Excel then takes an
+  empty row under the table or refuses. The header row takes a free row
+  above, or else the table and what is under it move down a row. Tab from
+  the last data cell adds a row the same way (above a totals row), fills
+  the calculated columns and goes to the row's first cell; the typing
+  before it is a step of its own. A paste within a table's columns that
+  reaches past its last row grows it (not across a gap, wider than the
+  table, under a totals row or over another table), and one beside it
+  adds columns. `Book::plan_insert_cells` (`book/insert_cells.rs`) works
+  out what follows the moving cells as Excel's Insert Cells does: ranges
+  reaching into them grow, names and conditional formats move (a rule
+  across the inserted cells is split around them, as Excel splits it),
+  tables move or grow; the cells, their formulas, validation, notes and
+  sparklines move by a cut and paste. The table's corner has a resize
+  handle; with a totals row, the row moves to the new end, as Excel's
+  Resize does. Each is one undo step (`state/tables.rs`). Excel made
+  `table-rows-src.xlsx` and its four edits; zcel's edits of it give the
+  same cells, formulas, values, tables, names, rules and validation
+  (`table_rows_move_the_cells_below_as_excel_moves_them`, with
+  `showing_the_totals_row_moves_the_cells_under_it_down_as_in_excel`,
+  `showing_the_header_row_moves_the_table_down_when_the_row_above_is_taken`,
+  `pasting_under_a_table_grows_it`, `tab_from_the_last_cell_adds_a_row`,
+  `the_resize_handle_resizes_the_table_in_one_step` and the tests in
+  `insert_cells.rs`), and Excel opens zcel's saves of the four edits and a
+  resize cleanly (`write_table_files_for_excel`, now run by
+  `resave-check.ps1`). Left: charts and hyperlinks do not follow the
+  moving cells; a validation rule across them is not split; Excel's paste
+  replaces the conditional formats where it lands, zcel's keeps them; Excel
+  unmerges a merged cell across the columns when the header row moves the
+  table (with alerts off), zcel refuses; Insert Cells from the menu still
+  moves cells without names, rules or tables.
 - **M** Notes and threaded comments (M2): multi-line editing in the bar,
   editing any of your own replies, writing mentions, keeping note boxes
   where the file placed them.
