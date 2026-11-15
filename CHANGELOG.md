@@ -62,6 +62,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Colour scales, data bars and icon sets can be edited from Manage
+  Rules, in the rule bar: a scale's two or three points (lowest, number,
+  percent, formula or percentile, and colour); a bar's ends (automatic,
+  lowest, highest and the rest), solid or gradient fill, border, negative
+  bar fill and border, axis position and colour, direction and bar only;
+  an icon set's style, reverse order, icons only, each threshold's `>=` or
+  `>`, kind and value, and icons picked one by one. Each is saved as Excel
+  saves it.
+- Data bars draw their axis, with bars of negative numbers growing left
+  from it, gradients, borders and right-to-left bars, on screen and in
+  print, where Excel draws them.
 - XLOOKUP and XMATCH's next-smaller and next-larger matches, wildcard
   lookups, criteria such as `">=5"`, `"<b"` and `"ap*"` in COUNTIF(S),
   SUMIF(S), AVERAGEIF(S), MAXIFS and MINIFS, and the database functions
@@ -229,6 +240,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The Data Bars menu adds Excel's bar (automatic ends, the whole width,
+  a bordered gradient, red negative bars and an axis) rather than Excel
+  2007's. Bars from Excel 2007 files are drawn without an axis, as Excel
+  draws them, and a bar's automatic ends and direction are kept through a
+  save.
 - A filled column's formulas share one parsed formula: each copy keeps
   only its place and its result, so a formula costs about 150 bytes
   however long it is (400 to 1,900 bytes before), and a column of them

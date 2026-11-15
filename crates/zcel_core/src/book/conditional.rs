@@ -9,9 +9,9 @@ use std::fmt;
 
 use super::Book;
 use crate::conditional::{
-    BarAxis, BarLook, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet, Rule,
-    ScalePoint, Threshold, ThresholdKind, TimePeriod, anchor_of, blend, fill_missing, percentile,
-    subtract,
+    BarAxis, BarDirection, BarLook, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet,
+    Rule, ScalePoint, Threshold, ThresholdKind, TimePeriod, anchor_of, blend, fill_missing,
+    percentile, subtract,
 };
 use crate::format::{serial_to_datetime, weekday};
 use crate::formula::{self, BinaryOp, Expr};
@@ -589,11 +589,12 @@ impl Book {
         thresholds
             .iter()
             .map(|t| {
-                if matches!(t.kind, ThresholdKind::Min) {
-                    return Some(min);
-                }
-                if matches!(t.kind, ThresholdKind::Max) {
-                    return Some(max);
+                match t.kind {
+                    ThresholdKind::Min => return Some(min),
+                    ThresholdKind::Max => return Some(max),
+                    ThresholdKind::AutoMin => return Some(min.min(0.)),
+                    ThresholdKind::AutoMax => return Some(max.max(0.)),
+                    _ => {}
                 }
                 let value = match formulas.next()?.value(self, sheet, anchor)? {
                     CellValue::Number(n) => n,
@@ -692,15 +693,7 @@ impl Book {
                 Some(Effect::Fill(scale_color(points, at_points, number?)))
             }
             (Rule::DataBar(bar), Stats::Points(Some(ends))) => {
-                let n = number?;
-                let fraction = bar_fraction(bar, n, ends[0], ends[1]);
-                let look = BarLook {
-                    fraction,
-                    color: match bar.negative_color {
-                        Some(negative) if n < 0. && bar.axis != BarAxis::None => negative,
-                        _ => bar.color,
-                    },
-                };
+                let look = bar_look(bar, number?, ends[0], ends[1]);
                 Some(Effect::Bar(look, bar.show_value))
             }
             (Rule::IconSet(set), Stats::Points(Some(starts))) => {
@@ -834,20 +827,90 @@ fn scale_color(points: &[ScalePoint], at: &[f64], n: f64) -> crate::Color {
     points[points.len() - 1].color
 }
 
-/// How much of a cell a data bar for `n` covers.
-fn bar_fraction(bar: &DataBar, n: f64, lo: f64, hi: f64) -> f32 {
-    let t = if hi > lo {
-        ((n - lo) / (hi - lo)).clamp(0., 1.)
-    } else if n >= hi {
-        1.
-    } else {
-        0.
+/// The data bar a cell holding `n` draws, for a bar whose ends work out
+/// to `lo` and `hi`, placed as Excel 2010 and later place it (measured
+/// from pictures of its cells):
+///
+/// - With the axis where the numbers put it and zero between `lo` and
+///   `hi`, every bar grows from the axis, half the shortest length plus
+///   its share of the rest by how far its number is from zero. The axis
+///   sits the shortest length plus the longest negative share in from the
+///   left, or at the left edge when nothing is below zero, and zero draws
+///   half the shortest bar to the right of it.
+/// - With the axis in the middle, each half of the cell is scaled as a
+///   whole bar, from zero to the farther of `lo` and `hi`.
+/// - Otherwise (no axis, or every number on one side of zero with the
+///   axis automatic) bars grow from the left edge, from the shortest
+///   length at `lo` to the longest at `hi`.
+///
+/// Right to left mirrors it. Bars of negative numbers take the negative
+/// colours wherever they grow.
+fn bar_look(bar: &DataBar, n: f64, lo: f64, hi: f64) -> BarLook {
+    let shortest = f64::from(bar.min_length.min(100)) / 100.;
+    let spread = (f64::from(bar.max_length.min(100)) / 100. - shortest).max(0.);
+    let negative = n < 0.;
+    let grow = |base: f64, len: f64, left: bool| {
+        if left {
+            (base - len, base, true)
+        } else {
+            (base, base + len, false)
+        }
     };
-    let (lo, hi) = (
-        f32::from(bar.min_length) / 100.,
-        f32::from(bar.max_length) / 100.,
-    );
-    lo + (hi - lo) * t as f32
+    let ((start, end, leftward), axis) = match bar.axis {
+        BarAxis::Midpoint => {
+            let far = lo.abs().max(hi.abs());
+            let t = if far > 0. {
+                (n.abs() / far).min(1.)
+            } else {
+                0.
+            };
+            (
+                grow(0.5, 0.5 * (shortest + spread * t), negative),
+                Some(0.5),
+            )
+        }
+        BarAxis::Automatic if lo <= 0. && 0. <= hi && lo < hi => {
+            let k = spread / (hi - lo);
+            let axis = if lo < 0. { shortest - k * lo } else { 0. };
+            let len = shortest / 2. + k * n.clamp(lo, hi).abs();
+            (grow(axis, len, negative), (lo < 0.).then_some(axis))
+        }
+        _ => {
+            let t = if hi > lo {
+                ((n - lo) / (hi - lo)).clamp(0., 1.)
+            } else if n >= hi {
+                1.
+            } else {
+                0.
+            };
+            ((0., shortest + spread * t, false), None)
+        }
+    };
+    let clamp = |x: f64| x.clamp(0., 1.) as f32;
+    let (mut start, mut end, mut leftward) = (clamp(start), clamp(end), leftward);
+    let mut axis = axis.map(clamp);
+    if bar.direction == BarDirection::RightToLeft {
+        (start, end) = (1. - end, 1. - start);
+        leftward = !leftward;
+        axis = axis.map(|a| 1. - a);
+    }
+    let (color, border) = if negative {
+        (
+            bar.negative_color.unwrap_or(bar.color),
+            bar.negative_border_color.or(bar.border_color),
+        )
+    } else {
+        (bar.color, bar.border_color)
+    };
+    BarLook {
+        start,
+        end,
+        color,
+        border,
+        gradient: bar.gradient,
+        leftward,
+        axis: axis.map(|a| (a, bar.axis_color.unwrap_or(crate::Color::rgb(0)))),
+    }
 }
 
 /// Which icon `n` gets: the last whose threshold it reaches.
@@ -1333,7 +1396,7 @@ mod tests {
         let fraction = |book: &Book, cell| {
             book.conditional_at(S, at(cell))
                 .and_then(|l| l.bar)
-                .map(|b| b.fraction)
+                .map(|b| b.length())
         };
         assert_eq!(fraction(&book, "A1"), Some(DataBar::MIN_LENGTH));
         assert!((fraction(&book, "A2").unwrap() - 0.5).abs() < 1e-6);

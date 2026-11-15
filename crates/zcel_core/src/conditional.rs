@@ -162,16 +162,24 @@ pub enum ThresholdKind {
     Percentile,
     /// The result of the threshold's formula.
     Formula,
+    /// A data bar's automatic start (Excel 2010): the lowest number, or
+    /// zero when every number is above it.
+    AutoMin,
+    /// A data bar's automatic end: the highest number, or zero when every
+    /// number is below it.
+    AutoMax,
 }
 
 impl ThresholdKind {
-    const ALL: [(Self, &'static str); 6] = [
+    const ALL: [(Self, &'static str); 8] = [
         (Self::Min, "min"),
         (Self::Max, "max"),
         (Self::Number, "num"),
         (Self::Percent, "percent"),
         (Self::Percentile, "percentile"),
         (Self::Formula, "formula"),
+        (Self::AutoMin, "autoMin"),
+        (Self::AutoMax, "autoMax"),
     ];
 
     /// The kind as xlsx files name it (`cfvo` types).
@@ -184,6 +192,21 @@ impl ThresholdKind {
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.iter().find(|(_, n)| *n == name).map(|(k, _)| *k)
+    }
+
+    /// Whether the kind takes a value (a number or formula).
+    pub fn has_value(self) -> bool {
+        !matches!(self, Self::Min | Self::Max | Self::AutoMin | Self::AutoMax)
+    }
+
+    /// The kind as Excel 2007's part names it, which has no automatic
+    /// ends: they are written as the lowest and highest numbers.
+    pub fn name_2007(self) -> &'static str {
+        match self {
+            Self::AutoMin => "min",
+            Self::AutoMax => "max",
+            kind => kind.name(),
+        }
     }
 }
 
@@ -221,7 +244,7 @@ impl Threshold {
     }
 
     fn has_formula(&self) -> bool {
-        !matches!(self.kind, ThresholdKind::Min | ThresholdKind::Max)
+        self.kind.has_value()
     }
 }
 
@@ -255,6 +278,38 @@ pub struct DataBar {
     pub axis: BarAxis,
     /// A gradient fill rather than a solid one.
     pub gradient: bool,
+    /// Which way bars grow.
+    pub direction: BarDirection,
+}
+
+/// Which way a data bar grows from its start (or its axis).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BarDirection {
+    /// As the sheet reads: left to right, as zcel draws every sheet.
+    #[default]
+    Context,
+    LeftToRight,
+    RightToLeft,
+}
+
+impl BarDirection {
+    pub const ALL: [(Self, &'static str); 3] = [
+        (Self::Context, "context"),
+        (Self::LeftToRight, "leftToRight"),
+        (Self::RightToLeft, "rightToLeft"),
+    ];
+
+    /// The direction as files name it.
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(d, _)| *d == self)
+            .map_or("context", |(_, n)| n)
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, n)| *n == name).map(|(d, _)| *d)
+    }
 }
 
 /// Where a data bar's axis sits when there are negative numbers.
@@ -265,7 +320,8 @@ pub enum BarAxis {
     Automatic,
     /// In the middle of the cell.
     Midpoint,
-    /// No axis: negative bars run the same way as positive ones.
+    /// No axis: negative bars run the same way as positive ones, as every
+    /// bar of an Excel 2007 file does.
     None,
 }
 
@@ -276,7 +332,7 @@ impl DataBar {
 
     /// A bar from the lowest number to the highest, as Excel 2007 draws
     /// one: from a tenth of the cell to nine tenths, a gradient, no
-    /// border, negative bars the same colour.
+    /// border, no axis, negative bars the same colour.
     pub fn new(color: Color) -> Self {
         Self {
             min: Threshold::min(),
@@ -289,22 +345,44 @@ impl DataBar {
             border_color: None,
             negative_border_color: None,
             axis_color: None,
-            axis: BarAxis::Automatic,
+            axis: BarAxis::None,
             gradient: true,
+            direction: BarDirection::Context,
+        }
+    }
+
+    /// The bar Excel's Data Bars menu adds (since Excel 2010): automatic
+    /// ends, the whole cell's width, a gradient with a border of its own
+    /// colour, red negative bars and a black axis where the numbers put it.
+    pub fn excel(color: Color) -> Self {
+        Self {
+            min: Threshold::new(ThresholdKind::AutoMin, ""),
+            max: Threshold::new(ThresholdKind::AutoMax, ""),
+            min_length: 0,
+            max_length: 100,
+            negative_color: Some(Color::rgb(0xFF0000)),
+            border_color: Some(color),
+            negative_border_color: Some(Color::rgb(0xFF0000)),
+            axis_color: Some(Color::rgb(0x000000)),
+            axis: BarAxis::Automatic,
+            ..Self::new(color)
         }
     }
 
     /// Whether the bar uses what only Excel 2010 files can say: lengths
-    /// other than Excel 2007's, a border, a solid fill, negative colours
-    /// or an axis setting.
+    /// other than Excel 2007's, a border, a solid fill, negative colours,
+    /// an axis, a direction or automatic ends.
     pub fn has_x14_options(&self) -> bool {
         (self.min_length, self.max_length) != (10, 90)
             || self.negative_color.is_some()
             || self.border_color.is_some()
             || self.negative_border_color.is_some()
             || self.axis_color.is_some()
-            || self.axis != BarAxis::Automatic
+            || self.axis != BarAxis::None
             || !self.gradient
+            || self.direction != BarDirection::Context
+            || self.min.kind == ThresholdKind::AutoMin
+            || self.max.kind == ThresholdKind::AutoMax
     }
 }
 
@@ -814,12 +892,40 @@ impl ConditionalLook {
     }
 }
 
-/// A data bar as one cell draws it.
+/// A data bar as one cell draws it. Places across the cell run from 0 at
+/// its left edge to 1 at its right.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BarLook {
-    /// How much of the cell's width the bar covers, from 0 to 1.
-    pub fraction: f32,
+    /// Where the bar starts and ends (`start <= end`).
+    pub start: f32,
+    pub end: f32,
     pub color: Color,
+    /// The bar's outline, if it has one.
+    pub border: Option<Color>,
+    /// A gradient from the bar's colour at its base to nearly white at its
+    /// tip, rather than a solid fill.
+    pub gradient: bool,
+    /// The bar grows to the left (its base is at `end`).
+    pub leftward: bool,
+    /// Where the axis is drawn across the cell, and its colour.
+    pub axis: Option<(f32, Color)>,
+}
+
+impl BarLook {
+    /// How much of the cell's width the bar covers.
+    pub fn length(&self) -> f32 {
+        self.end - self.start
+    }
+
+    /// The colour of the bar's tip, which a gradient fades to: nine
+    /// tenths of the way to white, as Excel draws it.
+    pub fn tip_color(&self) -> Color {
+        if self.gradient {
+            blend(self.color, Color::rgb(0xFFFFFF), 0.9)
+        } else {
+            self.color
+        }
+    }
 }
 
 /// An icon as one cell draws it.

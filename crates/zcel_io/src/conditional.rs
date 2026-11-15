@@ -5,8 +5,9 @@
 //! Rules are read and written in the form Excel uses (ECMA-376). Formulas
 //! in a rule are relative to the top-left corner of its ranges, as in
 //! zcel. Excel 2010 additions kept in `<extLst>` (data bar options such as
-//! negative bars, and icon sets Excel 2007 lacks) are not read; their
-//! Excel 2007 form is.
+//! negative bars, the axis and automatic ends, icon sets Excel 2007 lacks
+//! and rules reading other sheets) are read and written beside their Excel
+//! 2007 form.
 
 use std::collections::HashMap;
 
@@ -14,9 +15,9 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use rust_xlsxwriter::{ConditionalFormat, ConditionalFormatFormula, Format, Worksheet, XlsxError};
 use zcel_core::{
-    BarAxis, Book, CellRange, Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle,
-    IconThreshold, Rule, ScalePoint, SheetId, StylePatch, TextMatch, Threshold, ThresholdKind,
-    TimePeriod, formula,
+    BarAxis, BarDirection, Book, CellRange, Color, Comparison, ConditionalRule, DataBar, IconSet,
+    IconStyle, IconThreshold, Rule, ScalePoint, SheetId, StylePatch, TextMatch, Threshold,
+    ThresholdKind, TimePeriod, formula,
 };
 
 use crate::archive::Archive;
@@ -287,7 +288,16 @@ fn extend_bar(bar: &mut DataBar, file: &FileRule) {
     if let Some(n) = number(o, "maxLength") {
         bar.max_length = n;
     }
+    // The extension's ends say what the 2007 part cannot: automatic ones.
+    if let [min, max] = file.thresholds.as_slice() {
+        bar.min = threshold(min);
+        bar.max = threshold(max);
+    }
     bar.gradient = flag(o, "gradient", true);
+    bar.direction = o
+        .get("direction")
+        .and_then(|d| BarDirection::from_name(d))
+        .unwrap_or_default();
     bar.axis = match o.get("axisPosition").map(String::as_str) {
         Some("middle") => BarAxis::Midpoint,
         Some("none") => BarAxis::None,
@@ -350,17 +360,15 @@ fn our_formula(text: &str) -> String {
 }
 
 fn threshold(a: &Attrs) -> Threshold {
-    let kind = match a.get("type").map(String::as_str) {
-        // Excel 2010's automatic ends, in case they turn up here.
-        Some("autoMin") => ThresholdKind::Min,
-        Some("autoMax") => ThresholdKind::Max,
-        Some(name) => ThresholdKind::from_name(name).unwrap_or(ThresholdKind::Min),
-        None => ThresholdKind::Min,
-    };
+    let kind = a
+        .get("type")
+        .and_then(|name| ThresholdKind::from_name(name))
+        .unwrap_or(ThresholdKind::Min);
     let value = a.get("val").map(|v| our_formula(v)).unwrap_or_default();
-    match kind {
-        ThresholdKind::Min | ThresholdKind::Max => Threshold::new(kind, ""),
-        _ => Threshold::new(kind, value),
+    if kind.has_value() {
+        Threshold::new(kind, value)
+    } else {
+        Threshold::new(kind, "")
     }
 }
 
@@ -645,8 +653,8 @@ fn formula_xml(text: &str) -> String {
 }
 
 fn cfvo(t: &Threshold, gte: Option<bool>) -> String {
-    let mut out = format!("<cfvo type=\"{}\"", t.kind.name());
-    if !matches!(t.kind, ThresholdKind::Min | ThresholdKind::Max) {
+    let mut out = format!("<cfvo type=\"{}\"", t.kind.name_2007());
+    if t.kind.has_value() {
         out.push_str(&format!(
             " val=\"{}\"",
             escape(&formula::canonical(&t.value))
@@ -660,14 +668,10 @@ fn cfvo(t: &Threshold, gte: Option<bool>) -> String {
 }
 
 /// A threshold as the Excel 2010 extension writes it: the value in an
-/// `<xm:f>` child, and `autoMin`/`autoMax` for a data bar's ends.
-fn x14_cfvo(t: &Threshold, bar: bool) -> String {
-    let kind = match (t.kind, bar) {
-        (ThresholdKind::Min, true) => "autoMin",
-        (ThresholdKind::Max, true) => "autoMax",
-        (kind, _) => kind.name(),
-    };
-    if matches!(t.kind, ThresholdKind::Min | ThresholdKind::Max) {
+/// `<xm:f>` child.
+fn x14_cfvo(t: &Threshold) -> String {
+    let kind = t.kind.name();
+    if !t.kind.has_value() {
         format!("<x14:cfvo type=\"{kind}\"/>")
     } else {
         format!(
@@ -681,17 +685,30 @@ fn x14_color(tag: &str, c: Color) -> String {
     format!("<x14:{tag} rgb=\"FF{:06X}\"/>", c.to_rgb())
 }
 
+/// A data bar's lengths as attributes, each left out where it is the
+/// default (10 and 90), as Excel writes them.
+fn lengths(bar: &DataBar) -> String {
+    let mut out = String::new();
+    if bar.min_length != 10 {
+        out.push_str(&format!(" minLength=\"{}\"", bar.min_length));
+    }
+    if bar.max_length != 90 {
+        out.push_str(&format!(" maxLength=\"{}\"", bar.max_length));
+    }
+    out
+}
+
 /// The Excel 2010 form of a data bar with options Excel 2007 lacks.
 fn x14_data_bar(bar: &DataBar) -> String {
-    let mut attrs = format!(
-        " minLength=\"{}\" maxLength=\"{}\"",
-        bar.min_length, bar.max_length
-    );
+    let mut attrs = lengths(bar);
     if bar.border_color.is_some() {
         attrs.push_str(" border=\"1\"");
     }
     if !bar.gradient {
         attrs.push_str(" gradient=\"0\"");
+    }
+    if bar.direction != BarDirection::Context {
+        attrs.push_str(&format!(" direction=\"{}\"", bar.direction.name()));
     }
     if bar.negative_color.is_none() {
         attrs.push_str(" negativeBarColorSameAsPositive=\"1\"");
@@ -704,8 +721,8 @@ fn x14_data_bar(bar: &DataBar) -> String {
         BarAxis::Midpoint => attrs.push_str(" axisPosition=\"middle\""),
         BarAxis::None => attrs.push_str(" axisPosition=\"none\""),
     }
-    let mut body = x14_cfvo(&bar.min, true);
-    body.push_str(&x14_cfvo(&bar.max, true));
+    let mut body = x14_cfvo(&bar.min);
+    body.push_str(&x14_cfvo(&bar.max));
     if let Some(c) = bar.border_color {
         body.push_str(&x14_color("borderColor", c));
     }
@@ -744,7 +761,7 @@ fn x14_icon_set(set: &IconSet) -> String {
     }
     let mut body = String::new();
     for t in &set.thresholds {
-        let mut cfvo = x14_cfvo(&t.threshold, false);
+        let mut cfvo = x14_cfvo(&t.threshold);
         if !t.inclusive {
             cfvo = cfvo.replacen("<x14:cfvo ", "<x14:cfvo gte=\"0\" ", 1);
         }
@@ -905,11 +922,16 @@ fn file_format(rule: &ConditionalRule) -> FileFormat {
             "colorScale"
         }
         Rule::DataBar(bar) => {
-            body.push_str(if bar.show_value {
-                "<dataBar>"
-            } else {
-                "<dataBar showValue=\"0\">"
-            });
+            // Excel leaves Excel 2010's whole-cell lengths out of the 2007
+            // part, so Excel 2007 draws its own.
+            body.push_str("<dataBar");
+            if (bar.min_length, bar.max_length) != (0, 100) {
+                body.push_str(&lengths(bar));
+            }
+            if !bar.show_value {
+                body.push_str(" showValue=\"0\"");
+            }
+            body.push('>');
             body.push_str(&cfvo(&bar.min, None));
             body.push_str(&cfvo(&bar.max, None));
             body.push_str(&color_xml(bar.color));
@@ -988,7 +1010,7 @@ mod tests {
         <conditionalFormatting sqref="C2:C10"><cfRule type="containsText" dxfId="0" priority="2" operator="containsText" text="red"><formula>NOT(ISERROR(SEARCH("red",C2)))</formula></cfRule><cfRule type="top10" dxfId="0" priority="4" percent="1" bottom="1" rank="15"/><cfRule type="aboveAverage" dxfId="0" priority="5" aboveAverage="0" equalAverage="1"/><cfRule type="timePeriod" dxfId="0" priority="6" timePeriod="last7Days"><formula>AND(TODAY()-FLOOR(C2,1)&lt;=6,FLOOR(C2,1)&lt;=TODAY())</formula></cfRule><cfRule type="uniqueValues" dxfId="0" priority="7"/><cfRule type="mystery" priority="8"/></conditionalFormatting>
         <conditionalFormatting sqref="E2:E10"><cfRule type="colorScale" priority="9"><colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color theme="9"/></colorScale></cfRule><cfRule type="dataBar" priority="10"><dataBar showValue="0"><cfvo type="min"/><cfvo type="formula" val="$G$1"/><color rgb="FF638EC6"/></dataBar><extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>{1}</x14:id></ext></extLst></cfRule><cfRule type="iconSet" priority="11"><iconSet iconSet="3Arrows" reverse="1"><cfvo type="percent" val="0"/><cfvo type="num" val="5"/><cfvo type="percent" val="67" gte="0"/></iconSet></cfRule></conditionalFormatting>
         <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
-        <extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="{1}"><x14:dataBar minLength="0" maxLength="100"><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/></x14:dataBar></x14:cfRule><xm:sqref>E2:E10</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>"#;
+        <extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="{1}"><x14:dataBar minLength="0" maxLength="100"><x14:cfvo type="autoMin"/><x14:cfvo type="formula"><xm:f>$G$1</xm:f></x14:cfvo></x14:dataBar></x14:cfRule><xm:sqref>E2:E10</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>"#;
 
     #[test]
     fn reads_rules_as_excel_writes_them() {
@@ -1047,6 +1069,8 @@ mod tests {
             panic!();
         };
         assert_eq!(bar.max, Threshold::new(ThresholdKind::Formula, "$G$1"));
+        // The Excel 2010 copy says the start is automatic.
+        assert_eq!(bar.min.kind, ThresholdKind::AutoMin);
         assert!(!bar.show_value);
         // The Excel 2010 copy gave it full-width lengths.
         assert_eq!((bar.min_length, bar.max_length), (0, 100));
@@ -1101,6 +1125,8 @@ mod tests {
         bar.min = Threshold::new(ThresholdKind::Number, "0");
         bar.max = Threshold::percentile(90.);
         let mut bar_2010 = DataBar::new(Color::rgb(0x638EC6));
+        bar_2010.min = Threshold::new(ThresholdKind::AutoMin, "");
+        bar_2010.max = Threshold::new(ThresholdKind::AutoMax, "");
         bar_2010.min_length = 0;
         bar_2010.max_length = 100;
         bar_2010.negative_color = Some(Color::rgb(0xFF0000));

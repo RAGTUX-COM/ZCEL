@@ -59,6 +59,10 @@
 //!   Arial 10, Aptos Narrow 11 and Meiryo 11, with a bold cell, a Calibri
 //!   11 cell and a 14-point cell, from
 //!   `tools/oracle/windows/make-default-fonts.ps1`.
+//! - `cf-options.xlsx`: colour scales, data bars and icon sets with every
+//!   option of Excel's Edit Formatting Rule dialog set, and `cf-bars.xlsx`:
+//!   data bars with every axis setting, lengths, ends and direction, whose
+//!   pictures Excel drew, from `tools/oracle/windows/make-cond-formats.ps1`.
 //!
 //! All but the threads and tables are compared with zcel here, in every
 //! test run. The last
@@ -1741,6 +1745,373 @@ fn charts_follow_moved_and_lost_cells_as_in_excel() {
     }
 }
 
+/// The scale, bar and icon set elements of a sheet part (Excel 2007's and
+/// the Excel 2010 extension's), in the order written, without the ids and
+/// priorities each writer numbers afresh.
+fn rule_elements(path: &Path) -> Vec<String> {
+    let xml = part_text(path, "xl/worksheets/sheet1.xml");
+    let mut found = Vec::new();
+    for tag in [
+        "dataBar",
+        "colorScale",
+        "iconSet",
+        "x14:dataBar",
+        "x14:iconSet",
+    ] {
+        let close = format!("</{tag}>");
+        let mut from = 0;
+        while let Some(i) = xml[from..].find(&format!("<{tag}")).map(|i| i + from) {
+            from = i + 1;
+            let next = xml.as_bytes()[i + tag.len() + 1];
+            if next != b' ' && next != b'>' {
+                continue;
+            }
+            let end = xml[i..].find(&close).map(|e| i + e + close.len()).unwrap();
+            found.push((i, xml[i..end].to_owned()));
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, e)| e).collect()
+}
+
+/// Every option of Excel's Edit Formatting Rule dialog for data bars,
+/// colour scales and icon sets, set by Excel (`cf-options.xlsx`, from
+/// `make-cond-formats.ps1`), is read as Excel meant it and written back
+/// as Excel wrote it, into Excel's file and into a new one.
+#[test]
+fn scale_bar_and_icon_options_are_read_and_written_as_excel_wrote_them() {
+    use zcel_core::{
+        BarAxis, BarDirection, Color, DataBar, IconStyle, Rule, Threshold, ThresholdKind,
+    };
+    let source = fixtures().join("cf-options.xlsx");
+    let book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let rules = book.conditional_rules(sheet);
+    let rule_on = |col: &str| {
+        &rules
+            .iter()
+            .find(|r| r.ranges_text() == format!("{col}1:{col}7"))
+            .unwrap_or_else(|| panic!("a rule on {col}"))
+            .rule
+    };
+    let Rule::DataBar(menu) = rule_on("A") else {
+        panic!("a bar")
+    };
+    assert_eq!(
+        *menu,
+        DataBar::excel(Color::rgb(0x638EC6)),
+        "the menu's bar"
+    );
+    let Rule::DataBar(bar) = rule_on("B") else {
+        panic!()
+    };
+    assert_eq!(
+        (bar.min.kind, bar.max.kind, bar.gradient, bar.show_value),
+        (ThresholdKind::Min, ThresholdKind::Max, false, false)
+    );
+    assert_eq!(
+        (bar.border_color, bar.negative_color, bar.axis),
+        (Some(Color::rgb(0xFF0000)), None, BarAxis::None)
+    );
+    let Rule::DataBar(bar) = rule_on("C") else {
+        panic!()
+    };
+    assert_eq!(bar.min, Threshold::new(ThresholdKind::Number, "-30"));
+    assert_eq!(bar.max, Threshold::new(ThresholdKind::Percent, "80"));
+    assert_eq!(
+        (bar.axis, bar.axis_color, bar.negative_color),
+        (
+            BarAxis::Midpoint,
+            Some(Color::rgb(0x00B050)),
+            Some(Color::rgb(0x7030A0))
+        )
+    );
+    let Rule::DataBar(bar) = rule_on("E") else {
+        panic!()
+    };
+    assert_eq!(bar.direction, BarDirection::RightToLeft);
+    assert_eq!(bar.negative_border_color, Some(Color::rgb(0xFFFF00)));
+    let Rule::DataBar(bar) = rule_on("F") else {
+        panic!()
+    };
+    assert_eq!(
+        (bar.min_length, bar.max_length, bar.direction),
+        (5, 80, BarDirection::LeftToRight)
+    );
+    let Rule::ColorScale(points) = rule_on("H") else {
+        panic!("a scale")
+    };
+    assert_eq!(
+        points
+            .iter()
+            .map(|p| p.threshold.clone())
+            .collect::<Vec<_>>(),
+        [
+            Threshold::min(),
+            Threshold::new(ThresholdKind::Formula, "$N$2"),
+            Threshold::percentile(95.)
+        ]
+    );
+    assert_eq!(points[1].color, Color::rgb(0x123456));
+    let Rule::IconSet(set) = rule_on("I") else {
+        panic!("icons")
+    };
+    assert!(set.reverse && !set.show_value);
+    assert!(!set.thresholds[1].inclusive && set.thresholds[2].inclusive);
+    let Rule::IconSet(set) = rule_on("J") else {
+        panic!()
+    };
+    assert_eq!(
+        set.custom.as_deref(),
+        Some(
+            &[
+                None,
+                Some((IconStyle::RedToBlack4, 2)),
+                Some((IconStyle::ArrowsGray3, 1))
+            ][..]
+        )
+    );
+
+    let excel = rule_elements(&source);
+    let dir = tempfile::tempdir().unwrap();
+    for into_excels in [true, false] {
+        let out = dir.path().join(format!("{into_excels}.xlsx"));
+        zcel_io::save_as(&book, sheet, &out, into_excels.then_some(source.as_path())).unwrap();
+        let ours = rule_elements(&out);
+        assert_eq!(ours.len(), excel.len());
+        for (ours, excel) in ours.iter().zip(&excel) {
+            assert_eq!(ours, excel);
+        }
+        let again = zcel_io::load(&out).unwrap().book;
+        assert_eq!(again.conditional_rules(again.first_sheet()), rules);
+    }
+}
+
+/// Where Excel draws each bar of `cf-bars.xlsx` (from
+/// `make-cond-formats.ps1`), measured on its pictures of the columns: the
+/// first and last pixel of each bar, the cell's bar area being 340 pixels
+/// across (`None` where nothing is drawn), and where the axis is.
+/// A column of `cf-bars.xlsx`: its letter, each row's bar as its first and
+/// last pixel, and the axis's pixel.
+type BarColumn = (&'static str, [Option<(u16, u16)>; 7], Option<u16>);
+
+const EXCEL_BARS: [BarColumn; 12] = [
+    // Axis where the numbers put it, lengths 10 to 90.
+    (
+        "A",
+        [
+            Some((17, 143)),
+            Some((72, 143)),
+            Some((99, 143)),
+            Some((143, 160)),
+            Some((143, 187)),
+            Some((143, 242)),
+            Some((143, 323)),
+        ],
+        Some(143),
+    ),
+    // Only negative numbers and zero.
+    (
+        "B",
+        [
+            Some((18, 306)),
+            Some((56, 306)),
+            Some((95, 306)),
+            Some((154, 306)),
+            Some((213, 306)),
+            Some((251, 306)),
+            Some((308, 324)),
+        ],
+        Some(306),
+    ),
+    // Lowest and highest from zero.
+    (
+        "C",
+        [
+            Some((0, 16)),
+            Some((0, 55)),
+            Some((0, 94)),
+            Some((0, 152)),
+            Some((0, 211)),
+            Some((0, 250)),
+            Some((0, 289)),
+        ],
+        None,
+    ),
+    // Lowest and highest above zero.
+    (
+        "D",
+        [
+            Some((0, 33)),
+            Some((0, 78)),
+            Some((0, 123)),
+            Some((0, 169)),
+            Some((0, 215)),
+            Some((0, 260)),
+            Some((0, 306)),
+        ],
+        None,
+    ),
+    // No axis.
+    (
+        "E",
+        [
+            Some((0, 33)),
+            Some((0, 88)),
+            Some((0, 115)),
+            Some((0, 142)),
+            Some((0, 169)),
+            Some((0, 223)),
+            Some((0, 306)),
+        ],
+        None,
+    ),
+    // The axis in the middle.
+    (
+        "F",
+        [
+            Some((63, 171)),
+            Some((108, 171)),
+            Some((131, 171)),
+            Some((170, 188)),
+            Some((170, 210)),
+            Some((170, 256)),
+            Some((170, 323)),
+        ],
+        Some(170),
+    ),
+    // Right to left.
+    (
+        "G",
+        [
+            Some((198, 323)),
+            Some((198, 268)),
+            Some((198, 241)),
+            Some((180, 196)),
+            Some((153, 196)),
+            Some((98, 197)),
+            Some((17, 197)),
+        ],
+        Some(197),
+    ),
+    // Numbers -50 and 100.
+    (
+        "H",
+        [
+            Some((35, 123)),
+            Some((72, 123)),
+            Some((89, 123)),
+            Some((124, 142)),
+            Some((124, 160)),
+            Some((124, 196)),
+            Some((124, 251)),
+        ],
+        Some(124),
+    ),
+    // Numbers -30 and 80, the whole width: past the ends bars stop.
+    (
+        "I",
+        [
+            Some((0, 91)),
+            Some((30, 91)),
+            Some((61, 91)),
+            None,
+            Some((92, 122)),
+            Some((92, 185)),
+            Some((92, 278)),
+        ],
+        Some(92),
+    ),
+    // Numbers 20 and 50 over 0 to 70.
+    (
+        "J",
+        [
+            None,
+            None,
+            None,
+            Some((0, 169)),
+            Some((0, 340)),
+            Some((0, 340)),
+            Some((0, 340)),
+        ],
+        None,
+    ),
+    // No axis, automatic ends, nothing below zero.
+    (
+        "K",
+        [
+            Some((0, 33)),
+            Some((0, 72)),
+            Some((0, 111)),
+            Some((0, 169)),
+            Some((0, 227)),
+            Some((0, 266)),
+            Some((0, 306)),
+        ],
+        None,
+    ),
+    // The whole width with an axis.
+    (
+        "L",
+        [
+            Some((0, 135)),
+            Some((68, 135)),
+            Some((102, 135)),
+            None,
+            Some((136, 169)),
+            Some((136, 238)),
+            Some((136, 340)),
+        ],
+        Some(136),
+    ),
+];
+
+/// zcel draws data bars and their axis where Excel 365 for Windows draws
+/// them, for every axis setting, lengths, ends and direction, negative
+/// bars in their own colour.
+#[test]
+fn data_bars_and_their_axis_sit_where_excel_draws_them() {
+    use zcel_core::Color;
+    let book = zcel_io::load(&fixtures().join("cf-bars.xlsx"))
+        .unwrap()
+        .book;
+    let sheet = book.first_sheet();
+    let near = |ours: f32, px: u16| (ours - f32::from(px) / 340.).abs() < 0.012;
+    for (col, rows, axis) in EXCEL_BARS {
+        for (r, expected) in rows.iter().enumerate() {
+            let cell = format!("{col}{}", r + 1);
+            let look = book.conditional_at(sheet, at(&cell)).unwrap();
+            assert!(look.hide_value, "{cell}: bar only");
+            let bar = look.bar.unwrap_or_else(|| panic!("{cell} has a bar"));
+            match expected {
+                Some((start, end)) => assert!(
+                    near(bar.start, *start) && near(bar.end, *end),
+                    "{cell}: {:.3}..{:.3}, Excel {:.3}..{:.3}",
+                    bar.start,
+                    bar.end,
+                    f32::from(*start) / 340.,
+                    f32::from(*end) / 340.
+                ),
+                None => assert!(bar.length() < 0.01, "{cell}: nothing drawn"),
+            }
+            match (axis, bar.axis) {
+                (Some(px), Some((ours, color))) => {
+                    assert!(near(ours, px), "{cell}: axis {ours:.3}");
+                    assert_eq!(color, Color::rgb(0), "{cell}: Excel's axis is black");
+                }
+                (None, None) => {}
+                (theirs, ours) => panic!("{cell}: axis {ours:?}, Excel {theirs:?}"),
+            }
+            let negative = matches!(
+                book.get(sheet, at(&cell)),
+                Some(zcel_core::CellValue::Number(n)) if *n < 0.
+            );
+            let red = Color::rgb(0xFF0000);
+            assert_eq!(bar.color == red, negative, "{cell}: negative colour");
+        }
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -2495,5 +2866,73 @@ fn write_files_for_excel() {
         Some(&source),
     )
     .unwrap();
+
+    // Scales, bars and icon sets with every option the rule bar edits:
+    // Excel's own rules changed (each bar's ends, colours, axis and
+    // direction, scale points, icon thresholds, order and icons), saved
+    // into Excel's file and into a new one, and the menu's bar on its own.
+    {
+        use zcel_core::{
+            BarAxis, BarDirection, Color, DataBar, IconStyle, Rule, Threshold, ThresholdKind,
+        };
+        let source = fixtures().join("cf-options.xlsx");
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let sheet = book.first_sheet();
+        let mut rules = book.conditional_rules(sheet).to_vec();
+        for rule in &mut rules {
+            match &mut rule.rule {
+                Rule::DataBar(bar) => {
+                    bar.min = Threshold::new(ThresholdKind::Percentile, "5");
+                    bar.max = Threshold::new(ThresholdKind::AutoMax, "");
+                    bar.axis = match bar.axis {
+                        BarAxis::Automatic => BarAxis::Midpoint,
+                        BarAxis::Midpoint => BarAxis::None,
+                        BarAxis::None => BarAxis::Automatic,
+                    };
+                    bar.direction = BarDirection::RightToLeft;
+                    bar.gradient ^= true;
+                    bar.negative_color = Some(Color::rgb(0x00B050));
+                    bar.show_value ^= true;
+                }
+                Rule::ColorScale(points) => {
+                    points[0].threshold = Threshold::new(ThresholdKind::Formula, "$N$1*2");
+                    points[0].color = Color::rgb(0x7030A0);
+                }
+                Rule::IconSet(set) => {
+                    set.reverse ^= true;
+                    set.show_value ^= true;
+                    set.thresholds[1].inclusive ^= true;
+                    set.thresholds[1].threshold = Threshold::new(ThresholdKind::Number, "-5");
+                    if let Some(custom) = &mut set.custom {
+                        custom[0] = Some((IconStyle::Stars3, 2));
+                    }
+                }
+                _ => {}
+            }
+        }
+        book.set_conditional_rules(sheet, rules);
+        zcel_io::save(&book, sheet, &out.join("cf-edited.xlsx")).unwrap();
+        zcel_io::save_as(
+            &book,
+            sheet,
+            &out.join("cf-edited-over.xlsx"),
+            Some(&source),
+        )
+        .unwrap();
+
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (r, n) in ["-40", "-10", "0", "30", "60"].into_iter().enumerate() {
+            book.set_input(sheet, CellRef::new(r as u32, 0), n).unwrap();
+        }
+        let bar = Rule::DataBar(DataBar::excel(Color::rgb(0x638EC6)));
+        let range = CellRange::new(at("A1"), at("A5"));
+        book.add_conditional_rule(
+            sheet,
+            zcel_core::ConditionalRule::new(vec![range], bar, Default::default()),
+        )
+        .unwrap();
+        zcel_io::save(&book, sheet, &out.join("cf-menu-bar.xlsx")).unwrap();
+    }
     println!("wrote {}", out.display());
 }

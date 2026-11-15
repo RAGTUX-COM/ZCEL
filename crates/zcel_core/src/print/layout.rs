@@ -466,24 +466,58 @@ impl Painter<'_> {
                         color: fill.to_rgb(),
                     });
                 }
-                // A data bar covers its share of the cell, inset a little.
+                // A data bar covers its share of the cell, inset a little,
+                // a gradient drawn in bands, with its outline and axis.
                 if let Some(bar) = self
                     .book
                     .conditional_look(&self.conditional, at)
                     .and_then(|l| l.bar)
-                    .filter(|b| b.fraction > 0.)
                 {
                     let inset = 1.5 * self.scale;
+                    let across = (w - 2. * inset).max(0.);
                     let rect = Rect {
-                        x: x + inset,
+                        x: x + inset + across * bar.start,
                         y: y + inset,
-                        w: ((w - 2. * inset) * bar.fraction.min(1.)).max(0.),
+                        w: across * bar.length(),
                         h: (h - 2. * inset).max(0.),
                     };
-                    items.push(Item::Fill {
-                        rect: rect.intersect(&region.clip),
-                        color: bar.color.to_rgb(),
-                    });
+                    if rect.w > 0. {
+                        let bands = if bar.gradient { 8 } else { 1 };
+                        for i in 0..bands {
+                            let t = (i as f32 + 0.5) / bands as f32;
+                            let from_base = if bar.leftward { 1. - t } else { t };
+                            let band = Rect {
+                                x: rect.x + rect.w * i as f32 / bands as f32,
+                                w: rect.w / bands as f32,
+                                ..rect
+                            };
+                            items.push(Item::Fill {
+                                rect: band.intersect(&region.clip),
+                                color: bar.tip_color().blend(bar.color, from_base).to_rgb(),
+                            });
+                        }
+                        if let Some(border) = bar.border {
+                            let (x0, y0) = (rect.x, rect.y);
+                            let (x1, y1) = (rect.x + rect.w, rect.y + rect.h);
+                            items.push(Item::Shape {
+                                points: vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
+                                closed: true,
+                                fill: None,
+                                stroke: Some((border.to_rgb(), 0.5 * self.scale)),
+                                clip: region.clip,
+                            });
+                        }
+                    }
+                    if let Some((axis, color)) = bar.axis {
+                        let ax = x + inset + across * axis;
+                        items.push(Item::Line {
+                            from: (ax, y),
+                            to: (ax, y + h),
+                            width: 0.5 * self.scale,
+                            color: color.to_rgb(),
+                            dash: Dash::Dotted,
+                        });
+                    }
                 }
             }
         }
@@ -1652,7 +1686,10 @@ mod tests {
             vec![
                 ConditionalRule::new(
                     vec![range],
-                    Rule::DataBar(DataBar::new(crate::Color::rgb(0x638EC6))),
+                    Rule::DataBar(DataBar {
+                        gradient: false,
+                        ..DataBar::new(crate::Color::rgb(0x638EC6))
+                    }),
                     StylePatch::default(),
                 ),
                 ConditionalRule::new(
@@ -1693,6 +1730,71 @@ mod tests {
         for arrow in ["\u{2193}", "\u{2192}", "\u{2191}"] {
             assert!(t.iter().any(|t| t.0 == arrow), "{arrow}");
         }
+    }
+
+    #[test]
+    fn negative_data_bars_print_left_of_a_dotted_axis_in_gradient_bands() {
+        use crate::{ConditionalRule, DataBar, Rule};
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (r, n) in ["-40", "60"].into_iter().enumerate() {
+            book.set_input(sheet, CellRef::new(r as u32, 0), n).unwrap();
+        }
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(1, 0));
+        let bar = DataBar::excel(crate::Color::rgb(0x638EC6));
+        book.set_conditional_rules(
+            sheet,
+            vec![ConditionalRule::new(
+                vec![range],
+                Rule::DataBar(bar),
+                StylePatch::default(),
+            )],
+        );
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let axes: Vec<f32> = layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Line {
+                    from,
+                    to,
+                    dash: Dash::Dotted,
+                    color: 0,
+                    ..
+                } if from.0 == to.0 => Some(from.0),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(axes.len(), 2, "an axis in each cell");
+        let fills = |color: u32| -> Vec<Rect> {
+            layout
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Fill { rect, color: c } if *c == color => Some(*rect),
+                    _ => None,
+                })
+                .collect()
+        };
+        // The bands nearest the axis are the bar's own colour, nearly.
+        let red = fills(0xFF0000);
+        assert!(red.is_empty(), "a gradient has no band of the bare colour");
+        let reds: Vec<Rect> = layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Fill { rect, color } if color >> 16 == 0xFF && color & 0xFFFF < 0xF0F0 => {
+                    Some(*rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reds.len(), 8, "eight bands");
+        let right = reds.iter().map(|r| r.x + r.w).fold(0., f32::max);
+        assert!(
+            (right - axes[0]).abs() < 0.01,
+            "the negative bar ends at the axis"
+        );
     }
 
     #[test]

@@ -57,8 +57,9 @@ pub use book::{
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use conditional::{
-    BarAxis, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar, IconLook, IconSet,
-    IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold, ThresholdKind, TimePeriod,
+    BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
+    IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,
+    ThresholdKind, TimePeriod,
 };
 pub use editor::TextBuffer;
 pub use format::{DateSystem, NumberFormat, Rendered};
