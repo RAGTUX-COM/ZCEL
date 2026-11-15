@@ -77,15 +77,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 ## Formulas and calculation
 
 - **Functions.** See [functions.md](functions.md) for the supported list.
-- **GROUPBY and PIVOTBY.** Checked against 41 formulas computed by Excel
-  365 (header rows, labels, totals, empty cells). Not yet checked: shown
-  headers with two or more PIVOTBY column fields (each field's name goes
-  over the next value column), and Excel's quirks beyond those seen: a
-  text result from a group whose values include an empty cell makes the
-  whole formula `#VALUE!`, and a PIVOTBY of several value columns leaves
-  its grand total columns empty. Numeric functions over values with
-  empty cells were not compared. A custom LAMBDA's column is labelled
-  "LAMBDA".
+- **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
+  365 (header rows, labels, totals, empty cells, several column fields,
+  numeric functions over empty values). Excel's quirks beyond those seen
+  are not copied: a text result from a group whose values include an
+  empty cell makes the whole formula `#VALUE!`, and a PIVOTBY of several
+  value columns leaves its grand total columns empty. A custom LAMBDA's
+  column is labelled "LAMBDA".
 - **Lookups.** Checked against 805 formulas computed by Excel 365
   (exact, nearest, wildcard and binary lookups over mixed kinds, numbers
   equal to 15 digits, empty cells, criteria and database functions). Not

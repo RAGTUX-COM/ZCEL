@@ -1,8 +1,9 @@
 //! GROUPBY, PIVOTBY and PERCENTOF, on worked examples like those in
 //! Excel's documentation: sales by year, by product and by category.
 
+use super::super::{CellSource, evaluate_cell};
 use super::{Cells, Eval, check, parse, show};
-use crate::{CellRef, CellValue, SheetId};
+use crate::{Axis, Book, CellRange, CellRef, CellValue, LineEdit, SheetId, SortKey};
 
 /// A1:D8: Year, Category, Product, Sales with a header row. "apple" in
 /// row 5 groups with "Apple", text being compared ignoring case.
@@ -88,10 +89,15 @@ fn groupby_field_headers() {
             "GROUPBY(A2:A8,D2:D8,SUM,2,0)",
             "{Row Field 1,Value 1;2022,22;2023,35;2024,20}",
         ),
-        // Several levels of groups show detected headers.
+        // Detected headers are never shown, however many levels of groups
+        // (Excel 365).
         (
             "GROUPBY(B1:C8,D1:D8,SUM)",
-            "{Category,Product,Sales;Fruit,Apple,37;Fruit,Banana,27;Veg,Carrot,13;Total,,77}",
+            "{Fruit,Apple,37;Fruit,Banana,27;Veg,Carrot,13;Total,,77}",
+        ),
+        (
+            "GROUPBY(B1:C8,D1:D8,SUM,,2)",
+            "{Fruit,Apple,37;Fruit,Banana,27;Fruit,,64;Veg,Carrot,13;Veg,,13;Grand Total,,77}",
         ),
         // 0 says the first row is data: "Sales" makes its own group.
         (
@@ -379,7 +385,7 @@ fn pivotby_row_and_column_subtotals_above_and_below() {
             r#"{,Grand Total,Fruit,Fruit,Fruit,Veg,Veg;,,,Apple,Banana,,Carrot;Total,77,64,37,27,13,13;2022,22,17,10,7,5,5;2023,35,35,15,20,,;2024,20,12,12,,8,8}"#,
         ),
         (
-            r#"PIVOTBY(B1:C8,A1:A8,D1:D8,SUM,,2,,1)"#,
+            r#"PIVOTBY(B1:C8,A1:A8,D1:D8,SUM,3,2,,1)"#,
             r#"{,,Year,,,;,,2022,2023,2024,Total;Category,Product,Sales,Sales,Sales,Sales;Fruit,Apple,10,15,12,37;Fruit,Banana,7,20,,27;Fruit,,17,35,12,64;Veg,Carrot,5,,8,13;Veg,,5,,8,13;Grand Total,,22,35,20,77}"#,
         ),
     ]);
@@ -665,6 +671,313 @@ fn pivotby_several_value_columns_leave_total_columns_empty() {
             "PIVOTBY(B2:B8,A2:A8,D2:D8,HSTACK(SUM,COUNT),,0)",
             "{,2022,2022,2023,2023,2024,2024,Total,Total;,SUM,COUNT,SUM,COUNT,SUM,COUNT,SUM,COUNT;\
              Fruit,17,2,35,2,12,1,64,5;Veg,5,1,,,8,1,13,2}",
+        ),
+    ]);
+}
+
+/// A book seen without its lookup cache, so every GROUPBY and PIVOTBY
+/// groups its rows afresh.
+struct Uncached<'a>(&'a Book);
+
+impl CellSource for Uncached<'_> {
+    fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue> {
+        self.0.value(sheet, at)
+    }
+    fn for_each_cell(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        f: &mut dyn FnMut(CellRef, &CellValue),
+    ) {
+        self.0.for_each_cell(sheet, range, f);
+    }
+}
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        // xorshift64*
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) % n as u64) as usize
+    }
+
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
+}
+
+/// Rows of data in the random books, under a header row.
+const ROWS: u32 = 120;
+
+const TEXT_KEYS: &[&str] = &["a", "A", "b", "B", "c", "", "x y", "1", "TRUE"];
+const NUMBER_KEYS: &[&str] = &["1", "2", "2", "3", "", "-0", "0", "x", "#N/A"];
+const VALUES: &[&str] = &["1", "2.5", "-3", "10", "", "", "t", "TRUE"];
+const FLAGS: &[&str] = &["1", "0", "TRUE", "FALSE", "1"];
+
+/// The formulas checked, each in a block of columns of its own from H.
+fn group_formulas() -> Vec<String> {
+    let end = ROWS + 1;
+    let (a, ab, b, c, d) = (
+        format!("$A$2:$A${end}"),
+        format!("$A$2:$B${end}"),
+        format!("$B$2:$B${end}"),
+        format!("$C$2:$C${end}"),
+        format!("$D$2:$D${end}"),
+    );
+    let (ah, ch) = (format!("$A$1:$A${end}"), format!("$C$1:$C${end}"));
+    [
+        format!("GROUPBY({a},{c},SUM)"),
+        format!("GROUPBY({a},{c},COUNT,,,-2)"),
+        format!("GROUPBY({ab},{c},SUM,,2)"),
+        format!("GROUPBY({ab},{c},MAX,0,0,,,1)"),
+        format!("GROUPBY({a},{c},SUM,,,,{d}=1)"),
+        format!("GROUPBY({ah},{ch},SUM,3)"),
+        format!("GROUPBY({a},{c},SUM,,,$F$1)"),
+        format!("PIVOTBY({a},{b},{c},SUM)"),
+        format!("PIVOTBY({b},{a},{c},COUNTA,,,,,-1)"),
+        format!("PIVOTBY({a},{b},{c},SUM,,,,,,{d})"),
+    ]
+    .into_iter()
+    .map(|f| format!("={f}"))
+    .collect()
+}
+
+fn group_book(rng: &mut Rng) -> (Book, SheetId, Vec<CellRef>) {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let mut edits = Vec::new();
+    for (c, name) in ["Key", "Number", "Value", "Flag"].iter().enumerate() {
+        edits.push((s, CellRef::new(0, c as u32), (*name).to_owned()));
+    }
+    for r in 1..=ROWS {
+        edits.push((s, CellRef::new(r, 0), rng.pick(TEXT_KEYS).to_owned()));
+        edits.push((s, CellRef::new(r, 1), rng.pick(NUMBER_KEYS).to_owned()));
+        edits.push((s, CellRef::new(r, 2), rng.pick(VALUES).to_owned()));
+        edits.push((s, CellRef::new(r, 3), rng.pick(FLAGS).to_owned()));
+    }
+    edits.push((s, CellRef::new(0, 5), "1".to_owned()));
+    let mut checked = Vec::new();
+    for (i, f) in group_formulas().into_iter().enumerate() {
+        let at = CellRef::new(0, 7 + 30 * i as u32);
+        edits.push((s, at, f));
+        checked.push(at);
+    }
+    book.apply(&edits);
+    (book, s, checked)
+}
+
+/// Every checked formula spills what grouping afresh gives.
+fn assert_grouped_afresh(book: &Book, sheet: SheetId, checked: &[CellRef], when: &str) {
+    for &at in checked {
+        let input = book.input(sheet, at).expect("a formula");
+        let expr = parse(&input[1..]).unwrap();
+        let want = evaluate_cell(&expr, &Uncached(book), sheet, at);
+        let (rows, cols, values) = match &want.spill {
+            Some(s) => (s.rows, s.cols, s.values.clone()),
+            None => (1, 1, vec![want.value.clone()]),
+        };
+        for r in 0..rows {
+            for c in 0..cols {
+                let cell = CellRef::new(at.row + r, at.col + c);
+                let got = book.get(sheet, cell).cloned();
+                let want = &values[(r * cols + c) as usize];
+                assert_eq!(
+                    got.as_ref().unwrap_or(&CellValue::Number(0.)),
+                    want,
+                    "{when}: {cell} of {at} {input}"
+                );
+            }
+        }
+    }
+}
+
+fn groupings(book: &Book) -> usize {
+    CellSource::lookup_cache(book).map_or(0, |c| c.groups().len())
+}
+
+#[test]
+fn kept_groupings_agree_with_grouping_afresh() {
+    let mut rng = Rng(0x2026_1115);
+    for round in 0..3 {
+        let (mut book, s, checked) = group_book(&mut rng);
+        assert!(groupings(&book) > 0, "the formulas kept their groupings");
+        assert_grouped_afresh(&book, s, &checked, &format!("round {round}"));
+        let mut undo = None;
+        for step in 0..40 {
+            let row = rng.below(ROWS as usize) as u32 + 1;
+            let what = match rng.below(13) {
+                0..=2 => {
+                    let input = rng.pick(TEXT_KEYS).to_owned();
+                    book.set_input(s, CellRef::new(row, 0), &input).unwrap();
+                    format!("A{} = {input}", row + 1)
+                }
+                3 => {
+                    let input = rng.pick(NUMBER_KEYS).to_owned();
+                    book.set_input(s, CellRef::new(row, 1), &input).unwrap();
+                    format!("B{} = {input}", row + 1)
+                }
+                4 => {
+                    let input = rng.pick(VALUES).to_owned();
+                    book.set_input(s, CellRef::new(row, 2), &input).unwrap();
+                    format!("C{} = {input}", row + 1)
+                }
+                5 => {
+                    let input = rng.pick(FLAGS).to_owned();
+                    book.set_input(s, CellRef::new(row, 3), &input).unwrap();
+                    format!("D{} = {input}", row + 1)
+                }
+                6 => {
+                    // A key that is a formula, whose result changes with F2.
+                    book.set_input(s, CellRef::new(row, 0), "=F2").unwrap();
+                    let input = rng.pick(TEXT_KEYS).to_owned();
+                    book.set_input(s, CellRef::new(1, 5), &input).unwrap();
+                    format!("A{} = =F2, F2 = {input}", row + 1)
+                }
+                7 => {
+                    // The sort order: by key, or by value descending.
+                    let input = rng.pick(&["1", "-2", "2"]).to_owned();
+                    book.set_input(s, CellRef::new(0, 5), &input).unwrap();
+                    format!("F1 = {input}")
+                }
+                8 => {
+                    let range = CellRange::new(CellRef::new(1, 0), CellRef::new(ROWS, 3));
+                    let key = SortKey::ascending(rng.below(4) as u32);
+                    undo = Some(book.sort(s, range, &[key]).unwrap());
+                    "sort".to_owned()
+                }
+                9 => match undo.take() {
+                    Some(u) => {
+                        book.undo_sort(u);
+                        "undo sort".to_owned()
+                    }
+                    None => {
+                        book.set_input(s, CellRef::new(row, 0), "").unwrap();
+                        format!("A{} = ", row + 1)
+                    }
+                },
+                10 => {
+                    // Keys typed over three rows, then undone: the undo
+                    // puts back what was there.
+                    let edits: Vec<_> = (0..3)
+                        .map(|i| {
+                            let at = CellRef::new((row + i - 1) % ROWS + 1, 0);
+                            (s, at, rng.pick(TEXT_KEYS).to_owned())
+                        })
+                        .collect();
+                    let undone = book.apply(&edits);
+                    let when = format!("round {round} step {step}: type from A{}", row + 1);
+                    assert_grouped_afresh(&book, s, &checked, &when);
+                    book.apply_inputs(&undone);
+                    format!("type from A{} and undo", row + 1)
+                }
+                11 => {
+                    // A row inserted or deleted inside the data, and undone.
+                    let edit = if rng.below(2) == 0 {
+                        LineEdit::insert(Axis::Rows, row, 1)
+                    } else {
+                        LineEdit::delete(Axis::Rows, row, 1)
+                    };
+                    let undone = book.edit_lines(s, edit).unwrap();
+                    let when = format!("round {round} step {step}: {edit:?}");
+                    assert_grouped_afresh(&book, s, &checked, &when);
+                    book.undo_lines(undone);
+                    format!("{edit:?} and undo")
+                }
+                _ => {
+                    book.clear_range(
+                        s,
+                        CellRange::new(CellRef::new(row, 0), CellRef::new(row, 3)),
+                    );
+                    format!("clear row {}", row + 1)
+                }
+            };
+            assert_grouped_afresh(
+                &book,
+                s,
+                &checked,
+                &format!("round {round} step {step}: {what}"),
+            );
+        }
+    }
+}
+
+/// Typing into a key column regroups at once; typing into the values
+/// keeps the grouping.
+#[test]
+fn a_grouping_goes_when_its_fields_change() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    let mut edits = Vec::new();
+    for r in 0..100u32 {
+        edits.push((s, CellRef::new(r, 0), format!("k{}", r % 3)));
+        edits.push((s, CellRef::new(r, 1), "1".to_owned()));
+    }
+    edits.push((
+        s,
+        CellRef::new(0, 3),
+        "=GROUPBY(A1:A100,B1:B100,SUM)".to_owned(),
+    ));
+    edits.push((
+        s,
+        CellRef::new(0, 6),
+        "=GROUPBY(A1:A100,B1:B100,COUNT)".to_owned(),
+    ));
+    book.apply(&edits);
+    let column = |book: &Book, col: u32| -> Vec<String> {
+        (0..5)
+            .map(|r| book.display(s, CellRef::new(r, col)).unwrap_or_default())
+            .collect()
+    };
+    assert_eq!(column(&book, 3), ["k0", "k1", "k2", "Total", ""]);
+    assert_eq!(column(&book, 4), ["34", "33", "33", "100", ""]);
+    assert_eq!(groupings(&book), 1, "both formulas share one grouping");
+    book.set_input(s, CellRef::new(5, 1), "2").unwrap();
+    assert_eq!(column(&book, 4), ["34", "33", "34", "101", ""]);
+    assert_eq!(groupings(&book), 1);
+    book.set_input(s, CellRef::new(0, 0), "K1").unwrap();
+    // The group shows the first value met in it.
+    assert_eq!(column(&book, 3), ["k0", "K1", "k2", "Total", ""]);
+    assert_eq!(column(&book, 4), ["33", "34", "34", "101", ""]);
+    assert_eq!(column(&book, 7), ["33", "34", "33", "100", ""]);
+    book.set_input(s, CellRef::new(99, 0), "new").unwrap();
+    assert_eq!(column(&book, 3), ["k0", "K1", "k2", "new", "Total"]);
+    assert_eq!(column(&book, 4), ["32", "34", "34", "1", "101"]);
+}
+
+/// Shown headers of several column fields: their names joined in one cell
+/// over the first group's first value column, past totals put first.
+#[test]
+fn pivotby_names_several_column_fields_in_one_cell() {
+    for (src, want) in [
+        ("PIVOTBY(C1:C8,A1:B8,D1:D8,SUM,3)", "Year, Category"),
+        (
+            "PIVOTBY(C2:C8,A2:B8,D2:D8,SUM,2)",
+            "Column Field 1, Column Field 2",
+        ),
+        ("PIVOTBY(C2:C8,A2:A8,D2:D8,SUM,2)", "Column Field 1"),
+    ] {
+        let out = on_sales(src);
+        let first = out[1..].split(';').next().unwrap();
+        let rest = first.strip_prefix(&format!(",{want}")).unwrap_or("?");
+        assert!(rest.chars().all(|c| c == ','), "{src}: {out}");
+    }
+    check_sales(&[
+        (
+            "PIVOTBY(C1:C8,A1:A8,D1:D8,SUM,3,,,-1)",
+            "{,,Year,,;,Total,2022,2023,2024;Product,Sales,Sales,Sales,Sales;\
+             Apple,37,10,15,12;Banana,27,7,20,;Carrot,13,5,,8;Total,77,22,35,20}",
+        ),
+        (
+            "PIVOTBY(C1:C8,A1:B8,D1:D8,SUM,3,,,-2)",
+            "{,,,Year, Category,,,,,,;\
+             ,Grand Total,2022,2022,2022,2023,2023,2024,2024,2024;\
+             ,,,Fruit,Veg,,Fruit,,Fruit,Veg;\
+             Product,Sales,Sales,Sales,Sales,Sales,Sales,Sales,Sales,Sales;\
+             Apple,37,10,10,,15,15,12,12,;Banana,27,7,7,,20,20,,,;\
+             Carrot,13,5,,5,,,8,,8;Total,77,22,17,5,35,35,20,12,8}",
         ),
     ]);
 }

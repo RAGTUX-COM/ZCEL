@@ -266,6 +266,11 @@ Lookups compare numbers exactly and criteria to 15 significant digits,
 as Excel does; nearest matches order numbers before text before
 booleans.
 
+It also holds the `GroupCache` (`eval/groupby.rs`): the groupings of
+GROUPBY and PIVOTBY, keyed by their field ranges and the data rows
+grouped, and dropped with the indexes when a cell of a field range
+changes.
+
 ## Spill handling
 
 Spill state lives in `Calc.spills`, a `Spills` (`book/spill.rs`):

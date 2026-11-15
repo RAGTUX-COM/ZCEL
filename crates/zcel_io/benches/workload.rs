@@ -176,3 +176,49 @@ pub fn database_book(rows: u32, count: u32) -> Book {
     book.apply(&edits);
     book
 }
+
+/// The GROUPBY and PIVOTBY formulas of [`groupby_book`], without their `=`:
+/// several functions over the same groups of `rows` data rows (a header
+/// row first), by one field, two, and across.
+pub fn groupby_formulas(rows: u32) -> Vec<String> {
+    let end = rows + 1;
+    let (a, ab, b, c) = (
+        format!("A2:A{end}"),
+        format!("A2:B{end}"),
+        format!("B2:B{end}"),
+        format!("C2:C{end}"),
+    );
+    vec![
+        format!("GROUPBY({a},{c},SUM)"),
+        format!("GROUPBY({a},{c},AVERAGE)"),
+        format!("GROUPBY({a},{c},MAX,,,-2)"),
+        format!("GROUPBY({a},{c},COUNT)"),
+        format!("GROUPBY({ab},{c},SUM,,2)"),
+        format!("GROUPBY({ab},{c},AVERAGE,,2)"),
+        format!("PIVOTBY({a},{b},{c},SUM)"),
+        format!("PIVOTBY({a},{b},{c},MIN)"),
+    ]
+}
+
+/// A sheet of `rows` data rows under a header row (a text field of 40
+/// values in A, a number field of 25 in B, values in C) with the
+/// [`groupby_formulas`] over them, each in a block of columns of its own
+/// from G.
+pub fn groupby_book(rows: u32) -> Book {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+    for (c, name) in ["Region", "Product", "Amount"].iter().enumerate() {
+        edits.push((sheet, CellRef::new(0, c as u32), (*name).to_owned()));
+    }
+    for r in 1..=rows {
+        edits.push((sheet, CellRef::new(r, 0), format!("r{}", (r * 7) % 40)));
+        edits.push((sheet, CellRef::new(r, 1), ((r * 13) % 25).to_string()));
+        edits.push((sheet, CellRef::new(r, 2), number(r, 2).to_string()));
+    }
+    for (i, f) in groupby_formulas(rows).iter().enumerate() {
+        edits.push((sheet, CellRef::new(0, 6 + 30 * i as u32), format!("={f}")));
+    }
+    book.apply(&edits);
+    book
+}

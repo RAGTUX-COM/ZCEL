@@ -255,6 +255,35 @@ fn database_100k(bencher: Bencher) {
         });
 }
 
+const GROUPBY_ROWS: u32 = 100_000;
+
+/// Calculates eight GROUPBY and PIVOTBY formulas over `GROUPBY_ROWS` rows,
+/// from a copy of the book, which keeps no groups from building it.
+#[divan::bench(sample_count = 5, sample_size = 1)]
+fn groupby_100k(bencher: Bencher) {
+    let book = workload::groupby_book(GROUPBY_ROWS);
+    bencher
+        .with_inputs(|| book.clone())
+        .bench_local_values(|mut book| {
+            book.calculate_all();
+            book
+        });
+}
+
+/// One value typed into the data of the same eight formulas, which all
+/// recalculate over groups that stay the same.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn groupby_edit_value_100k(bencher: Bencher) {
+    let mut book = workload::groupby_book(GROUPBY_ROWS);
+    let sheet = book.first_sheet();
+    let mut n = 0u32;
+    bencher.bench_local(|| {
+        n += 1;
+        book.set_input(sheet, CellRef::new(50_000, 2), &n.to_string())
+            .expect("a number");
+    });
+}
+
 /// What the grid asks of the book for one screen of cells: the value,
 /// its number format and its style.
 #[divan::bench(sample_count = 20, sample_size = 1)]
