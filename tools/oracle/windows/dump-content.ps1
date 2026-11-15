@@ -1,6 +1,9 @@
-# Prints the charts, threaded comments and notes Excel sees in each file.
+# Prints the charts, threaded comments, notes and sparkline groups Excel
+# sees in each file.
 param([Parameter(ValueFromRemainingArguments)] [string[]] $Files)
 $types = @{ 51 = 'Column'; 57 = 'Bar'; 4 = 'Line'; 5 = 'Pie'; -4169 = 'Scatter'; 1 = 'Area'; 65 = 'LineMarkers' }
+# A colour as Excel's automation gives it (BGR) written as RRGGBB.
+function Rgb([int] $c) { "{0:X2}{1:X2}{2:X2}" -f ($c -band 0xFF), (($c -shr 8) -band 0xFF), (($c -shr 16) -band 0xFF) }
 $x = New-Object -ComObject Excel.Application
 $x.DisplayAlerts = $false
 try {
@@ -33,6 +36,19 @@ try {
                 $txt = ($n.Text() -replace "`r?`n", ' / ')
                 if ($txt.Length -gt 70) { $txt = $txt.Substring(0, 70) + '...' }
                 "  [$($ws.Name)] note $($n.Parent.Address($false,$false)) by $($n.Author): '$txt'"
+            }
+            # Sparkline groups, each with the options Excel read for it.
+            $groups = $ws.Cells.SparklineGroups
+            for ($i = 1; $i -le $groups.Count; $i++) {
+                $g = $groups.Item($i)
+                $p = $g.Points
+                $shown = @('Markers', 'Highpoint', 'Lowpoint', 'Firstpoint', 'Lastpoint', 'Negative') |
+                    Where-Object { $p.$_.Visible } | ForEach-Object { "${_}:$(Rgb $p.$_.Color.Color)" }
+                $v = $g.Axes.Vertical; $h = $g.Axes.Horizontal
+                $min = $v.MinScaleType; if ($min -eq 3) { $min = "custom $($v.CustomMinScaleValue)" }
+                $max = $v.MaxScaleType; if ($max -eq 3) { $max = "custom $($v.CustomMaxScaleValue)" }
+                "  [$($ws.Name)] sparklines $($g.Location.Address($false,$false)) reading $($g.SourceData): type=$($g.Type) dates=$($g.DateRange) series=$(Rgb $g.SeriesColor.Color) weight=$($g.LineWeight)"
+                "      points=$($shown -join ',') min=$min max=$max axis=$($h.Axis.Visible) rtl=$($h.RightToLeftPlotOrder) empty=$($g.DisplayBlanksAs) hidden=$($g.DisplayHidden)"
             }
         }
         $wb.Close($false)

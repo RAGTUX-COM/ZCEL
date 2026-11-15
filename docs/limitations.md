@@ -193,8 +193,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   EMF and WMF pictures and shapes show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot
   be copied, and a pasted picture comes in at its natural size.
-- **Sparklines** have no options dialog, and points are evenly spaced even
-  with a date axis.
+- **Sparklines.** Insert > Sparklines > Options… sets a group's kind,
+  points, colours, line weight, value axis, date range and empty and
+  hidden cells, but there is no style gallery, no Group or Ungroup, and
+  a group's data ranges and cells cannot be changed, only cleared and
+  made again. Colours are picked from a palette as RGB, not as theme
+  colours. A pasted copy keeps its group's date range unshifted.
 - **Pivot tables** are refreshed and rearranged in the compact, outline
   and tabular layouts (checked against Excel only for compact). The
   classic layout, values down the rows, more than two column

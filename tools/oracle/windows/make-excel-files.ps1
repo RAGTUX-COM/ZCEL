@@ -11,6 +11,7 @@
 #   charts-src.xlsx    two charts with Excel's style and colour parts
 #   chart-extras.xlsx  a column chart with data labels, a trendline, error
 #                      bars read from cells and a line on a secondary axis
+#   sparkline-dates.xlsx  sparklines spaced by date, and a group with every option
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -425,4 +426,36 @@ $margin.HasDataLabels = $true
 $wb.SaveAs("$Out\chart-extras.xlsx", 51)
 $wb.Close($false)
 "chart-extras.xlsx"
+
+# ---- Sparklines spaced by date, and a group with every option ----------
+# Dates days 0, 1, 9, 10 and 31 apart in row 1, one missing in row 4.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Data'
+$dates = '2024-01-01', '2024-01-02', '2024-01-10', '2024-01-11', '2024-02-01'
+$rows = @(@(3, 5, 2, 6, 4), @(1, -2, 3, -1, 2))
+for ($c = 0; $c -lt 5; $c++) {
+    $s.Cells(1, $c + 1).Formula = $dates[$c]
+    if ($c -ne 2) { $s.Cells(4, $c + 1).Formula = $dates[$c] }
+    for ($r = 0; $r -lt 2; $r++) { $s.Cells($r + 2, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$s.Columns('F:H').ColumnWidth = 30
+$s.Rows('2:3').RowHeight = 40
+$g = $s.Range('F2').SparklineGroups.Add(1, 'Data!A2:E2'); $g.DateRange = 'Data!A1:E1'
+$g = $s.Range('G2').SparklineGroups.Add(2, 'Data!A2:E2'); $g.DateRange = 'Data!A1:E1'
+$g = $s.Range('H2').SparklineGroups.Add(1, 'Data!A2:E2'); $g.DateRange = 'Data!A4:E4'
+$g = $s.Range('F3').SparklineGroups.Add(2, 'Data!A2:E2')
+$g.Points.Firstpoint.Visible = $true; $g.Points.Lastpoint.Visible = $true
+$g.Points.Lastpoint.Color.Color = 0x00FF00
+$g.Axes.Horizontal.RightToLeftPlotOrder = $true
+$g = $s.Range('G3').SparklineGroups.Add(1, 'Data!A3:E3')
+foreach ($p in 'Markers', 'Highpoint', 'Lowpoint', 'Firstpoint', 'Lastpoint', 'Negative') { $g.Points.$p.Visible = $true }
+$g.Points.Highpoint.Color.Color = 0x00FF00
+$g.Axes.Horizontal.Axis.Visible = $true
+$g.Axes.Vertical.MinScaleType = 3; $g.Axes.Vertical.CustomMinScaleValue = -5
+$g.Axes.Vertical.MaxScaleType = 1
+$g.Axes.Horizontal.RightToLeftPlotOrder = $true
+$g.DisplayBlanksAs = 3; $g.DisplayHidden = $true; $g.LineWeight = 1.5
+$wb.SaveAs("$Out\sparkline-dates.xlsx", 51)
+$wb.Close($false)
+"sparkline-dates.xlsx"
 $x.Quit()

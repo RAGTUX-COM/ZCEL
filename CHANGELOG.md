@@ -58,7 +58,20 @@ pull request to build its artefacts regardless.
 
 ## [Unreleased]
 
+### Added
+
+- Insert > Sparklines > Options… sets a sparkline group's kind, points
+  and their colours, line weight, value axis, date range, and empty and
+  hidden cells. A group with a date range spaces its points by date, as
+  Excel does.
+
 ### Fixed
+
+- Excel now shows the sparklines zcel writes. It passed over every one
+  before, because zcel spelt the extension's name in other capitals.
+- Sparklines without a date range place each point in the middle of its
+  slot, as Excel does, and right to left keeps the first and last points
+  on the first and last values.
 
 - Saving a sheet whose notes or threaded comments changed no longer drops
   the pictures in its header or footer.

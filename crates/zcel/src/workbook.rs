@@ -232,6 +232,7 @@ mod settings;
 #[cfg(test)]
 mod shortcut_docs;
 mod sort;
+mod sparkline_dialog;
 mod split;
 mod status;
 mod styling;
@@ -505,6 +506,8 @@ pub struct Workbook {
     /// The table dialogs and style gallery.
     tables: tables::TablesUi,
     charts: charts::ChartsUi,
+    /// The Sparkline Options dialog.
+    sparkline_ui: sparkline_dialog::SparklineUi,
     /// The protection dialogs.
     protection: protection::ProtectionUi,
     /// The window title last set, to avoid resetting it every frame.
@@ -602,6 +605,7 @@ impl Workbook {
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
             charts: charts::ChartsUi::new(cx),
+            sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
         }
     }
@@ -629,6 +633,7 @@ impl Workbook {
             || self.print_ui.is_modal()
             || self.tables.is_modal()
             || self.charts.is_modal()
+            || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
     }
 
@@ -2296,6 +2301,7 @@ impl Render for Workbook {
 
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
+        let root = Self::sparkline_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
@@ -2511,6 +2517,7 @@ impl Render for Workbook {
         let page_setup = self.render_page_setup(window, cx);
         let table_popups = self.render_table_popups(window, cx);
         let chart_dialog = self.render_chart_dialog(window, cx);
+        let sparkline_dialog = self.render_sparkline_dialog(window, cx);
         let protection_dialog = self.render_protection_dialog(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
@@ -2540,6 +2547,7 @@ impl Render for Workbook {
             .children(page_setup)
             .children(table_popups)
             .children(chart_dialog)
+            .children(sparkline_dialog)
             .children(protection_dialog)
             .children(popup_menu)
             .children(rules_panel)

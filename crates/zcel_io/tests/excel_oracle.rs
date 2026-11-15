@@ -18,6 +18,9 @@
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //! - `phonetic.xlsx`: phonetic guides in the shared strings, saved by Excel.
+//! - `sparkline-dates.xlsx`: sparklines spaced by date (one date range
+//!   with a date missing), columns right to left with the first and last
+//!   points picked out, and a group with every option set.
 //! - `table-src.xlsx` and `table-unlisted.xlsx`: a table read by structured
 //!   references of every form, before and after Excel's Convert to Range;
 //!   `converting_to_a_range_writes_what_excel_writes` in the app's
@@ -737,6 +740,86 @@ fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
     }
 }
 
+/// The middle of each column of a sparkline laid out `w` by `h`.
+fn column_centres(marks: &[zcel_core::chart::Mark]) -> Vec<(f32, u32)> {
+    marks
+        .iter()
+        .filter_map(|m| match m {
+            zcel_core::chart::Mark::Rect {
+                x,
+                w,
+                fill: Some(f),
+                ..
+            } => Some((x + w / 2., *f)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Excel's sparklines, laid out by zcel in a cell the size of Excel's
+/// picture of it (338 by 81 pixels, at 150%), against where Excel drew
+/// them in that picture.
+#[test]
+fn sparklines_are_spaced_by_date_as_excel_spaces_them() {
+    let book = zcel_io::load(&fixtures().join("sparkline-dates.xlsx"))
+        .unwrap()
+        .book;
+    let sheet = book.first_sheet();
+    let size = (338., 81.);
+    let laid_out = |cell: &str| {
+        let group = book.sparkline_group_at(sheet, at(cell)).unwrap();
+        let sparkline = group.sparklines.iter().find(|s| s.at == at(cell)).unwrap();
+        let values = book.sparkline_values(sheet, group, sparkline);
+        let dates = book.sparkline_dates(sheet, group);
+        zcel_core::sparkline_layout(group, &values, dates.as_deref(), None, size)
+    };
+    let near = |zcel: &[f32], excel: &[f32]| {
+        zcel.len() == excel.len() && zcel.iter().zip(excel).all(|(a, b)| (a - b).abs() <= 1.5)
+    };
+
+    // Columns a day's slot wide, 32 slots across, as Excel drew them.
+    let g2 = book.sparkline_group_at(sheet, at("G2")).unwrap();
+    assert_eq!(g2.date_axis.as_deref(), Some("Data!A1:E1"));
+    let centres: Vec<f32> = column_centres(&laid_out("G2"))
+        .iter()
+        .map(|c| c.0)
+        .collect();
+    let excel = [7.5, 18., 101., 111.5, 329.5];
+    assert!(near(&centres, &excel), "{centres:?} against {excel:?}");
+
+    // A line through the same dates: Excel's runs from 7 to 330.
+    let line = laid_out("F2");
+    let Some(zcel_core::chart::Mark::Line { points, .. }) = line.first() else {
+        panic!("a line: {line:?}")
+    };
+    let xs: Vec<f32> = points.iter().map(|p| p.0).collect();
+    assert!(near(&[xs[0], xs[4]], &[7.5, 330.]), "{xs:?}");
+
+    // The value whose date is missing is left out: four points.
+    let Some(zcel_core::chart::Mark::Line { points, .. }) = laid_out("H2").first().cloned() else {
+        panic!("a line")
+    };
+    assert_eq!(points.len(), 4);
+
+    // Right to left, the last value at the left in the last point's
+    // colour (green), the first at the right in the first's; Excel's
+    // columns are 48 pixels wide, centred at 35.5 and 301.5.
+    let bars = column_centres(&laid_out("F3"));
+    assert_eq!(bars[0].1, 0x00FF00);
+    assert_eq!(bars[4].1, 0xD00000);
+    assert!(near(&[bars[0].0, bars[4].0], &[35.5, 301.5]), "{bars:?}");
+
+    // Every option, as Excel set it.
+    let all = book.sparkline_group_at(sheet, at("G3")).unwrap();
+    assert!(all.markers && all.high && all.low && all.first && all.last && all.negative);
+    assert!(all.show_axis && all.right_to_left && all.show_hidden);
+    assert_eq!(all.colors.high.to_rgb(), 0x00FF00);
+    assert_eq!(all.min, zcel_core::AxisBound::Custom(-5.));
+    assert_eq!(all.max, zcel_core::AxisBound::Group);
+    assert_eq!(all.empty_as, zcel_core::EmptyAs::Span);
+    assert_eq!(all.line_weight, Some(1.5));
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -998,5 +1081,51 @@ fn write_files_for_excel() {
         book.define_name(&name, scope, &definition).unwrap();
     }
     zcel_io::save_as(&book, data, &out.join("table-unlisted.xlsx"), Some(&source)).unwrap();
+
+    // Excel's sparklines given every option by zcel, a date axis taken off
+    // one and put on another, and a new group spaced by date.
+    let source = fixtures().join("sparkline-dates.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let data = book.first_sheet();
+    let mut looks = zcel_core::SparklineGroup::new(zcel_core::SparklineKind::Column);
+    looks.high = true;
+    looks.low = true;
+    looks.first = true;
+    looks.last = true;
+    looks.negative = true;
+    looks.show_axis = true;
+    looks.right_to_left = true;
+    looks.show_hidden = true;
+    looks.empty_as = zcel_core::EmptyAs::Zero;
+    looks.min = zcel_core::AxisBound::Custom(-3.);
+    looks.max = zcel_core::AxisBound::Custom(8.5);
+    looks.colors.series = zcel_core::Color::rgb(0x7030A0);
+    looks.colors.high = zcel_core::Color::rgb(0x00B050);
+    looks.colors.low = zcel_core::Color::rgb(0xFFC000);
+    looks.colors.axis = zcel_core::Color::rgb(0xFF0000);
+    looks.date_axis = Some("Data!A4:E4".to_owned());
+    assert!(book.set_sparkline_looks(data, CellRange::single(at("G3")), &looks));
+    let mut line = zcel_core::SparklineGroup::new(zcel_core::SparklineKind::Line);
+    line.markers = true;
+    line.line_weight = Some(2.25);
+    line.min = zcel_core::AxisBound::Group;
+    line.max = zcel_core::AxisBound::Group;
+    line.empty_as = zcel_core::EmptyAs::Span;
+    assert!(book.set_sparkline_looks(data, CellRange::single(at("F2")), &line));
+    let mut dated = zcel_core::SparklineGroup::new(zcel_core::SparklineKind::WinLoss);
+    dated.date_axis = Some("Data!A1:E1".to_owned());
+    dated.sparklines.push(zcel_core::Sparkline {
+        at: at("H3"),
+        formula: "Data!A3:E3".to_owned(),
+    });
+    book.add_sparkline_group(data, dated);
+    zcel_io::save_as(
+        &book,
+        data,
+        &out.join("sparkline-options.xlsx"),
+        Some(&source),
+    )
+    .unwrap();
+    zcel_io::save(&book, data, &out.join("sparkline-options-new.xlsx")).unwrap();
     println!("wrote {}", out.display());
 }

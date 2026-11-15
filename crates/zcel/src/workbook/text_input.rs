@@ -49,6 +49,8 @@ pub(super) enum TextTarget {
     Protection,
     /// The chart dialog's current field.
     Chart,
+    /// The Sparkline Options dialog's current field.
+    Sparkline,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -146,6 +148,7 @@ impl Workbook {
             TextTarget::Table,
             TextTarget::Protection,
             TextTarget::Chart,
+            TextTarget::Sparkline,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -169,6 +172,7 @@ impl Workbook {
             TextTarget::Table => &self.tables.focus,
             TextTarget::Protection => &self.protection.focus,
             TextTarget::Chart => &self.charts.focus,
+            TextTarget::Sparkline => &self.sparkline_ui.focus,
         }
     }
 
@@ -195,6 +199,7 @@ impl Workbook {
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
             TextTarget::Chart => self.charts.buffer_ref(),
+            TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
         }
     }
 
@@ -260,6 +265,11 @@ impl Workbook {
             }
             TextTarget::Chart => {
                 if let Some(b) = self.charts.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Sparkline => {
+                if let Some(b) = self.sparkline_ui.buffer() {
                     f(b);
                 }
             }

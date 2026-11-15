@@ -1970,8 +1970,31 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   value fields under column fields, more than two column fields; a filter
   set to an item from the dialog; a per-field layout dialog. Calculated and
   grouped fields and "show values as" are **L** and can wait for 0.3.
-- **S** Sparkline group options and colours in a dialog; evenly spaced
-  points replaced by date-axis spacing where the group asks for it (M6).
+- **S** ~~Sparkline group options and colours in a dialog; evenly spaced
+  points replaced by date-axis spacing where the group asks for it (M6).~~
+  Done 2026-11-15. Insert > Sparklines > Options… (`sparkline_dialog.rs`)
+  sets the kind, the high, low, first, last, negative and marker points,
+  the eight colours, the line weight, each end of the value axis (each
+  its own, same for all, or a typed value), show axis, right to left,
+  the date range, empty cells and hidden data, for every group with a
+  sparkline in the selection, as one undo step; a date range must be
+  cells as many as each sparkline reads. With a date range, points sit
+  a day's slot apart in date order and a value with no date is left out;
+  without, each value has a slot of its own, a point in the middle of it
+  (Excel's line never ran edge to edge), columns seven tenths of a slot.
+  First and last stay the first and last values right to left, as in
+  Excel, where zcel had swapped them. The date range now follows row,
+  column, cut and sheet name edits. Excel made `sparkline-dates.xlsx`;
+  its pictures of those cells (`Range.CopyPicture`) placed every column
+  and line end within 1.5 pixels of zcel's layout
+  (`sparklines_are_spaced_by_date_as_excel_spaces_them`,
+  `a_date_axis_spaces_points_by_date_as_excel_does`). Excel opens zcel's
+  `sparkline-options*.xlsx` cleanly and `dump-content.ps1` (now listing
+  sparkline groups) reads back every option zcel set. That check found
+  that Excel ignored every sparkline zcel had ever written: Excel matches
+  the extension's `uri` letter for letter, and zcel wrote `4FD2` for
+  Excel's `4fd2`. Left: a style gallery, Group and Ungroup, editing a
+  group's ranges and cells, theme colours in the palette.
 - **S** AutoFilter conditions set from the menu, not only lists (M2).
 - **S** Rich text (M6): runs in wrapped cells change size, super and
   subscripts are raised, a larger run makes the row taller.

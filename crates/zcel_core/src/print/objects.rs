@@ -221,8 +221,15 @@ pub(super) fn objects(
                     continue;
                 };
                 let values = book.sparkline_values(sheet, group, sparkline);
+                let dates = book.sparkline_dates(sheet, group);
                 let shared = book.sparkline_group_range(sheet, group);
-                let marks = crate::sparkline_layout(group, &values, shared, (col.2 / k, row.2 / k));
+                let marks = crate::sparkline_layout(
+                    group,
+                    &values,
+                    dates.as_deref(),
+                    shared,
+                    (col.2 / k, row.2 / k),
+                );
                 marks_to_items(&marks, (col.1, row.1), k, cell, measure, items);
             }
         }
