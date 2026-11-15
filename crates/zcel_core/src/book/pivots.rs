@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 
 use super::Book;
 use super::pivot_formats::{FormatUndo, PivotFormat};
+use super::pivot_groups::FieldGroup;
 use crate::{
     CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
     formula,
@@ -197,6 +198,19 @@ pub struct PivotField {
     /// The item's label is repeated on every line of its group, where it
     /// has a column of its own (`fillDownLabels`).
     pub repeat_labels: bool,
+    /// As a filter, it lets through every item not hidden rather than one
+    /// (`multipleItemSelectionAllowed`).
+    pub multiple: bool,
+    /// Its items are groups of another field's values (or of its own):
+    /// dates by month, numbers in ranges, items put together
+    /// (`fieldGroup`). Its `cache_items` are then the groups' names.
+    pub group: Option<FieldGroup>,
+    /// A calculated field: worked out from other fields' sums by this
+    /// formula (`cacheField formula`), not read from a column.
+    pub formula: Option<String>,
+    /// It is a column of the source (`databaseField`), not a group of
+    /// another field's values or a calculated field.
+    pub database: bool,
 }
 
 impl Default for PivotField {
@@ -216,6 +230,10 @@ impl Default for PivotField {
             subtotal_top: true,
             blank_row: false,
             repeat_labels: false,
+            multiple: false,
+            group: None,
+            formula: None,
+            database: true,
         }
     }
 }
@@ -314,7 +332,7 @@ pub enum PivotSubtotals {
 }
 
 /// A field summed up in the table's body.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DataField {
     pub field: usize,
     /// What the table calls it: "Sum of Amount".
@@ -322,6 +340,216 @@ pub struct DataField {
     pub function: Aggregate,
     /// The number format its summaries show in, as the file named it.
     pub num_fmt: Option<PivotNumFmt>,
+    /// How its summaries are shown: as they are, or as a share of a
+    /// total, a difference, a running total, a rank (`showDataAs`).
+    pub show_as: ShowAs,
+    /// The field and item the calculation goes by, where it needs them
+    /// (`baseField`, `baseItem`).
+    pub base_field: usize,
+    pub base_item: BaseItem,
+}
+
+impl DataField {
+    /// Shows the field's summaries as `show_as` says, by `base_field` and
+    /// `base_item` where it needs them, as Excel's Value Field Settings
+    /// does: a share takes the percentage format (`numFmtId` 10) where the
+    /// field had none, and gives it up for a calculation that is no share.
+    pub fn set_show_as(&mut self, show_as: ShowAs, base_field: usize, base_item: BaseItem) {
+        const PERCENT: u32 = 10;
+        let had_percent = self.num_fmt.as_ref().is_some_and(|f| f.id == PERCENT);
+        if show_as.is_percentage() && self.num_fmt.is_none() {
+            self.num_fmt = Some(PivotNumFmt {
+                id: PERCENT,
+                code: Some("0.00%".to_owned()),
+            });
+        } else if !show_as.is_percentage() && had_percent {
+            self.num_fmt = None;
+        }
+        self.show_as = show_as;
+        if show_as.needs_field() {
+            self.base_field = base_field;
+        }
+        if show_as.needs_item() {
+            self.base_item = base_item;
+        }
+    }
+}
+
+/// What Excel's "Show Values As" does to a value field's summaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShowAs {
+    #[default]
+    Normal,
+    PercentOfTotal,
+    PercentOfCol,
+    PercentOfRow,
+    Percent,
+    PercentOfParentRow,
+    PercentOfParentCol,
+    PercentOfParent,
+    Difference,
+    PercentDiff,
+    RunningTotal,
+    PercentOfRunningTotal,
+    RankAscending,
+    RankDescending,
+    Index,
+}
+
+impl ShowAs {
+    /// In the order Excel's menu lists them.
+    pub const ALL: [Self; 15] = [
+        Self::Normal,
+        Self::PercentOfTotal,
+        Self::PercentOfCol,
+        Self::PercentOfRow,
+        Self::Percent,
+        Self::PercentOfParentRow,
+        Self::PercentOfParentCol,
+        Self::PercentOfParent,
+        Self::Difference,
+        Self::PercentDiff,
+        Self::RunningTotal,
+        Self::PercentOfRunningTotal,
+        Self::RankAscending,
+        Self::RankDescending,
+        Self::Index,
+    ];
+
+    /// The name a file gives it (`showDataAs`, or for those Excel 2010
+    /// added, its extension's `pivotShowAs`).
+    pub const fn file_name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::PercentOfTotal => "percentOfTotal",
+            Self::PercentOfCol => "percentOfCol",
+            Self::PercentOfRow => "percentOfRow",
+            Self::Percent => "percent",
+            Self::PercentOfParentRow => "percentOfParentRow",
+            Self::PercentOfParentCol => "percentOfParentCol",
+            Self::PercentOfParent => "percentOfParent",
+            Self::Difference => "difference",
+            Self::PercentDiff => "percentDiff",
+            Self::RunningTotal => "runTotal",
+            Self::PercentOfRunningTotal => "percentOfRunningTotal",
+            Self::RankAscending => "rankAscending",
+            Self::RankDescending => "rankDescending",
+            Self::Index => "index",
+        }
+    }
+
+    pub fn from_file(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.file_name() == name)
+    }
+
+    /// Whether the file keeps it in Excel 2010's extension rather than in
+    /// `showDataAs`, which has no name for it.
+    pub const fn is_extended(self) -> bool {
+        matches!(
+            self,
+            Self::PercentOfParentRow
+                | Self::PercentOfParentCol
+                | Self::PercentOfParent
+                | Self::PercentOfRunningTotal
+                | Self::RankAscending
+                | Self::RankDescending
+        )
+    }
+
+    /// What Excel's menu calls it.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "No Calculation",
+            Self::PercentOfTotal => "% of Grand Total",
+            Self::PercentOfCol => "% of Column Total",
+            Self::PercentOfRow => "% of Row Total",
+            Self::Percent => "% Of…",
+            Self::PercentOfParentRow => "% of Parent Row Total",
+            Self::PercentOfParentCol => "% of Parent Column Total",
+            Self::PercentOfParent => "% of Parent Total…",
+            Self::Difference => "Difference From…",
+            Self::PercentDiff => "% Difference From…",
+            Self::RunningTotal => "Running Total In…",
+            Self::PercentOfRunningTotal => "% Running Total In…",
+            Self::RankAscending => "Rank Smallest to Largest…",
+            Self::RankDescending => "Rank Largest to Smallest…",
+            Self::Index => "Index",
+        }
+    }
+
+    /// Whether it goes by a base field.
+    pub const fn needs_field(self) -> bool {
+        matches!(
+            self,
+            Self::Percent
+                | Self::PercentOfParent
+                | Self::Difference
+                | Self::PercentDiff
+                | Self::RunningTotal
+                | Self::PercentOfRunningTotal
+                | Self::RankAscending
+                | Self::RankDescending
+        )
+    }
+
+    /// Whether it goes by an item of the base field too.
+    pub const fn needs_item(self) -> bool {
+        matches!(self, Self::Percent | Self::Difference | Self::PercentDiff)
+    }
+
+    /// Whether its results are shares, which Excel shows as percentages.
+    pub const fn is_percentage(self) -> bool {
+        matches!(
+            self,
+            Self::PercentOfTotal
+                | Self::PercentOfCol
+                | Self::PercentOfRow
+                | Self::Percent
+                | Self::PercentOfParentRow
+                | Self::PercentOfParentCol
+                | Self::PercentOfParent
+                | Self::PercentDiff
+                | Self::PercentOfRunningTotal
+        )
+    }
+}
+
+/// The item of the base field a calculation compares with: one of its
+/// items (by where it is among them), or the one before or after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaseItem {
+    Item(usize),
+    Previous,
+    Next,
+}
+
+impl Default for BaseItem {
+    /// What a file says when nothing is compared (`baseItem="0"`).
+    fn default() -> Self {
+        Self::Item(0)
+    }
+}
+
+impl BaseItem {
+    /// What a file writes for "(previous)" and "(next)".
+    pub const PREVIOUS: u32 = 1_048_828;
+    pub const NEXT: u32 = 1_048_829;
+
+    pub fn from_file(value: u32) -> Self {
+        match value {
+            Self::PREVIOUS => Self::Previous,
+            Self::NEXT => Self::Next,
+            n => Self::Item(n as usize),
+        }
+    }
+
+    pub const fn file_value(self) -> u32 {
+        match self {
+            Self::Previous => Self::PREVIOUS,
+            Self::Next => Self::NEXT,
+            Self::Item(n) => n as u32,
+        }
+    }
 }
 
 /// A value field's number format (`dataField numFmtId`): the file's id
@@ -440,6 +668,9 @@ pub struct PivotTable {
     pub refreshed: bool,
     /// Which fields go where has changed since the file was read.
     pub rearranged: bool,
+    /// The value fields' summaries were last shown in number formats of
+    /// their own, which a refresh puts back to General when none has one.
+    pub value_formats_shown: bool,
     /// Something about the file's table that zcel does not work out
     /// (values listed down the rows, calculated fields, grouping), which
     /// keeps it from being refreshed here.
@@ -496,6 +727,7 @@ impl PivotTable {
             cache_part: None,
             refreshed: false,
             rearranged: false,
+            value_formats_shown: false,
             unsupported: None,
             grand_total_caption: None,
             row_header_caption: None,
@@ -848,6 +1080,211 @@ fn lay_lines(
     }
 }
 
+/// The summary of a value field over the records whose row and column
+/// items start with those given.
+type SumOf<'a> = dyn Fn(&[String], &[String]) -> Option<CellValue> + 'a;
+
+/// What "Show Values As" works a cell out from: where it is (its row and
+/// column items, fields only), its summary, and how to sum others.
+struct ShowContext<'a> {
+    rows: &'a [usize],
+    cols: &'a [usize],
+    r: &'a [String],
+    c: &'a [String],
+    value: Option<CellValue>,
+    /// The summary of the value field over other row and column items.
+    sum: &'a SumOf<'a>,
+    /// The items of a field the table shows, in order.
+    items: &'a dyn Fn(usize) -> Vec<String>,
+    /// All the items of a field, which a base item is named by.
+    base_items: &'a dyn Fn(usize) -> Vec<String>,
+}
+
+fn number_of(value: Option<&CellValue>) -> Option<f64> {
+    match value {
+        Some(CellValue::Number(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+/// `a / b` as a pivot table shows it: `#DIV/0!` over nothing.
+fn share(a: f64, b: Option<f64>) -> CellValue {
+    match b {
+        Some(b) if b != 0. => CellValue::Number(a / b),
+        _ => CellValue::Error(crate::CellError::Div0),
+    }
+}
+
+/// What a cell of value field `field` shows as its "Show Values As"
+/// asks, Excel's way. An error summary stays the error; a cell with no
+/// summary stays empty.
+fn show_as(field: &DataField, cx: &ShowContext<'_>) -> Option<CellValue> {
+    // A cell with no records counts as 0 (Excel shows "0.00%" there),
+    // but for the calculations that compare it with an item, where it is
+    // `#NULL!`, and for ranks, where it stays empty.
+    let empty = cx.value.is_none();
+    let value = cx.value.clone().unwrap_or(CellValue::Number(0.));
+    let CellValue::Number(v) = value else {
+        return Some(value);
+    };
+    if empty
+        && matches!(
+            field.show_as,
+            ShowAs::RankAscending | ShowAs::RankDescending
+        )
+    {
+        return None;
+    }
+    let sum = |r: &[String], c: &[String]| number_of((cx.sum)(r, c).as_ref());
+    let na = CellValue::Error(crate::CellError::NA);
+    // Where the base field is: on the rows or the columns, at a level.
+    let base = field.base_field;
+    let axis = if let Some(at) = cx.rows.iter().position(|f| *f == base) {
+        Some((true, at))
+    } else {
+        cx.cols
+            .iter()
+            .position(|f| *f == base)
+            .map(|at| (false, at))
+    };
+    // The cell's items with the base field's set to `item`.
+    let moved = |item: &str| -> (Vec<String>, Vec<String>) {
+        let (mut r, mut c) = (cx.r.to_vec(), cx.c.to_vec());
+        if let Some((rows, at)) = axis {
+            let key = if rows { &mut r } else { &mut c };
+            key[at] = item.to_owned();
+        }
+        (r, c)
+    };
+    // The cell's item of the base field, where it has one.
+    let own = axis.and_then(|(rows, at)| if rows { cx.r.get(at) } else { cx.c.get(at) });
+    Some(match field.show_as {
+        ShowAs::Normal => value,
+        ShowAs::PercentOfTotal => share(v, sum(&[], &[])),
+        ShowAs::PercentOfRow => share(v, sum(cx.r, &[])),
+        ShowAs::PercentOfCol => share(v, sum(&[], cx.c)),
+        ShowAs::Index => {
+            let total = sum(&[], &[]).unwrap_or(0.);
+            let row = sum(cx.r, &[]).unwrap_or(0.);
+            let col = sum(&[], cx.c).unwrap_or(0.);
+            // In Excel's order, which its last digit follows.
+            share(v / col, Some(row / total))
+        }
+        ShowAs::PercentOfParentRow => {
+            let parent = &cx.r[..cx.r.len().saturating_sub(1)];
+            share(v, sum(parent, cx.c))
+        }
+        ShowAs::PercentOfParentCol => {
+            let parent = &cx.c[..cx.c.len().saturating_sub(1)];
+            share(v, sum(cx.r, parent))
+        }
+        ShowAs::PercentOfParent => {
+            let Some((rows, at)) = axis else {
+                return Some(na);
+            };
+            let key = if rows { cx.r } else { cx.c };
+            if key.len() <= at {
+                return None;
+            }
+            let parent = &key[..=at];
+            if rows {
+                share(v, sum(parent, cx.c))
+            } else {
+                share(v, sum(cx.r, parent))
+            }
+        }
+        ShowAs::Percent | ShowAs::Difference | ShowAs::PercentDiff => {
+            let Some(own) = own else {
+                return if axis.is_some() { None } else { Some(na) };
+            };
+            let shown = (cx.items)(base);
+            let at = shown.iter().position(|i| i == own);
+            let item = match field.base_item {
+                BaseItem::Item(n) => (cx.base_items)(base).get(n).cloned(),
+                BaseItem::Previous => match at {
+                    Some(0) | None => Some(own.clone()),
+                    Some(at) => shown.get(at - 1).cloned(),
+                },
+                BaseItem::Next => match at {
+                    Some(at) if at + 1 < shown.len() => shown.get(at + 1).cloned(),
+                    _ => Some(own.clone()),
+                },
+            };
+            let Some(item) = item else {
+                return Some(na);
+            };
+            let same = item == *own;
+            let (r, c) = moved(&item);
+            let b = sum(&r, &c);
+            let null = CellValue::Error(crate::CellError::Null);
+            // Compared with an item, a cell with no records is `#NULL!`
+            // and one whose item has none is empty, as Excel has them.
+            match field.show_as {
+                ShowAs::Difference if same => return None,
+                ShowAs::Difference => CellValue::Number(v - b.unwrap_or(0.)),
+                ShowAs::Percent if same && empty => return None,
+                ShowAs::Percent if empty => null,
+                ShowAs::Percent => share(v, Some(b?)),
+                _ if same => return None,
+                _ if empty => null,
+                _ => {
+                    let b = b?;
+                    share(v - b, Some(b))
+                }
+            }
+        }
+        ShowAs::RunningTotal | ShowAs::PercentOfRunningTotal => {
+            let Some(own) = own else {
+                return if axis.is_some() { None } else { Some(na) };
+            };
+            let shown = (cx.items)(base);
+            let upto = shown.iter().position(|i| i == own).map_or(0, |at| at + 1);
+            let running: f64 = shown[..upto]
+                .iter()
+                .filter_map(|item| {
+                    let (r, c) = moved(item);
+                    sum(&r, &c)
+                })
+                .sum();
+            if field.show_as == ShowAs::RunningTotal {
+                CellValue::Number(running)
+            } else {
+                let all: f64 = shown
+                    .iter()
+                    .filter_map(|item| {
+                        let (r, c) = moved(item);
+                        sum(&r, &c)
+                    })
+                    .sum();
+                share(running, Some(all))
+            }
+        }
+        ShowAs::RankAscending | ShowAs::RankDescending => {
+            if own.is_none() {
+                return if axis.is_some() { None } else { Some(na) };
+            }
+            let others: Vec<f64> = (cx.items)(base)
+                .iter()
+                .filter_map(|item| {
+                    let (r, c) = moved(item);
+                    sum(&r, &c)
+                })
+                .collect();
+            let ahead = others
+                .iter()
+                .filter(|o| {
+                    if field.show_as == ShowAs::RankAscending {
+                        **o < v
+                    } else {
+                        **o > v
+                    }
+                })
+                .count();
+            CellValue::Number(ahead as f64 + 1.)
+        }
+    })
+}
+
 /// Why a pivot table could not be refreshed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PivotError {
@@ -936,7 +1373,7 @@ pub struct PivotSnapshot(
 type Record = (Vec<String>, Vec<String>, u32);
 
 /// A value as a pivot item names it.
-fn item_text(value: Option<&CellValue>) -> String {
+pub(super) fn item_text(value: Option<&CellValue>) -> String {
     match value {
         None => "(blank)".to_owned(),
         Some(CellValue::Text(t)) if t.is_empty() => "(blank)".to_owned(),
@@ -997,7 +1434,7 @@ impl Book {
 
     /// The sheet and cells a pivot table's records are read from, the
     /// header row first.
-    fn pivot_source(&self, pivot: &PivotTable) -> Option<(SheetId, CellRange)> {
+    pub(super) fn pivot_source(&self, pivot: &PivotTable) -> Option<(SheetId, CellRange)> {
         if let Some(name) = &pivot.source.name {
             if let Some(table) = self
                 .tables
@@ -1032,7 +1469,15 @@ impl Book {
         let headers: Vec<String> = (source.start.col..=source.end.col)
             .map(|col| item_text(self.get(source_sheet, CellRef::new(source.start.row, col))))
             .collect();
+        // A field grouping another's values reads that one's column.
+        let source_of = |field: usize| -> usize {
+            match pivot.fields.get(field).and_then(|f| f.group.as_ref()) {
+                Some(group) if group.base != field => group.base,
+                _ => field,
+            }
+        };
         let column = |field: usize| -> Result<u32, PivotError> {
+            let field = source_of(field);
             let name = &pivot.fields.get(field).ok_or(PivotError::NoSuchTable)?.name;
             headers
                 .iter()
@@ -1050,11 +1495,39 @@ impl Book {
             .iter()
             .map(|f| column(*f))
             .collect::<Result<_, _>>()?;
-        let data_cols: Vec<u32> = pivot
+        // A calculated field has no column: it is worked out from the
+        // fields its formula names.
+        let calculated = |field: usize| pivot.fields.get(field).and_then(|f| f.formula.as_deref());
+        let data_cols: Vec<Option<u32>> = pivot
             .data
             .iter()
-            .map(|d| column(d.field))
+            .map(|d| match calculated(d.field) {
+                Some(_) => Ok(None),
+                None => column(d.field).map(Some),
+            })
             .collect::<Result<_, _>>()?;
+        // The columns of the fields calculated fields name, by name.
+        let mut named_cols: Vec<(String, u32)> = Vec::new();
+        for d in &pivot.data {
+            let Some(formula) = calculated(d.field) else {
+                continue;
+            };
+            let known: Vec<&str> = pivot
+                .fields
+                .iter()
+                .filter(|f| f.database && f.formula.is_none())
+                .map(|f| f.name.as_str())
+                .collect();
+            for name in super::pivot_calc::formula_fields(formula, &known) {
+                if let Some(f) = pivot
+                    .fields
+                    .iter()
+                    .position(|f| f.name.eq_ignore_ascii_case(&name))
+                {
+                    named_cols.push((name, column(f)?));
+                }
+            }
+        }
         let filter_cols: Vec<(u32, &Option<String>, usize)> = pivot
             .filters
             .iter()
@@ -1076,9 +1549,23 @@ impl Book {
         // and column fields and their row in the source.
         let mut records: Vec<Record> = Vec::new();
         for row in source.start.row + 1..=last_row {
-            let text = |col: u32| item_text(self.get(source_sheet, CellRef::new(row, col)));
-            let keys = |cols: &[u32]| -> Vec<String> { cols.iter().map(|c| text(*c)).collect() };
-            let (r, c) = (keys(&row_cols), keys(&col_cols));
+            // A field's item for the record: its value, or the group its
+            // value goes in.
+            let text = |field: usize, col: u32| {
+                let value = self.get(source_sheet, CellRef::new(row, col));
+                let f = &pivot.fields[field];
+                f.group
+                    .as_ref()
+                    .and_then(|g| {
+                        let base = &pivot.fields.get(g.base)?.cache_items;
+                        f.cache_items.get(g.by.index(value, base)?).cloned()
+                    })
+                    .unwrap_or_else(|| item_text(value))
+            };
+            let keys = |fields: &[usize], cols: &[u32]| -> Vec<String> {
+                fields.iter().zip(cols).map(|(f, c)| text(*f, *c)).collect()
+            };
+            let (r, c) = (keys(&pivot.rows, &row_cols), keys(&pivot.cols, &col_cols));
             // A row with nothing in it at all is not a record.
             if (source.start.col..=source.end.col)
                 .all(|col| self.get(source_sheet, CellRef::new(row, col)).is_none())
@@ -1090,9 +1577,14 @@ impl Book {
             }
             let mut passes = true;
             for (col, item, field) in &filter_cols {
-                let value = text(*col);
+                let value = text(*field, *col);
                 note(*field, &value);
-                passes &= item.as_ref().is_none_or(|i| *i == value);
+                // Set to an item, a filter lets that one through; else
+                // every item it does not hide.
+                passes &= match item {
+                    Some(i) => *i == value,
+                    None => !pivot.fields[*field].hidden.contains(&value),
+                };
             }
             let hidden = |fields: &[usize], keys: &[String]| {
                 fields
@@ -1215,16 +1707,89 @@ impl Book {
         // The summary of the records whose row items start with `r` and
         // whose column items start with `c`, of the value field they
         // name, or `data`.
+        // The summary of value field `data` over the records whose row
+        // items start with `r` and column items with `c`.
+        let summed = |r: &[String], c: &[String], data: usize| -> Option<CellValue> {
+            let behind = records
+                .iter()
+                .filter(|rec| rec.0.starts_with(r) && rec.1.starts_with(c));
+            let Some(col) = data_cols[data] else {
+                // A calculated field: its formula over the sums of the
+                // fields it names, 0 where no records are behind the cell
+                // (so `Amount/Units` is `#DIV/0!` there, as in Excel).
+                let rows: Vec<u32> = behind.map(|rec| rec.2).collect();
+                let formula = calculated(pivot.data[data].field).unwrap_or_default();
+                let sum = |name: &str| -> Option<f64> {
+                    let (_, col) = named_cols
+                        .iter()
+                        .find(|(n, _)| n.eq_ignore_ascii_case(name))?;
+                    Some(
+                        rows.iter()
+                            .filter_map(|row| {
+                                match self.get(source_sheet, CellRef::new(*row, *col)) {
+                                    Some(CellValue::Number(n)) => Some(*n),
+                                    _ => None,
+                                }
+                            })
+                            .sum(),
+                    )
+                };
+                return Some(self.calculated_value(source_sheet, formula, &sum));
+            };
+            let cells: Vec<&CellValue> = behind
+                .filter_map(|rec| self.get(source_sheet, CellRef::new(rec.2, col)))
+                .collect();
+            pivot.data[data].function.of(&cells)
+        };
+        // The items of the base field `field` the table shows, in order.
+        let shown_items = |field: usize| -> Vec<String> {
+            let keys = if pivot.rows.contains(&field) {
+                &row_keys
+            } else {
+                &col_keys
+            };
+            let dims = if pivot.rows.contains(&field) {
+                &row_dims
+            } else {
+                &col_dims
+            };
+            let at = dims.iter().position(|d| *d == PivotDim::Field(field));
+            let mut out: Vec<String> = Vec::new();
+            for key in keys {
+                if let Some(item) = at.and_then(|at| key.get(at))
+                    && !out.contains(item)
+                {
+                    out.push(item.clone());
+                }
+            }
+            out.sort_by_key(|i| rank(field, i));
+            out
+        };
+        // What the cell shows of value field `data` for row items `r` and
+        // column items `c`: its summary, or that summary as "Show Values
+        // As" has it.
         let summary = |r: &[String], c: &[String], data: Option<usize>| -> Option<CellValue> {
             let (r, rd) = split(&row_dims, r);
             let (c, cd) = split(&col_dims, c);
             let data = data.or(rd).or(cd).unwrap_or(0);
-            let cells: Vec<&CellValue> = records
-                .iter()
-                .filter(|rec| rec.0.starts_with(&r) && rec.1.starts_with(&c))
-                .filter_map(|rec| self.get(source_sheet, CellRef::new(rec.2, data_cols[data])))
-                .collect();
-            pivot.data[data].function.of(&cells)
+            let value = summed(&r, &c, data);
+            let field = &pivot.data[data];
+            if field.show_as == ShowAs::Normal {
+                return value;
+            }
+            show_as(
+                field,
+                &ShowContext {
+                    rows: &pivot.rows,
+                    cols: &pivot.cols,
+                    r: &r,
+                    c: &c,
+                    value,
+                    sum: &|r: &[String], c: &[String]| summed(r, c, data),
+                    items: &shown_items,
+                    base_items: &|f: usize| items.get(f).cloned().unwrap_or_default(),
+                },
+            )
         };
         let names: Vec<String> = pivot.data.iter().map(|d| d.name.clone()).collect();
         // One total, or one for each value field (`each` names them):
@@ -1436,17 +2001,30 @@ impl Book {
         let at = |row: u32, col: u32| CellRef::new(origin.row + row, origin.col + col);
         let mut cells: Vec<(CellRef, CellValue)> = Vec::new();
         let text = |t: &str| CellValue::Text(t.to_owned());
-        for (k, (field, item)) in pivot.filters.iter().enumerate() {
+        for (k, (f, item)) in pivot.filters.iter().enumerate() {
             let row = origin.row - page_rows - 1 + k as u32;
-            let field = &pivot.fields[*field];
+            let field = &pivot.fields[*f];
             cells.push((CellRef::new(row, origin.col), text(field.shown_name())));
-            let shown = item.as_deref().map_or_else(
-                || text("(All)"),
-                |item| match field.item_caption(item) {
+            // Letting several items through, it shows "(Multiple Items)";
+            // the one it lets through, when only one is left.
+            let only = match item {
+                Some(item) => Some(item.as_str()),
+                None => {
+                    let mut left = items[*f].iter().filter(|i| !field.hidden.contains(i));
+                    match (field.hidden.is_empty(), left.next(), left.next()) {
+                        (false, Some(one), None) => Some(one.as_str()),
+                        _ => None,
+                    }
+                }
+            };
+            let shown = match only {
+                Some(item) => match field.item_caption(item) {
                     shown if shown != item => text(shown),
                     _ => item_value(item),
                 },
-            );
+                None if field.hidden.is_empty() => text("(All)"),
+                None => text("(Multiple Items)"),
+            };
             cells.push((CellRef::new(row, origin.col + 1), shown));
         }
         // The corner and the headings. The compact form heads its label
@@ -1491,10 +2069,11 @@ impl Book {
         // The body: each line's labels, and its summaries where it has
         // them. Where a value field has a number format, the summaries
         // show in their own field's, column by column.
-        let formatted = pivot
-            .data
-            .iter()
-            .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
+        let formatted = pivot.value_formats_shown
+            || pivot
+                .data
+                .iter()
+                .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
         let mut value_fields: BTreeMap<(u32, u32), usize> = BTreeMap::new();
         for (l, line) in lines.iter().enumerate() {
             let row = header_rows + l as u32;
@@ -1630,7 +2209,9 @@ impl Book {
         }
         for (at, value) in &output.cells {
             let text = match value {
-                CellValue::Number(n) => crate::format_general(*n),
+                // Every digit, so that a share or an average keeps the
+                // value Excel works out, not the one General shows.
+                CellValue::Number(n) => n.to_string(),
                 CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
                 CellValue::Error(e) => e.to_string(),
                 // Text that would read as something else is marked as text.
@@ -1658,6 +2239,10 @@ impl Book {
         pivot.columns = output.columns;
         pivot.line_keys = output.line_keys;
         pivot.column_keys = output.column_keys;
+        pivot.value_formats_shown = pivot
+            .data
+            .iter()
+            .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
         for (field, items) in pivot.fields.iter_mut().zip(output.items) {
             field.items = items;
         }
@@ -1827,6 +2412,7 @@ impl Book {
 mod tests {
     use super::*;
     use crate::Axis;
+    use crate::book::pivot_groups::{DateUnit, Grouping};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -1903,6 +2489,7 @@ mod tests {
                 name: "Sum of Amount".to_owned(),
                 function: Aggregate::Sum,
                 num_fmt: None,
+                ..Default::default()
             }],
             ..PivotTable::new("Sales", sheet, at("A3"))
         });
@@ -2016,6 +2603,7 @@ mod tests {
                 name: "Average of Units".to_owned(),
                 function: Aggregate::Average,
                 num_fmt: None,
+                ..Default::default()
             });
         });
         book.refresh_pivot(index).unwrap();
@@ -2289,6 +2877,7 @@ mod tests {
                 name: "Sum of Units".to_owned(),
                 function: Aggregate::Sum,
                 num_fmt: None,
+                ..Default::default()
             });
         });
         assert_eq!(book.pivot_tables()[index].range, range("A3:D16"));
@@ -2350,6 +2939,7 @@ mod tests {
             name: "Sum of Units".to_owned(),
             function: Aggregate::Sum,
             num_fmt: None,
+            ..Default::default()
         }
     }
 
@@ -2683,5 +3273,236 @@ mod tests {
             Some(Aggregate::CountNumbers)
         );
         assert_eq!(Aggregate::from_file("nope"), None);
+    }
+
+    // The grids below are Excel's (pivot-filter-multi*.xlsx,
+    // pivot-show-*.xlsx, pivot-group-*.xlsx and pivot-calc-*.xlsx in the
+    // oracle fixtures, which the oracle test compares whole).
+
+    #[test]
+    fn a_filter_on_several_items_lets_through_those_it_does_not_hide() {
+        let (mut book, sheet, index) = book();
+        book.arrange_pivot(index, |p| {
+            p.rows = vec![0];
+            p.filters = vec![(1, None)];
+            p.fields[1].multiple = true;
+            p.fields[1].hidden = vec!["Figs".to_owned()];
+            p.range = CellRange::single(at("A1"));
+        });
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(row(&book, sheet, 1, 2), ["Product", "(Multiple Items)"]);
+        assert_eq!(row(&book, sheet, 5, 4), ["North", "200", "240", "440"]);
+        assert_eq!(
+            row(&book, sheet, 8, 4),
+            ["Grand Total", "365", "515", "880"]
+        );
+        // With one item left, the filter shows it.
+        book.arrange_pivot(index, |p| p.fields[1].hidden.push("Apples".to_owned()));
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(row(&book, sheet, 1, 2), ["Product", "Pears"]);
+        assert_eq!(row(&book, sheet, 8, 4), ["Grand Total", "80", "260", "340"]);
+    }
+
+    #[test]
+    fn values_are_shown_as_shares_differences_running_totals_and_ranks() {
+        let shown_as = |show_as: ShowAs, base_field: usize, base_item: BaseItem| {
+            let (book, index) = laid_out(|p| {
+                p.data[0].show_as = show_as;
+                p.data[0].base_field = base_field;
+                p.data[0].base_item = base_item;
+                p.data[0].num_fmt = show_as.is_percentage().then(|| PivotNumFmt {
+                    id: 10,
+                    code: Some("0.00%".to_owned()),
+                });
+            });
+            grid(&book, index)
+        };
+        let g = shown_as(ShowAs::PercentOfCol, 0, BaseItem::default());
+        // A cell with no records is a share of nothing.
+        assert_eq!(g[2], ["North", "51.28%", "46.15%", "48.21%"]);
+        assert_eq!(g[5], ["Figs", "0.00%", "5.13%", "3.08%"]);
+        assert_eq!(g[14], ["Grand Total", "100.00%", "100.00%", "100.00%"]);
+        // % of Q1: no Q1 sale is #NULL!, a total over quarters is empty.
+        let g = shown_as(ShowAs::Percent, 2, BaseItem::Item(0));
+        assert_eq!(g[2], ["North", "100.00%", "135.00%", ""]);
+        assert_eq!(g[11], ["Apples", "100.00%", "#NULL!", ""]);
+        assert_eq!(g[5], ["Figs", "", "", ""]);
+        // Difference from the next product; the last has none.
+        let g = shown_as(ShowAs::Difference, 1, BaseItem::Next);
+        assert_eq!(g[3], ["Apples", "40", "60", "100"]);
+        assert_eq!(g[11], ["Apples", "70", "-60", "10"]);
+        assert_eq!(g[5], ["Figs", "", "", ""]);
+        assert_eq!(g[2], ["North", "", "", ""]);
+        // Running total down the products of each region.
+        let g = shown_as(ShowAs::RunningTotal, 1, BaseItem::default());
+        assert_eq!(g[5], ["Figs", "200", "270", "470"]);
+        assert_eq!(g[11], ["Apples", "70", "0", "70"]);
+        // Ranks among the regions, largest first.
+        let g = shown_as(ShowAs::RankDescending, 0, BaseItem::default());
+        assert_eq!(g[2], ["North", "1", "1", "1"]);
+        // A share of each region's own total.
+        let g = shown_as(ShowAs::PercentOfParent, 0, BaseItem::default());
+        assert_eq!(g[3], ["Apples", "60.00%", "55.56%", "57.45%"]);
+        assert_eq!(g[14], ["Grand Total", "", "", ""]);
+        let g = shown_as(ShowAs::Index, 0, BaseItem::default());
+        assert_eq!(g[3][2], "0.925925925925925");
+        assert_eq!(
+            ShowAs::from_file("percentOfParentRow"),
+            Some(ShowAs::PercentOfParentRow)
+        );
+        assert!(ShowAs::PercentOfParentRow.is_extended() && !ShowAs::Percent.is_extended());
+        assert_eq!(BaseItem::from_file(1_048_828), BaseItem::Previous);
+    }
+
+    /// The fixture with a Date column, as Excel's grouping fixtures have.
+    fn dated() -> (Book, SheetId, usize) {
+        let (mut book, sheet, index) = book();
+        let data = book.first_sheet();
+        book.set_input(data, at("F1"), "Date").unwrap();
+        let dates = [
+            (2024, 1, 15),
+            (2024, 2, 20),
+            (2024, 4, 3),
+            (2024, 5, 28),
+            (2024, 7, 4),
+            (2024, 8, 19),
+            (2024, 10, 1),
+            (2024, 12, 24),
+            (2025, 1, 9),
+            (2025, 3, 14),
+            (2025, 6, 30),
+            (2025, 11, 11),
+        ];
+        for (i, (y, m, d)) in dates.iter().enumerate() {
+            book.set_input(data, CellRef::new(i as u32 + 1, 5), &format!("{m}/{d}/{y}"))
+                .unwrap();
+        }
+        book.arrange_pivot(index, |p| {
+            p.source.range = Some(range("A1:F13"));
+            p.fields.push(PivotField {
+                name: "Date".to_owned(),
+                ..PivotField::default()
+            });
+        });
+        (book, sheet, index)
+    }
+
+    #[test]
+    fn dates_numbers_and_items_are_grouped_and_ungrouped_as_excel_groups_them() {
+        // Dates by quarter and year, the years outermost.
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| p.rows = vec![5]);
+        book.group_pivot_field(
+            index,
+            5,
+            &Grouping::Dates {
+                units: vec![DateUnit::Quarters, DateUnit::Years],
+                start: None,
+                end: None,
+                days: 1.,
+            },
+        )
+        .unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.rows, [7, 6]);
+        assert_eq!(pivot.fields[6].name, "Quarters (Date)");
+        assert_eq!(
+            pivot.fields[7].cache_items,
+            ["<1/15/2024", "2024", "2025", ">11/12/2025"]
+        );
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..6],
+            lines(&[
+                &["2024", "365", "360", "725"],
+                &["Qtr1", "200", "", "200"],
+                &["Qtr2", "95", "40", "135"],
+                &["Qtr3", "", "210", "210"],
+            ])
+        );
+        assert_eq!(grid(&book, index)[10], ["Qtr4", "", "90", "90"]);
+        // Ungrouping brings the dates back in their place.
+        book.ungroup_pivot_field(index, 6).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!((pivot.rows.clone(), pivot.fields.len()), (vec![5], 6));
+
+        // Units in ranges of four from 1 to 12.
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| p.rows = vec![4]);
+        let grouping = Grouping::Numbers {
+            start: Some(1.),
+            end: Some(12.),
+            by: 4.,
+        };
+        book.group_pivot_field(index, 4, &grouping).unwrap();
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..6],
+            lines(&[
+                &["1-4", "25", "70", "95"],
+                &["5-8", "150", "260", "410"],
+                &["9-12", "215", "255", "470"],
+                &["Grand Total", "390", "585", "975"],
+            ])
+        );
+        book.ungroup_pivot_field(index, 4).unwrap();
+        assert!(book.pivot_tables()[index].fields[4].group.is_none());
+
+        // Apples and Pears into Group1, outside the products.
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| p.rows = vec![1]);
+        let picked = vec!["Apples".to_owned(), "Pears".to_owned()];
+        book.group_pivot_field(index, 1, &Grouping::Items(picked))
+            .unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.rows, [6, 1]);
+        assert_eq!(pivot.fields[6].name, "Product2");
+        assert_eq!(pivot.fields[6].cache_items, ["Figs", "Group1"]);
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..8],
+            lines(&[
+                &["Group1", "365", "515", "880"],
+                &["Apples", "285", "255", "540"],
+                &["Pears", "80", "260", "340"],
+                &["Figs", "25", "70", "95"],
+                &["Figs", "25", "70", "95"],
+                &["Grand Total", "390", "585", "975"],
+            ])
+        );
+        // Text is not grouped in ranges.
+        assert!(book.group_pivot_field(index, 0, &grouping).is_err());
+    }
+
+    #[test]
+    fn a_calculated_field_works_on_the_sums_of_the_fields_it_names() {
+        let (mut book, _, index) = book();
+        book.arrange_pivot(index, |p| p.data.clear());
+        let field = book
+            .add_calculated_field(index, "Price", "=Amount/Units")
+            .unwrap();
+        assert_eq!(field, 5);
+        assert_eq!(book.pivot_tables()[index].data[0].name, "Sum of Price");
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        // The sum of the amounts over the sum of the units, not the sum of
+        // each record's price; nothing over nothing where there are none.
+        assert_eq!(
+            g[2],
+            [
+                "North",
+                "11.7647058823529",
+                "12.2727272727272",
+                "12.051282051282"
+            ]
+        );
+        assert_eq!(g[5], ["Figs", "#DIV/0!", "15", "15"]);
+        assert_eq!(g[14][3], "12.037037037037");
+        assert!(book.add_calculated_field(index, "price", "=1").is_err());
+        assert!(
+            book.add_calculated_field(index, "Odd", "=Amount+(")
+                .is_err()
+        );
+        assert!(book.add_calculated_field(index, "None", "=2*3").is_err());
     }
 }

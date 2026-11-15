@@ -1,10 +1,12 @@
 //! Pivot tables in the grid: refreshing the one at the active cell or
 //! all of them, making one from the selected data, rearranging its
-//! fields and taking it away, each as one undoable step.
+//! fields, grouping them, adding calculated fields, setting how values
+//! are shown, and taking it away, each as one undoable step.
 
 use zcel_core::{
-    Aggregate, CellRange, CellRef, CellValue, DataField, FieldLayout, PivotDim, PivotField,
-    PivotLayout, PivotLine, PivotSnapshot, PivotSource, PivotSubtotals, PivotTable,
+    Aggregate, BaseItem, CellRange, CellRef, CellValue, DataField, FieldLayout, Grouping, PivotDim,
+    PivotField, PivotLayout, PivotLine, PivotSnapshot, PivotSource, PivotSubtotals, PivotTable,
+    ShowAs,
 };
 
 use super::{Change, GridState};
@@ -189,6 +191,7 @@ impl GridState {
             name: format!("Sum of {}", fields[data_field].name),
             function: Aggregate::Sum,
             num_fmt: None,
+            ..Default::default()
         }];
         pivot.rows = vec![row_field];
         pivot.fields = fields;
@@ -227,6 +230,102 @@ impl GridState {
                 Err(e.to_string())
             }
         }
+    }
+
+    /// Changes pivot table `index` through the book with `change` (a
+    /// grouping, a calculated field) and works it out again, as one
+    /// undoable step; refused, the table left as it was, when `change` or
+    /// the refresh is.
+    fn change_pivot(
+        &mut self,
+        index: usize,
+        change: impl FnOnce(&mut zcel_core::Book) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let snapshot = self.book.pivot_snapshot();
+        if let Err(e) = change(&mut self.book) {
+            self.book.restore_pivots(snapshot);
+            return Err(e);
+        }
+        match self.book.refresh_pivot(index) {
+            Ok(edits) => {
+                self.record_pivots(snapshot, edits, self.undo.len());
+                Ok(())
+            }
+            Err(e) => {
+                self.book.restore_pivots(snapshot);
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Groups field `field` of pivot table `index` as `grouping` says
+    /// (Excel's Group…).
+    pub fn group_pivot_field(
+        &mut self,
+        index: usize,
+        field: usize,
+        grouping: &Grouping,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| book.group_pivot_field(index, field, grouping))
+    }
+
+    /// Takes the grouping of field `field` of pivot table `index` away
+    /// (Excel's Ungroup).
+    pub fn ungroup_pivot_field(&mut self, index: usize, field: usize) -> Result<(), String> {
+        self.change_pivot(index, |book| book.ungroup_pivot_field(index, field))
+    }
+
+    /// Adds a calculated field to pivot table `index` and sums it in the
+    /// values (Excel's Insert Calculated Field).
+    pub fn add_pivot_calculated_field(
+        &mut self,
+        index: usize,
+        name: &str,
+        formula: &str,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| {
+            book.add_calculated_field(index, name, formula).map(|_| ())
+        })
+    }
+
+    /// Sets value field `data` of pivot table `index` as Value Field
+    /// Settings does: how it sums up its records, and how it shows them,
+    /// by the base field and item where that needs them. A field named
+    /// for its function ("Sum of Amount") is named for the new one.
+    pub fn set_pivot_value_field(
+        &mut self,
+        index: usize,
+        data: usize,
+        function: Aggregate,
+        show_as: (ShowAs, usize, BaseItem),
+    ) -> Result<(), String> {
+        let pivot = self
+            .book
+            .pivot_tables()
+            .get(index)
+            .ok_or("There is no such PivotTable")?;
+        let field = pivot.data.get(data).ok_or("There is no such value field")?;
+        let source = pivot
+            .fields
+            .get(field.field)
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
+        if show_as.0.needs_field() && pivot.fields.get(show_as.1).is_none() {
+            return Err("Pick the base field".to_owned());
+        }
+        let named_for = |a: Aggregate| format!("{} of {source}", a.label());
+        let renamed = (field.name == named_for(field.function)).then(|| named_for(function));
+        self.arrange_pivot(index, |p| {
+            let d = &mut p.data[data];
+            d.function = function;
+            if let Some(name) = renamed {
+                d.name = name;
+            }
+            d.set_show_as(show_as.0, show_as.1, show_as.2);
+        })
     }
 
     /// Lays the pivot table at the active cell out as `design` says and
@@ -446,6 +545,7 @@ mod tests {
                     name: "Count of Units".to_owned(),
                     function: Aggregate::Count,
                     num_fmt: None,
+                    ..Default::default()
                 };
             })
             .unwrap();
@@ -646,6 +746,89 @@ mod tests {
         state.undo();
         assert_eq!(shown(&state, "A5"), "Apples");
         assert!(state.set_pivot_field_layout(0, 9, layout).is_err());
+    }
+
+    #[test]
+    fn values_shown_otherwise_groups_and_calculated_fields_are_one_step_each() {
+        let mut state = sales();
+        // Amount as a share of the grand total, then as it was.
+        state
+            .set_pivot_value_field(
+                0,
+                0,
+                Aggregate::Sum,
+                (ShowAs::PercentOfTotal, 0, BaseItem::default()),
+            )
+            .unwrap();
+        assert_eq!(shown(&state, "B4"), "85.71%");
+        assert_eq!(column(&state, 'B', 9..=9), ["100.00%"]);
+        // Counting renames the field; a base field must be there.
+        state
+            .set_pivot_value_field(
+                0,
+                0,
+                Aggregate::Count,
+                (ShowAs::Normal, 0, BaseItem::default()),
+            )
+            .unwrap();
+        assert_eq!(shown(&state, "B3"), "Count of Amount");
+        assert_eq!(shown(&state, "B4"), "2");
+        assert!(
+            state
+                .set_pivot_value_field(
+                    0,
+                    0,
+                    Aggregate::Sum,
+                    (ShowAs::RunningTotal, 9, BaseItem::default())
+                )
+                .is_err()
+        );
+        state.undo();
+        assert_eq!(shown(&state, "B4"), "85.71%");
+        state.undo();
+        assert_eq!(shown(&state, "B4"), "30");
+
+        // Apples and Pears into a group of their own, outside the products.
+        state
+            .group_pivot_field(
+                0,
+                1,
+                &Grouping::Items(vec!["Apples".into(), "Pears".into()]),
+            )
+            .unwrap();
+        assert_eq!(
+            column(&state, 'A', 4..=7),
+            ["North", "Group1", "Apples", "Pears"]
+        );
+        state.ungroup_pivot_field(0, 3).unwrap();
+        assert_eq!(column(&state, 'A', 4..=5), ["North", "Apples"]);
+        state.undo();
+        state.undo();
+        assert_eq!(state.book.pivot_tables()[0].fields.len(), 3);
+        assert!(
+            state
+                .group_pivot_field(
+                    0,
+                    0,
+                    &Grouping::Numbers {
+                        start: None,
+                        end: None,
+                        by: 2.
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(state.book.pivot_tables()[0].fields.len(), 3);
+
+        // A calculated field, summed beside Amount.
+        state
+            .add_pivot_calculated_field(0, "Double", "=Amount*2")
+            .unwrap();
+        assert_eq!(shown(&state, "C3"), "Sum of Double");
+        assert_eq!(shown(&state, "C4"), "60");
+        assert!(state.add_pivot_calculated_field(0, "Double", "=1").is_err());
+        state.undo();
+        assert_eq!(state.book.pivot_tables()[0].data.len(), 1);
     }
 
     #[test]

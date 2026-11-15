@@ -150,6 +150,7 @@ fn sum_of_units() -> DataField {
         name: "Sum of Units".to_owned(),
         function: zcel_core::Aggregate::Sum,
         num_fmt: None,
+        ..DataField::default()
     }
 }
 

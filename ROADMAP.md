@@ -3340,7 +3340,72 @@ something zcel does (as opposed to a format that cannot hold it).
   stays text in every order. Four encodings are offered where Excel
   lists every code page, and saving never writes the system code page.
 - **L** Pivot tables: calculated and grouped fields, "show values as",
-  a filter set to several items (0.2-B pivots).
+  a filter set to several items (0.2-B pivots). Update 2026-11-15: all
+  but calculated items done. A filter lets through every item it does
+  not hide (`multipleItemSelectionAllowed`, items `h="1"`), shows
+  "(Multiple Items)" above the table or the one item left, and is set
+  from the PivotTable Fields dialog (Select multiple items, each item
+  ticked). A value field is shown as any of Excel's fifteen calculations
+  (`dataField showDataAs`, and `pivotShowAs` in Excel 2010's extension
+  for the parent totals, the % running total and the ranks; `baseField`,
+  `baseItem` with (previous) and (next)), worked out on refresh as Excel
+  works them: a cell with no records counts as 0 where it is a share
+  ("0.00%"), is `#NULL!` where it is compared with an item that has
+  records and empty where that item has none or it is the item itself,
+  and is left out of ranks; Value Field Settings (both PivotTable menus)
+  sets the function, the calculation, the base field and the base item,
+  a share taking Excel's `0.00%` (`numFmtId` 10). Grouped fields
+  (`zcel_core/src/book/pivot_groups.rs`) are read from the cache's
+  `fieldGroup` (`rangePr` by dates in seconds, minutes, hours, days or a
+  run of them, months, quarters or years, or numbers from `startNum` to
+  `endNum` by `groupInterval`; `discretePr` for items grouped by hand,
+  "Group1"), each value put in its group by Excel's rules and named by
+  the cache's `groupItems`; Group… (both PivotTable menus) makes them as
+  Excel 365 does, a field for each unit ("Quarters (Date)", coarsest
+  outermost in the date's place, the date given `par`), numbers in place,
+  items in a new field outside theirs ("Product2"), and Ungroup takes
+  them away. Calculated fields (`cacheField formula`, `databaseField="0"`)
+  are worked out from the sums of the fields they name, not record by
+  record (`Amount/Units` is the total amount over the total units, 0 over
+  0 `#DIV/0!` where a cell has no records), by zcel's own evaluator, so
+  any function Excel allows works; Insert Calculated Field adds one and
+  its "Sum of" value field. All of these are written as Excel writes
+  them, in the file's own cache (by name, its `fieldGroup` rewritten only
+  where zcel's grouping differs) and in one zcel writes whole (listing
+  the dates others group, which Excel will not open without); the
+  pivotField attributes now go in the schema's order. A refresh keeps
+  every digit of what it writes (it used to round to General's 15). Excel
+  for Windows made 30 tables of these kinds
+  (`tools/oracle/windows/make-pivot-fields.ps1`: two filters on several
+  items, twenty "Show Values As", five groupings, two calculated fields
+  and a calculated item), and `pivot_layouts_match_excel` refreshes all
+  62 tables and compares every cell, line and column; zcel making the
+  same changes saves what Excel saved, part for part, the cache's
+  grouped and calculated fields too
+  (`filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_them`).
+  Excel 365 for Windows opens cleanly all 33 pivot files
+  `write_files_for_excel` writes, the 13 new ones among them (filters,
+  four calculations, a calculated field, numbers regrouped and
+  ungrouped, dates regrouped by months and by runs of 90 days, items
+  regrouped, and tables made in zcel with grouped dates and items and
+  with a calculated field shown as a share), and once it has refreshed
+  them shows zcel's grids, line for line (one column too narrow for its
+  shares shows `###`). Tests:
+  `a_filter_on_several_items_lets_through_those_it_does_not_hide`,
+  `values_are_shown_as_shares_differences_running_totals_and_ranks`,
+  `dates_numbers_and_items_are_grouped_and_ungrouped_as_excel_groups_them`,
+  `a_calculated_field_works_on_the_sums_of_the_fields_it_names`,
+  `values_shown_otherwise_groups_and_calculated_fields_are_one_step_each`,
+  `the_dialogs_places_and_filters_become_the_tables_layout`,
+  `the_grouping_dialog_reads_its_fields_as_the_core_takes_them`. Left (in
+  `docs/limitations.md`): calculated items (`calculatedItems`) are read,
+  shown and kept but refused a refresh, and zcel makes none; a
+  calculated field cannot name another, nor be changed or deleted from a
+  dialog; grouping by hand groups the items ticked, not the cells
+  selected, and a grouped field is not grouped again; group labels are
+  Excel's English ones; a date field left ungrouped shows serial numbers
+  after a refresh. The dialogs were checked through their state and
+  tests, not driven in a window.
 
 ### 0.3-C. Engine, platform, accessibility
 
