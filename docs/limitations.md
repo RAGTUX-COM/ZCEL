@@ -167,9 +167,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 ## Charts, drawings and pivot tables
 
 - **Charts** can be made from a selection (column, bar, line, pie,
-  scatter, area), and their kind, title, legend and series ranges edited.
-  Series cannot be added or removed, and axes, colours and styles cannot
-  be edited. Changing a chart's kind rewrites its plot area. Data labels,
+  scatter, area), and their kind, title and legend edited, series added
+  and removed, the ranges they read typed or picked on the grid, a
+  series' colour and a line's width and markers set, and the primary
+  axes given titles, bounds, a unit, a number format and gridlines. Not
+  editable: the chart style (Excel's numbered styles and Change Colors
+  palettes), the colours of single points or pie slices, the secondary
+  value axis, and an axis title read from a cell (it shows empty, and
+  typing one makes it text). A range can be picked only on the chart's
+  own sheet, and not as whole rows or columns. A new series takes the
+  look of the series before it, where Excel takes the chart style's.
+  Removing a series whose error bars read cells leaves the chart's other
+  formulas outside series not following moved cells until the file is
+  opened again. Changing a chart's kind rewrites its plot area. Data labels,
   trendlines, error bars and a secondary axis stay where the new kind can
   have them; Edit Chart warns before a pie drops trendlines, error bars
   and the secondary axis, or a kind other than scatter drops horizontal
