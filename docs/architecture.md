@@ -248,6 +248,11 @@ built the second time a range is searched and bounded in size. It is never
 checked against the cells; the book invalidates it whenever a shown value
 changes (`Book::set_result`, spill changes).
 
+It also holds the `GroupCache` (`eval/groupby.rs`): the groupings of
+GROUPBY and PIVOTBY, keyed by their field ranges and the data rows
+grouped, and dropped with the indexes when a cell of a field range
+changes.
+
 ## Spill handling
 
 Spill state lives in `Calc.spills`, a `Spills` (`book/spill.rs`):

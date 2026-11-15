@@ -27,7 +27,8 @@ use crate::{CellError, CellRange, SheetId};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Headers {
     /// Missing: headers when the first value is text and the second a
-    /// number, shown when there are several levels of groups.
+    /// number, never shown (Excel 365, with one field or several on
+    /// either axis, and several value columns).
     Auto,
     /// 0: no headers.
     No,
@@ -839,11 +840,7 @@ impl Eval<'_> {
             && matches!(values[0][0], Value::Text(_))
             && matches!(values[0][1], Value::Number(_));
         let has_headers = detected || matches!(headers, Headers::Hide | Headers::Show);
-        let show = match headers {
-            Headers::Auto => detected && (kr > 1 || kc > 1),
-            Headers::Show | Headers::Generate => true,
-            Headers::No | Headers::Hide => false,
-        };
+        let show = matches!(headers, Headers::Show | Headers::Generate);
         let name_of = |area: &Area, j: usize, made_up: &str| {
             if has_headers {
                 shown(&self.area_get(area, 0, j as u32))
@@ -962,9 +959,9 @@ impl Eval<'_> {
 
         // Layout: label columns then values; header rows then data. Shown
         // headers of a PIVOTBY take a row of their own for the column
-        // fields' names, above their items, starting over the first value
-        // column (Excel 365, one column field; with several, each name is
-        // put over the next value column, which is unchecked).
+        // fields' names, above their items: one cell over the first value
+        // column of the first group (past totals put first), the names
+        // joined by ", " when there are several (Excel 365).
         let names_row = show && kc > 0;
         let fn_row = !down && (funcs.len() > 1 || labelled);
         let label_cols = kr + usize::from(down);
@@ -984,9 +981,26 @@ impl Eval<'_> {
         };
         if names_row {
             corner(&mut out);
+            let area = col_area.as_ref().expect("column fields");
+            let names = if kc == 1 {
+                name_of(area, 0, "Column Field")
+            } else {
+                let names: Vec<String> = (0..kc)
+                    .map(|j| {
+                        name_of(area, j, "Column Field")
+                            .to_text()
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                Value::Text(names.join(", "))
+            };
+            let first_group = col_items
+                .iter()
+                .position(|&c| col_tree.nodes[c].depth == kc)
+                .unwrap_or(0);
             for j in 0..col_items.len() * across.len() {
-                out.push(if j < kc {
-                    name_of(col_area.as_ref().expect("column fields"), j, "Col Field")
+                out.push(if j == first_group * across.len() {
+                    names.clone()
                 } else {
                     empty()
                 });
@@ -995,17 +1009,11 @@ impl Eval<'_> {
         for level in 0..kc {
             corner(&mut out);
             for &c in &col_items {
-                let node = &col_tree.nodes[c];
-                let label = if node.depth == 0 {
-                    if level == 0 {
-                        total_label(&col_spec)
-                    } else {
-                        empty()
-                    }
-                } else if level < node.depth {
-                    key_label(&col_keys[c][level])
-                } else {
-                    empty()
+                // A node's keys are as many as its depth; the root has none.
+                let label = match col_keys[c].get(level) {
+                    Some(key) => key_label(key),
+                    None if c == 0 && level == 0 => total_label(&col_spec),
+                    None => empty(),
                 };
                 for _ in &across {
                     out.push(label.clone());
@@ -1053,22 +1061,15 @@ impl Eval<'_> {
             _ => (row_tree.nodes[r].parent, c),
         };
         for &r in &row_items {
-            let row_node = &row_tree.nodes[r];
             // The values of each value column in each cell of this output
             // row, made when first needed and shared by its functions.
             let mut cells: Vec<Vec<Option<Value>>> = vec![vec![None; kv]; col_items.len()];
             for fd in 0..per_item {
                 for j in 0..kr {
-                    out.push(if row_node.depth == 0 {
-                        if j == 0 {
-                            total_label(&row_spec)
-                        } else {
-                            empty()
-                        }
-                    } else if j < row_node.depth {
-                        key_label(&row_keys[r][j])
-                    } else {
-                        empty()
+                    out.push(match row_keys[r].get(j) {
+                        Some(key) => key_label(key),
+                        None if r == 0 && j == 0 => total_label(&row_spec),
+                        None => empty(),
                     });
                 }
                 if down {

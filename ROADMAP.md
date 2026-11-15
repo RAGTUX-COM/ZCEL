@@ -2302,10 +2302,36 @@ would do.
   delete, and the writer's shared-formula output. Measure with
   `heap_probe` first and set a target, since `=SUM(A1:D1)` is already
   393 bytes.
-- **M** GROUPBY and PIVOTBY gather each group afresh, so large ranges are
+- **M** ~~GROUPBY and PIVOTBY gather each group afresh, so large ranges are
   slow (M4). Cache the grouping per source range like the lookup index.
   Check headers with several column fields and numeric functions over
-  empty values while there.
+  empty values while there.~~ Done 2026-11-15. A `Grouping` (both axes'
+  group trees, each group known by its first row, and the rows in every
+  pair of groups) is kept in a `GroupCache` inside the `LookupCache`
+  (`eval/groupby.rs`), found by the row and column field ranges and the
+  data rows grouped, so other headers or another filter make another;
+  values, functions, totals and sort orders are applied afresh each
+  call. It goes with the lookup indexes: when a cell of either field
+  range changes what it shows (typing, undo, sort, a changed result,
+  spills, shifted lines, a sheet going). At most 32 groupings and four
+  million numbers, least recently used dropped first; fewer than 64 rows
+  and fields computed by the formula are grouped afresh. Grouping itself
+  now hashes values (case-folded text) instead of building a text key
+  per row and field. On 100,000 rows with eight GROUPBY and PIVOTBY
+  formulas over three groupings (`just bench groupby`): calculating them
+  from scratch went from 897 ms to 197 ms, and typing a value they all
+  read from 889 ms to 90 ms. A random test checks the kept groupings
+  against grouping afresh through edits of keys, values, filters, sort
+  orders, sorting, undo and inserted and deleted rows. Excel 365 was
+  asked 43 more formulas (`groupby.xlsx`, now 84, 0 mismatches): 21
+  of numeric functions and LAMBDAs over values with empty cells, one
+  group all empty, already matched; headers did not. Detected
+  headers are never shown (zcel showed them for several fields); several
+  column fields' names share one cell, joined by ", "; the names go over
+  the first group's first value column, past totals put first; and made
+  up names are "Column Field n", not "Col Field n". Left: each call
+  still reads its value columns and copies each group's values for the
+  function, about 12 ms per formula over 100,000 rows.
 - **M** Lookup caches for the cases still scanning (M5): nearest-match
   searches that are not binary, criteria other than equality, the
   database functions.

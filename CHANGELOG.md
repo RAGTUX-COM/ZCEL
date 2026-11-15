@@ -96,6 +96,13 @@ pull request to build its artefacts regardless.
 
 ### Fixed
 
+- GROUPBY and PIVOTBY over large ranges recalculate several times faster:
+  the groups are kept between calculations and shared by formulas over
+  the same fields, until a cell in those fields changes.
+- GROUPBY and PIVOTBY headers match Excel's: headers found in the data
+  are no longer shown unless asked for, several column fields' names
+  share one cell ("Year, Category") over the first group, past totals
+  shown first, and made-up names read "Column Field 1".
 - Where a protected sheet lets only unlocked cells be selected, the arrow
   keys, Tab, Enter and Home go from one unlocked cell to the next as in
   Excel, instead of stopping at locked ones; Ctrl+arrows and Shift no

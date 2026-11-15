@@ -89,10 +89,15 @@ fn groupby_field_headers() {
             "GROUPBY(A2:A8,D2:D8,SUM,2,0)",
             "{Row Field 1,Value 1;2022,22;2023,35;2024,20}",
         ),
-        // Several levels of groups show detected headers.
+        // Detected headers are never shown, however many levels of groups
+        // (Excel 365).
         (
             "GROUPBY(B1:C8,D1:D8,SUM)",
-            "{Category,Product,Sales;Fruit,Apple,37;Fruit,Banana,27;Veg,Carrot,13;Total,,77}",
+            "{Fruit,Apple,37;Fruit,Banana,27;Veg,Carrot,13;Total,,77}",
+        ),
+        (
+            "GROUPBY(B1:C8,D1:D8,SUM,,2)",
+            "{Fruit,Apple,37;Fruit,Banana,27;Fruit,,64;Veg,Carrot,13;Veg,,13;Grand Total,,77}",
         ),
         // 0 says the first row is data: "Sales" makes its own group.
         (
@@ -380,7 +385,7 @@ fn pivotby_row_and_column_subtotals_above_and_below() {
             r#"{,Grand Total,Fruit,Fruit,Fruit,Veg,Veg;,,,Apple,Banana,,Carrot;Total,77,64,37,27,13,13;2022,22,17,10,7,5,5;2023,35,35,15,20,,;2024,20,12,12,,8,8}"#,
         ),
         (
-            r#"PIVOTBY(B1:C8,A1:A8,D1:D8,SUM,,2,,1)"#,
+            r#"PIVOTBY(B1:C8,A1:A8,D1:D8,SUM,3,2,,1)"#,
             r#"{,,Year,,,;,,2022,2023,2024,Total;Category,Product,Sales,Sales,Sales,Sales;Fruit,Apple,10,15,12,37;Fruit,Banana,7,20,,27;Fruit,,17,35,12,64;Veg,Carrot,5,,8,13;Veg,,5,,8,13;Grand Total,,22,35,20,77}"#,
         ),
     ]);
@@ -940,4 +945,39 @@ fn a_grouping_goes_when_its_fields_change() {
     book.set_input(s, CellRef::new(99, 0), "new").unwrap();
     assert_eq!(column(&book, 3), ["k0", "K1", "k2", "new", "Total"]);
     assert_eq!(column(&book, 4), ["32", "34", "34", "1", "101"]);
+}
+
+/// Shown headers of several column fields: their names joined in one cell
+/// over the first group's first value column, past totals put first.
+#[test]
+fn pivotby_names_several_column_fields_in_one_cell() {
+    for (src, want) in [
+        ("PIVOTBY(C1:C8,A1:B8,D1:D8,SUM,3)", "Year, Category"),
+        (
+            "PIVOTBY(C2:C8,A2:B8,D2:D8,SUM,2)",
+            "Column Field 1, Column Field 2",
+        ),
+        ("PIVOTBY(C2:C8,A2:A8,D2:D8,SUM,2)", "Column Field 1"),
+    ] {
+        let out = on_sales(src);
+        let first = out[1..].split(';').next().unwrap();
+        let rest = first.strip_prefix(&format!(",{want}")).unwrap_or("?");
+        assert!(rest.chars().all(|c| c == ','), "{src}: {out}");
+    }
+    check_sales(&[
+        (
+            "PIVOTBY(C1:C8,A1:A8,D1:D8,SUM,3,,,-1)",
+            "{,,Year,,;,Total,2022,2023,2024;Product,Sales,Sales,Sales,Sales;\
+             Apple,37,10,15,12;Banana,27,7,20,;Carrot,13,5,,8;Total,77,22,35,20}",
+        ),
+        (
+            "PIVOTBY(C1:C8,A1:B8,D1:D8,SUM,3,,,-2)",
+            "{,,,Year, Category,,,,,,;\
+             ,Grand Total,2022,2022,2022,2023,2023,2024,2024,2024;\
+             ,,,Fruit,Veg,,Fruit,,Fruit,Veg;\
+             Product,Sales,Sales,Sales,Sales,Sales,Sales,Sales,Sales,Sales;\
+             Apple,37,10,10,,15,15,12,12,;Banana,27,7,7,,20,20,,,;\
+             Carrot,13,5,,5,,,8,,8;Total,77,22,17,5,35,35,20,12,8}",
+        ),
+    ]);
 }

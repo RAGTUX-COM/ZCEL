@@ -44,20 +44,21 @@ trap {
 $wb = $x.Workbooks.Add()
 $data = $wb.Sheets(1); $data.Name = 'Data'
 $rows = @(
-    @('Year', 'Category', 'Product', 'Sales', 'Units'),
-    @(2022, 'Fruit', 'Apple', 10, 1),
-    @(2023, 'Fruit', 'Banana', 20, 2),
-    @(2022, 'Veg', 'Carrot', 5, 3),
-    @(2023, 'Fruit', 'apple', 15, 4),
-    @(2024, 'Veg', 'Carrot', 8, 5),
-    @(2022, 'Fruit', 'Banana', 7, 6),
-    @(2024, 'Fruit', 'Apple', 12, 7),
-    @(2023, 'Veg', $null, 4, 8),
-    @(2024, 'Veg', 'Leek', 9, 9)
+    # Extra: values with empty cells and text, every 2024 one empty.
+    @('Year', 'Category', 'Product', 'Sales', 'Units', 'Extra'),
+    @(2022, 'Fruit', 'Apple', 10, 1, 3),
+    @(2023, 'Fruit', 'Banana', 20, 2, $null),
+    @(2022, 'Veg', 'Carrot', 5, 3, 'x'),
+    @(2023, 'Fruit', 'apple', 15, 4, 6),
+    @(2024, 'Veg', 'Carrot', 8, 5, $null),
+    @(2022, 'Fruit', 'Banana', 7, 6, 2),
+    @(2024, 'Fruit', 'Apple', 12, 7, $null),
+    @(2023, 'Veg', $null, 4, 8, 4),
+    @(2024, 'Veg', 'Leek', 9, 9, $null)
 )
-$cols = 'A', 'B', 'C', 'D', 'E'
+$cols = 'A', 'B', 'C', 'D', 'E', 'F'
 for ($r = 0; $r -lt $rows.Count; $r++) {
-    for ($c = 0; $c -lt 5; $c++) {
+    for ($c = 0; $c -lt 6; $c++) {
         $v = $rows[$r][$c]
         # PowerShell's COM binder fixes Value2's type at the first
         # assignment; text through Formula is parsed by Excel instead.
@@ -70,6 +71,8 @@ $P = 'Data!$C$2:$C$10'; $Ph = 'Data!$C$1:$C$10'
 $KP = 'Data!$B$2:$C$10'; $KPh = 'Data!$B$1:$C$10'
 $S = 'Data!$D$2:$D$10'; $Sh = 'Data!$D$1:$D$10'
 $SU = 'Data!$D$2:$E$10'; $SUh = 'Data!$D$1:$E$10'
+$Ex = 'Data!$F$2:$F$10'
+$YK = 'Data!$A$2:$B$10'; $YKh = 'Data!$A$1:$B$10'
 $formulas = @(
     "=GROUPBY($Y,$S,SUM)",
     "=GROUPBY($Yh,$Sh,SUM,3)",
@@ -111,7 +114,54 @@ $formulas = @(
     "=PIVOTBY($K,$Y,$S,PERCENTOF,,,,,,,2)",
     "=PIVOTBY($KP,$Y,$S,PERCENTOF,,2,,,,,3)",
     "=PIVOTBY($KP,$Y,$S,PERCENTOF,,2,,,,,4)",
-    "=PIVOTBY($P,$Y,$S,SUM,,,,,,$K=`"Fruit`")"
+    "=PIVOTBY($P,$Y,$S,SUM,,,,,,$K=`"Fruit`")",
+    # Numeric functions over values with empty cells (2024's all empty).
+    "=GROUPBY($Y,$Ex,SUM)",
+    "=GROUPBY($Y,$Ex,AVERAGE)",
+    "=GROUPBY($Y,$Ex,COUNT)",
+    "=GROUPBY($Y,$Ex,COUNTA)",
+    "=GROUPBY($Y,$Ex,MIN)",
+    "=GROUPBY($Y,$Ex,MAX)",
+    "=GROUPBY($Y,$Ex,PRODUCT)",
+    "=GROUPBY($Y,$Ex,MEDIAN)",
+    "=GROUPBY($Y,$Ex,STDEV.S)",
+    "=GROUPBY($Y,$Ex,VAR.P)",
+    "=GROUPBY($Y,$Ex,PERCENTOF)",
+    "=GROUPBY($Y,$Ex,HSTACK(SUM,COUNT,AVERAGE))",
+    "=GROUPBY($Y,$Ex,LAMBDA(x,ROWS(x)))",
+    "=GROUPBY($Y,$Ex,LAMBDA(x,SUM(x)))",
+    "=GROUPBY($Y,$Ex,LAMBDA(x,COUNTBLANK(x)))",
+    "=GROUPBY($Y,$Ex,LAMBDA(x,SUM(x)/COUNT(x)))",
+    "=GROUPBY($K,$Ex,SUM,,,-2)",
+    "=PIVOTBY($K,$Y,$Ex,SUM)",
+    "=PIVOTBY($K,$Y,$Ex,AVERAGE)",
+    "=PIVOTBY($K,$Y,$Ex,COUNT)",
+    "=PIVOTBY($K,$Y,$Ex,MAX)",
+    # Two column fields, with headers shown and not.
+    "=PIVOTBY($P,$YK,$S,SUM)",
+    "=PIVOTBY($Ph,$YKh,$Sh,SUM)",
+    "=PIVOTBY($Ph,$YKh,$Sh,SUM,3)",
+    "=PIVOTBY($Ph,$YKh,$Sh,SUM,1)",
+    "=PIVOTBY($P,$YK,$S,SUM,2)",
+    "=PIVOTBY($Ph,$YKh,$Sh,SUM,3,,,2)",
+    "=PIVOTBY($Ph,$YKh,$Sh,SUM,3,,,-2)",
+    "=PIVOTBY($Ph,$YKh,$SUh,SUM,3)",
+    "=PIVOTBY($Ph,$YKh,$Sh,HSTACK(SUM,COUNT),3)",
+    "=PIVOTBY($Ph,$YKh,$Sh,VSTACK(SUM,COUNT),3)",
+    "=PIVOTBY($KPh,$YKh,$Sh,SUM,3,2,,2)",
+    "=PIVOTBY($Yh,$KPh,$Sh,SUM,3,,,2)",
+    "=PIVOTBY($Ph,$YKh,$Sh,SUM,3,,,-1)",
+    "=PIVOTBY($KP,$YK,$S,SUM,2,,,-2)",
+    # Made up names, and names over a total that comes first.
+    "=PIVOTBY($P,$Y,$S,SUM,2)",
+    "=PIVOTBY($KP,$Y,$S,SUM,2)",
+    "=PIVOTBY($Ph,$Yh,$Sh,SUM,3,,,-1)",
+    # Headers found but not shown, whatever the fields.
+    "=GROUPBY($KPh,$Sh,SUM)",
+    "=GROUPBY($Yh,$SUh,SUM)",
+    "=PIVOTBY($KPh,$Yh,$Sh,SUM)",
+    "=GROUPBY($KPh,$Sh,SUM,,2)",
+    "=PIVOTBY($KPh,$Yh,$Sh,SUM,,2,,1)"
 )
 # Each formula on its own sheet, so spills never collide.
 $list = $wb.Sheets.Add([Type]::Missing, $wb.Sheets($wb.Sheets.Count)); $list.Name = 'Formulas'
