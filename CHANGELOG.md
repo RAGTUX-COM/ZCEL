@@ -62,6 +62,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The in-window menu bar (Windows and Linux) works from the keyboard as
+  Windows menus do: Alt or F10 focuses it, Alt and an underlined letter
+  opens a menu (File F, Edit E, View V, Format O, Data D, Window W), the
+  arrows move along the bar and through menus and submenus, Enter or an
+  item's letter runs it and Escape closes a level at a time. Context
+  menus and the toolbar's dropdowns take Up, Down, Enter and Escape.
+  Items whose command is not available are greyed.
+- Opening a CSV, TSV or text file asks how to read it, as Excel's Text
+  Import Wizard does: the encoding and delimiter (detected), the decimal
+  and thousands separators and the order of typed dates (MDY, DMY or
+  YMD), with a preview of the first lines. Saving as CSV asks whether to
+  write a UTF-8 byte order mark, as Excel's CSV UTF-8 type does, and a
+  file opened with one keeps it.
+
 - XLOOKUP and XMATCH's next-smaller and next-larger matches, wildcard
   lookups, criteria such as `">=5"`, `"<b"` and `"ap*"` in COUNTIF(S),
   SUMIF(S), AVERAGEIF(S), MAXIFS and MINIFS, and the database functions
@@ -244,6 +258,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Dates written year first (`2024-03-15`) in a CSV file are shown as
+  `3/15/2024`, as Excel shows them, instead of as written.
 - A filled column's formulas share one parsed formula: each copy keeps
   only its place and its result, so a formula costs about 150 bytes
   however long it is (400 to 1,900 bytes before), and a column of them

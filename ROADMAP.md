@@ -468,7 +468,7 @@ a part-level diff of the two packages shows only the parts zcel edited.
   with tabs); `decode_text` handles UTF-8 and UTF-16 byte order marks and
   falls back to Windows-1252; fields like `007` stay text; text that
   could be taken for a formula is written with a quote in front. Left: the
-  locale import prompt and the BOM option need UI (M3).
+  locale import prompt and the BOM option need UI (M3; done in 0.3-B).
 - **S** ~~Read `.xls`, `.xlsb` and `.ods` through calamine (read-only, with a
   Save As to xlsx prompt).~~ Done 2026-11-09. `Format::Xls`, `Xlsb` and
   `Ods` load through calamine as cells, formulas, merges and names (the
@@ -495,7 +495,7 @@ clipboard, on all three platforms.
   the same `Menu` definitions the system bar uses; a click opens a popup,
   sliding along the bar switches menus, submenus open on hover, items show
   their shortcuts, and Escape or a click elsewhere closes. No keyboard
-  navigation inside a menu yet.
+  navigation inside a menu yet (done in 0.3-B).
 - **M** ~~Right-click context menus for cells, row and column headers and sheet
   tabs (cut, copy, paste, paste special, insert, delete, clear, hide, unhide,
   format cells, hyperlink, note).~~ Done 2026-11-09. Cells: clipboard, Paste
@@ -2863,9 +2863,86 @@ something zcel does (as opposed to a format that cannot hold it).
   Column Width (0.2-B, M1, M2).
 - **S** Sparklines: Group and Ungroup, editing a group's ranges, a style
   gallery (0.2-B).
-- **S** Keyboard navigation in the in-window menu bar; the CSV import
+- **S** ~~Keyboard navigation in the in-window menu bar; the CSV import
   prompt for locale decimals and day-first dates and a UTF-8 BOM option
-  (M3, M2).
+  (M3, M2).~~ Done 2026-11-15. The menus (`workbook/menu.rs`) take the
+  keys as Windows menus do. Alt pressed and let go on its own, or F10,
+  gives the bar the keyboard with its first title lit and the access
+  letters underlined; Alt and a letter opens that menu with its first
+  item lit. Left and Right move along the bar, wrapping round, and with
+  a menu open open the next one; Down and Up move through a menu,
+  wrapping and passing over separators and items whose command nothing
+  in the window handles (drawn greyed, as the macOS bar greys them);
+  Home and End go to its ends; Right or Enter opens a submenu and Left
+  closes it; Enter or an item's letter runs it, and a letter several
+  items share moves between them. Escape closes a submenu, then the menu
+  (the bar keeping its title lit, as in Windows), then the bar, and the
+  grid has the keyboard again; a shortcut with Ctrl closes the menus and
+  runs. Context menus and the toolbar's dropdowns take the same keys,
+  with nothing lit until Down or Up, as Windows' popups. While the menus
+  have the keyboard a keystroke interceptor gives them each key ahead of
+  the grid's bindings. The letters are those Excel 2003's menu bar and
+  Windows' File and Edit menus use (File F, Edit E, View V, Format O,
+  Data D, Window W; New N, Open O, Save As A, Cut T, Copy C, Paste P and
+  so on), Formulas the ribbon's M; other names take the first free
+  initial of one of their words, then any free letter.
+  `alt_gives_the_bar_the_keyboard_with_the_first_menu_highlighted_and_again_lets_it_go`,
+  `left_and_right_move_between_menus_and_wrap_round`,
+  `down_and_up_pass_over_separators_and_disabled_items_and_wrap_round`,
+  `right_opens_a_submenu_and_left_closes_it`,
+  `enter_or_an_access_letter_runs_the_item_and_closes_the_menus`,
+  `a_letter_several_items_share_moves_between_them`,
+  `escape_closes_a_submenu_then_the_menu_then_the_bar`,
+  `alt_and_a_letter_opens_the_menu_with_that_access_key` and
+  `popups_from_the_toolbar_take_up_down_enter_and_escape` drive the
+  menus' key handling over a bar like the app's;
+  `the_menu_bar_takes_the_access_letters_excel_and_windows_use` and
+  `every_item_of_every_menu_gets_a_letter_and_the_titles_one_each` read
+  the app's own menus. Opening a `.csv`, `.tsv` or `.txt` file now asks
+  first (`workbook/text_import.rs`), as Excel's Text Import Wizard does:
+  the file origin (UTF-8, UTF-16 LE or BE, Windows-1252, found from a
+  byte order mark or from the bytes being UTF-8), the delimiter (comma,
+  semicolon, tab, pipe or space, found from the first lines), the decimal
+  and thousands separators and the order of typed dates (MDY, DMY, YMD),
+  over the first eight lines as the sheet will show them; reloading the
+  file reads it the same way without asking. `zcel_io::delimited` reads
+  with those choices. Excel 365 for Windows was asked through COM
+  (`Workbooks.OpenText` with `Semicolon`, `DecimalSeparator`,
+  `ThousandsSeparator` and `FieldInfo` date orders, `SaveAs` as
+  `xlCSVUTF8` and `xlCSV`; probe scripts kept out of the repo). With a
+  decimal comma `1,5` is 1.5 and `1.234` is 1234 shown `1,234`, and a
+  number written with other separators (`1.5`, `1.23`, `1 234,5` unless
+  space is the thousands separator) stays text. A date in the chosen
+  order, split by `/`, `-` or `.`, becomes a date shown `m/d/yyyy`,
+  Excel's short date on en-US Windows; two-digit years are 1930 to
+  2029, and a four-digit year first is read year first in any order. A
+  field that is no date in the order is read as typing it would be, so
+  `3/15/2024` is still 15 March with DMY and `15/03/2024` stays text
+  with MDY, both as in Excel, and a date with a time stays text with
+  DMY, as in Excel. Excel shows `2024-03-15` from a plain `.csv` as
+  `3/15/2024` too, so zcel now does (it kept `yyyy-mm-dd`). Save As to
+  CSV asks whether to start the file with a UTF-8 byte order mark:
+  Excel's "CSV UTF-8" writes EF BB BF and UTF-8, its plain "CSV" the
+  system code page (E9 for é); zcel writes UTF-8 either way, and a file
+  read with the mark is saved with it (`zcel_io::save_with`,
+  `SaveOptions`). `crates/zcel_io/tests/fixtures/delimited/` holds the
+  file Excel read (`dmy-semicolon.txt`) and a Windows-1252 one;
+  `day_first_dates_and_decimal_commas_read_as_excel_reads_them`,
+  `month_first_leaves_day_first_dates_and_decimal_commas_as_text`,
+  `year_first_dates_read_in_that_order`,
+  `space_and_apostrophe_thousands_group_digits`,
+  `the_encoding_chosen_reads_the_bytes`,
+  `a_csv_saved_with_a_byte_order_mark_starts_with_one_as_excel_csv_utf8_does`
+  and `the_prompt_starts_from_what_the_file_looks_like_and_previews_each_change`
+  keep it so. Left: the menus' keys are tested on their state, not by
+  keys pressed in a window (the app does not build gpui's test
+  harness), and Alt on its own was not tried on a real keyboard. The
+  import takes one date order and one pair of separators for the whole
+  file, where Excel sets each column (General, Text, a date order,
+  Skip); a trailing minus (`5-`, -5 in Excel) stays text; leading zeros
+  stay (`007`), where Excel's General drops them; a date with a time
+  stays text in every order. Four encodings are offered where Excel
+  lists every code page, and saving never writes the system code page.
 - **L** Pivot tables: calculated and grouped fields, "show values as",
   a filter set to several items (0.2-B pivots).
 

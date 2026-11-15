@@ -244,6 +244,7 @@ mod status;
 mod styling;
 mod tables;
 mod tabs;
+mod text_import;
 mod text_input;
 mod theme;
 mod toolbar;
@@ -489,8 +490,9 @@ pub struct Workbook {
     synced: (u64, usize, usize, bool),
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
-    /// A popup menu that is open (a context menu or one of the bar's).
-    menu: Option<menu::OpenMenu>,
+    /// A popup menu that is open (a context menu or one of the bar's),
+    /// and the menu bar's hold on the keyboard.
+    menu: menu::Menus,
     /// The toolbar is shown.
     show_toolbar: bool,
     /// The menus, for the in-window menu bar.
@@ -518,6 +520,8 @@ pub struct Workbook {
     sparkline_ui: sparkline_dialog::SparklineUi,
     /// The protection dialogs.
     protection: protection::ProtectionUi,
+    /// The text import prompt, and how the window's text file was read.
+    text_files: text_import::TextFiles,
     /// The window title last set, to avoid resetting it every frame.
     title: String,
     /// The pointer rests on the selection's edge, where a drag moves it.
@@ -599,7 +603,7 @@ impl Workbook {
             synced: (0, 0, 0, false),
             synced_saved: None,
             entity_id: cx.entity_id(),
-            menu: None,
+            menu: Default::default(),
             show_toolbar: true,
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
@@ -615,6 +619,7 @@ impl Workbook {
             charts: charts::ChartsUi::new(cx),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
+            text_files: text_import::TextFiles::new(cx),
         }
     }
 
@@ -644,6 +649,7 @@ impl Workbook {
             || self.charts.is_modal()
             || self.sparkline_ui.is_modal()
             || self.protection.dialog.is_some()
+            || self.text_files.dialog.is_some()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -2276,6 +2282,7 @@ impl Render for Workbook {
             self.shown_edited = edited;
         }
         self.close_blurred_name_box(window);
+        self.watch_menu_keys(window, cx);
         self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
         let started = std::time::Instant::now();
@@ -2296,6 +2303,9 @@ impl Render for Workbook {
             .text_color(colors::text())
             .text_sm()
             .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.release_menu_bar(cx);
+            }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_dropped(paths, window, cx);
             }))
@@ -2394,6 +2404,9 @@ impl Render for Workbook {
                 } else {
                     this.update(cx, GridState::cancel);
                 }
+            }))
+            .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {
+                this.toggle_menu_bar(window, cx);
             }))
             .on_action(cx.listener(|this, _: &toolbar::ToggleToolbar, _, cx| {
                 this.toggle_toolbar(cx);
@@ -2597,6 +2610,7 @@ impl Render for Workbook {
         let chart_dialog = self.render_chart_dialog(window, cx);
         let sparkline_dialog = self.render_sparkline_dialog(window, cx);
         let protection_dialog = self.render_protection_dialog(window, cx);
+        let text_import = self.render_text_import(window, cx);
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
@@ -2627,6 +2641,7 @@ impl Render for Workbook {
             .children(chart_dialog)
             .children(sparkline_dialog)
             .children(protection_dialog)
+            .children(text_import)
             .children(popup_menu)
             .children(rules_panel)
     }
@@ -2779,6 +2794,11 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.push(KeyBinding::new("f9", calc::CalculateNow, ctx));
     bindings.push(KeyBinding::new("shift-f9", calc::CalculateSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-alt-f9", calc::CalculateAll, ctx));
+    if menu::wants_menu_bar() {
+        // Alt pressed and let go on its own, as Windows menus take it.
+        bindings.push(KeyBinding::new("alt", menu::FocusMenuBar, ctx));
+        bindings.push(KeyBinding::new("f10", menu::FocusMenuBar, ctx));
+    }
     bindings
 }
 

@@ -9,7 +9,10 @@ use gpui::{
     App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task,
     TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
+use std::sync::Arc;
 use zcel_core::Book;
+
+use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Format, Loaded};
 
 use super::{Workbook, recent};
@@ -384,17 +387,87 @@ impl Workbook {
     }
 
     /// Reads `path` off the UI thread and shows it here when it arrives.
-    /// The grid waits meanwhile.
-    fn load_in_place(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    /// The grid waits meanwhile. A delimited text file first asks how to
+    /// read it, unless it is the window's own file being read again.
+    pub(super) fn load_in_place(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text =
+            self.restoring.is_none() && Format::from_path(&path).is_ok_and(|f| f == Format::Csv);
+        if !text {
+            return self.load_with(path, None, window, cx);
+        }
+        if let Some(options) = self.text_files.options_for(&path) {
+            return self.load_text_file(path, options, None, window, cx);
+        }
+        self.loading = Some(path.clone());
+        cx.notify();
+        let read = cx.background_executor().spawn({
+            let path = path.clone();
+            async move { std::fs::read(&path) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let bytes = read.await;
+            let _ = this.update_in(cx, |wb, window, cx| {
+                if wb.loading.as_deref() != Some(path.as_path()) {
+                    return;
+                }
+                wb.loading = None;
+                match bytes {
+                    Ok(bytes) => wb.ask_text_import(path, bytes, window, cx),
+                    Err(e) => wb.notice = Some(open_error(&path, &e.into())),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Reads the delimited file at `path` with `options` (from `bytes`
+    /// when they have been read already).
+    pub(super) fn load_text_file(
+        &mut self,
+        path: PathBuf,
+        options: ImportOptions,
+        bytes: Option<Arc<Vec<u8>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_with(path, Some((options, bytes)), window, cx);
+    }
+
+    fn load_with(
+        &mut self,
+        path: PathBuf,
+        text: Option<(ImportOptions, Option<Arc<Vec<u8>>>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.loading = Some(path.clone());
         self.notice = Some(Notice::info(format!(
             "Opening {}\u{2026}",
             file_name(&path)
         )));
         cx.notify();
+        let options = text.as_ref().map(|(o, _)| *o);
         let load = cx.background_executor().spawn({
             let path = path.clone();
-            async move { zcel_io::load(&path) }
+            async move {
+                match text {
+                    None => zcel_io::load(&path).map(|l| (l, false)),
+                    Some((options, bytes)) => {
+                        let bytes = match bytes {
+                            Some(bytes) => bytes,
+                            None => Arc::new(std::fs::read(&path)?),
+                        };
+                        let bom = delimited::has_utf8_bom(&bytes);
+                        zcel_io::load_delimited(&path, &bytes, &options).map(|l| (l, bom))
+                    }
+                }
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let loaded = load.await;
@@ -404,7 +477,9 @@ impl Workbook {
                 }
                 wb.loading = None;
                 match loaded {
-                    Ok(Loaded { book, report }) => {
+                    Ok((Loaded { book, report }, bom)) => {
+                        wb.text_files.bom = bom;
+                        wb.text_files.read_with = options.map(|o| (path.clone(), o));
                         wb.state = GridState::new(book);
                         if let Some((original, copy)) = wb.restoring.take() {
                             // Recovered changes: they belong to the original
@@ -552,9 +627,37 @@ impl Workbook {
             let Ok(Ok(Some(path))) = chosen.await else {
                 return false;
             };
-            let saving = this.update_in(cx, |wb, window, cx| {
-                wb.save_to(with_default_extension(path), window, cx)
-            });
+            let path = with_default_extension(path);
+            if Format::from_path(&path).is_ok_and(|f| f == Format::Csv) {
+                // Excel's "CSV UTF-8" starts the file with a byte order
+                // mark; its plain "CSV" writes the system code page, which
+                // zcel does not: it writes UTF-8 either way.
+                let Ok(answer) = this.update_in(cx, |_, window, cx| {
+                    window.prompt(
+                        PromptLevel::Info,
+                        &format!(
+                            "Save \u{201c}{}\u{201d} as CSV UTF-8, with a byte order mark?",
+                            file_name(&path)
+                        ),
+                        Some(
+                            "The mark tells Excel and other programs that the text is UTF-8, \
+                             as Excel's CSV UTF-8 type does. Without it the file is still \
+                             UTF-8, which some programs then read as another encoding.",
+                        ),
+                        &["CSV UTF-8 (with mark)", "CSV (no mark)", "Cancel"],
+                        cx,
+                    )
+                }) else {
+                    return false;
+                };
+                let bom = match answer.await {
+                    Ok(0) => true,
+                    Ok(1) => false,
+                    _ => return false,
+                };
+                let _ = this.update(cx, |wb, _| wb.text_files.bom = bom);
+            }
+            let saving = this.update_in(cx, |wb, window, cx| wb.save_to(path, window, cx));
             match saving {
                 Ok(task) => task.await,
                 Err(_) => false,
@@ -576,6 +679,9 @@ impl Workbook {
         let sheet = self.state.sheet();
         let source = self.path.clone();
         let revision = self.state.revision();
+        let options = zcel_io::SaveOptions {
+            utf8_bom: self.text_files.bom,
+        };
         self.saving = true;
         self.notice = Some(Notice::info(format!("Saving {name}\u{2026}")));
         cx.notify();
@@ -583,7 +689,7 @@ impl Workbook {
             let path = path.clone();
             async move {
                 // Macros in the open file are carried over to the saved one.
-                let result = zcel_io::save_as(&book, sheet, &path, source.as_deref());
+                let result = zcel_io::save_with(&book, sheet, &path, source.as_deref(), options);
                 // The file just written is what the next save carries the
                 // comment parts over from, so its notes are these.
                 let saved_notes = result.is_ok().then(|| book.note_snapshot());
