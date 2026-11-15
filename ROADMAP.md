@@ -2469,9 +2469,30 @@ for, and the release workflow builds every target without a hand step.
 - **M** arm64 builds: Linux aarch64 and Windows arm64 in the release
   workflow (M7). Needs a runner for each, or cross-compilation with a
   smoke test on hardware.
-- **S** A coverage threshold in CI (M7).
-- **S** Optimised builds for ordinary code changes before a tag, for
-  example a nightly release dry run on `main` (M7).
+- **S** ~~A coverage threshold in CI (M7).~~ Done 2026-11-15. The
+  coverage job runs the tests once (`cargo llvm-cov --no-report`), keeps
+  the lcov file and the workspace summary as before, then fails when line
+  coverage of `zcel_core` and `zcel_io` is under 93%; measured locally on
+  Windows it was 93.73% of 61,069 lines (regions 92.50%, functions
+  94.87%). The job moved from the homelab, which runs one job at a time,
+  to the w11 runner, the platform the number was measured on. Raise the
+  threshold as coverage grows. Gaps: the app crate `zcel` is left out,
+  since on Windows its code does not appear in the report although its
+  tests run (cause not found); the threshold counts lines only; the job
+  has not run on the w11 runner yet.
+- **S** ~~Optimised builds for ordinary code changes before a tag, for
+  example a nightly release dry run on `main` (M7).~~ Done 2026-11-15:
+  the release workflow has a nightly schedule (01:41 UTC, clear of the
+  Excel oracle on w11) that runs the same dry run on `main` as a manual
+  run, on all three runners, keeping the artefacts for a week. It builds
+  only when the head of `main` was committed in the last 25 hours, so an
+  unchanged `main` costs one small plan job; publishing still needs a
+  tag, so a scheduled run never publishes. Gaps: a fast-forward of
+  commits made more than a day earlier is not built until the next
+  change (merge commits and rebases carry the merge time); a failed
+  nightly is not retried for the same commit except by hand; Forgejo
+  reads the schedule only from the default branch, so it starts once this
+  is merged, and it has not run on the runners yet.
 - **M** Function descriptions and categories in `docs/functions.md` and the
   argument tooltip, generated from the dispatch table (M7).
 - **S** Check the macOS section of the shortcut page on a Mac (M7).

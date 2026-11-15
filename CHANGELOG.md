@@ -54,7 +54,9 @@ and their files can rely on.
 
 The same workflow runs on pull requests as a dry run when they touch the
 build configuration or the packaging; add the `release-build` label to a
-pull request to build its artefacts regardless.
+pull request to build its artefacts regardless. It also runs every night
+on `main` as a dry run when `main` has changed in the last day, so
+ordinary code changes meet the optimised build before a tag.
 
 ## [Unreleased]
 
@@ -186,6 +188,10 @@ pull request to build its artefacts regardless.
   cell. Files zcel saves write such columns as shared formulas, as Excel
   does (unless the formula names a sheet, which Excel refuses there),
   and a file's shared formulas load as one.
+- CI fails when line coverage of `zcel_core` and `zcel_io` falls below
+  93% (93.73% when the threshold was set), and the coverage job moved to
+  the Windows runner. The release workflow runs a nightly dry run on
+  `main` when it has changed in the last day; it never publishes.
 
 ## [0.1.0] - 2026-11-14
 
