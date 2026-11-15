@@ -136,6 +136,7 @@ fn a_rearranged_a_new_and_a_removed_table_are_written() {
             name: "Average of Units".to_owned(),
             function: Aggregate::Average,
             num_fmt: None,
+            ..Default::default()
         }];
     });
     book.refresh_pivot(0).unwrap();
@@ -159,6 +160,7 @@ fn a_rearranged_a_new_and_a_removed_table_are_written() {
         name: "Sum of Amount".to_owned(),
         function: Aggregate::Sum,
         num_fmt: None,
+        ..Default::default()
     }];
     let index = book.add_pivot_table(made);
     book.refresh_pivot(index).unwrap();
@@ -245,6 +247,7 @@ fn a_rearranged_a_new_and_a_removed_table_are_written() {
         name: "Sum of N".to_owned(),
         function: Aggregate::Sum,
         num_fmt: None,
+        ..Default::default()
     }];
     let index = fresh.add_pivot_table(made);
     fresh.refresh_pivot(index).unwrap();

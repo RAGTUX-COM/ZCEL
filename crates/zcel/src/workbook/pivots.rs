@@ -305,6 +305,7 @@ fn arranged(pivot: &mut PivotTable, d: &PivotDialog) {
                     name: data_name(function, &d.fields[f].0),
                     function,
                     num_fmt: None,
+                    ..Default::default()
                 },
             }
         })
@@ -923,6 +924,7 @@ mod tests {
             name: "Takings".to_owned(),
             function: Aggregate::Sum,
             num_fmt: None,
+            ..Default::default()
         }];
         pivot.filters = vec![];
         let place = |p: [Place; 5], f: [Aggregate; 5]| PivotDialog {

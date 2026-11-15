@@ -200,9 +200,15 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Tables Excel made that zcel shows and keeps but does not refresh:
+/// calculated items.
+const PIVOTS_REFUSED: &[&str] = &["pivot-calc-item.xlsx"];
+
 /// Every pivot table Excel arranged and refreshed, refreshed again by zcel:
 /// the grids must agree, filters above them too, and what each line and
-/// column is (which the style goes by).
+/// column is (which the style goes by). Among them filters letting several
+/// items through, each of "Show Values As", grouped dates, numbers and
+/// items, and calculated fields (`make-pivot-fields.ps1`).
 #[test]
 fn pivot_layouts_match_excel() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
@@ -216,7 +222,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 32);
+    assert_eq!(paths.len(), 62);
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -233,7 +239,15 @@ fn pivot_layouts_match_excel() {
             pivot.layout(),
             pivot.subtotals()
         );
-        if let Err(e) = book.refresh_pivot(0) {
+        let refused = book.refresh_pivot(0);
+        if PIVOTS_REFUSED.contains(&file.as_str()) {
+            if refused.is_ok() {
+                println!("{file}: zcel refreshed a table it is meant to refuse");
+                failed.push(file);
+            }
+            continue;
+        }
+        if let Err(e) = refused {
             println!("{file}: zcel refused a refresh: {e:?} ({settings}); Excel {excel_range}");
             for line in &excel {
                 println!("    excel: {}", line.join(" | "));
@@ -553,6 +567,9 @@ fn a_refreshed_tables_lines_and_fields_are_saved_as_excel_wrote_them() {
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        if PIVOTS_REFUSED.contains(&file.as_str()) {
+            continue;
+        }
         let excel_table = with_format_codes(&path);
         for afresh in [false, true] {
             let mut book = zcel_io::load(&path).unwrap().book;
@@ -609,6 +626,7 @@ fn sum_of_units() -> zcel_core::DataField {
         name: "Sum of Units".to_owned(),
         function: zcel_core::Aggregate::Sum,
         num_fmt: None,
+        ..Default::default()
     }
 }
 

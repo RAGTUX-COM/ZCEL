@@ -15,8 +15,8 @@ use std::io::Cursor;
 use zip::ZipArchive;
 
 use zcel_core::{
-    Aggregate, Book, DataField, PivotDim, PivotField, PivotLine, PivotNumFmt, PivotSource,
-    PivotStyleInfo, PivotTable, SheetId,
+    Aggregate, BaseItem, Book, DataField, DateUnit, FieldGroup, GroupBy, PivotDim, PivotField,
+    PivotLine, PivotNumFmt, PivotSource, PivotStyleInfo, PivotTable, SheetId, ShowAs,
 };
 
 use super::{
@@ -41,6 +41,9 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 /// The extension of a `pivotField` holding Excel 2010's settings.
 const FIELD_EXT: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
+/// The extension of a `dataField` holding the calculations Excel 2010
+/// added to "Show Values As".
+const DATA_EXT: &str = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
 
 fn dir_of(part: &str) -> &str {
     part.rsplit_once('/').map_or("", |(dir, _)| dir)
@@ -224,25 +227,35 @@ fn read_table_in(
             .into_iter()
             .flat_map(|f| f.all("cacheField"))
         {
+            let index = pivot.fields.len();
+            let group = field.child("fieldGroup");
             pivot.fields.push(PivotField {
                 name: field.attr("name").unwrap_or_default().to_owned(),
                 subtotal: true,
+                // A calculated field's formula, a grouped field's groups.
+                formula: field.attr("formula").map(str::to_owned),
+                group: group.and_then(|g| field_group(g, index)),
+                database: flag(field, "databaseField", true),
                 ..PivotField::default()
             });
-            // A field worked out from others, or grouped, is beyond a
-            // refresh here.
-            if field.attr("formula").is_some() || field.child("fieldGroup").is_some() {
-                pivot.unsupported = Some("it has calculated or grouped fields");
-            }
+            // A grouped field's items are its groups, which its table's
+            // items name by their place.
+            let listed = group
+                .and_then(|g| g.child("groupItems"))
+                .or_else(|| field.child("sharedItems"));
             shared.push(
-                field
-                    .child("sharedItems")
+                listed
                     .map(|items| items.children.iter().map(cache_value_text).collect())
                     .unwrap_or_default(),
             );
             if let (Some(target), Some(list)) = (pivot.fields.last_mut(), shared.last()) {
                 target.cache_items.clone_from(list);
             }
+        }
+        // Items worked out from others (`Apples+Pears`) are beyond a
+        // refresh here.
+        if cache.child("calculatedItems").is_some() {
+            pivot.unsupported = Some("it has calculated items");
         }
         if cache
             .child("cacheSource")
@@ -272,6 +285,7 @@ fn read_table_in(
         target.blank_row = flag(field, "insertBlankRow", false);
         target.repeat_labels = fill_down(field).unwrap_or(fill_down_default);
         target.show_all = flag(field, "showAll", true);
+        target.multiple = flag(field, "multipleItemSelectionAllowed", false);
         // A caption of its own; the name it reads by stays the cache's.
         target.caption = field.attr("name").map(str::to_owned);
         if target.name.is_empty()
@@ -360,9 +374,23 @@ fn read_table_in(
         let Some(field) = data.attr("fld").and_then(|f| f.parse::<usize>().ok()) else {
             continue;
         };
-        if data.attr("showDataAs").is_some_and(|s| s != "normal") {
-            pivot.unsupported = Some("a value is shown as a share or a difference");
-        }
+        // How it is shown: `showDataAs`, or for the calculations Excel
+        // 2010 added, its extension's `pivotShowAs`.
+        let extended = data
+            .at(&["extLst"])
+            .into_iter()
+            .flat_map(|e| e.all("ext"))
+            .filter_map(|e| e.child("dataField"))
+            .find_map(|d| d.attr("pivotShowAs"));
+        let show_as = match extended.or_else(|| data.attr("showDataAs")) {
+            None => Some(ShowAs::Normal),
+            Some(name) => ShowAs::from_file(name),
+        };
+        let Some(show_as) = show_as else {
+            pivot.unsupported = Some("a value is shown in a way zcel does not know");
+            continue;
+        };
+        let number = |key: &str| data.attr(key).and_then(|v| v.parse::<u32>().ok());
         let function = data
             .attr("subtotal")
             .map_or(Some(Aggregate::Sum), Aggregate::from_file)?;
@@ -381,6 +409,9 @@ fn read_table_in(
             name: data.attr("name").unwrap_or_default().to_owned(),
             function,
             num_fmt,
+            show_as,
+            base_field: number("baseField").unwrap_or(0) as usize,
+            base_item: BaseItem::from_file(number("baseItem").unwrap_or(0)),
         });
     }
     if let Some(style) = def.child("pivotTableStyleInfo") {
@@ -396,6 +427,60 @@ fn read_table_in(
         pivot.style = PivotStyleInfo::default();
     }
     Some(pivot)
+}
+
+/// A serial from a cache's date (`2024-01-15T00:00:00`).
+fn cache_date(text: &str) -> Option<f64> {
+    let (date, time) = text.split_once('T').unwrap_or((text, "00:00:00"));
+    let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let mut t = time.split(':').map(|p| p.parse::<f64>().ok());
+    let (h, min, s) = (
+        t.next().flatten().unwrap_or(0.),
+        t.next().flatten().unwrap_or(0.),
+        t.next().flatten().unwrap_or(0.),
+    );
+    Some(zcel_core::format::date_serial(y, m, day) + (h * 3600. + min * 60. + s) / 86_400.)
+}
+
+/// How field `index` of a cache groups values (its `fieldGroup`), when it
+/// does: a field that only says another groups it (`par`) does not.
+fn field_group(group: &Node, index: usize) -> Option<FieldGroup> {
+    let base = group
+        .attr("base")
+        .and_then(|b| b.parse::<usize>().ok())
+        .unwrap_or(index);
+    let by = if let Some(range) = group.child("rangePr") {
+        let number = |key: &str| range.attr(key).and_then(|v| v.parse::<f64>().ok());
+        let (auto_start, auto_end) = (flag(range, "autoStart", true), flag(range, "autoEnd", true));
+        let interval = number("groupInterval").unwrap_or(1.);
+        match range.attr("groupBy").unwrap_or("range") {
+            "range" => GroupBy::Numbers {
+                start: number("startNum").unwrap_or(0.),
+                end: number("endNum").unwrap_or(0.),
+                interval,
+                auto_start,
+                auto_end,
+            },
+            unit => GroupBy::Dates {
+                unit: DateUnit::from_file(unit)?,
+                start: range.attr("startDate").and_then(cache_date)?,
+                end: range.attr("endDate").and_then(cache_date)?,
+                interval,
+                auto_start,
+                auto_end,
+            },
+        }
+    } else {
+        let discrete = group.child("discretePr")?;
+        GroupBy::Items(
+            discrete
+                .all("x")
+                .map(|x| x.attr("v").and_then(|v| v.parse().ok()).unwrap_or(0))
+                .collect(),
+        )
+    };
+    Some(FieldGroup { base, by })
 }
 
 // ---- Writing -----------------------------------------------------------
@@ -522,7 +607,14 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         // is named by its place among them); and a field's subtotal is an
         // item of its own.
         let mut items: Vec<String> = Vec::new();
-        if axis.is_some() {
+        // A field that groups another's values, or whose values another
+        // groups, lists its items off the axes too, as Excel writes it.
+        let grouping = pivot.fields[index].group.is_some()
+            || pivot
+                .fields
+                .iter()
+                .any(|f| f.group.as_ref().is_some_and(|g| g.base == index));
+        if axis.is_some() || grouping {
             let list = cache_list(pivot, index, fresh);
             let order = field_items(pivot, index, &list);
             let xs: Option<Vec<usize>> = order
@@ -546,7 +638,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
                 listed.fields[index].items.clear();
             }
         }
-        if axis.is_some() && field.subtotal {
+        if (axis.is_some() || grouping) && field.subtotal {
             items.push(r#"<item t="default"/>"#.to_owned());
         }
         if !items.is_empty() {
@@ -618,11 +710,26 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
                 .num_fmt
                 .as_ref()
                 .map_or_else(String::new, |f| format!(r#" numFmtId="{}""#, f.id));
-            format!(
-                r#"<dataField name="{}" fld="{}"{function} baseField="0" baseItem="0"{format}/>"#,
+            let shown = if d.show_as == ShowAs::Normal || d.show_as.is_extended() {
+                String::new()
+            } else {
+                format!(r#" showDataAs="{}""#, d.show_as.file_name())
+            };
+            let tag = format!(
+                r#"<dataField name="{}" fld="{}"{function}{shown} baseField="{}" baseItem="{}"{format}"#,
                 escape(&d.name),
-                d.field
-            )
+                d.field,
+                d.base_field,
+                d.base_item.file_value()
+            );
+            if d.show_as.is_extended() {
+                format!(
+                    r#"{tag}><extLst><ext uri="{DATA_EXT}" xmlns:x14="{X14_NS}"><x14:dataField pivotShowAs="{}"/></ext></extLst></dataField>"#,
+                    d.show_as.file_name()
+                )
+            } else {
+                format!("{tag}/>")
+            }
         })
         .collect();
     let style = pivot.style.name.as_deref().map_or_else(String::new, |name| {
@@ -869,11 +976,12 @@ fn table_flags(pivot: &PivotTable) -> [(&'static str, bool, bool); 4] {
 
 /// The layout attributes of a `pivotField`, in the order Excel writes
 /// them: name, value, default.
-fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 6] {
+fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 7] {
     [
         ("compact", field.compact, true),
         ("outline", field.outline, true),
         ("subtotalTop", field.subtotal_top, true),
+        ("multipleItemSelectionAllowed", field.multiple, false),
         ("showAll", field.show_all, true),
         ("insertBlankRow", field.blank_row, false),
         ("defaultSubtotal", field.subtotal, true),
@@ -1053,8 +1161,46 @@ const FIELD_KEYS: &[&str] = &[
     "compact",
     "outline",
     "subtotalTop",
+    "multipleItemSelectionAllowed",
     "showAll",
     "insertBlankRow",
+    "defaultSubtotal",
+];
+
+/// The attributes of a `pivotField` in the schema's order.
+const FIELD_ATTR_ORDER: &[&str] = &[
+    "name",
+    "axis",
+    "dataField",
+    "subtotalCaption",
+    "showDropDowns",
+    "hiddenLevel",
+    "uniqueMemberProperty",
+    "compact",
+    "allDrilled",
+    "numFmtId",
+    "outline",
+    "subtotalTop",
+    "dragToRow",
+    "dragToCol",
+    "multipleItemSelectionAllowed",
+    "dragToPage",
+    "dragToData",
+    "dragOff",
+    "showAll",
+    "insertBlankRow",
+    "serverField",
+    "insertPageBreak",
+    "autoShow",
+    "topAutoShow",
+    "hideNewItems",
+    "measureFilter",
+    "includeNewItemsInFilter",
+    "itemPageCount",
+    "sortType",
+    "dataSourceSort",
+    "nonAutoSortDefault",
+    "rankBy",
     "defaultSubtotal",
 ];
 
@@ -1080,7 +1226,15 @@ fn with_other_attrs(mut tag: Tag, from: &Tag, keys: &[&str]) -> Tag {
 fn field_kept(ours: &str, theirs: &str) -> Option<String> {
     let (tag, _) = split_element(ours)?;
     let (their_tag, _) = split_element(theirs)?;
-    let tag = with_other_attrs(tag, &their_tag, FIELD_KEYS);
+    let mut tag = with_other_attrs(tag, &their_tag, FIELD_KEYS);
+    // In the schema's order, as Excel writes them.
+    let place = |key: &str| {
+        FIELD_ATTR_ORDER
+            .iter()
+            .position(|k| *k == local(key))
+            .unwrap_or(FIELD_ATTR_ORDER.len())
+    };
+    tag.attrs.sort_by_key(|(key, _)| place(key));
     let their_parts = children(theirs);
     let their_items: Vec<Tag> = their_parts
         .iter()
@@ -2350,12 +2504,37 @@ mod tests {
                 .unsupported
                 .is_some()
         );
+        // Grouped fields are read, with their groups as their items.
         let grouped = CACHE.replace(
             r#"<cacheField name="Units" numFmtId="0"><sharedItems/>"#,
-            r#"<cacheField name="Units" numFmtId="0"><sharedItems/><fieldGroup base="4"/>"#,
+            r#"<cacheField name="Units" numFmtId="0"><sharedItems/><fieldGroup base="4"><rangePr autoStart="0" startNum="1" endNum="12" groupInterval="4"/><groupItems count="5"><s v="&lt;1"/><s v="1-4"/><s v="5-8"/><s v="9-12"/><s v="&gt;13"/></groupItems></fieldGroup>"#,
+        );
+        let read = read_table(TABLE, Some(&grouped), sheet()).unwrap();
+        assert!(read.unsupported.is_none());
+        assert_eq!(
+            read.fields[4].group,
+            Some(FieldGroup {
+                base: 4,
+                by: GroupBy::Numbers {
+                    start: 1.,
+                    end: 12.,
+                    interval: 4.,
+                    auto_start: false,
+                    auto_end: true
+                }
+            })
+        );
+        assert_eq!(
+            read.fields[4].cache_items,
+            ["<1", "1-4", "5-8", "9-12", ">13"]
+        );
+        // Calculated items are not worked out.
+        let calculated = CACHE.replace(
+            "</cacheFields>",
+            r#"</cacheFields><calculatedItems count="1"><calculatedItem formula="1"/></calculatedItems>"#,
         );
         assert!(
-            read_table(TABLE, Some(&grouped), sheet())
+            read_table(TABLE, Some(&calculated), sheet())
                 .unwrap()
                 .unsupported
                 .is_some()
