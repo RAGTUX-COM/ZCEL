@@ -115,6 +115,7 @@ pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
+pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
@@ -153,6 +154,10 @@ may be selected. **make-default-fonts** writes `default-font-arial.xlsx`,
 `-aptos` and `-meiryo` there, each with its Normal style in that font, a
 bold, a Calibri 11 and a 14-point cell, and prints the row height and
 column widths Excel gives the font on the screen it runs on.
+**make-sparklines** drives a visible Excel's Sparkline tab and writes
+`sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
+`sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and
+`sparkline-styles.xlsx` (a group in each of the gallery's 36 styles) there.
 **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks
 for a range's password; `-File` and `-Shift 2` run it on zcel's

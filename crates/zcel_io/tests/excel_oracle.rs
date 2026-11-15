@@ -32,6 +32,11 @@
 //! - `sparkline-dates.xlsx`: sparklines spaced by date (one date range
 //!   with a date missing), columns right to left with the first and last
 //!   points picked out, and a group with every option set.
+//! - `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
+//!   `sparkline-ungrouped.xlsx` and `sparkline-groups-cleared.xlsx`: three
+//!   sparkline groups, then Excel's Group, Ungroup and Clear Selected
+//!   Sparkline Groups on them; `sparkline-styles.xlsx`: a group given each
+//!   style of the gallery, from `tools/oracle/windows/make-sparklines.ps1`.
 //! - `filters.xlsx`: AutoFilter conditions of every kind Excel's Number,
 //!   Text and Date Filters menus set, one per sheet, with the rows Excel
 //!   hid.
@@ -1542,6 +1547,111 @@ fn excels_range_passwords_are_read_and_open_their_ranges() {
     assert!(!p.select_locked_cells && p.select_unlocked_cells);
 }
 
+/// Each sparkline group of a sheet: its kind, its series colour and its
+/// cells in order, the groups sorted, as files from Excel and zcel
+/// compare (neither the order of the groups nor of the cells in one
+/// shows).
+fn sparkline_groups(book: &Book, sheet: SheetId) -> Vec<(String, u32, Vec<String>)> {
+    let mut groups: Vec<(String, u32, Vec<String>)> = book
+        .sparklines(sheet)
+        .map(|s| s.groups().to_vec())
+        .unwrap_or_default()
+        .iter()
+        .map(|g| {
+            let mut cells: Vec<String> = g.sparklines.iter().map(|s| s.at.to_string()).collect();
+            cells.sort();
+            (format!("{:?}", g.kind), g.colors.series.to_rgb(), cells)
+        })
+        .collect();
+    groups.sort();
+    groups
+}
+
+/// Excel's Group (F1:G7, F5 active), then Ungroup (F2:F4), and Clear
+/// Selected Sparkline Groups (F5) on the source, done in zcel: the same
+/// groups, with the same settings.
+#[test]
+fn sparkline_groups_come_together_and_apart_as_in_excel() {
+    let load = |name: &str| zcel_io::load(&fixtures().join(name)).unwrap().book;
+    let mut book = load("sparkline-groups-src.xlsx");
+    let s = book.first_sheet();
+    let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+    let excel = |name: &str| {
+        let book = load(name);
+        sparkline_groups(&book, book.first_sheet())
+    };
+    assert!(book.group_sparklines(s, range("F1", "G7"), at("F5")));
+    assert_eq!(sparkline_groups(&book, s), excel("sparkline-grouped.xlsx"));
+    let grouped = book.sparkline_group_at(s, at("F1")).unwrap();
+    assert!(grouped.high && !grouped.markers, "the columns' settings");
+    assert!(book.ungroup_sparklines(s, range("F2", "F4")));
+    assert_eq!(
+        sparkline_groups(&book, s),
+        excel("sparkline-ungrouped.xlsx")
+    );
+
+    let mut book = load("sparkline-groups-src.xlsx");
+    assert!(book.clear_sparkline_groups(s, CellRange::single(at("F5"))));
+    assert_eq!(
+        sparkline_groups(&book, s),
+        excel("sparkline-groups-cleared.xlsx")
+    );
+}
+
+/// Each of the 36 styles of Excel's gallery, given by Excel to the group
+/// in row n, against zcel's: the same theme colours and tints (to the
+/// millionth zcel keeps) or the same fixed colours, and the axis kept.
+#[test]
+fn sparkline_styles_are_the_colours_excel_writes() {
+    let book = zcel_io::load(&fixtures().join("sparkline-styles.xlsx"))
+        .unwrap()
+        .book;
+    let s = book.first_sheet();
+    let theme = book.theme_colors();
+    let same = |a: zcel_core::Color, b: zcel_core::Color| {
+        a.to_rgb() == b.to_rgb()
+            && match (a.theme(), b.theme()) {
+                (Some((i, t)), Some((j, u))) => i == j && (t - u).abs() < 1e-6,
+                (None, None) => true,
+                _ => false,
+            }
+    };
+    for (n, style) in zcel_core::SPARKLINE_STYLES.iter().enumerate() {
+        let cell = CellRef::new(n as u32, 5);
+        let group = book.sparkline_group_at(s, cell).unwrap();
+        let name = book.display(s, CellRef::new(n as u32, 7)).unwrap();
+        assert!(
+            name.contains(&format!("Sparkline Style {}", style.name)),
+            "{name} is not {}",
+            style.name
+        );
+        let ours = style.apply(group.colors, &theme);
+        let c = &group.colors;
+        for (slot, excel, zcel) in [
+            ("series", c.series, ours.series),
+            ("negative", c.negative, ours.negative),
+            ("axis", c.axis, ours.axis),
+            ("markers", c.markers, ours.markers),
+            ("first", c.first, ours.first),
+            ("last", c.last, ours.last),
+            ("high", c.high, ours.high),
+            ("low", c.low, ours.low),
+        ] {
+            assert!(
+                same(excel, zcel),
+                "{}: {slot} {excel:?} {zcel:?}",
+                style.name
+            );
+        }
+    }
+    let first = book.sparkline_group_at(s, at("F1")).unwrap();
+    assert_eq!(
+        first.colors.axis.to_rgb(),
+        0xFF0000,
+        "the axis kept its red"
+    );
+}
+
 /// Excel's sparklines, laid out by zcel in a cell the size of Excel's
 /// picture of it (338 by 81 pixels, at 150%), against where Excel drew
 /// them in that picture.
@@ -2334,6 +2444,59 @@ fn write_files_for_excel() {
     )
     .unwrap();
     zcel_io::save(&book, data, &out.join("sparkline-options-new.xlsx")).unwrap();
+
+    // Excel's three sparkline groups grouped by zcel from F5, F2 and G7
+    // taken out again, row 2 given a style and its data and cells edited;
+    // and a new book with a group in each of four styles (theme colours
+    // among them), one moved and one sparkline reading a column.
+    let source = fixtures().join("sparkline-groups-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.first_sheet();
+    assert!(book.group_sparklines(s, CellRange::new(at("F1"), at("G7")), at("F5")));
+    assert!(book.ungroup_sparklines(s, CellRange::single(at("F2"))));
+    assert!(book.ungroup_sparklines(s, CellRange::single(at("G7"))));
+    assert!(book.set_sparkline_style(s, CellRange::single(at("F2")), 19));
+    book.edit_sparkline_group(s, at("F2"), "A2:E3", CellRange::new(at("H2"), at("H3")))
+        .unwrap();
+    book.edit_sparkline_data(s, at("G7"), "A1:A8").unwrap();
+    zcel_io::save_as(&book, s, &out.join("sparkline-groups.xlsx"), Some(&source)).unwrap();
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    for r in 0..8u32 {
+        for c in 0..5u32 {
+            let v = (r * 3 + c * 7) % 11;
+            book.set_input(s, CellRef::new(r, c), &(i64::from(v) - 3).to_string())
+                .unwrap();
+        }
+    }
+    for (n, (kind, style)) in [
+        (zcel_core::SparklineKind::Line, 0),
+        (zcel_core::SparklineKind::Column, 24),
+        (zcel_core::SparklineKind::WinLoss, 33),
+        (zcel_core::SparklineKind::Line, 35),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = 2 * n as u32;
+        let mut group = zcel_core::SparklineGroup::new(kind);
+        group.markers = kind == zcel_core::SparklineKind::Line;
+        group.high = true;
+        group.low = true;
+        group.negative = true;
+        for r in row..row + 2 {
+            group.sparklines.push(zcel_core::Sparkline {
+                at: CellRef::new(r, 5),
+                formula: format!("Sheet1!A{0}:E{0}", r + 1),
+            });
+        }
+        book.add_sparkline_group(s, group);
+        assert!(book.set_sparkline_style(s, CellRange::single(CellRef::new(row, 5)), style));
+    }
+    book.edit_sparkline_group(s, at("F7"), "A1:B5", CellRange::new(at("H1"), at("I1")))
+        .unwrap();
+    book.edit_sparkline_data(s, at("F1"), "C1:C8").unwrap();
+    zcel_io::save(&book, s, &out.join("sparkline-styles-new.xlsx")).unwrap();
 
     // Excel's filtered sheets, each filtered again by zcel, and a new
     // book with a condition of each kind zcel's menu sets, one per sheet.

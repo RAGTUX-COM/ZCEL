@@ -4,7 +4,7 @@
 use zcel_core::formula::quote_sheet_name;
 use zcel_core::{
     CellRange, CellRef, MAX_COLS, MAX_ROWS, Sparkline, SparklineGroup, SparklineKind,
-    SparklineSnapshot,
+    SparklineRangeError, SparklineSnapshot,
 };
 
 use super::{Change, GridState};
@@ -136,6 +136,147 @@ impl GridState {
         Ok(set)
     }
 
+    /// Makes a change to the sparklines of this sheet one undoable step,
+    /// returning what `change` said.
+    fn sparkline_step(&mut self, change: impl FnOnce(&mut Self) -> bool) -> bool {
+        if !self.commit() {
+            return false;
+        }
+        let before = self.book.sparkline_snapshot();
+        let changed = change(self);
+        self.record_sparklines(before);
+        changed
+    }
+
+    /// Sparkline > Group: the selected sparklines join the active cell's
+    /// group, taking its settings, as in Excel.
+    pub fn group_sparklines(&mut self) -> bool {
+        self.sparkline_step(|s| {
+            let (sheet, range, active) = (s.sheet, s.selection(), s.active());
+            s.book.group_sparklines(sheet, range, active)
+        })
+    }
+
+    /// Sparkline > Ungroup: each selected sparkline gets a group of its
+    /// own with its group's settings.
+    pub fn ungroup_sparklines(&mut self) -> bool {
+        self.sparkline_step(|s| {
+            let (sheet, range) = (s.sheet, s.selection());
+            s.book.ungroup_sparklines(sheet, range)
+        })
+    }
+
+    /// Clear Selected Sparkline Groups: every group with a sparkline in
+    /// the selection goes.
+    pub fn clear_sparkline_groups(&mut self) -> bool {
+        self.sparkline_step(|s| {
+            let (sheet, range) = (s.sheet, s.selection());
+            s.book.clear_sparkline_groups(sheet, range)
+        })
+    }
+
+    /// Gives the selected sparklines' groups style `style` of Excel's
+    /// gallery.
+    pub fn set_sparkline_style(&mut self, style: usize) -> bool {
+        self.sparkline_step(|s| {
+            let (sheet, range) = (s.sheet, s.selection());
+            s.book.set_sparkline_style(sheet, range, style)
+        })
+    }
+
+    /// The cell whose sparkline the Edit Data commands work on: the
+    /// active cell's, else the first in the selection.
+    fn sparkline_cell(&self) -> Option<CellRef> {
+        let sheet = self.sheet;
+        if self.book.sparkline_group_at(sheet, self.active()).is_some() {
+            return Some(self.active());
+        }
+        self.book
+            .sparklines(sheet)?
+            .in_range(self.selection())
+            .next()
+            .map(|(_, s)| s.at)
+    }
+
+    /// What Edit Data shows first: the data the selected sparkline's
+    /// group reads and the cells it is drawn in, each as one range when
+    /// it is one (else empty), and for that sparkline alone its data.
+    pub fn sparkline_ranges(&self) -> Option<(String, String, String)> {
+        let at = self.sparkline_cell()?;
+        let group = self.book.sparkline_group_at(self.sheet, at)?;
+        let own = group
+            .sparklines
+            .iter()
+            .find(|s| s.at == at)?
+            .formula
+            .clone();
+        let cells: Vec<CellRef> = group.sparklines.iter().map(|s| s.at).collect();
+        let location = block(&cells).map(|r| r.to_string()).unwrap_or_default();
+        // The data as one range when the ranges, all on one sheet, tile
+        // a block in the order of the cells.
+        let mut sheet_name = None;
+        let mut parts = Vec::new();
+        for s in &group.sparklines {
+            let (prefix, range) = match s.formula.rsplit_once('!') {
+                Some((p, r)) => (Some(p), r),
+                None => (None, s.formula.as_str()),
+            };
+            if parts.is_empty() {
+                sheet_name = prefix;
+            } else if prefix != sheet_name {
+                parts.clear();
+                break;
+            }
+            match zcel_core::print::parse_range(range) {
+                Some(r) => parts.push(r),
+                None => {
+                    parts.clear();
+                    break;
+                }
+            }
+        }
+        let data = tiled(&parts)
+            .map(|r| match sheet_name {
+                Some(name) => format!("{name}!{r}"),
+                None => r.to_string(),
+            })
+            .unwrap_or_default();
+        Some((data, location, own))
+    }
+
+    /// Edit Group Location & Data: the selected sparkline's group is drawn
+    /// in `location` reading `data`, as one undoable step; the sizes must
+    /// match as Excel has them.
+    pub fn edit_sparkline_group(&mut self, data: &str, location: &str) -> Result<(), String> {
+        let Some(at) = self.sparkline_cell() else {
+            return Err("Select a cell with a sparkline first".to_owned());
+        };
+        let name = self.book.sheet_name(self.sheet).to_owned();
+        let location = zcel_core::print::parse_ranges(location, |s| s.eq_ignore_ascii_case(&name))
+            .and_then(|r| (r.len() == 1).then(|| r[0]))
+            .ok_or_else(|| range_error(SparklineRangeError::Location))?;
+        let mut outcome = Ok(());
+        self.sparkline_step(|s| {
+            outcome = s.book.edit_sparkline_group(s.sheet, at, data, location);
+            outcome.is_ok()
+        });
+        outcome.map_err(range_error)
+    }
+
+    /// Edit Single Sparkline's Data: the selected sparkline reads `data`,
+    /// one row or column, as one undoable step.
+    pub fn edit_sparkline_data(&mut self, data: &str) -> Result<(), String> {
+        let Some(at) = self.sparkline_cell() else {
+            return Err("Select a cell with a sparkline first".to_owned());
+        };
+        let mut outcome = Ok(());
+        self.sparkline_step(|s| {
+            outcome = s.book.edit_sparkline_data(s.sheet, at, data);
+            outcome.is_ok()
+        });
+        outcome.map_err(range_error)
+    }
+
     fn record_sparklines(&mut self, before: SparklineSnapshot) {
         self.record_sparklines_since(before, self.undo.len());
     }
@@ -159,6 +300,57 @@ impl GridState {
             ..Change::at(self.view())
         });
     }
+}
+
+/// The range `cells` fill exactly, when they are one row or column of
+/// cells without gaps.
+fn block(cells: &[CellRef]) -> Option<CellRange> {
+    let first = *cells.first()?;
+    let range = cells.iter().fold(CellRange::single(first), |r, &c| {
+        r.union(&CellRange::single(c))
+    });
+    let line = range.rows() == 1 || range.cols() == 1;
+    let count = u64::from(range.rows()) * u64::from(range.cols());
+    (line && count == cells.len() as u64).then_some(range)
+}
+
+/// The block `parts` tile, each a whole row (or each a whole column) of
+/// it, in order.
+fn tiled(parts: &[CellRange]) -> Option<CellRange> {
+    let first = *parts.first()?;
+    let whole = parts.iter().fold(first, |r, p| r.union(p));
+    let rows = parts.iter().enumerate().all(|(i, p)| {
+        p.start.col == whole.start.col
+            && p.end.col == whole.end.col
+            && p.rows() == 1
+            && p.start.row == whole.start.row + i as u32
+    });
+    let cols = parts.iter().enumerate().all(|(i, p)| {
+        p.start.row == whole.start.row
+            && p.end.row == whole.end.row
+            && p.cols() == 1
+            && p.start.col == whole.start.col + i as u32
+    });
+    let count = parts.len() as u32;
+    (rows && whole.rows() == count || cols && whole.cols() == count || count == 1).then_some(whole)
+}
+
+/// What is wrong with the ranges typed for sparklines, in words.
+fn range_error(error: SparklineRangeError) -> String {
+    match error {
+        SparklineRangeError::NoSparkline => "Select a cell with a sparkline first",
+        SparklineRangeError::Location => {
+            "The location must be one row or one column of cells on this sheet"
+        }
+        SparklineRangeError::Data => "The data range is not a range of cells",
+        SparklineRangeError::NotOneLine => {
+            "A sparkline\u{2019}s data must be one row or one column of cells"
+        }
+        SparklineRangeError::Mismatch => {
+            "The data range must have as many rows or columns as the location has cells"
+        }
+    }
+    .to_owned()
 }
 
 #[cfg(test)]
@@ -255,5 +447,91 @@ mod tests {
         let group = state.selected_sparkline_group().unwrap();
         assert_eq!(group.kind, SparklineKind::Line);
         assert_eq!(group.date_axis, None);
+    }
+
+    #[test]
+    fn group_ungroup_and_clear_groups_are_undoable_steps_on_the_selection() {
+        let mut state = GridState::new(Book::new());
+        state.select(at("B2"), false);
+        state.select(at("D3"), true);
+        state.insert_sparklines(SparklineKind::Line).unwrap();
+        state.select(at("B5"), false);
+        state.select(at("D5"), true);
+        state.insert_sparklines(SparklineKind::Column).unwrap();
+        let groups =
+            |state: &GridState| state.book.sparklines(state.sheet()).unwrap().groups().len();
+        assert_eq!(groups(&state), 2);
+
+        // Grouped from E5: one group, the columns' kind.
+        state.select(at("E5"), false);
+        state.select(at("E2"), true);
+        assert!(state.group_sparklines());
+        assert_eq!(groups(&state), 1);
+        assert_eq!(
+            state.selected_sparkline_group().unwrap().kind,
+            SparklineKind::Column
+        );
+        assert!(!state.group_sparklines(), "nothing left to group");
+        state.select(at("E3"), false);
+        assert!(state.ungroup_sparklines());
+        assert_eq!(groups(&state), 2);
+        state.undo();
+        assert_eq!(groups(&state), 1);
+        state.undo();
+        assert_eq!(groups(&state), 2);
+
+        state.select(at("E2"), false);
+        assert!(state.set_sparkline_style(13));
+        assert_eq!(
+            state
+                .selected_sparkline_group()
+                .unwrap()
+                .colors
+                .series
+                .theme(),
+            Some((5, 0.))
+        );
+        assert!(state.clear_sparkline_groups());
+        assert_eq!(groups(&state), 1);
+        state.undo();
+        assert_eq!(groups(&state), 2);
+    }
+
+    #[test]
+    fn edit_data_shows_the_groups_ranges_and_refuses_sizes_that_do_not_match() {
+        let mut state = GridState::new(Book::new());
+        state.select(at("B2"), false);
+        state.select(at("D3"), true);
+        state.insert_sparklines(SparklineKind::Line).unwrap();
+        state.select(at("E3"), false);
+        assert_eq!(
+            state.sparkline_ranges(),
+            Some((
+                "Sheet1!B2:D3".to_owned(),
+                "E2:E3".to_owned(),
+                "Sheet1!B3:D3".to_owned()
+            ))
+        );
+        assert!(state.edit_sparkline_group("B2:D4", "E2:E3").is_err());
+        assert!(state.edit_sparkline_group("B2:D3", "E2:F3").is_err());
+        assert!(state.edit_sparkline_group("B2:D3", "Other!E2:E3").is_err());
+        assert_eq!(state.edit_sparkline_group("B2:D4", "$G$2:$G$4"), Ok(()));
+        assert_eq!(
+            cells(&state),
+            [
+                ("G2".to_owned(), "Sheet1!B2:D2".to_owned()),
+                ("G3".to_owned(), "Sheet1!B3:D3".to_owned()),
+                ("G4".to_owned(), "Sheet1!B4:D4".to_owned()),
+            ]
+        );
+        state.select(at("G4"), false);
+        assert!(state.edit_sparkline_data("B4:C5").is_err());
+        assert_eq!(state.edit_sparkline_data("B9:H9"), Ok(()));
+        assert_eq!(cells(&state)[2].1, "Sheet1!B9:H9");
+        state.undo();
+        state.undo();
+        assert_eq!(cells(&state)[0].0, "E2");
+        state.select(at("A1"), false);
+        assert!(state.edit_sparkline_data("B9:H9").is_err());
     }
 }

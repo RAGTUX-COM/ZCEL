@@ -62,6 +62,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert > Sparklines has the rest of Excel's Sparkline tab: Group (the
+  selected sparklines join the active cell's group and take its
+  settings), Ungroup, Clear Selected Sparkline Groups, Edit Group
+  Location & Data… and Edit Single Sparkline's Data…, which refuse data
+  that does not fit as Excel does, and Style…, Excel's 36 sparkline
+  styles in the book's theme colours. The Options palette offers the
+  theme's colours and shades, kept as theme colours in the file.
 - XLOOKUP and XMATCH's next-smaller and next-larger matches, wildcard
   lookups, criteria such as `">=5"`, `"<b"` and `"ap*"` in COUNTIF(S),
   SUMIF(S), AVERAGEIF(S), MAXIFS and MINIFS, and the database functions
