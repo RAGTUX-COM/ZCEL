@@ -13,8 +13,14 @@
 //!   sparklines, one chart and one sparkline also reading another sheet.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
+//! - `phonetic.xlsx`: phonetic guides in the shared strings, saved by Excel.
+//! - `table-src.xlsx` and `table-unlisted.xlsx`: a table read by structured
+//!   references of every form, before and after Excel's Convert to Range;
+//!   `converting_to_a_range_writes_what_excel_writes` in the app's
+//!   `state/tables.rs` compares them with zcel's Convert to Range.
 //!
-//! All but the threads are compared with zcel here, in every test run. The last
+//! All but the threads and tables are compared with zcel here, in every
+//! test run. The last
 //! test is ignored: it writes files for Excel to open into
 //! `ZCEL_ORACLE_DIR/zcel`, which `open-check.ps1` and `dump-content.ps1`
 //! then check (see tools/oracle/README.md):
@@ -476,6 +482,65 @@ fn a_deleted_sheet_takes_its_drawing_and_charts_out_of_the_file() {
     assert_eq!(zcel_io::load(&out).unwrap().book.sheet_count(), 1);
 }
 
+/// The phonetic guides Excel saved in `phonetic.xlsx` are in zcel's save,
+/// with or without the file it came from, after a cell beside them
+/// changed, and every guide names a font the stylesheet has. Excel opens
+/// these saves cleanly and keeps the guides when it saves them again.
+#[test]
+fn phonetic_guides_survive_a_save() {
+    fn part(path: &Path, name: &str) -> String {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut text).unwrap();
+        text
+    }
+    let source = fixtures().join("phonetic.xlsx");
+    let excel = part(&source, "xl/sharedStrings.xml");
+    let guides: Vec<&str> = excel
+        .split("<rPh ")
+        .skip(1)
+        .map(|g| &g[..g.find("</rPh>").unwrap()])
+        .collect();
+    assert_eq!(guides.len(), 5, "{excel}");
+    let dir = tempfile::tempdir().unwrap();
+    for from in [Some(source.as_path()), None] {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let s = book.sheet_by_name("Names").unwrap();
+        let before = book.rich_text(s, at("A2")).unwrap().phonetic.clone();
+        book.set_input(s, at("A4"), "changed").unwrap();
+        let out = dir.path().join("out.xlsx");
+        zcel_io::save_as(&book, s, &out, from).unwrap();
+        let strings = part(&out, "xl/sharedStrings.xml");
+        for guide in &guides {
+            assert!(strings.contains(guide), "{guide} in {strings}");
+        }
+        assert!(
+            strings.contains(r#"type="Hiragana" alignment="center"/>"#),
+            "{strings}"
+        );
+        let styles = part(&out, "xl/styles.xml");
+        let fonts: usize = styles
+            .split(r#"<fonts count=""#)
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .and_then(|n| n.parse().ok())
+            .unwrap();
+        let sheet = part(&out, "xl/worksheets/sheet1.xml");
+        for xml in [&strings, &sheet] {
+            for font in xml.split(r#"<phoneticPr fontId=""#).skip(1) {
+                let id: usize = font.split('"').next().unwrap().parse().unwrap();
+                assert!(id < fonts, "font {id} of {fonts}");
+            }
+        }
+        let again = zcel_io::load(&out).unwrap().book;
+        let s = again.sheet_by_name("Names").unwrap();
+        // The same guides; their font is the writer's first.
+        let guides_of = |p: &str| p.split("<phoneticPr").next().unwrap().to_owned();
+        let after = &again.rich_text(s, at("A2")).unwrap().phonetic;
+        assert_eq!(guides_of(after), guides_of(&before));
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -696,5 +761,30 @@ fn write_files_for_excel() {
         )
         .unwrap();
     }
+
+    // Excel's phonetic guides, saved beside a changed cell, with and
+    // without the file they came from.
+    let source = fixtures().join("phonetic.xlsx");
+    for (name, from) in [("resaved", Some(source.as_path())), ("new", None)] {
+        let mut book = zcel_io::load(&source).unwrap().book;
+        let s = book.sheet_by_name("Names").unwrap();
+        book.set_input(s, at("A4"), "changed").unwrap();
+        zcel_io::save_as(&book, s, &out.join(format!("phonetic-{name}.xlsx")), from).unwrap();
+    }
+
+    // Excel's table converted to a range by zcel.
+    let source = fixtures().join("table-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let data = book.sheet_by_name("Data").unwrap();
+    let plan = book.plan_unlist("Sales").unwrap();
+    book.remove_table("Sales");
+    book.apply(&plan.inputs);
+    for (range, patch) in plan.formats {
+        book.set_style(data, range, patch);
+    }
+    for (name, scope, definition) in plan.names {
+        book.define_name(&name, scope, &definition).unwrap();
+    }
+    zcel_io::save_as(&book, data, &out.join("table-unlisted.xlsx"), Some(&source)).unwrap();
     println!("wrote {}", out.display());
 }

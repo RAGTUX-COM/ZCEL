@@ -641,6 +641,10 @@ impl Legacy<'_> {
                                     r.rows() == 1 || r.cols() == 1
                                 }
                                 Expr::Name(_) | Expr::SheetName(..) => true,
+                                // Excel 365 adds no `@` over any table
+                                // reference: a column, several, the
+                                // headers, or all of a column.
+                                Expr::Structured(_) => true,
                                 _ => false,
                             }
                     }
@@ -697,7 +701,8 @@ mod tests {
 
     /// What Excel 16.114 shows (`formula2`) for each legacy formula over
     /// A1:A3 = 1, 2, 3 and B1:B3 = 10, 20, 30, with `MyName` standing for
-    /// A1:A3 and `One` for A1.
+    /// A1:A3 and `One` for A1 (the `Sales` table's from Excel 365 for
+    /// Windows, on `table-src.xlsx`).
     #[test]
     fn inserts_implicit_intersection_where_excel_does() {
         let many = |_: Option<SheetId>, name: &str| name == "MyName";
@@ -782,6 +787,12 @@ mod tests {
             ("NPV(0.1,A1:A3)", "NPV(0.1,A1:A3)"),
             ("SUM(MyName*2)", "SUM(@MyName*2)"),
             ("INDEX(MyName,2)", "INDEX(MyName,2)"),
+            ("INDEX(Sales[Region],2)", "INDEX(Sales[Region],2)"),
+            (
+                "INDEX(Sales[[Qty]:[Price]],2)",
+                "INDEX(Sales[[Qty]:[Price]],2)",
+            ),
+            ("INDEX(Sales[#Headers],2)", "INDEX(Sales[#Headers],2)"),
             ("SUM(A:A 2:2)", "SUM(A:A 2:2)"),
             ("A:A 2:2", "@(A:A 2:2)"),
             ("A1:A3 2:2", "@(A1:A3 2:2)"),

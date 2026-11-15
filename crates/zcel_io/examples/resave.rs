@@ -137,15 +137,19 @@ fn main() -> ExitCode {
                     .map_err(|e| e.to_string())
             })(),
             "unlist" => (|| {
-                let (inputs, formats) = book.plan_unlist(rest).map_err(|e| e.to_string())?;
+                let plan = book.plan_unlist(rest).map_err(|e| e.to_string())?;
                 let sheet = book
                     .table_named(rest)
                     .map(|t| t.sheet)
                     .ok_or("no such table")?;
                 book.remove_table(rest);
-                book.apply(&inputs);
-                for (range, patch) in formats {
+                book.apply(&plan.inputs);
+                for (range, patch) in plan.formats {
                     book.set_style(sheet, range, patch);
+                }
+                for (name, scope, definition) in plan.names {
+                    book.define_name(&name, scope, &definition)
+                        .map_err(|e| e.to_string())?;
                 }
                 Ok(())
             })(),

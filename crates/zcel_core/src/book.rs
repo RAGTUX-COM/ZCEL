@@ -76,7 +76,9 @@ pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
     SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
-pub use table_edit::{TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, valid_table_name};
+pub use table_edit::{
+    TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
+};
 pub use table_styles::{
     OFFICE_THEME, TableElement, TableFormat, TableLooks, TableStyleDef, builtin_table_styles,
     table_cell_look, under_table_look,

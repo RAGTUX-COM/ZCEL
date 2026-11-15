@@ -5,6 +5,9 @@
 #   threads-src.xlsx   threaded comments and notes written by Excel
 #   header-picture.xlsx  a header picture beside a note, written by Excel
 #   sheet-copy.xlsx    charts, a shape, a picture and sparklines on one sheet
+#   table-src.xlsx     a table read by structured references of every form
+#   table-unlisted.xlsx  the same after Excel's Convert to Range
+#   phonetic.xlsx      phonetic guides in the shared strings, saved by Excel
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -220,4 +223,162 @@ $s.Range('F2').SparklineGroups.Add(2, 'Other!A1:D1') | Out-Null
 $wb.SaveAs("$Out\sheet-copy.xlsx", 51)
 $wb.Close($false)
 "sheet-copy.xlsx"
+# ---- A table read by structured references, before and after Convert to Range
+# Every form of structured reference, inside the table, beside it, on
+# another sheet and in defined names.
+$wb = $x.Workbooks.Add()
+$d = $wb.Sheets(1); $d.Name = 'Data'
+$rows = @(
+    @('Region', 'Qty', 'Price'),
+    @('East', 3, 10),
+    @('West', 5, 4),
+    @('East', 2, 7),
+    @('North', 6, 2)
+)
+for ($r = 0; $r -lt $rows.Count; $r++) {
+    for ($c = 0; $c -lt 3; $c++) { $d.Cells($r + 1, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$lo = $d.ListObjects.Add(1, $d.Range('A1:C5'), [Type]::Missing, 1)
+$lo.Name = 'Sales'
+# Calculated columns: this row, a this-row span, an unqualified column.
+$d.Range('D1').Value2 = 'Amount'
+$d.Range('D2').Formula = '=[@Qty]*[@Price]'
+$d.Range('E1').Value2 = 'Span'
+$d.Range('E2').Formula = '=SUM(Sales[@[Qty]:[Price]])'
+$d.Range('F1').Value2 = 'Share'
+$d.Range('F2').Formula = '=[@Amount]/SUM([Amount])'
+$lo.ShowTotals = $true
+$lo.ListColumns('Region').TotalsCalculation = 0
+$d.Range('A6').Value2 = 'Total'
+$lo.ListColumns('Qty').TotalsCalculation = 1
+$lo.ListColumns('Amount').TotalsCalculation = 1
+$lo.ListColumns('Price').TotalsCalculation = 2
+# Outside the table, on its sheet.
+$same = [ordered]@{
+    'H2'  = '=SUM(Sales[Qty])'
+    'H3'  = '=Sales[[#Headers],[Qty]]'
+    'H4'  = '=SUM(Sales[[Qty]:[Price]])'
+    'H5'  = '=Sales[[#Totals],[Amount]]'
+    'H6'  = '=ROWS(Sales[#All])'
+    'H7'  = '=ROWS(Sales[#Data])'
+    'H8'  = '=COUNTA(Sales[#Headers])'
+    'H9'  = '=SUM(Sales[[#Data],[#Totals],[Qty]])'
+    'H10' = '=SUM(Sales[#Totals])'
+    'H11' = '=SUM(Sales)'
+    'H12' = '=COUNTA(Sales[[#Headers],[Region]:[Price]])'
+    'H13' = '=SUM(Sales[[#All],[Amount]])'
+    'H14' = '=SUM(Sales[[#Totals],[Qty]:[Price]])'
+    'H15' = '=INDEX(Sales[[#Data],[Qty]:[Amount]],2,3)'
+    'H16' = '=SUM(TotalQty)'
+    'H17' = '=SUM(Sales[Qty],Sales[Price])'
+    'H18' = '=COUNTIF(Sales[Region],"East")'
+    'I3'  = '=Sales[@Qty]'
+    'I4'  = '=Sales[@[Region]:[Qty]]'
+}
+foreach ($k in $same.Keys) { $d.Range($k).Formula2 = $same[$k] }
+# On another sheet.
+$o = $wb.Sheets.Add([Type]::Missing, $d); $o.Name = 'Report Sheet'
+$other = [ordered]@{
+    'A1' = '=SUM(Sales[Amount])'
+    'A2' = '=Sales[[#Headers],[Region]]'
+    'A3' = '=INDEX(Sales[Region],2)'
+    'A4' = '=COUNTIF(Sales[Region],"East")'
+    'A5' = '=SUM(Sales[[#Totals],[Qty]])'
+    'A6' = '=ROWS(Sales[#All])'
+    'A7' = '=SUM(Sales[[Qty]:[Price]])'
+    'A8' = '=SUM(TotalQty)'
+    'A9' = '=COUNTA(RegionList)'
+    'A10' = '=SUM(INDIRECT("Sales[Qty]"))'
+}
+foreach ($k in $other.Keys) { $o.Range($k).Formula2 = $other[$k] }
+# Defined names that read the table.
+$wb.Names.Add('TotalQty', '=Sales[Qty]') | Out-Null
+$wb.Names.Add('RegionList', '=Sales[Region]') | Out-Null
+$wb.Names.Add('SalesHeaders', '=Sales[#Headers]') | Out-Null
+# Conditional formatting and validation: structured references are not
+# allowed in their formulas, so they read the table by a name.
+try {
+    $fc = $d.Range('B2:B5').FormatConditions.Add(2, 0, '=B2>AVERAGE(Sales[Qty])')
+    'cf with a structured reference: accepted'
+} catch { 'cf with a structured reference: refused' }
+$fc = $d.Range('C2:C5').FormatConditions.Add(2, 0, '=C2>AVERAGE(TotalQty)')
+$fc.Interior.Color = 255
+try {
+    $v = $o.Range('C1').Validation
+    $v.Add(3, 1, 1, '=Sales[Region]')
+    'validation with a structured reference: accepted'
+} catch { 'validation with a structured reference: refused' }
+$v = $o.Range('C2').Validation
+$v.Add(3, 1, 1, '=RegionList')
+$v = $o.Range('C3').Validation
+$v.Add(3, 1, 1, '=INDIRECT("Sales[Region]")')
+$x.CalculateFull()
+$wb.SaveAs("$Out\table-src.xlsx", 51)
+$lo.Unlist()
+$x.CalculateFull()
+$wb.SaveAs("$Out\table-unlisted.xlsx", 51)
+$wb.Close($false)
+"table-src.xlsx, table-unlisted.xlsx"
+
+# ---- Phonetic guides ----------------------------------------------------
+# Excel authors guides only with Japanese among its editing languages
+# (Range.Phonetics is null and Characters.PhoneticCharacters is ignored
+# otherwise), so Excel writes the cells, the guides are put into its
+# shared strings as Excel writes them, and Excel opens and saves the
+# result, which keeps them.
+function U([int[]] $c) { -join ($c | ForEach-Object { [char]$_ }) }
+$tokyo = U 0x6771, 0x4EAC; $osaka = U 0x5927, 0x962A; $shi = U 0x5E02
+$yamada = U 0x5C71, 0x7530; $taro = U 0x592A, 0x90CE
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Names'
+$s.Range('A1').Value2 = $tokyo
+$s.Range('A2').Value2 = $osaka + $shi
+$s.Range('A3').Value2 = $yamada + $taro
+$s.Range('A3').Characters(1, 2).Font.Bold = $true
+$s.Range('A4').Value2 = 'plain'
+$base = "$env:TEMP\zcel-phonetic-base.xlsx"
+$wb.SaveAs($base, 51)
+$wb.Close($false)
+Add-Type -AssemblyName System.IO.Compression
+$zip = [IO.Compression.ZipFile]::Open($base, 'Update')
+function Patch($name, [scriptblock] $f) {
+    $e = $zip.GetEntry($name)
+    $r = New-Object IO.StreamReader($e.Open()); $xml = $r.ReadToEnd(); $r.Close()
+    $new = & $f $xml
+    $e.Delete()
+    $w = New-Object IO.StreamWriter($zip.CreateEntry($name).Open(), (New-Object Text.UTF8Encoding($false)))
+    $w.Write($new); $w.Close()
+}
+$guide = @{ tokyo = U 0x30C8, 0x30A6, 0x30AD, 0x30E7, 0x30A6
+    osaka = U 0x304A, 0x304A, 0x3055, 0x304B; shi = U 0x3057
+    yamada = U 0x30E4, 0x30DE, 0x30C0; taro = U 0x30BF, 0x30ED, 0x30A6 }
+# The guides' font, added after Excel's own.
+$script:pf = 0
+Patch 'xl/styles.xml' {
+    param($xml)
+    $font = '<font><sz val="6"/><name val="Yu Gothic"/><family val="3"/><charset val="128"/><scheme val="minor"/></font>'
+    $m = [regex]::Match($xml, '<fonts count="(\d+)"')
+    $script:pf = [int]$m.Groups[1].Value
+    $xml.Replace($m.Value, "<fonts count=`"$($script:pf + 1)`"").Replace('</fonts>', "$font</fonts>")
+}
+Patch 'xl/sharedStrings.xml' {
+    param($xml)
+    $xml.Replace("<t>$tokyo</t></si>",
+        "<t>$tokyo</t><rPh sb=`"0`" eb=`"2`"><t>$($guide.tokyo)</t></rPh><phoneticPr fontId=`"$($script:pf)`"/></si>").
+    Replace("<t>$osaka$shi</t></si>",
+        "<t>$osaka$shi</t><rPh sb=`"0`" eb=`"2`"><t>$($guide.osaka)</t></rPh><rPh sb=`"2`" eb=`"3`"><t>$($guide.shi)</t></rPh><phoneticPr fontId=`"$($script:pf)`" type=`"Hiragana`" alignment=`"center`"/></si>").
+    Replace("<t>$taro</t></r></si>",
+        "<t>$taro</t></r><rPh sb=`"0`" eb=`"2`"><t>$($guide.yamada)</t></rPh><rPh sb=`"2`" eb=`"4`"><t>$($guide.taro)</t></rPh><phoneticPr fontId=`"$($script:pf)`"/></si>")
+}
+Patch 'xl/worksheets/sheet1.xml' {
+    param($xml)
+    ($xml -replace '<c r="A1"( s="\d+")? t="s">', '<c r="A1"$1 t="s" ph="1">').
+        Replace('</sheetData>', "</sheetData><phoneticPr fontId=`"$($script:pf)`"/>")
+}
+$zip.Dispose()
+$wb = $x.Workbooks.Open($base)
+$wb.SaveAs("$Out\phonetic.xlsx", 51)
+$wb.Close($false)
+Remove-Item $base
+"phonetic.xlsx"
 $x.Quit()

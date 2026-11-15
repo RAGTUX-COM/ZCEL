@@ -364,22 +364,31 @@ impl GridState {
     }
 
     /// Turns the active cell's table back into cells that look as they
-    /// did, with formulas reading it by plain references, as one undoable
-    /// step.
+    /// did, with formulas and names reading it by plain references, as one
+    /// undoable step.
     pub fn convert_table_to_range(&mut self) -> Result<(), &'static str> {
         let name = self
             .active_table()
             .map(|t| t.name.clone())
             .ok_or(TableError::NoSuchTable.message())?;
+        let undo_len = self.undo.len();
+        let mut names = Vec::new();
         self.change_tables(true, |book, sheet| {
-            let (inputs, formats) = book.plan_unlist(&name)?;
+            let plan = book.plan_unlist(&name)?;
             book.remove_filter_in(sheet, &FilterScope::Table(name.clone()));
             book.remove_table(&name);
-            for (range, patch) in formats {
+            for (range, patch) in plan.formats {
                 book.set_style(sheet, range, patch);
             }
-            Ok(inputs)
-        })
+            names = plan.names;
+            Ok(plan.inputs)
+        })?;
+        for (name, scope, definition) in names {
+            // Plain references always make a valid definition.
+            let _ = self.define_name(&name, scope, &definition);
+        }
+        self.merge_changes_since(undo_len);
+        Ok(())
     }
 
     /// The active cell's place in a table's totals row: the table, the
@@ -655,7 +664,7 @@ mod tests {
         let header = s.style_at(at("B2"));
         s.convert_table_to_range().unwrap();
         assert!(s.book.tables().is_empty());
-        assert_eq!(s.input(at("E2")), Some("=SUM($C$3:$C$5)"));
+        assert_eq!(s.input(at("E2")), Some("=SUM(Sheet1!$C$3:$C$5)"));
         assert_eq!(s.style_at(at("B2")).fill, header.fill);
         assert!(s.style_at(at("B2")).bold);
         s.undo();
@@ -683,5 +692,67 @@ mod tests {
         assert_eq!(s.display(at("E2")).as_deref(), Some("3"));
         s.undo();
         assert_eq!(s.input(at("E2")), Some("=ROWS(Table1[Score])"));
+    }
+
+    /// What Convert to Range writes, against what Excel wrote for the same
+    /// table: `table-src.xlsx` reads a table by structured references of
+    /// every form, in and beside it, from another sheet and in names, and
+    /// Excel converted it to `table-unlisted.xlsx`
+    /// (`tools/oracle/windows/make-excel-files.ps1`).
+    #[test]
+    fn converting_to_a_range_writes_what_excel_writes() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle");
+        let book = zcel_io::load(&fixtures.join("table-src.xlsx"))
+            .unwrap()
+            .book;
+        let excel = zcel_io::load(&fixtures.join("table-unlisted.xlsx"))
+            .unwrap()
+            .book;
+        let inputs = |book: &Book| {
+            let mut all = Vec::new();
+            for sheet in book.sheet_ids() {
+                let Some(used) = book.used_range(sheet) else {
+                    continue;
+                };
+                for row in used.start.row..=used.end.row {
+                    for col in used.start.col..=used.end.col {
+                        let at = CellRef::new(row, col);
+                        if let Some(input) = book.input(sheet, at).filter(|i| i.starts_with('=')) {
+                            all.push(format!("{}!{at} {input}", book.sheet_name(sheet)));
+                        }
+                    }
+                }
+            }
+            all
+        };
+        let names = |book: &Book| {
+            let mut all: Vec<String> = book
+                .names()
+                .iter()
+                .map(|n| format!("{} {}", n.name(), n.formula()))
+                .collect();
+            all.sort();
+            all
+        };
+        let before = (inputs(&book), names(&book));
+        let mut s = GridState::new(book);
+        s.switch_sheet(s.book.sheet_by_name("Data").unwrap());
+        s.select(at("B3"), false);
+        s.convert_table_to_range().unwrap();
+        assert!(s.book.tables().is_empty());
+        assert_eq!(inputs(&s.book), inputs(&excel));
+        assert_eq!(names(&s.book), names(&excel));
+        let data = s.book.sheet_by_name("Data").unwrap();
+        for cell in ["D3", "F2", "H5", "H9", "H16"] {
+            assert_eq!(
+                s.book.display(data, at(cell)),
+                excel.display(data, at(cell)),
+                "{cell}"
+            );
+        }
+        s.undo();
+        assert!(s.book.table_named("Sales").is_some());
+        assert_eq!((inputs(&s.book), names(&s.book)), before);
     }
 }
