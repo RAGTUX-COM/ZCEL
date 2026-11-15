@@ -151,6 +151,13 @@ fn the_other_european_languages() {
         "KDYŽ(PRAVDA;SUMA(1,5);NEPRAVDA)",
     );
     check(HuHu, "IF(TRUE,SUM(1.5))", "HA(IGAZ;SZUM(1,5))");
+    // Microsoft's reference over LibreOffice's names where they differ.
+    check(
+        PlPl,
+        "AND(COUNT(A1:A3),TRUE)",
+        "ORAZ(ILE.LICZB(A1:A3);PRAWDA)",
+    );
+    check(RuRu, "LEFT(A1,2)&RIGHT(A1)", "ЛЕВСИМВ(A1;2)&ПРАВСИМВ(A1)");
     // Typed in any case, as Excel takes them.
     assert_eq!(RuRu.delocalize("сумм(1;2)"), "SUM(1,2)");
 }
@@ -181,7 +188,7 @@ fn error_values_are_written_in_the_eight_newer_languages_as_microsoft_writes_the
         ),
         (
             RuRu,
-            "#ПУСТО!&#ДЕЛ/0!&#ЗНАЧ!&#ССЫЛ!&#ИМЯ?&#ЧИСЛО!&#Н/Д&#ОЖИДАНИЕ_ДАННЫХ&#SPILL!&#CALC!",
+            "#ПУСТО!&#ДЕЛ/0!&#ЗНАЧ!&#ССЫЛ!&#ИМЯ?&#ЧИСЛО!&#Н/Д&#ОЖИДАНИЕ_ДАННЫХ&#ПЕРЕНОС!&#CALC!",
         ),
         (
             CsCz,

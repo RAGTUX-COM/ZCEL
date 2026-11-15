@@ -197,6 +197,7 @@ const RU_ERRORS: Errors = &[
     ("#NUM!", "#ЧИСЛО!"),
     ("#N/A", "#Н/Д"),
     ("#GETTING_DATA", "#ОЖИДАНИЕ_ДАННЫХ"),
+    ("#SPILL!", "#ПЕРЕНОС!"),
 ];
 const CS_ERRORS: Errors = &[
     ("#VALUE!", "#HODNOTA!"),

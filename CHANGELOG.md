@@ -107,6 +107,12 @@ ordinary code changes meet the optimised build before a tag.
   Manager, the conditional format bar and rules list, and the data
   validation dialog now show and take formulas in the formula language
   too, storing them in the en-US form as cells do.
+- Error values in the formula language for the same eight languages
+  (`#SAKNAS!`, `#I/T`, `#PUUTTUU!`, `#N/D!`, `#Н/Д`, …), from
+  Microsoft's ERROR.TYPE article and its articles on each error in each
+  language, `#SPILL!`, `#CALC!` and `#GETTING_DATA` among them where
+  those give them. Cells now show error values in the formula language
+  in every language that has them (`#NV` in German), as Excel does.
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
@@ -326,6 +332,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Find and Replace read and write formulas in the formula language, as
+  the formula bar shows them (`SUMME(` and `1,5` in German), and find
+  error values in what cells show in it. The items of a list typed into
+  the data validation dialog are split by the language's list separator
+  (`Ja;Nej` in Swedish), as Excel shows them there; files keep commas.
 - Dates written year first (`2024-03-15`) in a CSV file are shown as
   `3/15/2024`, as Excel shows them, instead of as written.
 - The Data Bars menu adds Excel's bar (automatic ends, the whole width,
