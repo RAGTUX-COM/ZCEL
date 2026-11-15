@@ -753,10 +753,9 @@ impl Book {
                     }
                     let text = formula::rename_sheet_references(c.tree.text(), &old, Some(name));
                     if text != c.tree.text() {
-                        let tree = Arc::new(c.tree.with_text(&text));
-                        renamed.insert(key, tree.clone());
-                        c.tree = tree;
+                        c.tree = Arc::new(c.tree.with_text(&text));
                     }
+                    renamed.insert(key, c.tree.clone());
                 }
                 _ => {
                     let src = cell.text.strip_prefix('=').unwrap_or(&cell.text);
@@ -767,6 +766,7 @@ impl Book {
                 }
             }
         }
+        renamed.retain(|old, tree| Arc::as_ptr(tree) as usize != *old);
         if !renamed.is_empty() {
             Arc::make_mut(&mut self.runs).retree(&renamed);
         }
