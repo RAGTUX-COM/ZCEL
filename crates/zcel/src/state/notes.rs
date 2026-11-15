@@ -224,6 +224,42 @@ impl GridState {
         Err("You can only edit your own comments; reply to this thread instead".to_owned())
     }
 
+    /// The comments of the thread on `at` the user wrote, first to last
+    /// (0 is the first comment): the ones "Edit Comment" can open, any of
+    /// them, not only the last.
+    pub fn own_comments(&self, at: CellRef) -> Vec<usize> {
+        let Some(thread) = self.note_at(at).filter(|n| n.threaded) else {
+            return Vec::new();
+        };
+        let me = comment_author();
+        (0..=thread.replies.len())
+            .filter(|&i| written_by(thread, i).flatten() == Some(me.as_str()))
+            .collect()
+    }
+
+    /// The user's comment before (or with `later`, after) comment `index`
+    /// of the thread on `at`, with its text, for stepping through them
+    /// while editing. `None` at either end.
+    pub fn adjacent_own_comment(
+        &self,
+        at: CellRef,
+        index: usize,
+        later: bool,
+    ) -> Option<(usize, String)> {
+        let own = self.own_comments(at);
+        let next = if later {
+            own.into_iter().find(|&i| i > index)
+        } else {
+            own.into_iter().rev().find(|&i| i < index)
+        }?;
+        let thread = self.note_at(at)?;
+        let text = match next {
+            0 => thread.text.clone(),
+            i => thread.replies[i - 1].text.clone(),
+        };
+        Some((next, text))
+    }
+
     /// Changes the thread on the active cell with `change`, as one
     /// undoable step: one the cell has, or with `starting` a new one.
     /// Callers finish any cell entry first, as that can move the view. An
@@ -478,5 +514,57 @@ mod tests {
             "Mine, edited"
         );
         assert!(state.comment_to_edit(at("B1")).is_err());
+    }
+
+    #[test]
+    fn any_of_your_own_replies_can_be_edited() {
+        let mut state = GridState::new(Book::new());
+        let me = comment_author();
+        let other = format!("{me} (someone else)");
+        let mut thread = thread_by(&me, "Mine first");
+        for (by, text) in [
+            (&other, "Theirs"),
+            (&me, "Mine second"),
+            (&other, "Theirs again"),
+            (&me, "Mine last"),
+        ] {
+            thread.replies.push(zcel_core::Reply {
+                author: Some(by.clone()),
+                text: text.into(),
+                ..zcel_core::Reply::default()
+            });
+        }
+        state.book.set_note(state.sheet(), at("A1"), Some(thread));
+        assert_eq!(state.own_comments(at("A1")), [0, 2, 4]);
+        assert_eq!(state.comment_to_edit(at("A1")), Ok((4, "Mine last".into())));
+        assert_eq!(
+            state.adjacent_own_comment(at("A1"), 4, false),
+            Some((2, "Mine second".into()))
+        );
+        assert_eq!(
+            state.adjacent_own_comment(at("A1"), 2, false),
+            Some((0, "Mine first".into()))
+        );
+        assert_eq!(state.adjacent_own_comment(at("A1"), 0, false), None);
+        assert_eq!(
+            state.adjacent_own_comment(at("A1"), 0, true),
+            Some((2, "Mine second".into()))
+        );
+        assert_eq!(state.adjacent_own_comment(at("A1"), 4, true), None);
+
+        // An earlier reply of yours is edited in place, line breaks and
+        // all, and the replies around it stay as they were.
+        state
+            .edit_thread_comment(2, "Mine second,\nedited")
+            .unwrap();
+        let thread = state.note_at(at("A1")).unwrap();
+        assert_eq!(thread.replies[1].text, "Mine second,\nedited");
+        assert_eq!(thread.replies[3].text, "Mine last");
+        assert_eq!(thread.replies[0].text, "Theirs");
+        assert_eq!(
+            state.edit_thread_comment(3, "Not mine"),
+            Err(NOT_YOURS.to_owned())
+        );
+        assert!(state.own_comments(at("B1")).is_empty());
     }
 }

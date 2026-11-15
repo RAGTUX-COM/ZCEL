@@ -706,3 +706,38 @@ fn notes_and_comments_keep_their_line_breaks() {
         "First line\nSecond line"
     );
 }
+
+/// An earlier reply edited keeps its id, author and time, as Excel keeps
+/// them: Excel writes no mark of an edit in the file (an edit through its
+/// object model leaves `dT` as it was), and the reply after it stays.
+#[test]
+fn an_earlier_reply_edited_keeps_its_id_and_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let before = part_named(&entries(&path), "xl/threadedComments/");
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    let thread = book.note_at(s, at("D8")).unwrap().clone();
+    let first = thread.replies[0].clone();
+    assert_eq!(first.text, "Reply one");
+    assert!(book.edit_thread_comment(s, at("D8"), 1, "Reply one, edited"));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = part_named(&entries(&path), "xl/threadedComments/");
+    assert_eq!(after.matches("<threadedComment ").count(), 3, "{after}");
+    let tag = |xml: &str, id: &str| {
+        let from = xml.find(&format!("id=\"{id}\"")).unwrap();
+        let start = xml[..from].rfind("<threadedComment ").unwrap();
+        xml[start..from].to_owned()
+    };
+    let id = first.meta.id.as_deref().unwrap();
+    assert_eq!(tag(&after, id), tag(&before, id), "{after}");
+    assert!(after.contains("<text>Reply one, edited</text>"));
+    assert!(after.contains("<text>Reply two</text>"));
+    let again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    let thread = again.note_at(s, at("D8")).unwrap();
+    assert_eq!(thread.replies[0].text, "Reply one, edited");
+    assert_eq!(thread.replies[0].date, first.date);
+    assert_eq!(thread.replies[1].text, "Reply two");
+}

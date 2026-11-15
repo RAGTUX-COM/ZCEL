@@ -222,6 +222,24 @@ impl Workbook {
         cx.notify();
     }
 
+    /// While editing a comment, opens the user's comment before it (or
+    /// with `later`, after it) in the same thread instead. What was typed
+    /// in the bar and not saved is dropped.
+    fn step_own_comment(&mut self, later: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let BarMode::Edit(index) = self.notes.mode else {
+            return;
+        };
+        if let Some((index, text)) =
+            self.state
+                .adjacent_own_comment(self.state.active(), index, later)
+        {
+            self.notes.mode = BarMode::Edit(index);
+            self.notes.text = TextBuffer::new(text);
+            window.focus(&self.notes.focus);
+            cx.notify();
+        }
+    }
+
     fn tell(&mut self, text: &str, cx: &mut Context<Self>) {
         self.notice = Some(Notice::info(text.to_owned()));
         cx.notify();
@@ -366,6 +384,10 @@ impl Workbook {
             return out;
         };
         let card = self.notes.on_thread().then(|| self.state.active());
+        let editing = match self.notes.mode {
+            BarMode::Edit(index) => Some(index),
+            _ => None,
+        };
         for (&cell, note) in notes {
             if !self.note_on_screen(cell) {
                 continue;
@@ -407,7 +429,7 @@ impl Workbook {
                         .shadow_md()
                         .text_xs()
                         .text_color(colors::text())
-                        .child(note_body(note)),
+                        .child(note_body(note, editing.filter(|_| card == Some(cell)))),
                 );
             }
         }
@@ -445,11 +467,31 @@ impl Workbook {
                 self.find_button(delete, can_delete, cx, |this, window, cx| {
                     this.delete_in_bar(window, cx)
                 }),
-            )
-            .child(div().flex_1())
-            .child(self.find_button("\u{d7}", true, cx, |this, window, cx| {
-                this.close_note_bar(window, cx)
-            }));
+            );
+        // Editing, the user steps through any of their own comments.
+        let row = match mode {
+            BarMode::Edit(index) => {
+                let at = self.state.active();
+                let earlier = self.state.adjacent_own_comment(at, index, false).is_some();
+                let later = self.state.adjacent_own_comment(at, index, true).is_some();
+                row.child(div().w(px(8.)))
+                    .child(
+                        self.find_button("Earlier", earlier, cx, |this, window, cx| {
+                            this.step_own_comment(false, window, cx)
+                        }),
+                    )
+                    .child(self.find_button("Later", later, cx, |this, window, cx| {
+                        this.step_own_comment(true, window, cx)
+                    }))
+            }
+            _ => row,
+        };
+        let row = row.child(div().flex_1()).child(self.find_button(
+            "\u{d7}",
+            true,
+            cx,
+            |this, window, cx| this.close_note_bar(window, cx),
+        ));
         Some(
             div()
                 .flex()
@@ -544,8 +586,9 @@ impl Workbook {
 
 /// A note as shown on hover: the author in bold, the text line by line,
 /// and for a thread the date, each reply after it, and whether it is
-/// resolved.
-fn note_body(note: &Note) -> Div {
+/// resolved. The comment being edited, `editing` (0 is the first), is
+/// marked at its side.
+fn note_body(note: &Note, editing: Option<usize>) -> Div {
     let mut body = div().flex().flex_col().gap_1();
     if note.threaded && note.done {
         body = body.child(
@@ -554,21 +597,24 @@ fn note_body(note: &Note) -> Div {
                 .child(SharedString::from("Resolved")),
         );
     }
-    body = body.child(entry(
-        note.author.as_deref(),
-        note.date.as_deref(),
-        &note.text,
+    let mark = |el: Div, i: usize| {
+        el.when(editing == Some(i), |d| {
+            d.pl_1().border_l_2().border_color(colors::accent())
+        })
+    };
+    body = body.child(mark(
+        entry(note.author.as_deref(), note.date.as_deref(), &note.text),
+        0,
     ));
-    for reply in &note.replies {
+    for (i, reply) in note.replies.iter().enumerate() {
         body = body.child(
             div()
                 .pt_1()
                 .border_t_1()
                 .border_color(colors::header_border())
-                .child(entry(
-                    reply.author.as_deref(),
-                    reply.date.as_deref(),
-                    &reply.text,
+                .child(mark(
+                    entry(reply.author.as_deref(), reply.date.as_deref(), &reply.text),
+                    i + 1,
                 )),
         );
     }
