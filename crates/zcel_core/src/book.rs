@@ -31,6 +31,7 @@ mod derived;
 mod drawings;
 mod filter;
 mod hidden;
+mod insert_cells;
 mod links;
 mod load;
 mod merges;
@@ -56,6 +57,7 @@ pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope,
     FilterSnapshot, SortState,
 };
+pub use insert_cells::InsertCells;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};

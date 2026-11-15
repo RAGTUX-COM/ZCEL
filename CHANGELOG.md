@@ -67,6 +67,12 @@ pull request to build its artefacts regardless.
   unlocked: typing in one (or pasting, deleting or moving into it) asks
   for its password, as Excel's Unlock Range does, and the password opens
   every range of the sheet under it until the sheet is protected again.
+- Tables grow as in Excel: showing a header or totals row moves the cells
+  in its way down instead of being refused, Tab from a table's last cell
+  adds a row, a paste under or beside a table grows it, and a handle on
+  the table's corner resizes it. Formulas, names, conditional formats,
+  validation and tables below follow the moving cells, and each is one
+  undo step.
 
 ### Fixed
 

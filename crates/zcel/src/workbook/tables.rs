@@ -5,8 +5,8 @@
 //! and their filter buttons are the filter's (`filter.rs`).
 
 use gpui::{
-    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, MouseButton, MouseDownEvent,
-    SharedString, Window, actions, div, prelude::*, px,
+    Action, Context, CursorStyle, Div, FocusHandle, KeyBinding, Menu, MenuItem, MouseButton,
+    MouseDownEvent, SharedString, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{
     CellRange, CellRef, TOTALS_FUNCTIONS, Table, TableColumn, TableStyleInfo, TextBuffer,
@@ -48,6 +48,8 @@ const DIALOG_W: f32 = 360.;
 const GALLERY_W: f32 = 540.;
 const DIALOG_CONTEXT: &str = "TableDialog";
 const ARROW_W: f32 = 16.;
+/// The side of a table's resize handle.
+const TABLE_HANDLE: f32 = 6.;
 /// A style's preview: columns, rows and the size of each cell.
 const SWATCH_COLS: u32 = 4;
 const SWATCH_ROWS: u32 = 5;
@@ -274,7 +276,7 @@ impl Workbook {
     }
 
     /// Runs a table command on the grid, reporting a refusal.
-    fn table_command(
+    pub(super) fn table_command(
         &mut self,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut GridState) -> Result<(), &'static str>,
@@ -413,6 +415,58 @@ impl Workbook {
 
     /// The dropdown beside the active cell of a totals row, which offers
     /// the functions the row can take.
+    /// The resize handles of the sheet's tables on screen: a corner mark
+    /// in each table's bottom-right cell, under the fill handle, dragged
+    /// to resize the table, as in Excel.
+    pub(super) fn table_handles(&self, size: (f32, f32), cx: &mut Context<Self>) -> Vec<Div> {
+        if self.state.editor().is_some() {
+            return Vec::new();
+        }
+        self.state
+            .table_corners()
+            .into_iter()
+            .filter_map(|(table, corner)| self.table_handle(table, corner, size, cx))
+            .collect()
+    }
+
+    fn table_handle(
+        &self,
+        table: u32,
+        corner: CellRef,
+        (w, h): (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if !self.cell_on_screen(corner) {
+            return None;
+        }
+        let (x, y) = (self.col_x(corner.col + 1), self.row_y(corner.row + 1));
+        if x > w || y > h {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .left(px(x - TABLE_HANDLE - 1.))
+                .top(px(y - TABLE_HANDLE - 1.))
+                .size(px(TABLE_HANDLE))
+                .border_r_2()
+                .border_b_2()
+                .border_color(colors::accent())
+                .cursor(CursorStyle::ResizeUpLeftDownRight)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&this.focus);
+                        if let Some(target) = this.state.table_resize_target(table, corner) {
+                            this.drag = super::Drag::TableResize { table, target };
+                            cx.notify();
+                        }
+                    }),
+                ),
+        )
+    }
+
     pub(super) fn totals_button(&self, (w, h): (f32, f32), cx: &mut Context<Self>) -> Option<Div> {
         let active = self.state.active();
         if self.state.editor().is_some() || !self.cell_on_screen(active) {

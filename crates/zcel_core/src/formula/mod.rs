@@ -23,10 +23,10 @@ pub use eval::{CellSource, Evaluation, LookupCache, Spilled, evaluate, evaluate_
 pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, canonical, eta_to_file, formula_error,
-    has_relative_references, implicit_from_file, implicit_to_file, map_external_books,
-    move_references, optional_params_from_file, params_to_file, parse, parse_spanned, parse_with,
-    quote_sheet_name, rename_sheet_references, shift_references, shift_references_wrapping,
-    spill_refs_from_file, spill_refs_to_file,
+    has_relative_references, implicit_from_file, implicit_to_file, insert_cells_references,
+    map_external_books, move_references, optional_params_from_file, params_to_file, parse,
+    parse_spanned, parse_with, quote_sheet_name, rename_sheet_references, shift_references,
+    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};

@@ -582,7 +582,8 @@ impl GridState {
             self.copy_range(block, true);
             let clip = self.clip.take();
             self.select(to, false);
-            self.try_paste_from(clip, None, &PasteSpecial::default())
+            self.paste_from(clip, None, &PasteSpecial::default())
+                .map(|_| ())
         } else {
             Ok(())
         };
@@ -591,6 +592,18 @@ impl GridState {
         self.select(s.end, true);
         self.merge_changes_since(undo_len);
         result
+    }
+
+    /// Cuts `block` and pastes it at `to`, with everything a cut carries,
+    /// leaving tables to the caller and the clipboard as it was.
+    pub(super) fn move_block(&mut self, block: CellRange, to: CellRef) -> Result<(), MergeError> {
+        let saved = self.clip.take();
+        self.copy_range(block, true);
+        let clip = self.clip.take();
+        self.select(to, false);
+        let result = self.paste_from(clip, None, &PasteSpecial::default());
+        self.clip = saved;
+        result.map(|_| ())
     }
 
     /// How many undo steps there are, for [`GridState::merge_changes_since`].
@@ -662,12 +675,29 @@ impl GridState {
     /// place of those there; a paste that would break a merged cell is
     /// refused. Cutting moves: the cut cells are emptied and formulas
     /// anywhere in the book that pointed at them follow.
+    ///
+    /// A paste under or beside a table that brings something to the cells
+    /// next to it grows the table over them, as typing there does.
     pub fn try_paste_from(
         &mut self,
         clip: Option<Clip>,
         text: Option<&str>,
         special: &PasteSpecial,
     ) -> Result<(), MergeError> {
+        if let Some(dest) = self.paste_from(clip, text, special)? {
+            self.after_table_paste(dest);
+        }
+        Ok(())
+    }
+
+    /// [`GridState::try_paste_from`], leaving tables as they are. Returns
+    /// where the cells' inputs landed, when they did.
+    fn paste_from(
+        &mut self,
+        clip: Option<Clip>,
+        text: Option<&str>,
+        special: &PasteSpecial,
+    ) -> Result<Option<CellRange>, MergeError> {
         if let Some(editor) = &mut self.editor {
             if let Some(text) = text {
                 let text = text.strip_suffix('\n').unwrap_or(text);
@@ -675,12 +705,12 @@ impl GridState {
                 editor.buffer.insert(&text.replace("\r\n", "\n"));
                 editor.point = None;
             }
-            return Ok(());
+            return Ok(None);
         }
         let clip = match (clip, text) {
             (Some(clip), _) => clip,
             (None, Some(text)) => Clip::from_text(text),
-            (None, None) => return Ok(()),
+            (None, None) => return Ok(None),
         };
         let clip = if special.transpose {
             clip.transposed()
@@ -689,7 +719,7 @@ impl GridState {
         };
         if special.what == PasteWhat::ColumnWidths {
             self.paste_col_widths(&clip);
-            return Ok(());
+            return Ok(None);
         }
 
         let (rows, cols) = (clip.source.rows(), clip.source.cols());
@@ -784,6 +814,7 @@ impl GridState {
         }
         let refusals = self.refusal_count();
         self.apply_with(edits, layers);
+        let landed = special.what.inputs() && self.refusal_count() == refusals;
         if !rich.is_empty() && self.refusal_count() == refusals {
             let mut inverse = self.book.apply_inputs(&rich);
             if let Some(change) = self.undo.last_mut() {
@@ -805,7 +836,7 @@ impl GridState {
             self.clip = None;
         }
         self.scroll_into_view(dest.start);
-        Ok(())
+        Ok(landed.then_some(dest))
     }
 
     /// The notes and sparklines a paste brings, as part of its step (the

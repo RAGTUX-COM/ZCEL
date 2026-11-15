@@ -25,6 +25,13 @@
 //!   references of every form, before and after Excel's Convert to Range;
 //!   `converting_to_a_range_writes_what_excel_writes` in the app's
 //!   `state/tables.rs` compares them with zcel's Convert to Range.
+//! - `table-rows-src.xlsx` and `table-rows-{totals,added,header,pasted}.xlsx`:
+//!   a table with cells, formulas, names, a rule and validation under it,
+//!   before and after Excel showed its totals row, added a row, showed its
+//!   header row with the row above taken, and grew over a paste;
+//!   `table_rows_move_the_cells_below_as_excel_moves_them` in
+//!   `state/tables.rs` compares them with zcel's edits, and
+//!   `write_table_files_for_excel` there writes zcel's for Excel to open.
 //!
 //! - `protection.xlsx`: editable ranges under passwords of their own and
 //!   none, and a sheet where only unlocked cells may be selected, from

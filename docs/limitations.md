@@ -159,10 +159,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   only when released, since which cells it fills is not known before.
   Format Cells can still change the Locked flag where formatting is
   allowed. Protecting clears the undo history, as in Excel.
-- **Tables.** Showing a header or totals row is refused when the row it
-  needs is occupied (Excel moves cells down). Pasting under a table does
-  not grow it, Tab from the last cell adds no row, there is no resize
-  handle, and custom table styles cannot be edited.
+- **Tables.** When a header, totals or new row moves the cells under a
+  table down, charts and hyperlinks reading them do not follow, and a
+  validation rule across the moved cells is not split. Where the table is
+  to move down for its header row and a merged cell lies across its
+  columns below, zcel refuses where Excel unmerges it. Insert Cells from
+  the menu does not move names, conditional formats or tables with the
+  cells. A paste under a table keeps the conditional formats where it
+  lands (Excel replaces them). Custom table styles cannot be edited.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.

@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, FilterScope, FilterSnapshot, MAX_ROWS, SheetId, StylePatch,
-    Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
+    Axis, Book, CellRange, CellRef, FilterScope, FilterSnapshot, InsertCells, MAX_ROWS, SheetId,
+    StylePatch, Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
 };
 
 use super::data::DataStep;
@@ -250,7 +250,22 @@ impl GridState {
             .active_table()
             .map(|t| t.name.clone())
             .ok_or(TableError::NoSuchTable.message())?;
-        self.change_tables(false, |book, sheet| {
+        if !self.commit() {
+            return Ok(());
+        }
+        // A header or totals row moves the cells in its way down first, as
+        // in Excel; both undo as one step.
+        let room = match option {
+            TableOption::HeaderRow if !on => self.book.plan_header_room(&name),
+            TableOption::TotalRow if !on => self.book.plan_totals_room(&name),
+            _ => Ok(None),
+        }
+        .map_err(|e| e.message())?;
+        let undo_len = self.undo_len();
+        if let Some(band) = room {
+            self.insert_cells_down(band)?;
+        }
+        let result = self.change_tables(false, |book, sheet| {
             let scope = FilterScope::Table(name.clone());
             let mut edits = Vec::new();
             let table = match option {
@@ -302,7 +317,213 @@ impl GridState {
             };
             book.replace_table(&name, table)?;
             Ok(edits.into_iter().map(|(at, i)| (sheet, at, i)).collect())
-        })
+        });
+        self.merge_changes_since(undo_len);
+        result
+    }
+
+    /// Inserts the cells of `band`, moving the cells below it in its
+    /// columns down by its height with what follows them (see
+    /// [`Book::plan_insert_cells`]): formulas, names, conditional formats,
+    /// validation, notes, sparklines and tables. One undoable step.
+    pub(super) fn insert_cells_down(&mut self, band: CellRange) -> Result<(), &'static str> {
+        let InsertCells {
+            block,
+            inputs,
+            names,
+            conditional,
+            tables,
+        } = self
+            .book
+            .plan_insert_cells(self.sheet, band)
+            .map_err(|e| e.message())?;
+        let undo_len = self.undo_len();
+        self.change_tables(conditional.is_some(), |book, sheet| {
+            if let Some(tables) = tables {
+                book.set_tables(tables);
+            }
+            if let Some(rules) = conditional {
+                book.set_conditional_rules(sheet, rules);
+            }
+            Ok(inputs)
+        })?;
+        for (name, scope, definition) in names {
+            // Moved references always make a valid definition.
+            let _ = self.define_name(&name, scope, &definition);
+        }
+        let mut moved = Ok(());
+        if let Some(block) = block {
+            let kept = (self.anchor, self.extent, self.active, self.tab_origin);
+            moved = self.move_block(block, block.start.offset(i64::from(band.rows()), 0));
+            (self.anchor, self.extent, self.active, self.tab_origin) = kept;
+        }
+        self.merge_changes_since(undo_len);
+        moved.map_err(|_| "The cells below can't move down")
+    }
+
+    /// Adds an empty data row at the end of the table called `name`, as
+    /// Tab from its last cell does: the cells under it (from its totals
+    /// row down) move a row, calculated columns are filled in, and it is
+    /// one undoable step.
+    pub fn add_table_row(&mut self, name: &str) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let table = self
+            .book
+            .table_named(name)
+            .cloned()
+            .ok_or(TableError::NoSuchTable.message())?;
+        let row = table.range.end.row + 1 - table.totals_rows;
+        let formulas: Vec<Option<String>> = (0..table.columns.len())
+            .map(|i| self.book.calculated_formula(&table, i))
+            .collect();
+        let room = self.book.plan_new_row_room(name).map_err(|e| e.message())?;
+        let undo_len = self.undo_len();
+        if let Some(band) = room {
+            self.insert_cells_down(band)?;
+        }
+        let result = self.change_tables(false, |book, sheet| {
+            let mut t = book
+                .table_named(name)
+                .cloned()
+                .ok_or(TableError::NoSuchTable)?;
+            if t.data_range().is_none_or(|d| d.end.row < row) {
+                t.range.end.row = row + t.totals_rows;
+            }
+            let start = t.range.start.col;
+            book.replace_table(name, t)?;
+            Ok(formulas
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, f)| {
+                    let at = CellRef::new(row, start + i as u32);
+                    Some((sheet, at, format!("={}", f?)))
+                })
+                .collect())
+        });
+        self.merge_changes_since(undo_len);
+        result
+    }
+
+    /// Tab from the last cell of a table's data: adds a row to the table
+    /// and goes to its first cell. Says whether it did; on a protected
+    /// sheet, or where the row cannot be made, Tab moves on as anywhere.
+    pub(super) fn tab_into_new_row(&mut self) -> bool {
+        let Some(t) = self.active_table() else {
+            return false;
+        };
+        let Some(data) = t.data_range() else {
+            return false;
+        };
+        if self.active != data.end || self.book.active_protection(self.sheet).is_some() {
+            return false;
+        }
+        let name = t.name.clone();
+        let first = CellRef::new(data.end.row + 1, t.range.start.col);
+        if self.add_table_row(&name).is_err() {
+            return false;
+        }
+        self.select(first, false);
+        true
+    }
+
+    /// The tables of the sheet, by id, with their bottom-right cells,
+    /// where their resize handles are.
+    pub fn table_corners(&self) -> Vec<(u32, CellRef)> {
+        self.book
+            .tables_on(self.sheet)
+            .map(|t| (t.id, t.range.end))
+            .collect()
+    }
+
+    /// The table with id `id`.
+    fn table_with_id(&self, id: u32) -> Option<&Table> {
+        self.book.tables().iter().find(|t| t.id == id)
+    }
+
+    /// The range the table with id `id` would take with its resize handle
+    /// dragged to `cell`: its top-left corner stays, and it keeps its
+    /// header, totals and at least one data row.
+    pub fn table_resize_target(&self, id: u32, cell: CellRef) -> Option<CellRange> {
+        let t = self.table_with_id(id)?;
+        let start = t.range.start;
+        let last = (start.row + t.header_rows + t.totals_rows).min(MAX_ROWS - 1);
+        Some(CellRange::new(
+            start,
+            CellRef::new(cell.row.max(last), cell.col.max(start.col)),
+        ))
+    }
+
+    /// Drops the resize handle of the table with id `id`: resizes it to
+    /// `range` (see [`GridState::resize_table_to`]).
+    pub fn drop_table_handle(&mut self, id: u32, range: CellRange) -> Result<(), &'static str> {
+        let name = self
+            .table_with_id(id)
+            .map(|t| t.name.clone())
+            .ok_or(TableError::NoSuchTable.message())?;
+        self.resize_table_to(&name, range)
+    }
+
+    /// Resizes the table called `name` to `range`, as dragging its resize
+    /// handle does, in one undoable step. A totals row goes to the new last
+    /// row, moving the cells under it down as showing it does.
+    pub fn resize_table_to(&mut self, name: &str, range: CellRange) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let t = self
+            .book
+            .table_named(name)
+            .cloned()
+            .ok_or(TableError::NoSuchTable.message())?;
+        if range == t.range {
+            return Ok(());
+        }
+        if t.totals_rows == 0 {
+            return self.change_tables(false, |book, sheet| {
+                let (t, inputs) = book.plan_resize(name, range)?;
+                book.replace_table(name, t)?;
+                Ok(inputs.into_iter().map(|(at, i)| (sheet, at, i)).collect())
+            });
+        }
+        // The totals row goes, and comes back under the resized data.
+        let mut data = range;
+        data.end.row -= t.totals_rows;
+        let undo_len = self.undo_len();
+        let result = self
+            .change_tables(false, |book, sheet| {
+                let (hidden, mut inputs) = book.plan_totals_row(name, false)?;
+                let kept = book.tables().to_vec();
+                book.replace_table(name, hidden)?;
+                match book.plan_resize(name, data) {
+                    Ok((t, more)) => {
+                        book.replace_table(name, t)?;
+                        inputs.extend(more);
+                    }
+                    Err(e) => {
+                        book.set_tables(kept);
+                        return Err(e);
+                    }
+                }
+                Ok(inputs.into_iter().map(|(at, i)| (sheet, at, i)).collect())
+            })
+            .and_then(|()| {
+                let room = self.book.plan_totals_room(name).map_err(|e| e.message())?;
+                if let Some(band) = room {
+                    self.insert_cells_down(band)?;
+                }
+                self.change_tables(false, |book, sheet| {
+                    let (t, inputs) = book.plan_totals_row(name, true)?;
+                    book.replace_table(name, t)?;
+                    Ok(inputs.into_iter().map(|(at, i)| (sheet, at, i)).collect())
+                })
+            });
+        self.merge_changes_since(undo_len);
+        if result.is_err() && self.undo_len() > undo_len {
+            self.undo();
+        }
+        result
     }
 
     /// Gives the active cell's table the style called `name` (empty: no
@@ -435,9 +656,26 @@ impl GridState {
             .book
             .plan_growth(sheet, at)
             .or_else(|| self.book.plan_calculated_column(sheet, at));
-        let Some((table, inputs)) = plan else {
+        if let Some((table, inputs)) = plan {
+            self.grow_in_last_step(sheet, table, inputs);
+        }
+    }
+
+    /// After a paste landed on `dest`: a table it is under or beside grows
+    /// over it, joining the paste's undo step.
+    pub(super) fn after_table_paste(&mut self, dest: CellRange) {
+        let sheet = self.sheet;
+        if self.book.active_protection(sheet).is_some() {
             return;
-        };
+        }
+        if let Some((table, inputs)) = self.book.plan_paste_growth(sheet, dest) {
+            self.grow_in_last_step(sheet, table, inputs);
+        }
+    }
+
+    /// Puts `table` in place and writes `inputs`, as part of the last undo
+    /// step.
+    fn grow_in_last_step(&mut self, sheet: SheetId, table: Table, inputs: Vec<(CellRef, String)>) {
         let before = self.tables_undo();
         let name = table.name.clone();
         if self.book.replace_table(&name, table).is_err() {
@@ -692,6 +930,533 @@ mod tests {
         assert_eq!(s.display(at("E2")).as_deref(), Some("3"));
         s.undo();
         assert_eq!(s.input(at("E2")), Some("=ROWS(Table1[Score])"));
+    }
+
+    /// Names and scores in B2:C5 with `extra` cells written first, made a
+    /// table before anything else can grow it.
+    fn table_with(extra: &[(&str, &str)]) -> GridState {
+        let mut s = list();
+        for (cell, input) in extra {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.insert_table(range("B2", "C5"), true).unwrap();
+        s.select(at("B3"), false);
+        s
+    }
+
+    fn table_range(s: &GridState, name: &str) -> CellRange {
+        s.book.table_named(name).unwrap().range
+    }
+
+    /// What Excel 365 for Windows did when a table over B2:C5 showed its
+    /// totals row (`ListObject.ShowTotals`): the cells under it in its
+    /// columns moved down a row, even with the row under it empty, and the
+    /// formulas, names, conditional formats and validation reading them
+    /// followed; cells beside them stayed.
+    #[test]
+    fn showing_the_totals_row_moves_the_cells_under_it_down_as_in_excel() {
+        let mut s = table_with(&[
+            ("B6", "x6"),
+            ("C7", "y7"),
+            ("D6", "d6"),
+            ("A6", "a6"),
+            ("F1", "=B6&C7"),
+            ("F2", "=SUM(B6:C8)"),
+            ("F3", "=SUM(C3:C10)"),
+            ("F4", "=D6"),
+            ("F5", "=SUM(B6:D6)"),
+        ]);
+        let sheet = s.sheet();
+        s.define_name("Below", None, "Sheet1!$B$6").unwrap();
+        s.book
+            .add_conditional_rule(
+                sheet,
+                zcel_core::ConditionalRule::new(
+                    vec![range("B6", "C6")],
+                    zcel_core::Rule::Expression("B6<>\"\"".into()),
+                    StylePatch::default(),
+                ),
+            )
+            .unwrap();
+        s.book
+            .set_validation(
+                sheet,
+                &[range("B6", "B6")],
+                at("B6"),
+                zcel_core::DataValidation::list(&["x6"]),
+            )
+            .unwrap();
+        let undo_len = s.undo_len();
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        assert_eq!(s.undo_len(), undo_len + 1, "one step");
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+        assert_eq!(s.display(at("B6")).as_deref(), Some("Total"));
+        assert_eq!(s.input(at("C6")), Some("=SUBTOTAL(109,[Score])"));
+        for (cell, input) in [
+            ("B7", "x6"),
+            ("C8", "y7"),
+            ("D6", "d6"),
+            ("A6", "a6"),
+            ("F1", "=B7&C8"),
+            ("F2", "=SUM(B7:C9)"),
+            ("F3", "=SUM(C3:C11)"),
+            ("F4", "=D6"),
+            ("F5", "=SUM(B6:D6)"),
+        ] {
+            assert_eq!(s.input(at(cell)), Some(input), "{cell}");
+        }
+        assert_eq!(s.display(at("F1")).as_deref(), Some("x6y7"));
+        assert_eq!(s.book.name_formula("Below", None), Some("Sheet1!$B$7"));
+        let rules = s.book.conditional_rules(sheet);
+        assert_eq!(rules[0].ranges, [range("B7", "C7")]);
+        assert_eq!(
+            rules[0].rule,
+            zcel_core::Rule::Expression("B7<>\"\"".into())
+        );
+        assert!(s.book.validation_at(sheet, at("B7")).is_some());
+        assert!(s.book.validation_at(sheet, at("B6")).is_none());
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
+        for (cell, input) in [("B6", "x6"), ("C7", "y7"), ("F1", "=B6&C7")] {
+            assert_eq!(s.input(at(cell)), Some(input), "{cell}");
+        }
+        assert_eq!(s.input(at("B7")), None);
+        assert_eq!(s.book.name_formula("Below", None), Some("Sheet1!$B$6"));
+        assert_eq!(
+            s.book.conditional_rules(sheet)[0].ranges,
+            [range("B6", "C6")]
+        );
+        assert!(s.book.validation_at(sheet, at("B6")).is_some());
+        s.redo();
+        assert_eq!(s.input(at("B7")), Some("x6"));
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+    }
+
+    /// Excel moves a table or merged cells in the table's columns down with
+    /// the rest; one across their edges keeps the cells from moving, and
+    /// Excel then takes an empty row under the table as it is, or refuses.
+    #[test]
+    fn tables_and_merges_below_move_or_keep_the_cells_from_moving() {
+        let mut s = table_with(&[("B6", "H"), ("B7", "1")]);
+        s.insert_table(range("B6", "B7"), true).unwrap();
+        s.select(at("B3"), false);
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+        assert_eq!(table_range(&s, "Table2"), range("B7", "B8"));
+        assert_eq!(s.display(at("B7")).as_deref(), Some("H"));
+        assert_eq!(s.book.table_named("Table2").unwrap().columns[0].name, "H");
+
+        // A merged cell across the columns' edge: the empty row is taken.
+        let mut s = table_with(&[]);
+        let sheet = s.sheet();
+        s.book.merge(sheet, range("C8", "D8")).unwrap();
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+        assert_eq!(s.book.merge_at(sheet, at("C8")), Some(range("C8", "D8")));
+        // With that row taken too, it is refused and nothing changes.
+        let mut s = table_with(&[("B6", "x")]);
+        let sheet = s.sheet();
+        s.book.merge(sheet, range("C8", "D8")).unwrap();
+        assert!(s.toggle_table_option(TableOption::TotalRow).is_err());
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
+        assert_eq!(s.input(at("B6")), Some("x"));
+        // A merge within the columns moves down with the cells.
+        let mut s = table_with(&[("B6", "x")]);
+        let sheet = s.sheet();
+        s.book.merge(sheet, range("B7", "C7")).unwrap();
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        assert_eq!(s.book.merge_at(sheet, at("B8")), Some(range("B8", "C8")));
+        assert_eq!(s.input(at("B7")), Some("x"));
+    }
+
+    /// Excel's `ShowHeaders` on a table whose row above is taken: the
+    /// table and the cells under it move down a row for the header.
+    #[test]
+    fn showing_the_header_row_moves_the_table_down_when_the_row_above_is_taken() {
+        let mut s = table_with(&[("B6", "x6"), ("F1", "=C3"), ("F2", "=B6")]);
+        s.toggle_table_option(TableOption::HeaderRow).unwrap();
+        assert_eq!(table_range(&s, "Table1"), range("B3", "C5"));
+        s.set_cell(at("B2"), "p").unwrap();
+        s.set_cell(at("A2"), "q").unwrap();
+        let undo_len = s.undo_len();
+        s.toggle_table_option(TableOption::HeaderRow).unwrap();
+        assert_eq!(s.undo_len(), undo_len + 1);
+        assert_eq!(table_range(&s, "Table1"), range("B3", "C6"));
+        for (cell, input) in [
+            ("B2", "p"),
+            ("A2", "q"),
+            ("B3", "Name"),
+            ("C3", "Score"),
+            ("B4", "cat"),
+            ("C6", "8"),
+            ("B7", "x6"),
+            ("F1", "=C4"),
+            ("F2", "=B7"),
+        ] {
+            assert_eq!(s.input(at(cell)), Some(input), "{cell}");
+        }
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B3", "C5"));
+        assert_eq!(s.input(at("B3")), Some("cat"));
+        assert_eq!(s.input(at("F1")), Some("=C3"));
+        // With the row above free, the header takes it.
+        s.set_cell(at("B2"), "").unwrap();
+        s.toggle_table_option(TableOption::HeaderRow).unwrap();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
+        assert_eq!(s.input(at("B6")), Some("x6"));
+    }
+
+    /// Excel's tables grow over a paste under them (Excel 365 for Windows,
+    /// `Worksheet.Paste` with AutoExpansion on): within the table's
+    /// columns and reaching past its last row, with calculated columns
+    /// filled; not across a gap, wider than the table, under a totals row
+    /// or over another table.
+    #[test]
+    fn pasting_under_a_table_grows_it() {
+        let paste = |extra: &[(&str, &str)], from: (&str, &str), to: &str| {
+            let mut s = table_with(
+                &[
+                    &[("E10", "owl"), ("F10", "4"), ("G10", "g"), ("E11", "elk")][..],
+                    extra,
+                ]
+                .concat(),
+            );
+            s.select(at(from.0), false);
+            s.select(at(from.1), true);
+            s.copy(false);
+            s.select(at(to), false);
+            s.paste(None);
+            s
+        };
+        let s = paste(&[], ("E10", "F11"), "B6");
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C7"));
+        let s = paste(&[], ("E10", "E10"), "C6");
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+        let s = paste(&[], ("E10", "F11"), "B5");
+        assert_eq!(
+            table_range(&s, "Table1"),
+            range("B2", "C6"),
+            "over the last row"
+        );
+        for (from, to) in [
+            (("E10", "G10"), "B6"),
+            (("E10", "F11"), "B7"),
+            (("E10", "F11"), "A6"),
+        ] {
+            let s = paste(&[], from, to);
+            assert_eq!(table_range(&s, "Table1"), range("B2", "C5"), "{to}");
+        }
+        // Beside it, a column joins.
+        let s = paste(&[], ("E10", "E11"), "D3");
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+        assert_eq!(s.display(at("D2")).as_deref(), Some("Column3"));
+
+        // A calculated column fills the new rows; undo takes it all back.
+        let mut s = list();
+        for (cell, input) in [("E10", "owl"), ("F10", "4"), ("D2", "Dbl")] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.insert_table(range("B2", "D5"), true).unwrap();
+        s.select(at("D3"), false);
+        s.type_text("=[@Score]*2");
+        s.confirm(true);
+        assert_eq!(s.input(at("D5")), Some("=[@Score]*2"));
+        s.select(at("E10"), false);
+        s.select(at("F10"), true);
+        s.copy(false);
+        s.select(at("B6"), false);
+        s.paste(None);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D6"));
+        assert_eq!(s.input(at("D6")), Some("=[@Score]*2"));
+        assert_eq!(s.display(at("D6")).as_deref(), Some("8"));
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+        assert_eq!(s.input(at("B6")), None);
+        assert_eq!(s.input(at("D6")), None);
+
+        // Not under a totals row.
+        let mut s = table_with(&[("E10", "owl")]);
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        s.select(at("E10"), false);
+        s.copy(false);
+        s.select(at("B7"), false);
+        s.paste(None);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+    }
+
+    /// Tab from a table's last cell, as Excel 365 for Windows answered the
+    /// key: a row is added (the cells under the table moving down, a totals
+    /// row with them), calculated columns are filled, and the active cell
+    /// goes to the new row's first cell. Typing then Tab is two steps.
+    #[test]
+    fn tab_from_the_last_cell_adds_a_row() {
+        let mut s = table_with(&[("B6", "x6"), ("F1", "=B6"), ("D2", "Dbl"), ("E6", "e6")]);
+        s.resize_table(range("B2", "D5")).unwrap();
+        s.select(at("D3"), false);
+        s.type_text("=[@Score]*2");
+        s.confirm(true);
+        s.select(at("D5"), false);
+        let undo_len = s.undo_len();
+        s.tab(true);
+        assert_eq!(s.undo_len(), undo_len + 1);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D6"));
+        assert_eq!(s.active(), at("B6"));
+        assert_eq!(s.input(at("B7")), Some("x6"));
+        assert_eq!(s.input(at("F1")), Some("=B7"));
+        assert_eq!(s.input(at("E6")), Some("e6"), "beside the table");
+        assert_eq!(s.input(at("D6")), Some("=[@Score]*2"));
+        assert_eq!(s.input(at("B6")), None);
+        // Typing and Enter there goes back to where the Tabs began.
+        s.type_text("owl");
+        s.confirm(true);
+        assert_eq!(s.active(), at("D7"));
+        s.undo();
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+        assert_eq!(s.input(at("B6")), Some("x6"));
+
+        // Typing into the last cell and pressing Tab: the typing is a step
+        // of its own.
+        let mut s = table_with(&[]);
+        s.select(at("C5"), false);
+        s.type_text("9");
+        let undo_len = s.undo_len();
+        s.tab(true);
+        assert_eq!(s.undo_len(), undo_len + 2);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
+        assert_eq!(s.input(at("C5")), Some("9"));
+
+        // With a totals row, the row goes above it; from the totals row's
+        // last cell, Tab only moves on.
+        let mut s = table_with(&[]);
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        s.select(at("C5"), false);
+        s.tab(true);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C7"));
+        assert_eq!(s.display(at("B7")).as_deref(), Some("Total"));
+        assert_eq!(s.input(at("C7")), Some("=SUBTOTAL(109,[Score])"));
+        assert_eq!(s.active(), at("B6"));
+        s.select(at("C7"), false);
+        s.tab(true);
+        assert_eq!(s.active(), at("D7"));
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C7"));
+        // Elsewhere in the table Tab moves right as ever.
+        s.select(at("B3"), false);
+        s.tab(true);
+        assert_eq!(s.active(), at("C3"));
+    }
+
+    /// The resize handle: dragged to a cell, the table keeps its top-left
+    /// corner, its header and a data row; with a totals row, the row goes
+    /// to the new end, moving what is under it as Excel's Resize did.
+    #[test]
+    fn the_resize_handle_resizes_the_table_in_one_step() {
+        let mut s = table_with(&[("B8", "x8")]);
+        s.select(at("C4"), false);
+        let [(id, corner)] = s.table_corners()[..] else {
+            panic!("one table")
+        };
+        assert_eq!(corner, at("C5"));
+        assert_eq!(s.table_resize_target(id, at("A1")), Some(range("B2", "B3")));
+        let target = s.table_resize_target(id, at("D7")).unwrap();
+        assert_eq!(target, range("B2", "D7"));
+        s.drop_table_handle(id, target).unwrap();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D7"));
+        assert_eq!(s.display(at("D2")).as_deref(), Some("Column3"));
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
+        assert_eq!(s.input(at("D2")), None);
+
+        // With a totals row: Excel's Resize to B2:C8 put the totals in row
+        // 8 and moved x8 under it.
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        assert_eq!(s.input(at("B9")), Some("x8"));
+        s.set_cell(at("B9"), "").unwrap();
+        s.set_cell(at("B8"), "x8").unwrap();
+        let undo_len = s.undo_len();
+        s.drop_table_handle(id, range("B2", "C8")).unwrap();
+        assert_eq!(s.undo_len(), undo_len + 1);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C8"));
+        assert_eq!(s.display(at("B8")).as_deref(), Some("Total"));
+        assert_eq!(s.input(at("C8")), Some("=SUBTOTAL(109,[Score])"));
+        assert_eq!(s.input(at("B6")), None);
+        assert_eq!(s.input(at("B9")), Some("x8"));
+        s.undo();
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C6"));
+        assert_eq!(s.display(at("B6")).as_deref(), Some("Total"));
+        assert_eq!(s.input(at("B8")), Some("x8"));
+    }
+
+    /// What a sheet holds, to compare with what Excel made of the same
+    /// edit: each cell's input (a table's own name in its structured
+    /// references dropped, which Excel writes and zcel leaves out inside
+    /// the table) and value, the tables, names, conditional formats and
+    /// validation.
+    fn sheet_summary(book: &Book, conditional: bool) -> Vec<String> {
+        let sheet = book.sheet_by_name("Data").unwrap();
+        let mut out = Vec::new();
+        let used = book.used_range(sheet).unwrap();
+        for row in used.start.row..=used.end.row {
+            for col in used.start.col..=used.end.col {
+                let at = CellRef::new(row, col);
+                if let Some(input) = book.input(sheet, at) {
+                    let shown = book.display(sheet, at).unwrap_or_default();
+                    out.push(format!("{at} {} = {shown}", input.replace("T[", "[")));
+                }
+            }
+        }
+        for t in book.tables() {
+            out.push(format!(
+                "table {} {:?} totals {}",
+                t.name, t.range, t.totals_rows
+            ));
+        }
+        let mut names: Vec<String> = book
+            .names()
+            .iter()
+            .map(|n| format!("name {} {}", n.name(), n.formula()))
+            .collect();
+        names.sort();
+        out.extend(names);
+        if conditional {
+            for rule in book.conditional_rules(sheet) {
+                out.push(format!("rule {:?} {:?}", rule.ranges, rule.rule));
+            }
+        }
+        for v in book.validations(sheet) {
+            out.push(format!("validation {:?}", v.ranges()));
+        }
+        out
+    }
+
+    /// The table edits Excel 365 for Windows made of `table-rows-src.xlsx`
+    /// (`tools/oracle/windows/make-excel-files.ps1`): a table with cells
+    /// under it, formulas, names, a conditional format and validation
+    /// reading them, and a second table below, given a totals row, a new
+    /// row (`ListRows.Add`, as Tab from the last cell does), its header row
+    /// hidden and shown with the row above taken, and a paste under it.
+    /// zcel's edits leave the same cells, formulas, values, tables, names,
+    /// rules and validation as Excel's.
+    #[test]
+    fn table_rows_move_the_cells_below_as_excel_moves_them() {
+        type Edit = fn(&mut GridState);
+        let edits: [(&str, Edit, bool); 4] = [
+            (
+                "totals",
+                |s| s.toggle_table_option(TableOption::TotalRow).unwrap(),
+                true,
+            ),
+            (
+                "added",
+                |s| {
+                    s.select(at("D5"), false);
+                    s.tab(true);
+                },
+                true,
+            ),
+            (
+                "header",
+                |s| {
+                    s.toggle_table_option(TableOption::HeaderRow).unwrap();
+                    s.set_cell(at("B2"), "p2").unwrap();
+                    s.toggle_table_option(TableOption::HeaderRow).unwrap();
+                },
+                true,
+            ),
+            // Excel's paste takes the conditional format off the cells it
+            // lands on, which zcel's paste does not (docs/limitations.md).
+            (
+                "pasted",
+                |s| {
+                    s.select(at("H1"), false);
+                    s.select(at("I2"), true);
+                    s.copy(false);
+                    s.select(at("B6"), false);
+                    s.paste(None);
+                },
+                false,
+            ),
+        ];
+        let source = table_rows_edited(|_| {});
+        for (name, edit, conditional) in edits {
+            let s = table_rows_edited(edit);
+            let excel = zcel_io::load(&excel_oracle(&format!("table-rows-{name}.xlsx")))
+                .unwrap()
+                .book;
+            let ours = sheet_summary(&s.book, conditional);
+            assert_ne!(ours, sheet_summary(&source.book, conditional), "{name}");
+            assert_eq!(ours, sheet_summary(&excel, conditional), "{name}");
+        }
+    }
+
+    fn excel_oracle(file: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle")
+            .join(file)
+    }
+
+    /// `table-rows-src.xlsx` after `edit`, with a cell of its first table
+    /// active.
+    fn table_rows_edited(edit: fn(&mut GridState)) -> GridState {
+        let book = zcel_io::load(&excel_oracle("table-rows-src.xlsx"))
+            .unwrap()
+            .book;
+        let mut s = GridState::new(book);
+        s.select(at("B3"), false);
+        edit(&mut s);
+        s
+    }
+
+    /// Writes zcel's saves of the edits compared with Excel's above into
+    /// `ZCEL_ORACLE_DIR/zcel`, for `tools/oracle/windows/open-check.ps1`.
+    #[test]
+    #[ignore = "writes files under ZCEL_ORACLE_DIR"]
+    fn write_table_files_for_excel() {
+        let dir = std::path::PathBuf::from(std::env::var("ZCEL_ORACLE_DIR").unwrap()).join("zcel");
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = excel_oracle("table-rows-src.xlsx");
+        type Edit = fn(&mut GridState);
+        let edits: [(&str, Edit); 5] = [
+            ("totals", |s| {
+                s.toggle_table_option(TableOption::TotalRow).unwrap()
+            }),
+            ("added", |s| {
+                s.select(at("D5"), false);
+                s.tab(true);
+            }),
+            ("header", |s| {
+                s.toggle_table_option(TableOption::HeaderRow).unwrap();
+                s.set_cell(at("B2"), "p2").unwrap();
+                s.toggle_table_option(TableOption::HeaderRow).unwrap();
+            }),
+            ("pasted", |s| {
+                s.select(at("H1"), false);
+                s.select(at("I2"), true);
+                s.copy(false);
+                s.select(at("B6"), false);
+                s.paste(None);
+            }),
+            ("resized", |s| {
+                s.toggle_table_option(TableOption::TotalRow).unwrap();
+                let (id, _) = s.table_corners()[0];
+                s.drop_table_handle(id, range("B2", "E8")).unwrap();
+            }),
+        ];
+        for (name, edit) in edits {
+            let s = table_rows_edited(edit);
+            let sheet = s.sheet();
+            let out = dir.join(format!("table-rows-{name}.xlsx"));
+            zcel_io::save_as(&s.book, sheet, &out, Some(&source)).unwrap();
+            zcel_io::save(
+                &s.book,
+                sheet,
+                &dir.join(format!("table-rows-{name}-new.xlsx")),
+            )
+            .unwrap();
+        }
+        println!("wrote {}", dir.display());
     }
 
     /// What Convert to Range writes, against what Excel wrote for the same
