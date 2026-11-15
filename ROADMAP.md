@@ -3620,7 +3620,17 @@ something zcel does (as opposed to a format that cannot hold it).
   inside a list item in a `;` language still splits it, unchecked
   against Excel; Find reads constants as typed (`1.5`, not `1,5`).
 - **M** Windows arm64: build tools on w11, and the first run of the
-  Linux aarch64 job (0.2-D).
+  Linux aarch64 job (0.2-D). Update 2026-11-15: w11 has the MSVC ARM64
+  build tools (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`, added
+  to Build Tools 2022) and LLVM 23.1.5 in `C:\Program Files\LLVM`, where
+  the release workflow's check looks for clang; `cargo build -p zcel
+  --target aarch64-pc-windows-msvc` there now builds, ring included,
+  and the binary's PE machine type is ARM64 (`0xAA64`). The w11 runner's
+  jobs also got a `CARGO_HOME` and `RUSTUP_HOME` of their own
+  (`run-runner.cmd`): sharing the user's, rust-cache's end-of-job
+  cleanup deleted `rustup.exe` and broke every cargo proxy. Left: the
+  release job itself on w11, the Linux aarch64 job's first run, and
+  starting either binary on arm64 hardware.
 - **L** 0.2-E carried over: move to `gpui-pre`, then the grid's
   accessibility tree.
   Update 2026-11-15: both started on branch `03c/gpui-pre`; see the
