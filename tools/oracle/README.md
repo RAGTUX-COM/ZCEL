@@ -114,6 +114,8 @@ pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what eac
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
+pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
+pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
@@ -162,6 +164,15 @@ would, and prints the rows Excel hid. **make-default-fonts** writes `default-fon
 `-aptos` and `-meiryo` there, each with its Normal style in that font, a
 bold, a Calibri 11 and a 14-point cell, and prints the row height and
 column widths Excel gives the font on the screen it runs on.
+**make-new-book-theme** writes `theme-office-2013.xlsx` there: a new book
+given the Office 2013 - 2022 theme (the one zcel writes a new book in),
+and prints the Normal font and first accent of Excel's own new book and
+of that one. **make-chart-styles** drives a visible Excel's Chart Styles
+gallery (Chart Design tab, UI Automation) and writes
+`crates/zcel_io/src/package/chart_parts/chart-styles.xlsx`, a chart of
+each kind zcel makes in each style of its gallery, which zcel builds in,
+and `chart-styles-gallery-src.xlsx` and `chart-styles-gallery.xlsx` in
+the fixtures: a chart with colours set by hand before and after Style 5.
 **make-insert-cells** writes `insert-cells-*.xlsx`
 there: a sheet whose cells B6:C7 are read by formulas, names, conditional
 formats, validation and editable ranges, with merged cells and tables past

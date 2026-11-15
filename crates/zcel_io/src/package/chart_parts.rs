@@ -599,14 +599,13 @@ pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String>
 
 /// `chart` as its style leaves it, `read` being the chart read from a
 /// part put in the style: how its series are drawn (colours, line
-/// widths, markers, lines left out) and, when the style is given to it
-/// (`whole`), what it shows (data labels, the legend, which axes and
-/// gridlines show). A colour of a series' or point's own stays, as
-/// Excel keeps one set by hand: one neither automatic nor what the style
-/// the chart had gave it (`before`, the chart read in that style).
-fn as_styled(chart: &Chart, read: &Chart, before: Option<&Chart>, whole: bool) -> Chart {
+/// widths, markers, lines left out) and, when the style is picked for it
+/// (`picked`), what it shows (data labels, the legend, which axes and
+/// gridlines show). A style picked from Excel's gallery clears colours set
+/// by hand; a chart of a new kind keeps its own.
+fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
     let mut out = chart.clone();
-    if whole {
+    if picked {
         out.legend = read.legend;
         for (axis, theirs) in [
             (&mut out.category_axis, &read.category_axis),
@@ -616,40 +615,24 @@ fn as_styled(chart: &Chart, read: &Chart, before: Option<&Chart>, whole: bool) -
             axis.gridlines = theirs.gridlines;
         }
     }
-    let befores: Vec<Option<&Series>> = match before {
-        Some(b) => b.all_series().map(Some).collect(),
-        None => Vec::new(),
-    };
-    let mut n = 0;
     for (plot, theirs) in out.plots.iter_mut().zip(&read.plots) {
         plot.kind = theirs.kind.clone();
         for (s, t) in plot.series.iter_mut().zip(&theirs.series) {
-            let b = befores.get(n).copied().flatten();
-            n += 1;
             let auto = chart.automatic_color(s.index);
-            let styled = |c: Option<u32>, was: Option<u32>| {
-                c.is_none() || c == Some(auto) || (was.is_some() && c == was)
-            };
-            if styled(s.fill, b.and_then(|b| b.fill)) {
+            let own = |c: Option<u32>| !picked && c.is_some_and(|c| c != auto);
+            if !own(s.fill) {
                 s.fill = t.fill;
             }
-            if styled(s.line, b.and_then(|b| b.line)) {
+            if !own(s.line) {
                 s.line = t.line;
             }
-            let was_points = b.map(|b| b.point_fills.clone()).unwrap_or_default();
-            s.point_fills.retain(|p| !was_points.contains(p));
-            for p in &t.point_fills {
-                if !s.point_fills.iter().any(|(i, _)| *i == p.0) {
-                    s.point_fills.push(*p);
-                }
+            if picked {
+                s.point_fills.clone_from(&t.point_fills);
+                s.detail.labels.clone_from(&t.detail.labels);
             }
-            s.point_fills.sort_by_key(|(i, _)| *i);
             s.markers = t.markers;
             s.line_width = t.line_width;
             s.no_line = t.no_line;
-            if whole {
-                s.detail.labels = t.detail.labels.clone();
-            }
         }
     }
     out
@@ -657,27 +640,29 @@ fn as_styled(chart: &Chart, read: &Chart, before: Option<&Chart>, whole: bool) -
 
 /// The chart as the book has it put in the style `id` (when zcel has it
 /// for the chart's kind) as `part` writes it, and as that style leaves
-/// it (see [`as_styled`]): `given` when the style is picked for it, so
-/// that it also shows what the style shows.
+/// it (see [`as_styled`]): `picked` when the style is picked from the
+/// gallery, else the chart's own, kept for a new kind.
 pub(crate) fn styled(
     chart: &Chart,
     id: u32,
-    given: bool,
+    picked: bool,
     book: &Book,
     sheet: SheetId,
 ) -> Option<Chart> {
-    let plain = plain_part(chart, book, sheet)?;
-    let in_style = |id: u32| {
-        let mut chart = chart.clone();
-        chart.style = Some(id);
-        let xml = styles::restyle(&plain, &chart, id, given)?;
-        crate::charts::read(&xml, chart.accents)
-    };
-    let read = in_style(id)?;
-    let before = chart.style.and_then(in_style);
-    let mut out = as_styled(chart, &read, before.as_ref(), given);
-    out.style = Some(id);
-    Some(out)
+    let mut chart = chart.clone();
+    chart.style = Some(id);
+    if picked {
+        // Colours set by hand go, as the gallery takes them away.
+        for s in chart.plots.iter_mut().flat_map(|p| &mut p.series) {
+            s.fill = None;
+            s.line = None;
+            s.point_fills.clear();
+        }
+    }
+    let plain = plain_part(&chart, book, sheet)?;
+    let xml = styles::restyle(&plain, &chart, id, picked)?;
+    let read = crate::charts::read(&xml, chart.accents)?;
+    Some(as_styled(&chart, &read, picked))
 }
 
 fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {

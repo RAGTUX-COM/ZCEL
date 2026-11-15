@@ -4,8 +4,8 @@
 //!
 //! What each style writes was asked of Excel 365 for Windows: it made
 //! `chart-styles.xlsx` (`tools/oracle/windows/make-chart-styles.ps1`), a
-//! chart of each kind zcel makes in each of the first styles of its
-//! gallery, and zcel builds that file in. Restyling a part takes from the
+//! chart of each kind zcel makes in each style of its gallery, picked from
+//! the gallery, and zcel builds that file in. Restyling a part takes from the
 //! chart of the same kind and style, as Excel does when a style is
 //! picked: the chart space's fill, line and text, the title's, the plot
 //! area's fill, the plots' labels, gaps and drop lines, each series'
@@ -636,15 +636,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn excels_charts_give_each_gallery_its_first_styles() {
+    fn excels_charts_give_each_gallery_its_styles() {
         let mut have: Vec<(u32, u32)> = templates().iter().map(|t| (t.first, t.id)).collect();
         have.sort_unstable();
         let mut want = Vec::new();
-        for first in [201, 216, 227, 240, 251, 276] {
-            for id in first..first + zcel_core::chart::styles::GALLERY_LEN {
-                want.push((first, id));
-            }
+        for kind in ChartType::ALL {
+            let gallery = zcel_core::chart::styles::gallery(kind);
+            want.extend(gallery.iter().map(|id| (gallery[0], *id)));
         }
+        want.sort_unstable();
         assert_eq!(have, want);
         for (_, id) in want {
             let part = style_part(id).unwrap();
