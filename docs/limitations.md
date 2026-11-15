@@ -184,8 +184,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
   the Format Cells dialog has neither. There is no Row Height dialog and no
   UI to apply named cell styles or to edit custom fill-series lists.
-- **Conditional formatting.** Colour scales, data bars and icon sets cannot
-  be edited, only deleted and added again. The data bar axis is not drawn.
+- **Conditional formatting.** Colours for scales and bars are picked from a
+  fixed palette (no hex or "More Colors"). A bar's shortest and longest
+  lengths are kept but not editable (Excel's dialog lacks them too). Bars
+  "as the sheet reads" always grow left to right, as zcel draws no sheet
+  right to left. Percentile ends of a bar with an automatic axis are drawn
+  as zcel works them out; Excel draws them otherwise, unexplained. The
+  axis is drawn dashed where Excel dots it. A new rule is a scale, bar or
+  icon set from the menu, then edited; there is no New Rule dialog for
+  them.
 - **Filters.** Colour filters look at the cell's own style, not a
   conditional-format fill. There is no Custom Filter dialog of Excel's
   shape: a condition is set from a preset and its pane, and filter by

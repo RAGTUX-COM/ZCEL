@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use gpui::{
     App, Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Window, actions, div, prelude::*, px, rgb,
+    Window, actions, div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
@@ -15,6 +15,10 @@ use zcel_core::{
     DataBar, IconSet, IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold,
     TimePeriod,
 };
+
+mod graded;
+
+use graded::{Graded, VALUES};
 
 use super::document::Notice;
 use super::styling::{color, styled_text};
@@ -307,6 +311,11 @@ fn comparand(typed: &str, locale: FormulaLocale) -> Result<String, String> {
     })
 }
 
+/// Whether the bar can edit `rule`.
+fn editable(rule: &Rule, locale: FormulaLocale) -> bool {
+    Pending::of(rule, locale).is_some() || Graded::of(rule).is_some()
+}
+
 /// `rule` with its formulas as `locale` writes them, for the rules list.
 fn localized(rule: &Rule, locale: FormulaLocale) -> Cow<'_, Rule> {
     if locale.is_invariant() {
@@ -328,6 +337,8 @@ fn localized(rule: &Rule, locale: FormulaLocale) -> Cow<'_, Rule> {
 pub(super) enum Field {
     First,
     Second,
+    /// A threshold value of a scale, bar or icon set (see `graded`).
+    Value(usize),
 }
 
 /// The rule bar and the rules panel.
@@ -347,6 +358,11 @@ pub(super) struct ConditionalUi {
     panel: bool,
     /// The rule being edited in the bar, by index, rather than a new one.
     editing: Option<usize>,
+    /// A scale, bar or icon set in the bar, in place of `pending`.
+    graded: Option<Graded>,
+    /// Its threshold values as typed.
+    values: [TextBuffer; VALUES],
+    value_focus: [FocusHandle; VALUES],
 }
 
 impl ConditionalUi {
@@ -363,6 +379,9 @@ impl ConditionalUi {
             stop_if_true: false,
             panel: false,
             editing: None,
+            graded: None,
+            values: Default::default(),
+            value_focus: std::array::from_fn(|_| cx.focus_handle()),
         }
     }
 
@@ -376,13 +395,18 @@ impl ConditionalUi {
 
     /// Height the rule bar takes from the grid.
     pub(super) fn height(&self) -> f32 {
-        if self.pending.is_some() { ROW_H } else { 0. }
+        match (&self.graded, self.pending) {
+            (Some(g), _) => ROW_H * g.rows() as f32,
+            (None, Some(_)) => ROW_H,
+            (None, None) => 0.,
+        }
     }
 
     pub(super) fn buffer(&mut self, field: Field) -> &mut TextBuffer {
         match field {
             Field::First => &mut self.first,
             Field::Second => &mut self.second,
+            Field::Value(i) => &mut self.values[i.min(VALUES - 1)],
         }
     }
 
@@ -390,6 +414,7 @@ impl ConditionalUi {
         match field {
             Field::First => &self.first,
             Field::Second => &self.second,
+            Field::Value(i) => &self.values[i.min(VALUES - 1)],
         }
     }
 
@@ -397,6 +422,7 @@ impl ConditionalUi {
         match field {
             Field::First => &self.first_focus,
             Field::Second => &self.second_focus,
+            Field::Value(i) => &self.value_focus[i.min(VALUES - 1)],
         }
     }
 }
@@ -515,16 +541,44 @@ impl Workbook {
         let height = self.state.row_height(cell.row);
         let mut extras = Vec::new();
         if let Some(bar) = look.bar {
-            extras.push(
-                div()
-                    .absolute()
-                    .left(px(1.))
-                    .top(px(3.))
-                    .h(px((height - 7.).max(1.)))
-                    .w(px((width - 3.) * bar.fraction))
-                    .bg(color(bar.color))
-                    .opacity(0.8),
-            );
+            // The bar's area, inset from the cell's edges and gridlines.
+            let across = (width - 4.).max(0.);
+            if bar.length() > 0. {
+                let fill = if bar.gradient {
+                    let (base, tip) = (color(bar.color), color(bar.tip_color()));
+                    let angle = if bar.leftward { 270. } else { 90. };
+                    linear_gradient(
+                        angle,
+                        linear_color_stop(base, 0.),
+                        linear_color_stop(tip, 1.),
+                    )
+                } else {
+                    color(bar.color).into()
+                };
+                extras.push(
+                    div()
+                        .absolute()
+                        .left(px(2. + across * bar.start))
+                        .top(px(2.))
+                        .h(px((height - 5.).max(1.)))
+                        .w(px(across * bar.length()))
+                        .bg(fill)
+                        .when_some(bar.border, |d, b| d.border_1().border_color(color(b))),
+                );
+            }
+            if let Some((axis, axis_color)) = bar.axis {
+                extras.push(
+                    div()
+                        .absolute()
+                        .left(px(2. + across * axis))
+                        .top_0()
+                        .h(px((height - 1.).max(1.)))
+                        .w(px(1.))
+                        .border_l_1()
+                        .border_dashed()
+                        .border_color(color(axis_color)),
+                );
+            }
         }
         if let Some(icon) = look.icon {
             let (glyph, c) = icon_glyph(icon.style, icon.index);
@@ -584,10 +638,10 @@ impl Workbook {
             ScaleBlueWhiteRed => scale(&[0xF8696B, 0xFCFCFF, 0x5A8AC6]),
             ScaleWhiteRed => scale(&[0xFCFCFF, 0xF8696B]),
             ScaleWhiteGreen => scale(&[0xFCFCFF, 0x63BE7B]),
-            BarsBlue => Rule::DataBar(DataBar::new(Color::rgb(0x638EC6))),
-            BarsGreen => Rule::DataBar(DataBar::new(Color::rgb(0x63C384))),
-            BarsRed => Rule::DataBar(DataBar::new(Color::rgb(0xFF555A))),
-            BarsOrange => Rule::DataBar(DataBar::new(Color::rgb(0xFFB628))),
+            BarsBlue => Rule::DataBar(DataBar::excel(Color::rgb(0x638EC6))),
+            BarsGreen => Rule::DataBar(DataBar::excel(Color::rgb(0x63C384))),
+            BarsRed => Rule::DataBar(DataBar::excel(Color::rgb(0xFF555A))),
+            BarsOrange => Rule::DataBar(DataBar::excel(Color::rgb(0xFFB628))),
             IconsArrows => Rule::IconSet(IconSet::new(IconStyle::Arrows3)),
             IconsTrafficLights => Rule::IconSet(IconSet::new(IconStyle::TrafficLights3)),
             IconsSymbols => Rule::IconSet(IconSet::new(IconStyle::Symbols3)),
@@ -634,6 +688,7 @@ impl Workbook {
         }
         let ui = &mut self.conditional;
         ui.pending = Some(pending);
+        ui.graded = None;
         ui.editing = None;
         ui.first = TextBuffer::new(pending.initial());
         ui.second = TextBuffer::default();
@@ -661,14 +716,18 @@ impl Workbook {
         };
         let locale = self.state.formula_locale();
         let Some((pending, first, second, period)) = Pending::of(&rule.rule, locale) else {
-            self.notice = Some(Notice::info(
-                "Scales, bars and icon sets are set from the menu; delete and add one to change it",
-            ));
-            cx.notify();
+            match Graded::of(&rule.rule) {
+                Some(graded) => self.open_graded(graded, Some(index), window, cx),
+                None => {
+                    self.notice = Some(Notice::info("zcel cannot edit this kind of rule"));
+                    cx.notify();
+                }
+            }
             return;
         };
         let ui = &mut self.conditional;
         ui.pending = Some(pending);
+        ui.graded = None;
         ui.editing = Some(index);
         ui.first = TextBuffer::new(first);
         ui.second = TextBuffer::new(second);
@@ -715,6 +774,7 @@ impl Workbook {
 
     fn close_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.conditional.pending = None;
+        self.conditional.graded = None;
         self.conditional.editing = None;
         window.focus(&self.focus);
         cx.notify();
@@ -722,6 +782,10 @@ impl Workbook {
 
     /// Adds the rule the bar describes to the selection.
     fn apply_rule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.conditional.graded.is_some() {
+            self.apply_graded(window, cx);
+            return;
+        }
         let ui = &self.conditional;
         let Some(pending) = ui.pending else {
             return;
@@ -760,6 +824,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        if self.conditional.graded.is_some() {
+            return self.render_graded_bar(window, cx);
+        }
         let pending = self.conditional.pending?;
         let mut row = div()
             .h(px(ROW_H))
@@ -778,12 +845,12 @@ impl Workbook {
                     .child(pending.label()),
             );
         if pending.fields() > 0 {
-            row = row.child(self.render_rule_field(Field::First, window, cx));
+            row = row.child(self.render_rule_field(Field::First, FIELD_W, window, cx));
         }
         if pending.fields() > 1 {
             row = row
                 .child(div().px_1().text_color(colors::muted()).child("and"))
-                .child(self.render_rule_field(Field::Second, window, cx));
+                .child(self.render_rule_field(Field::Second, FIELD_W, window, cx));
         }
         if pending == Pending::Dates {
             let (_, name) = TimePeriod::ALL[self.conditional.period % TimePeriod::ALL.len()];
@@ -885,13 +952,16 @@ impl Workbook {
             )
     }
 
-    fn render_rule_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_rule_field(
+        &self,
+        field: Field,
+        width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let focus = self.conditional.focus_handle(field).clone();
         let focused = focus.is_focused(window);
-        let buffer = match field {
-            Field::First => &self.conditional.first,
-            Field::Second => &self.conditional.second,
-        };
+        let buffer = self.conditional.buffer_ref(field);
         let content = if focused {
             self.text_view(
                 Surface::Field(TextTarget::Conditional(field)),
@@ -907,7 +977,7 @@ impl Workbook {
         let el = div()
             .key_context(FIELD_CONTEXT)
             .track_focus(&focus)
-            .w(px(FIELD_W))
+            .w(px(width))
             .h(px(ROW_H - 8.))
             .px_1()
             .flex()
@@ -934,6 +1004,22 @@ impl Workbook {
     }
 
     fn switch_rule_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(g) = &self.conditional.graded {
+            // The next field that takes a value, round to the first.
+            let fields = g.typed_fields();
+            let at = fields
+                .iter()
+                .position(|f| self.conditional.value_focus[*f].is_focused(window));
+            let next = match at {
+                Some(i) => fields.get((i + 1) % fields.len()),
+                None => fields.first(),
+            };
+            if let Some(next) = next {
+                window.focus(&self.conditional.value_focus[*next]);
+                cx.notify();
+            }
+            return;
+        }
         if self.conditional.pending.is_some_and(|p| p.fields() > 1) {
             let to = if self.conditional.first_focus.is_focused(window) {
                 Field::Second
@@ -1069,20 +1155,18 @@ impl Workbook {
                         )
                     }),
                 )
-                .child(
-                    small("Edit", Pending::of(&rule.rule, locale).is_some()).when(
-                        Pending::of(&rule.rule, locale).is_some(),
-                        |d| {
-                            d.on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.edit_rule(i, window, cx);
-                                }),
-                            )
-                        },
-                    ),
-                )
+                .child(small("Edit", editable(&rule.rule, locale)).when(
+                    editable(&rule.rule, locale),
+                    |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.edit_rule(i, window, cx);
+                            }),
+                        )
+                    },
+                ))
                 .child(small("Delete", true).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {

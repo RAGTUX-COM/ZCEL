@@ -2851,8 +2851,53 @@ something zcel does (as opposed to a format that cannot hold it).
 
 ### 0.3-B. Edit what can only be shown
 
-- **M** Edit colour scales, data bars and icon sets in the rule bar; draw
-  the data bar axis (M2, limitations "conditional formatting").
+- **M** ~~Edit colour scales, data bars and icon sets in the rule bar; draw
+  the data bar axis (M2, limitations "conditional formatting").~~ Done
+  2026-11-15. Excel 365 for Windows was asked through COM
+  (`FormatConditions.AddColorScale`, `AddDatabar`, `AddIconSetCondition`)
+  what each option of Edit Formatting Rule writes, and where it draws
+  bars (`Range.CopyPicture` into a chart, `Chart.Export`, measured on the
+  pictures). `make-cond-formats.ps1` has it make `cf-options.xlsx` (every
+  option of the three kinds) and `cf-bars.xlsx` (bars over negative and
+  positive numbers with every axis, lengths, ends and direction). Excel
+  2010's bars write `autoMin`/`autoMax` for Automatic and `min`/`max` for
+  lowest and highest, which zcel had merged: `ThresholdKind` gains
+  `AutoMin` and `AutoMax` (zero or the lowest/highest number), and
+  `DataBar` its `direction` (`BarDirection`); lengths are written each
+  where it is not 10 or 90, and left out of the 2007 part at 0 and 100, as
+  Excel does. A bar from an Excel 2007 part has no axis, as Excel reads
+  it, and the Data Bars menu adds Excel's own bar (`DataBar::excel`).
+  Excel draws an automatic axis only when zero lies between the bar's
+  ends: there each bar grows from the axis by half the shortest length
+  plus its share of the rest, the axis sitting the shortest length plus
+  the longest negative share in from the left (or at the left edge when
+  nothing is below zero); in the middle each half is a whole bar scaled to
+  the farther end; otherwise bars grow from the left from the shortest
+  length to the longest. Negative bars take their colour with no axis too
+  (zcel did not). `BarLook` now carries where a bar starts and ends, its
+  border, gradient and axis, which the grid (a gradient fill, a dashed
+  axis) and print (gradient bands, outline, dotted axis) draw. Manage
+  Rules' Edit opens scales, bars and icon sets in the rule bar
+  (`workbook/conditional/graded.rs`), growing to a row per point or icon:
+  each threshold's kind cycles through what Excel offers there and its
+  value is typed (formulas in the formula language), colours come from a
+  palette under the bar, icon sets take a style, reverse order, icons
+  only, `>=` or `>` per threshold and icons picked from every style's.
+  `scale_bar_and_icon_options_are_read_and_written_as_excel_wrote_them`
+  reads Excel's file and writes every scale, bar and icon set element
+  back byte for byte, into Excel's file and a new one;
+  `data_bars_and_their_axis_sit_where_excel_draws_them` puts all 84 bars
+  and their axes within four pixels of Excel's;
+  `a_bar_edited_as_in_excels_dialog_is_the_bar_excel_wrote` and
+  `icons_and_scales_edited_as_in_excels_dialog_are_what_excel_wrote`
+  make Excel's rules from the menu's in the bar's model;
+  `negative_data_bars_print_left_of_a_dotted_axis_in_gradient_bands`
+  prints them. Excel opens zcel's `cf-edited.xlsx`,
+  `cf-edited-over.xlsx` and `cf-menu-bar.xlsx` without repair. Left:
+  colours only from a palette; lengths not editable; "context" direction
+  drawn left to right; percentile ends with an automatic axis, which
+  Excel draws differently in a way not worked out; no New Rule dialog
+  for these kinds; the grid's axis is dashed where Excel's is dotted.
 - **M** Edit rich text runs in the cell editor (M6, limitations "rich
   text").
 - **M** Chart style and colours: Excel's numbered styles, Change Colors,
