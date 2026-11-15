@@ -43,14 +43,30 @@ const SIZE_LABELS: [&str; 12] = [
 
 /// The palette: ten base colours, each in five shades, then ten standard
 /// colours, as other spreadsheets lay them out.
-const BASES: [u32; 10] = [
+pub(super) const BASES: [u32; 10] = [
     0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5,
     0x70AD47,
 ];
-const STANDARD: [u32; 10] = [
+pub(super) const STANDARD: [u32; 10] = [
     0xC00000, 0xFF0000, 0xFFC000, 0xFFFF00, 0x92D050, 0x00B050, 0x00B0F0, 0x0070C0, 0x002060,
     0x7030A0,
 ];
+
+/// A palette base colour in the shade of row `step`: light bases darken,
+/// dark ones lighten, in five steps.
+pub(super) fn shade(base: u32, step: usize) -> u32 {
+    let luminance = {
+        let (r, g, b) = ((base >> 16) & 0xff, (base >> 8) & 0xff, base & 0xff);
+        (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.
+    };
+    let toward = if luminance > 0.5 {
+        Color::BLACK
+    } else {
+        Color::rgb(0xFFFFFF)
+    };
+    let amount = 1. - 0.18 * step as f32;
+    Color::rgb(base).blend(toward, amount).to_rgb()
+}
 
 /// Number format presets, as the Number tab's categories.
 const CATEGORIES: [(&str, &str); 8] = [
@@ -540,20 +556,6 @@ impl Workbook {
                         this.edit_format_cells(cx, |d| d.set_tab_color(Some(Color::rgb(rgb))));
                     }),
                 )
-        };
-        let shade = |base: u32, step: usize| -> u32 {
-            // Light bases darken, dark ones lighten, in five steps.
-            let luminance = {
-                let (r, g, b) = ((base >> 16) & 0xff, (base >> 8) & 0xff, base & 0xff);
-                (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.
-            };
-            let toward = if luminance > 0.5 {
-                Color::BLACK
-            } else {
-                Color::rgb(0xFFFFFF)
-            };
-            let amount = 1. - 0.18 * step as f32;
-            Color::rgb(base).blend(toward, amount).to_rgb()
         };
         let mut grid = div().flex().flex_col().gap_1();
         for step in 0..5 {

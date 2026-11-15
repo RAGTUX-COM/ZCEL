@@ -2293,6 +2293,7 @@ mod tests {
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks,
             criteria: None,
+            bounds: None,
         };
         book.set_column_filter(s, 1, Some(only(&["East", "North"], true)));
         book.set_column_filter(s, 2, Some(only(&["10", "40"], false)));
@@ -2667,8 +2668,10 @@ mod tests {
         for part in [
             r#"<sheetPr filterMode="1"/>"#,
             r#"<customFilters><customFilter operator="greaterThan" val="10"/><customFilter operator="notEqual" val="a*&amp;b"/></customFilters>"#,
-            r#"<top10 top="0" percent="1" val="25"/>"#,
-            r#"<dynamicFilter type="lastQuarter"/>"#,
+            // With what the conditions came to, as Excel writes them: the
+            // cut-off, and the quarter's first day and the next's.
+            r#"<top10 top="0" percent="1" val="25" filterVal="10"/>"#,
+            r#"<dynamicFilter type="lastQuarter" val=""#,
             r#"<colorFilter dxfId="0"/>"#,
             r#"<colorFilter dxfId="1" cellColor="0"/>"#,
             r#"<iconFilter iconSet="3Flags"/>"#,
@@ -2681,7 +2684,19 @@ mod tests {
         assert!(loaded.report.is_empty(), "{:?}", loaded.report);
         let book = loaded.book;
         let s = book.first_sheet();
-        assert_eq!(book.auto_filter(s), Some(&filter));
+        let mut read = book.auto_filter(s).unwrap().clone();
+        assert_eq!(
+            read.columns[&1].bounds,
+            Some(zcel_core::FilterBounds {
+                val: 10.,
+                max: None
+            })
+        );
+        assert!(read.columns[&2].bounds.unwrap().max.is_some());
+        for column in read.columns.values_mut().chain(filter.columns.values_mut()) {
+            column.bounds = None;
+        }
+        assert_eq!(read, filter);
     }
 
     #[test]

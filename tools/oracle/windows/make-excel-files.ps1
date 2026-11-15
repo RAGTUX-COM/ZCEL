@@ -17,6 +17,9 @@
 #   table-rows-*.xlsx  a table with cells under it, and the same after Excel
 #                      showed its totals row, added a row, hid and showed its
 #                      header row, and grew over a paste under it
+#   sparkline-dates.xlsx  sparklines spaced by date, and a group with every option
+#   filters.xlsx       AutoFilter conditions of every kind, one per sheet
+#   rich-runs.xlsx     rich text runs sized, raised and lowered, rows fitted
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -514,4 +517,145 @@ $d.Paste($d.Range('B6'))
 $wb.SaveAs("$Out\table-rows-pasted.xlsx", 51)
 $wb.Close($false)
 "table-rows-src.xlsx, table-rows-totals.xlsx, table-rows-added.xlsx, table-rows-header.xlsx, table-rows-pasted.xlsx"
+
+# ---- Sparklines spaced by date, and a group with every option ----------
+# Dates days 0, 1, 9, 10 and 31 apart in row 1, one missing in row 4.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Data'
+$dates = '2024-01-01', '2024-01-02', '2024-01-10', '2024-01-11', '2024-02-01'
+$rows = @(@(3, 5, 2, 6, 4), @(1, -2, 3, -1, 2))
+for ($c = 0; $c -lt 5; $c++) {
+    $s.Cells(1, $c + 1).Formula = $dates[$c]
+    if ($c -ne 2) { $s.Cells(4, $c + 1).Formula = $dates[$c] }
+    for ($r = 0; $r -lt 2; $r++) { $s.Cells($r + 2, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$s.Columns('F:H').ColumnWidth = 30
+$s.Rows('2:3').RowHeight = 40
+$g = $s.Range('F2').SparklineGroups.Add(1, 'Data!A2:E2'); $g.DateRange = 'Data!A1:E1'
+$g = $s.Range('G2').SparklineGroups.Add(2, 'Data!A2:E2'); $g.DateRange = 'Data!A1:E1'
+$g = $s.Range('H2').SparklineGroups.Add(1, 'Data!A2:E2'); $g.DateRange = 'Data!A4:E4'
+$g = $s.Range('F3').SparklineGroups.Add(2, 'Data!A2:E2')
+$g.Points.Firstpoint.Visible = $true; $g.Points.Lastpoint.Visible = $true
+$g.Points.Lastpoint.Color.Color = 0x00FF00
+$g.Axes.Horizontal.RightToLeftPlotOrder = $true
+$g = $s.Range('G3').SparklineGroups.Add(1, 'Data!A3:E3')
+foreach ($p in 'Markers', 'Highpoint', 'Lowpoint', 'Firstpoint', 'Lastpoint', 'Negative') { $g.Points.$p.Visible = $true }
+$g.Points.Highpoint.Color.Color = 0x00FF00
+$g.Axes.Horizontal.Axis.Visible = $true
+$g.Axes.Vertical.MinScaleType = 3; $g.Axes.Vertical.CustomMinScaleValue = -5
+$g.Axes.Vertical.MaxScaleType = 1
+$g.Axes.Horizontal.RightToLeftPlotOrder = $true
+$g.DisplayBlanksAs = 3; $g.DisplayHidden = $true; $g.LineWeight = 1.5
+$wb.SaveAs("$Out\sparkline-dates.xlsx", 51)
+$wb.Close($false)
+"sparkline-dates.xlsx"
+
+# ---- AutoFilter conditions, one per sheet, applied by Excel -------------
+# Text, numbers, dates and a column mixing numbers with text (some of it
+# text that looks like a number), each filtered by a condition of the kind
+# Excel's Number, Text and Date Filters menus set. Excel saves the rows it
+# hid and what it writes for each condition.
+$wb = $x.Workbooks.Add()
+$rows = @(
+    @('Name', 'Amount', 'Date', 'Code'),
+    @('apple', '10', '2026-11-15', '101'),
+    @('banana', '20', '2026-11-14', 'A1'),
+    @('pear', '30', '2026-11-16', '12'),
+    @('Apricot', '5', '2025-10-11', 'b2'),
+    @('grape', '25', '2027-12-20', '1'),
+    @('', '', '', ''),
+    @('mango', '15', '2026-09-16', '210'),
+    @('kiwi', '40', '2027-01-14', 'x'),
+    @('plum', '20', '2026-03-01', "'10"),
+    @('lime', '-5', '2026-03-15', "'1"),
+    @('fig', '35.5', '2025-12-31', 'apple pie'),
+    @('a*b', '0', '2026-01-02', '10')
+)
+$filters = @(
+    @('num-noteq', 2, '<>20', 0, $null),
+    @('num-gt', 2, '>15', 0, $null),
+    @('num-le', 2, '<=15', 0, $null),
+    @('num-between', 2, '>=10', 1, '<=30'),
+    @('num-or', 2, '<10', 2, '>30'),
+    @('text-begins', 1, '=ap*', 0, $null),
+    @('text-ends', 1, '=*e', 0, $null),
+    @('text-contains', 1, '=*an*', 0, $null),
+    @('text-notcontains', 1, '<>*an*', 0, $null),
+    @('text-gt', 1, '>kiwi', 0, $null),
+    @('text-tilde', 1, '=*~**', 0, $null),
+    @('text-or', 1, '=pear', 2, '=fig'),
+    @('mixed-contains', 4, '=*1*', 0, $null),
+    @('mixed-gt', 4, '>10', 0, $null),
+    @('mixed-gt-text', 4, '>b', 0, $null),
+    @('mixed-ne', 4, '<>10', 0, $null),
+    @('mixed-q', 4, '=??', 0, $null),
+    @('mixed-nonblank', 4, '<>', 0, $null),
+    @('top3', 2, '3', 3, $null),
+    @('bottom20pc', 2, '20', 6, $null),
+    @('above-avg', 2, 33, 11, $null),
+    @('below-avg', 2, 34, 11, $null),
+    @('q1', 3, 17, 11, $null),
+    @('march', 3, 23, 11, $null),
+    @('date-after', 3, '>46082', 0, $null),
+    @('date-between', 3, '>=46082', 1, '<=46100')
+)
+$first = $true
+foreach ($f in $filters) {
+    if ($first) { $s = $wb.Sheets(1); $first = $false } else { $s = $wb.Sheets.Add([Type]::Missing, $wb.Sheets($wb.Sheets.Count)) }
+    $s.Name = $f[0]
+    for ($r = 0; $r -lt $rows.Count; $r++) {
+        for ($c = 0; $c -lt 4; $c++) {
+            $v = $rows[$r][$c]
+            if ($v -ne '') { $s.Cells($r + 1, $c + 1).Formula = $v }
+        }
+    }
+    $s.Range('C2:C13').NumberFormat = 'yyyy-mm-dd'
+    $range = $s.Range('A1:D13')
+    if ($null -ne $f[4]) { $range.AutoFilter($f[1], $f[2], $f[3], $f[4]) | Out-Null }
+    elseif ($f[3] -ne 0) { $range.AutoFilter($f[1], $f[2], $f[3]) | Out-Null }
+    else { $range.AutoFilter($f[1], $f[2]) | Out-Null }
+}
+$wb.Sheets(1).Activate()
+$wb.SaveAs("$Out\filters.xlsx", 51)
+$wb.Close($false)
+"filters.xlsx"
+
+# ---- Rich text runs of other sizes, raised and lowered, rows fitted -----
+# Excel's AutoFit sets each row's height (ht) for its runs; the rows are
+# fitted on a screen at 150%, so Excel stores heights for that screen.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Runs'
+$s.Columns('A').ColumnWidth = 30
+$s.Columns('B').ColumnWidth = 14
+# Each case: cell, text, wrap, runs (start, length, size, script).
+$cases = @(
+    @('A1', 'plain text', $false, @()),
+    @('A2', 'small Big small', $false, @(, @(7, 3, 20, ''))),
+    @('A3', 'E = mc2', $false, @(, @(7, 1, 0, 'sup'))),
+    @('A4', 'H2O water', $false, @(, @(2, 1, 0, 'sub'))),
+    @('A5', 'x2 big', $false, @(@(2, 1, 0, 'sup'), @(4, 3, 18, ''))),
+    @('A6', 'only 16', $false, @(, @(1, 7, 16, ''))),
+    @('B7', 'one two three four five six seven eight nine ten', $true, @()),
+    @('B8', 'one two three four five six seven eight nine ten', $true, @(, @(9, 5, 18, ''))),
+    @('B9', 'one two three four five six seven eight nine ten', $true, @(, @(41, 4, 20, ''))),
+    @('B10', 'a2 b2 c2 d2 e2 f2 g2 h2 i2 j2 k2 l2', $true, @(@(2, 1, 0, 'sup'), @(14, 1, 0, 'sub'))),
+    @('B11', 'small words then BIG at the end', $true, @(, @(17, 15, 14, ''))),
+    @('A12', 'E = mc2 big', $false, @(@(1, 11, 18, ''), @(7, 1, 0, 'sup'))),
+    @('A13', 'H2O big', $false, @(@(1, 7, 18, ''), @(2, 1, 0, 'sub')))
+)
+foreach ($c in $cases) {
+    $cell = $s.Range($c[0])
+    $cell.Value2 = $c[1]
+    $cell.WrapText = $c[2]
+    foreach ($r in $c[3]) {
+        $f = $cell.Characters($r[0], $r[1]).Font
+        if ($r[2] -ne 0) { $f.Size = $r[2] }
+        if ($r[3] -eq 'sup') { $f.Superscript = $true }
+        if ($r[3] -eq 'sub') { $f.Subscript = $true }
+    }
+}
+$s.Rows('1:13').AutoFit() | Out-Null
+$wb.SaveAs("$Out\rich-runs.xlsx", 51)
+$wb.Close($false)
+"rich-runs.xlsx"
 $x.Quit()

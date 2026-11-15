@@ -6,14 +6,14 @@
 mod fill;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue,
     DEFAULT_ROW_POINTS, Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS,
-    MAX_ROWS, NumberFormat, RemovedSheet, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
-    TextBuffer,
+    MAX_ROWS, NumberFormat, RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit,
+    StylePatch, TextBuffer,
 };
 
 mod find;
@@ -1423,7 +1423,22 @@ impl GridState {
     /// so this is cheap to call every frame. Fitting does not change the
     /// document as far as undo and saving are concerned: it is how the
     /// sheet is shown.
-    pub fn fit_wrapped_rows(&mut self, mut measure: impl FnMut(&str, &CellStyle, f32) -> f32) {
+    #[cfg(test)]
+    pub fn fit_wrapped_rows(&mut self, measure: impl FnMut(&str, &CellStyle, f32) -> f32) {
+        self.fit_rows(measure, |_, _, _| None);
+    }
+
+    /// [`GridState::fit_wrapped_rows`], measuring a cell of rich text with
+    /// `rich`: given its runs, the cell's style and the width it wraps at
+    /// (`None` when it does not wrap), the height its lines take, each as
+    /// tall as its tallest run. Cells whose runs set a size or are raised
+    /// or lowered are fitted even when they do not wrap. `rich` may answer
+    /// `None` to have the cell measured as plain text.
+    pub fn fit_rows(
+        &mut self,
+        mut measure: impl FnMut(&str, &CellStyle, f32) -> f32,
+        mut rich: impl FnMut(&RichText, &CellStyle, Option<f32>) -> Option<f32>,
+    ) {
         let key = (self.revision, self.resizes, self.digit_width.to_bits());
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
             return;
@@ -1434,7 +1449,15 @@ impl GridState {
         // Only cells whose style wraps text or sets a font size can need
         // more than a line, and the book knows where those are without
         // reading every cell.
-        for range in self.book.tall_style_ranges(self.sheet) {
+        let mut ranges = self.book.tall_style_ranges(self.sheet);
+        ranges.extend(
+            self.book
+                .tall_rich_cells(self.sheet)
+                .into_iter()
+                .map(CellRange::single),
+        );
+        let mut seen: HashSet<CellRef> = HashSet::new();
+        for range in ranges {
             let cells: Box<dyn Iterator<Item = (CellRef, &CellValue)>> = if range.is_single() {
                 Box::new(
                     self.value(range.start)
@@ -1446,11 +1469,29 @@ impl GridState {
             };
             for (at, value) in cells {
                 let custom = self.row_height_setting(at.row).is_some_and(|h| h.custom);
-                if custom || self.merge_at(at).is_some() {
+                if custom || self.merge_at(at).is_some() || !seen.insert(at) {
                     continue;
                 }
                 let style = self.style_at(at);
                 let col_width = self.col_width(at.col) - CELL_CHROME;
+                if let Some(runs) = self.book.rich_text(self.sheet, at)
+                    && (style.wraps() || runs.has_tall_runs())
+                {
+                    let width = style.wraps().then_some(col_width);
+                    // Runs of their own size are part of what is measured.
+                    let text = format!("{:?}", runs.runs);
+                    let now = Measured::of(&text, &style, width.unwrap_or(UNWRAPPED_WIDTH));
+                    let height = match previous.measured.get(&at) {
+                        Some(before) if before.same(&now) => Some(before.height),
+                        _ => rich(runs, &style, width),
+                    };
+                    if let Some(height) = height {
+                        measured.insert(at, Measured { height, ..now });
+                        let row = needed.entry(at.row).or_insert(0.);
+                        *row = row.max(height);
+                        continue;
+                    }
+                }
                 let Some(height) = Self::content_height(value, &style, |text, width| {
                     let width = width.unwrap_or(col_width);
                     // Measuring shapes the text, which is the slow part:
@@ -3369,6 +3410,66 @@ mod tests {
         let depth = s.undo.len();
         s.record_col_resize(1, s.col_width_setting(1));
         assert_eq!(s.undo.len(), depth);
+    }
+
+    #[test]
+    fn rich_text_with_larger_or_raised_runs_fits_its_row() {
+        use zcel_core::{FontSize, RunFont, TextRun, VertAlign};
+        let mut s = state();
+        let sheet = s.sheet();
+        let run = |text: &str, font: Option<RunFont>| TextRun {
+            text: text.to_owned(),
+            font,
+        };
+        let rich = |runs| RichText {
+            runs,
+            phonetic: String::new(),
+        };
+        // A1 has a run of 20 points, A2 a superscript, A3 only bold runs.
+        let big = RunFont {
+            size: Some(FontSize::from_points(20.)),
+            ..RunFont::default()
+        };
+        let raised = RunFont {
+            vert_align: VertAlign::Superscript,
+            ..RunFont::default()
+        };
+        let bold = RunFont {
+            bold: true,
+            ..RunFont::default()
+        };
+        s.book.load_rich(
+            sheet,
+            at("A1"),
+            &rich(vec![run("small ", None), run("Big", Some(big))]),
+        );
+        s.book.load_rich(
+            sheet,
+            at("A2"),
+            &rich(vec![run("mc", None), run("2", Some(raised))]),
+        );
+        s.book.load_rich(
+            sheet,
+            at("A3"),
+            &rich(vec![run("bold", Some(bold)), run(" not", None)]),
+        );
+        let mut asked = Vec::new();
+        s.fit_rows(
+            |_, _, _| panic!("no plain text to measure"),
+            |runs, _, width| {
+                asked.push((runs.text(), width));
+                Some(if runs.text() == "small Big" { 40. } else { 26. })
+            },
+        );
+        // Neither wraps: each is measured on one line.
+        asked.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            asked,
+            [("mc2".to_owned(), None), ("small Big".to_owned(), None)]
+        );
+        assert_eq!(s.row_height(0), 40.);
+        assert_eq!(s.row_height(1), 26.);
+        assert_eq!(s.row_height_setting(2), None, "bold runs are no taller");
     }
 
     #[test]

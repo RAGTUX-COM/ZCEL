@@ -513,6 +513,7 @@ mod tests {
                 values: vec!["cat".into(), "bee".into()],
                 blanks: false,
                 criteria: None,
+                bounds: None,
             }),
         );
         assert!(s.is_row_hidden(3));

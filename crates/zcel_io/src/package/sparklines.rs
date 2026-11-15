@@ -19,8 +19,12 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::styles::Palette;
 
-/// The extension that holds a sheet's sparklines.
+/// The extension that holds a sheet's sparklines, in capitals as other
+/// extensions are compared.
 pub(crate) const URI: &str = "{05C60535-1F16-4FD2-B633-F4F36F0B64E0}";
+/// The same as Excel spells it: Excel matches the name exactly, and passes
+/// over sparklines under any other spelling without a word.
+const EXCEL_URI: &str = "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}";
 const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const XM_NS: &str = "http://schemas.microsoft.com/office/excel/2006/main";
 
@@ -172,7 +176,7 @@ fn text_xml(text: &str) -> String {
 /// The extension element holding `groups`.
 fn extension_xml(groups: &[&SparklineGroup]) -> String {
     let mut out = format!(
-        r#"<ext xmlns:x14="{X14_NS}" uri="{URI}"><x14:sparklineGroups xmlns:xm="{XM_NS}">"#
+        r#"<ext xmlns:x14="{X14_NS}" uri="{EXCEL_URI}"><x14:sparklineGroups xmlns:xm="{XM_NS}">"#
     );
     for group in groups {
         let mut attrs = String::new();
@@ -344,6 +348,8 @@ mod tests {
         assert_eq!(read_group(&written[0].xml, &palette()), Some(group));
         assert!(xml.contains(r#"<x14:colorSeries theme="4" tint="-0.499985"/>"#));
         assert!(xml.contains("<xm:f>'Q &amp; A'!A1:E1</xm:f><xm:sqref>F1</xm:sqref>"));
+        // Excel overlooks the extension under any other spelling.
+        assert!(xml.contains(r#"uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}""#));
     }
 
     #[test]

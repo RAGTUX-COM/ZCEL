@@ -73,6 +73,11 @@ pull request to build its artefacts regardless.
   the table's corner resizes it. Formulas, names, conditional formats,
   validation and tables below follow the moving cells, and each is one
   undo step.
+- Edit Chart adds and removes series, picks the cells a series reads by
+  dragging over the grid (Pick), sets a series' colour and a line's width
+  and markers, and gives the axes titles, bounds, a unit, a number format
+  and gridlines. A chart from a file is patched where it has these, so
+  its other formatting stays.
 
 ### Fixed
 
@@ -86,6 +91,28 @@ pull request to build its artefacts regardless.
 - On a protected sheet, resizing rows or columns, dragging pictures and
   charts, and moving locked cells are refused when the drag starts,
   rather than snapping back when it ends.
+- Insert > Sparklines > Options… sets a sparkline group's kind, points
+  and their colours, line weight, value axis, date range, and empty and
+  hidden cells. A group with a date range spaces its points by date, as
+  Excel does.
+- Date Filters offers Equals, Before, After and Between, Next and Last
+  Quarter, Next Year, and every quarter and month of any year.
+- Wrapped rich text draws each run in its own size and raises or lowers
+  super- and subscripts, and a run larger than the cell's font, or
+  raised or lowered, makes its row taller, as in Excel.
+- AutoFilter conditions hide the rows Excel hides: numbers and text no
+  longer match each other's conditions, `~` escapes a wildcard, "does not
+  equal" nothing shows the cells that are not empty, and Top N percent
+  rounds down. Conditions are saved as Excel writes them, with the
+  cut-off, average or dates they came to.
+- Rows fitted to wrapped text or a larger font are as tall as their
+  lines, as in Excel, not 3 points taller, and the first line of wrapped
+  text is no longer cut off.
+- Excel now shows the sparklines zcel writes. It passed over every one
+  before, because zcel spelt the extension's name in other capitals.
+- Sparklines without a date range place each point in the middle of its
+  slot, as Excel does, and right to left keeps the first and last points
+  on the first and last values.
 
 - Saving a sheet whose notes or threaded comments changed no longer drops
   the pictures in its header or footer.
@@ -100,14 +127,6 @@ pull request to build its artefacts regardless.
 - A chart made in zcel and edited between two saves no longer leaves its
   old chart part in the file, and a deleted chart takes its part, style
   and colours with it.
-
-### Added
-
-- Edit Chart adds and removes series, picks the cells a series reads by
-  dragging over the grid (Pick), sets a series' colour and a line's width
-  and markers, and gives the axes titles, bounds, a unit, a number format
-  and gridlines. A chart from a file is patched where it has these, so
-  its other formatting stays.
 
 ## [0.1.0] - 2026-11-14
 

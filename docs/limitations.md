@@ -133,8 +133,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as they are (Excel makes them `#REF!`). Dragging cells to move them does
   not ask before overwriting.
 - **Rich text** runs are drawn and kept but cannot be edited in the cell
-  editor. In wrapped cells runs do not change size and superscripts and
-  subscripts are not raised.
+  editor. Wrapped runs break where zcel's fonts end a line, which is not
+  always where Excel's do, and Excel's fitted rows sometimes keep a
+  blank line that zcel's do not. Fitted rows come out up to about 4%
+  taller than Excel's.
 - **Text drawing.** Rotated text is kept but drawn level. Justified and
   distributed text is not spread to both edges. A double underline is drawn
   as one thick line. Show Formulas does not widen columns.
@@ -146,7 +148,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Conditional formatting.** Colour scales, data bars and icon sets cannot
   be edited, only deleted and added again. The data bar axis is not drawn.
 - **Filters.** Colour filters look at the cell's own style, not a
-  conditional-format fill.
+  conditional-format fill. There is no Custom Filter dialog of Excel's
+  shape: a condition is set from a preset and its pane, and filter by
+  colour or icon is set only in a file. Equals… writes a condition, where
+  Excel ticks the one value in the list. The relative date periods are
+  checked against Excel only for what it writes, not for which rows they
+  hide.
 - **Protection.** There is no dialog to add, change or remove editable
   ranges (Allow Edit Ranges); those a file has are kept and work. A
   range unlocked with its password stays unlocked across Unprotect only
@@ -220,8 +227,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   EMF and WMF pictures and shapes show as a dashed outline. Linked (not
   embedded) pictures are reported but not shown. Charts and shapes cannot
   be copied, and a pasted picture comes in at its natural size.
-- **Sparklines** have no options dialog, and points are evenly spaced even
-  with a date axis.
+- **Sparklines.** Insert > Sparklines > Options… sets a group's kind,
+  points, colours, line weight, value axis, date range and empty and
+  hidden cells, but there is no style gallery, no Group or Ungroup, and
+  a group's data ranges and cells cannot be changed, only cleared and
+  made again. Colours are picked from a palette as RGB, not as theme
+  colours. A pasted copy keeps its group's date range unshifted.
 - **Pivot tables** are refreshed and rearranged in the compact, outline
   and tabular layouts (checked against Excel only for compact). The
   classic layout, values down the rows, more than two column

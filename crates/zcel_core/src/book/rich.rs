@@ -37,6 +37,25 @@ impl Book {
         self.cell(Addr { sheet, at })?.rich()
     }
 
+    /// The cells of `sheet` holding rich text with a run that can make
+    /// its line taller than the cell's font: one with a size of its own,
+    /// or raised or lowered. They are found by reading every cell, so a
+    /// caller asks once for each change to the sheet.
+    pub fn tall_rich_cells(&self, sheet: SheetId) -> Vec<CellRef> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        let all = crate::CellRange::new(
+            CellRef::new(0, 0),
+            CellRef::new(crate::MAX_ROWS - 1, crate::MAX_COLS - 1),
+        );
+        grid.cells
+            .range(all)
+            .filter(|(_, cell)| cell.rich().is_some_and(RichText::has_tall_runs))
+            .map(|(at, _)| at)
+            .collect()
+    }
+
     /// Stores rich text read from a file, like [`Book::load_value`]:
     /// nothing is recalculated.
     pub fn load_rich(&mut self, sheet: SheetId, at: CellRef, rich: &RichText) {

@@ -86,6 +86,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                 MenuItem::action("Column", ColumnSparklines),
                 MenuItem::action("Win/Loss", WinLossSparklines),
                 MenuItem::separator(),
+                MenuItem::action("Options\u{2026}", super::sparkline_dialog::SparklineOptions),
                 MenuItem::action("Clear", ClearSparklines),
             ],
         }),
@@ -198,10 +199,12 @@ impl Workbook {
                 Some(marks) => marks.clone(),
                 None => {
                     let values = self.state.book.sparkline_values(sheet, group, sparkline);
+                    let dates = self.state.book.sparkline_dates(sheet, group);
                     let shared = self.state.book.sparkline_group_range(sheet, group);
                     let marks: Rc<[Mark]> = zcel_core::sparkline_layout(
                         group,
                         &values,
+                        dates.as_deref(),
                         shared,
                         (key.1 as f32, key.2 as f32),
                     )

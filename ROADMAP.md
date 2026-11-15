@@ -2120,11 +2120,88 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   value fields under column fields, more than two column fields; a filter
   set to an item from the dialog; a per-field layout dialog. Calculated and
   grouped fields and "show values as" are **L** and can wait for 0.3.
-- **S** Sparkline group options and colours in a dialog; evenly spaced
-  points replaced by date-axis spacing where the group asks for it (M6).
-- **S** AutoFilter conditions set from the menu, not only lists (M2).
-- **S** Rich text (M6): runs in wrapped cells change size, super and
-  subscripts are raised, a larger run makes the row taller.
+- **S** ~~Sparkline group options and colours in a dialog; evenly spaced
+  points replaced by date-axis spacing where the group asks for it (M6).~~
+  Done 2026-11-15. Insert > Sparklines > Options… (`sparkline_dialog.rs`)
+  sets the kind, the high, low, first, last, negative and marker points,
+  the eight colours, the line weight, each end of the value axis (each
+  its own, same for all, or a typed value), show axis, right to left,
+  the date range, empty cells and hidden data, for every group with a
+  sparkline in the selection, as one undo step; a date range must be
+  cells as many as each sparkline reads. With a date range, points sit
+  a day's slot apart in date order and a value with no date is left out;
+  without, each value has a slot of its own, a point in the middle of it
+  (Excel's line never ran edge to edge), columns seven tenths of a slot.
+  First and last stay the first and last values right to left, as in
+  Excel, where zcel had swapped them. The date range now follows row,
+  column, cut and sheet name edits. Excel made `sparkline-dates.xlsx`;
+  its pictures of those cells (`Range.CopyPicture`) placed every column
+  and line end within 1.5 pixels of zcel's layout
+  (`sparklines_are_spaced_by_date_as_excel_spaces_them`,
+  `a_date_axis_spaces_points_by_date_as_excel_does`). Excel opens zcel's
+  `sparkline-options*.xlsx` cleanly and `dump-content.ps1` (now listing
+  sparkline groups) reads back every option zcel set. That check found
+  that Excel ignored every sparkline zcel had ever written: Excel matches
+  the extension's `uri` letter for letter, and zcel wrote `4FD2` for
+  Excel's `4fd2`. Left: a style gallery, Group and Ungroup, editing a
+  group's ranges and cells, theme colours in the palette.
+- **S** ~~AutoFilter conditions set from the menu, not only lists (M2).~~
+  Done 2026-11-15. The Number, Text and Date Filters rows (from
+  2026-11-09) already set comparisons, Between, Top 10, the averages,
+  Begins With, Contains and the date periods; Date Filters now also has
+  Equals, Before, After and Between (a typed date is kept as its serial,
+  a typed number as the number, as Excel writes them), Next and Last
+  Quarter, Next Year and Excel's All Dates in the Period (each quarter
+  and month), in a list that scrolls. Excel made `filters.xlsx`, 26
+  sheets each filtered by one condition through its automation; zcel
+  filtering them again hid other rows than Excel on several, all fixed:
+  a number condition no longer matches text (text "10" passes `<>10`,
+  fails `>=1`), a text condition or wildcard no longer matches a number,
+  `~` escapes a wildcard, "does not equal" nothing (Excel writes a
+  space) shows the cells that are not empty, and Top N percent rounds
+  down to one at least (Excel showed 3 of 7 for 50%). The writer leaves
+  out `operator="equal"` and writes top 10's `filterVal`, the average's
+  `val` and a period's `val` and `maxVal`, kept in a new
+  `ColumnFilter::bounds` when rows are filtered and read back from
+  files. Every sheet now hides Excel's rows and saves the
+  `<filterColumn>` Excel wrote, byte for byte
+  (`autofilter_conditions_hide_the_rows_excel_hides_and_are_written_as_excel_writes_them`,
+  `numbers_meet_numbers_and_text_meets_text_as_in_excel`,
+  `periods_run_as_excel_writes_them`); Excel opens zcel's
+  `filters-new.xlsx` cleanly and `dump-content.ps1` (now listing filter
+  conditions) reads back each operator and criterion zcel set. Left: a
+  Custom Filter dialog, colour and icon filters from the menu, and the
+  relative periods checked against the rows Excel hides (their dates
+  move with today).
+- **S** ~~Rich text (M6): runs in wrapped cells change size, super and
+  subscripts are raised, a larger run makes the row taller.~~ Done
+  2026-11-15. Wrapped rich text is broken into lines by zcel
+  (`workbook/rich.rs`, `lay_out`) rather than by GPUI's paragraph, whose
+  runs cannot change size: each run is measured in its own size, a word
+  across runs (`H2O`) stays whole, and each line is as tall as its
+  tallest run, a raised or lowered run 15% taller. Super- and subscripts
+  are drawn at seven tenths, raised half the run's size and lowered 0.18
+  of it, as measured on Excel's pictures of the cells. Rows fit to rich
+  text by the same lines (`GridState::fit_rows`), also when it does not
+  wrap but has a run of its own size or a script
+  (`Book::tall_rich_cells`). Comparing with Excel showed every fitted
+  row 3 points too tall, rich or not: a row was its lines plus 4 pixels
+  of padding, where Excel's is its lines (four lines of Calibri 11 are
+  60 points, one is the default 15), and wrapped plain text was drawn
+  with GPUI's line spacing, wider than it was measured, so its first
+  line was cut off. Both now follow Excel. Excel made `rich-runs.xlsx`
+  and fitted its rows (`Rows.AutoFit`, read back as `RowHeight`): runs
+  of 16, 18 and 20 points, scripts at 11 and 18, and wrapped runs. zcel
+  showing it on the same screen, measured from a screenshot, fitted 27,
+  17.5, 17.5, 24.5, 22, 60, 69.5, 72 and 32.5 points where Excel fitted
+  26, 16.5, 16.5, 23.5, 21, 58, 67, 69.5 and 32
+  (`one_line_rows_grow_with_their_runs_as_excels_do`,
+  `a_larger_run_makes_its_line_taller_and_takes_more_room`,
+  `scripts_are_smaller_and_their_line_a_little_taller`,
+  `rich_text_with_larger_or_raised_runs_fits_its_row`). Left: zcel's
+  lines run about 4% taller than Excel's, wrapped runs break where
+  zcel's fonts end a line, and Excel's AutoFit sometimes counts a line
+  more than it draws, which zcel does not copy.
 
 ### 0.2-C. Engine and performance
 

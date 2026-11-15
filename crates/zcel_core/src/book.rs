@@ -54,8 +54,8 @@ pub use drawings::{
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
 pub use filter::{
-    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, FilterScope,
-    FilterSnapshot, SortState,
+    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterOp,
+    FilterScope, FilterSnapshot, SortState,
 };
 pub use insert_cells::InsertCells;
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};

@@ -83,6 +83,16 @@ impl RichText {
             && self.runs.iter().all(|r| r.font.is_none())
     }
 
+    /// Whether a run can make the text's line taller than its cell's font
+    /// does: one with a size of its own, or raised or lowered.
+    pub fn has_tall_runs(&self) -> bool {
+        self.runs.iter().any(|run| {
+            run.font
+                .as_ref()
+                .is_some_and(|f| f.size.is_some() || f.vert_align != VertAlign::Baseline)
+        })
+    }
+
     /// The runs with byte ranges into [`RichText::text`].
     pub fn spans(&self) -> Vec<(std::ops::Range<usize>, Option<&RunFont>)> {
         let mut at = 0;

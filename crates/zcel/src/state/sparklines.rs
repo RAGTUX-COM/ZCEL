@@ -81,6 +81,61 @@ impl GridState {
         cleared
     }
 
+    /// The group whose options the Sparkline Options dialog shows: that
+    /// of the active cell's sparkline, else of the first in the
+    /// selection.
+    pub fn selected_sparkline_group(&self) -> Option<SparklineGroup> {
+        let sheet = self.sheet;
+        let group = self
+            .book
+            .sparkline_group_at(sheet, self.active())
+            .or_else(|| {
+                self.book
+                    .sparklines(sheet)?
+                    .in_range(self.selection())
+                    .next()
+                    .map(|(g, _)| g)
+            })?;
+        Some(group.clone())
+    }
+
+    /// Gives the groups of the selected sparklines `looks` (all but its
+    /// sparklines), as Excel's Sparkline tab does, as one undoable step.
+    /// A date range must be a range of cells as many as each sparkline
+    /// reads.
+    pub fn set_sparkline_looks(&mut self, looks: &SparklineGroup) -> Result<bool, String> {
+        if !self.commit() {
+            return Ok(false);
+        }
+        let sheet = self.sheet;
+        if let Some(dates) = &looks.date_axis {
+            let reads = |f: &str| self.book.chart_formula_reads_cells(sheet, f);
+            if !reads(dates) {
+                return Err(format!(
+                    "\u{201c}{dates}\u{201d} is not a range of cells for the dates"
+                ));
+            }
+            let count = |f: &str| self.book.chart_formula_cell_count(sheet, f);
+            let wanted = count(dates);
+            let selection = self.selection();
+            let mismatched = self.book.sparklines(sheet).is_some_and(|s| {
+                s.in_range(selection)
+                    .any(|(g, _)| g.sparklines.iter().any(|s| count(&s.formula) != wanted))
+            });
+            if mismatched {
+                return Err(
+                    "The date range must have as many cells as each sparkline reads".to_owned(),
+                );
+            }
+        }
+        let before = self.book.sparkline_snapshot();
+        let set = self
+            .book
+            .set_sparkline_looks(sheet, self.selection(), looks);
+        self.record_sparklines(before);
+        Ok(set)
+    }
+
     fn record_sparklines(&mut self, before: SparklineSnapshot) {
         self.record_sparklines_since(before, self.undo.len());
     }
@@ -165,5 +220,40 @@ mod tests {
         state.select(at("C9"), true);
         state.insert_sparklines(SparklineKind::WinLoss).unwrap();
         assert_eq!(cells(&state).last().unwrap().1, "'Q1 data'!A9:C9");
+    }
+
+    #[test]
+    fn options_go_to_the_selected_groups_and_a_date_range_must_fit() {
+        let mut state = GridState::new(Book::new());
+        state.select(at("B2"), false);
+        state.select(at("D3"), true);
+        state.insert_sparklines(SparklineKind::Line).unwrap();
+        state.select(at("A1"), false);
+        assert_eq!(state.selected_sparkline_group(), None);
+        // The active cell's group, or the first in the selection.
+        state.select(at("E3"), true);
+        let mut looks = state.selected_sparkline_group().unwrap();
+        assert_eq!(looks.sparklines.len(), 2);
+
+        looks.kind = SparklineKind::Column;
+        looks.markers = true;
+        looks.date_axis = Some("Sheet1!B1:D1".to_owned());
+        assert_eq!(state.set_sparkline_looks(&looks), Ok(true));
+        let group = state.selected_sparkline_group().unwrap();
+        assert_eq!(group.kind, SparklineKind::Column);
+        assert!(group.markers);
+        assert_eq!(group.date_axis.as_deref(), Some("Sheet1!B1:D1"));
+        assert_eq!(group.sparklines.len(), 2, "the sparklines stay");
+
+        // Dates must be cells, as many as each sparkline reads.
+        looks.date_axis = Some("Sheet1!B1:E1".to_owned());
+        assert!(state.set_sparkline_looks(&looks).is_err());
+        looks.date_axis = Some("SUM(1)".to_owned());
+        assert!(state.set_sparkline_looks(&looks).is_err());
+
+        state.undo();
+        let group = state.selected_sparkline_group().unwrap();
+        assert_eq!(group.kind, SparklineKind::Line);
+        assert_eq!(group.date_axis, None);
     }
 }

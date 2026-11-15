@@ -663,6 +663,16 @@ impl Book {
             .is_some_and(|ranges| !ranges.is_empty())
     }
 
+    /// How many cells the ranges of a chart formula hold; 0 for one that
+    /// reads no cells.
+    pub fn chart_formula_cell_count(&self, sheet: SheetId, formula: &str) -> u64 {
+        self.chart_ranges(sheet, formula)
+            .unwrap_or_default()
+            .iter()
+            .map(|(_, r)| u64::from(r.rows()) * u64::from(r.cols()))
+            .sum()
+    }
+
     /// A chart of `kind` drawing the cells of `range` on `sheet`, with its
     /// series found as Excel finds them: a first row of text holds the
     /// series' names and a first column of text (or dates) their
