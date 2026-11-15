@@ -268,6 +268,162 @@ impl Book {
             })
     }
 
+    /// The table's columns over `row`.
+    fn row_of(t: &Table, row: u32) -> CellRange {
+        CellRange::new(
+            CellRef::new(row, t.range.start.col),
+            CellRef::new(row, t.range.end.col),
+        )
+    }
+
+    /// Where the header row of the table called `name` goes when it is
+    /// shown: `None` when the row above is free to take, else the cells to
+    /// insert (see [`Book::plan_insert_cells`]) at the table's first row,
+    /// which moves the table down a row with the cells below it, as Excel
+    /// does.
+    pub fn plan_header_room(&self, name: &str) -> Result<Option<CellRange>, TableError> {
+        let t = self.table_copy(name)?;
+        if t.header_rows > 0 {
+            return Ok(None);
+        }
+        if let Some(row) = t.range.start.row.checked_sub(1)
+            && self.row_free(t.sheet, Self::row_of(&t, row), name)
+        {
+            return Ok(None);
+        }
+        let band = Self::row_of(&t, t.range.start.row);
+        self.plan_insert_cells(t.sheet, band)?;
+        Ok(Some(band))
+    }
+
+    /// Where the totals row of the table called `name` goes when it is
+    /// shown. As in Excel, the cells under the table move down a row to
+    /// make room, even when that row is empty: this returns the cells to
+    /// insert. When they cannot move (a merged cell or a table across the
+    /// table's columns below, or no room at the sheet's end), an empty row
+    /// under the table is taken as it is (`None`).
+    pub fn plan_totals_room(&self, name: &str) -> Result<Option<CellRange>, TableError> {
+        let t = self.table_copy(name)?;
+        if t.totals_rows > 0 {
+            return Ok(None);
+        }
+        self.room_under(&t, t.range.end.row + 1)
+    }
+
+    /// Where a data row added to the end of the table called `name` goes,
+    /// as Tab from its last cell adds one: the cells from the totals row
+    /// (or the row under the table) down move a row, or without a totals
+    /// row an empty row under it is taken as it is. See
+    /// [`Book::plan_totals_room`].
+    pub fn plan_new_row_room(&self, name: &str) -> Result<Option<CellRange>, TableError> {
+        let t = self.table_copy(name)?;
+        self.room_under(&t, t.range.end.row + 1 - t.totals_rows)
+    }
+
+    fn room_under(&self, t: &Table, row: u32) -> Result<Option<CellRange>, TableError> {
+        if row >= MAX_ROWS {
+            return Err(TableError::NoRoom);
+        }
+        let band = Self::row_of(t, row);
+        match self.plan_insert_cells(t.sheet, band) {
+            Ok(_) => Ok(Some(band)),
+            Err(_) if row > t.range.end.row && self.row_free(t.sheet, band, &t.name) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The table on `sheet` that a paste into `dest` grows, as Excel's
+    /// tables grow: a paste within a table's columns reaching past its last
+    /// row (one without a totals row) adds the rows it reaches, with the
+    /// calculated columns' formulas filled in, and one just right of a
+    /// table and within its rows adds the columns. `None` when the paste
+    /// is not next to a table, brought nothing to the new cells, or would
+    /// take in another table or merged cells.
+    pub fn plan_paste_growth(
+        &self,
+        sheet: SheetId,
+        dest: CellRange,
+    ) -> Option<(Table, Vec<TableInput>)> {
+        let free = |name: &str, range: CellRange| {
+            !self.inputs_in(sheet, range).is_empty()
+                && self.merges_in(sheet, range).next().is_none()
+                && !self
+                    .tables_on(sheet)
+                    .any(|o| o.name != name && o.range.intersection(&range).is_some())
+        };
+        for table in self.tables_on(sheet) {
+            let r = table.range;
+            let under = table.totals_rows == 0
+                && r.start.row <= dest.start.row
+                && dest.start.row <= r.end.row + 1
+                && dest.end.row > r.end.row
+                && r.start.col <= dest.start.col
+                && dest.end.col <= r.end.col;
+            let beside = dest.start.col == r.end.col + 1
+                && r.start.row <= dest.start.row
+                && dest.end.row <= r.end.row;
+            if under {
+                let added = CellRange::new(
+                    CellRef::new(r.end.row + 1, r.start.col),
+                    CellRef::new(dest.end.row, r.end.col),
+                );
+                if !free(&table.name, added) {
+                    return None;
+                }
+                let mut t = table.clone();
+                t.range.end.row = dest.end.row;
+                let mut inputs = Vec::new();
+                for i in 0..t.columns.len() {
+                    let Some(src) = self.calculated_formula(table, i) else {
+                        continue;
+                    };
+                    let col = r.start.col + i as u32;
+                    for row in added.start.row..=added.end.row {
+                        let cell = CellRef::new(row, col);
+                        if !self.is_occupied(sheet, cell) {
+                            inputs.push((cell, format!("={src}")));
+                        }
+                    }
+                }
+                return Some((t, inputs));
+            }
+            if beside {
+                let added = CellRange::new(
+                    CellRef::new(r.start.row, dest.start.col),
+                    CellRef::new(r.end.row, dest.end.col),
+                );
+                if dest.end.col >= MAX_COLS || !free(&table.name, added) {
+                    return None;
+                }
+                let mut t = table.clone();
+                let mut inputs = Vec::new();
+                for col in dest.start.col..=dest.end.col {
+                    let names: Vec<String> = t.columns.iter().map(|c| c.name.clone()).collect();
+                    let header = CellRef::new(r.start.row, col);
+                    let shown = (t.header_rows > 0)
+                        .then(|| self.display(sheet, header))
+                        .flatten()
+                        .unwrap_or_default();
+                    let name = if shown.trim().is_empty() {
+                        fresh_column_name(&names, names.len() + 1)
+                    } else {
+                        unique_column_name(&shown, &names)
+                    };
+                    if t.header_rows > 0 && shown != name {
+                        inputs.push((header, text_input(&name)));
+                    }
+                    t.columns.push(TableColumn {
+                        name,
+                        ..TableColumn::default()
+                    });
+                    t.range.end.col = col;
+                }
+                return Some((t, inputs));
+            }
+        }
+        None
+    }
+
     /// The table with its header row shown or hidden, and the cells that
     /// go with it: shown, the column names go in the row above the data
     /// (which must be free); hidden, the header cells are cleared.

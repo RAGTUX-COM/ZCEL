@@ -1280,6 +1280,44 @@ pub fn adjust_references(
     edit: &LineEdit,
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
 ) -> String {
+    adjust_references_where(src, edit, on_edited_sheet, &|_| true)
+}
+
+/// Rewrites formula text (without its `=`) for cells inserted in some
+/// lanes only, as Excel's Insert Cells does: `edit` inserts along its axis,
+/// and only references whose cells lie within `lanes` (columns, for rows
+/// inserted) move or grow; the rest read what they read. With `cut`, the
+/// references wholly within the lanes from the inserted cells to line
+/// `cut` are left as they are, for a cut and paste of those cells to move.
+pub fn insert_cells_references(
+    src: &str,
+    edit: &LineEdit,
+    on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
+    lanes: (u32, u32),
+    cut: Option<u32>,
+) -> String {
+    let across = |at: CellRef| match edit.axis {
+        crate::Axis::Rows => at.col,
+        crate::Axis::Cols => at.row,
+    };
+    adjust_references_where(src, edit, on_edited_sheet, &|range| {
+        let (lo, hi) = (across(range.start), across(range.end));
+        let (a, b) = (edit.axis.of(range.start), edit.axis.of(range.end));
+        lanes.0 <= lo
+            && hi <= lanes.1
+            && !range.is_whole_columns()
+            && !range.is_whole_rows()
+            && cut.is_none_or(|cut| !(edit.start <= a && b <= cut))
+    })
+}
+
+/// [`adjust_references`] for the references `keep` accepts.
+fn adjust_references_where(
+    src: &str,
+    edit: &LineEdit,
+    on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
+    keep: &dyn Fn(CellRange) -> bool,
+) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
@@ -1295,7 +1333,7 @@ pub fn adjust_references(
             i += 1;
             continue;
         };
-        if !on_edited_sheet(sheet) {
+        if !on_edited_sheet(sheet) || !keep(reference.range()) {
             i = last + 1;
             continue;
         }
