@@ -1,5 +1,6 @@
 //! Copy, cut and paste: what a copy remembers (inputs, values, styles,
-//! number formats, merges, validation and column widths), pasting it
+//! number formats, merges, validation, notes, sparklines and column
+//! widths), pasting it
 //! whole or in part (Paste Special), tiling it over a larger selection,
 //! and moving the references of a cut along with its cells.
 
@@ -8,10 +9,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
-    Axis, CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, NumberFormat,
-    SheetId, StylePatch, ValidationRule, delimited,
+    Axis, CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, Note,
+    NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule, delimited,
 };
 
+use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
 use super::{Change, GridState, MAX_TILED_EDITS, SizeStep};
@@ -47,6 +49,13 @@ pub struct Clip {
     pub(super) validations: Vec<ValidationRule>,
     /// The runs of copied cells holding rich text, which pasting brings.
     pub(super) rich: Vec<(CellRef, zcel_core::RichText)>,
+    /// The notes and threaded comments on the copied cells.
+    pub(super) notes: Vec<(CellRef, Note)>,
+    /// The sparklines in the copied cells, by group.
+    pub(super) sparklines: Vec<SparklineGroup>,
+    /// The name of the sheet copied from as it was then, which the
+    /// sparklines' ranges name.
+    pub(super) sheet_name: String,
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -85,6 +94,9 @@ impl Clip {
             text: text.to_owned(),
             validations: Vec::new(),
             rich: Vec::new(),
+            notes: Vec::new(),
+            sparklines: Vec::new(),
+            sheet_name: String::new(),
         }
     }
 
@@ -100,6 +112,8 @@ impl Clip {
         self.cut = false;
         self.verbatim = false;
         self.merges.clear();
+        // Their ranges name sheets of the other book.
+        self.sparklines.clear();
         self
     }
 
@@ -143,6 +157,14 @@ impl Clip {
                 .iter()
                 .map(|(at, r)| (flip(*at), r.clone()))
                 .collect(),
+            notes: self
+                .notes
+                .iter()
+                .map(|(at, n)| (flip(*at), n.clone()))
+                .collect(),
+            // Excel will not paste sparklines turned.
+            sparklines: Vec::new(),
+            sheet_name: self.sheet_name.clone(),
         }
     }
 }
@@ -217,6 +239,11 @@ impl PasteWhat {
     }
 
     fn merges(self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    /// Notes and sparklines come only with everything, as in Excel.
+    fn objects(self) -> bool {
         matches!(self, Self::All)
     }
 }
@@ -454,6 +481,9 @@ impl GridState {
             text: text.clone(),
             validations: book.validations_in(sheet, source),
             rich,
+            notes: book.notes_in(sheet, source),
+            sparklines: book.sparkline_groups_in(sheet, source),
+            sheet_name: book.sheet_name(sheet).to_owned(),
         });
         text
     }
@@ -536,6 +566,13 @@ impl GridState {
         };
         if !insert {
             self.delete();
+            // The deleted cells' notes and sparklines go with them.
+            let (notes, sparklines) = (NoteStep::capture(self), self.book.sparkline_snapshot());
+            let len = self.undo.len();
+            self.book.take_notes(self.sheet, s);
+            self.book.clear_sparklines(self.sheet, s);
+            self.record_notes(notes, len);
+            self.record_sparklines_since(sparklines, len);
         }
         let has_data = match axis {
             Axis::Rows => block.start.row <= used.end.row,
@@ -584,6 +621,7 @@ impl GridState {
                     first.validation = first.validation.or(step.validation);
                     first.links = first.links.or(step.links);
                     first.notes = first.notes.or(step.notes);
+                    first.sparklines = first.sparklines.or(step.sparklines);
                     first.size = first.size.or(step.size);
                     first
                 }
@@ -753,6 +791,9 @@ impl GridState {
                 change.edits = inverse;
             }
         }
+        if special.what.objects() && self.refusal_count() == refusals {
+            self.paste_objects(&clip, dest, &origins, special, undo_len);
+        }
         if special.what.validation() {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
@@ -765,6 +806,71 @@ impl GridState {
         }
         self.scroll_into_view(dest.start);
         Ok(())
+    }
+
+    /// The notes and sparklines a paste brings, as part of its step (the
+    /// one pushed since the stack was `undo_len` long). As in Excel, the
+    /// notes in the pasted area go, unless blanks are skipped and nothing
+    /// lands on them, and so do its sparklines; a cut moves the notes and
+    /// sparklines of its cells, and sparklines anywhere reading them follow.
+    /// Text from elsewhere brings none and leaves the cells' own.
+    fn paste_objects(
+        &mut self,
+        clip: &Clip,
+        dest: CellRange,
+        origins: &[CellRef],
+        special: &PasteSpecial,
+        undo_len: usize,
+    ) {
+        if clip.sheet.is_none() && clip.notes.is_empty() && clip.sparklines.is_empty() {
+            return;
+        }
+        let sheet = self.sheet;
+        let notes = NoteStep::capture(self);
+        let sparklines = self.book.sparkline_snapshot();
+        match clip.sheet {
+            Some(from) if clip.cut => {
+                let moved = self.book.take_notes(from, clip.source);
+                let delta = (
+                    i64::from(dest.start.row) - i64::from(clip.source.start.row),
+                    i64::from(dest.start.col) - i64::from(clip.source.start.col),
+                );
+                self.book
+                    .paste_notes(sheet, dest, &moved, &[delta], false, false);
+                self.book
+                    .move_sparklines(from, clip.source, sheet, dest.start);
+            }
+            from => {
+                let offsets: Vec<(i64, i64)> = origins
+                    .iter()
+                    .map(|o| {
+                        (
+                            i64::from(o.row) - i64::from(clip.source.start.row),
+                            i64::from(o.col) - i64::from(clip.source.start.col),
+                        )
+                    })
+                    .collect();
+                self.book.paste_notes(
+                    sheet,
+                    dest,
+                    &clip.notes,
+                    &offsets,
+                    special.skip_blanks,
+                    true,
+                );
+                if from.is_some() {
+                    self.book.paste_sparklines(
+                        sheet,
+                        dest,
+                        Some(&clip.sheet_name),
+                        &clip.sparklines,
+                        &offsets,
+                    );
+                }
+            }
+        }
+        self.record_notes(notes, undo_len);
+        self.record_sparklines_since(sparklines, undo_len);
     }
 
     /// The inputs a paste writes: each tile's cells placed from its
@@ -1039,6 +1145,186 @@ mod tests {
         s.undo();
         assert_eq!(s.input(at("C1")), None);
         assert!(!s.style_at(at("C1")).bold);
+    }
+
+    /// The sparklines of the current sheet as (cell, range read), group
+    /// by group.
+    fn sparklines(s: &GridState) -> Vec<Vec<(String, String)>> {
+        s.book
+            .sparklines(s.sheet())
+            .unwrap()
+            .groups()
+            .iter()
+            .map(|g| {
+                g.sparklines
+                    .iter()
+                    .map(|l| (l.at.to_string(), l.formula.clone()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn note(s: &GridState, cell: &str) -> Option<String> {
+        s.note_at(at(cell)).map(|n| n.text.clone())
+    }
+
+    fn saved_and_loaded(s: &GridState, name: &str) -> Book {
+        let path = std::env::temp_dir().join(format!("zcel-{name}-{}.xlsx", std::process::id()));
+        zcel_io::save(&s.book, s.sheet(), &path).unwrap();
+        let loaded = zcel_io::load(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(loaded.report.is_empty(), "{:?}", loaded.report.summary());
+        loaded.book
+    }
+
+    /// A1:C1 numbers, a note on A1, a thread with a reply on B1, and a
+    /// sparkline in D1 reading A1:C1.
+    fn with_objects() -> GridState {
+        let mut s = state();
+        for (cell, input) in [("A1", "1"), ("B1", "3"), ("C1", "2")] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.select(at("A1"), false);
+        s.set_note("First").unwrap();
+        s.select(at("B1"), false);
+        s.start_thread("Why?").unwrap();
+        s.reply_to_thread("Because.").unwrap();
+        select(&mut s, "A1", "C1");
+        s.insert_sparklines(zcel_core::SparklineKind::Line).unwrap();
+        s
+    }
+
+    #[test]
+    fn a_paste_brings_notes_and_sparklines_and_undoes_with_them() {
+        let mut s = with_objects();
+        s.select(at("A4"), false);
+        s.set_note("Old").unwrap();
+        s.select(at("E4"), false);
+        s.set_note("Beside").unwrap();
+        select(&mut s, "A1", "D1");
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+        s.select(at("A4"), false);
+        s.paste(None);
+        assert_eq!(note(&s, "A4").as_deref(), Some("First"), "Old is replaced");
+        assert_eq!(
+            note(&s, "E4").as_deref(),
+            Some("Beside"),
+            "outside the paste"
+        );
+        let (thread, copy) = (s.note_at(at("B1")).unwrap(), s.note_at(at("B4")).unwrap());
+        assert!(copy.threaded);
+        assert_eq!(copy.replies[0].text, "Because.");
+        assert_ne!(copy.meta.id, thread.meta.id, "a new thread");
+        assert_eq!(
+            sparklines(&s),
+            [
+                vec![("D1".to_owned(), "Sheet1!A1:C1".to_owned())],
+                vec![("D4".to_owned(), "Sheet1!A4:C4".to_owned())],
+            ]
+        );
+
+        // Values alone bring neither, and leave those there.
+        s.select(at("A7"), false);
+        s.try_paste_from(clip.clone(), None, &PasteSpecial::values())
+            .unwrap();
+        assert_eq!(note(&s, "A7"), None);
+        assert_eq!(sparklines(&s).len(), 2);
+        s.select(at("A4"), false);
+        s.try_paste_from(clip.clone(), None, &PasteSpecial::formats())
+            .unwrap();
+        assert_eq!(note(&s, "A4").as_deref(), Some("First"));
+        s.undo();
+        s.undo();
+
+        // Saved and opened again, the copies are there.
+        let again = saved_and_loaded(&s, "paste-objects");
+        let sheet = again.first_sheet();
+        assert_eq!(again.note_at(sheet, at("A4")).unwrap().text, "First");
+        let thread = again.note_at(sheet, at("B4")).unwrap();
+        assert!(thread.threaded && thread.replies.len() == 1);
+        assert_ne!(
+            thread.meta.id,
+            again.note_at(sheet, at("B1")).unwrap().meta.id
+        );
+        let read: Vec<_> = again
+            .sparklines(sheet)
+            .unwrap()
+            .groups()
+            .iter()
+            .flat_map(|g| g.sparklines.iter().map(|l| l.formula.clone()))
+            .collect();
+        assert_eq!(read, ["Sheet1!A1:C1", "Sheet1!A4:C4"]);
+
+        // One undo takes the paste back, notes and sparklines and all.
+        s.undo();
+        assert_eq!(note(&s, "A4").as_deref(), Some("Old"));
+        assert_eq!(note(&s, "B4"), None);
+        assert_eq!(s.input(at("A4")), None);
+        assert_eq!(sparklines(&s).len(), 1);
+        s.redo();
+        assert_eq!(note(&s, "A4").as_deref(), Some("First"));
+        assert_eq!(sparklines(&s).len(), 2);
+
+        // On another sheet the sparkline reads that sheet, as in Excel; a
+        // turned paste brings the notes turned but no sparklines, which
+        // Excel will not turn.
+        s.add_sheet();
+        s.select(at("A2"), false);
+        s.try_paste_from(clip.clone(), None, &PasteSpecial::default())
+            .unwrap();
+        assert_eq!(
+            sparklines(&s),
+            [vec![("D2".to_owned(), "Sheet2!A2:C2".to_owned())]]
+        );
+        assert_eq!(note(&s, "A2").as_deref(), Some("First"));
+        s.select(at("F1"), false);
+        s.try_paste_from(clip, None, &PasteSpecial::transposed())
+            .unwrap();
+        assert_eq!(note(&s, "F2").as_deref(), Some("Why?"));
+        assert_eq!(sparklines(&s).len(), 1);
+    }
+
+    #[test]
+    fn a_cut_moves_notes_and_sparklines_and_their_ranges_follow() {
+        let mut s = with_objects();
+        select(&mut s, "A1", "D1");
+        s.copy(true).unwrap();
+        s.select(at("B6"), false);
+        s.paste(None);
+        assert_eq!(note(&s, "A1"), None);
+        assert_eq!(note(&s, "B6").as_deref(), Some("First"));
+        assert!(s.note_at(at("C6")).unwrap().threaded);
+        assert_eq!(
+            sparklines(&s),
+            [vec![("E6".to_owned(), "Sheet1!B6:D6".to_owned())]]
+        );
+        let again = saved_and_loaded(&s, "cut-objects");
+        let sheet = again.first_sheet();
+        assert_eq!(again.note_at(sheet, at("B6")).unwrap().text, "First");
+        assert_eq!(again.notes(sheet).unwrap().len(), 2);
+        s.undo();
+        assert_eq!(note(&s, "A1").as_deref(), Some("First"));
+        assert_eq!(note(&s, "B6"), None);
+        assert_eq!(
+            sparklines(&s),
+            [vec![("D1".to_owned(), "Sheet1!A1:C1".to_owned())]]
+        );
+
+        // Dragging a block moves them too; deleting cells shifting up
+        // takes the deleted cells' notes and sparklines.
+        select(&mut s, "A1", "D1");
+        s.move_selection(at("A3"), false).unwrap();
+        assert_eq!(note(&s, "A3").as_deref(), Some("First"));
+        assert_eq!(sparklines(&s)[0][0].0, "D3");
+        s.select(at("A3"), false);
+        s.select(at("D3"), true);
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert!(s.book.notes(s.sheet()).unwrap().is_empty());
+        assert!(s.book.sparklines(s.sheet()).unwrap().is_empty());
+        s.undo();
+        assert_eq!(note(&s, "A3").as_deref(), Some("First"));
+        assert_eq!(sparklines(&s)[0][0].0, "D3");
     }
 
     #[test]

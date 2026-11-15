@@ -82,7 +82,20 @@ impl GridState {
     }
 
     fn record_sparklines(&mut self, before: SparklineSnapshot) {
+        self.record_sparklines_since(before, self.undo.len());
+    }
+
+    /// Makes a change to sparklines (from `before`) undoable: as part of
+    /// the step pushed since the undo stack was `undo_len` long, or as a
+    /// step of its own. Does nothing if the sparklines did not change.
+    pub(super) fn record_sparklines_since(&mut self, before: SparklineSnapshot, undo_len: usize) {
         if self.book.sparkline_snapshot() == before {
+            return;
+        }
+        if self.undo.len() > undo_len
+            && let Some(change) = self.undo.last_mut()
+        {
+            change.sparklines = Some(SparklineStep(before));
             return;
         }
         self.revision += 1;

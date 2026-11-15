@@ -66,6 +66,10 @@ pull request to build its artefacts regardless.
   pictures, and its charts and sparklines read the copy where they read
   the original, as in Excel. Deleting a sheet no longer leaves its
   drawing and charts in the saved file.
+- Notes and threaded comments are no longer left behind by copy, cut and
+  paste or by sorting, nor sparklines by copy, cut and paste or fills:
+  they come with their cells as in Excel, sparkline ranges shifting as a
+  copied formula's references do, and each undoes in one step.
 
 ## [0.1.0] - 2026-11-14
 

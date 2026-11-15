@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::Book;
 use crate::chart::{Mark, Source};
-use crate::{CellRange, CellRef, Color, LineEdit, SheetId, formula};
+use crate::{CellRange, CellRef, Color, LineEdit, MAX_COLS, MAX_ROWS, SheetId, formula};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SparklineKind {
@@ -159,6 +159,28 @@ impl Sparklines {
             })
     }
 
+    /// The groups of the sparklines in `range`, each holding only those,
+    /// in the order of the groups.
+    fn groups_in(&self, range: CellRange) -> Vec<SparklineGroup> {
+        let mut found: BTreeMap<u32, SparklineGroup> = BTreeMap::new();
+        let last = CellRef::new(range.end.row, u32::MAX);
+        for (at, (g, i)) in self.by_cell.range(CellRef::new(range.start.row, 0)..=last) {
+            if !range.contains_col(at.col) {
+                continue;
+            }
+            let group = &self.groups[*g as usize];
+            found
+                .entry(*g)
+                .or_insert_with(|| SparklineGroup {
+                    sparklines: Vec::new(),
+                    ..(**group).clone()
+                })
+                .sparklines
+                .push(group.sparklines[*i as usize].clone());
+        }
+        found.into_values().collect()
+    }
+
     /// The groups with `change` made to each; one left without sparklines
     /// goes.
     fn map(&self, change: impl Fn(&SparklineGroup) -> SparklineGroup) -> Self {
@@ -171,6 +193,21 @@ impl Sparklines {
                 .collect(),
         )
     }
+}
+
+/// The range a sparkline copied `(rows, cols)` away reads, shifted as a
+/// copied formula's references are; `None` when it would leave the sheet,
+/// as Excel then leaves the copy out of the file.
+fn shifted(formula: &str, rows: i64, cols: i64) -> Option<String> {
+    let moved = formula::shift_references(formula, rows, cols);
+    (!moved.contains("#REF!")).then_some(moved)
+}
+
+/// `at` moved `(rows, cols)`, if it stays on the sheet.
+fn offset(at: CellRef, (rows, cols): (i64, i64)) -> Option<CellRef> {
+    let row = u32::try_from(i64::from(at.row) + rows).ok()?;
+    let col = u32::try_from(i64::from(at.col) + cols).ok()?;
+    (row < MAX_ROWS && col < MAX_COLS).then(|| CellRef::new(row, col))
 }
 
 /// Every sheet's sparklines, kept to undo a change to them.
@@ -228,6 +265,195 @@ impl Book {
             g
         });
         true
+    }
+
+    /// The sparklines drawn in the cells of `range`, as groups holding
+    /// only those, for a copy.
+    pub fn sparkline_groups_in(&self, sheet: SheetId, range: CellRange) -> Vec<SparklineGroup> {
+        self.sparklines(sheet)
+            .map(|s| s.groups_in(range))
+            .unwrap_or_default()
+    }
+
+    /// Pastes copied sparklines (from [`Book::sparkline_groups_in`]) into
+    /// `dest`, once for each of `offsets` (rows and columns from where each
+    /// was), as Excel's Paste does: the sparklines in `dest` go first, and
+    /// each copied group comes again as one new group. The range each copy
+    /// reads shifts as a copied formula's references do; a copy whose
+    /// range would leave the sheet is left out. Copied from the sheet
+    /// named `from` onto another, the ranges that read `from` read the
+    /// sheet pasted on instead, as Excel has it.
+    pub fn paste_sparklines(
+        &mut self,
+        sheet: SheetId,
+        dest: CellRange,
+        from: Option<&str>,
+        groups: &[SparklineGroup],
+        offsets: &[(i64, i64)],
+    ) {
+        if self.grid(sheet).is_none() {
+            return;
+        }
+        let here = self.sheet_name(sheet).to_owned();
+        let elsewhere = from.filter(|name| !name.eq_ignore_ascii_case(&here));
+        self.clear_sparklines(sheet, dest);
+        for group in groups {
+            let sparklines: Vec<Sparkline> = offsets
+                .iter()
+                .flat_map(|&(rows, cols)| {
+                    let here = &here;
+                    group.sparklines.iter().filter_map(move |s| {
+                        let formula = shifted(&s.formula, rows, cols)?;
+                        let formula = match elsewhere {
+                            Some(old) => {
+                                formula::rename_sheet_references(&formula, old, Some(here))
+                            }
+                            None => formula,
+                        };
+                        Some(Sparkline {
+                            at: offset(s.at, (rows, cols))?,
+                            formula,
+                        })
+                    })
+                })
+                .collect();
+            if !sparklines.is_empty() {
+                self.add_sparkline_group(
+                    sheet,
+                    SparklineGroup {
+                        sparklines,
+                        ..group.clone()
+                    },
+                );
+            }
+        }
+    }
+
+    /// Fills sparklines from `source` into `dest` beside it, down (or up)
+    /// when `vertical`, else across, as Excel's fills do: each cell of
+    /// `dest` takes the sparkline of the source cell it repeats, joining
+    /// that sparkline's group with its range shifted, and loses its own
+    /// sparkline when that cell has none.
+    pub fn fill_sparklines(
+        &mut self,
+        sheet: SheetId,
+        source: CellRange,
+        dest: CellRange,
+        vertical: bool,
+    ) {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return;
+        };
+        let current = &grid.sparklines;
+        let from: Vec<(usize, Sparkline)> = current
+            .by_cell
+            .iter()
+            .filter(|(at, _)| source.contains(**at))
+            .map(|(_, (g, i))| {
+                let g = *g as usize;
+                (g, current.groups[g].sparklines[*i as usize].clone())
+            })
+            .collect();
+        if from.is_empty() && current.in_range(dest).next().is_none() {
+            return;
+        }
+        let mut groups: Vec<SparklineGroup> = current
+            .groups
+            .iter()
+            .map(|g| {
+                let mut g = (**g).clone();
+                g.sparklines.retain(|s| !dest.contains(s.at));
+                g
+            })
+            .collect();
+        let line = |at: CellRef| i64::from(if vertical { at.row } else { at.col });
+        let len = line(source.end) - line(source.start) + 1;
+        let (d0, d1) = (line(dest.start), line(dest.end));
+        for (g, sparkline) in from {
+            // The first line of `dest` that repeats this sparkline's, then
+            // every `len` lines on.
+            let own = line(sparkline.at);
+            let first = own + (d0 - own).div_euclid(len) * len;
+            let first = if first < d0 { first + len } else { first };
+            let mut to = first;
+            while to <= d1 {
+                let delta = if vertical {
+                    (to - own, 0)
+                } else {
+                    (0, to - own)
+                };
+                if let (Some(at), Some(formula)) = (
+                    offset(sparkline.at, delta),
+                    shifted(&sparkline.formula, delta.0, delta.1),
+                ) {
+                    groups[g].sparklines.push(Sparkline { at, formula });
+                }
+                to += len;
+            }
+        }
+        grid.sparklines = Sparklines::new(
+            groups
+                .into_iter()
+                .filter(|g| !g.sparklines.is_empty())
+                .map(Arc::new)
+                .collect(),
+        );
+    }
+
+    /// Moves sparklines with cells cut from `source` on `from` and pasted
+    /// at `to` on `sheet`, as Excel does: ranges anywhere that read only
+    /// cut cells follow them, the sparklines in the cut cells move with
+    /// them on the same sheet (onto another sheet they stay, as in Excel),
+    /// and the sparklines where the cells land go.
+    pub fn move_sparklines(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        sheet: SheetId,
+        to: CellRef,
+    ) {
+        let delta = (
+            i64::from(to.row) - i64::from(source.start.row),
+            i64::from(to.col) - i64::from(source.start.col),
+        );
+        let Some(end) = offset(source.end, delta) else {
+            return;
+        };
+        if self.grid(from).is_none() || self.grid(sheet).is_none() {
+            return;
+        }
+        let dest = CellRange::new(to, end);
+        let from_name = self.sheet_name(from).to_owned();
+        let dest_name = self.sheet_name(sheet).to_owned();
+        let same = from == sheet;
+        // What lands takes the place of what was there.
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.sparklines = grid.sparklines.map(|g| {
+                let mut g = g.clone();
+                g.sparklines
+                    .retain(|s| !dest.contains(s.at) || same && source.contains(s.at));
+                g
+            });
+        }
+        self.rewrite_sparklines(&|on, sparkline| {
+            let at = match offset(sparkline.at, delta) {
+                Some(moved) if same && on == from && source.contains(sparkline.at) => moved,
+                _ => sparkline.at,
+            };
+            let on_source = |prefix: Option<&str>| match prefix {
+                None => on == from,
+                Some(name) => name.eq_ignore_ascii_case(&from_name),
+            };
+            let formula = formula::move_references(
+                &sparkline.formula,
+                &on_source,
+                source,
+                delta,
+                Some(&dest_name),
+                None,
+            );
+            Some(Sparkline { at, formula })
+        });
     }
 
     /// The numbers a sparkline reads, as of now: `None` where a cell
@@ -667,6 +893,204 @@ mod tests {
         assert!(book.sparklines(S).unwrap().is_empty());
         book.restore_sparklines(before);
         assert_eq!(only(&book).0, at("F2"));
+    }
+
+    fn placed(book: &Book, sheet: SheetId) -> Vec<Vec<(String, String)>> {
+        book.sparklines(sheet)
+            .unwrap()
+            .groups()
+            .iter()
+            .map(|g| {
+                g.sparklines
+                    .iter()
+                    .map(|s| (s.at.to_string(), s.formula.clone()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn pairs(cells: &[(&str, &str)]) -> Vec<(String, String)> {
+        cells
+            .iter()
+            .map(|(a, f)| ((*a).to_owned(), (*f).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn pasted_sparklines_read_ranges_shifted_as_formulas_are() {
+        let mut book = book();
+        let mut g = group(
+            SparklineKind::Column,
+            &[("F1", "Sheet1!A1:E1"), ("G1", "Sheet1!$A$1:$E$1")],
+        );
+        g.negative = true;
+        book.add_sparkline_group(S, g);
+        book.add_sparkline_group(S, group(SparklineKind::Line, &[("H3", "Sheet1!A9:B9")]));
+        let copied = book.sparkline_groups_in(S, CellRange::new(at("F1"), at("G1")));
+        assert_eq!(copied.len(), 1);
+        assert!(copied[0].negative, "the group's looks come along");
+
+        // Pasted twice down from F3: one new group, ranges shifted, the
+        // absolute one kept, the sparkline that was at H3 gone.
+        book.paste_sparklines(
+            S,
+            CellRange::new(at("F3"), at("H4")),
+            Some("Sheet1"),
+            &copied,
+            &[(2, 0), (3, 0)],
+        );
+        let groups = placed(&book, S);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(
+            groups[1],
+            pairs(&[
+                ("F3", "Sheet1!A3:E3"),
+                ("G3", "Sheet1!$A$1:$E$1"),
+                ("F4", "Sheet1!A4:E4"),
+                ("G4", "Sheet1!$A$1:$E$1"),
+            ])
+        );
+        assert!(book.sparklines(S).unwrap().groups()[1].negative);
+
+        // A range pushed off the sheet leaves its copy out, as Excel does.
+        book.paste_sparklines(
+            S,
+            CellRange::single(at("B1")),
+            Some("Sheet1"),
+            &copied,
+            &[(0, -4)],
+        );
+        assert!(
+            book.sparklines(S)
+                .unwrap()
+                .in_range(CellRange::single(at("B1")))
+                .next()
+                .is_none()
+        );
+
+        // Onto another sheet, ranges of the sheet copied from read the
+        // sheet pasted on; others keep their sheet.
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        let mut away = copied.clone();
+        away[0].sparklines.push(Sparkline {
+            at: at("F1"),
+            formula: "Data!A1:E1".to_owned(),
+        });
+        away[0].sparklines[2].at = at("F2");
+        book.paste_sparklines(
+            other,
+            CellRange::new(at("F2"), at("G3")),
+            Some("Sheet1"),
+            &away,
+            &[(1, 0)],
+        );
+        assert_eq!(
+            placed(&book, other),
+            [pairs(&[
+                ("F2", "Other!A2:E2"),
+                ("G2", "Other!$A$1:$E$1"),
+                ("F3", "Data!A2:E2"),
+            ])]
+        );
+    }
+
+    #[test]
+    fn filled_sparklines_join_their_group() {
+        let mut book = book();
+        book.add_sparkline_group(S, group(SparklineKind::Line, &[("F1", "Sheet1!A1:E1")]));
+        book.add_sparkline_group(S, group(SparklineKind::Column, &[("F3", "Sheet1!A9:E9")]));
+        book.fill_sparklines(
+            S,
+            CellRange::single(at("F1")),
+            CellRange::new(at("F2"), at("F4")),
+            true,
+        );
+        assert_eq!(
+            placed(&book, S),
+            [pairs(&[
+                ("F1", "Sheet1!A1:E1"),
+                ("F2", "Sheet1!A2:E2"),
+                ("F3", "Sheet1!A3:E3"),
+                ("F4", "Sheet1!A4:E4"),
+            ])],
+            "the column sparkline filled over goes, and its group with it"
+        );
+
+        // Across, and from two cells, one of them without a sparkline,
+        // which empties what it repeats onto.
+        book.fill_sparklines(
+            S,
+            CellRange::new(at("E1"), at("F1")),
+            CellRange::new(at("G1"), at("J1")),
+            false,
+        );
+        assert_eq!(
+            placed(&book, S)[0][4..],
+            pairs(&[("H1", "Sheet1!C1:G1"), ("J1", "Sheet1!E1:I1")])
+        );
+        book.fill_sparklines(
+            S,
+            CellRange::single(at("G1")),
+            CellRange::new(at("H1"), at("H1")),
+            false,
+        );
+        assert_eq!(placed(&book, S)[0].len(), 5, "H1 emptied");
+
+        // Up: the source repeats backwards.
+        book.fill_sparklines(
+            S,
+            CellRange::new(at("F3"), at("F4")),
+            CellRange::new(at("F1"), at("F2")),
+            true,
+        );
+        assert_eq!(
+            placed(&book, S)[0][..4],
+            pairs(&[
+                ("F3", "Sheet1!A3:E3"),
+                ("F4", "Sheet1!A4:E4"),
+                ("J1", "Sheet1!E1:I1"),
+                ("F1", "Sheet1!A1:E1"),
+            ])
+        );
+    }
+
+    #[test]
+    fn cut_sparklines_move_and_ranges_reading_cut_cells_follow() {
+        let mut book = book();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.add_sparkline_group(
+            S,
+            group(
+                SparklineKind::Line,
+                &[
+                    ("F1", "Sheet1!A1:E1"),
+                    ("G1", "Sheet1!$A$1:$E$1"),
+                    ("H2", "Sheet1!A1:C1"),
+                    ("B6", "Sheet1!A8:B8"),
+                ],
+            ),
+        );
+        book.add_sparkline_group(other, group(SparklineKind::Line, &[("A1", "Sheet1!B1:C1")]));
+        // A1:G1 cut to B6: the two sparklines in it move, every range
+        // inside it follows, absolute or not, and B6's goes.
+        book.move_sparklines(S, CellRange::new(at("A1"), at("G1")), S, at("B6"));
+        assert_eq!(
+            placed(&book, S),
+            [pairs(&[
+                ("G6", "Sheet1!B6:F6"),
+                ("H6", "Sheet1!$B$6:$F$6"),
+                ("H2", "Sheet1!B6:D6"),
+            ])]
+        );
+        assert_eq!(placed(&book, other), [pairs(&[("A1", "Sheet1!C6:D6")])]);
+
+        // Cut onto another sheet, Excel leaves the sparklines where they
+        // were, reading the cells where they went.
+        book.move_sparklines(S, CellRange::new(at("B6"), at("H6")), other, at("A3"));
+        assert_eq!(
+            placed(&book, S)[0][..2],
+            pairs(&[("G6", "Other!A3:E3"), ("H6", "Other!$A$3:$E$3")])
+        );
     }
 
     #[test]

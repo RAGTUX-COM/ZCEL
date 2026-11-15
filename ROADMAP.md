@@ -1818,11 +1818,9 @@ with PR #6; the entries below that said otherwise were out of date.
 - **M** ~~Check the pivot layout grids against Excel (M6).~~ Done before
   0.1.0: `pivot_layouts_match_excel` compares twelve layouts Excel
   arranged and refreshed, in every test run.
-- **M** Copies that leave things behind: ~~a copied sheet leaves charts and
-  shapes behind, and its sparklines still read the sheet they were copied
-  from;~~ sparklines are not copied, filled or sorted with their cells;
-  notes do not copy or sort with cells (M2, M6). Each is content the user
-  did not ask to lose. The sheet half is done 2026-11-14.
+- **M** ~~Copies that leave things behind, on sheets: a copied sheet leaves
+  charts and shapes behind, and its sparklines still read the sheet they
+  were copied from (M6).~~ Done 2026-11-14.
   `Book::duplicate_sheet` keeps every drawing with the element it was
   read from, notes whose drawing part that was
   (`Book::drawings_file_sheet`), and renames the original sheet to the
@@ -1841,6 +1839,31 @@ with PR #6; the entries below that said otherwise were out of date.
   so. Still open: a copy saved, then saved again after its original was
   deleted, has its charts rebuilt and loses its shapes, since the second
   save cannot find the part they came from.
+- **M** ~~Copies that leave things behind, in cells: sparklines are not
+  copied, filled or sorted with their cells; notes do not copy or sort
+  with cells (M2, M6).~~ Done 2026-11-14. Excel for Windows was asked
+  what each does (COM, scripts kept out of the repo): Paste brings notes,
+  threads and sparklines, the notes and sparklines already in the pasted
+  area going (with Skip Blanks, notes nothing lands on stay); each copied
+  group comes again as a new group, its ranges shifted as a formula's
+  are, a range of the sheet copied from reading the sheet pasted on, and
+  a copy whose range would leave the sheet left out. Paste Values,
+  Formulas, Formats and Validation bring neither. A copied thread is a
+  new thread with fresh ids. A cut moves them, and ranges anywhere
+  reading cut cells follow; cut onto another sheet, Excel leaves the
+  sparklines where they were, reading the moved cells, and so does zcel.
+  Fills (Ctrl+D/R and the handle) add sparklines to the source's group
+  and leave notes where they are. Sorting moves notes with their rows;
+  sparklines stay put and read the same cells, as in Excel. Insert and
+  Delete Cells and dragging follow from cut and paste. Each is one undo
+  step (`clipboard.rs`, `fill.rs`, `book/sparklines.rs`, `book/notes.rs`,
+  `book/sort.rs`); `a_paste_brings_notes_and_sparklines_and_undoes_with_them`,
+  `a_cut_moves_notes_and_sparklines_and_their_ranges_follow`,
+  `fills_carry_sparklines_into_their_group_and_leave_notes_as_excel_does`
+  and `notes_move_with_their_rows_and_sparklines_stay_as_in_excel` keep it
+  so, through a save and a load. Left: Excel refuses to paste sparklines
+  transposed, where zcel pastes the cells and notes without them; a copy
+  from another window brings notes but not sparklines.
 - **S** Changing a chart's kind drops data labels, trendlines, error bars
   and secondary axes from the plot area (M6). Keep them as preserved XML
   even where they are not drawn, or warn before the change.

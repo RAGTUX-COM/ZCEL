@@ -6,6 +6,8 @@
 //! [`zcel_core::fill`]), or, dragged back inside the selection, clears the
 //! cells it leaves out. Formulas shift their relative references as they do
 //! when pasted, and each filled cell takes its source cell's number format.
+//! Sparklines fill too, joining their group, while notes stay put, as in
+//! Excel.
 
 use std::collections::HashMap;
 
@@ -282,14 +284,21 @@ impl GridState {
         self.tab_origin = None;
     }
 
-    /// Writes a fill, with the source's validation rules, as one undoable
-    /// step.
+    /// Writes a fill, with the source's validation rules and sparklines,
+    /// as one undoable step. Notes stay where they are, as in Excel.
     fn fill(&mut self, fill: Fill) {
         if self.fill_meets_merges(fill.source, fill.dest) {
             return;
         }
         let validation = self.fill_validations(fill.source, fill.dest, fill.vertical);
+        let (sparklines, undo_len) = (self.book.sparkline_snapshot(), self.undo.len());
+        let refusals = self.refusal_count();
         self.fill_cells(fill);
+        if self.refusal_count() == refusals {
+            self.book
+                .fill_sparklines(self.sheet, fill.source, fill.dest, fill.vertical);
+            self.record_sparklines_since(sparklines, undo_len);
+        }
         self.end_fill_validations(validation);
     }
 
@@ -555,6 +564,82 @@ mod tests {
         s.select_columns(0, false);
         s.fill_down();
         assert_eq!(inputs(&s, &["A5", "A6"]), ["7", ""]);
+    }
+
+    #[test]
+    fn fills_carry_sparklines_into_their_group_and_leave_notes_as_excel_does() {
+        let mut s = state(&[
+            ("A1", "1"),
+            ("B1", "2"),
+            ("A2", "3"),
+            ("B2", "4"),
+            ("A3", "5"),
+            ("B3", "6"),
+        ]);
+        select(&mut s, "A1:B1");
+        s.insert_sparklines(zcel_core::SparklineKind::Column)
+            .unwrap();
+        s.select(at("A1"), false);
+        s.set_note("Top").unwrap();
+        s.select(at("C2"), false);
+        s.set_note("Kept").unwrap();
+        let placed = |s: &GridState| -> Vec<Vec<(String, String)>> {
+            s.book
+                .sparklines(s.sheet())
+                .unwrap()
+                .groups()
+                .iter()
+                .map(|g| {
+                    g.sparklines
+                        .iter()
+                        .map(|l| (l.at.to_string(), l.formula.clone()))
+                        .collect()
+                })
+                .collect()
+        };
+        select(&mut s, "A1:C3");
+        s.fill_down();
+        assert_eq!(
+            placed(&s),
+            [vec![
+                ("C1".to_owned(), "Sheet1!A1:B1".to_owned()),
+                ("C2".to_owned(), "Sheet1!A2:B2".to_owned()),
+                ("C3".to_owned(), "Sheet1!A3:B3".to_owned()),
+            ]]
+        );
+        let note = |s: &GridState, cell: &str| s.note_at(at(cell)).map(|n| n.text.clone());
+        assert_eq!(note(&s, "A2"), None, "notes are not filled");
+        assert_eq!(note(&s, "C2").as_deref(), Some("Kept"));
+        s.undo();
+        assert_eq!(placed(&s)[0].len(), 1);
+        assert_eq!(inputs(&s, &["A2"]), ["3"]);
+        s.redo();
+        assert_eq!(placed(&s)[0].len(), 3);
+
+        // The handle carries a sparkline alone in its cell, and across.
+        select(&mut s, "C3");
+        s.fill_to(CellRange::new(at("C3"), at("C5")));
+        assert_eq!(placed(&s)[0][4].1, "Sheet1!A5:B5");
+        select(&mut s, "C1:D1");
+        s.fill_right();
+        assert_eq!(
+            placed(&s)[0][5],
+            ("D1".to_owned(), "Sheet1!B1:C1".to_owned())
+        );
+        s.undo();
+        assert_eq!(placed(&s)[0].len(), 5);
+
+        let path =
+            std::env::temp_dir().join(format!("zcel-fill-sparklines-{}.xlsx", std::process::id()));
+        zcel_io::save(&s.book, s.sheet(), &path).unwrap();
+        let again = zcel_io::load(&path).unwrap().book;
+        let _ = std::fs::remove_file(&path);
+        let sheet = again.first_sheet();
+        let groups = again.sparklines(sheet).unwrap().groups();
+        assert_eq!(groups.len(), 1, "one group, as Excel fills it");
+        assert_eq!(groups[0].sparklines.len(), 5);
+        assert_eq!(groups[0].kind, zcel_core::SparklineKind::Column);
+        assert_eq!(again.note_at(sheet, at("C2")).unwrap().text, "Kept");
     }
 
     #[test]
