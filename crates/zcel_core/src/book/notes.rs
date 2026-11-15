@@ -2,8 +2,9 @@
 //! cell, and threaded comments, Excel's newer conversations on a cell.
 //! Both live in the same place, one per cell: a threaded comment is a
 //! note marked `threaded`, with its replies and what the file needs to
-//! keep it: each comment's id and person, and the parts of it zcel does
-//! not model (mentions, extensions), carried through as they were.
+//! keep it: each comment's id and person, the people it mentions, and
+//! the parts of it zcel does not model (extensions), carried through as
+//! they were.
 
 use std::collections::BTreeMap;
 
@@ -30,6 +31,10 @@ pub struct Person {
 /// The provider Excel writes for a person who is only a name.
 pub const NO_PROVIDER: &str = "None";
 
+/// The provider of a person picked from Excel's list to mention, as Excel
+/// writes the people its mentions name.
+const PICKED: &str = "PeoplePicker";
+
 /// What a threaded comment or note carries besides its author and text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CommentMeta {
@@ -38,14 +43,114 @@ pub struct CommentMeta {
     /// The person who wrote it (see [`Person`]).
     pub person_id: Option<String>,
     /// For a threaded comment, child elements zcel does not model
-    /// (`mentions`, `extLst`), as the file had them. For a note, the runs
-    /// of its text as the file had them, author line (if any) and fonts
-    /// and all, written back while its text is still `kept_text`.
+    /// (`extLst`), as the file had them. For a note, the runs of its text
+    /// as the file had them, author line (if any) and fonts and all,
+    /// written back while its text is still `kept_text`.
     pub kept: String,
-    /// The text `kept` was read with: mentions point into it by position,
-    /// so they are dropped once the text changes, and a note's runs no
-    /// longer hold once its text does.
+    /// The text `kept` was read with: a note's runs no longer hold once
+    /// its text changes.
     pub kept_text: String,
+    /// The people a threaded comment mentions, in the order of their
+    /// places in its text.
+    pub mentions: Vec<Mention>,
+}
+
+/// A person mentioned in a threaded comment: `@` and their name in its
+/// text, which Excel shows as a link to them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Mention {
+    /// The [`Person`] mentioned.
+    pub person_id: String,
+    /// The mention's own GUID in braces.
+    pub id: String,
+    /// Where the `@` is in the text and how long the mention is, `@`
+    /// included, in UTF-16 code units as the file counts them.
+    pub start: usize,
+    pub len: usize,
+}
+
+/// The UTF-16 length of `s`.
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// The byte where UTF-16 unit `unit` of `text` starts, if one does.
+fn byte_at_unit(text: &str, unit: usize) -> Option<usize> {
+    let mut units = 0;
+    for (i, c) in text.char_indices() {
+        if units == unit {
+            return Some(i);
+        }
+        units += c.len_utf16();
+    }
+    (units == unit).then_some(text.len())
+}
+
+/// The text a mention covers in `text`, if it lies on whole characters.
+fn mention_text<'a>(text: &'a str, m: &Mention) -> Option<&'a str> {
+    let start = byte_at_unit(text, m.start)?;
+    let end = byte_at_unit(text, m.start + m.len)?;
+    text.get(start..end)
+}
+
+/// Each mention of `mentions`, made in `old`, found again in `new`: the
+/// n-th mention of a name goes to the n-th `@Name` in the new text, so
+/// one whose name was edited out is dropped and the rest keep their ids.
+pub fn relocate_mentions(old: &str, mentions: &[Mention], new: &str) -> Vec<Mention> {
+    let mut out: Vec<Mention> = Vec::new();
+    let mut taken: Vec<(usize, usize)> = Vec::new();
+    for m in mentions {
+        let Some(label) = mention_text(old, m).filter(|l| !l.is_empty()) else {
+            continue;
+        };
+        let mut from = 0;
+        while let Some(found) = new[from..].find(label).map(|i| from + i) {
+            let end = found + label.len();
+            if !taken.iter().any(|&(a, b)| found < b && a < end) {
+                taken.push((found, end));
+                out.push(Mention {
+                    start: utf16_len(&new[..found]),
+                    len: utf16_len(label),
+                    ..m.clone()
+                });
+                break;
+            }
+            from = end;
+        }
+    }
+    out.sort_by_key(|m| m.start);
+    out
+}
+
+/// `mentions` with a mention added for each `@Name` in `text` of the
+/// people in `people` (id and display name) that no mention covers yet,
+/// longer names first, so "@Ada Lovelace" is not taken for "@Ada".
+pub fn add_mentions(text: &str, mentions: &[Mention], people: &[(&str, &str)]) -> Vec<Mention> {
+    let mut out = mentions.to_vec();
+    let mut people = people.to_vec();
+    people.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
+    for (id, name) in people.into_iter().filter(|(_, n)| !n.is_empty()) {
+        let label = format!("@{name}");
+        let mut from = 0;
+        while let Some(found) = text[from..].find(&label).map(|i| from + i) {
+            from = found + label.len();
+            let (start, len) = (utf16_len(&text[..found]), utf16_len(&label));
+            if out
+                .iter()
+                .any(|m| start < m.start + m.len && m.start < start + len)
+            {
+                continue;
+            }
+            out.push(Mention {
+                person_id: id.to_owned(),
+                id: new_comment_id(),
+                start,
+                len,
+            });
+        }
+    }
+    out.sort_by_key(|m| m.start);
+    out
 }
 
 /// One reply in a threaded comment.
@@ -225,6 +330,9 @@ impl CommentMeta {
     fn fresh_ids(&mut self) {
         self.id = Some(new_comment_id());
         self.kept = fresh_mention_ids(&self.kept);
+        for m in &mut self.mentions {
+            m.id = new_comment_id();
+        }
     }
 }
 
@@ -444,8 +552,9 @@ impl Book {
     }
 
     /// Changes the text of a thread's comment: 0 is the first, 1 the first
-    /// reply and so on. False if there is no such comment or the text is
-    /// empty.
+    /// reply and so on. Its mentions follow their names in the new text;
+    /// one whose name is gone is dropped. False if there is no such
+    /// comment or the text is empty.
     pub fn edit_thread_comment(
         &mut self,
         sheet: SheetId,
@@ -459,15 +568,82 @@ impl Book {
         let Some(thread) = self.thread_mut(sheet, at) else {
             return false;
         };
-        let slot = match index {
-            0 => &mut thread.text,
-            i => match thread.replies.get_mut(i - 1) {
-                Some(reply) => &mut reply.text,
-                None => return false,
-            },
+        let Some((slot, meta)) = comment_mut(thread, index) else {
+            return false;
         };
+        meta.mentions = relocate_mentions(slot, &meta.mentions, text);
         text.clone_into(slot);
         true
+    }
+
+    /// Mentions `people` (ids of the book's persons) in a thread's comment
+    /// (0 is the first) wherever its text has `@` and their name and no
+    /// mention is yet. As Excel does, a mention names the person as picked
+    /// from a list (provider `PeoplePicker`), added for them if the book
+    /// has none. False if there is no such comment.
+    pub fn mention_in_comment(
+        &mut self,
+        sheet: SheetId,
+        at: CellRef,
+        index: usize,
+        people: &[String],
+    ) -> bool {
+        let Some((text, old)) = self
+            .thread_mut(sheet, at)
+            .and_then(|t| comment_mut(t, index))
+            .map(|(text, meta)| (text.clone(), meta.mentions.clone()))
+        else {
+            return false;
+        };
+        let named: Vec<(&str, &str)> = self
+            .persons
+            .iter()
+            .filter(|p| people.contains(&p.id))
+            .map(|p| (p.id.as_str(), p.display_name.as_str()))
+            .collect();
+        let mut mentions = add_mentions(&text, &old, &named);
+        for m in &mut mentions {
+            if !old.iter().any(|o| o.id == m.id) {
+                m.person_id = self.picked_person(&m.person_id);
+            }
+        }
+        if let Some((_, meta)) = self
+            .thread_mut(sheet, at)
+            .and_then(|t| comment_mut(t, index))
+        {
+            meta.mentions = mentions;
+        }
+        true
+    }
+
+    /// The person Excel names in a mention of `id`: that one if it was
+    /// picked from a list, or the one by the same name that was, added
+    /// with the same account if there is none.
+    fn picked_person(&mut self, id: &str) -> String {
+        let Some(person) = self.persons.iter().find(|p| p.id == id) else {
+            return id.to_owned();
+        };
+        if person.provider_id.as_deref() == Some(PICKED) {
+            return id.to_owned();
+        }
+        let name = person.display_name.clone();
+        let user = person.user_id.clone().unwrap_or_else(|| name.clone());
+        if let Some(picked) = self
+            .persons
+            .iter()
+            .find(|p| p.display_name == name && p.provider_id.as_deref() == Some(PICKED))
+        {
+            return picked.id.clone();
+        }
+        let id = new_comment_id();
+        self.persons.push(Person {
+            id: id.clone(),
+            display_name: name,
+            user_id: Some(user),
+            provider_id: Some(PICKED.to_owned()),
+            kept: String::new(),
+        });
+        id
     }
 
     /// Takes a reply (1 for the first) off a thread. The first comment is
@@ -492,6 +668,14 @@ impl Book {
             }
             _ => false,
         }
+    }
+
+    /// The number of comments in the thread on a cell, the first and its
+    /// replies; 0 without a thread.
+    pub fn thread_len(&self, sheet: SheetId, at: CellRef) -> usize {
+        self.note_at(sheet, at)
+            .filter(|n| n.threaded)
+            .map_or(0, |n| n.replies.len() + 1)
     }
 
     fn thread_mut(&mut self, sheet: SheetId, at: CellRef) -> Option<&mut Note> {
@@ -624,6 +808,17 @@ impl Book {
             }
         }
         current
+    }
+}
+
+/// The text and meta of a thread's comment, 0 being the first.
+fn comment_mut(thread: &mut Note, index: usize) -> Option<(&mut String, &mut CommentMeta)> {
+    match index {
+        0 => Some((&mut thread.text, &mut thread.meta)),
+        i => thread
+            .replies
+            .get_mut(i - 1)
+            .map(|r| (&mut r.text, &mut r.meta)),
     }
 }
 

@@ -103,8 +103,9 @@ Excel rebuilds it. A sheet whose notes and threads changed since load
 (`Book::notes_changed`) gets its comments, threaded comments and note
 drawing written afresh (`package/threads.rs` adds the threads, with the
 placeholder note Excel pairs with each, and the persons part), keeping
-each comment's unmodelled mentions and extensions and the drawing's form
-controls and other shapes (`package/vml.rs`). A sheet whose notes did
+each comment's mentions and unmodelled extensions, each note box's
+anchor, and the drawing's form controls and other shapes
+(`package/vml.rs`). A sheet whose notes did
 not change keeps those parts byte for byte. Sheets are matched by the `sheetId` the file gave
 them (`Book::file_sheet_id`), so a renamed sheet keeps its parts.
 Drawings and pivot tables are then applied over the result

@@ -85,6 +85,9 @@ pub(super) struct NoteBar {
     open: bool,
     mode: BarMode,
     pub(super) text: TextBuffer,
+    /// The people picked from the list `@` offers, by person id: posted,
+    /// the comment mentions them where it has their names.
+    mentioned: Vec<String>,
     pub(super) focus: FocusHandle,
 }
 
@@ -94,6 +97,7 @@ impl NoteBar {
             open: false,
             mode: BarMode::Note,
             text: TextBuffer::default(),
+            mentioned: Vec::new(),
             focus: cx.focus_handle(),
         }
     }
@@ -217,6 +221,7 @@ impl Workbook {
         };
         self.notes.mode = mode;
         self.notes.text = TextBuffer::new(text);
+        self.notes.mentioned.clear();
         self.notes.open = true;
         window.focus(&self.notes.focus);
         cx.notify();
@@ -256,18 +261,20 @@ impl Workbook {
     fn save_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.notes.text.text().to_owned();
         let mode = self.notes.mode;
+        let people = std::mem::take(&mut self.notes.mentioned);
         let mut result = Ok(());
         self.update(cx, |s| {
             result = match mode {
                 BarMode::Note => s.set_note(&text),
-                BarMode::NewComment => s.start_thread(&text),
-                BarMode::Reply => s.reply_to_thread(&text),
-                BarMode::Edit(index) => s.edit_thread_comment(index, &text),
+                BarMode::NewComment => s.start_thread_mentioning(&text, &people),
+                BarMode::Reply => s.reply_mentioning(&text, &people),
+                BarMode::Edit(index) => s.edit_comment_mentioning(index, &text, &people),
             }
         });
         match result {
             Ok(()) => self.close_note_bar(window, cx),
             Err(e) => {
+                self.notes.mentioned = people;
                 self.notice = Some(Notice::error(e));
                 cx.notify();
             }
@@ -380,6 +387,8 @@ impl Workbook {
     /// working on, positioned in the cell area.
     pub(super) fn note_marks(&self, (w, h): (f32, f32)) -> Vec<Div> {
         let mut out = Vec::new();
+        // Boxes go over every mark, so they are put after them.
+        let mut boxes = Vec::new();
         let Some(notes) = self.state.book.notes(self.state.sheet()) else {
             return out;
         };
@@ -420,7 +429,7 @@ impl Workbook {
                     None if right + 4. + POPUP_W <= w => (right + 4., y, POPUP_W),
                     None => ((x - 4. - POPUP_W).max(0.), y, POPUP_W),
                 };
-                out.push(
+                boxes.push(
                     div()
                         .absolute()
                         .left(px(left))
@@ -438,6 +447,7 @@ impl Workbook {
                 );
             }
         }
+        out.extend(boxes);
         out
     }
 
@@ -505,6 +515,87 @@ impl Workbook {
                 .border_b_1()
                 .border_color(colors::header_border())
                 .child(row),
+        )
+    }
+
+    /// The people offered for the mention being typed in the bar, if one
+    /// is: in a comment, with `@` before the caret.
+    fn mention_offers(&self) -> Vec<(String, String)> {
+        if !self.notes.on_thread() {
+            return Vec::new();
+        }
+        let buffer = &self.notes.text;
+        match crate::state::mention_query(buffer.text(), buffer.cursor()) {
+            Some((_, query)) => self.state.mention_candidates(query),
+            None => Vec::new(),
+        }
+    }
+
+    /// Completes the mention being typed to `name`, to mention that person
+    /// when the comment is posted.
+    fn pick_mention(
+        &mut self,
+        id: String,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let buffer = &self.notes.text;
+        let cursor = buffer.cursor();
+        let Some((at, _)) = crate::state::mention_query(buffer.text(), cursor) else {
+            return;
+        };
+        let (text, caret) = crate::state::complete_mention(buffer.text(), at, cursor, name);
+        self.notes.text = TextBuffer::new(text);
+        self.notes.text.move_to(caret, false);
+        if !self.notes.mentioned.contains(&id) {
+            self.notes.mentioned.push(id);
+        }
+        window.focus(&self.notes.focus);
+        cx.notify();
+    }
+
+    /// The list of people `@` offers, under the bar's field.
+    fn render_mention_offers(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let offers = self.mention_offers();
+        if offers.is_empty() {
+            return None;
+        }
+        let rows = offers.into_iter().enumerate().map(|(i, (id, name))| {
+            let label = SharedString::from(format!("@{name}"));
+            div()
+                .id(("mention", i))
+                .px_2()
+                .py_1()
+                .when(i == 0, |d| d.bg(colors::text_selection()))
+                .hover(|d| d.bg(colors::text_selection()))
+                .cursor_pointer()
+                .child(label)
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.pick_mention(id.clone(), &name, window, cx);
+                    }),
+                )
+        });
+        Some(
+            div().absolute().top_full().left_0().child(gpui::deferred(
+                gpui::anchored().child(
+                    div()
+                        .min_w(px(200.))
+                        .py_1()
+                        .flex()
+                        .flex_col()
+                        .bg(colors::surface())
+                        .border_1()
+                        .border_color(colors::header_border())
+                        .rounded_md()
+                        .shadow_lg()
+                        .text_sm()
+                        .children(rows),
+                ),
+            )),
         )
     }
 
@@ -583,9 +674,17 @@ impl Workbook {
                 });
             }))
             // Keep these from reaching the grid while typing here.
-            .on_action(cx.listener(|_, _: &TabNext, _, _| {}))
+            // Tab takes the first person offered for a mention.
+            .on_action(cx.listener(|this, _: &TabNext, window, cx| {
+                if let Some((id, name)) = this.mention_offers().into_iter().next() {
+                    this.pick_mention(id, &name, window, cx);
+                }
+            }))
             .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
+        let offers = focused.then(|| self.render_mention_offers(cx)).flatten();
         self.text_field(el, TextTarget::Note, cx)
+            .relative()
+            .children(offers)
     }
 }
 

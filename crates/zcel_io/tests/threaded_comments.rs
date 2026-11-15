@@ -809,3 +809,81 @@ fn note_boxes_stay_where_the_file_placed_them() {
     assert_eq!(b3.shape.unwrap().anchor(), "6, 16, 7, 17, 10, 26, 14, 2");
     assert!(again.note_at(s, at("C6")).unwrap().shape.unwrap().visible);
 }
+
+/// A mention made in zcel is written as Excel writes one, after the
+/// comment's text, naming a person of the persons part picked from a list
+/// (`PeoplePicker`, as Excel rewrites the people its mentions name); read
+/// back, it is where it was, and it follows its name when the text is
+/// edited.
+#[test]
+fn mentions_are_written_and_read_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    let excel_user = book.persons()[0].id.clone();
+    let ada = book.person_for("Ada");
+    let date = "2026-11-16T10:00:00.00";
+    assert!(book.reply_to_thread(s, at("D8"), "Ada", "@Excel User and @Ada, see", date));
+    assert!(book.mention_in_comment(s, at("D8"), 3, &[excel_user.clone(), ada.clone()]));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = entries(&path);
+    let threads = part_named(&after, "xl/threadedComments/");
+    let start = threads.find("@Excel User and").unwrap();
+    let reply = &threads[start..];
+    let mentions = &reply[reply.find("<mentions>").unwrap()..reply.find("</mentions>").unwrap()];
+    let persons = xml(&after, "xl/persons/person.xml");
+    let saved = zcel_io::load(&path).unwrap().book;
+    for name in ["Excel User", "Ada"] {
+        let picked = saved
+            .persons()
+            .iter()
+            .find(|p| p.display_name == name && p.provider_id.as_deref() == Some("PeoplePicker"))
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| panic!("{name}: {persons}"));
+        assert!(
+            mentions.contains(&format!(r#"mentionpersonId="{picked}""#)),
+            "{mentions}"
+        );
+    }
+    assert!(
+        !mentions.contains(&excel_user),
+        "the author is not the one named"
+    );
+    assert!(
+        mentions.contains(r#"startIndex="0" length="11""#),
+        "{mentions}"
+    );
+    assert!(
+        mentions.contains(r#"startIndex="16" length="4""#),
+        "{mentions}"
+    );
+    assert!(
+        persons.contains(&format!(r#"displayName="Ada" id="{ada}""#)),
+        "{persons}"
+    );
+
+    let mut again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    let reply = &again.note_at(s, at("D8")).unwrap().replies[2];
+    assert_eq!(reply.meta.mentions.len(), 2);
+    let named = |id: &str| {
+        again
+            .persons()
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.display_name.clone())
+    };
+    assert_eq!(
+        named(&reply.meta.mentions[1].person_id).as_deref(),
+        Some("Ada")
+    );
+    assert!(again.edit_thread_comment(s, at("D8"), 3, "Thanks @Ada"));
+    let reply = &again.note_at(s, at("D8")).unwrap().replies[2];
+    assert_eq!(reply.meta.mentions.len(), 1, "@Excel User is gone");
+    assert_eq!(
+        (reply.meta.mentions[0].start, reply.meta.mentions[0].len),
+        (7, 4)
+    );
+}

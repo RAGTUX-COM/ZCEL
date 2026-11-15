@@ -120,6 +120,8 @@ python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # b
 `Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in twelve
 layouts, refreshed by Excel), `threads-src.xlsx` (threaded comments and
 notes), `header-picture.xlsx` (a header picture beside a note),
+`notes-src.xlsx` (notes over two lines in boxes moved, resized and shown,
+and a thread over two lines with two replies),
 `charts-src.xlsx` (two charts with Excel's style and colour parts),
 `table-src.xlsx` with `table-unlisted.xlsx` (a table read by structured
 references of every form, before and after Excel's Convert to Range), and

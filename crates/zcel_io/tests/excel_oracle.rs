@@ -9,6 +9,9 @@
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
 //! - `header-picture.xlsx`: a picture in the header beside a note, each in
 //!   a VML drawing of its own.
+//! - `notes-src.xlsx`: notes over two lines in boxes Excel placed (moved
+//!   and resized, shown all the time, by default) and a thread over two
+//!   lines with two replies.
 //! - `sheet-copy.xlsx`: a sheet with two charts, a shape, a picture and
 //!   sparklines, one chart and one sparkline also reading another sheet.
 //! - `charts-src.xlsx`: two charts, each with Excel's style and colours
@@ -860,7 +863,25 @@ fn write_files_for_excel() {
     let source = fixtures().join("notes-src.xlsx");
     // After notes-src.xlsx's own stamps.
     const LATER: &str = "2026-11-16T10:00:00.00";
-    let edits: [(&str, Edit); 2] = [
+    let edits: [(&str, Edit); 3] = [
+        ("mentions", |b| {
+            // Excel User (the file's person, a local name) and Ada, a
+            // person made in zcel, mentioned in a reply and a new thread.
+            let s = b.sheet_by_name("Notes").unwrap();
+            let user = b.persons()[0].id.clone();
+            let ada = b.person_for("Ada");
+            let both = [user.clone(), ada];
+            assert!(b.reply_to_thread(s, at("D8"), "Excel User", "@Ada see this", LATER));
+            assert!(b.mention_in_comment(s, at("D8"), 3, &both));
+            assert!(b.start_thread(
+                s,
+                at("F9"),
+                "Excel User",
+                "Ask @Excel User\nand @Ada",
+                LATER
+            ));
+            assert!(b.mention_in_comment(s, at("F9"), 0, &both));
+        }),
         ("lines", |b| {
             let s = b.sheet_by_name("Notes").unwrap();
             let mut note = b.note_at(s, at("B2")).unwrap().clone();

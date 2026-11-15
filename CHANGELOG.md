@@ -58,6 +58,17 @@ pull request to build its artefacts regardless.
 
 ## [Unreleased]
 
+### Added
+
+- Notes and threaded comments can be written over several lines: in the
+  note bar Enter breaks the line and Ctrl+Enter (Cmd+Return on a Mac)
+  saves the note or posts the comment, as in Excel. Edit Comment can
+  step to any comment of yours in a thread, not only the last. Typing `@`
+  in a comment offers the workbook's people, and the comment mentions
+  the ones picked as Excel does. A note's box stays where the file
+  placed it, at its size, when it is shown and when it is saved, and a
+  note the file shows all the time is shown so in zcel.
+
 ### Fixed
 
 - Saving a sheet whose notes or threaded comments changed no longer drops

@@ -53,6 +53,32 @@ fn needs_text(text: &str) -> Result<(), String> {
     }
 }
 
+/// The most people offered for a mention being typed.
+const MAX_CANDIDATES: usize = 6;
+
+/// A mention being typed before `cursor` in `text`: where its `@` is and
+/// what follows it. The `@` starts the text or a word; what follows is on
+/// one line and does not start with a space.
+pub fn mention_query(text: &str, cursor: usize) -> Option<(usize, &str)> {
+    let before = text.get(..cursor)?;
+    let at = before.rfind('@')?;
+    let starts_word = before[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|c| c.is_whitespace() || "([{\"'".contains(c));
+    let query = &before[at + 1..];
+    let fits = !query.contains('\n') && !query.starts_with(' ') && query.chars().count() <= 40;
+    (starts_word && fits).then_some((at, query))
+}
+
+/// `text` with the mention typed from byte `at` to `cursor` completed to
+/// `@` and `name` and a space, and where the caret goes after it.
+pub fn complete_mention(text: &str, at: usize, cursor: usize, name: &str) -> (String, usize) {
+    let done = format!("@{name} ");
+    let rest = text[cursor..].strip_prefix(' ').unwrap_or(&text[cursor..]);
+    (format!("{}{done}{rest}", &text[..at]), at + done.len())
+}
+
 /// Who wrote comment `index` of a thread (0 is the first), if the thread
 /// has that comment.
 fn written_by(thread: &Note, index: usize) -> Option<Option<&str>> {
@@ -120,9 +146,17 @@ impl GridState {
         Ok(true)
     }
 
-    /// Starts a thread on the active cell, signed by the user, as one
-    /// undoable step. A cell has a note or a thread, not both.
+    /// Starts a thread mentioning no one.
+    #[cfg(test)]
     pub fn start_thread(&mut self, text: &str) -> Result<(), String> {
+        self.start_thread_mentioning(text, &[])
+    }
+
+    /// Starts a thread on the active cell, signed by the user, as one
+    /// undoable step; it mentions `people`, ids of the book's persons,
+    /// wherever it has `@` and their name. A cell has a note or a thread,
+    /// not both.
+    pub fn start_thread_mentioning(&mut self, text: &str, people: &[String]) -> Result<(), String> {
         needs_text(text)?;
         // Finishing an entry can move the view, so the cell is read after.
         self.finish_entry()?;
@@ -138,29 +172,54 @@ impl GridState {
         let author = comment_author();
         let date = zcel_core::comment_time_now();
         self.edit_thread(true, |book, sheet, at| {
-            book.start_thread(sheet, at, &author, text, &date)
-                .then_some(())
-                .ok_or_else(|| "The comment could not be started here".to_owned())
+            if !book.start_thread(sheet, at, &author, text, &date) {
+                return Err("The comment could not be started here".to_owned());
+            }
+            book.mention_in_comment(sheet, at, 0, people);
+            Ok(())
         })
     }
 
-    /// Replies to the thread on the active cell, as one undoable step.
+    /// Replies mentioning no one.
+    #[cfg(test)]
     pub fn reply_to_thread(&mut self, text: &str) -> Result<(), String> {
+        self.reply_mentioning(text, &[])
+    }
+
+    /// Replies to the thread on the active cell, mentioning `people` as a
+    /// new thread does, as one undoable step.
+    pub fn reply_mentioning(&mut self, text: &str, people: &[String]) -> Result<(), String> {
         needs_text(text)?;
         self.finish_entry()?;
         let author = comment_author();
         let date = zcel_core::comment_time_now();
         self.edit_thread(false, |book, sheet, at| {
-            book.reply_to_thread(sheet, at, &author, text, &date)
-                .then_some(())
-                .ok_or_else(|| NOT_THREADED.to_owned())
+            if !book.reply_to_thread(sheet, at, &author, text, &date) {
+                return Err(NOT_THREADED.to_owned());
+            }
+            let last = book.thread_len(sheet, at) - 1;
+            book.mention_in_comment(sheet, at, last, people);
+            Ok(())
         })
+    }
+
+    /// Edits a comment mentioning no one new.
+    #[cfg(test)]
+    pub fn edit_thread_comment(&mut self, index: usize, text: &str) -> Result<(), String> {
+        self.edit_comment_mentioning(index, text, &[])
     }
 
     /// Changes the text of one of the user's own comments in the thread on
     /// the active cell (0 is the first), as one undoable step. As in Excel,
-    /// a comment someone else wrote cannot be edited.
-    pub fn edit_thread_comment(&mut self, index: usize, text: &str) -> Result<(), String> {
+    /// a comment someone else wrote cannot be edited. The people it
+    /// mentioned stay mentioned where their names still are, and `people`
+    /// are mentioned too.
+    pub fn edit_comment_mentioning(
+        &mut self,
+        index: usize,
+        text: &str,
+        people: &[String],
+    ) -> Result<(), String> {
         needs_text(text)?;
         self.finish_entry()?;
         let me = comment_author();
@@ -172,9 +231,11 @@ impl GridState {
             }
         }
         self.edit_thread(false, |book, sheet, at| {
-            book.edit_thread_comment(sheet, at, index, text)
-                .then_some(())
-                .ok_or_else(|| NO_COMMENT.to_owned())
+            if !book.edit_thread_comment(sheet, at, index, text) {
+                return Err(NO_COMMENT.to_owned());
+            }
+            book.mention_in_comment(sheet, at, index, people);
+            Ok(())
         })
     }
 
@@ -229,6 +290,25 @@ impl GridState {
             return Ok((0, thread.text.clone()));
         }
         Err("You can only edit your own comments; reply to this thread instead".to_owned())
+    }
+
+    /// The people a mention typed as `query` may be, as ids and names: the
+    /// book's persons whose name, or a word of it, starts with `query`,
+    /// ignoring case; each name once.
+    pub fn mention_candidates(&self, query: &str) -> Vec<(String, String)> {
+        let query = query.to_lowercase();
+        let mut out: Vec<(String, String)> = Vec::new();
+        for p in self.book.persons() {
+            let name = p.display_name.to_lowercase();
+            let fits =
+                name.starts_with(&query) || name.split_whitespace().any(|w| w.starts_with(&query));
+            if fits && !p.display_name.is_empty() && !out.iter().any(|(_, n)| *n == p.display_name)
+            {
+                out.push((p.id.clone(), p.display_name.clone()));
+            }
+        }
+        out.truncate(MAX_CANDIDATES);
+        out
     }
 
     /// Where the box of the note on `at` is drawn in the cell area, in
@@ -579,6 +659,94 @@ mod tests {
         let note = state.note_at(at("A1")).unwrap();
         assert_eq!(note.shape, Some(placed));
         assert_eq!(note.text, "Boxed\nover two lines");
+    }
+
+    #[test]
+    fn a_mention_is_offered_while_typed_and_written_when_posted() {
+        assert_eq!(mention_query("Ask @Ad", 7), Some((4, "Ad")));
+        assert_eq!(mention_query("@", 1), Some((0, "")));
+        assert_eq!(mention_query("(@Bo", 4), Some((1, "Bo")));
+        assert_eq!(mention_query("mail@host", 9), None, "not a word's start");
+        assert_eq!(mention_query("@Ada\nnext", 10), None, "on one line");
+        assert_eq!(mention_query("@ Ada", 5), None);
+        assert_eq!(mention_query("@Ada Lo", 7), Some((0, "Ada Lo")));
+        assert_eq!(
+            complete_mention("Ask @Ad please", 4, 7, "Ada Lovelace"),
+            ("Ask @Ada Lovelace please".to_owned(), 18)
+        );
+
+        let mut state = GridState::new(Book::new());
+        let ada = state.book.person_for("Ada Lovelace");
+        let bob = state.book.person_for("Bob");
+        assert_eq!(
+            state.mention_candidates("lo"),
+            [(ada.clone(), "Ada Lovelace".to_owned())],
+            "a later word matches"
+        );
+        assert_eq!(state.mention_candidates("").len(), 2);
+        assert_eq!(
+            state.mention_candidates("B"),
+            [(bob.clone(), "Bob".to_owned())]
+        );
+        assert!(state.mention_candidates("x").is_empty());
+
+        // Posted, the picked people are mentioned where their names are,
+        // in UTF-16 units as Excel counts them.
+        state
+            .start_thread_mentioning(
+                "\u{e9}t\u{e9} @Ada Lovelace, see @Bob",
+                std::slice::from_ref(&ada),
+            )
+            .unwrap();
+        let thread = state.note_at(at("A1")).unwrap();
+        let m = &thread.meta.mentions;
+        assert_eq!(m.len(), 1, "Bob was not picked");
+        assert_eq!((m[0].start, m[0].len), (4, 13));
+        // Named as a person picked from a list, as Excel names them.
+        let picked = state.book.persons().iter().find(|p| p.id == m[0].person_id);
+        let picked = picked.unwrap();
+        assert_ne!(picked.id, ada);
+        assert_eq!(picked.display_name, "Ada Lovelace");
+        assert_eq!(picked.provider_id.as_deref(), Some("PeoplePicker"));
+        assert_eq!(
+            state.mention_candidates("Ada").len(),
+            1,
+            "offered once by name"
+        );
+        state
+            .reply_mentioning("@Bob and @Bob", std::slice::from_ref(&bob))
+            .unwrap();
+        let reply = &state.note_at(at("A1")).unwrap().replies[0];
+        let starts: Vec<usize> = reply.meta.mentions.iter().map(|m| m.start).collect();
+        assert_eq!(starts, [0, 9]);
+
+        // Edited, a mention follows its name and goes when the name does.
+        let id = reply.meta.mentions[1].id.clone();
+        state
+            .edit_comment_mentioning(1, "Thanks @Bob", &[])
+            .unwrap();
+        let reply = &state.note_at(at("A1")).unwrap().replies[0];
+        assert_eq!(reply.meta.mentions.len(), 1);
+        assert_eq!(reply.meta.mentions[0].start, 7);
+        assert_ne!(
+            reply.meta.mentions[0].id, id,
+            "the first one kept its place"
+        );
+        state.edit_comment_mentioning(1, "Thanks", &[]).unwrap();
+        assert!(
+            state.note_at(at("A1")).unwrap().replies[0]
+                .meta
+                .mentions
+                .is_empty()
+        );
+        state.undo();
+        assert_eq!(
+            state.note_at(at("A1")).unwrap().replies[0]
+                .meta
+                .mentions
+                .len(),
+            1
+        );
     }
 
     #[test]

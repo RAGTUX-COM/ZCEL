@@ -1960,9 +1960,47 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
 - **M** Tables (M6): showing a header or totals row moves cells down, as in
   Excel, rather than being refused; pasting under a table grows it; Tab
   from the last cell adds a row; a resize handle on the corner.
-- **M** Notes and threaded comments (M2): multi-line editing in the bar,
+- **M** ~~Notes and threaded comments (M2): multi-line editing in the bar,
   editing any of your own replies, writing mentions, keeping note boxes
-  where the file placed them.
+  where the file placed them.~~ Done 2026-11-15. In the note bar Enter
+  breaks the line and Ctrl+Enter (Cmd+Return) saves or posts, as
+  Microsoft documents Excel's comment box (Ctrl+Enter posts); Alt+Enter
+  breaks it too, the bar grows to six lines and Up and Down move between
+  them. Edit Comment opens your last comment and Earlier and Later step
+  through the others you wrote, the card marking the one being edited;
+  Excel writes no mark of an edit (a reply edited through its object
+  model keeps its `id` and `dT`, and `CT_ThreadedComment` has no such
+  attribute), so zcel writes none either. Typing `@` in a comment offers
+  the workbook's people by name or word; Tab or a click takes one, and the
+  posted comment has a `<mention>` (UTF-16 `startIndex` and `length`) for
+  each `@Name` picked, naming a `PeoplePicker` person as Excel does:
+  Excel resaving zcel's file rewrote a mention of a local person to a
+  new `PeoplePicker` one, and keeps zcel's now unchanged. Mentions are
+  modelled (`CommentMeta::mentions`) and follow their names when a
+  comment is edited, instead of being dropped. A note keeps its VML
+  anchor and `x:Visible` (`NoteBox`): its box is drawn across the cells
+  the anchor names, a visible note is shown all the time, and a save
+  anchors the writer's shapes where the file had them. Excel places a box
+  by the anchor alone (a file with only the `style` changed opens with
+  the box where it was); rows inserted above move it, a cut takes it
+  along, a copy's goes beside its new cell keeping its size, and editing
+  the text keeps it, all as Excel does (checked through COM). Excel made
+  `notes-src.xlsx`; `notes-lines.xlsx`, `notes-boxes.xlsx` and
+  `notes-mentions.xlsx` from `write_files_for_excel` open cleanly in Excel
+  365 for Windows, read back through COM with the line breaks, boxes and
+  mentions expected (`notes_and_comments_keep_their_line_breaks`,
+  `an_earlier_reply_edited_keeps_its_id_and_time`,
+  `note_boxes_stay_where_the_file_placed_them`,
+  `mentions_are_written_and_read_back`,
+  `note_boxes_move_as_excel_moves_them`,
+  `a_mention_is_offered_while_typed_and_written_when_posted`,
+  `any_of_your_own_replies_can_be_edited`,
+  `a_placed_note_box_is_drawn_where_the_file_put_it_and_kept`). Left:
+  boxes cannot be moved or resized in zcel, and the VML `style` beside
+  the anchor still gives the default place (Excel ignores it); only
+  people already in the workbook can be mentioned; Excel's "Edited"
+  label was not checked in its window, only what the file holds; Excel
+  for Mac has not opened these files.
 - **M** Sheet protection (M6): unlocking ranges that have their own
   password, arrow keys skipping cells that may not be selected, protected
   ranges following row and column edits, refusing live drags up front.
