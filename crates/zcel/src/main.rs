@@ -1,6 +1,8 @@
 // A release build on Windows is a GUI app: no console window opens with it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod single_instance;
 mod state;
 mod workbook;
 
@@ -13,6 +15,14 @@ use workbook::Quit;
 
 fn main() {
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // On Windows a second launch hands its files to the zcel already
+    // running and exits; the first receives them here.
+    #[cfg(windows)]
+    let handed_off = match single_instance::claim(&files) {
+        single_instance::Launch::HandedOff => return,
+        single_instance::Launch::Owner(rx) => Some(rx),
+        single_instance::Launch::Standalone => None,
+    };
     // Files the platform asks to open ("Open With", a drop on the Dock
     // icon) arrive on a platform callback without the app; they queue
     // here and a task opens them.
@@ -28,12 +38,23 @@ fn main() {
         // zcel.app book.xlsx`) delivers them before this runs, with no
         // command-line arguments; they take the place of the empty window.
         let launch_files: Vec<PathBuf> = urls_rx.try_iter().flatten().map(url_to_path).collect();
+        // Files later launches sent while this one was starting count as
+        // its own; such a launch with none adds nothing.
+        #[cfg(windows)]
+        let launch_files: Vec<PathBuf> = launch_files
+            .into_iter()
+            .chain(handed_off.iter().flat_map(|rx| rx.try_iter().flatten()))
+            .collect();
         cx.spawn(async move |cx| {
             let timer = cx.background_executor().clone();
             loop {
                 timer.timer(std::time::Duration::from_millis(250)).await;
                 for path in urls_rx.try_iter().flatten().map(url_to_path) {
                     let _ = cx.update(|cx| workbook::open_path_in_new_window(cx, path));
+                }
+                #[cfg(windows)]
+                for files in handed_off.iter().flat_map(|rx| rx.try_iter()) {
+                    let _ = cx.update(|cx| workbook::open_handed_off(cx, files));
                 }
             }
         })

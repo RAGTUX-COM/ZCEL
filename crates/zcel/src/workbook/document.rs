@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use gpui::{
     App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task,
-    TitlebarOptions, Window, WindowBounds, WindowOptions, prelude::*, px, size,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
 use zcel_core::Book;
 use zcel_io::{Format, Loaded};
@@ -163,6 +163,48 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
 /// Opens `path` in a new window: the window appears at once and the file
 /// loads behind it.
 pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
+    open_path_window(cx, path);
+}
+
+/// Opens files another launch handed to this process (Windows starts one
+/// per file opened from Explorer), as files given at launch open: the
+/// first in an untouched Untitled window if there is one, the others in
+/// new windows, and brings the last of them forward. A launch with no
+/// files brings forward an untouched window, or opens a new one, as
+/// starting zcel does.
+#[cfg(windows)]
+pub fn open_handed_off(cx: &mut App, paths: Vec<PathBuf>) {
+    let mut pristine = cx
+        .windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<Workbook>())
+        .find(|h| h.read(cx).is_ok_and(|wb| wb.is_pristine()));
+    if paths.is_empty() {
+        match pristine {
+            Some(handle) => {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+            None => open_window(cx, Book::new(), None, None),
+        }
+        return;
+    }
+    let mut last = None;
+    for path in paths {
+        let handle = match pristine.take() {
+            Some(handle) => handle
+                .update(cx, |wb, window, cx| wb.load_in_place(path, window, cx))
+                .ok()
+                .map(|()| handle),
+            None => open_path_window(cx, path),
+        };
+        last = handle.or(last);
+    }
+    if let Some(handle) = last {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+    }
+}
+
+fn open_path_window(cx: &mut App, path: PathBuf) -> Option<WindowHandle<Workbook>> {
     let notice = Notice::info(format!("Opening {}\u{2026}", file_name(&path)));
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
@@ -184,9 +226,9 @@ pub fn open_path_in_new_window(cx: &mut App, path: PathBuf) {
         });
         view
     });
-    if let Err(e) = opened {
-        eprintln!("zcel: could not open a window: {e}");
-    }
+    opened
+        .inspect_err(|e| eprintln!("zcel: could not open a window: {e}"))
+        .ok()
 }
 
 /// Quits, first asking about each window with unsaved changes in turn.

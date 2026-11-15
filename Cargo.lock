@@ -7113,6 +7113,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "sys-locale",
+ "windows-sys 0.61.2",
  "winresource",
  "zcel_core",
  "zcel_io",
