@@ -96,24 +96,39 @@ jobs:
 
   coverage:
     name: coverage
-    runs-on: ubuntu-latest
+    # On the w11 host runner rather than the homelab, which runs one job at
+    # a time and already carries the other Linux jobs; the threshold below
+    # was measured on Windows too.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
-      - name: Install Linux deps
-        run: $(command -v sudo) apt-get update && $(command -v sudo) apt-get install -y $LINUX_DEPS
       - uses: https://github.com/dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
       - uses: https://github.com/Swatinem/rust-cache@v2
       - uses: https://github.com/taiki-e/install-action@cargo-llvm-cov
-      # Reported, not enforced: the summary lands in the job log and the
-      # lcov file is kept as an artefact for any viewer.
-      - run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
-      - run: cargo llvm-cov report --summary-only
+      # Run the tests once; the reports below read the same profile data.
+      - run: cargo llvm-cov --workspace --locked --no-report
+      - run: cargo llvm-cov report --lcov --output-path lcov.info
+      # Line coverage of zcel_core and zcel_io must not fall below the
+      # threshold. It was 93.73% on 2026-11-15 (61,069 lines, Windows);
+      # raise the number as coverage grows, so it ratchets. The app crate
+      # is left out: its unit tests run, but on Windows its code does not
+      # appear in the report at all, and on other platforms its share
+      # would move the number between runners.
+      - run: >-
+          cargo llvm-cov report --summary-only
+          --ignore-filename-regex 'crates[\/]zcel[\/]'
+          --fail-under-lines 93
       - uses: https://data.forgejo.org/actions/upload-artifact@v3
+        if: always()
         with:
           name: lcov
           path: lcov.info
+          if-no-files-found: ignore
 
   perf:
     name: performance budget
