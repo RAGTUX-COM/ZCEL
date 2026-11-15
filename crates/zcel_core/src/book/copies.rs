@@ -49,9 +49,11 @@ impl Copied {
     /// tree has no names, tables or runs of sheets, so this is its
     /// references alone.
     pub(super) fn deps(&self, sheet: SheetId) -> Vec<(SheetId, CellRange)> {
+        let (rows, cols) = self.offset;
         let mut out: Vec<(SheetId, CellRange)> = self
-            .expr()
-            .references()
+            .tree
+            .references_at(rows.into(), cols.into())
+            .expect("a copy's references were checked to stay on the sheet")
             .into_iter()
             .map(|(s, r)| (s.unwrap_or(sheet), r))
             .collect();
@@ -182,6 +184,33 @@ impl Book {
         None
     }
 
+    /// Has the formula in `addr`, with a tree of its own and not linked,
+    /// share the tree of a neighbour it is a copy of, if it is one. It is
+    /// left out of the runs, for the caller to add with others: what it
+    /// gives back.
+    pub(super) fn share_if_copy(
+        &mut self,
+        addr: Addr,
+    ) -> Option<(Addr, Arc<SharedTree>, (i32, i32))> {
+        let cell = self.cell(addr)?;
+        let Content::Formula(f) = &cell.content else {
+            return None;
+        };
+        if f.fixed.is_some() {
+            return None;
+        }
+        let input = cell.input.clone();
+        let mut copy = self.copy_of_neighbour(addr, &input)?;
+        let cell = self.cell_mut(addr)?;
+        let Content::Formula(f) = &mut cell.content else {
+            return None;
+        };
+        copy.value = std::mem::replace(&mut f.value, CellValue::Number(0.));
+        let (tree, offset) = (copy.tree.clone(), copy.offset);
+        cell.content = Content::Copy(Box::new(copy));
+        Some((addr, tree, offset))
+    }
+
     /// Has the formula in `addr`, whose tree `tree` was made from, share
     /// it. What it reads and computes stays as it was.
     fn start_sharing(&mut self, addr: Addr, tree: Arc<SharedTree>) {
@@ -192,13 +221,17 @@ impl Book {
             return;
         };
         let value = std::mem::replace(&mut f.value, CellValue::Number(0.));
+        let deps = std::mem::take(&mut f.deps);
         let copy = Copied {
-            tree,
+            tree: tree.clone(),
             offset: (0, 0),
             value,
         };
-        debug_assert_eq!(copy.deps(addr.sheet), f.deps, "a copy reads the same");
+        debug_assert_eq!(copy.deps(addr.sheet), deps, "a copy reads the same");
         cell.content = Content::Copy(Box::new(copy));
+        // Linked now through its run rather than its references.
+        self.unlink(addr, &deps);
+        self.join_run(addr, &tree, (0, 0));
     }
 }
 
@@ -271,11 +304,23 @@ pub(super) mod tests {
                     "{context}: the readers of {sheet:?}"
                 );
             }
-            assert_eq!(
-                self.shared.dependents.len(),
-                self.plain.dependents.len(),
-                "{context}: references indexed"
-            );
+            // Every cell reads the same formulas, through runs or not.
+            for data in &self.shared.sheets {
+                for row in 0..40 {
+                    for col in 0..30 {
+                        let addr = Addr {
+                            sheet: data.id,
+                            at: CellRef::new(row, col),
+                        };
+                        assert_eq!(
+                            self.shared.dependents_of(addr),
+                            self.plain.dependents_of(addr),
+                            "{context}: the readers of {}",
+                            addr.at
+                        );
+                    }
+                }
+            }
             for data in &self.shared.sheets {
                 for (at, cell) in data.grid.cells.iter() {
                     let Some(f) = cell.formula() else {

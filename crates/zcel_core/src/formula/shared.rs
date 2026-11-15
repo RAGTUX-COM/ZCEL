@@ -6,7 +6,7 @@
 
 use super::parse::{parse_with, shift_references_checked};
 use super::{Expr, SheetLookup};
-use crate::{CellRange, CellRef, MAX_COLS, MAX_ROWS};
+use crate::{CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId};
 
 /// A formula's tree with what moves in it when it is copied.
 #[derive(Debug)]
@@ -16,6 +16,44 @@ pub struct SharedTree {
     /// order [`visit`] meets them, whether a copy moves it (it was written
     /// without `$`).
     moves: Box<[bool]>,
+    /// What the formula reads, as [`Expr::references`] finds it, with
+    /// what moves.
+    reads: Box<[Read]>,
+}
+
+/// A cell or range a shared formula reads, and which of its numbers move
+/// in a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Read {
+    /// The sheet a qualified reference names (`None`: the formula's own).
+    pub sheet: Option<SheetId>,
+    /// What the formula itself reads.
+    pub range: CellRange,
+    /// Whether a copy moves the first row, first column, last row and
+    /// last column.
+    pub moves: [bool; 4],
+}
+
+impl Read {
+    /// What the copy `(rows, cols)` away reads, or `None` off the sheet.
+    pub fn at(&self, rows: i64, cols: i64) -> Option<CellRange> {
+        let line = |v: u32, moves: bool, d: i64, max: u32| {
+            let v = i64::from(v) + if moves { d } else { 0 };
+            u32::try_from(v).ok().filter(|v| *v < max)
+        };
+        let [r0, c0, r1, c1] = self.moves;
+        let (start, end) = (self.range.start, self.range.end);
+        Some(CellRange::new(
+            CellRef::new(
+                line(start.row, r0, rows, MAX_ROWS)?,
+                line(start.col, c0, cols, MAX_COLS)?,
+            ),
+            CellRef::new(
+                line(end.row, r1, rows, MAX_ROWS)?,
+                line(end.col, c1, cols, MAX_COLS)?,
+            ),
+        ))
+    }
 }
 
 impl SharedTree {
@@ -60,9 +98,12 @@ impl SharedTree {
             let Some(moves) = moves else {
                 continue;
             };
+            let mut reads = Vec::new();
+            collect_reads(&expr, &moves, &mut 0, true, &mut reads);
             let tree = Self {
                 expr: expr.clone(),
                 moves,
+                reads: reads.into(),
             };
             if tree.at(step, step).as_ref() == Some(&copy) {
                 return Some(tree);
@@ -74,6 +115,25 @@ impl SharedTree {
     /// The tree of the formula itself.
     pub fn expr(&self) -> &Expr {
         &self.expr
+    }
+
+    /// What the formula reads, and what of it moves in a copy.
+    pub fn reads(&self) -> &[Read] {
+        &self.reads
+    }
+
+    /// What the copy `(rows, cols)` away reads, as [`Expr::references`]
+    /// of its tree would have it, without making the tree. `None` when
+    /// a reference would leave the sheet.
+    pub fn references_at(&self, rows: i64, cols: i64) -> Option<Vec<(Option<SheetId>, CellRange)>> {
+        let mut out = self
+            .reads
+            .iter()
+            .map(|r| Some((r.sheet, r.at(rows, cols)?)))
+            .collect::<Option<Vec<_>>>()?;
+        out.sort_by_key(|(s, r)| (*s, r.start, r.end));
+        out.dedup();
+        Some(out)
     }
 
     /// The tree of the copy `(rows, cols)` away, or `None` when one of
@@ -120,6 +180,69 @@ fn coordinates(expr: &Expr) -> Vec<u32> {
     let mut out = Vec::new();
     visit(&mut expr, &mut |v, _| out.push(*v));
     out
+}
+
+/// Adds the references of the tree `Expr::references` finds, `moves`
+/// being indexed as [`visit`] meets the numbers (`next` counting them).
+/// Array constants are visited but read nothing, as there.
+fn collect_reads(expr: &Expr, moves: &[bool], next: &mut usize, reads: bool, out: &mut Vec<Read>) {
+    // A reference's numbers, and the sheets it is read on.
+    let mut add = |range: CellRange, single: bool, sheets: &[Option<SheetId>]| {
+        let i = *next;
+        let m = |k: usize| moves.get(i + k).copied().unwrap_or(false);
+        let flags = if single {
+            [m(0), m(1), m(0), m(1)]
+        } else {
+            [m(0), m(1), m(2), m(3)]
+        };
+        *next += if single { 2 } else { 4 };
+        if reads {
+            out.extend(sheets.iter().map(|&sheet| Read {
+                sheet,
+                range,
+                moves: flags,
+            }));
+        }
+    };
+    match expr {
+        Expr::Ref(at) => add(CellRange::single(*at), true, &[None]),
+        Expr::Spill(sheet, at) => add(CellRange::single(*at), true, &[*sheet]),
+        Expr::Range(r) => add(*r, false, &[None]),
+        Expr::SheetRef(sheet, r) => add(*r, false, &[Some(*sheet)]),
+        Expr::SheetSpan(a, b, r) => add(*r, false, &[Some(*a), Some(*b)]),
+        // What other books hold is read from their cached values.
+        Expr::External(e) => add(e.range, false, &[]),
+        Expr::Unary(_, e) => collect_reads(e, moves, next, reads, out),
+        Expr::Binary(_, l, r) | Expr::Intersect(l, r) | Expr::RangeOf(l, r) => {
+            collect_reads(l, moves, next, reads, out);
+            collect_reads(r, moves, next, reads, out);
+        }
+        Expr::Call(_, args) | Expr::Union(args) => {
+            for a in args.iter() {
+                collect_reads(a, moves, next, reads, out);
+            }
+        }
+        Expr::Apply(callee, args) => {
+            collect_reads(callee, moves, next, reads, out);
+            for a in args {
+                collect_reads(a, moves, next, reads, out);
+            }
+        }
+        Expr::Array(rows) => {
+            for e in rows.iter().flatten() {
+                collect_reads(e, moves, next, false, out);
+            }
+        }
+        Expr::Number(_)
+        | Expr::Text(_)
+        | Expr::Bool(_)
+        | Expr::Error(_)
+        | Expr::SheetName(..)
+        | Expr::Name(_)
+        | Expr::Empty
+        | Expr::Optional(_)
+        | Expr::Structured(_) => {}
+    }
 }
 
 /// Calls `f` with every row (`true`) and column number of every reference
@@ -195,6 +318,11 @@ mod tests {
             let text = shift_references_checked(src, rows, cols).expect("stays on the sheet");
             assert_eq!(text, shift_references(src, rows, cols), "{src}");
             let want = parse_with(&text, &sheets).unwrap();
+            assert_eq!(
+                tree.references_at(rows, cols),
+                Some(want.references()),
+                "what {src} moved {rows},{cols} reads"
+            );
             assert_eq!(tree.at(rows, cols), Some(want), "{src} moved {rows},{cols}");
         }
     }
