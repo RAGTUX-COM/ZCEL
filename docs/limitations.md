@@ -106,6 +106,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   what Excel accepts in that language.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
   cover 18 languages; other locale ids fall back to English.
+- **Shared formulas.** A formula shares its parsed form with the copies
+  beside it only when its text is exactly what copying a neighbour there
+  writes and it reads plain cells and ranges. Formulas that use defined
+  names, LET or LAMBDA, table references or runs of sheets
+  (`Sheet1:Sheet3!A1`) keep one each, at 600 to 2,000 bytes a formula in
+  a filled column rather than about 150. Only runs down a column are
+  saved as shared formulas; copies across a row, and copies whose
+  formula names a sheet (Excel will not open such a shared formula), are
+  written out in full.
 - **CELL("row")** without a reference returns the formula's own cell, where
   Excel uses the last changed cell.
 - **SUBTOTAL and AGGREGATE** treat every hidden row as filtered, because a

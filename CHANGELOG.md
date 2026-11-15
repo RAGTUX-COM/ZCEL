@@ -142,6 +142,19 @@ pull request to build its artefacts regardless.
 - A chart made in zcel and edited between two saves no longer leaves its
   old chart part in the file, and a deleted chart takes its part, style
   and colours with it.
+- The formulas of a copied sheet recalculate when the copy's own cells
+  change; they were linked to the cells of the sheet they were copied
+  from.
+
+### Changed
+
+- A filled column's formulas share one parsed formula: each copy keeps
+  only its place and its result, so a formula costs about 150 bytes
+  however long it is (400 to 1,900 bytes before), and a column of them
+  is one entry in the dependency index rather than one per reference per
+  cell. Files zcel saves write such columns as shared formulas, as Excel
+  does (unless the formula names a sheet, which Excel refuses there),
+  and a file's shared formulas load as one.
 
 ## [0.1.0] - 2026-11-14
 
