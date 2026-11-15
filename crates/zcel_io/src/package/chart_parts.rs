@@ -1219,7 +1219,7 @@ mod tests {
     /// The chart a part reads back as, less the caches and slots that
     /// writing adds.
     fn read_back(xml: &str) -> Chart {
-        let mut chart = crate::charts::read(xml, zcel_core::chart::OFFICE_2007_ACCENTS).unwrap();
+        let mut chart = crate::charts::read(xml, zcel_core::chart::OFFICE_ACCENTS).unwrap();
         strip(&mut chart);
         chart
     }

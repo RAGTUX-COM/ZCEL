@@ -590,7 +590,7 @@ impl Book {
             pivots: Vec::new(),
             persons: Vec::new(),
             loaded_notes: None,
-            chart_accents: crate::chart::OFFICE_2007_ACCENTS,
+            chart_accents: crate::chart::OFFICE_ACCENTS,
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
         }

@@ -429,11 +429,6 @@ impl Default for Chart {
 /// The accent colours of the Office theme.
 pub const OFFICE_ACCENTS: [u32; 6] = [0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47];
 
-/// The accent colours of the theme zcel writes into a file of its own
-/// (Office 2007's), which charts in a book not loaded from one take.
-pub const OFFICE_2007_ACCENTS: [u32; 6] =
-    [0x4F81BD, 0xC0504D, 0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646];
-
 /// A series with the data it reads, as of now.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SeriesData {

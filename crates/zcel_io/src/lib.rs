@@ -1548,12 +1548,21 @@ fn write_xlsx(book: &Book, keep_notes: &[bool], themed: bool) -> Result<Vec<u8>,
     let bytes = package::with_theme_colors(&bytes, &themes)?;
     let bytes = package::threads::with_threads(bytes, &threads)?;
     let dates_1904 = book.date_system() == DateSystem::From1904;
-    if !dates_1904 && formula_sheets.is_empty() && shared_sheets.is_empty() {
-        return Ok(bytes);
-    }
     patched(&bytes, |name, xml| {
-        if name == "xl/workbook.xml" && dates_1904 {
-            return Some(with_1904_dates(xml));
+        // zcel draws a new book in the Office 2013 - 2022 theme, so that is
+        // the theme it is written with, as Excel 365 writes it when given
+        // that theme: the writer's own is Office 2007's. Saved into a file,
+        // the file's theme stays.
+        if name == package::THEME {
+            return Some(package::OFFICE_2013_THEME.to_owned());
+        }
+        if name == "xl/workbook.xml" {
+            let xml = without_theme_version(xml);
+            return Some(if dates_1904 {
+                with_1904_dates(&xml)
+            } else {
+                xml
+            });
         }
         let shows = formula_sheets.iter().any(|s| s == name);
         let runs = shared_sheets
@@ -1599,6 +1608,19 @@ fn patched(bytes: &[u8], patch: impl Fn(&str, &str) -> Option<String>) -> Result
         }
     }
     Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
+/// `xl/workbook.xml` without the `defaultThemeVersion` the writer gives
+/// its Office 2007 theme: Excel writes none for the Office 2013 - 2022 one.
+fn without_theme_version(xml: &str) -> String {
+    let Some(at) = xml.find(" defaultThemeVersion=\"") else {
+        return xml.to_owned();
+    };
+    let value = at + " defaultThemeVersion=\"".len();
+    match xml[value..].find('"') {
+        Some(len) => format!("{}{}", &xml[..at], &xml[value + len + 1..]),
+        None => xml.to_owned(),
+    }
 }
 
 /// `xl/workbook.xml` with `date1904="1"` on its `<workbookPr>`.
@@ -2835,13 +2857,13 @@ mod tests {
         let s = book.first_sheet();
         book.set_input(s, at("A1"), "x").unwrap();
         // Accent 1 of the Office theme, lightened 60%, as a file would name it.
-        let themed = Color::themed(4, 0.5999, 0xB9CDE5);
+        let themed = Color::themed(4, 0.5999, 0xB4C7E7);
         book.set_style(
             s,
             CellRange::new(at("A1"), at("A1")),
             StylePatch {
                 fill: Some(Some(themed)),
-                font_color: Some(Some(Color::rgb(0xB9CDE5))),
+                font_color: Some(Some(Color::rgb(0xB4C7E7))),
                 ..StylePatch::default()
             },
         );
@@ -2863,7 +2885,7 @@ mod tests {
             .unwrap();
         // The fill (and, sharing the colour, the font) are named by theme.
         assert!(styles.contains(r#"theme="4" tint="0.5999""#), "{styles}");
-        assert!(!styles.contains(r#"rgb="FFB9CDE5""#), "{styles}");
+        assert!(!styles.contains(r#"rgb="FFB4C7E7""#), "{styles}");
         let mut sheet = String::new();
         std::io::Read::read_to_string(
             &mut zip.by_name("xl/worksheets/sheet1.xml").unwrap(),
@@ -2882,7 +2904,8 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         let fill = loaded.style_at(s, at("A1")).fill.unwrap();
-        assert_eq!(fill.to_rgb(), 0xB9CDE5);
+        // Read in the theme it was written with, which zcel draws it in.
+        assert_eq!(fill.to_rgb(), 0xB4C7E7);
         let (index, tint) = fill.theme().unwrap();
         assert!(index == 4 && (tint - 0.5999).abs() < 1e-6);
         assert_eq!(loaded.col_style(s, 2), Some(column));

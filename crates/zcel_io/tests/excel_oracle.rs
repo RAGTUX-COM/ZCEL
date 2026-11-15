@@ -949,6 +949,89 @@ fn phonetic_guides_survive_a_save() {
     }
 }
 
+/// A new book is written in the theme zcel draws it in: the Office 2013 -
+/// 2022 theme, as Excel writes it for a book given that theme (no
+/// `defaultThemeVersion`, as Excel writes none for it), so theme colours
+/// open in Excel as zcel showed them. A file's own theme stays when the
+/// book is saved into it.
+#[test]
+fn a_new_book_is_written_in_the_theme_it_is_drawn_in() {
+    use zcel_core::{CellRange, Color, StylePatch};
+    let dir = tempfile::tempdir().unwrap();
+    let excel = fixtures().join("theme-office-2013.xlsx");
+    let text = |path: &Path, name: &str| String::from_utf8(zip_part(path, name).unwrap()).unwrap();
+    let excels_theme = text(&excel, "xl/theme/theme1.xml").replace(
+        "
+", "
+",
+    );
+
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, at("A1"), "Accent 1").unwrap();
+    book.set_style(
+        s,
+        CellRange::new(at("A1"), at("A1")),
+        StylePatch {
+            fill: Some(Some(Color::themed(4, 0., zcel_core::OFFICE_THEME[4]))),
+            ..StylePatch::default()
+        },
+    );
+    let out = dir.path().join("new.xlsx");
+    zcel_io::save(&book, s, &out).unwrap();
+    assert_eq!(
+        text(&out, "xl/theme/theme1.xml").replace(
+            "
+", "
+"
+        ),
+        excels_theme
+    );
+    assert!(!text(&out, "xl/workbook.xml").contains("defaultThemeVersion"));
+
+    // Read back, it is the theme a new book has, as Excel's file is.
+    for path in [&out, &excel] {
+        let again = zcel_io::load(path).unwrap().book;
+        assert_eq!(
+            again.theme_colors(),
+            zcel_core::OFFICE_THEME,
+            "{}",
+            path.display()
+        );
+        let fill = again.style_at(again.first_sheet(), at("A1")).fill;
+        assert_eq!(
+            fill.map(|c| c.to_rgb()),
+            Some(0x4472C4),
+            "{}",
+            path.display()
+        );
+        let font = again.default_font();
+        assert_eq!(
+            font.family,
+            book.default_font().family,
+            "{}",
+            path.display()
+        );
+        assert_eq!(font.size, book.default_font().size, "{}", path.display());
+    }
+
+    // Excel's 2023 theme in a file of its own stays through a save into it.
+    let aptos = fixtures().join("default-font-aptos.xlsx");
+    let mut book = zcel_io::load(&aptos).unwrap().book;
+    let s = book.first_sheet();
+    book.set_input(s, at("C1"), "added").unwrap();
+    let saved = dir.path().join("aptos.xlsx");
+    zcel_io::save_as(&book, s, &saved, Some(&aptos)).unwrap();
+    assert_eq!(
+        theme_of(&saved),
+        theme_of(&aptos),
+        "the file's theme is kept"
+    );
+    fn theme_of(path: &Path) -> Vec<u8> {
+        zip_part(path, "xl/theme/theme1.xml").unwrap()
+    }
+}
+
 /// The default fonts Excel made, by file: family, size and the row height
 /// Excel gave them (on the 120 dpi screen it ran on).
 const DEFAULT_FONTS: [(&str, &str, f32, f32); 3] = [
