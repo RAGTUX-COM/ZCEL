@@ -4,7 +4,7 @@
 ;   /DAppVersion=<version>   the workspace version, e.g. 0.1.0 or 0.1.0-rc.1
 ;   /DSourceDir=<dir>        the directory holding the release zcel.exe
 ;   /DOutputDir=<dir>        where zcel-<version>-windows-<arch>-setup.exe goes
-;   /DArch=<arch>            x86_64 (the only one built so far)
+;   /DArch=<arch>            x86_64 or aarch64
 ;
 ; The installer is per-user by default, so it needs no administrator
 ; rights; the first page offers an all-users install instead. zcel joins
@@ -22,6 +22,14 @@
 #endif
 #ifndef Arch
   #define Arch "x86_64"
+#endif
+
+; Inno Setup's architecture names. x64compatible also admits Windows 11 on
+; arm64, which runs the x86_64 build under emulation.
+#if Arch == "aarch64"
+  #define ArchAllowed "arm64"
+#else
+  #define ArchAllowed "x64compatible"
 #endif
 
 #define RepoRoot AddBackslash(SourcePath) + "..\.."
@@ -45,8 +53,8 @@ DefaultGroupName=zcel
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#ArchAllowed}
+ArchitecturesInstallIn64BitMode={#ArchAllowed}
 ChangesAssociations=yes
 CloseApplications=yes
 SetupIconFile={#RepoRoot}\assets\icon\zcel.ico

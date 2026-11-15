@@ -2469,6 +2469,18 @@ for, and the release workflow builds every target without a hand step.
 - **M** arm64 builds: Linux aarch64 and Windows arm64 in the release
   workflow (M7). Needs a runner for each, or cross-compilation with a
   smoke test on hardware.
+  Update 2026-11-15: the release workflow cross-compiles both, as matrix
+  entries allowed to fail. Linux aarch64 builds on homelab in the Ubuntu
+  22.04 image against arm64 packages from ports.ubuntu.com with
+  gcc-aarch64-linux-gnu, and ships `zcel-<version>-linux-aarch64.tar.gz`
+  only (no AppImage). Windows arm64 builds on w11 and ships the zip and
+  `zcel-<version>-windows-aarch64-setup.exe` (`windows.sh --target`; the
+  installer script takes `arm64`, and compiles for both architectures).
+  Each checks its binary's machine type. Left: w11 lacks the MSVC ARM64
+  build tools and clang (ring builds for aarch64-pc-windows-msvc with
+  clang only), so `cargo build --target aarch64-pc-windows-msvc` stops in
+  ring's build script there; the Linux job has never run; neither binary
+  has been started on arm64 hardware; an aarch64 AppImage.
 - **S** A coverage threshold in CI (M7).
 - **S** Optimised builds for ordinary code changes before a tag, for
   example a nightly release dry run on `main` (M7).
