@@ -8,7 +8,9 @@ use gpui::{
     Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Window, actions, div,
     prelude::*, px,
 };
-use zcel_core::{AxisBound, Color, EmptyAs, SparklineGroup, SparklineKind, TextBuffer};
+use zcel_core::{
+    AxisBound, Color, EmptyAs, SparklineGroup, SparklineKind, TextBuffer, theme_palette_tints,
+};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
@@ -219,6 +221,10 @@ impl SparklineDialog {
 
 pub(super) struct SparklineUi {
     dialog: Option<SparklineDialog>,
+    /// The Edit Sparklines dialog.
+    pub(super) edit: Option<super::sparkline_edit::EditDialog>,
+    /// The style gallery is open, and the style the pointer is over.
+    pub(super) styles: Option<Option<usize>>,
     pub(super) focus: FocusHandle,
 }
 
@@ -226,20 +232,28 @@ impl SparklineUi {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             dialog: None,
+            edit: None,
+            styles: None,
             focus: cx.focus_handle(),
         }
     }
 
     pub(super) fn is_modal(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.edit.is_some() || self.styles.is_some()
     }
 
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
-        self.dialog.as_mut().map(|d| &mut d.buffer)
+        match &mut self.edit {
+            Some(e) => Some(e.buffer()),
+            None => self.dialog.as_mut().map(|d| &mut d.buffer),
+        }
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
-        self.dialog.as_ref().map(|d| &d.buffer)
+        match &self.edit {
+            Some(e) => Some(e.buffer_ref()),
+            None => self.dialog.as_ref().map(|d| &d.buffer),
+        }
     }
 }
 
@@ -424,14 +438,14 @@ impl Workbook {
                         .border_color(colors::header_border()),
                 )
             }));
-        let current = d.slot.of(&mut group).to_rgb();
-        let swatch = |rgb: u32, cx: &mut Context<Self>| {
+        let current = *d.slot.of(&mut group);
+        let swatch = |color: Color, cx: &mut Context<Self>| {
             div()
                 .size(px(SWATCH))
                 .rounded_sm()
-                .bg(gpui::rgb(rgb))
+                .bg(gpui::rgb(color.to_rgb()))
                 .border_2()
-                .border_color(if rgb == current {
+                .border_color(if color == current {
                     colors::accent()
                 } else {
                     colors::header_border()
@@ -441,21 +455,21 @@ impl Workbook {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.sparkline_dialog_mut(cx, |d| d.set_color(Color::rgb(rgb)));
+                        this.sparkline_dialog_mut(cx, |d| d.set_color(color));
                     }),
                 )
         };
         let mut palette = div().mt_1().flex().flex_col().gap_1();
-        for step in 0..5 {
+        for row_colors in theme_palette(&self.state.book.theme_colors()) {
             let mut row = div().flex().gap_1();
-            for base in format_cells::BASES {
-                row = row.child(swatch(format_cells::shade(base, step), cx));
+            for color in row_colors {
+                row = row.child(swatch(color, cx));
             }
             palette = palette.child(row);
         }
-        let mut standard = div().flex().gap_1();
+        let mut standard = div().mt_1().flex().gap_1();
         for rgb in format_cells::STANDARD {
-            standard = standard.child(swatch(rgb, cx));
+            standard = standard.child(swatch(Color::rgb(rgb), cx));
         }
         div().child(slots).child(palette.child(standard))
     }
@@ -628,6 +642,25 @@ impl Workbook {
     }
 }
 
+/// Excel's theme colour palette in the theme `theme`: the ten theme
+/// colours across, then five rows of their shades, as theme colours
+/// with the tints Excel writes.
+pub(super) fn theme_palette(theme: &[u32]) -> Vec<[Color; 10]> {
+    let base = |i: usize| theme.get(i).copied().unwrap_or(zcel_core::OFFICE_THEME[i]);
+    (0..6)
+        .map(|row| {
+            std::array::from_fn(|i| {
+                let tint = if row == 0 {
+                    0.
+                } else {
+                    theme_palette_tints(i as u8)[row - 1]
+                };
+                Color::themed(i as u8, tint, zcel_core::style::tint_rgb(base(i), tint))
+            })
+        })
+        .collect()
+}
+
 impl SparklineDialog {
     /// The field Tab (or Shift+Tab, going back) moves to: the fields
     /// shown, the custom bounds only when picked.
@@ -712,5 +745,24 @@ mod tests {
         assert_eq!(d.next_field(true), Field::Min);
         d.min = BoundKind::Group;
         assert_eq!(d.next_field(true), Field::Dates);
+    }
+
+    #[test]
+    fn the_palette_offers_theme_colours_with_the_tints_excel_writes() {
+        let palette = theme_palette(&zcel_core::OFFICE_THEME);
+        assert_eq!(palette.len(), 6);
+        // The theme's ten colours across the top, untinted.
+        assert_eq!(palette[0][4].theme(), Some((4, 0.)));
+        assert_eq!(palette[0][4].to_rgb(), 0x4472C4);
+        // Accent 1, lighter 80%, as Excel names it; white darkens.
+        let (index, tint) = palette[1][4].theme().unwrap();
+        assert_eq!(index, 4);
+        assert!((tint - 0.799982).abs() < 1e-6);
+        assert!(palette[1][0].theme().unwrap().1 < 0.);
+        assert!(palette[5][1].theme().unwrap().1 > 0., "black lightens");
+        // Another theme, other colours.
+        let mut theme = zcel_core::OFFICE_THEME;
+        theme[4] = 0x112233;
+        assert_eq!(theme_palette(&theme)[0][4].to_rgb(), 0x112233);
     }
 }

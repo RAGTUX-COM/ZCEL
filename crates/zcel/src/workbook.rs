@@ -239,6 +239,7 @@ mod settings;
 mod shortcut_docs;
 mod sort;
 mod sparkline_dialog;
+mod sparkline_edit;
 mod split;
 mod status;
 mod styling;
@@ -2390,6 +2391,7 @@ impl Render for Workbook {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
+        let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = validation::on_actions(styling::on_actions(root, cx), cx)
             .on_action(cx.listener(|this, _: &EditCell, window, cx| {
@@ -2609,6 +2611,9 @@ impl Render for Workbook {
         let table_popups = self.render_table_popups(window, cx);
         let chart_dialog = self.render_chart_dialog(window, cx);
         let sparkline_dialog = self.render_sparkline_dialog(window, cx);
+        let sparkline_edit = self
+            .render_sparkline_edit(window, cx)
+            .or_else(|| self.render_sparkline_styles(window, cx));
         let protection_dialog = self.render_protection_dialog(window, cx);
         let text_import = self.render_text_import(window, cx);
         let menu_bar = self.render_menu_bar(cx);
@@ -2640,6 +2645,7 @@ impl Render for Workbook {
             .children(table_popups)
             .children(chart_dialog)
             .children(sparkline_dialog)
+            .children(sparkline_edit)
             .children(protection_dialog)
             .children(text_import)
             .children(popup_menu)

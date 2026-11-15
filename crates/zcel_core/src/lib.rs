@@ -52,8 +52,9 @@ pub use book::{
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
 pub use book::{
-    AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
-    SparklineSnapshot, Sparklines, sparkline_layout,
+    AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,
+    SparklineKind, SparklineRangeError, SparklineSnapshot, SparklineStyle, Sparklines, StyleColor,
+    sparkline_layout, theme_palette_tints,
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use conditional::{

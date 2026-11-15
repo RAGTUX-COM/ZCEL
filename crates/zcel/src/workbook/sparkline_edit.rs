@@ -1,0 +1,467 @@
+//! The rest of Excel's Sparkline tab: Group and Ungroup, Clear Selected
+//! Sparkline Groups, Edit Group Location & Data and Edit Single
+//! Sparkline's Data (a dialog of their own), and the style gallery.
+
+use gpui::{
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Window, actions, div, prelude::*, px,
+};
+use zcel_core::{SPARKLINE_STYLES, SparklineColors, TextBuffer};
+
+use super::document::Notice;
+use super::text_input::{Surface, TextTarget};
+use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+
+actions!(
+    zcel,
+    [
+        GroupSparklines,
+        UngroupSparklines,
+        ClearSparklineGroups,
+        EditSparklineData,
+        EditSingleSparklineData,
+        SparklineStyles
+    ]
+);
+
+const DIALOG_W: f32 = 380.;
+const GALLERY_W: f32 = 330.;
+const DIALOG_CONTEXT: &str = "SparklineDialog";
+const LABEL_W: f32 = 90.;
+/// A gallery tile, in pixels.
+const TILE: (f32, f32) = (44., 24.);
+/// The values each tile draws, picking out its first, last, high and
+/// low points.
+const PREVIEW: [f32; 5] = [0.5, 0.83, 0.33, 1., 0.67];
+
+const NOTHING_TO_GROUP: &str =
+    "Select sparklines of another group too, with the active cell in the group they join";
+const NOTHING_TO_UNGROUP: &str = "The selected sparklines are each in a group of their own";
+const NO_SPARKLINE: &str = "Select a cell with a sparkline first";
+
+/// The Edit Sparklines dialog: the data and cells of the selected
+/// sparkline's group, or (`single`) the data of that sparkline alone.
+pub(super) struct EditDialog {
+    single: bool,
+    /// The data range and the location range; the one being typed in is
+    /// in `buffer`.
+    fields: [String; 2],
+    current: usize,
+    buffer: TextBuffer,
+    error: Option<String>,
+}
+
+impl EditDialog {
+    pub(super) fn new(single: bool, data: String, location: String) -> Self {
+        let mut buffer = TextBuffer::new(data.clone());
+        buffer.select_all();
+        Self {
+            single,
+            fields: [data, location],
+            current: 0,
+            buffer,
+            error: None,
+        }
+    }
+
+    pub(super) fn buffer(&mut self) -> &mut TextBuffer {
+        &mut self.buffer
+    }
+
+    pub(super) fn buffer_ref(&self) -> &TextBuffer {
+        &self.buffer
+    }
+
+    fn focus_field(&mut self, field: usize) {
+        if field == self.current || self.single && field == 1 {
+            return;
+        }
+        self.fields[self.current] = self.buffer.text().to_owned();
+        self.current = field;
+        self.buffer = TextBuffer::new(self.fields[field].clone());
+        self.buffer.select_all();
+    }
+
+    fn text(&self, field: usize) -> &str {
+        if field == self.current {
+            self.buffer.text()
+        } else {
+            &self.fields[field]
+        }
+    }
+}
+
+impl Workbook {
+    pub(super) fn sparkline_edit_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &GroupSparklines, _, cx| {
+            this.sparkline_command(cx, |s| s.group_sparklines(), NOTHING_TO_GROUP);
+        }))
+        .on_action(cx.listener(|this, _: &UngroupSparklines, _, cx| {
+            this.sparkline_command(cx, |s| s.ungroup_sparklines(), NOTHING_TO_UNGROUP);
+        }))
+        .on_action(cx.listener(|this, _: &ClearSparklineGroups, _, cx| {
+            this.sparkline_command(cx, |s| s.clear_sparkline_groups(), NO_SPARKLINE);
+        }))
+        .on_action(cx.listener(|this, _: &EditSparklineData, window, cx| {
+            this.open_sparkline_edit(false, window, cx);
+        }))
+        .on_action(
+            cx.listener(|this, _: &EditSingleSparklineData, window, cx| {
+                this.open_sparkline_edit(true, window, cx);
+            }),
+        )
+        .on_action(cx.listener(|this, _: &SparklineStyles, window, cx| {
+            this.open_sparkline_styles(window, cx);
+        }))
+    }
+
+    /// Runs a command of the Sparkline tab on the selection, saying
+    /// `nothing` when it changed nothing.
+    fn sparkline_command(
+        &mut self,
+        cx: &mut Context<Self>,
+        command: impl FnOnce(&mut crate::state::GridState) -> bool,
+        nothing: &'static str,
+    ) {
+        if self.is_modal() {
+            return;
+        }
+        let mut done = false;
+        self.update(cx, |s| done = command(s));
+        if !done {
+            self.notice = Some(Notice::error(nothing));
+            cx.notify();
+        }
+    }
+
+    fn open_sparkline_edit(&mut self, single: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() {
+            return;
+        }
+        let Some((data, location, own)) = self.state.sparkline_ranges() else {
+            self.notice = Some(Notice::error(NO_SPARKLINE));
+            cx.notify();
+            return;
+        };
+        let data = if single { own } else { data };
+        self.sparkline_ui.edit = Some(EditDialog::new(single, data, location));
+        window.focus(&self.sparkline_ui.focus);
+        cx.notify();
+    }
+
+    fn close_sparkline_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sparkline_ui.edit = None;
+        self.sparkline_ui.styles = None;
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    fn confirm_sparkline_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.sparkline_ui.edit.as_ref() else {
+            return;
+        };
+        let (single, data, location) = (
+            d.single,
+            d.text(0).trim().to_owned(),
+            d.text(1).trim().to_owned(),
+        );
+        let mut outcome = Ok(());
+        self.apply(cx, |s| {
+            outcome = if single {
+                s.edit_sparkline_data(&data)
+            } else {
+                s.edit_sparkline_group(&data, &location)
+            }
+        });
+        match outcome {
+            Ok(()) => self.close_sparkline_edit(window, cx),
+            Err(e) => {
+                if let Some(d) = &mut self.sparkline_ui.edit {
+                    d.error = Some(e);
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn sparkline_edit_mut(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut EditDialog)) {
+        if let Some(d) = &mut self.sparkline_ui.edit {
+            d.error = None;
+            f(d);
+        }
+        cx.notify();
+    }
+
+    fn sparkline_edit_field(&self, field: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+        let Some(d) = self.sparkline_ui.edit.as_ref() else {
+            return div();
+        };
+        let active = d.current == field && self.sparkline_ui.focus.is_focused(window);
+        let content = if active {
+            self.text_view(Surface::Field(TextTarget::Sparkline), LINE_H, window, cx)
+        } else {
+            div()
+                .whitespace_nowrap()
+                .child(SharedString::from(d.text(field).to_owned()))
+        };
+        div()
+            .flex_1()
+            .h(px(LINE_H + 2.))
+            .px_1()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .bg(colors::surface())
+            .border_1()
+            .border_color(if active {
+                colors::accent()
+            } else {
+                colors::header_border()
+            })
+            .cursor_text()
+            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.sparkline_ui.focus);
+                    let moved = this
+                        .sparkline_ui
+                        .edit
+                        .as_ref()
+                        .is_some_and(|d| d.current != field);
+                    this.sparkline_edit_mut(cx, |d| d.focus_field(field));
+                    if !moved {
+                        this.text_mouse_down(
+                            Surface::Field(TextTarget::Sparkline),
+                            event,
+                            window,
+                            cx,
+                        );
+                    }
+                }),
+            )
+    }
+
+    /// The Edit Sparklines dialog, over a backdrop.
+    pub(super) fn render_sparkline_edit(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let d = self.sparkline_ui.edit.as_ref()?;
+        let row = |label: &'static str, field: usize, cx: &mut Context<Self>| {
+            div()
+                .mt_1()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().w(px(LABEL_W)).flex_none().child(label))
+                .child(self.sparkline_edit_field(field, window, cx))
+        };
+        let buttons = div().mt_3().flex().justify_end().gap_2().children([
+            dialog::button("Cancel", cx, Self::close_sparkline_edit),
+            dialog::button("OK", cx, Self::confirm_sparkline_edit),
+        ]);
+        let mut panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.sparkline_ui.focus)
+            .child(dialog::title(if d.single {
+                "Edit Sparkline Data"
+            } else {
+                "Edit Sparklines"
+            }))
+            .child(dialog::section("Choose the data that you want"))
+            .child(row("Data Range", 0, cx));
+        if !d.single {
+            panel = panel
+                .child(dialog::section(
+                    "Choose where you want the sparklines to be placed",
+                ))
+                .child(row("Location Range", 1, cx))
+                .child(div().mt_1().text_color(colors::muted()).child(
+                    "One row or column of cells; the data needs a row, or else a column, for each.",
+                ));
+        }
+        let panel = panel
+            .children(d.error.clone().map(|e| {
+                div()
+                    .mt_1()
+                    .text_color(colors::error())
+                    .child(SharedString::from(e))
+            }))
+            .child(buttons)
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.confirm_sparkline_edit(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_sparkline_edit(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
+                this.sparkline_edit_mut(cx, |d| d.focus_field(1 - d.current));
+            }))
+            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
+                this.sparkline_edit_mut(cx, |d| d.focus_field(1 - d.current));
+            }));
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_sparkline_edit))
+                .child(self.text_keys(panel, TextTarget::Sparkline, cx)),
+        )
+    }
+
+    fn open_sparkline_styles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() {
+            return;
+        }
+        if self.state.selected_sparkline_group().is_none() {
+            self.notice = Some(Notice::error(NO_SPARKLINE));
+            cx.notify();
+            return;
+        }
+        self.sparkline_ui.styles = Some(None);
+        window.focus(&self.sparkline_ui.focus);
+        cx.notify();
+    }
+
+    /// Excel's sparkline style gallery: six rows of six, each tile a few
+    /// columns in the style's colours in this book's theme. Picking one
+    /// gives it to the selected sparklines' groups.
+    pub(super) fn render_sparkline_styles(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let hovered = self.sparkline_ui.styles?;
+        let theme = self.state.book.theme_colors();
+        let current = self.state.selected_sparkline_group().map(|g| g.colors);
+        let tile = |i: usize, cx: &mut Context<Self>| -> Div {
+            let colors_of = SPARKLINE_STYLES[i].apply(SparklineColors::default(), &theme);
+            let chosen = current.is_some_and(|c| {
+                SparklineColors {
+                    axis: colors_of.axis,
+                    ..c
+                } == colors_of
+            });
+            let fills = [
+                colors_of.first,
+                colors_of.series,
+                colors_of.low,
+                colors_of.high,
+                colors_of.last,
+            ];
+            let bars = div()
+                .w(px(TILE.0))
+                .h(px(TILE.1))
+                .px(px(3.))
+                .py(px(2.))
+                .flex()
+                .items_end()
+                .gap(px(2.))
+                .bg(gpui::rgb(0xFFFFFF))
+                .children(PREVIEW.iter().zip(fills).map(|(v, fill)| {
+                    div()
+                        .flex_1()
+                        .h(px((TILE.1 - 4.) * v))
+                        .bg(gpui::rgb(fill.to_rgb()))
+                }));
+            div()
+                .p(px(2.))
+                .rounded_sm()
+                .border_2()
+                .border_color(if chosen {
+                    colors::accent()
+                } else {
+                    colors::surface()
+                })
+                .cursor_pointer()
+                .hover(|d| d.bg(colors::header_active_bg()))
+                .child(
+                    div()
+                        .border_1()
+                        .border_color(colors::header_border())
+                        .child(bars),
+                )
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    if this.sparkline_ui.styles != Some(Some(i)) {
+                        this.sparkline_ui.styles = Some(Some(i));
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.apply(cx, |s| {
+                            s.set_sparkline_style(i);
+                        });
+                        this.close_sparkline_edit(window, cx);
+                    }),
+                )
+        };
+        let rows = (0..6).map(|r| {
+            div()
+                .flex()
+                .gap_1()
+                .children((0..6).map(|c| tile(r * 6 + c, cx)))
+        });
+        let rows: Vec<Div> = rows.collect();
+        let shown = hovered.map_or("Pick a style for the selected sparklines", |i| {
+            SPARKLINE_STYLES[i].name
+        });
+        let panel = dialog::panel(GALLERY_W, self.bar_height() + 24., window)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.sparkline_ui.focus)
+            .child(dialog::title("Sparkline Style"))
+            .child(div().mt_2().flex().flex_col().gap_1().children(rows))
+            .child(
+                div()
+                    .mt_2()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_color(colors::muted())
+                            .child(SharedString::from(shown)),
+                    )
+                    .child(dialog::button("Close", cx, Self::close_sparkline_edit)),
+            )
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_sparkline_edit(window, cx);
+            }));
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_sparkline_edit))
+                .child(panel),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_edit_dialog_keeps_each_fields_text_and_a_single_edit_has_no_location() {
+        let mut d = EditDialog::new(false, "Sheet1!A1:E2".to_owned(), "F1:F2".to_owned());
+        d.buffer = TextBuffer::new("A1:E3".to_owned());
+        d.focus_field(1);
+        assert_eq!(d.text(0), "A1:E3");
+        assert_eq!(d.text(1), "F1:F2");
+        d.buffer = TextBuffer::new("F1:F3".to_owned());
+        d.focus_field(0);
+        assert_eq!(d.text(1), "F1:F3");
+
+        let mut single = EditDialog::new(true, "Sheet1!A2:E2".to_owned(), String::new());
+        single.focus_field(1);
+        assert_eq!(single.current, 0, "only the data can be typed");
+    }
+}

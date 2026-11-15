@@ -46,6 +46,7 @@ mod pivots;
 mod print;
 mod runs;
 mod sort;
+mod sparkline_styles;
 mod sparklines;
 mod spatial;
 mod spill;
@@ -80,9 +81,10 @@ pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,
 };
 pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
 pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
-    SparklineSnapshot, Sparklines, layout as sparkline_layout,
+    SparklineRangeError, SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,

@@ -69,6 +69,22 @@ impl Default for SparklineColors {
     }
 }
 
+/// Why a sparkline group's cells or data were refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SparklineRangeError {
+    /// There is no sparkline in the cell named.
+    NoSparkline,
+    /// The cells to draw in are not one row or column.
+    Location,
+    /// The data is not one range of cells.
+    Data,
+    /// One sparkline's data is not one row or column.
+    NotOneLine,
+    /// The data has neither as many rows nor as many columns as there
+    /// are cells to draw in.
+    Mismatch,
+}
+
 /// One sparkline: the cell it is drawn in and the cells it reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sparkline {
@@ -543,6 +559,278 @@ impl Book {
             .collect();
         grid.sparklines = Sparklines::new(groups);
         true
+    }
+
+    /// The groups as they are, to change and put back with
+    /// [`Book::put_sparkline_groups`].
+    fn sparkline_groups_owned(&self, sheet: SheetId) -> Vec<SparklineGroup> {
+        self.sparklines(sheet)
+            .map(|s| s.groups.iter().map(|g| (**g).clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Replaces a sheet's groups, dropping those left without sparklines.
+    /// Says whether anything changed.
+    fn put_sparkline_groups(&mut self, sheet: SheetId, groups: Vec<SparklineGroup>) -> bool {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return false;
+        };
+        let new = Sparklines::new(
+            groups
+                .into_iter()
+                .filter(|g| !g.sparklines.is_empty())
+                .map(Arc::new)
+                .collect(),
+        );
+        if new == grid.sparklines {
+            return false;
+        }
+        grid.sparklines = new;
+        true
+    }
+
+    /// The indices of the groups with a sparkline in `range`.
+    fn groups_touched(&self, sheet: SheetId, range: CellRange) -> Vec<usize> {
+        let mut touched: Vec<usize> = self
+            .sparklines(sheet)
+            .map(|s| s.in_range_indices(range).map(|(g, _)| g as usize).collect())
+            .unwrap_or_default();
+        touched.sort_unstable();
+        touched.dedup();
+        touched
+    }
+
+    /// Excel's Sparkline > Group: the sparklines in `range` join the
+    /// group of the one in `active`, taking its settings, and leave the
+    /// groups they were in; the sparklines of that group outside `range`
+    /// stay in it. Says whether anything changed: nothing does unless
+    /// `active` holds a sparkline and `range` one of another group.
+    pub fn group_sparklines(&mut self, sheet: SheetId, range: CellRange, active: CellRef) -> bool {
+        let Some(&(target, _)) = self.sparklines(sheet).and_then(|s| s.by_cell.get(&active)) else {
+            return false;
+        };
+        let target = target as usize;
+        let mut groups = self.sparkline_groups_owned(sheet);
+        let mut joining = Vec::new();
+        for (g, group) in groups.iter_mut().enumerate() {
+            if g == target {
+                continue;
+            }
+            let (moved, kept) = group
+                .sparklines
+                .drain(..)
+                .partition(|s| range.contains(s.at));
+            group.sparklines = kept;
+            joining.extend::<Vec<Sparkline>>(moved);
+        }
+        if joining.is_empty() {
+            return false;
+        }
+        groups[target].sparklines.extend(joining);
+        self.put_sparkline_groups(sheet, groups)
+    }
+
+    /// Excel's Sparkline > Ungroup: each sparkline in `range` leaves its
+    /// group for a group of its own with the same settings, just after
+    /// it. Says whether anything changed.
+    pub fn ungroup_sparklines(&mut self, sheet: SheetId, range: CellRange) -> bool {
+        let mut groups = Vec::new();
+        for group in self.sparkline_groups_owned(sheet) {
+            let (alone, kept): (Vec<Sparkline>, Vec<Sparkline>) = group
+                .sparklines
+                .iter()
+                .cloned()
+                .partition(|s| range.contains(s.at));
+            let looks = SparklineGroup {
+                sparklines: Vec::new(),
+                ..group
+            };
+            groups.push(SparklineGroup {
+                sparklines: kept,
+                ..looks.clone()
+            });
+            for sparkline in alone {
+                groups.push(SparklineGroup {
+                    sparklines: vec![sparkline],
+                    ..looks.clone()
+                });
+            }
+        }
+        self.put_sparkline_groups(sheet, groups)
+    }
+
+    /// Excel's Clear Selected Sparkline Groups: every group with a
+    /// sparkline in `range` goes, whole. Says whether there was one.
+    pub fn clear_sparkline_groups(&mut self, sheet: SheetId, range: CellRange) -> bool {
+        let touched = self.groups_touched(sheet, range);
+        if touched.is_empty() {
+            return false;
+        }
+        let groups = self
+            .sparkline_groups_owned(sheet)
+            .into_iter()
+            .enumerate()
+            .filter(|(g, _)| !touched.contains(g))
+            .map(|(_, g)| g)
+            .collect();
+        self.put_sparkline_groups(sheet, groups)
+    }
+
+    /// The theme's colours, in the order files number them: the file's
+    /// theme, or the Office theme.
+    pub fn theme_colors(&self) -> Vec<u32> {
+        let theme = &self.table_looks().theme;
+        if theme.is_empty() {
+            super::table_styles::OFFICE_THEME.to_vec()
+        } else {
+            theme.clone()
+        }
+    }
+
+    /// Gives every group with a sparkline in `range` style `style` of
+    /// [`SPARKLINE_STYLES`](super::sparkline_styles::SPARKLINE_STYLES):
+    /// its seven colours, in this book's theme, as Excel's style gallery
+    /// does. Says whether there was such a group.
+    pub fn set_sparkline_style(&mut self, sheet: SheetId, range: CellRange, style: usize) -> bool {
+        let Some(style) = super::sparkline_styles::SPARKLINE_STYLES.get(style) else {
+            return false;
+        };
+        let touched = self.groups_touched(sheet, range);
+        if touched.is_empty() {
+            return false;
+        }
+        let theme = self.theme_colors();
+        let mut groups = self.sparkline_groups_owned(sheet);
+        for g in touched {
+            groups[g].colors = style.apply(groups[g].colors, &theme);
+        }
+        self.put_sparkline_groups(sheet, groups);
+        true
+    }
+
+    /// The one range `data` names, with its sheet, or why not.
+    fn sparkline_data_range(
+        &self,
+        sheet: SheetId,
+        data: &str,
+    ) -> Result<(SheetId, CellRange), SparklineRangeError> {
+        match self.chart_ranges(sheet, data).as_deref() {
+            Some([one]) => Ok(*one),
+            _ => Err(SparklineRangeError::Data),
+        }
+    }
+
+    /// `range` on `on` as a sparkline reads it: `Sheet1!A1:E1`.
+    fn sparkline_formula(&self, on: SheetId, range: CellRange) -> String {
+        format!("{}!{range}", formula::quote_sheet_name(self.sheet_name(on)))
+    }
+
+    /// The ranges `count` sparklines read of the cells `data` names, as
+    /// Excel's Create and Edit Sparklines dialogs share them out: one
+    /// sparkline reads a single row or column; several read a row each
+    /// when there are as many rows, else a column each when there are as
+    /// many columns.
+    pub fn sparkline_data_ranges(
+        &self,
+        sheet: SheetId,
+        data: &str,
+        count: u32,
+    ) -> Result<Vec<String>, SparklineRangeError> {
+        let (on, range) = self.sparkline_data_range(sheet, data)?;
+        let (top, left) = (range.start.row, range.start.col);
+        let ranges: Vec<CellRange> = if count == 1 {
+            if range.rows() != 1 && range.cols() != 1 {
+                return Err(SparklineRangeError::NotOneLine);
+            }
+            vec![range]
+        } else if range.rows() == count {
+            (0..count)
+                .map(|i| {
+                    CellRange::new(
+                        CellRef::new(top + i, left),
+                        CellRef::new(top + i, range.end.col),
+                    )
+                })
+                .collect()
+        } else if range.cols() == count {
+            (0..count)
+                .map(|i| {
+                    CellRange::new(
+                        CellRef::new(top, left + i),
+                        CellRef::new(range.end.row, left + i),
+                    )
+                })
+                .collect()
+        } else {
+            return Err(SparklineRangeError::Mismatch);
+        };
+        Ok(ranges
+            .into_iter()
+            .map(|r| self.sparkline_formula(on, r))
+            .collect())
+    }
+
+    /// Excel's Edit Group Location & Data: the group of the sparkline in
+    /// `at` is drawn in the cells of `location`, one row or column of
+    /// cells, reading `data` shared out as
+    /// [`Book::sparkline_data_ranges`] does; it keeps its settings. Cells
+    /// of `location` holding another group's sparkline lose it.
+    pub fn edit_sparkline_group(
+        &mut self,
+        sheet: SheetId,
+        at: CellRef,
+        data: &str,
+        location: CellRange,
+    ) -> Result<(), SparklineRangeError> {
+        let Some(&(target, _)) = self.sparklines(sheet).and_then(|s| s.by_cell.get(&at)) else {
+            return Err(SparklineRangeError::NoSparkline);
+        };
+        if location.rows() != 1 && location.cols() != 1 {
+            return Err(SparklineRangeError::Location);
+        }
+        let count = location.rows().max(location.cols());
+        let formulas = self.sparkline_data_ranges(sheet, data, count)?;
+        let cells = (0..count).map(|i| {
+            if location.rows() == 1 {
+                CellRef::new(location.start.row, location.start.col + i)
+            } else {
+                CellRef::new(location.start.row + i, location.start.col)
+            }
+        });
+        let sparklines: Vec<Sparkline> = cells
+            .zip(formulas)
+            .map(|(at, formula)| Sparkline { at, formula })
+            .collect();
+        let mut groups = self.sparkline_groups_owned(sheet);
+        for (g, group) in groups.iter_mut().enumerate() {
+            if g != target as usize {
+                group.sparklines.retain(|s| !location.contains(s.at));
+            }
+        }
+        groups[target as usize].sparklines = sparklines;
+        self.put_sparkline_groups(sheet, groups);
+        Ok(())
+    }
+
+    /// Excel's Edit Single Sparkline's Data: the sparkline in `at` reads
+    /// `data`, which must be one row or column of cells.
+    pub fn edit_sparkline_data(
+        &mut self,
+        sheet: SheetId,
+        at: CellRef,
+        data: &str,
+    ) -> Result<(), SparklineRangeError> {
+        let Some(&(g, i)) = self.sparklines(sheet).and_then(|s| s.by_cell.get(&at)) else {
+            return Err(SparklineRangeError::NoSparkline);
+        };
+        let formula = self
+            .sparkline_data_ranges(sheet, data, 1)?
+            .pop()
+            .expect("one range for one sparkline");
+        let mut groups = self.sparkline_groups_owned(sheet);
+        groups[g as usize].sparklines[i as usize].formula = formula;
+        self.put_sparkline_groups(sheet, groups);
+        Ok(())
     }
 
     /// The smallest and largest value any sparkline of a group reads, for
@@ -1404,6 +1692,208 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(tallest, 1);
+    }
+
+    /// Three groups as Excel's probes had them: a line in F1:F2, columns
+    /// in F4:F5 and a win/loss in G7, each reading its row.
+    fn three_groups() -> Book {
+        let mut book = book();
+        let mut lines = group(
+            SparklineKind::Line,
+            &[("F1", "Sheet1!A1:E1"), ("F2", "Sheet1!A2:E2")],
+        );
+        lines.markers = true;
+        book.add_sparkline_group(S, lines);
+        let mut columns = group(
+            SparklineKind::Column,
+            &[("F4", "Sheet1!A4:E4"), ("F5", "Sheet1!A5:E5")],
+        );
+        columns.high = true;
+        book.add_sparkline_group(S, columns);
+        book.add_sparkline_group(S, group(SparklineKind::WinLoss, &[("G7", "Sheet1!A7:E7")]));
+        book
+    }
+
+    /// Each group's kind and cells.
+    fn shape(book: &Book) -> Vec<(SparklineKind, Vec<String>)> {
+        book.sparklines(S)
+            .map(|s| {
+                s.groups()
+                    .iter()
+                    .map(|g| {
+                        (
+                            g.kind,
+                            g.sparklines.iter().map(|s| s.at.to_string()).collect(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn strings(cells: &[&str]) -> Vec<String> {
+        cells.iter().map(|c| (*c).to_owned()).collect()
+    }
+
+    #[test]
+    fn grouping_takes_the_active_cells_group_settings_as_excel_does() {
+        use SparklineKind::*;
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        // Everything grouped from F5: the columns' settings for all.
+        let mut book = three_groups();
+        assert!(book.group_sparklines(S, range("F1", "G7"), at("F5")));
+        let groups = book.sparklines(S).unwrap().groups();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].kind, Column);
+        assert!(groups[0].high && !groups[0].markers);
+        assert_eq!(groups[0].sparklines.len(), 5);
+
+        // F2 and F5 grouped from F5: F2 leaves the lines, F1 stays there,
+        // and F4 stays with F5.
+        let mut book = three_groups();
+        assert!(book.group_sparklines(S, range("F2", "F5"), at("F5")));
+        let mut found = shape(&book);
+        found.sort_by_key(|(k, _)| *k as u8);
+        assert_eq!(
+            found,
+            [
+                (Line, strings(&["F1"])),
+                (Column, strings(&["F4", "F5", "F2"])),
+                (WinLoss, strings(&["G7"])),
+            ]
+        );
+
+        // Nothing to group: no sparkline in the active cell, or none of
+        // another group selected.
+        let mut book = three_groups();
+        assert!(!book.group_sparklines(S, range("F1", "G7"), at("A1")));
+        assert!(!book.group_sparklines(S, range("F1", "F2"), at("F1")));
+    }
+
+    #[test]
+    fn ungrouping_gives_each_selected_sparkline_a_group_of_its_own() {
+        use SparklineKind::*;
+        let mut book = three_groups();
+        assert!(book.group_sparklines(S, CellRange::new(at("F1"), at("G7")), at("F1")));
+        // F2 and F4 out of the five: each alone, with the group's
+        // settings; the other three stay together.
+        assert!(book.ungroup_sparklines(S, CellRange::new(at("F2"), at("F4"))));
+        let groups = book.sparklines(S).unwrap().groups();
+        assert_eq!(
+            shape(&book),
+            [
+                (Line, strings(&["F1", "F5", "G7"])),
+                (Line, strings(&["F2"])),
+                (Line, strings(&["F4"])),
+            ]
+        );
+        assert!(groups.iter().all(|g| g.markers));
+        // A group of one stays as it is.
+        assert!(!book.ungroup_sparklines(S, CellRange::single(at("F2"))));
+        // A whole group selected comes apart.
+        assert!(book.ungroup_sparklines(S, CellRange::new(at("A1"), at("H8"))));
+        assert_eq!(book.sparklines(S).unwrap().groups().len(), 5);
+    }
+
+    #[test]
+    fn clearing_groups_takes_every_group_the_selection_touches_whole() {
+        use SparklineKind::*;
+        let mut book = three_groups();
+        assert!(book.clear_sparkline_groups(S, CellRange::single(at("F5"))));
+        assert_eq!(
+            shape(&book),
+            [(Line, strings(&["F1", "F2"])), (WinLoss, strings(&["G7"]))]
+        );
+        assert!(!book.clear_sparkline_groups(S, CellRange::single(at("F5"))));
+        // Clear Selected takes only the sparklines selected.
+        assert!(book.clear_sparklines(S, CellRange::single(at("F2"))));
+        assert_eq!(shape(&book)[0], (Line, strings(&["F1"])));
+    }
+
+    #[test]
+    fn a_groups_data_is_shared_out_by_rows_then_columns_as_excel_does() {
+        let mut book = three_groups();
+        let other = book.add_sheet(Some("Q 1"), None).unwrap();
+        let _ = other;
+        let ranges = |book: &Book, data: &str, n: u32| book.sparkline_data_ranges(S, data, n);
+        assert_eq!(
+            ranges(&book, "A1:E3", 3),
+            Ok(strings(&["Sheet1!A1:E1", "Sheet1!A2:E2", "Sheet1!A3:E3"]))
+        );
+        // As many columns as cells: a column each; square, a row each.
+        assert_eq!(
+            ranges(&book, "A1:B5", 2),
+            Ok(strings(&["Sheet1!A1:A5", "Sheet1!B1:B5"]))
+        );
+        assert_eq!(
+            ranges(&book, "A1:B2", 2),
+            Ok(strings(&["Sheet1!A1:B1", "Sheet1!A2:B2"]))
+        );
+        assert_eq!(
+            ranges(&book, "'Q 1'!A1:E2", 2),
+            Ok(strings(&["'Q 1'!A1:E1", "'Q 1'!A2:E2"]))
+        );
+        assert_eq!(ranges(&book, "=$A$1:$E$1", 5).unwrap()[4], "Sheet1!E1");
+        assert_eq!(
+            ranges(&book, "A1:E3", 2),
+            Err(SparklineRangeError::Mismatch)
+        );
+        assert_eq!(
+            ranges(&book, "A1:E2", 1),
+            Err(SparklineRangeError::NotOneLine)
+        );
+        assert_eq!(ranges(&book, "A1", 1), Ok(strings(&["Sheet1!A1"])));
+        assert_eq!(ranges(&book, "xyz", 1), Err(SparklineRangeError::Data));
+        assert_eq!(
+            ranges(&book, "A1:E1,A2:E2", 2),
+            Err(SparklineRangeError::Data)
+        );
+
+        // The group moves to its new cells, keeping its settings; the
+        // columns drawn there lose those cells.
+        assert_eq!(
+            book.edit_sparkline_group(S, at("F2"), "A1:E3", CellRange::new(at("F3"), at("F5"))),
+            Ok(())
+        );
+        let groups = book.sparklines(S).unwrap().groups();
+        assert_eq!(groups.len(), 2, "the columns are gone");
+        assert!(groups[0].markers);
+        assert_eq!(
+            placed(&book, S)[0],
+            pairs(&[
+                ("F3", "Sheet1!A1:E1"),
+                ("F4", "Sheet1!A2:E2"),
+                ("F5", "Sheet1!A3:E3")
+            ])
+        );
+        assert_eq!(
+            book.edit_sparkline_group(S, at("F3"), "A1:E2", CellRange::new(at("F1"), at("G2"))),
+            Err(SparklineRangeError::Location)
+        );
+        assert_eq!(
+            book.edit_sparkline_group(S, at("A1"), "A1:E2", CellRange::new(at("F1"), at("F2"))),
+            Err(SparklineRangeError::NoSparkline)
+        );
+
+        // One sparkline's data: one row or column, any length.
+        assert_eq!(book.edit_sparkline_data(S, at("F4"), "C1:C8"), Ok(()));
+        assert_eq!(placed(&book, S)[0][1].1, "Sheet1!C1:C8");
+        assert_eq!(
+            book.edit_sparkline_data(S, at("F4"), "A3:C4"),
+            Err(SparklineRangeError::NotOneLine)
+        );
+    }
+
+    #[test]
+    fn a_style_gives_the_selected_groups_its_colours_in_the_books_theme() {
+        let mut book = three_groups();
+        assert!(book.set_sparkline_style(S, CellRange::new(at("F2"), at("F4")), 30));
+        let groups = book.sparklines(S).unwrap().groups();
+        assert_eq!(groups[0].colors.markers.to_rgb(), 0xD70077);
+        assert_eq!(groups[1].colors.series.to_rgb(), 0x5F5F5F);
+        assert_eq!(groups[2].colors, SparklineColors::default());
+        assert!(!book.set_sparkline_style(S, CellRange::single(at("A1")), 0));
+        assert!(!book.set_sparkline_style(S, CellRange::single(at("F1")), 36));
     }
 
     #[test]

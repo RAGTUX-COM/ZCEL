@@ -87,7 +87,24 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
                 MenuItem::action("Win/Loss", WinLossSparklines),
                 MenuItem::separator(),
                 MenuItem::action("Options\u{2026}", super::sparkline_dialog::SparklineOptions),
-                MenuItem::action("Clear", ClearSparklines),
+                MenuItem::action("Style\u{2026}", super::sparkline_edit::SparklineStyles),
+                MenuItem::action(
+                    "Edit Group Location & Data\u{2026}",
+                    super::sparkline_edit::EditSparklineData,
+                ),
+                MenuItem::action(
+                    "Edit Single Sparkline\u{2019}s Data\u{2026}",
+                    super::sparkline_edit::EditSingleSparklineData,
+                ),
+                MenuItem::separator(),
+                MenuItem::action("Group", super::sparkline_edit::GroupSparklines),
+                MenuItem::action("Ungroup", super::sparkline_edit::UngroupSparklines),
+                MenuItem::separator(),
+                MenuItem::action("Clear Selected Sparklines", ClearSparklines),
+                MenuItem::action(
+                    "Clear Selected Sparkline Groups",
+                    super::sparkline_edit::ClearSparklineGroups,
+                ),
             ],
         }),
     ]

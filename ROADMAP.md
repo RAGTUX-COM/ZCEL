@@ -2906,8 +2906,47 @@ something zcel does (as opposed to a format that cannot hold it).
 - **M** Dialogs Excel has and zcel lacks: Allow Edit Ranges, a Custom
   Filter dialog, filter by colour and icon from the menu, Row Height and
   Column Width (0.2-B, M1, M2).
-- **S** Sparklines: Group and Ungroup, editing a group's ranges, a style
-  gallery (0.2-B).
+- **S** ~~Sparklines: Group and Ungroup, editing a group's ranges, a style
+  gallery (0.2-B).~~ Done 2026-11-15. Insert > Sparklines now has
+  Excel's Sparkline tab: Group, Ungroup, Clear Selected Sparklines and
+  Clear Selected Sparkline Groups, Edit Group Location & Data… and Edit
+  Single Sparkline's Data… (`sparkline_edit.rs`), and Style…, Excel's
+  36 styles in a gallery (`book/sparkline_styles.rs`); the Options
+  palette now offers the book's theme colours in Excel's shades, saved
+  as theme and tint. Excel for Windows was asked by driving its own
+  Sparkline tab (`CommandBars.ExecuteMso` for the commands, UI
+  Automation for the gallery; COM's `SparklineGroups` methods do not
+  always do what the ribbon does). Group puts every selected sparkline
+  in the active cell's group, with that group's settings; the rest of
+  the groups they left stay as they were, and with no sparkline in the
+  active cell, or none of another group selected, Group does nothing.
+  Ungroup gives each selected sparkline a group of its own with its
+  group's settings, the others staying together. Clear Groups takes
+  every group the selection touches, whole. A style sets seven colours
+  (not the axis's) of every group touched, most of them theme colours
+  with Excel's tints. Edit Data takes one row or column of cells and
+  data with a row for each of them, or else a column for each (a single
+  sparkline, one row or column of any length), as
+  `SparklineGroups.Add` checks them; cells taken from another group
+  leave it. `make-sparklines.ps1` has Excel make
+  `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
+  `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and
+  `sparkline-styles.xlsx`;
+  `sparkline_groups_come_together_and_apart_as_in_excel` does the same
+  in zcel and finds Excel's groups, and
+  `sparkline_styles_are_the_colours_excel_writes` finds every colour
+  and tint of the 36 (to the millionth zcel keeps). Excel opens zcel's
+  `sparkline-groups.xlsx` and `sparkline-styles-new.xlsx` cleanly and
+  `dump-content.ps1` reads back each group's cells, data and colours.
+  Left: a selection of several areas (zcel has one range), so Group,
+  Ungroup and Edit Data cannot reach cells Excel would with Ctrl; the
+  order of groups in the file (Excel puts a new one first) and of
+  sparklines in a merged group; the gallery's pictures are columns, not
+  Excel's lines; Excel's own wording of the Edit Data refusals (its
+  dialog could not be typed into through UI Automation); and a new
+  book is written with the Office 2007 theme the writer carries, so
+  theme colours zcel shows in the 2013 theme open in Excel in the older
+  colours (a file's own theme is kept).
 - **S** ~~Keyboard navigation in the in-window menu bar; the CSV import
   prompt for locale decimals and day-first dates and a UTF-8 BOM option
   (M3, M2).~~ Done 2026-11-15. The menus (`workbook/menu.rs`) take the

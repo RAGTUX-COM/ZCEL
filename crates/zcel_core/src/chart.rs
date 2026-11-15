@@ -432,7 +432,11 @@ pub struct ChartData {
 impl Book {
     /// The cells a chart formula names, in reading order: a range, several
     /// in parentheses, or a defined name for either.
-    fn chart_ranges(&self, sheet: SheetId, text: &str) -> Option<Vec<(SheetId, CellRange)>> {
+    pub(crate) fn chart_ranges(
+        &self,
+        sheet: SheetId,
+        text: &str,
+    ) -> Option<Vec<(SheetId, CellRange)>> {
         let text = text.trim().trim_start_matches('=');
         let expr = formula::parse_with(text, &|n| self.sheet_by_name(n)).ok()?;
         let mut out = Vec::new();
