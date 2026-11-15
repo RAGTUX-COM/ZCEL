@@ -218,6 +218,14 @@ ordinary code changes meet the optimised build before a tag.
   formula with its references shifted, showing `#N/A` until Excel
   recalculates it, where before it pasted as text; a cut and paste no
   longer turns kept formulas into text.
+- A pivot table whose fields were rearranged in zcel keeps its value
+  fields' number formats, its fields' and items' captions, its fields'
+  other settings and every row and column item in the saved file, so
+  zcel shows the whole table on reopening rather than a single line. A
+  refresh shows the captions and number formats as Excel does, and a
+  field caption no longer stops the table refreshing. A filter set to a
+  value of a column of numbers no table had used is saved set, as Excel
+  saves it, instead of letting every item through.
 
 ### Changed
 

@@ -73,7 +73,8 @@ pub use notes::{
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout, PivotLine,
-    PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable,
+    PivotNumFmt, PivotOutput, PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals,
+    PivotTable,
 };
 pub use protection::{
     PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection,

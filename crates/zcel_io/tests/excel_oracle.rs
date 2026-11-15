@@ -5,7 +5,12 @@
 //! - `groupby.xlsx`: GROUPBY and PIVOTBY formulas, one per sheet, computed
 //!   by Excel; the `Formulas` sheet lists them.
 //! - `pivot-*.xlsx`: the corpus pivot table rearranged and refreshed by
-//!   Excel in each layout.
+//!   Excel in each layout; given value fields with number formats and
+//!   captions and a field and items names of their own
+//!   (`pivot-captions.xlsx`), then rearranged (`pivot-captions-moved.xlsx`);
+//!   filtered on a column of numbers no table had used as a field
+//!   (`pivot-filter-number.xlsx`), and with that column down the rows
+//!   (`pivot-units-rows.xlsx`).
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
 //! - `header-picture.xlsx`: a picture in the header beside a note, each in
 //!   a VML drawing of its own.
@@ -186,7 +191,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 28);
+    assert_eq!(paths.len(), 32);
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -241,6 +246,316 @@ fn pivot_layouts_match_excel() {
     assert!(failed.is_empty(), "{failed:?}");
 }
 
+/// The element `name` of an XML part, as written: the first one, from its
+/// start tag to its end (or the start tag alone, when it is empty).
+fn element_of(xml: &str, name: &str) -> Option<String> {
+    let open = format!("<{name}");
+    let start = xml.match_indices(&open).map(|(at, _)| at).find(|at| {
+        matches!(
+            xml.as_bytes().get(at + open.len()),
+            Some(b' ' | b'>' | b'/')
+        )
+    })?;
+    let tag_end = start + xml[start..].find('>')? + 1;
+    if xml[..tag_end].ends_with("/>") {
+        return Some(xml[start..tag_end].to_owned());
+    }
+    let close = format!("</{name}>");
+    let end = tag_end + xml[tag_end..].find(&close)? + close.len();
+    Some(xml[start..end].to_owned())
+}
+
+/// The attribute `key` of the first `name` element in `xml`.
+fn attribute_of(xml: &str, name: &str, key: &str) -> Option<String> {
+    let element = element_of(xml, name)?;
+    let tag = &element[..element.find('>')?];
+    let pattern = format!(" {key}=\"");
+    let at = tag.find(&pattern)? + pattern.len();
+    Some(tag[at..at + tag[at..].find('"')?].to_owned())
+}
+
+/// A saved table definition with each value field's own number format
+/// (`numFmtId` 164 up, which the stylesheet defines and a save may
+/// number otherwise) named by its code in the file's stylesheet.
+fn with_format_codes(path: &Path) -> String {
+    let table = part_text(path, "xl/pivotTables/pivotTable1.xml");
+    let styles = part_text(path, "xl/styles.xml");
+    let mut out = String::new();
+    let mut rest = table.as_str();
+    while let Some(at) = rest.find(r#" numFmtId=""#) {
+        let start = at + r#" numFmtId=""#.len();
+        let end = start + rest[start..].find('"').unwrap();
+        let id: u32 = rest[start..end].parse().unwrap();
+        out.push_str(&rest[..at]);
+        if id >= 164 {
+            let code = attribute_of(
+                &styles[styles.find(&format!(r#"<numFmt numFmtId="{id}""#)).unwrap()..],
+                "numFmt",
+                "formatCode",
+            )
+            .unwrap();
+            out.push_str(&format!(r#" numFmt="{code}""#));
+        } else {
+            out.push_str(&rest[at..=end]);
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The parts of a table definition a save writes from zcel's layout.
+const TABLE_PARTS: [&str; 7] = [
+    "pivotFields",
+    "rowFields",
+    "rowItems",
+    "colFields",
+    "colItems",
+    "pageFields",
+    "dataFields",
+];
+
+/// The attributes of a table definition's root and location a layout
+/// sets.
+const LAYOUT_KEYS: [(&str, &str); 9] = [
+    ("location", "ref"),
+    ("location", "firstDataRow"),
+    ("location", "firstDataCol"),
+    ("pivotTableDefinition", "compact"),
+    ("pivotTableDefinition", "compactData"),
+    ("pivotTableDefinition", "outline"),
+    ("pivotTableDefinition", "outlineData"),
+    ("pivotTableDefinition", "dataOnRows"),
+    ("pivotTableDefinition", "dataPosition"),
+];
+
+/// A saved cache: each field's definition as written, and each record's
+/// values, those named by their place in a field's list given as listed.
+fn cache_of(path: &Path) -> (Vec<String>, Vec<Vec<String>>) {
+    let definition = part_text(path, "xl/pivotCache/pivotCacheDefinition1.xml");
+    let fields: Vec<String> = definition
+        .split("<cacheField ")
+        .skip(1)
+        .map(|f| format!("<cacheField {}", &f[..f.find("</cacheField>").unwrap()]))
+        .collect();
+    // The values a field lists, each as written.
+    let lists: Vec<Vec<String>> = fields
+        .iter()
+        .map(|f| {
+            f.split('<')
+                .skip(1)
+                .filter(|v| v.starts_with("s ") || v.starts_with("n ") || v.starts_with("m"))
+                .map(|v| format!("<{v}"))
+                .collect()
+        })
+        .collect();
+    let records = part_text(path, "xl/pivotCache/pivotCacheRecords1.xml");
+    let records = records
+        .split("<r>")
+        .skip(1)
+        .map(|r| {
+            r[..r.find("</r>").unwrap()]
+                .split('<')
+                .skip(1)
+                .enumerate()
+                .map(|(i, v)| match v.strip_prefix("x v=\"") {
+                    Some(at) => {
+                        lists[i][at[..at.find('"').unwrap()].parse::<usize>().unwrap()].clone()
+                    }
+                    None => format!("<{v}"),
+                })
+                .collect()
+        })
+        .collect();
+    (fields, records)
+}
+
+/// A table zcel saves where Excel saved one (`excel`), compared part for
+/// part: the definition's fields, lines, columns, filters and values, the
+/// attributes its layout sets, and the cache's fields and records.
+/// Says what differs.
+fn table_differences(ours: &Path, excel: &Path) -> Vec<String> {
+    let (ours_table, excel_table) = (with_format_codes(ours), with_format_codes(excel));
+    let mut out = Vec::new();
+    for name in TABLE_PARTS {
+        let (o, e) = (
+            element_of(&ours_table, name),
+            element_of(&excel_table, name),
+        );
+        if o != e {
+            out.push(format!("{name}:\n  zcel:  {o:?}\n  excel: {e:?}"));
+        }
+    }
+    for (name, key) in LAYOUT_KEYS {
+        let (o, e) = (
+            attribute_of(&ours_table, name, key),
+            attribute_of(&excel_table, name, key),
+        );
+        if o != e {
+            out.push(format!("{name} {key}: zcel {o:?}, excel {e:?}"));
+        }
+    }
+    // The cache: each field Excel lists the values of is listed alike
+    // (Excel also stops listing a field no table uses, which zcel leaves
+    // listed), and every record holds the same values.
+    let (ours_cache, excel_cache) = (cache_of(ours), cache_of(excel));
+    for (field, (o, e)) in ours_cache.0.iter().zip(&excel_cache.0).enumerate() {
+        if o != e && !e.ends_with("<sharedItems/>") {
+            out.push(format!("cacheField {field}:\n  zcel:  {o}\n  excel: {e}"));
+        }
+    }
+    if ours_cache.1 != excel_cache.1 {
+        out.push("the records differ".to_owned());
+    }
+    out
+}
+
+/// The corpus table arranged in zcel as Excel arranged it for each file:
+/// value fields with number formats and captions, a field and items with
+/// names of their own, moved about and laid out in the tabular form; a
+/// filter set to one of a column of numbers no table had used as a field;
+/// and that column down the rows. zcel's save says what Excel's does,
+/// part for part: each field with its caption, its items (by their names
+/// and in Excel's order) and its form, every line and column, each value
+/// field's caption and number format, and the cache listing the column's
+/// values with its records naming them so. Reopened, zcel shows Excel's
+/// grid without refreshing.
+#[test]
+fn rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_saves_them() {
+    type Arrange = fn(&mut zcel_core::PivotTable);
+    let cases: [(&str, PathBuf, Arrange); 3] = [
+        (
+            "captions-moved",
+            fixtures().join("pivot-captions.xlsx"),
+            |p| {
+                p.rows = vec![2, 0];
+                p.cols = vec![1];
+                p.set_layout(PivotLayout::Tabular);
+            },
+        ),
+        ("filter-number", corpus("pivot.xlsx"), |p| {
+            p.rows = vec![0];
+            p.filters = vec![(4, Some("7".to_owned()))];
+        }),
+        ("units-rows", corpus("pivot.xlsx"), |p| {
+            p.rows = vec![4];
+            p.cols = vec![0];
+        }),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let mut failed = Vec::new();
+    for (name, source, arrange) in cases {
+        let excel = fixtures().join(format!("pivot-{name}.xlsx"));
+        let mut book = zcel_io::load(&source).unwrap().book;
+        book.arrange_pivot(0, arrange);
+        assert!(book.pivot_tables()[0].rearranged, "{name}");
+        book.refresh_pivot(0).unwrap();
+        let ours = dir.path().join(format!("{name}.xlsx"));
+        zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+        for difference in table_differences(&ours, &excel) {
+            failed.push(format!("{name}: {difference}"));
+        }
+        // The value fields' formats are the stylesheet's, by code.
+        let table = part_text(&ours, "xl/pivotTables/pivotTable1.xml");
+        let styles = part_text(&ours, "xl/styles.xml");
+        for (field, code) in [("Total Amount", None), ("Units sold", Some("0.0"))] {
+            let Some(at) = table.find(&format!(r#"<dataField name="{field}""#)) else {
+                continue;
+            };
+            let id = attribute_of(&table[at..], "dataField", "numFmtId").unwrap();
+            if let Some(code) = code {
+                let format = format!(r#"<numFmt numFmtId="{id}" formatCode="{code}"/>"#);
+                assert!(styles.contains(&format), "{name}: {field} {id}: {styles}");
+            } else {
+                assert_eq!(id, "4", "{name}: {field}");
+            }
+        }
+        // Reopened, the table is Excel's without a refresh.
+        let again = zcel_io::load(&ours).unwrap().book;
+        let excel_book = zcel_io::load(&excel).unwrap().book;
+        assert_eq!(shown(&again, 0), shown(&excel_book, 0), "{name}");
+        let (pivot, excel_pivot) = (&again.pivot_tables()[0], &excel_book.pivot_tables()[0]);
+        assert_eq!(
+            (&pivot.lines, &pivot.columns),
+            (&excel_pivot.lines, &excel_pivot.columns),
+            "{name}"
+        );
+        // The value fields' formats by code: the stylesheet zcel writes
+        // may number its own formats otherwise.
+        let values = |p: &zcel_core::PivotTable| -> Vec<(usize, String, Option<String>)> {
+            p.data
+                .iter()
+                .map(|d| {
+                    let code = d.num_fmt.as_ref().and_then(|f| f.code.clone());
+                    (d.field, d.name.clone(), code)
+                })
+                .collect()
+        };
+        assert_eq!(values(pivot), values(excel_pivot), "{name}");
+        assert_eq!(pivot.filters, excel_pivot.filters, "{name}");
+        type Captions = Vec<(Option<String>, Vec<(String, String)>)>;
+        let captions = |p: &zcel_core::PivotTable| -> Captions {
+            p.fields
+                .iter()
+                .map(|f| (f.caption.clone(), f.item_names.clone()))
+                .collect()
+        };
+        assert_eq!(captions(pivot), captions(excel_pivot), "{name}");
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// Every table Excel arranged and refreshed, refreshed by zcel and saved,
+/// once into Excel's own definition and once written afresh as a table
+/// whose fields were moved is: either way its lines and columns are
+/// written as Excel wrote them, item for item, groups that lack some
+/// items among them, and written afresh each field (its items, its
+/// caption, its form) and each value field is as Excel wrote it too.
+#[test]
+fn a_refreshed_tables_lines_and_fields_are_saved_as_excel_wrote_them() {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("pivot-")
+        })
+        .collect();
+    paths.sort();
+    let dir = tempfile::tempdir().unwrap();
+    let mut failed = Vec::new();
+    for path in paths {
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let excel_table = with_format_codes(&path);
+        for afresh in [false, true] {
+            let mut book = zcel_io::load(&path).unwrap().book;
+            book.refresh_pivot(0).unwrap();
+            if afresh {
+                book.arrange_pivot(0, |p| p.rearranged = true);
+            }
+            let ours = dir.path().join(format!("{afresh}-{file}"));
+            zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&path)).unwrap();
+            let table = with_format_codes(&ours);
+            let parts: &[&str] = if afresh {
+                &TABLE_PARTS
+            } else {
+                &["rowItems", "colItems"]
+            };
+            for name in parts {
+                let (o, e) = (element_of(&table, name), element_of(&excel_table, name));
+                if o != e {
+                    failed.push(format!(
+                        "{file} (afresh {afresh}): {name}\n  zcel:  {o:?}\n  excel: {e:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 fn sales() -> Book {
     let mut book = Book::new();
     let sheet = book.first_sheet();
@@ -268,6 +583,7 @@ fn sum_of_units() -> zcel_core::DataField {
         field: 4,
         name: "Sum of Units".to_owned(),
         function: zcel_core::Aggregate::Sum,
+        num_fmt: None,
     }
 }
 
@@ -1909,6 +2225,32 @@ fn write_files_for_excel() {
     let made = book.add_pivot_table(made);
     book.refresh_pivot(made).unwrap();
     write(&book, "made-filter", Some(&source));
+    // Excel's table with number formats and captions rearranged by zcel;
+    // the corpus table filtered on a column of numbers, and with that
+    // column down the rows: as Excel arranged them for
+    // `rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_saves_them`.
+    let captions = fixtures().join("pivot-captions.xlsx");
+    let rearranged: [(&str, &Path, Arrange); 3] = [
+        ("captions-moved", &captions, |p| {
+            p.rows = vec![2, 0];
+            p.cols = vec![1];
+            p.set_layout(PivotLayout::Tabular);
+        }),
+        ("filter-number", &source, |p| {
+            p.rows = vec![0];
+            p.filters = vec![(4, Some("7".to_owned()))];
+        }),
+        ("units-rows", &source, |p| {
+            p.rows = vec![4];
+            p.cols = vec![0];
+        }),
+    ];
+    for (name, from, arrange) in rearranged {
+        let mut book = zcel_io::load(from).unwrap().book;
+        book.arrange_pivot(0, arrange);
+        book.refresh_pivot(0).unwrap();
+        write(&book, name, Some(from));
+    }
 
     // Excel's phonetic guides, saved beside a changed cell, with and
     // without the file they came from.

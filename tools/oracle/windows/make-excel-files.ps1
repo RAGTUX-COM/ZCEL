@@ -1,7 +1,9 @@
 # Has Excel for Windows make the fixtures in
 # crates/zcel_io/tests/fixtures/excel-oracle (or $Out):
 #   groupby.xlsx       data plus GROUPBY/PIVOTBY formulas, computed by Excel
-#   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel
+#   pivot-<v>.xlsx     the corpus pivot table rearranged and refreshed by Excel,
+#                      and given number formats, captions and a filter on
+#                      a column of numbers
 #   threads-src.xlsx   threaded comments and notes written by Excel
 #   header-picture.xlsx  a header picture beside a note, written by Excel
 #   notes-src.xlsx     notes over two lines, moved, resized and shown, and a
@@ -289,6 +291,58 @@ foreach ($name in $variants.Keys) {
     "pivot-$name.xlsx: $addr rows=[$rf] cols=[$cf]"
     Busy { $wb.Close($false) }
 }
+
+# ---- Pivot captions, number formats and a filter on numbers -----------
+# The corpus table given value fields with number formats and captions,
+# a field and two items names of their own (pivot-captions), then
+# rearranged by Excel (pivot-captions-moved); and filtered on Units, a
+# column of numbers no table had used as a field (pivot-filter-number),
+# and with Units down the rows (pivot-units-rows).
+$wb = Busy { $x.Workbooks.Open("$Corpus\pivot.xlsx") }
+$pt = Busy { $wb.Worksheets.Item('Pivot').PivotTables(1) }
+$df = Busy { $pt.DataFields(1) }
+Busy { $df.NumberFormat = '#,##0.00' }
+Busy { $df.Caption = 'Total Amount' }
+$du = Busy { $pt.AddDataField($pt.PivotFields('Units'), 'Units sold', -4157) }
+Busy { $du.NumberFormat = '0.0' }
+Busy { $pt.PivotFields('Region').Caption = 'Area' }
+Busy { $pt.PivotFields('Area').PivotItems('North').Caption = 'Northern' }
+Busy { $pt.PivotFields('Quarter').PivotItems('Q2').Caption = 'Second' }
+Busy { $pt.RefreshTable() } | Out-Null
+Busy { $wb.SaveAs("$Out\pivot-captions.xlsx", 51) }
+"pivot-captions.xlsx: $(Busy { $pt.TableRange1.Address() })"
+# Quarter and Area down the rows, Product across the top, tabular.
+Busy { $pt.ManualUpdate = $true }
+Busy { $pt.PivotFields('Product').Orientation = 2 }
+Busy { $pt.PivotFields('Product').Position = 1 }
+Busy { $pt.PivotFields('Quarter').Orientation = 1 }
+Busy { $pt.PivotFields('Quarter').Position = 1 }
+Busy { $pt.PivotFields('Area').Position = 2 }
+Busy { $pt.RowAxisLayout(1) }
+Busy { $pt.ManualUpdate = $false }
+Busy { $pt.RefreshTable() } | Out-Null
+Busy { $wb.SaveAs("$Out\pivot-captions-moved.xlsx", 51) }
+"pivot-captions-moved.xlsx: $(Busy { $pt.TableRange1.Address() })"
+Busy { $wb.Close($false) }
+$wb = Busy { $x.Workbooks.Open("$Corpus\pivot.xlsx") }
+$pt = Busy { $wb.Worksheets.Item('Pivot').PivotTables(1) }
+Busy { $pt.PivotFields('Product').Orientation = 0 }
+Busy { $pt.PivotFields('Units').Orientation = 3 }
+Busy { $pt.PivotFields('Units').CurrentPage = '7' }
+Busy { $pt.RefreshTable() } | Out-Null
+Busy { $wb.SaveAs("$Out\pivot-filter-number.xlsx", 51) }
+"pivot-filter-number.xlsx: $(Busy { $pt.TableRange1.Address() })"
+Busy { $wb.Close($false) }
+$wb = Busy { $x.Workbooks.Open("$Corpus\pivot.xlsx") }
+$pt = Busy { $wb.Worksheets.Item('Pivot').PivotTables(1) }
+Busy { $pt.PivotFields('Product').Orientation = 0 }
+Busy { $pt.PivotFields('Region').Orientation = 2 }
+Busy { $pt.PivotFields('Quarter').Orientation = 0 }
+Busy { $pt.PivotFields('Units').Orientation = 1 }
+Busy { $pt.RefreshTable() } | Out-Null
+Busy { $wb.SaveAs("$Out\pivot-units-rows.xlsx", 51) }
+"pivot-units-rows.xlsx: $(Busy { $pt.TableRange1.Address() })"
+Busy { $wb.Close($false) }
 
 # ---- Threaded comments and notes ---------------------------------------
 $wb = $x.Workbooks.Add()

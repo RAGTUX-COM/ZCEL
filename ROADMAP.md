@@ -2748,9 +2748,56 @@ something zcel does (as opposed to a format that cannot hold it).
   (`Sheet1:Sheet3!A1`) in kept text do not follow lines inserted in a
   sheet of the span; text after an unclosed string or bracket is left
   alone.
-- **M** Rearranged pivot tables keep per-field number formats, custom
+- **M** ~~Rearranged pivot tables keep per-field number formats, custom
   captions and full row and column items in the file (M6, limitations
-  "rearranged pivot tables").
+  "rearranged pivot tables").~~ Done 2026-11-15. A value field keeps its
+  number format (`dataField numFmtId`, read with its code from the
+  file's stylesheet and given the id the saved stylesheet has for that
+  code, added to it when missing), a field its caption apart from the
+  heading it reads by (`pivotField name`, which used to replace the
+  heading so a refresh lost the column), and an item its own name
+  (`item n`); a refresh shows them as Excel does ("Second Total",
+  "Area" over its labels, the filter's item) and puts each run of a
+  value field's summaries in its format, undone with the table. A
+  definition written afresh lists every axis field's items in the
+  field's order, hidden ones marked, and writes every line and column
+  (`rowItems`, `colItems`) from the items a refresh laid each one out
+  over, kept as `PivotTable::line_keys`, so groups lacking items come
+  out right too; over a file's own definition it keeps the root's other
+  attributes, each field's other settings (sorting, collapsed items,
+  extensions) and the table's extensions. A field the cache lists no
+  values for (a column of numbers no table had used) is listed from its
+  records when it goes on an axis or a filter, in the order the records
+  have them, the records then naming each value by its place, as Excel
+  does, and its items take Excel's ascending order; so a filter set to
+  one of its values is saved set, which closes the other data-loss note.
+  Excel for Windows gave the corpus table number formats, captions and
+  item names, then moved its fields and laid it out tabular, filtered it
+  on Units and put Units down the rows (`make-excel-files.ps1`:
+  `pivot-captions`, `pivot-captions-moved`, `pivot-filter-number`,
+  `pivot-units-rows`). zcel arranging the same tables writes what Excel
+  wrote, part for part (fields, items, lines, columns, filters, value
+  fields, layout attributes, the cache's fields and its records), and
+  reopened shows Excel's grid, number formats included, without a
+  refresh
+  (`rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_saves_them`);
+  every one of the 32 tables Excel made, refreshed by zcel and saved into
+  its own definition or written afresh, has the `rowItems` and
+  `colItems` Excel wrote, and written afresh its fields and value fields
+  too (`a_refreshed_tables_lines_and_fields_are_saved_as_excel_wrote_them`,
+  `captions_item_names_and_value_formats_are_read`,
+  `a_column_of_numbers_is_listed_from_its_records`). Excel 365 for
+  Windows opens without repair all 20 pivot files `write_files_for_excel`
+  writes, the new `pivot-captions-moved`, `pivot-filter-number` and
+  `pivot-units-rows` among them, and shows in them, line for line and
+  format for format, the grids zcel worked out (Excel refreshes them on
+  opening, as the cache asks, so its grid before a refresh was not
+  seen).
+  Left (in `docs/limitations.md`): formatting Excel applied to parts of a
+  rearranged table (`formats`, `conditionalFormats`, `chartFormats`) is
+  still dropped; zcel shows the default grand total and label captions
+  where the file has its own; a table made in zcel lists items in the
+  data's order where Excel sorts them.
 - **M** Insert and Delete Cells from the menu move names, conditional
   formats and tables as `Book::plan_insert_cells` does for tables, and a
   validation rule across the moving cells is split (0.2-B tables).

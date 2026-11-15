@@ -233,7 +233,7 @@ fn style_formats(xml: &str) -> Vec<Option<String>> {
 /// depend on the locale Excel runs in: 27-36 and 50-58 are East Asian
 /// date formats there, and 59-81 Thai ones, but in English they show as
 /// the plain dates, times and numbers below.
-fn builtin_format(id: u32) -> Option<&'static str> {
+pub(crate) fn builtin_format(id: u32) -> Option<&'static str> {
     Some(match id {
         1 | 59 => "0",
         2 | 60 => "0.00",

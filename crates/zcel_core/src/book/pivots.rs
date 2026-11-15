@@ -20,7 +20,8 @@ use std::collections::BTreeMap;
 
 use super::Book;
 use crate::{
-    CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, SheetId, formula,
+    CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
+    formula,
 };
 
 /// How a value field sums up the records behind a cell.
@@ -158,12 +159,19 @@ impl NumberOr for CellValue {
 /// One column of the source data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotField {
+    /// The source column's heading, which the field reads.
     pub name: String,
+    /// What the table calls the field when not its heading (the
+    /// `pivotField`'s `name`): "Area" for the column "Region".
+    pub caption: Option<String>,
     /// The values it takes, as text, in the order the pivot table lists
     /// them. Refreshing adds ones met since at the end.
     pub items: Vec<String>,
     /// Items left out of the table.
     pub hidden: Vec<String>,
+    /// Items the table shows under a name of their own (an item's `n`):
+    /// the item, then what it shows.
+    pub item_names: Vec<(String, String)>,
     /// Every item is shown, those no record has too, empty ("Show items
     /// with no data", `showAll`).
     pub show_all: bool,
@@ -195,8 +203,10 @@ impl Default for PivotField {
     fn default() -> Self {
         Self {
             name: String::new(),
+            caption: None,
             items: Vec::new(),
             hidden: Vec::new(),
+            item_names: Vec::new(),
             show_all: false,
             cache_items: Vec::new(),
             subtotal: true,
@@ -210,6 +220,19 @@ impl Default for PivotField {
 }
 
 impl PivotField {
+    /// What the table calls the field: its caption, or its heading.
+    pub fn shown_name(&self) -> &str {
+        self.caption.as_deref().unwrap_or(&self.name)
+    }
+
+    /// What the table shows for `item`: its own name, or the item.
+    pub fn item_caption<'a>(&'a self, item: &'a str) -> &'a str {
+        self.item_names
+            .iter()
+            .find(|(i, _)| i == item)
+            .map_or(item, |(_, name)| name)
+    }
+
     /// Whether this field's labels are in the compact form: the next
     /// field's go under them in the same column.
     pub const fn is_compact(&self) -> bool {
@@ -296,6 +319,17 @@ pub struct DataField {
     /// What the table calls it: "Sum of Amount".
     pub name: String,
     pub function: Aggregate,
+    /// The number format its summaries show in, as the file named it.
+    pub num_fmt: Option<PivotNumFmt>,
+}
+
+/// A value field's number format (`dataField numFmtId`): the file's id
+/// for it and its code, which the summaries show in. A save keeps a
+/// built-in id (below 164) and finds the file's own formats by their code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PivotNumFmt {
+    pub id: u32,
+    pub code: Option<String>,
 }
 
 /// A level of a pivot table's rows or columns: a field, or the value
@@ -392,6 +426,11 @@ pub struct PivotTable {
     /// it, left to right: which its style goes by.
     pub lines: Vec<PivotLine>,
     pub columns: Vec<PivotLine>,
+    /// The items each line and column of the body sums, level by level
+    /// (a value field by its index), as zcel last laid them out; empty
+    /// when read from a file, which says only what kind each one is.
+    pub line_keys: Vec<Vec<String>>,
+    pub column_keys: Vec<Vec<String>>,
     /// The part the file keeps it in, with its cache's, for a save.
     pub part: Option<String>,
     pub cache_part: Option<String>,
@@ -441,6 +480,8 @@ impl PivotTable {
             label_cols: 1,
             lines: Vec::new(),
             columns: Vec::new(),
+            line_keys: Vec::new(),
+            column_keys: Vec::new(),
             part: None,
             cache_part: None,
             refreshed: false,
@@ -494,7 +535,7 @@ impl PivotTable {
             PivotDim::Field(f) => self
                 .fields
                 .get(f)
-                .map(|f| f.name.clone())
+                .map(|f| f.shown_name().to_owned())
                 .unwrap_or_default(),
             PivotDim::Values => "Values".to_owned(),
         }
@@ -659,6 +700,8 @@ struct RowForm {
     values: Vec<bool>,
     /// The value fields' names.
     names: Vec<String>,
+    /// The items each level shows under names of their own.
+    item_names: Vec<Vec<(String, String)>>,
 }
 
 impl RowForm {
@@ -668,8 +711,19 @@ impl RowForm {
             let name = item.parse::<usize>().ok().and_then(|d| self.names.get(d));
             CellValue::Text(name.cloned().unwrap_or_default())
         } else {
-            item_value(item)
+            match self.item_names[level].iter().find(|(i, _)| i == item) {
+                Some((_, name)) => CellValue::Text(name.clone()),
+                None => item_value(item),
+            }
         }
+    }
+
+    /// What `item` at `level` is called in its totals: "North Total".
+    fn total_name<'a>(&'a self, level: usize, item: &'a str) -> &'a str {
+        self.item_names[level]
+            .iter()
+            .find(|(i, _)| i == item)
+            .map_or(item, |(_, name)| name)
     }
 }
 
@@ -748,6 +802,7 @@ fn lay_lines(
         if form.subtotal[level] && !(form.own_line[level] && form.top[level]) {
             // One total, or one for each value field: "North Sum of
             // Amount".
+            let item = form.total_name(level, item);
             let each: Vec<(Option<usize>, String)> = if form.split[level] {
                 form.names
                     .iter()
@@ -833,6 +888,12 @@ pub struct PivotOutput {
     pub items: Vec<Vec<String>>,
     pub lines: Vec<PivotLine>,
     pub columns: Vec<PivotLine>,
+    /// What each line and column sums, as [`PivotTable::line_keys`].
+    pub line_keys: Vec<Vec<String>>,
+    pub column_keys: Vec<Vec<String>>,
+    /// The number format of each run of summaries, where a value field
+    /// has one.
+    pub value_formats: Vec<(CellRange, NumberFormat)>,
 }
 
 /// The cells above a table at `range` that `rows` filters take: a line
@@ -850,7 +911,10 @@ fn page_area(range: CellRange, rows: u32) -> Option<CellRange> {
 
 /// Every pivot table of a book, kept to undo a change to them.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct PivotSnapshot(Vec<PivotTable>);
+pub struct PivotSnapshot(
+    Vec<PivotTable>,
+    Vec<(SheetId, Vec<(CellRange, NumberFormat)>)>,
+);
 
 /// A record that passed the filters: the items of its row fields, those
 /// of its column fields, and its row in the source.
@@ -866,6 +930,20 @@ fn item_text(value: Option<&CellValue>) -> String {
         Some(CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         Some(CellValue::Error(e)) => e.to_string(),
     }
+}
+
+/// The order Excel first sorts a field's items in: numbers up, then text
+/// A to Z (case aside), then the blank.
+fn item_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let rank = |text: &str| match item_value(text) {
+        _ if text == "(blank)" => (2, 0.0),
+        CellValue::Number(n) => (0, n),
+        _ => (1, 0.0),
+    };
+    let ((ra, na), (rb, nb)) = (rank(a), rank(b));
+    ra.cmp(&rb)
+        .then(na.total_cmp(&nb))
+        .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
 }
 
 /// An item's text as the cell value it came from: a number where it
@@ -1009,6 +1087,16 @@ impl Book {
             };
             if passes && !hidden(&pivot.rows, &r) && !hidden(&pivot.cols, &c) {
                 records.push((r, c, row));
+            }
+        }
+        // A field of a file's table whose cache listed no values for it (a
+        // column of numbers no table had used as a field) takes them in
+        // the order Excel gives them when it first puts the field on an
+        // axis: numbers up, then text A to Z, then the blank.
+        for (field, list) in items.iter_mut().enumerate() {
+            let f = &pivot.fields[field];
+            if pivot.part.is_some() && f.items.is_empty() && f.cache_items.is_empty() {
+                list.sort_by(|a, b| item_order(a, b));
             }
         }
         // Where an item comes in its field's order.
@@ -1165,7 +1253,17 @@ impl Book {
                     .cloned()
                     .unwrap_or_default(),
             ),
-            PivotDim::Field(_) => item_value(text),
+            PivotDim::Field(f) => match pivot.fields[f].item_caption(text) {
+                shown if shown != text => CellValue::Text(shown.to_owned()),
+                _ => item_value(text),
+            },
+        };
+        // What an item of `dim` is called in its totals.
+        let total_name = |dim: PivotDim, text: &str| -> String {
+            match dim {
+                PivotDim::Field(f) => pivot.fields[f].item_caption(text).to_owned(),
+                PivotDim::Values => text.to_owned(),
+            }
         };
 
         // The columns of the body: for each, the column items it sums
@@ -1213,7 +1311,8 @@ impl Book {
                         continue;
                     }
                     let each = values_col.is_some_and(|v| v > level);
-                    for (data, text) in totals(each, &key[level], false) {
+                    let item = total_name(col_dims[level], &key[level]);
+                    for (data, text) in totals(each, &item, false) {
                         let mut heading = vec![None; depth + 1];
                         heading[level + 1] = Some(CellValue::Text(text));
                         columns.push((key[..=level].to_vec(), data, heading));
@@ -1269,6 +1368,10 @@ impl Book {
                 .collect(),
             values: row_dims.iter().map(|d| *d == PivotDim::Values).collect(),
             names: names.clone(),
+            item_names: row_dims
+                .iter()
+                .map(|d| field_of(*d).map_or_else(Vec::new, |f| f.item_names.clone()))
+                .collect(),
             cols,
         };
         let label_cols = form.cols.last().map_or(1, |c| c + 1);
@@ -1319,11 +1422,15 @@ impl Book {
         let text = |t: &str| CellValue::Text(t.to_owned());
         for (k, (field, item)) in pivot.filters.iter().enumerate() {
             let row = origin.row - page_rows - 1 + k as u32;
-            cells.push((
-                CellRef::new(row, origin.col),
-                text(&pivot.fields[*field].name),
-            ));
-            let shown = item.as_deref().map_or_else(|| text("(All)"), item_value);
+            let field = &pivot.fields[*field];
+            cells.push((CellRef::new(row, origin.col), text(field.shown_name())));
+            let shown = item.as_deref().map_or_else(
+                || text("(All)"),
+                |item| match field.item_caption(item) {
+                    shown if shown != item => text(shown),
+                    _ => item_value(item),
+                },
+            );
             cells.push((CellRef::new(row, origin.col + 1), shown));
         }
         // The corner and the headings. The compact form heads its label
@@ -1365,7 +1472,13 @@ impl Book {
             }
         }
         // The body: each line's labels, and its summaries where it has
-        // them.
+        // them. Where a value field has a number format, the summaries
+        // show in their own field's, column by column.
+        let formatted = pivot
+            .data
+            .iter()
+            .any(|d| d.num_fmt.as_ref().is_some_and(|f| f.code.is_some()));
+        let mut value_fields: BTreeMap<(u32, u32), usize> = BTreeMap::new();
         for (l, line) in lines.iter().enumerate() {
             let row = header_rows + l as u32;
             for (col, label) in &line.labels {
@@ -1375,12 +1488,48 @@ impl Book {
                 continue;
             }
             for (c, (col_key, data, _)) in columns.iter().enumerate() {
+                let col = label_cols + c as u32;
                 if let Some(value) = summary(&line.key, col_key, line.data.or(*data)) {
-                    cells.push((at(row, label_cols + c as u32), value));
+                    cells.push((at(row, col), value));
+                }
+                if formatted {
+                    let (_, rd) = split(&row_dims, &line.key);
+                    let (_, cd) = split(&col_dims, col_key);
+                    let d = line.data.or(*data).or(rd).or(cd).unwrap_or(0);
+                    value_fields.insert((col, row), d);
                 }
             }
         }
+        // Each run down a column of summaries of one value field.
+        let mut value_formats: Vec<(CellRange, NumberFormat)> = Vec::new();
+        let mut run: Option<(u32, u32, u32, usize)> = None;
+        let format_of = |d: usize| {
+            pivot.data[d]
+                .num_fmt
+                .as_ref()
+                .and_then(|f| f.code.as_deref())
+                .map_or_else(NumberFormat::general, NumberFormat::new)
+        };
+        let mut close = |run: Option<(u32, u32, u32, usize)>| {
+            if let Some((col, top, bottom, d)) = run {
+                value_formats.push((CellRange::new(at(top, col), at(bottom, col)), format_of(d)));
+            }
+        };
+        for (&(col, row), &d) in &value_fields {
+            run = match run {
+                Some((c, top, bottom, field)) if c == col && bottom + 1 == row && field == d => {
+                    Some((c, top, row, field))
+                }
+                other => {
+                    close(other);
+                    Some((col, row, row, d))
+                }
+            };
+        }
+        close(run);
         let line_kinds: Vec<PivotLine> = lines.iter().map(|l| l.kind).collect();
+        let line_keys: Vec<Vec<String>> = lines.iter().map(|l| l.key.clone()).collect();
+        let column_keys: Vec<Vec<String>> = columns.iter().map(|c| c.0.clone()).collect();
         // A column is an item's, an outer item's total, or the grand
         // total, going by which column items it sums.
         let col_depth = col_dims.len();
@@ -1409,6 +1558,9 @@ impl Book {
             items,
             lines: line_kinds,
             columns: column_kinds,
+            line_keys,
+            column_keys,
+            value_formats,
         })
     }
 
@@ -1477,6 +1629,9 @@ impl Book {
             .map(|(at, text)| (sheet, at, CellInput::Typed(text)))
             .collect();
         let before = self.apply_inputs(&edits);
+        for (range, format) in output.value_formats {
+            self.set_format(sheet, range, format);
+        }
         let pivot = &mut self.pivots[index];
         pivot.range = output.range;
         pivot.header_rows = output.header_rows;
@@ -1484,6 +1639,8 @@ impl Book {
         pivot.page_rows = output.page_rows;
         pivot.lines = output.lines;
         pivot.columns = output.columns;
+        pivot.line_keys = output.line_keys;
+        pivot.column_keys = output.column_keys;
         for (field, items) in pivot.fields.iter_mut().zip(output.items) {
             field.items = items;
         }
@@ -1593,13 +1750,34 @@ impl Book {
 
     /// Every pivot table, to put back with [`Book::restore_pivots`].
     pub fn pivot_snapshot(&self) -> PivotSnapshot {
-        PivotSnapshot(self.pivots.clone())
+        PivotSnapshot(self.pivots.clone(), self.pivot_sheet_formats())
     }
 
-    /// Puts back pivot tables from a snapshot, returning the ones they
-    /// replaced.
+    /// The number format layers of each sheet with a pivot table, which
+    /// a refresh adds to.
+    fn pivot_sheet_formats(&self) -> Vec<(SheetId, Vec<(CellRange, NumberFormat)>)> {
+        let mut sheets: Vec<SheetId> = self.pivots.iter().map(|p| p.sheet).collect();
+        sheets.sort_unstable();
+        sheets.dedup();
+        sheets
+            .into_iter()
+            .map(|s| (s, self.format_layers(s).to_vec()))
+            .collect()
+    }
+
+    /// Puts back pivot tables from a snapshot, with the number formats of
+    /// their sheets, returning the ones they replaced.
     pub fn restore_pivots(&mut self, snapshot: PivotSnapshot) -> PivotSnapshot {
-        PivotSnapshot(std::mem::replace(&mut self.pivots, snapshot.0))
+        let mut formats = self.pivot_sheet_formats();
+        for (sheet, _) in &snapshot.1 {
+            if !formats.iter().any(|(s, _)| s == sheet) {
+                formats.push((*sheet, self.format_layers(*sheet).to_vec()));
+            }
+        }
+        for (sheet, layers) in snapshot.1 {
+            self.set_format_layers(sheet, layers);
+        }
+        PivotSnapshot(std::mem::replace(&mut self.pivots, snapshot.0), formats)
     }
 }
 
@@ -1682,6 +1860,7 @@ mod tests {
                 field: 3,
                 name: "Sum of Amount".to_owned(),
                 function: Aggregate::Sum,
+                num_fmt: None,
             }],
             ..PivotTable::new("Sales", sheet, at("A3"))
         });
@@ -1794,6 +1973,7 @@ mod tests {
                 field: 4,
                 name: "Average of Units".to_owned(),
                 function: Aggregate::Average,
+                num_fmt: None,
             });
         });
         book.refresh_pivot(index).unwrap();
@@ -2066,6 +2246,7 @@ mod tests {
                 field: 4,
                 name: "Sum of Units".to_owned(),
                 function: Aggregate::Sum,
+                num_fmt: None,
             });
         });
         assert_eq!(book.pivot_tables()[index].range, range("A3:D16"));
@@ -2126,6 +2307,7 @@ mod tests {
             field: 4,
             name: "Sum of Units".to_owned(),
             function: Aggregate::Sum,
+            num_fmt: None,
         }
     }
 
