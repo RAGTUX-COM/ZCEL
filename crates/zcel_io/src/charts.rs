@@ -1,12 +1,14 @@
 //! Reading a chart part into what zcel draws of it: the plots and their
-//! series, the title, the legend and the axes. Everything else in the
+//! series with their labels, trendlines and error bars, the title, the
+//! legend and the axes. Everything else in the
 //! part stays in the file, which a save carries through untouched.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use zcel_core::chart::{
-    AxisOptions, Chart, Datum, Grouping, LegendPos, Plot, PlotKind, Series, SeriesExtras, Source,
+    AxisOptions, Chart, DataLabels, Datum, ErrorAmount, ErrorBars, Grouping, LabelPos, LegendPos,
+    Plot, PlotKind, Series, SeriesDetail, SeriesExtras, Source, TrendKind, Trendline,
 };
 
 /// An element of a chart part: its local name, attributes, children and
@@ -187,8 +189,16 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
             _ => continue,
         };
         let pie = matches!(kind, PlotKind::Pie { .. });
+        // The plot's labels stand for those of a series with none.
+        let plot_labels = node
+            .child("dLbls")
+            .and_then(labels)
+            .filter(DataLabels::shows);
         plots.push(Plot {
-            series: node.all("ser").map(|s| series(s, &accents)).collect(),
+            series: node
+                .all("ser")
+                .map(|s| series(s, &accents, plot_labels.as_ref()))
+                .collect(),
             // Pies vary their slices unless told not to.
             vary_colors: node.flag("varyColors").unwrap_or(pie),
             secondary: {
@@ -231,6 +241,13 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
                 .is_some_and(|id| primary.iter().any(|p| p == id))
     };
     let value_axes: Vec<&Node> = area.all("valAx").filter(primary_axis).collect();
+    // The secondary value axis: one the primary plot does not name, and
+    // not along the bottom or top when a scatter plot has two.
+    let secondary_value_axis = area
+        .all("valAx")
+        .filter(|n| !primary.is_empty() && !primary_axis(n))
+        .find(|n| !matches!(n.val("axPos"), Some("b" | "t")))
+        .map(axis);
     let category = area
         .children
         .iter()
@@ -265,6 +282,7 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
         }),
         category_axis: category_axis.unwrap_or_default(),
         value_axis: value_axis.unwrap_or_default(),
+        secondary_value_axis: secondary_value_axis.unwrap_or_default(),
         accents,
         visible_only: chart.flag("plotVisOnly").unwrap_or(true),
         other_formulas: Vec::new(),
@@ -452,7 +470,128 @@ fn color(fill: &Node, accents: &[u32; 6]) -> Option<u32> {
     Some(channel(16) | channel(8) | channel(0))
 }
 
-fn series(node: &Node, accents: &[u32; 6]) -> Series {
+/// What a `dLbls` shows; `None` when it is deleted.
+fn labels(node: &Node) -> Option<DataLabels> {
+    if node.flag("delete") == Some(true) {
+        return None;
+    }
+    let show = |name: &str| node.flag(name).unwrap_or(false);
+    Some(DataLabels {
+        value: show("showVal"),
+        category: show("showCatName"),
+        series: show("showSerName"),
+        percent: show("showPercent"),
+        position: node.val("dLblPos").and_then(|p| {
+            Some(match p {
+                "ctr" => LabelPos::Center,
+                "inEnd" => LabelPos::InsideEnd,
+                "inBase" => LabelPos::InsideBase,
+                "outEnd" => LabelPos::OutsideEnd,
+                "bestFit" => LabelPos::BestFit,
+                "l" => LabelPos::Left,
+                "r" => LabelPos::Right,
+                "t" => LabelPos::Above,
+                "b" => LabelPos::Below,
+                _ => return None,
+            })
+        }),
+        separator: node.child("separator").map(|s| s.text.clone()),
+        format: own_format(node),
+        hidden: node
+            .all("dLbl")
+            .filter(|l| l.flag("delete") == Some(true))
+            .filter_map(|l| l.val("idx")?.parse().ok())
+            .collect(),
+    })
+}
+
+/// The number format of `numFmt` under `node`, unless it follows the
+/// data's or is General.
+fn own_format(node: &Node) -> Option<String> {
+    node.child("numFmt")
+        .filter(|f| !matches!(f.attr("sourceLinked"), Some("1" | "true")))
+        .and_then(|f| f.attr("formatCode"))
+        .filter(|f| !f.eq_ignore_ascii_case("general"))
+        .map(str::to_owned)
+}
+
+/// The colour and width (in points) of the line `spPr` gives.
+fn line_style(node: &Node, accents: &[u32; 6]) -> (Option<u32>, Option<f32>) {
+    let line = node.at(&["spPr", "ln"]);
+    (
+        line.and_then(|l| l.child("solidFill"))
+            .and_then(|f| color(f, accents)),
+        line.and_then(|l| l.attr("w")?.parse::<f32>().ok())
+            .map(|w| w / 12_700.),
+    )
+}
+
+fn trendline(node: &Node, accents: &[u32; 6]) -> Option<Trendline> {
+    let number = |name: &str| node.val(name).and_then(|v| v.parse::<f64>().ok());
+    let kind = match node.val("trendlineType")? {
+        "linear" => TrendKind::Linear,
+        "exp" => TrendKind::Exponential,
+        "log" => TrendKind::Logarithmic,
+        "poly" => TrendKind::Polynomial(number("order").map_or(2, |o| o.clamp(2., 6.) as u8)),
+        "power" => TrendKind::Power,
+        "movingAvg" => {
+            TrendKind::MovingAverage(number("period").map_or(2, |p| p.clamp(2., 255.) as u32))
+        }
+        _ => return None,
+    };
+    let (color, width) = line_style(node, accents);
+    Some(Trendline {
+        kind,
+        name: node
+            .child("name")
+            .map(|n| n.text.clone())
+            .filter(|n| !n.is_empty()),
+        forward: number("forward").unwrap_or(0.),
+        backward: number("backward").unwrap_or(0.),
+        intercept: number("intercept"),
+        color,
+        width,
+        dashed: node
+            .at(&["spPr", "ln", "prstDash"])
+            .and_then(|d| d.attr("val"))
+            .is_some_and(|d| d != "solid"),
+        equation: node.flag("dispEq").unwrap_or(false),
+        r_squared: node.flag("dispRSqr").unwrap_or(false),
+        format: node.child("trendlineLbl").and_then(own_format),
+    })
+}
+
+fn error_bars(node: &Node, accents: &[u32; 6]) -> Option<ErrorBars> {
+    let value = node
+        .val("val")
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(1.);
+    let custom = |name: &str| node.child(name).and_then(data);
+    let amount = match node.val("errValType").unwrap_or("fixedVal") {
+        "fixedVal" => ErrorAmount::Fixed(value),
+        "percentage" => ErrorAmount::Percent(value),
+        "stdDev" => ErrorAmount::StdDev(value),
+        "stdErr" => ErrorAmount::StdErr,
+        "cust" => ErrorAmount::Custom {
+            plus: custom("plus"),
+            minus: custom("minus"),
+        },
+        _ => return None,
+    };
+    let kind = node.val("errBarType").unwrap_or("both");
+    let (color, width) = line_style(node, accents);
+    Some(ErrorBars {
+        along_x: node.val("errDir") == Some("x"),
+        plus: kind != "minus",
+        minus: kind != "plus",
+        amount,
+        no_end_cap: node.flag("noEndCap").unwrap_or(false),
+        color,
+        width,
+    })
+}
+
+fn series(node: &Node, accents: &[u32; 6], plot_labels: Option<&DataLabels>) -> Series {
     let shape = node.child("spPr");
     let line = shape.and_then(|s| s.child("ln"));
     Series {
@@ -505,6 +644,21 @@ fn series(node: &Node, accents: &[u32; 6]) -> Series {
                 .all("errBars")
                 .filter(|e| e.val("errDir") == Some("x"))
                 .count() as u32,
+        },
+        detail: SeriesDetail {
+            labels: match node.child("dLbls") {
+                Some(own) => labels(own),
+                None => plot_labels.cloned(),
+            }
+            .filter(DataLabels::shows),
+            trendlines: node
+                .all("trendline")
+                .filter_map(|t| trendline(t, accents))
+                .collect(),
+            error_bars: node
+                .all("errBars")
+                .filter_map(|e| error_bars(e, accents))
+                .collect(),
         },
     }
 }

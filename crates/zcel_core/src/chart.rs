@@ -3,12 +3,16 @@
 //! polygons and text) that anything can paint: the window, a printed page.
 //!
 //! The common kinds are drawn: column and bar (clustered, stacked,
-//! percent), line, area, pie and doughnut, and scatter. A chart of another
-//! kind is laid out as a frame saying so.
+//! percent), line, area, pie and doughnut, and scatter, with their data
+//! labels, trendlines, error bars and a secondary value axis. A chart of
+//! another kind is laid out as a frame saying so.
 
+mod decor;
 mod edit;
+mod fit;
 
 pub use edit::{ChartInputError, ChartType, SeriesPart};
+pub use fit::{Fit, error_extents, fit};
 
 use crate::formula::{self, Expr};
 use crate::{Book, CellRange, CellValue, NumberFormat, SheetId, format_general};
@@ -98,11 +102,148 @@ pub struct Series {
     pub point_fills: Vec<(u32, u32)>,
     /// What the file gives the series that zcel keeps without drawing.
     pub extras: SeriesExtras,
+    /// How its labels, trendlines and error bars are drawn. Those that
+    /// `extras` no longer counts (a kind changed to one without them)
+    /// are not drawn.
+    pub detail: SeriesDetail,
+}
+
+/// The data labels, trendlines and error bars of a series, as they are
+/// drawn. A save writes them from the part as it was read, not from here.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SeriesDetail {
+    pub labels: Option<DataLabels>,
+    pub trendlines: Vec<Trendline>,
+    pub error_bars: Vec<ErrorBars>,
+}
+
+/// What a series' data labels show, and where.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DataLabels {
+    pub value: bool,
+    pub category: bool,
+    pub series: bool,
+    /// The point's share of the whole (pies).
+    pub percent: bool,
+    /// Where the file puts them; `None` for the kind's default, which a
+    /// position the kind does not allow falls back to as well.
+    pub position: Option<LabelPos>,
+    /// Between the parts; Excel's own is ", ", a new line on a pie.
+    pub separator: Option<String>,
+    /// The number format, unless the labels follow the data's.
+    pub format: Option<String>,
+    /// Points whose own label is deleted.
+    pub hidden: Vec<u32>,
+}
+
+impl DataLabels {
+    /// Whether the labels show anything at all.
+    pub fn shows(&self) -> bool {
+        self.value || self.category || self.series || self.percent
+    }
+}
+
+/// Where a data label sits by its point (`dLblPos`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LabelPos {
+    Center,
+    InsideEnd,
+    InsideBase,
+    OutsideEnd,
+    BestFit,
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+/// A trendline over a series.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trendline {
+    pub kind: TrendKind,
+    /// Its own name, for the legend.
+    pub name: Option<String>,
+    /// How far it runs past the last x and before the first.
+    pub forward: f64,
+    pub backward: f64,
+    /// Where it crosses x = 0, when set.
+    pub intercept: Option<f64>,
+    pub color: Option<u32>,
+    /// Line width in points.
+    pub width: Option<f32>,
+    /// Drawn dotted or dashed rather than solid.
+    pub dashed: bool,
+    /// Its label shows the equation, and R².
+    pub equation: bool,
+    pub r_squared: bool,
+    /// The label's number format, unless General.
+    pub format: Option<String>,
+}
+
+impl Default for Trendline {
+    fn default() -> Self {
+        Self {
+            kind: TrendKind::Linear,
+            name: None,
+            forward: 0.,
+            backward: 0.,
+            intercept: None,
+            color: None,
+            width: None,
+            dashed: false,
+            equation: false,
+            r_squared: false,
+            format: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrendKind {
+    Linear,
+    Exponential,
+    Logarithmic,
+    /// Of order 2 to 6.
+    Polynomial(u8),
+    Power,
+    /// Over this many points.
+    MovingAverage(u32),
+}
+
+/// Error bars on a series.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ErrorBars {
+    /// Along the x values (scatter charts) rather than the values.
+    pub along_x: bool,
+    pub plus: bool,
+    pub minus: bool,
+    pub amount: ErrorAmount,
+    pub no_end_cap: bool,
+    pub color: Option<u32>,
+    /// Line width in points.
+    pub width: Option<f32>,
+}
+
+/// How far error bars reach (`errValType`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ErrorAmount {
+    Fixed(f64),
+    /// A percentage of each value.
+    Percent(f64),
+    /// This many standard deviations of the series, about its mean.
+    StdDev(f64),
+    StdErr,
+    /// Read from cells, or written in the chart. A formula here is kept
+    /// up to date in `Chart::other_formulas`, under its slot.
+    Custom {
+        plus: Option<Source>,
+        minus: Option<Source>,
+    },
 }
 
 /// The data labels, trendlines and error bars a series has in its file.
-/// zcel does not draw them; a save keeps them, across a change of kind
-/// too wherever the new kind can have them.
+/// A save keeps them, across a change of kind too wherever the new kind
+/// can have them; `SeriesDetail` says how they are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SeriesExtras {
     /// Its points are labelled.
@@ -121,7 +262,7 @@ pub struct Plot {
     /// Each point gets its own colour (pies; bars with one series).
     pub vary_colors: bool,
     /// The plot is drawn against the second pair of axes (a secondary
-    /// axis), which zcel keeps but does not draw.
+    /// axis), with a value axis of its own on the far side.
     pub secondary: bool,
 }
 
@@ -158,6 +299,8 @@ pub struct Chart {
     pub legend: Option<LegendPos>,
     pub category_axis: AxisOptions,
     pub value_axis: AxisOptions,
+    /// The value axis of the plots on the secondary axes.
+    pub secondary_value_axis: AxisOptions,
     /// The theme's six accent colours, which series take in turn.
     pub accents: [u32; 6],
     /// Rows and columns that are hidden are left out.
@@ -231,6 +374,7 @@ impl Default for Chart {
             legend: None,
             category_axis: AxisOptions::default(),
             value_axis: AxisOptions::default(),
+            secondary_value_axis: AxisOptions::default(),
             accents: OFFICE_ACCENTS,
             visible_only: true,
             other_formulas: Vec::new(),
@@ -254,7 +398,15 @@ pub struct SeriesData {
     /// The categories as numbers, for scatter plots.
     pub xs: Vec<Option<f64>>,
     pub values: Vec<Option<f64>>,
+    /// The number format of its first value cell.
+    pub format: Option<NumberFormat>,
+    /// What each of its custom error bars reads, in the order of
+    /// `SeriesDetail::error_bars`.
+    pub errors: Vec<ErrorValues>,
 }
+
+/// What custom error bars read for each point: minus, then plus.
+pub type ErrorValues = (Vec<Option<f64>>, Vec<Option<f64>>);
 
 /// What a chart's series read, plot by plot and series by series.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -390,8 +542,37 @@ impl Book {
                             |s| self.chart_source(sheet, s, chart.visible_only),
                         );
                         if value_format.is_none() {
-                            value_format = format;
+                            value_format = format.clone();
                         }
+                        // Custom error bars read their cells, by the
+                        // formula kept up to date under its slot.
+                        let numbers = |source: &Option<Source>| -> Vec<Option<f64>> {
+                            let Some(source) = source else {
+                                return Vec::new();
+                            };
+                            let mut source = source.clone();
+                            if let Some(f) = source.slot.and_then(|slot| {
+                                chart.other_formulas.iter().find(|(s, _)| *s == slot)
+                            }) {
+                                source.formula = Some(f.1.clone());
+                            }
+                            self.chart_source(sheet, &source, chart.visible_only)
+                                .0
+                                .into_iter()
+                                .map(|(n, _)| n)
+                                .collect()
+                        };
+                        let errors = series
+                            .detail
+                            .error_bars
+                            .iter()
+                            .map(|e| match &e.amount {
+                                ErrorAmount::Custom { plus, minus } => {
+                                    (numbers(minus), numbers(plus))
+                                }
+                                _ => (Vec::new(), Vec::new()),
+                            })
+                            .collect();
                         SeriesData {
                             name: series
                                 .name
@@ -402,6 +583,8 @@ impl Book {
                             xs: cats.iter().map(|(n, _)| *n).collect(),
                             categories: cats.into_iter().map(|(_, t)| t).collect(),
                             values: values.into_iter().map(|(n, _)| n).collect(),
+                            format,
+                            errors,
                         }
                     })
                     .collect()
@@ -614,7 +797,9 @@ pub fn layout(
     // The legend: a key per series, or per slice of a pie (or of a single
     // series told to vary its colours).
     let by_point = is_pie || (chart.plots[0].vary_colors && series_count == 1);
-    let entries: Vec<(String, u32)> = if by_point {
+    // Each entry: its text, its colour, and whether its key is a line
+    // (a trendline's).
+    let mut entries: Vec<(String, u32, bool)> = if by_point {
         let (plot, series) = (&chart.plots[0], data.plots[0].first());
         series.map_or_else(Vec::new, |s| {
             (0..s.values.len())
@@ -625,7 +810,11 @@ pub fn layout(
                         .filter(|c| !c.is_empty())
                         .cloned()
                         .unwrap_or_else(|| (i + 1).to_string());
-                    (label, point_color(chart, &plot.series[0], i as u32, true))
+                    (
+                        label,
+                        point_color(chart, &plot.series[0], i as u32, true),
+                        false,
+                    )
                 })
                 .collect()
         })
@@ -638,38 +827,72 @@ pub fn layout(
                 plot.series
                     .iter()
                     .zip(series)
-                    .map(|(s, d)| (d.name.clone(), series_color(chart, plot, s)))
+                    .map(|(s, d)| (d.name.clone(), series_color(chart, plot, s), false))
             })
             .collect()
     };
+    // Trendlines follow, as Excel lists them.
+    if !is_pie {
+        for (p, (plot, series)) in chart.plots.iter().zip(&data.plots).enumerate() {
+            for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
+                for trend in s
+                    .detail
+                    .trendlines
+                    .iter()
+                    .take(s.extras.trendlines as usize)
+                {
+                    entries.push((
+                        decor::trend_name(trend, &d.name),
+                        decor::trend_color(chart, p, n, trend),
+                        true,
+                    ));
+                }
+            }
+        }
+    }
     if let Some(pos) = chart.legend
         && !entries.is_empty()
     {
         let key = 8.;
         let widths: Vec<f32> = entries
             .iter()
-            .map(|(label, _)| key + 5. + measure(label, LABEL_SIZE, false))
+            .map(|(label, _, line)| {
+                let key = if *line { key * 2. } else { key };
+                key + 5. + measure(label, LABEL_SIZE, false)
+            })
             .collect();
         let line = LABEL_SIZE * LINE + 4.;
-        let draw = |marks: &mut Vec<Mark>, x: f32, y: f32, (label, color): &(String, u32)| {
-            marks.push(Mark::Rect {
-                x,
-                y: y + (LABEL_SIZE * LINE - key) / 2.,
-                w: key,
-                h: key,
-                fill: Some(*color),
-                stroke: None,
-            });
-            marks.push(Mark::Text {
-                x: x + key + 5.,
-                y,
-                text: label.clone(),
-                size: LABEL_SIZE,
-                bold: false,
-                color: TEXT,
-                align: Align::Start,
-            });
-        };
+        let draw =
+            |marks: &mut Vec<Mark>, x: f32, y: f32, (label, color, line): &(String, u32, bool)| {
+                let middle = y + LABEL_SIZE * LINE / 2.;
+                let key = if *line {
+                    marks.push(Mark::Line {
+                        points: vec![(x, middle), (x + key * 2., middle)],
+                        color: *color,
+                        width: 2.,
+                    });
+                    key * 2.
+                } else {
+                    marks.push(Mark::Rect {
+                        x,
+                        y: middle - key / 2.,
+                        w: key,
+                        h: key,
+                        fill: Some(*color),
+                        stroke: None,
+                    });
+                    key
+                };
+                marks.push(Mark::Text {
+                    x: x + key + 5.,
+                    y,
+                    text: label.clone(),
+                    size: LABEL_SIZE,
+                    bold: false,
+                    color: TEXT,
+                    align: Align::Start,
+                });
+            };
         match pos {
             LegendPos::Right | LegendPos::Left => {
                 let widest = widths.iter().copied().fold(0., f32::max).min(w * 0.4);
@@ -719,7 +942,7 @@ pub fn layout(
         return marks;
     }
     if is_pie {
-        pie(chart, data, (left, top, right, bottom), &mut marks);
+        pie(chart, data, (left, top, right, bottom), measure, &mut marks);
     } else {
         cartesian(chart, data, (left, top, right, bottom), measure, &mut marks);
     }
@@ -753,7 +976,13 @@ fn point_color(chart: &Chart, series: &Series, point: u32, vary: bool) -> u32 {
         .unwrap_or_else(|| automatic_color(&chart.accents, series.index))
 }
 
-fn pie(chart: &Chart, data: &ChartData, (l, t, r, b): (f32, f32, f32, f32), marks: &mut Vec<Mark>) {
+fn pie(
+    chart: &Chart,
+    data: &ChartData,
+    (l, t, r, b): (f32, f32, f32, f32),
+    measure: &dyn Fn(&str, f32, bool) -> f32,
+    marks: &mut Vec<Mark>,
+) {
     let PlotKind::Pie { hole, first_angle } = chart.plots[0].kind else {
         return;
     };
@@ -780,11 +1009,13 @@ fn pie(chart: &Chart, data: &ChartData, (l, t, r, b): (f32, f32, f32, f32), mark
         )
     };
     let mut start = f64::from(first_angle).to_radians();
+    let mut slices = Vec::new();
     for (i, value) in values.iter().enumerate() {
         let sweep = value / total * std::f64::consts::TAU;
         if sweep <= 0. {
             continue;
         }
+        slices.push((i, start + sweep / 2.));
         let steps = ((sweep / 0.05).ceil() as usize).max(2);
         let arc = |radius: f32| (0..=steps).map(move |s| (s, radius));
         let mut points: Vec<(f32, f32)> = arc(radius)
@@ -813,14 +1044,25 @@ fn pie(chart: &Chart, data: &ChartData, (l, t, r, b): (f32, f32, f32, f32), mark
         }
         start += sweep;
     }
+    decor::pie_labels(
+        chart,
+        series,
+        total,
+        (cx, cy),
+        (radius, inner),
+        &slices,
+        measure,
+        marks,
+    );
 }
 
 /// Bars, lines, areas and scatter points over a category (or x) axis and
-/// a value axis.
+/// a value axis, with a second value axis on the far side for the plots
+/// on the secondary axes; then their error bars, trendlines and labels.
 fn cartesian(
     chart: &Chart,
     data: &ChartData,
-    (mut l, t, r, mut b): (f32, f32, f32, f32),
+    (mut l, t, mut r, mut b): (f32, f32, f32, f32),
     measure: &dyn Fn(&str, f32, bool) -> f32,
     marks: &mut Vec<Mark>,
 ) {
@@ -832,20 +1074,27 @@ fn cartesian(
             ..
         }
     );
-    let percent = chart.plots.iter().any(|p| {
-        matches!(
-            p.kind,
-            PlotKind::Bar {
-                grouping: Grouping::PercentStacked,
-                ..
-            } | PlotKind::Line {
-                grouping: Grouping::PercentStacked,
-                ..
-            } | PlotKind::Area {
-                grouping: Grouping::PercentStacked,
-                ..
-            }
-        )
+    // The secondary axes have a scale of their own, unless every plot is
+    // on them.
+    let two_axes =
+        chart.plots.iter().any(|p| p.secondary) && chart.plots.iter().any(|p| !p.secondary);
+    let group_of = |p: usize| usize::from(two_axes && chart.plots[p].secondary);
+    let percent = [0, 1].map(|group| {
+        chart.plots.iter().enumerate().any(|(p, plot)| {
+            group_of(p) == group
+                && matches!(
+                    plot.kind,
+                    PlotKind::Bar {
+                        grouping: Grouping::PercentStacked,
+                        ..
+                    } | PlotKind::Line {
+                        grouping: Grouping::PercentStacked,
+                        ..
+                    } | PlotKind::Area {
+                        grouping: Grouping::PercentStacked,
+                    }
+                )
+        })
     });
     let categories: Vec<String> = data
         .plots
@@ -912,29 +1161,83 @@ fn cartesian(
         }
         spans.push(plot_spans);
     }
-    let ends = spans.iter().flatten().flatten().flatten().map(|s| s.1);
-    let (lo, hi) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-        (lo.min(v), hi.max(v))
-    });
-    let (v0, v1, vstep) = if percent {
-        (0., 1., 0.2)
-    } else {
-        nice_scale(lo, hi, &chart.value_axis)
+    let fits = decor::trend_fits(chart, data, scatter);
+    let errors = decor::error_ends(chart, data, &spans, scatter);
+
+    // What each value axis has to show: the values, the error bars'
+    // reach and the trendlines, which Excel's automatic axes take in.
+    let mut extent = [(f64::INFINITY, f64::NEG_INFINITY); 2];
+    let mut widen = |group: usize, v: f64| {
+        if v.is_finite() {
+            let e: &mut (f64, f64) = &mut extent[group];
+            *e = (e.0.min(v), e.1.max(v));
+        }
     };
-    let format = chart
-        .value_axis
-        .format
-        .as_deref()
-        .filter(|f| !f.eq_ignore_ascii_case("general"))
-        .map(NumberFormat::new)
-        .or_else(|| data.value_format.clone());
-    let label = |v: f64, format: Option<&NumberFormat>| -> String {
+    for (p, plot_spans) in spans.iter().enumerate() {
+        for v in plot_spans.iter().flatten().flatten().map(|s| s.1) {
+            widen(group_of(p), v);
+        }
+    }
+    let mut x_extent = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut widen_x = |x: f64| {
+        if x.is_finite() {
+            x_extent = (x_extent.0.min(x), x_extent.1.max(x));
+        }
+    };
+    for e in &errors {
+        for &(_, _, lo, hi) in &e.points {
+            if e.along_x {
+                widen_x(lo);
+                widen_x(hi);
+            } else {
+                widen(group_of(e.plot), lo);
+                widen(group_of(e.plot), hi);
+            }
+        }
+    }
+    for f in &fits {
+        for (x, v) in f.samples() {
+            widen(group_of(f.plot), v);
+            if scatter {
+                widen_x(x);
+            }
+        }
+    }
+    let axes = [&chart.value_axis, &chart.secondary_value_axis];
+    let scales: [(f64, f64, f64); 2] = [0, 1].map(|group| {
+        if percent[group] {
+            (0., 1., 0.2)
+        } else {
+            nice_scale(extent[group].0, extent[group].1, axes[group])
+        }
+    });
+    // The secondary axis' labels follow the first secondary series' data.
+    let secondary_format = chart
+        .plots
+        .iter()
+        .zip(&data.plots)
+        .filter(|(p, _)| p.secondary)
+        .flat_map(|(_, s)| s)
+        .find_map(|s| s.format.clone());
+    let formats: Vec<Option<NumberFormat>> = axes
+        .iter()
+        .zip([data.value_format.clone(), secondary_format])
+        .map(|(axis, data_format)| {
+            axis.format
+                .as_deref()
+                .filter(|f| !f.eq_ignore_ascii_case("general"))
+                .map(NumberFormat::new)
+                .or(data_format)
+        })
+        .collect();
+    let label = |group: usize, v: f64| -> String {
         // Clear of the dust that adding steps leaves.
-        let v = (v / vstep).round() * vstep;
-        if percent {
+        let step = scales[group].2;
+        let v = (v / step).round() * step;
+        if percent[group] {
             return format!("{}%", (v * 100.).round());
         }
-        match format {
+        match &formats[group] {
             Some(f) if !f.is_general() => f.format(v),
             _ => format_general(v),
         }
@@ -943,24 +1246,15 @@ fn cartesian(
         let n = ((end - start) / step).round().clamp(1., 200.) as usize;
         (0..=n).map(|i| start + step * i as f64).collect()
     };
-    let value_ticks = ticks(v0, v1, vstep);
-    let value_labels: Vec<String> = value_ticks
-        .iter()
-        .map(|v| label(*v, format.as_ref()))
+    let value_ticks = scales.map(|(v0, v1, step)| ticks(v0, v1, step));
+    let value_labels: Vec<Vec<String>> = (0..2)
+        .map(|g| value_ticks[g].iter().map(|v| label(g, *v)).collect())
         .collect();
 
     // A scatter plot's x axis is a second value axis.
     let x_scale = scatter.then(|| {
-        let xs = data
-            .plots
-            .iter()
-            .flatten()
-            .flat_map(|s| s.xs.iter().flatten().copied());
-        let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-            (lo.min(v), hi.max(v))
-        });
-        if lo.is_finite() {
-            nice_scale(lo, hi, &chart.category_axis)
+        if x_extent.0.is_finite() {
+            nice_scale(x_extent.0, x_extent.1, &chart.category_axis)
         } else {
             // No x values: the points are numbered.
             nice_scale(1., count as f64, &chart.category_axis)
@@ -990,6 +1284,21 @@ fn cartesian(
         });
         plot_top += line + 4.;
     }
+    let secondary_shown = two_axes && !chart.secondary_value_axis.deleted;
+    if two_axes && let Some(title) = chart.secondary_value_axis.title.clone() {
+        marks.push(Mark::Text {
+            x: r,
+            y: t,
+            text: title,
+            size: LABEL_SIZE,
+            bold: true,
+            color: TEXT,
+            align: Align::End,
+        });
+        if plot_top == t {
+            plot_top += line + 4.;
+        }
+    }
     if let Some(title) = foot_title {
         marks.push(Mark::Text {
             x: (l + r) / 2.,
@@ -1016,13 +1325,20 @@ fn cartesian(
         )
     } else {
         (
-            &value_labels,
+            &value_labels[0],
             chart.category_axis.deleted,
             chart.value_axis.deleted,
         )
     };
     if !side_deleted {
         l += (widest(side_labels) + 8.).min((r - l) * 0.4);
+    }
+    if secondary_shown {
+        if horizontal {
+            plot_top += line + 6.;
+        } else {
+            r -= (widest(&value_labels[1]) + 8.).min((r - l) * 0.3);
+        }
     }
     if !foot_deleted {
         b -= line + 6.;
@@ -1033,81 +1349,83 @@ fn cartesian(
         return;
     }
 
-    // Positions along the two axes.
-    let value_reversed = chart.value_axis.reversed;
-    let value_at = |v: f64| -> f32 {
-        let mut share = ((v - v0) / (v1 - v0)) as f32;
-        if value_reversed {
-            share = 1. - share;
-        }
-        if horizontal {
-            l + share * (r - l)
-        } else {
-            b - share * (b - plot_top)
-        }
+    let frame = decor::Frame {
+        horizontal,
+        scatter,
+        l,
+        r,
+        top: plot_top,
+        b,
+        values: [0, 1].map(|g| (scales[g].0, scales[g].1, axes[g].reversed)),
+        x_scale: x_scale.map(|(x0, x1, _)| (x0, x1)),
+        count,
+        category_reversed: chart.category_axis.reversed != horizontal,
     };
-    let band = if horizontal {
-        (b - plot_top) / count as f32
-    } else {
-        (r - l) / count as f32
-    };
-    let category_reversed = chart.category_axis.reversed != horizontal;
-    // Where category `i` starts along its axis. Bars run top to bottom
-    // from the last category, as Excel draws them.
-    let band_start = |i: usize| -> f32 {
-        let i = if category_reversed { count - 1 - i } else { i };
-        if horizontal {
-            plot_top + band * i as f32
-        } else {
-            l + band * i as f32
-        }
-    };
-    let x_at = |x: f64| -> f32 {
-        let (x0, x1, _) = x_scale.unwrap_or((0., 1., 1.));
-        l + ((x - x0) / (x1 - x0)) as f32 * (r - l)
-    };
+    let band = frame.band();
 
-    // Gridlines and value labels.
-    for (v, text) in value_ticks.iter().zip(&value_labels) {
-        let at = value_at(*v);
-        if chart.value_axis.gridlines {
-            marks.push(Mark::Line {
-                points: if horizontal {
-                    vec![(at, plot_top), (at, b)]
-                } else {
-                    vec![(l, at), (r, at)]
+    // Gridlines and value labels, the secondary axis' on the far side.
+    for group in 0..if two_axes { 2 } else { 1 } {
+        let axis = axes[group];
+        for (v, text) in value_ticks[group].iter().zip(&value_labels[group]) {
+            let at = frame.value_at(group, *v);
+            if axis.gridlines {
+                marks.push(Mark::Line {
+                    points: if horizontal {
+                        vec![(at, plot_top), (at, b)]
+                    } else {
+                        vec![(l, at), (r, at)]
+                    },
+                    color: GRID,
+                    width: 1.,
+                });
+            }
+            if axis.deleted {
+                continue;
+            }
+            let far = group == 1;
+            marks.push(match (horizontal, far) {
+                (true, false) => Mark::Text {
+                    x: at,
+                    y: b + 6.,
+                    text: text.clone(),
+                    size: LABEL_SIZE,
+                    bold: false,
+                    color: TEXT,
+                    align: Align::Center,
                 },
-                color: GRID,
-                width: 1.,
+                (true, true) => Mark::Text {
+                    x: at,
+                    y: plot_top - 6. - line,
+                    text: text.clone(),
+                    size: LABEL_SIZE,
+                    bold: false,
+                    color: TEXT,
+                    align: Align::Center,
+                },
+                (false, false) => Mark::Text {
+                    x: l - 6.,
+                    y: at - line / 2.,
+                    text: text.clone(),
+                    size: LABEL_SIZE,
+                    bold: false,
+                    color: TEXT,
+                    align: Align::End,
+                },
+                (false, true) => Mark::Text {
+                    x: r + 6.,
+                    y: at - line / 2.,
+                    text: text.clone(),
+                    size: LABEL_SIZE,
+                    bold: false,
+                    color: TEXT,
+                    align: Align::Start,
+                },
             });
         }
-        if chart.value_axis.deleted {
-            continue;
-        }
-        marks.push(if horizontal {
-            Mark::Text {
-                x: at,
-                y: b + 6.,
-                text: text.clone(),
-                size: LABEL_SIZE,
-                bold: false,
-                color: TEXT,
-                align: Align::Center,
-            }
-        } else {
-            Mark::Text {
-                x: l - 6.,
-                y: at - line / 2.,
-                text: text.clone(),
-                size: LABEL_SIZE,
-                bold: false,
-                color: TEXT,
-                align: Align::End,
-            }
-        });
     }
     // The category axis sits where the values cross zero.
-    let zero = value_at(0f64.clamp(v0, v1));
+    let (v0, v1, _) = scales[0];
+    let zero = frame.value_at(0, 0f64.clamp(v0, v1));
     if !chart.category_axis.deleted {
         marks.push(Mark::Line {
             points: if horizontal {
@@ -1122,7 +1440,7 @@ fn cartesian(
             if chart.category_axis.gridlines {
                 for x in ticks(x0, x1, xstep) {
                     marks.push(Mark::Line {
-                        points: vec![(x_at(x), plot_top), (x_at(x), b)],
+                        points: vec![(frame.x_at(x), plot_top), (frame.x_at(x), b)],
                         color: GRID,
                         width: 1.,
                     });
@@ -1130,7 +1448,7 @@ fn cartesian(
             }
             for x in ticks(x0, x1, xstep) {
                 marks.push(Mark::Text {
-                    x: x_at(x),
+                    x: frame.x_at(x),
                     y: b + 6.,
                     text: format_general((x / xstep).round() * xstep),
                     size: LABEL_SIZE,
@@ -1151,7 +1469,7 @@ fn cartesian(
                 if i % every != 0 || text.is_empty() {
                     continue;
                 }
-                let middle = band_start(i) + band / 2.;
+                let middle = frame.band_start(i) + band / 2.;
                 marks.push(if horizontal {
                     Mark::Text {
                         x: l - 6.,
@@ -1185,8 +1503,11 @@ fn cartesian(
     };
     let mut plots: Vec<usize> = (0..chart.plots.len()).collect();
     plots.sort_by_key(|&p| order(&chart.plots[p].kind));
+    let mut placed: Vec<decor::Placed> = Vec::new();
     for p in plots {
         let (plot, series, plot_spans) = (&chart.plots[p], &data.plots[p], &spans[p]);
+        let group = group_of(p);
+        let value_at = |v: f64| frame.value_at(group, frame.clamp(group, v));
         match &plot.kind {
             PlotKind::Bar { grouping, gap, .. } => {
                 let side_by_side = if *grouping == Grouping::Standard {
@@ -1201,7 +1522,7 @@ fn cartesian(
                     // Bars in a category run the way the categories do.
                     let slot = if *grouping != Grouping::Standard {
                         0
-                    } else if category_reversed {
+                    } else if frame.category_reversed {
                         side_by_side - 1 - n
                     } else {
                         n
@@ -1210,8 +1531,8 @@ fn cartesian(
                         let Some((from, to)) = span else {
                             continue;
                         };
-                        let (a, z) = (value_at(from.clamp(v0, v1)), value_at(to.clamp(v0, v1)));
-                        let across = band_start(i) + inset + bar * slot as f32;
+                        let (a, z) = (value_at(*from), value_at(*to));
+                        let across = frame.band_start(i) + inset + bar * slot as f32;
                         let fill = Some(point_color(chart, s, i as u32, vary));
                         marks.push(if horizontal {
                             Mark::Rect {
@@ -1232,42 +1553,74 @@ fn cartesian(
                                 stroke: None,
                             }
                         });
+                        placed.push(decor::Placed {
+                            plot: p,
+                            series: n,
+                            point: i,
+                            anchor: decor::Anchor::Bar {
+                                base: a,
+                                end: z,
+                                across: across + bar / 2.,
+                            },
+                        });
                     }
                 }
             }
             PlotKind::Area { .. } => {
-                for (s, span) in plot.series.iter().zip(plot_spans) {
+                for (n, (s, span)) in plot.series.iter().zip(plot_spans).enumerate() {
                     // Runs of points, broken where a value is missing.
                     for run in runs(span) {
-                        let x = |i: usize| band_start(i) + band / 2.;
+                        let x = |i: usize| frame.band_start(i) + band / 2.;
                         let mut points: Vec<(f32, f32)> = run
                             .iter()
-                            .map(|&(i, (_, to))| (x(i), value_at(to.clamp(v0, v1))))
+                            .map(|&(i, (_, to))| (x(i), value_at(to)))
                             .collect();
                         points.extend(
                             run.iter()
                                 .rev()
-                                .map(|&(i, (from, _))| (x(i), value_at(from.clamp(v0, v1)))),
+                                .map(|&(i, (from, _))| (x(i), value_at(from))),
                         );
                         marks.push(Mark::Polygon {
                             points,
                             fill: series_color(chart, plot, s),
                         });
+                        placed.extend(run.iter().map(|&(i, (from, to))| decor::Placed {
+                            plot: p,
+                            series: n,
+                            point: i,
+                            anchor: decor::Anchor::Point {
+                                x: x(i),
+                                y: (value_at(from) + value_at(to)) / 2.,
+                                centred: true,
+                            },
+                        }));
                     }
                 }
             }
             PlotKind::Line { markers, .. } => {
-                for (s, span) in plot.series.iter().zip(plot_spans) {
+                for (n, (s, span)) in plot.series.iter().zip(plot_spans).enumerate() {
                     let color = series_color(chart, plot, s);
                     let width = s.line_width.map_or(2.25, |w| w.clamp(0.25, 12.)) * 96. / 72.;
                     let point = |&(i, (_, to)): &(usize, (f64, f64))| {
-                        (band_start(i) + band / 2., value_at(to))
+                        (frame.band_start(i) + band / 2., value_at(to))
                     };
                     for run in runs(span) {
                         let points: Vec<(f32, f32)> = run.iter().map(point).collect();
                         if s.markers.unwrap_or(*markers) {
                             marks.extend(points.iter().map(|p| dot(*p, 3.5, color)));
                         }
+                        placed.extend(run.iter().zip(&points).map(|(&(i, _), &(x, y))| {
+                            decor::Placed {
+                                plot: p,
+                                series: n,
+                                point: i,
+                                anchor: decor::Anchor::Point {
+                                    x,
+                                    y,
+                                    centred: false,
+                                },
+                            }
+                        }));
                         if !s.no_line && points.len() > 1 {
                             marks.push(Mark::Line {
                                 points,
@@ -1279,9 +1632,9 @@ fn cartesian(
                 }
             }
             PlotKind::Scatter { lines, markers } => {
-                for (s, d) in plot.series.iter().zip(series) {
+                for (n, (s, d)) in plot.series.iter().zip(series).enumerate() {
                     let color = series_color(chart, plot, s);
-                    let points: Vec<(f32, f32)> = d
+                    let at: Vec<(usize, (f32, f32))> = d
                         .values
                         .iter()
                         .enumerate()
@@ -1290,9 +1643,10 @@ fn cartesian(
                                 Some(x) => (*x)?,
                                 None => (i + 1) as f64,
                             };
-                            Some((x_at(x), value_at((*y)?)))
+                            Some((i, (frame.x_at(x), value_at((*y)?))))
                         })
                         .collect();
+                    let points: Vec<(f32, f32)> = at.iter().map(|a| a.1).collect();
                     if *lines && !s.no_line && points.len() > 1 {
                         marks.push(Mark::Line {
                             points: points.clone(),
@@ -1303,11 +1657,24 @@ fn cartesian(
                     if s.markers.unwrap_or(*markers) {
                         marks.extend(points.iter().map(|p| dot(*p, 3.5, color)));
                     }
+                    placed.extend(at.iter().map(|&(i, (x, y))| decor::Placed {
+                        plot: p,
+                        series: n,
+                        point: i,
+                        anchor: decor::Anchor::Point {
+                            x,
+                            y,
+                            centred: false,
+                        },
+                    }));
                 }
             }
             PlotKind::Pie { .. } | PlotKind::Other(_) => {}
         }
     }
+    decor::draw_error_bars(&frame, chart, &errors, &placed, &group_of, marks);
+    decor::draw_trendlines(&frame, chart, &fits, &group_of, measure, marks);
+    decor::draw_labels(&frame, chart, data, &placed, marks);
 }
 
 /// Where a value is drawn from and to along the value axis, if there is
@@ -1791,5 +2158,350 @@ mod tests {
             layout(&chart, &ChartData::default(), (10., 10.), &measure).len(),
             1
         );
+    }
+
+    /// Text marks as (text, x, y, align).
+    fn placed_texts(marks: &[Mark]) -> Vec<(&str, f32, f32, Align)> {
+        marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Text {
+                    text, x, y, align, ..
+                } => Some((text.as_str(), *x, *y, *align)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn text_at<'a>(marks: &'a [Mark], wanted: &str) -> Vec<(&'a str, f32, f32, Align)> {
+        placed_texts(marks)
+            .into_iter()
+            .filter(|t| t.0 == wanted)
+            .collect()
+    }
+
+    /// The pixel row of value `v` on a vertical value axis, from where the
+    /// axis labels `low` and `high` (for values `lo` and `hi`) sit.
+    fn row_of(marks: &[Mark], (low, lo): (&str, f64), (high, hi): (&str, f64), v: f64) -> f32 {
+        let middle = |t: &str| text_at(marks, t)[0].2 + LABEL_SIZE * LINE / 2.;
+        let (a, z) = (middle(low), middle(high));
+        a + (z - a) * ((v - lo) / (hi - lo)) as f32
+    }
+
+    fn labelled(values: bool) -> DataLabels {
+        DataLabels {
+            value: values,
+            ..DataLabels::default()
+        }
+    }
+
+    #[test]
+    fn data_labels_sit_by_their_points_as_excel_puts_them() {
+        let book = book();
+        let mut chart = chart(columns());
+        // North: values outside the ends; South: category and value
+        // inside them.
+        chart.plots[0].series[0].detail.labels = Some(labelled(true));
+        chart.plots[0].series[1].detail.labels = Some(DataLabels {
+            category: true,
+            position: Some(LabelPos::InsideEnd),
+            ..labelled(true)
+        });
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let north = rects(&marks, 0x4472C4);
+        let south = rects(&marks, 0xED7D31);
+        // 50 is on the axis too: the label is the one over March's column.
+        let fifty = text_at(&marks, "50");
+        let label = fifty.iter().find(|t| t.3 == Align::Center).unwrap();
+        assert!((label.1 - (north[2].0 + north[2].2 / 2.)).abs() < 0.01);
+        assert!(
+            label.2 + LABEL_SIZE * LINE <= north[2].1,
+            "above the column"
+        );
+        let jan = text_at(&marks, "Jan, 30")[0];
+        assert!(jan.2 > south[0].1, "inside the top of the column");
+        // A negative value's end is its bottom.
+        let feb = text_at(&marks, "Feb, -5")[0];
+        assert!((feb.2 + LABEL_SIZE * LINE - (south[1].1 + south[1].3 - 3.)).abs() < 0.01);
+
+        // A position columns cannot have falls back to their default; a
+        // line's labels go right of the point unless told otherwise.
+        chart.plots[0].series[1].detail.labels = None;
+        chart.plots[0].series[0].detail.labels = Some(DataLabels {
+            series: true,
+            position: Some(LabelPos::Above),
+            ..labelled(true)
+        });
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let label = text_at(&marks, "North, 40")[0];
+        let north = rects(&marks, 0x4472C4);
+        assert!(label.2 + LABEL_SIZE * LINE <= north[1].1, "outside the end");
+        chart.plots[0].kind = PlotKind::Line {
+            grouping: Grouping::Standard,
+            markers: false,
+        };
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let line = marks
+            .iter()
+            .find_map(|m| match m {
+                Mark::Line { points, color, .. } if *color == 0x4472C4 => Some(points.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let label = text_at(&marks, "North, 40")[0];
+        assert_eq!(label.3, Align::Center);
+        assert!((label.1 - line[1].0).abs() < 0.01);
+        assert!(label.2 + LABEL_SIZE * LINE < line[1].1, "above the point");
+        chart.plots[0].series[0].detail.labels = Some(DataLabels {
+            hidden: vec![0],
+            ..labelled(true)
+        });
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let label = text_at(&marks, "40")
+            .into_iter()
+            .find(|t| t.3 == Align::Start)
+            .unwrap();
+        assert!(label.1 > line[1].0, "right of the point");
+        assert!(
+            !text_at(&marks, "10").iter().any(|t| t.3 == Align::Start),
+            "a deleted label"
+        );
+    }
+
+    #[test]
+    fn a_pies_labels_give_each_slice_its_share() {
+        let mut book = book();
+        // 10, 40, 50: shares of 10%, 40% and 50%; the cells show 0.0.
+        let range = CellRange::new("B2".parse().unwrap(), "B4".parse().unwrap());
+        book.set_format(S, range, NumberFormat::new("0.0"));
+        let mut chart = chart(PlotKind::Pie {
+            hole: 0.,
+            first_angle: 0.,
+        });
+        chart.plots[0].series.truncate(1);
+        chart.plots[0].vary_colors = true;
+        chart.plots[0].series[0].detail.labels = Some(DataLabels {
+            category: true,
+            percent: true,
+            ..DataLabels::default()
+        });
+        let marks = layout(&chart, &book.chart_data(S, &chart), (400., 300.), &measure);
+        // Category and share on lines of their own, as Excel's pie has.
+        let mar = text_at(&marks, "Mar");
+        let half = text_at(&marks, "50%")[0];
+        let mar = mar
+            .iter()
+            .find(|t| (t.2 - (half.2 - LABEL_SIZE * LINE)).abs() < 0.01);
+        assert!(mar.is_some(), "Mar over 50%");
+        assert!(!text_at(&marks, "10%").is_empty() && !text_at(&marks, "40%").is_empty());
+        // Values follow the cells' format; a separator of the file's own.
+        chart.plots[0].series[0].detail.labels = Some(DataLabels {
+            separator: Some("; ".to_owned()),
+            ..labelled(true)
+        });
+        chart.plots[0].series[0]
+            .detail
+            .labels
+            .as_mut()
+            .unwrap()
+            .category = true;
+        let marks = layout(&chart, &book.chart_data(S, &chart), (400., 300.), &measure);
+        let label = text_at(&marks, "Feb; 40.0")[0];
+        // Best fit: inside the slice, which runs from 36° to 180°.
+        let slice = marks
+            .iter()
+            .find_map(|m| match m {
+                Mark::Polygon { points, fill } if *fill == 0xED7D31 => Some(points.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let (cx, cy) = *slice.last().unwrap();
+        let (dx, dy) = (label.1 - cx, label.2 + LABEL_SIZE * LINE / 2. - cy);
+        let angle = dx.atan2(-dy).to_degrees();
+        assert!((36. ..180.).contains(&angle), "{angle}");
+    }
+
+    #[test]
+    fn trendlines_run_through_their_fit_and_join_the_legend() {
+        let book = book();
+        let mut chart = chart(columns());
+        let north = &mut chart.plots[0].series[0];
+        north.detail.trendlines = vec![Trendline {
+            equation: true,
+            r_squared: true,
+            ..Trendline::default()
+        }];
+        // Kept but not counted (a kind that drops them): not drawn.
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        assert!(text_at(&marks, "Linear (North)").is_empty());
+        chart.plots[0].series[0].extras.trendlines = 1;
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        // 10, 40, 50 at x = 1, 2, 3: y = 20x - 6.6667.
+        // The trendline, not its key in the legend.
+        let line: Vec<(f32, f32)> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Line { points, color, .. } if *color == 0x4472C4 => Some(points.clone()),
+                _ => None,
+            })
+            .min_by(|a, b| a[0].0.total_cmp(&b[0].0))
+            .unwrap();
+        let north = rects(&marks, 0x4472C4);
+        let south = rects(&marks, 0xED7D31);
+        // From the middle of January's category to March's.
+        let middle = |i: usize| (north[i].0 + south[i].0 + south[i].2) / 2.;
+        assert!((line[0].0 - middle(0)).abs() < 0.01);
+        assert!((line[1].0 - middle(2)).abs() < 0.01);
+        let row = |v| row_of(&marks, ("0", 0.), ("60", 60.), v);
+        assert!((line[0].1 - row(40. / 3.)).abs() < 0.01);
+        assert!((line[1].1 - row(160. / 3.)).abs() < 0.01);
+        assert_eq!(text_at(&marks, "Linear (North)").len(), 1);
+        let shown = texts(&marks);
+        assert!(shown.contains(&"y = 20x - 6.6667"), "{shown:?}");
+        assert!(shown.contains(&"R² = 0.9231"), "{shown:?}");
+
+        // A dotted line, cut into dashes; one forecast forward, which the
+        // axis takes in: 20·4 - 6.67 = 73.3, so it runs to 80.
+        let trend = &mut chart.plots[0].series[0].detail.trendlines[0];
+        trend.dashed = true;
+        trend.forward = 1.;
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let dashes = marks
+            .iter()
+            .filter(|m| {
+                matches!(
+                    m,
+                    Mark::Line {
+                        color: 0x4472C4,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert!(dashes > 20, "{dashes}");
+        assert!(texts(&marks).contains(&"80"));
+    }
+
+    #[test]
+    fn error_bars_reach_their_amounts_and_the_axis_takes_them_in() {
+        let book = book();
+        let mut chart = chart(columns());
+        let bars = |amount| ErrorBars {
+            along_x: false,
+            plus: true,
+            minus: true,
+            amount,
+            no_end_cap: false,
+            color: None,
+            width: None,
+        };
+        chart.plots[0].series[0].detail.error_bars = vec![bars(ErrorAmount::Fixed(15.))];
+        chart.plots[0].series[0].extras.error_bars = 1;
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let lines: Vec<Vec<(f32, f32)>> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Line { points, color, .. } if *color == 0x595959 => Some(points.clone()),
+                _ => None,
+            })
+            .collect();
+        // A bar and two caps a point.
+        assert_eq!(lines.len(), 9);
+        // 50 + 15 = 65 needs an axis to 70.
+        assert!(texts(&marks).contains(&"70"));
+        let row = |v| row_of(&marks, ("0", 0.), ("70", 70.), v);
+        let north = rects(&marks, 0x4472C4);
+        let march = &lines[6];
+        assert!((march[0].0 - (north[2].0 + north[2].2 / 2.)).abs() < 0.01);
+        assert!((march[0].1 - row(35.)).abs() < 0.01 && (march[1].1 - row(65.)).abs() < 0.01);
+
+        // Read from cells, by the formula kept under its slot; plus only,
+        // no caps.
+        chart.plots[0].series[0].detail.error_bars = vec![ErrorBars {
+            minus: false,
+            no_end_cap: true,
+            ..bars(ErrorAmount::Custom {
+                plus: Some(Source {
+                    formula: Some("Sheet1!$A$9".to_owned()),
+                    slot: Some(7),
+                    ..Source::default()
+                }),
+                minus: None,
+            })
+        }];
+        chart.other_formulas = vec![(7, "Sheet1!$C$2:$C$4".to_owned())];
+        let data = book.chart_data(S, &chart);
+        assert_eq!(
+            data.plots[0][0].errors[0].1,
+            [Some(30.), Some(-5.), Some(20.)]
+        );
+        let marks = layout(&chart, &data, (480., 300.), &measure);
+        let lines: Vec<Vec<(f32, f32)>> = marks
+            .iter()
+            .filter_map(|m| match m {
+                Mark::Line { points, color, .. } if *color == 0x595959 => Some(points.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines.len(), 3);
+        let row = |v| row_of(&marks, ("0", 0.), ("80", 80.), v);
+        assert!((lines[2][1].1 - row(70.)).abs() < 0.01, "50 + 20");
+        assert!((lines[1][1].1 - row(35.)).abs() < 0.01, "40 - 5");
+    }
+
+    #[test]
+    fn a_secondary_axis_has_its_own_scale_on_the_far_side() {
+        let mut book = book();
+        for (row, v) in [(1, "0.1"), (2, "0.3"), (3, "0.2")] {
+            book.set_input(S, crate::CellRef::new(row, 3), v).unwrap();
+        }
+        let mut chart = chart(columns());
+        chart.plots[0].series.truncate(1);
+        chart.plots.push(Plot {
+            kind: PlotKind::Line {
+                grouping: Grouping::Standard,
+                markers: false,
+            },
+            series: vec![series(1, 'D')],
+            vary_colors: false,
+            secondary: true,
+        });
+        chart.plots[1].series[0].detail.labels = Some(labelled(true));
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        // The primary axis is the columns' alone, 0 to 60; the secondary
+        // runs 0 to 0.35 on the right.
+        assert!(!text_at(&marks, "60").is_empty());
+        let top = text_at(&marks, "0.35")[0];
+        assert_eq!(top.3, Align::Start);
+        let ten = text_at(&marks, "10")[0];
+        assert!(top.1 > ten.1 + 250., "{top:?} right of {ten:?}");
+        let line: Vec<(f32, f32)> = marks
+            .iter()
+            .find_map(|m| match m {
+                Mark::Line { points, color, .. } if *color == 0xED7D31 => Some(points.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let row = |v| row_of(&marks, ("0", 0.), ("0.35", 0.35), v);
+        assert!((line[1].1 - row(0.3)).abs() < 0.01);
+        // Its labels sit by its own points.
+        let label = text_at(&marks, "0.3")
+            .into_iter()
+            .find(|t| t.1 < top.1)
+            .unwrap();
+        assert!((label.2 + LABEL_SIZE * LINE / 2. - line[1].1).abs() < 0.01);
+
+        // A scale the file sets.
+        chart.secondary_value_axis.min = Some(0.1);
+        chart.secondary_value_axis.max = Some(0.4);
+        let marks = layout(&chart, &book.chart_data(S, &chart), (480., 300.), &measure);
+        let axis = text_at(&marks, "0.4")[0].1;
+        let starts: Vec<&str> = placed_texts(&marks)
+            .into_iter()
+            .filter(|t| t.3 == Align::Start && (t.1 - axis).abs() < 0.01)
+            .map(|t| t.0)
+            .collect();
+        assert_eq!(starts.first(), Some(&"0.1"));
+        assert_eq!(starts.last(), Some(&"0.4"));
     }
 }
