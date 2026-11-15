@@ -234,10 +234,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   made again. Colours are picked from a palette as RGB, not as theme
   colours. A pasted copy keeps its group's date range unshifted.
 - **Pivot tables** are refreshed and rearranged in the compact, outline
-  and tabular layouts (checked against Excel only for compact). The
-  classic layout, values down the rows, more than two column
-  fields, calculated and grouped fields, "show values as" and external
-  sources are shown and kept but refused a refresh. There is no item
+  and tabular layouts, each field in a form of its own if need be (Field
+  Settings), with several value fields down the rows or across the top at
+  any place among the fields there, any number of column fields, and
+  filters set to an item from the PivotTable Fields dialog; 28 layouts
+  Excel for Windows made are compared cell for cell. The classic layout,
+  calculated and grouped fields, "show values as" and external sources
+  are shown and kept but refused a refresh. A filter lets through one
+  item or all of them, not several, and the dialog offers a field's first
+  40 items. "Show items with no data" is followed only on the innermost
+  fields: on a field above one that does not show its own, it changes
+  nothing until Excel refreshes the table. Field Settings turns the
+  automatic subtotal on or off, without Excel's choice of functions for
+  it, and has no settings for the values or for printing. There is no item
   sorting or filtering from the table, drill-down, slicers or pivot charts,
   and refreshing does not happen automatically. Typing into a pivot table
   is refused.
@@ -246,7 +255,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   custom captions until Excel rebuilds it. Its row and column items are
   saved as a grand total only, so after reopening zcel shows a single
   line until the table is refreshed in zcel or Excel. (A table whose
-  layout alone changed keeps its full row items.)
+  layout alone changed keeps its full row items.) A filter set in zcel to
+  an item of a column of numbers that no table in the file has used as a
+  field (Excel's cache lists no values for it) is saved letting every
+  item through.
 
 ## Printing and PDF
 

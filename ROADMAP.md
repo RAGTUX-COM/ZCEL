@@ -2116,10 +2116,58 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   locked cells where only unlocked ones may be selected; Page Up, Page
   Down and Ctrl+End do nothing there; Format Cells can still flip the
   Locked flag (see `docs/limitations.md`).
-- **M** Pivot tables (M6): refresh for values listed down the rows, several
+- **M** ~~Pivot tables (M6): refresh for values listed down the rows, several
   value fields under column fields, more than two column fields; a filter
-  set to an item from the dialog; a per-field layout dialog. Calculated and
-  grouped fields and "show values as" are **L** and can wait for 0.3.
+  set to an item from the dialog; a per-field layout dialog.~~ Done
+  2026-11-15. Several value fields are a level of the rows or the
+  columns of their own (`PivotDim::Values`, Excel's "Σ Values", read
+  from the `-2` field and `dataOnRows`), at any place among the fields
+  there, and a refresh lays out any number of column fields: an outer
+  field's subtotals go under its group, one for each value field where
+  the values are below it ("North Sum of Amount"), the grand totals are
+  one for each value field ("Total Sum of Units"), a field with only the
+  values under it has none, and a filter's name and item ("(All)" when
+  it has none) go above the table, which moves down to make room. The
+  PivotTable Fields dialog sets a filter to one of its items and says
+  where several values go (across the top or down the side, first or
+  after a field), and Field Settings (both PivotTable menus) lays out
+  the field at the active cell: subtotals off, at the top or at the
+  bottom, compact, outline or tabular, repeated labels, a blank line
+  after each item, and items with no data (`showAll`), each one undo
+  step. Excel for Windows arranged and refreshed sixteen more layouts
+  (`make-excel-files.ps1`: values down the rows in four places and
+  forms and with no column fields, values across the top inner, outer,
+  tabular and under two fields, three column fields compact and tabular,
+  a filter set to an item, and four tables whose fields Field Settings
+  set one by one), and `pivot_layouts_match_excel` refreshes all 28 and
+  compares every cell, the filters above them, and what each line and
+  column is. What zcel writes for each is what Excel wrote: the fields
+  on each axis, `dataOnRows`, `dataPosition`, the `rowItems` and
+  `colItems` with their `i` for the value field, each field's attributes
+  (`showAll` among them) and the filter's `pageField item` with the
+  items it names (`excels_layouts_are_written_as_excel_writes_them`,
+  `each_fields_settings_are_written_as_excel_writes_them`). A filter's
+  item is written into the file's own definition when it alone changed,
+  and its value is added to the cache's shared items when the cache
+  lacks it. Excel 365 for Windows opens without repair the eleven files
+  of the new kinds zcel writes (values down the rows and across the top
+  written afresh, three column fields, filters set and cleared in
+  Excel's definition and in a table made in zcel, fields laid out from
+  Field Settings), and once it has refreshed them on opening shows the
+  grids zcel worked out, line for line (`dump-content.ps1` now prints
+  pivot tables). Tests:
+  `values_down_the_rows_are_a_level_with_totals_for_each`,
+  `values_across_the_top_go_under_or_over_the_column_fields`,
+  `three_column_fields_nest_with_a_total_for_each_group`,
+  `filters_go_above_the_table_with_the_item_they_let_through`,
+  `a_fields_layout_is_set_from_its_label_and_undoes`,
+  `the_dialogs_places_become_the_tables_layout`. Left (in
+  `docs/limitations.md`): a filter set to several items; "show items
+  with no data" on a field above one that does not; Field Settings'
+  choice of subtotal functions and its print settings; and a filter on a
+  column of numbers no table in the file used as a field, which a save
+  leaves letting everything through. Calculated and grouped fields and
+  "show values as" are **L** and can wait for 0.3.
 - **S** ~~Sparkline group options and colours in a dialog; evenly spaced
   points replaced by date-axis spacing where the group asks for it (M6).~~
   Done 2026-11-15. Insert > Sparklines > Options… (`sparkline_dialog.rs`)

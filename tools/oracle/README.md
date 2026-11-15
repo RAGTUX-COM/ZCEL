@@ -109,7 +109,7 @@ PowerShell 7. It was first used to check pull request #6 against Excel 365
 pwsh tools/oracle/windows/resave-check.ps1             # the whole open check, as CI runs it
 pwsh tools/oracle/windows/make-excel-files.ps1          # Excel makes the excel-oracle fixtures
 pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs repair), DIALOG or TIMEOUT
-pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads and notes as Excel sees them
+pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
@@ -120,8 +120,11 @@ python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # b
 
 **make-excel-files** writes `crates/zcel_io/tests/fixtures/excel-oracle/`:
 `groupby.xlsx` (GROUPBY and PIVOTBY formulas, one per sheet, listed on the
-`Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in twelve
-layouts, refreshed by Excel), `threads-src.xlsx` (threaded comments and
+`Formulas` sheet), `pivot-*.xlsx` (the corpus pivot table in 28
+layouts, refreshed by Excel: the three forms with their subtotal,
+blank-line and repeated-label settings, each field set on its own as
+Field Settings does, several value fields down the rows or across the
+top, three column fields, and a filter set to an item), `threads-src.xlsx` (threaded comments and
 notes), `header-picture.xlsx` (a header picture beside a note),
 `charts-src.xlsx` (two charts with Excel's style and colour parts),
 `table-src.xlsx` with `table-unlisted.xlsx` (a table read by structured
@@ -149,6 +152,11 @@ cargo test -p zcel_io --test excel_oracle -- --ignored
 pwsh tools/oracle/windows/open-check.ps1 (Get-ChildItem $env:TEMP\oracle\zcel\*.xlsx)
 pwsh tools/oracle/windows/dump-content.ps1 (Get-ChildItem $env:TEMP\oracle\zcel\*.xlsx)
 ```
+
+Beside each `pivot-*.xlsx` it writes `pivot-*.txt`, the grid zcel shows
+(filters included), in the form dump-content prints the grid Excel shows
+once it has refreshed the table on opening, so the two can be compared
+line for line.
 
 **open-check** exits 1 unless every file opened cleanly, and with
 `-Failed dir` copies each file that did not there. `-Timeout` (seconds,

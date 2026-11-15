@@ -78,6 +78,13 @@ pull request to build its artefacts regardless.
   and markers, and gives the axes titles, bounds, a unit, a number format
   and gridlines. A chart from a file is patched where it has these, so
   its other formatting stays.
+- Pivot tables refresh with several value fields down the rows or across
+  the top, at any place among the fields there, and with any number of
+  column fields, as Excel lays them out. A filter can be set to an item in
+  the PivotTable Fields dialog, which also says where several values go,
+  and Field Settings (in the PivotTable menus) lays out one field: its
+  subtotals and where they go, its form, repeated labels, a blank line
+  after each item and items with no data.
 
 ### Fixed
 

@@ -1,14 +1,15 @@
 //! Pivot tables in the window: the PivotTable menu and the cell menu's
 //! PivotTable items (among them the layout: Report Layout, Subtotals,
-//! Grand Totals, repeated labels and blank lines), and the dialog that
-//! says which fields go down the side, across the top, into the values
-//! and into the filters.
+//! Grand Totals, repeated labels and blank lines), the dialog that says
+//! which fields go down the side, across the top, into the values and
+//! into the filters (with the item each filter lets through, and where
+//! several values go), and Field Settings, which lays out one field.
 
 use gpui::{
     Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, SharedString, Window, actions,
     div, prelude::*, px,
 };
-use zcel_core::{Aggregate, DataField, PivotLayout, PivotSubtotals, PivotTable};
+use zcel_core::{Aggregate, DataField, FieldLayout, PivotLayout, PivotSubtotals, PivotTable};
 
 use super::document::Notice;
 use super::{Cancel, Confirm, Workbook, colors, dialog};
@@ -21,6 +22,7 @@ actions!(
         RefreshPivot,
         RefreshAllPivots,
         PivotFields,
+        PivotFieldSettings,
         RemovePivot
     ]
 );
@@ -135,6 +137,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
     let mut items = vec![
         MenuItem::action("Refresh", RefreshPivot),
         MenuItem::action("Fields…", PivotFields),
+        MenuItem::action("Field Settings…", PivotFieldSettings),
         MenuItem::separator(),
     ];
     items.extend(design_items(Some(state)));
@@ -183,13 +186,35 @@ pub(super) struct PivotDialog {
     index: usize,
     name: String,
     fields: Vec<(String, Place, Aggregate)>,
+    /// Each field's items, and the one its filter lets through (`None`
+    /// for all of them).
+    items: Vec<Vec<String>>,
+    filter_items: Vec<Option<String>>,
+    /// Several values go down the side rather than across the top, at
+    /// this place among the fields there (`None` after them).
+    values_on_rows: bool,
+    values_at: Option<usize>,
+    /// The table's rows and columns as they were, which the fields placed
+    /// there keep the order of.
+    had_rows: Vec<usize>,
+    had_cols: Vec<usize>,
     row_totals: bool,
     col_totals: bool,
     error: Option<String>,
 }
 
+/// Field Settings: how one field of a table is laid out.
+pub(super) struct FieldDialog {
+    index: usize,
+    name: String,
+    field: usize,
+    layout: FieldLayout,
+    error: Option<String>,
+}
+
 pub(super) struct PivotUi {
     pub(super) dialog: Option<PivotDialog>,
+    pub(super) field_dialog: Option<FieldDialog>,
     focus: FocusHandle,
 }
 
@@ -197,15 +222,21 @@ impl PivotUi {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             dialog: None,
+            field_dialog: None,
             focus: cx.focus_handle(),
         }
     }
 }
 
+/// The most items a filter's choice lists; a field with more is set in
+/// the file or in Excel.
+const MOST_ITEMS: usize = 40;
+
 pub(super) fn menu() -> Menu {
     let mut items = vec![
         MenuItem::action("Insert PivotTable", InsertPivotTable),
         MenuItem::action("Fields…", PivotFields),
+        MenuItem::action("Field Settings…", PivotFieldSettings),
         MenuItem::separator(),
     ];
     items.extend(design_items(None));
@@ -234,30 +265,29 @@ fn data_name(function: Aggregate, field: &str) -> String {
     format!("{} of {field}", function.label())
 }
 
+/// The fields the dialog puts in `place`: in the order they had there
+/// (`had`), then ones newly placed.
+fn placed(d: &PivotDialog, place: Place, had: &[usize]) -> Vec<usize> {
+    let wanted = |f: &usize| d.fields.get(*f).is_some_and(|(_, p, _)| *p == place);
+    let mut out: Vec<usize> = had.iter().copied().filter(wanted).collect();
+    out.extend((0..d.fields.len()).filter(|f| wanted(f) && !had.contains(f)));
+    out
+}
+
 /// The table laid out as the dialog has it: fields keep the order they
 /// had within rows, columns and values, and ones newly placed follow.
 fn arranged(pivot: &mut PivotTable, d: &PivotDialog) {
-    let placed = |place: Place, had: &[usize]| -> Vec<usize> {
-        let wanted = |f: &usize| d.fields.get(*f).is_some_and(|(_, p, _)| *p == place);
-        let mut out: Vec<usize> = had.iter().copied().filter(wanted).collect();
-        out.extend((0..d.fields.len()).filter(|f| wanted(f) && !had.contains(f)));
-        out
-    };
+    let placed = |place: Place, had: &[usize]| placed(d, place, had);
     let had_data: Vec<usize> = pivot.data.iter().map(|d| d.field).collect();
     let had_filters: Vec<usize> = pivot.filters.iter().map(|(f, _)| *f).collect();
     pivot.rows = placed(Place::Rows, &pivot.rows);
     pivot.cols = placed(Place::Columns, &pivot.cols);
     pivot.filters = placed(Place::Filter, &had_filters)
         .into_iter()
-        .map(|f| {
-            let item = pivot
-                .filters
-                .iter()
-                .find(|(had, _)| *had == f)
-                .and_then(|(_, item)| item.clone());
-            (f, item)
-        })
+        .map(|f| (f, d.filter_items.get(f).cloned().flatten()))
         .collect();
+    pivot.data_on_rows = d.values_on_rows;
+    pivot.data_position = d.values_at;
     pivot.data = placed(Place::Values, &had_data)
         .into_iter()
         .map(|f| {
@@ -305,6 +335,9 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &PivotFields, window, cx| {
             this.open_pivot_fields(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PivotFieldSettings, window, cx| {
+            this.open_field_settings(window, cx);
         }))
         .on_action(cx.listener(|this, action: &DesignPivot, _, cx| {
             let mut result = Ok(());
@@ -369,12 +402,98 @@ impl Workbook {
             index,
             name: pivot.name.clone(),
             fields,
+            items: pivot.fields.iter().map(|f| f.items.clone()).collect(),
+            filter_items: (0..pivot.fields.len())
+                .map(|f| {
+                    pivot
+                        .filters
+                        .iter()
+                        .find(|(p, _)| *p == f)
+                        .and_then(|(_, item)| item.clone())
+                })
+                .collect(),
+            values_on_rows: pivot.data_on_rows,
+            values_at: pivot.data_position,
+            had_rows: pivot.rows.clone(),
+            had_cols: pivot.cols.clone(),
             row_totals: pivot.row_grand_totals,
             col_totals: pivot.col_grand_totals,
             error: None,
         });
         window.focus(&self.pivots.focus);
         cx.notify();
+    }
+
+    fn open_field_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let Some((index, field)) = self.state.active_pivot_field() else {
+            self.pivot_notice(
+                Err("Select a field’s label in a PivotTable to lay it out".to_owned()),
+                cx,
+            );
+            return;
+        };
+        let pivot = &self.state.book.pivot_tables()[index];
+        self.pivots.field_dialog = Some(FieldDialog {
+            index,
+            name: pivot.name.clone(),
+            field,
+            layout: pivot.fields[field].field_layout(),
+            error: None,
+        });
+        window.focus(&self.pivots.focus);
+        cx.notify();
+    }
+
+    fn close_field_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pivots.field_dialog = None;
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    fn edit_field_settings(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut FieldDialog)) {
+        if let Some(d) = &mut self.pivots.field_dialog {
+            f(d);
+            d.error = None;
+            cx.notify();
+        }
+    }
+
+    /// Shows another field of the table in Field Settings.
+    fn pick_settings_field(&mut self, field: usize, cx: &mut Context<Self>) {
+        let layout = self.pivots.field_dialog.as_ref().and_then(|d| {
+            let pivot = self.state.book.pivot_tables().get(d.index)?;
+            Some(pivot.fields.get(field)?.field_layout())
+        });
+        if let Some(layout) = layout {
+            self.edit_field_settings(cx, |d| {
+                d.field = field;
+                d.layout = layout;
+            });
+        }
+    }
+
+    fn apply_field_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.pivots.field_dialog.take() else {
+            return;
+        };
+        let mut result = Ok(());
+        self.apply(cx, |s| {
+            result = s.set_pivot_field_layout(d.index, d.field, d.layout);
+        });
+        match result {
+            Ok(()) => self.close_field_settings(window, cx),
+            Err(e) => {
+                self.pivots.field_dialog = Some(FieldDialog {
+                    error: Some(e),
+                    ..d
+                });
+                cx.notify();
+            }
+        }
     }
 
     fn close_pivot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -412,7 +531,7 @@ impl Workbook {
     }
 
     pub(super) fn pivot_dialog_open(&self) -> bool {
-        self.pivots.dialog.is_some()
+        self.pivots.dialog.is_some() || self.pivots.field_dialog.is_some()
     }
 
     pub(super) fn render_pivot_fields(
@@ -420,6 +539,9 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        if self.pivots.field_dialog.is_some() {
+            return self.render_field_settings(window, cx);
+        }
         // The table may have gone (an undo in another window).
         let still_there = self.pivots.dialog.as_ref().is_some_and(|d| {
             self.state
@@ -463,7 +585,86 @@ impl Workbook {
                     .child(div().flex().gap_1().children(places))
                     .children(functions),
             );
+            // A filter lets through all its items or the one picked.
+            if *place == Place::Filter {
+                let chosen = d.filter_items.get(f).cloned().flatten();
+                let items = d.items.get(f).cloned().unwrap_or_default();
+                let mut choices = vec![dialog::choice(
+                    "(All)",
+                    chosen.is_none(),
+                    cx,
+                    move |this, _, cx| this.edit_pivot_fields(cx, |d| d.filter_items[f] = None),
+                )];
+                for item in items.iter().take(MOST_ITEMS) {
+                    let pick = item.clone();
+                    choices.push(dialog::choice(
+                        item.clone(),
+                        chosen.as_ref() == Some(item),
+                        cx,
+                        move |this, _, cx| {
+                            let pick = pick.clone();
+                            this.edit_pivot_fields(cx, |d| d.filter_items[f] = Some(pick));
+                        },
+                    ));
+                }
+                rows = rows.child(
+                    div()
+                        .ml(px(118.))
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .children(choices),
+                );
+            }
         }
+        // Several values are a level of the rows or the columns, at a
+        // place among the fields there.
+        let values = d.fields.iter().filter(|f| f.1 == Place::Values).count();
+        let values_place = (values > 1).then(|| {
+            let (place, had) = if d.values_on_rows {
+                (Place::Rows, &d.had_rows)
+            } else {
+                (Place::Columns, &d.had_cols)
+            };
+            let axis = placed(d, place, had);
+            let mut at = vec![dialog::choice(
+                "First",
+                d.values_at == Some(0) && !axis.is_empty(),
+                cx,
+                |this, _, cx| this.edit_pivot_fields(cx, |d| d.values_at = Some(0)),
+            )];
+            for (k, field) in axis.iter().enumerate() {
+                let last = k + 1 == axis.len();
+                let want = if last { None } else { Some(k + 1) };
+                let chosen = d.values_at.map_or(last, |v| v.min(axis.len()) == k + 1);
+                at.push(dialog::choice(
+                    format!("After {}", d.fields[*field].0),
+                    chosen,
+                    cx,
+                    move |this, _, cx| this.edit_pivot_fields(cx, |d| d.values_at = want),
+                ));
+            }
+            div()
+                .mt_2()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(div().w(px(110.)).flex_none().child("Values go"))
+                .child(dialog::choice(
+                    "Across the top",
+                    !d.values_on_rows,
+                    cx,
+                    |this, _, cx| this.edit_pivot_fields(cx, |d| d.values_on_rows = false),
+                ))
+                .child(dialog::choice(
+                    "Down the side",
+                    d.values_on_rows,
+                    cx,
+                    |this, _, cx| this.edit_pivot_fields(cx, |d| d.values_on_rows = true),
+                ))
+                .children((!axis.is_empty()).then(|| div().ml_2().flex().gap_1().children(at)))
+        });
         let options = div()
             .mt_2()
             .flex()
@@ -501,6 +702,7 @@ impl Workbook {
                     ))),
             )
             .child(div().mt_2().child(rows))
+            .children(values_place)
             .child(options)
             .children(d.error.clone().map(|e| {
                 div()
@@ -522,6 +724,168 @@ impl Workbook {
                 .left_0()
                 .size_full()
                 .child(dialog::backdrop(cx, Self::close_pivot_fields))
+                .child(panel),
+        )
+    }
+}
+
+impl Workbook {
+    /// Field Settings: one field's subtotals, form, repeated labels, blank
+    /// lines and items with no data, as Excel's dialog has them.
+    fn render_field_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let still_there = self.pivots.field_dialog.as_ref().is_some_and(|d| {
+            self.state
+                .book
+                .pivot_tables()
+                .get(d.index)
+                .is_some_and(|p| p.name == d.name && d.field < p.fields.len())
+        });
+        if !still_there {
+            self.pivots.field_dialog = None;
+            return None;
+        }
+        let d = self.pivots.field_dialog.as_ref()?;
+        let pivot = &self.state.book.pivot_tables()[d.index];
+        let on_rows = pivot.rows.contains(&d.field);
+        let layout = d.layout;
+        let set = move |change: fn(&mut FieldLayout)| {
+            move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.edit_field_settings(cx, |d| change(&mut d.layout));
+            }
+        };
+        // The table's fields down the side and across the top, to pick.
+        let fields: Vec<Div> = pivot
+            .rows
+            .iter()
+            .chain(&pivot.cols)
+            .map(|f| {
+                let f = *f;
+                dialog::choice(
+                    pivot.fields[f].name.clone(),
+                    f == d.field,
+                    cx,
+                    move |this, _, cx| this.pick_settings_field(f, cx),
+                )
+            })
+            .collect();
+        let line = |label: &'static str| div().w(px(110.)).flex_none().child(label);
+        let subtotals = [
+            ("None", PivotSubtotals::Hidden),
+            ("At the top of each group", PivotSubtotals::Top),
+            ("At the bottom of each group", PivotSubtotals::Bottom),
+        ]
+        .map(|(label, s)| {
+            dialog::choice(label, layout.subtotals == s, cx, move |this, _, cx| {
+                this.edit_field_settings(cx, |d| d.layout.subtotals = s);
+            })
+        });
+        let forms = [
+            ("Compact", PivotLayout::Compact),
+            ("Outline", PivotLayout::Outline),
+            ("Tabular", PivotLayout::Tabular),
+        ]
+        .map(|(label, form)| {
+            dialog::choice(label, layout.form == form, cx, move |this, _, cx| {
+                this.edit_field_settings(cx, |d| d.layout.form = form);
+            })
+        });
+        let body = div()
+            .mt_2()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(line("Field"))
+                    .children(fields),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(line("Subtotals"))
+                    .children(subtotals),
+            )
+            .children(on_rows.then(|| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(line("Labels"))
+                    .children(forms)
+            }))
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .children(on_rows.then(|| {
+                        dialog::checkbox(
+                            "Repeat item labels",
+                            layout.repeat_labels,
+                            cx,
+                            set(|l| l.repeat_labels ^= true),
+                        )
+                    }))
+                    .children(on_rows.then(|| {
+                        dialog::checkbox(
+                            "Blank line after each item",
+                            layout.blank_row,
+                            cx,
+                            set(|l| l.blank_row ^= true),
+                        )
+                    }))
+                    .child(dialog::checkbox(
+                        "Show items with no data",
+                        layout.show_all,
+                        cx,
+                        set(|l| l.show_all ^= true),
+                    )),
+            );
+        let buttons = div()
+            .mt_3()
+            .flex()
+            .justify_end()
+            .gap_2()
+            .child(dialog::button("Cancel", cx, Self::close_field_settings))
+            .child(dialog::button("OK", cx, Self::apply_field_settings));
+        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.pivots.focus)
+            .child(dialog::title("Field Settings"))
+            .child(
+                div()
+                    .mt_1()
+                    .text_color(colors::muted())
+                    .child(SharedString::from(format!(
+                        "How {} lays out {}",
+                        d.name, pivot.fields[d.field].name
+                    ))),
+            )
+            .child(body)
+            .children(d.error.clone().map(|e| {
+                div()
+                    .mt_1()
+                    .text_color(colors::error())
+                    .child(SharedString::from(e))
+            }))
+            .child(buttons)
+            .on_action(
+                cx.listener(|this, _: &Confirm, window, cx| this.apply_field_settings(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &Cancel, window, cx| this.close_field_settings(window, cx)),
+            );
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_field_settings))
                 .child(panel),
         )
     }
@@ -565,6 +929,12 @@ mod tests {
             fields: (0..5)
                 .map(|i| (pivot.fields[i].name.clone(), p[i], f[i]))
                 .collect(),
+            items: vec![Vec::new(); 5],
+            filter_items: vec![None; 5],
+            values_on_rows: false,
+            values_at: None,
+            had_rows: pivot.rows.clone(),
+            had_cols: pivot.cols.clone(),
             row_totals: false,
             col_totals: true,
             error: None,
@@ -595,5 +965,25 @@ mod tests {
         assert_eq!(laid.cols, [1]);
         assert_eq!(laid.filters, [(0, None)]);
         assert_eq!(laid.data[0].name, "Average of Amount");
+
+        // A filter set to an item; several values down the side, first.
+        let mut d = place(
+            [Rows, Filter, Columns, Values, Values],
+            [Sum, Sum, Sum, Sum, Sum],
+        );
+        d.filter_items[1] = Some("Pears".to_owned());
+        d.values_on_rows = true;
+        d.values_at = Some(0);
+        let mut laid = pivot.clone();
+        arranged(&mut laid, &d);
+        assert_eq!(laid.filters, [(1, Some("Pears".to_owned()))]);
+        assert_eq!(
+            laid.row_dims(),
+            [zcel_core::PivotDim::Values, zcel_core::PivotDim::Field(0)]
+        );
+        assert_eq!(laid.col_dims(), [zcel_core::PivotDim::Field(2)]);
+        // The places offered for the values follow the fields placed.
+        assert_eq!(placed(&d, Rows, &d.had_rows), [0]);
+        assert_eq!(placed(&d, Columns, &d.had_cols), [2]);
     }
 }
