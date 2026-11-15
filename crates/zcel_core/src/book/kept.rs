@@ -1,0 +1,198 @@
+//! Formulas kept from a file that zcel cannot evaluate (see
+//! [`KeptFormula`]): their text follows the cells it names when sheets are
+//! renamed or deleted, lines are inserted or deleted, cells are cut and
+//! pasted or copied, as Excel rewrites the same formulas. zcel's parser
+//! rejects them, so their references are found token by token in text
+//! that is otherwise left as written (see `formula::rewrite_tokens`).
+
+use super::{Addr, Book, Cell, Content, KeptFormula};
+use crate::{
+    CellError, CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, SheetId,
+    formula,
+};
+
+impl KeptFormula {
+    /// A copy `rows` and `cols` away, as a paste or the fill handle makes
+    /// one: relative references shift as in any formula, and the block an
+    /// array formula covers goes with it. zcel cannot work out the copy's
+    /// value, so it shows the one saved only when the text is the same
+    /// (every reference absolute), and `#N/A` otherwise; Excel computes
+    /// it when it opens the file.
+    pub fn copied(&self, rows: i64, cols: i64) -> Self {
+        let formula = formula::shift_references(&self.formula, rows, cols);
+        let value = if formula == self.formula {
+            self.value.clone()
+        } else {
+            CellValue::Error(CellError::NA)
+        };
+        Self {
+            formula,
+            value,
+            array: self.array.and_then(|r| offset_range(r, rows, cols)),
+            dynamic: self.dynamic,
+        }
+    }
+
+    /// The formula moved `rows` and `cols` away by a cut and paste, its
+    /// text rewritten to `formula`. It computes what it did, so keeps its
+    /// value.
+    pub fn moved(&self, formula: String, rows: i64, cols: i64) -> Self {
+        Self {
+            formula,
+            value: self.value.clone(),
+            array: self.array.and_then(|r| offset_range(r, rows, cols)),
+            dynamic: self.dynamic,
+        }
+    }
+}
+
+/// `range` moved by `(rows, cols)`, or `None` when it would leave the sheet.
+fn offset_range(range: CellRange, rows: i64, cols: i64) -> Option<CellRange> {
+    let at = |c: CellRef| {
+        let row = u32::try_from(i64::from(c.row) + rows).ok()?;
+        let col = u32::try_from(i64::from(c.col) + cols).ok()?;
+        (row < MAX_ROWS && col < MAX_COLS).then(|| CellRef::new(row, col))
+    };
+    Some(CellRange::new(at(range.start)?, at(range.end)?))
+}
+
+impl Book {
+    /// Every cell holding a kept formula, in sheet and cell order.
+    pub(super) fn kept_cells(&self) -> Vec<Addr> {
+        if !self.has_kept {
+            return Vec::new();
+        }
+        self.sheets
+            .iter()
+            .flat_map(|s| {
+                s.grid
+                    .cells
+                    .iter()
+                    .filter(|(_, c)| matches!(c.content, Content::Kept(_)))
+                    .map(move |(at, _)| Addr { sheet: s.id, at })
+            })
+            .collect()
+    }
+
+    /// Puts `kept` in place of the kept formula at `addr`, returning the
+    /// cell as it was. Its value is the same, so nothing recalculates.
+    pub(super) fn replace_kept(&mut self, addr: Addr, kept: KeptFormula) -> Option<Cell> {
+        let cell = self.cell_mut(addr)?;
+        if !matches!(cell.content, Content::Kept(_)) {
+            return None;
+        }
+        let old = cell.clone();
+        cell.text = format!("={}", kept.formula);
+        cell.content = Content::Kept(Box::new(kept));
+        Some(old)
+    }
+
+    /// Rewrites the kept formulas naming sheet `old`: to `new`, or to
+    /// `#REF!` when the sheet was deleted. Returns those it changed, as
+    /// they were.
+    pub(super) fn rename_sheet_in_kept(
+        &mut self,
+        old: &str,
+        new: Option<&str>,
+    ) -> Vec<(Addr, KeptFormula)> {
+        let mut before = Vec::new();
+        for addr in self.kept_cells() {
+            let Some(kept) = self.kept_at(addr) else {
+                continue;
+            };
+            let text = formula::rename_sheet_references(&kept.formula, old, new);
+            if text == kept.formula {
+                continue;
+            }
+            let renamed = KeptFormula {
+                formula: text,
+                ..kept.clone()
+            };
+            before.push((addr, kept.clone()));
+            self.replace_kept(addr, renamed);
+        }
+        before
+    }
+
+    /// The kept formulas that rows or columns inserted or deleted on
+    /// `sheet` rewrite, where they are before the edit and as they become:
+    /// references move with their cells, and the block an array formula
+    /// on the sheet covers moves too.
+    pub(super) fn kept_after_lines(
+        &self,
+        sheet: SheetId,
+        edit: &LineEdit,
+    ) -> Vec<(Addr, KeptFormula)> {
+        let mut out = Vec::new();
+        for addr in self.kept_cells() {
+            let Some(kept) = self.kept_at(addr) else {
+                continue;
+            };
+            let on_edited_sheet = |name: Option<&str>| match name {
+                None => addr.sheet == sheet,
+                Some(name) => self.sheet_by_name(name) == Some(sheet),
+            };
+            let text = formula::adjust_references(&kept.formula, edit, &on_edited_sheet);
+            let array = match kept.array {
+                Some(block) if addr.sheet == sheet => edit.map_range(block),
+                other => other,
+            };
+            if text != kept.formula || array != kept.array {
+                out.push((
+                    addr,
+                    KeptFormula {
+                        formula: text,
+                        array,
+                        ..kept.clone()
+                    },
+                ));
+            }
+        }
+        out
+    }
+
+    /// The kept formulas that cells inserted on `sheet` in some lanes
+    /// rewrite (see [`formula::insert_cells_references`]), as typed text.
+    pub(super) fn kept_after_insert_cells(
+        &self,
+        sheet: SheetId,
+        edit: &LineEdit,
+        lanes: (u32, u32),
+        cut: Option<u32>,
+    ) -> Vec<(SheetId, CellRef, String)> {
+        let mut out = Vec::new();
+        for addr in self.kept_cells() {
+            let Some(kept) = self.kept_at(addr) else {
+                continue;
+            };
+            let on_sheet = |name: Option<&str>| match name {
+                None => addr.sheet == sheet,
+                Some(name) => self.sheet_by_name(name) == Some(sheet),
+            };
+            let text = formula::insert_cells_references(&kept.formula, edit, &on_sheet, lanes, cut);
+            if text != kept.formula {
+                out.push((addr.sheet, addr.at, format!("={text}")));
+            }
+        }
+        out
+    }
+
+    fn kept_at(&self, addr: Addr) -> Option<&KeptFormula> {
+        self.cell(addr).and_then(Cell::kept)
+    }
+
+    /// What writing `input`, the formula of the cell at `at` with its
+    /// references rewritten for cells that moved, puts there: a kept
+    /// formula stays one, with its value, rather than becoming text the
+    /// parser rejects; anything else is `input` as typed.
+    pub fn rewritten_input(&self, sheet: SheetId, at: CellRef, input: String) -> CellInput {
+        let kept = self.kept_formula(sheet, at);
+        match (kept, input.strip_prefix('=')) {
+            (Some(kept), Some(text)) => CellInput::Kept(KeptFormula {
+                formula: text.to_owned(),
+                ..kept.clone()
+            }),
+            _ => CellInput::Typed(input),
+        }
+    }
+}

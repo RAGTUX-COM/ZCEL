@@ -338,6 +338,11 @@ impl GridState {
             .plan_insert_cells(self.sheet, band)
             .map_err(|e| e.message())?;
         let undo_len = self.undo_len();
+        // Kept formulas are rewritten as kept formulas, in a step of their
+        // own folded into this one.
+        let (kept, inputs): (Vec<_>, Vec<_>) = inputs
+            .into_iter()
+            .partition(|(sheet, at, _)| self.book.kept_formula(*sheet, *at).is_some());
         self.change_tables(conditional.is_some(), |book, sheet| {
             if let Some(tables) = tables {
                 book.set_tables(tables);
@@ -347,6 +352,11 @@ impl GridState {
             }
             Ok(inputs)
         })?;
+        let kept = kept
+            .into_iter()
+            .map(|(sheet, at, input)| (sheet, at, self.book.rewritten_input(sheet, at, input)))
+            .collect();
+        self.apply_inputs_with(kept, None);
         for (name, scope, definition) in names {
             // Moved references always make a valid definition.
             let _ = self.define_name(&name, scope, &definition);

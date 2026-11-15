@@ -344,7 +344,8 @@ impl GridState {
             .into_iter()
             .map(|(at, _)| (sheet, at, String::new()))
             .collect();
-        // Copies of cells holding rich text, which keep their runs.
+        // Copies of cells holding rich text, which keep their runs, and of
+        // kept formulas, which stay kept.
         let mut rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> = Vec::new();
         // Runs of one format along a lane, as (first, last, lane, format).
         let mut runs: Vec<(u32, u32, u32, NumberFormat)> = Vec::new();
@@ -378,6 +379,16 @@ impl GridState {
                 };
                 let input = match filled {
                     Filled::Empty => None,
+                    Filled::Copy if book.kept_formula(sheet, from).is_some() => {
+                        // A kept formula fills as one, its references
+                        // shifted as Excel shifts them.
+                        let kept = book.kept_formula(sheet, from).expect("checked");
+                        let rows = i64::from(to.row) - i64::from(from.row);
+                        let cols = i64::from(to.col) - i64::from(from.col);
+                        let copy = zcel_core::CellInput::Kept(kept.copied(rows, cols));
+                        rich.push((sheet, to, copy));
+                        None
+                    }
                     Filled::Copy => {
                         let input = book.input(sheet, from).unwrap_or_default();
                         Some(match input.strip_prefix('=') {
@@ -456,7 +467,7 @@ impl GridState {
             ));
         }
 
-        if edits.is_empty() && layers.is_empty() && style_runs.is_empty() {
+        if edits.is_empty() && rich.is_empty() && layers.is_empty() && style_runs.is_empty() {
             return;
         }
         let view = self.view();
@@ -533,6 +544,34 @@ mod tests {
         assert_eq!(inputs(&s, &["A2", "A3", "B3"]), ["", "old", ""]);
         s.redo();
         assert_eq!(inputs(&s, &["A3"]), ["1"]);
+    }
+
+    #[test]
+    fn filling_from_a_kept_formula_makes_kept_copies_with_shifted_references() {
+        let mut s = state(&[("B3", "old")]);
+        let kept = zcel_core::KeptFormula {
+            formula: "VLOOKUP(A1,[1]Sheet1!$A:$C,2,0)".to_owned(),
+            value: CellValue::Number(5.),
+            array: None,
+            dynamic: false,
+        };
+        let sheet = s.sheet();
+        s.book
+            .apply_inputs(&[(sheet, at("B1"), zcel_core::CellInput::Kept(kept))]);
+        select(&mut s, "B1:B3");
+        s.fill_down();
+        // Excel for Windows fills `=VLOOKUP(A2,[ext.xlsx]Sheet1!$A:$C,2,0)`.
+        for (cell, want) in [
+            ("B2", "VLOOKUP(A2,[1]Sheet1!$A:$C,2,0)"),
+            ("B3", "VLOOKUP(A3,[1]Sheet1!$A:$C,2,0)"),
+        ] {
+            let copy = s.kept_formula(at(cell)).expect("kept");
+            assert_eq!(copy.formula, want);
+            assert_eq!(copy.value, CellValue::Error(zcel_core::CellError::NA));
+        }
+        s.undo();
+        assert_eq!(inputs(&s, &["B2", "B3"]), ["", "old"]);
+        assert!(s.kept_formula(at("B1")).is_some());
     }
 
     #[test]

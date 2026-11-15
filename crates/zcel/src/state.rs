@@ -2371,11 +2371,25 @@ impl GridState {
         edits: Vec<(SheetId, CellRef, String)>,
         formats: Option<FormatLayers>,
     ) {
+        let edits = edits
+            .into_iter()
+            .map(|(sheet, at, input)| (sheet, at, CellInput::Typed(input)))
+            .collect();
+        self.apply_inputs_with(edits, formats);
+    }
+
+    /// [`GridState::apply_with`] for inputs that may be other than typed,
+    /// such as formulas kept from a file.
+    fn apply_inputs_with(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+    ) {
         if edits.is_empty() && formats.is_none() {
             return;
         }
         let view = self.view();
-        let inverse = self.book.apply(&edits);
+        let inverse = self.book.apply_inputs(&edits);
         self.revision += 1;
         self.push_change(Change {
             edits: inverse,
