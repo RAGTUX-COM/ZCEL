@@ -99,6 +99,7 @@ fn protection_made_in_a_book_round_trips() {
         ],
         password: None,
         file_extras: Vec::new(),
+        unlocked: false,
     }];
     book.set_protected_ranges(s, ranges.clone());
     let workbook = WorkbookProtection {

@@ -766,6 +766,12 @@ impl Workbook {
             && event.click_count == 1
             && self.on_selection_edge(event.position)
         {
+            // Moving empties the cells: on a protected sheet, locked ones
+            // refuse the drag before it starts. Alt copies instead.
+            if !event.modifiers.alt && !self.state.may_move_selection() {
+                self.apply(cx, |_| {});
+                return;
+            }
             let s = self.state.selection();
             self.drag = Drag::Move {
                 grab: (cell.row - s.start.row, cell.col - s.start.col),
@@ -958,6 +964,14 @@ impl Workbook {
                     self.update(cx, |s| s.fit_row_height(row, height));
                 }
             }
+            return;
+        }
+        let axis = match line {
+            Line::Column(_) => Axis::Cols,
+            Line::Row(_) => Axis::Rows,
+        };
+        if !self.state.may_resize(axis) {
+            self.apply(cx, |_| {});
             return;
         }
         self.drag = match line {
@@ -2197,6 +2211,7 @@ impl Render for Workbook {
             self.shown_edited = edited;
         }
         self.close_blurred_name_box(window);
+        self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
         let started = std::time::Instant::now();
         let grid = self.render_grid(window, cx);

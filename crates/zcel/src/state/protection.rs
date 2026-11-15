@@ -34,9 +34,34 @@ const OBJECTS: &str = "Notes, pictures, charts and sparklines can't be changed o
                        protected sheet.";
 const ROWS: &str = "Rows can't be resized, hidden or shown on this protected sheet.";
 const COLUMNS: &str = "Columns can't be resized, hidden or shown on this protected sheet.";
+const WRONG_RANGE_PASSWORD: &str = "The password you supplied is not correct. Passwords are \
+                                    case-sensitive.";
+const UNCHECKED_RANGE_PASSWORD: &str = "The range's password is kept with a method zcel can't \
+                                        check, so it can't be unlocked here.";
 pub const STRUCTURE: &str = "The workbook's structure is protected: sheets can't be added, \
                              deleted, renamed, moved, hidden or shown. Unprotect the workbook \
                              (Sheet > Unprotect Workbook) first.";
+
+/// What to do once an editable range's password has been given: what
+/// was being done when it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum AfterUnlock {
+    Nothing,
+    /// Typing began with this text.
+    Type(String),
+    /// Editing the cell in place began.
+    Edit,
+}
+
+/// How a protected sheet limits selecting, when it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SelectLimit {
+    /// Only unlocked cells may be selected.
+    Unlocked,
+    /// No cell may be selected (or, as no Excel dialog can set, only the
+    /// locked ones): the keys move nothing.
+    Nothing,
+}
 
 impl GridState {
     /// Why `change`, just made, is not allowed, if it is not.
@@ -172,25 +197,165 @@ impl GridState {
         false
     }
 
-    /// Whether the active cell may not be typed into; refuses if so.
-    pub(super) fn refuse_entry(&mut self) -> bool {
-        if self.book.cell_locked(self.sheet, self.active) {
-            self.refuse(LOCKED);
-            return true;
+    /// Whether the active cell may not be typed into; refuses if so, or
+    /// when an editable range's password would open it, asks for that
+    /// and does `then` once it is given.
+    pub(super) fn refuse_entry(&mut self, then: AfterUnlock) -> bool {
+        if !self.book.cell_locked(self.sheet, self.active) {
+            return false;
         }
-        false
+        match self.book.range_to_unlock(self.sheet, self.active) {
+            Some(name) => self.ask_unlock(name.to_owned(), then),
+            None => self.refuse(LOCKED),
+        }
+        true
     }
 
-    /// Whether `at` may be selected on the current sheet.
+    /// The editable range whose password would let `change` write the
+    /// first locked cell it writes on this sheet, if one would.
+    pub(super) fn range_to_unlock_in(&self, change: &Change) -> Option<String> {
+        let (sheet, at, _) = change
+            .edits
+            .iter()
+            .find(|(sheet, at, _)| self.book.cell_locked(*sheet, *at))?;
+        (*sheet == self.sheet)
+            .then(|| self.book.range_to_unlock(*sheet, *at))
+            .flatten()
+            .map(str::to_owned)
+    }
+
+    /// Asks the window for range `name`'s password; `then` is done once
+    /// it is given. What was asked is refused meanwhile.
+    pub(super) fn ask_unlock(&mut self, name: String, then: AfterUnlock) {
+        self.refusals += 1;
+        self.unlock_asked = Some(name);
+        self.unlock_then = Some(then);
+    }
+
+    /// The editable range whose password the window should ask for, once.
+    pub fn take_unlock_request(&mut self) -> Option<String> {
+        self.unlock_asked.take()
+    }
+
+    /// Unlocks the current sheet's editable ranges that `password` opens,
+    /// until the sheet is protected again (as Excel does, every range of
+    /// the sheet under that password), then carries on with what asked.
+    pub fn unlock_range(&mut self, password: &str) -> Result<(), &'static str> {
+        match self.book.unlock_ranges(self.sheet, password) {
+            None => return Err(UNCHECKED_RANGE_PASSWORD),
+            Some(0) => return Err(WRONG_RANGE_PASSWORD),
+            Some(_) => {}
+        }
+        match self.unlock_then.take() {
+            Some(AfterUnlock::Type(text)) => self.type_text(&text),
+            Some(AfterUnlock::Edit) => self.begin_edit(),
+            Some(AfterUnlock::Nothing) | None => {}
+        }
+        Ok(())
+    }
+
+    /// The password was not given: nothing is carried on with.
+    pub fn cancel_unlock(&mut self) {
+        self.unlock_then = None;
+    }
+
+    /// Whether `at` may be selected on the current sheet. Only the cell's
+    /// Locked format counts, as in Excel: an editable range does not make
+    /// its locked cells selectable.
     pub fn selectable(&self, at: CellRef) -> bool {
         let Some(p) = self.book.active_protection(self.sheet) else {
             return true;
         };
-        if self.book.cell_locked(self.sheet, at) {
-            p.select_locked_cells
-        } else {
+        if self.book.style_at(self.sheet, at).unlocked {
             p.select_unlocked_cells
+        } else {
+            p.select_locked_cells
         }
+    }
+
+    /// How the current sheet's protection limits selecting, if it does.
+    pub(super) fn select_limit(&self) -> Option<SelectLimit> {
+        let p = self.book.active_protection(self.sheet)?;
+        match (p.select_locked_cells, p.select_unlocked_cells) {
+            (true, true) => None,
+            (false, true) => Some(SelectLimit::Unlocked),
+            _ => Some(SelectLimit::Nothing),
+        }
+    }
+
+    /// Moves to the next unlocked cell, or the one before, a row (or a
+    /// column) at a time and round the sheet's ends, where only unlocked
+    /// cells may be selected; with nothing selectable, stays.
+    pub(super) fn limited_step(&mut self, forward: bool, by_rows: bool) {
+        if self.select_limit() != Some(SelectLimit::Unlocked) {
+            return;
+        }
+        if let Some(to) = self
+            .book
+            .next_unlocked(self.sheet, self.active, forward, by_rows)
+        {
+            self.select(to, false);
+        }
+    }
+
+    /// Home and Ctrl+Home where only unlocked cells may be selected: the
+    /// sheet's first unlocked cell, a row at a time, as in Excel.
+    pub(super) fn limited_home(&mut self) {
+        if self.select_limit() != Some(SelectLimit::Unlocked) {
+            return;
+        }
+        let a1 = CellRef::new(0, 0);
+        let first = if self.book.style_at(self.sheet, a1).unlocked {
+            Some(a1)
+        } else {
+            self.book.next_unlocked(self.sheet, a1, true, true)
+        };
+        if let Some(to) = first {
+            self.select(to, false);
+        }
+    }
+
+    /// Whether row heights (`Axis::Rows`) or column widths may be dragged
+    /// on the current sheet; refuses when they may not, so a drag that
+    /// protection would put back does not start.
+    pub fn may_resize(&mut self, axis: Axis) -> bool {
+        let Some(p) = self.book.active_protection(self.sheet) else {
+            return true;
+        };
+        match axis {
+            Axis::Rows if !p.format_rows => self.refuse(ROWS),
+            Axis::Cols if !p.format_columns => self.refuse(COLUMNS),
+            _ => return true,
+        }
+        false
+    }
+
+    /// Whether drawings may be dragged or resized on the current sheet;
+    /// refuses when they may not.
+    pub fn may_drag_drawing(&mut self) -> bool {
+        if self
+            .book
+            .active_protection(self.sheet)
+            .is_some_and(|p| !p.edit_objects)
+        {
+            self.refuse(OBJECTS);
+            return false;
+        }
+        true
+    }
+
+    /// Whether the selection may be picked up and moved (not copied):
+    /// moving empties its cells, so a locked cell among them refuses the
+    /// drag before it starts, or asks for its range's password.
+    pub fn may_move_selection(&mut self) -> bool {
+        let Some(at) = self.book.first_locked_in(self.sheet, self.selection()) else {
+            return true;
+        };
+        match self.book.range_to_unlock(self.sheet, at) {
+            Some(name) => self.ask_unlock(name.to_owned(), AfterUnlock::Nothing),
+            None => self.refuse(LOCKED),
+        }
+        false
     }
 
     /// Whether the cell's formula is hidden: the sheet is protected and
@@ -454,5 +619,217 @@ mod tests {
         assert!(s.book.visible_sheet_ids().len() == 2);
         assert!(s.unprotect_workbook("nope").is_err());
         s.unprotect_workbook("key").unwrap();
+    }
+
+    /// Unlocked B2, D2, E3, B4, C5 and B8, with only unlocked cells
+    /// selectable: Excel's own `Select` sheet in protection.xlsx.
+    fn unlocked_only() -> GridState {
+        let mut s = state();
+        for cell in ["B2", "D2", "E3", "B4", "C5", "B8"] {
+            s.select(at(cell), false);
+            s.set_style(StylePatch {
+                unlocked: Some(true),
+                ..StylePatch::default()
+            });
+        }
+        for cell in ["B2", "B3", "B4", "B5", "B6"] {
+            s.set_cell(at(cell), "1").unwrap();
+        }
+        s.select(at("B2"), false);
+        let p = SheetProtection {
+            select_locked_cells: false,
+            ..SheetProtection::default()
+        };
+        s.protect_sheet(p, "");
+        s
+    }
+
+    #[test]
+    fn keys_skip_cells_that_may_not_be_selected_as_excels_do() {
+        // What Excel 365 did, key by key, on the same sheet.
+        let mut s = unlocked_only();
+        let keys = |s: &mut GridState, keys: &[&str]| {
+            keys.iter()
+                .map(|k| {
+                    match *k {
+                        "Right" => s.arrow(Direction::Right, false),
+                        "Left" => s.arrow(Direction::Left, false),
+                        "Up" => s.arrow(Direction::Up, false),
+                        "Down" => s.arrow(Direction::Down, false),
+                        "Tab" => s.tab(true),
+                        "ShiftTab" => s.tab(false),
+                        "Enter" => s.confirm(true),
+                        "ShiftEnter" => s.confirm(false),
+                        "CtrlDown" => s.jump(Direction::Down, false),
+                        "ShiftRight" => s.arrow(Direction::Right, true),
+                        "Home" => s.home(false),
+                        _ => unreachable!(),
+                    }
+                    s.active().to_string()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            keys(
+                &mut s,
+                &[
+                    "Right", "Right", "Right", "Right", "Down", "Down", "Left", "Up"
+                ]
+            ),
+            ["D2", "E3", "B4", "C5", "D2", "E3", "D2", "C5"]
+        );
+        assert_eq!(
+            keys(&mut s, &["Tab", "Tab", "Enter", "Enter", "ShiftTab"]),
+            ["B8", "B2", "B4", "B8", "C5"]
+        );
+        s.select(at("D2"), false);
+        assert_eq!(
+            keys(&mut s, &["ShiftEnter", "ShiftTab", "Left", "Left"]),
+            ["C5", "B4", "E3", "D2"]
+        );
+        s.select(at("B2"), false);
+        assert_eq!(keys(&mut s, &["CtrlDown", "ShiftRight"]), ["B2", "B2"]);
+        assert_eq!(s.selection(), CellRange::single(at("B2")));
+        s.select(at("C5"), false);
+        assert_eq!(keys(&mut s, &["Home"]), ["B2"]);
+        // Clicks on locked cells do nothing.
+        s.click(at("C2"), false);
+        assert_eq!(s.active(), at("B2"));
+        // With nothing selectable, the keys move nothing.
+        s.unprotect_sheet("").unwrap();
+        let p = SheetProtection {
+            select_locked_cells: false,
+            select_unlocked_cells: false,
+            ..SheetProtection::default()
+        };
+        s.protect_sheet(p, "");
+        assert_eq!(keys(&mut s, &["Right", "Tab", "Enter"]), ["B2", "B2", "B2"]);
+    }
+
+    #[test]
+    fn typing_in_a_range_with_a_password_asks_for_it() {
+        let mut s = state();
+        s.book.set_protected_ranges(
+            s.sheet,
+            vec![
+                zcel_core::ProtectedRange {
+                    name: "One".into(),
+                    ranges: vec![CellRange::new(at("A1"), at("A3"))],
+                    password: Some(PasswordHash::legacy("one")),
+                    file_extras: Vec::new(),
+                    unlocked: false,
+                },
+                zcel_core::ProtectedRange {
+                    name: "Same".into(),
+                    ranges: vec![CellRange::new(at("C1"), at("C3"))],
+                    password: Some(PasswordHash::new("one")),
+                    file_extras: Vec::new(),
+                    unlocked: false,
+                },
+            ],
+        );
+        s.protect_sheet(SheetProtection::default(), "");
+        s.select(at("A1"), false);
+        s.type_text("5");
+        assert!(s.editor().is_none());
+        assert_eq!(s.take_unlock_request().as_deref(), Some("One"));
+        assert_eq!(s.take_refusal(), None, "asked, not refused");
+        assert_eq!(s.unlock_range("One"), Err(WRONG_RANGE_PASSWORD));
+        // The right password opens it and the typing carries on.
+        s.unlock_range("one").unwrap();
+        assert_eq!(s.editor().map(|e| e.buffer.text()), Some("5"));
+        s.confirm(true);
+        assert_eq!(s.input(at("A1")), Some("5"));
+        // Every range of the sheet under that password is open now.
+        s.select(at("C2"), false);
+        s.type_text("7");
+        s.confirm(true);
+        assert_eq!(s.input(at("C2")), Some("7"));
+        assert_eq!(s.take_unlock_request(), None);
+        // A paste into a locked range asks too, and does nothing; locked
+        // cells outside any range are refused as before.
+        s.unprotect_sheet("").unwrap();
+        s.protect_sheet(SheetProtection::default(), "");
+        s.select(at("C2"), false);
+        s.delete();
+        assert_eq!(s.input(at("C2")), Some("7"));
+        assert_eq!(s.take_unlock_request().as_deref(), Some("Same"));
+        s.cancel_unlock();
+        s.select(at("B1"), false);
+        s.type_text("x");
+        assert_eq!(s.take_unlock_request(), None);
+        assert_eq!(s.take_refusal().as_deref(), Some(LOCKED));
+        // F2 asks as well, and edits once unlocked.
+        s.select(at("A2"), false);
+        s.begin_edit();
+        assert!(s.editor().is_none());
+        assert!(s.take_unlock_request().is_some());
+        s.unlock_range("one").unwrap();
+        assert!(s.editor().is_some());
+    }
+
+    #[test]
+    fn protected_ranges_follow_inserted_and_deleted_lines() {
+        let mut s = state();
+        s.book.set_protected_ranges(
+            s.sheet,
+            vec![zcel_core::ProtectedRange {
+                name: "Box".into(),
+                ranges: vec![CellRange::new(at("B3"), at("D6"))],
+                password: None,
+                file_extras: Vec::new(),
+                unlocked: false,
+            }],
+        );
+        let ranges = |s: &GridState| {
+            s.book
+                .protected_ranges(s.sheet)
+                .iter()
+                .flat_map(|r| r.ranges.iter().map(ToString::to_string))
+                .collect::<Vec<_>>()
+        };
+        s.select(at("A7"), false);
+        s.insert_lines(Axis::Rows).unwrap();
+        assert_eq!(ranges(&s), ["B3:D7"], "the line just after grows it");
+        s.select(at("C1"), false);
+        s.insert_lines(Axis::Cols).unwrap();
+        assert_eq!(ranges(&s), ["B3:E7"]);
+        s.undo();
+        s.undo();
+        assert_eq!(ranges(&s), ["B3:D6"]);
+        s.select(at("A1"), false);
+        s.select(at("A9"), true);
+        s.delete_lines(Axis::Rows).unwrap();
+        assert!(ranges(&s).is_empty(), "a range all deleted goes");
+        s.undo();
+        assert_eq!(ranges(&s), ["B3:D6"]);
+    }
+
+    #[test]
+    fn drags_protection_would_refuse_do_not_start() {
+        let mut s = protected();
+        assert!(!s.may_resize(Axis::Cols));
+        assert_eq!(s.take_refusal().as_deref(), Some(COLUMNS));
+        assert!(!s.may_resize(Axis::Rows));
+        assert_eq!(s.take_refusal().as_deref(), Some(ROWS));
+        assert!(!s.may_drag_drawing());
+        assert_eq!(s.take_refusal().as_deref(), Some(OBJECTS));
+        // Unlocked cells may be picked up; locked ones may not.
+        s.select(at("B1"), false);
+        s.select(at("B2"), true);
+        assert!(s.may_move_selection());
+        s.select(at("A1"), false);
+        assert!(!s.may_move_selection());
+        assert_eq!(s.take_refusal().as_deref(), Some(LOCKED));
+        s.unprotect_sheet("pw").unwrap();
+        let allow = SheetProtection {
+            format_columns: true,
+            edit_objects: true,
+            ..SheetProtection::default()
+        };
+        s.protect_sheet(allow, "");
+        assert!(s.may_resize(Axis::Cols));
+        assert!(s.may_drag_drawing());
+        assert!(!s.may_resize(Axis::Rows));
     }
 }

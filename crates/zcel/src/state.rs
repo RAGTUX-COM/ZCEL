@@ -437,6 +437,10 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// An editable range whose password the window should ask for, and
+    /// what to do once it is given (see `protection.rs`).
+    unlock_asked: Option<String>,
+    unlock_then: Option<protection::AfterUnlock>,
     /// The language formulas are shown and typed in; cells keep them in
     /// the invariant (en-US) form.
     formula_locale: FormulaLocale,
@@ -514,6 +518,8 @@ impl GridState {
             table_looks: Default::default(),
             refusal: None,
             refusals: 0,
+            unlock_asked: None,
+            unlock_then: None,
         };
         // Splits the file kept, in this view's pixels.
         for sheet in state.book.sheet_ids() {
@@ -908,8 +914,16 @@ impl GridState {
         // The one way changes are recorded is where protection stops
         // them: a step it does not allow is put back at once.
         if let Some(reason) = self.protection_refusal(&change) {
+            // A locked cell an editable range's password would open: the
+            // password is asked for, and the step can be tried again.
+            let range = (reason == protection::LOCKED)
+                .then(|| self.range_to_unlock_in(&change))
+                .flatten();
             let _ = self.revert(change);
-            self.refuse(reason);
+            match range {
+                Some(name) => self.ask_unlock(name, protection::AfterUnlock::Nothing),
+                None => self.refuse(reason),
+            }
             return;
         }
         // A pivot table's cells are its own to fill: a step that writes
@@ -1763,10 +1777,20 @@ impl GridState {
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
         let before = (self.anchor, self.extent, self.active, self.origin);
+        let nudging = self.drawing.is_some() && self.editor.is_none();
         self.arrow_unchecked(dir, extend);
-        // A protected sheet may keep the selection off some cells.
-        if self.editor.is_none() && !self.selectable(self.active) {
-            (self.anchor, self.extent, self.active, self.origin) = before;
+        if nudging || self.editor.is_some() || self.select_limit().is_none() {
+            return;
+        }
+        // A protected sheet that keeps the selection off some cells moves
+        // it as Excel does then: from one selectable cell to the next, a
+        // row at a time for Left and Right, a column at a time for Up and
+        // Down, and Shift extends nothing.
+        (self.anchor, self.extent, self.active, self.origin) = before;
+        if !extend {
+            let forward = matches!(dir, Direction::Right | Direction::Down);
+            let by_rows = matches!(dir, Direction::Left | Direction::Right);
+            self.limited_step(forward, by_rows);
         }
     }
 
@@ -1872,6 +1896,10 @@ impl GridState {
         if self.is_editing_in_place() || !self.commit() {
             return;
         }
+        // Where only some cells may be selected, Excel's Ctrl+arrows stay.
+        if self.select_limit().is_some() {
+            return;
+        }
         let from = if extend { self.extent } else { self.active };
         let mut to = self.book.jump(self.sheet, from, dir);
         // Landing on a hidden line, settle on the nearest visible one in
@@ -1884,7 +1912,7 @@ impl GridState {
 
     /// Page Up / Page Down: move the view and the selection by one screen.
     pub fn page(&mut self, down: bool, extend: bool) {
-        if self.is_editing_in_place() {
+        if self.is_editing_in_place() || self.select_limit().is_some() {
             return;
         }
         let rows = i64::from(self.visible_rows()) * if down { 1 } else { -1 };
@@ -1906,6 +1934,10 @@ impl GridState {
                 e.point = None;
             }
             _ => {
+                if self.select_limit().is_some() {
+                    self.limited_home();
+                    return;
+                }
                 let from = if extend { self.extent } else { self.active };
                 self.select(CellRef::new(from.row, 0), extend);
             }
@@ -1996,7 +2028,12 @@ impl GridState {
     /// Cmd/Ctrl + Home: go to A1, or with frozen panes to the first cell
     /// that scrolls, scrolling back to the start.
     pub fn go_home(&mut self) {
-        if !self.is_editing_in_place() {
+        if self.is_editing_in_place() {
+            return;
+        }
+        if self.select_limit().is_some() {
+            self.limited_home();
+        } else {
             self.select(self.frozen().split(), false);
         }
     }
@@ -2005,6 +2042,10 @@ impl GridState {
     pub fn confirm(&mut self, forward: bool) {
         if !self.commit() {
             self.refused(Resume::Confirm(forward));
+            return;
+        }
+        if self.select_limit().is_some() {
+            self.limited_step(forward, false);
             return;
         }
         if !self.selection_is_cell() {
@@ -2024,6 +2065,10 @@ impl GridState {
     pub fn tab(&mut self, forward: bool) {
         if !self.commit() {
             self.refused(Resume::Tab(forward));
+            return;
+        }
+        if self.select_limit().is_some() {
+            self.limited_step(forward, true);
             return;
         }
         if !self.selection_is_cell() {
@@ -2092,7 +2137,7 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                if self.refuse_entry() {
+                if self.refuse_entry(protection::AfterUnlock::Type(text.to_owned())) {
                     return;
                 }
                 self.editor = Some(Editor::new(
@@ -2128,7 +2173,7 @@ impl GridState {
                 e.point = None;
             }
             None => {
-                if self.refuse_entry() {
+                if self.refuse_entry(protection::AfterUnlock::Edit) {
                     return;
                 }
                 let input = self.input(self.active).unwrap_or_default();

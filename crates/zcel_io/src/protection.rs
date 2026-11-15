@@ -175,6 +175,7 @@ pub(crate) fn read(
                     ranges,
                     password,
                     file_extras: extras,
+                    unlocked: false,
                 }
             })
             .collect();
