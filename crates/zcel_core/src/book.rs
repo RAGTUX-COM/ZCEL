@@ -100,8 +100,8 @@ use spatial::Indexed;
 /// Longest sheet name other spreadsheets accept.
 const MAX_SHEET_NAME: usize = 31;
 
-/// Height of a row nobody has resized, in points as files store heights:
-/// the common spreadsheet default for an 11-point font.
+/// Height of a row nobody has resized in a book of Calibri 11 (see
+/// [`crate::DefaultFont`]), in points as files store heights.
 pub const DEFAULT_ROW_POINTS: f32 = 15.;
 
 /// A row's height, in points as files store it (a point is 1/72 inch;
@@ -319,7 +319,7 @@ struct Grid {
     /// Rows with a height set, in points (see [`Book::row_height`]).
     row_heights: BTreeMap<u32, RowHeight>,
     /// Height of the rows without one of their own, in points, when the
-    /// sheet's default is not [`DEFAULT_ROW_POINTS`].
+    /// sheet sets one (`customHeight`) other than the default font's.
     default_row_height: Option<f32>,
     /// Rows that take no space on screen: filtered out, or hidden by
     /// someone or a file (see `hidden.rs`).
@@ -544,6 +544,8 @@ pub struct Book {
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
+    /// The Normal style's font, and the height rows take in it.
+    default_font: crate::DefaultFont,
 }
 
 impl Default for Book {
@@ -585,6 +587,7 @@ impl Book {
             loaded_notes: None,
             chart_accents: crate::chart::OFFICE_2007_ACCENTS,
             has_kept: false,
+            default_font: crate::DefaultFont::calibri(),
         }
     }
 
@@ -1644,19 +1647,37 @@ impl Book {
     }
 
     /// The height of the sheet's rows that have none of their own, in
-    /// points: the sheet's own default, or [`DEFAULT_ROW_POINTS`].
+    /// points: the sheet's own default, or the default font's.
     pub fn default_row_height(&self, sheet: SheetId) -> f32 {
-        self.grid(sheet)
-            .and_then(|g| g.default_row_height)
-            .unwrap_or(DEFAULT_ROW_POINTS)
+        self.custom_default_row_height(sheet)
+            .unwrap_or(self.default_font.row_points)
+    }
+
+    /// The sheet's own default row height, in points, when it sets one
+    /// other than the default font's (as `customHeight` marks it).
+    pub fn custom_default_row_height(&self, sheet: SheetId) -> Option<f32> {
+        self.grid(sheet).and_then(|g| g.default_row_height)
     }
 
     /// Sets the height of the rows without one of their own (`None` for
-    /// [`DEFAULT_ROW_POINTS`]).
+    /// the default font's).
     pub fn set_default_row_height(&mut self, sheet: SheetId, points: Option<f32>) {
+        let natural = self.default_font.row_points;
         if let Some(grid) = self.grid_mut(sheet) {
-            grid.default_row_height = points.filter(|p| *p != DEFAULT_ROW_POINTS);
+            grid.default_row_height = points.filter(|p| *p != natural);
         }
+    }
+
+    /// The workbook's default font (the Normal style's): what text whose
+    /// style names no family or size is in, Calibri 11 in a new book.
+    pub fn default_font(&self) -> crate::DefaultFont {
+        self.default_font
+    }
+
+    /// Sets the workbook's default font, as a file has it. Rows without a
+    /// height of their own, on sheets without one of their own, take its.
+    pub fn set_default_font(&mut self, font: crate::DefaultFont) {
+        self.default_font = font;
     }
 
     /// The height a row takes, in points: its own, or the sheet's default.
@@ -2855,6 +2876,30 @@ mod tests {
         assert_eq!(book.row_heights(S).count(), 0);
         book.set_default_row_height(S, Some(DEFAULT_ROW_POINTS));
         assert_eq!(book.default_row_height(S), DEFAULT_ROW_POINTS);
+    }
+
+    #[test]
+    fn rows_nobody_resized_take_the_default_fonts_height() {
+        let mut book = book(&[("A1", "1")]);
+        assert_eq!(book.default_font(), crate::DefaultFont::calibri());
+        assert!(book.default_font().is_calibri_11());
+        let other = book.add_sheet(None, None).unwrap();
+        book.set_default_row_height(other, Some(30.));
+        book.set_default_font(crate::DefaultFont {
+            family: crate::FontFamily::named("Arial"),
+            size: crate::FontSize::from_points(10.),
+            row_points: 12.75,
+        });
+        assert!(!book.default_font().is_calibri_11());
+        assert_eq!(book.row_points(S, 5), 12.75);
+        assert_eq!(book.custom_default_row_height(S), None);
+        assert_eq!(book.row_points(other, 5), 30., "a sheet's own default wins");
+        book.set_default_row_height(other, Some(12.75));
+        assert_eq!(
+            book.custom_default_row_height(other),
+            None,
+            "the font's own height is no custom one"
+        );
     }
 
     #[test]

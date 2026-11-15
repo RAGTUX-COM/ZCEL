@@ -227,6 +227,7 @@ row heights, wrapping, hidden rows and columns, fonts and overflow as in Excel.
   default font (Normal style) is not kept, so a book whose default is
   not Calibri 11 saves with Calibri 11 and the cells that used it show
   in the window font; a Font dialog and a font name box are not there.
+  Update 2026-11-15: the default font is kept and drawn (0.3-A).
 - **S** ~~Text overflow for right- and centre-aligned cells (leftward and both
   ways).~~ Done 2026-11-09. `spill_span` in `zcel/src/workbook.rs` picks
   the run of free cells text runs over: right-aligned text runs left,
@@ -2589,9 +2590,45 @@ something zcel does (as opposed to a format that cannot hold it).
 - **M** Chart ranges follow cells moved by cut and paste, dragging and
   Insert or Delete Cells, and a deleted sheet's ranges become `#REF!` as
   in Excel (limitations "chart ranges", 0.2-B tables).
-- **S** Keep the workbook's default font (the Normal style) through a
+- **S** ~~Keep the workbook's default font (the Normal style) through a
   save, and draw cells that use it in it (M1, limitations "default
-  font").
+  font").~~ Done 2026-11-15. `Book::default_font` (`DefaultFont`: family,
+  size, and the height rows take in it) is read from the first font of
+  `styles.xml` and from a sheet's `defaultRowHeight` without
+  `customHeight`; a new book is Calibri 11 and 15 points. The writer
+  makes it the writer's default format (`set_default_format`), and every
+  cell, row, column and merge format starts from it, so a bold cell in
+  an Arial 10 book is Arial 10 bold rather than Calibri 11 bold; saved
+  into the original, the first font is Excel's element as it was (the
+  theme's `scheme="minor"`, Meiryo's `charset`). A sheet's default row
+  height is now custom only when the file said so (`customHeight`), so
+  it is left to the font: Excel ignores a `defaultRowHeight` that is not
+  custom and works one out from the font (asked with defaults of 30 and
+  12.75 in an Arial 10 book on the 120 dpi w11 screen: both opened at
+  12.5). Widths needed nothing: a file's widths are in characters of its
+  own default font and are kept as numbers. The grid and the print
+  layout draw text without a family or size in the default font (a
+  Calibri default still draws in the grid's font), the size steps and
+  Format Cells count from its size, and print headings use it. Excel
+  made `default-font-{arial,aptos,meiryo}.xlsx` (Normal style Arial 10,
+  Aptos Narrow 11, Meiryo 11, via `Styles("Normal").Font`, with
+  `make-default-fonts.ps1`); zcel's saves of each, into Excel's file and
+  written afresh, open cleanly and Excel reads back the same Normal font,
+  cell fonts (bold, Calibri 11 and 14-point cells, and a cell zcel made
+  bold) and standard row height. Tests: `the_default_font_is_read_as_excel_wrote_it`,
+  `the_default_font_survives_a_save`, `a_new_book_keeps_calibri_11`,
+  `rows_nobody_resized_take_the_default_fonts_height`,
+  `cells_print_in_the_books_default_font`,
+  `cells_without_a_font_of_their_own_draw_in_the_books_default`,
+  `font_sizes_step_from_the_books_default_font`. Left: the default font
+  cannot be changed in zcel (no Style dialog); the app's column widths
+  in pixels still assume Calibri's 7-pixel digit, so Meiryo's wider
+  columns show narrower than in Excel; a font written afresh loses
+  Meiryo's `charset` and the theme `scheme`; CSV, ODS, XLS and XLSB books
+  are read as Calibri 11; copying cells between books with different
+  defaults does not carry the font over; the default row height is
+  written in whole pixels (12.5 as 12.75, which zcel then reads back);
+  the grid was checked by unit tests of the font it picks, not by eye.
 - **M** ~~Kept formulas: rewrite references inside kept text on sheet
   renames, inserted and deleted lines, cut and paste and the fill handle
   (M0, limitations "kept formulas").~~ Done 2026-11-15. What is still kept

@@ -33,10 +33,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
-- **Data-loss risk: default font.** The workbook's own default font (the
-  Normal style) is not kept. A book whose default is not Calibri 11 saves
-  with Calibri 11, and cells that used the default show in the window
-  font.
+- **Default font.** The workbook's default font (the Normal style) is
+  kept and cells without a font of their own draw and print in it, but
+  it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
+  XLSB is Calibri 11. A Calibri default draws in the grid's own font, as
+  it always did. Column widths on screen still assume Calibri's digit
+  width, so in a font with wider digits (Meiryo) columns show narrower
+  than in Excel; the widths in the file are kept. Cells copied between
+  books with different defaults take the other book's default. The
+  default row height is written in whole pixels (12.5 points as 12.75),
+  which Excel works out again from the font on opening.
 - **Kept formulas.** A formula zcel cannot parse is kept as text with the
   value the file cached; it is not recalculated. Its references follow
   renamed and deleted sheets, inserted and deleted rows, columns and

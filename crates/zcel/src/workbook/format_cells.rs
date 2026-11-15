@@ -17,7 +17,6 @@ use super::text_input::{Surface, TextTarget};
 use super::{
     CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, primary,
 };
-use crate::state::DEFAULT_FONT_POINTS;
 
 actions!(zcel, [FormatCells]);
 
@@ -692,11 +691,12 @@ impl Workbook {
                 })
             })
             .collect();
+        let default_points = self.state.book.default_font().size.points();
         let size_choices: Vec<Div> = SIZES
             .iter()
             .zip(SIZE_LABELS)
             .map(|(s, label)| {
-                let v = (*s != DEFAULT_FONT_POINTS).then(|| FontSize::from_points(*s));
+                let v = (*s != default_points).then(|| FontSize::from_points(*s));
                 Self::fc_choice(label, v, d.style.font_size, cx, |d, v| {
                     d.style.font_size = v
                 })

@@ -259,7 +259,7 @@ fn paint_cell(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window
     // Text in the grid's own size takes the size and line height the
     // window gives an element's text, so both ways of drawing a cell
     // put its text in the same place.
-    let (font_size, line_height) = if style.font_size.is_some() {
+    let (font_size, line_height) = if styling::own_size(style) {
         (px(styling::font_px(style)), px(styling::line_px(style)))
     } else {
         // Not `Window::line_height`, which rounds; text elements do not.

@@ -985,6 +985,20 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
 
     match layout::read_layout(&archive, &mut found) {
         Some(layouts) => {
+            // The default font, and the height Excel gave rows in it: a
+            // sheet's default row height that nobody set.
+            let (family, size) =
+                styles::default_font(&archive.read_entry("xl/styles.xml").unwrap_or_default());
+            let natural = names
+                .iter()
+                .filter_map(|name| layouts.get(name))
+                .filter(|layout| !layout.custom_default_height)
+                .find_map(|layout| layout.default_row_height);
+            book.set_default_font(zcel_core::DefaultFont {
+                family,
+                size,
+                row_points: natural.unwrap_or_else(|| natural_row_points(size)),
+            });
             let mut parsed: HashMap<String, NumberFormat> = HashMap::new();
             for (name, &sheet) in names.iter().zip(&sheets) {
                 let Some(layout) = layouts.get(name) else {
@@ -996,7 +1010,12 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                 for &(row, height) in &layout.row_heights {
                     book.set_row_height(sheet, row, Some(height));
                 }
-                book.set_default_row_height(sheet, layout.default_row_height);
+                book.set_default_row_height(
+                    sheet,
+                    layout
+                        .default_row_height
+                        .filter(|_| layout.custom_default_height),
+                );
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
@@ -1222,12 +1241,30 @@ fn read_other(path: &Path) -> Result<Loaded, Error> {
     Ok(Loaded { book, report })
 }
 
+/// The height of a row in a default font of `size` when the file does not
+/// say: Calibri 11's 15 points scaled, in whole pixels of 0.75 points.
+fn natural_row_points(size: zcel_core::FontSize) -> f32 {
+    let points = zcel_core::DEFAULT_ROW_POINTS * size.points() / 11.;
+    (points / 0.75).round().max(1.) * 0.75
+}
+
 /// A package holding what the book models, written from scratch. Saving
 /// into the file a book came from merges this into that file.
 /// `keep_notes[i]` says the i-th sheet keeps the comment parts of the file
 /// saved into, so its notes and threads are not written.
 fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
     let mut workbook = Workbook::new();
+    // The book's default font is the format of cells with no style, and
+    // what every other format's text is in unless it says otherwise.
+    let font = book.default_font();
+    let base = styles::default_format(&font);
+    if font != zcel_core::DefaultFont::calibri() {
+        // The rows' height in it, in the whole pixels the writer keeps.
+        // Widths stay in pixels of a 7-pixel digit, as below: the file's
+        // widths are in characters of the default font, kept as read.
+        let row_px = (font.row_points / 0.75).round().max(1.) as u32;
+        workbook.set_default_format(&base, row_px, 64)?;
+    }
     // The sheet in front: the one the book was left on, if it can be shown.
     let active = book
         .active_sheet()
@@ -1245,7 +1282,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
         let style = book.style_at(sheet, at);
         formats
             .entry((code, style))
-            .or_insert_with_key(|(code, style)| styles::xlsx_format(code.as_deref(), style))
+            .or_insert_with_key(|(code, style)| styles::xlsx_format(code.as_deref(), style, &base))
             .clone()
     };
     // Package entries of the sheets that show formulas, which the writer
@@ -1313,11 +1350,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
         }
         for (col, style) in book.col_styles(sheet) {
             themed_colors(&style, &mut themes);
-            worksheet.set_column_format(col as u16, &styles::xlsx_format(None, &style))?;
+            worksheet.set_column_format(col as u16, &styles::xlsx_format(None, &style, &base))?;
         }
         for (row, style) in book.row_styles(sheet) {
             themed_colors(&style, &mut themes);
-            worksheet.set_row_format(row, &styles::xlsx_format(None, &style))?;
+            worksheet.set_row_format(row, &styles::xlsx_format(None, &style, &base))?;
         }
         if let Some(color) = book
             .tab_color(sheet)
@@ -1337,9 +1374,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
         }
         // The writer stores heights in whole pixels of 0.75 points, as
         // Excel does, and marks every height it writes as custom: a
-        // fitted height comes back as a custom one.
-        let default_height = book.default_row_height(sheet);
-        if default_height != zcel_core::DEFAULT_ROW_POINTS {
+        // fitted height comes back as a custom one. A sheet whose default
+        // is the font's leaves it to the font, as Excel does.
+        if let Some(default_height) = book.custom_default_row_height(sheet) {
             worksheet.set_default_row_height(f64::from(default_height));
         }
         for (row, height) in book.row_heights(sheet) {

@@ -1038,7 +1038,11 @@ fn merge_styles(
     kept_dxfs: &[String],
     renumber: &dyn Fn(&str) -> String,
 ) -> Result<String, Error> {
-    let built = Doc::parse(gen_xml).ok_or_else(|| malformed(STYLES))?;
+    let gen_xml = match orig {
+        Some(orig) => with_normal_font(orig, gen_xml),
+        None => gen_xml.to_owned(),
+    };
+    let built = Doc::parse(&gen_xml).ok_or_else(|| malformed(STYLES))?;
     let mut dxfs: Vec<String> = kept_dxfs.to_vec();
     if let Some(d) = built.child("dxfs") {
         dxfs.extend(children(&d.xml).into_iter().map(|c| c.xml));
@@ -1065,6 +1069,28 @@ fn merge_styles(
     }
     let body = merge_children(&built.children, &replace, STYLES_ORDER);
     Ok(format!("{}{}", built.prolog, root.to_xml(&body.concat())))
+}
+
+/// The generated stylesheet with its first font, the default one, as the
+/// original wrote it when it is the same family and size: what the writer
+/// leaves out (the theme's `scheme`, a `charset`) stays.
+fn with_normal_font(orig: &Doc, gen_xml: &str) -> String {
+    let first = |fonts: Option<&Child>| {
+        fonts.and_then(|f| children(&f.xml).into_iter().next().map(|c| c.xml))
+    };
+    let font_of = |font: &str| {
+        crate::styles::default_font(&format!("<styleSheet><fonts>{font}</fonts></styleSheet>"))
+    };
+    let Some(built) = Doc::parse(gen_xml) else {
+        return gen_xml.to_owned();
+    };
+    match (first(orig.child("fonts")), first(built.child("fonts"))) {
+        // An unprefixed font, which the generated stylesheet can hold.
+        (Some(o), Some(g)) if o != g && o.starts_with("<font") && font_of(&o) == font_of(&g) => {
+            gen_xml.replacen(&g, &o, 1)
+        }
+        _ => gen_xml.to_owned(),
+    }
 }
 
 /// `original`'s children with those named in `replace` swapped for the

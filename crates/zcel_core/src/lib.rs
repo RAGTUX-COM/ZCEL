@@ -70,8 +70,8 @@ pub use rich::{RichText, RunFont, TextRun, VertAlign};
 pub use search::{Found, LookIn, Replacements, Search, SearchOptions, SearchOrder, Within};
 pub use sheet_id::SheetId;
 pub use style::{
-    Border, BorderStyle, Borders, CellStyle, Color, Diagonal, FillPattern, FontFamily, FontSize,
-    HAlign, Rotation, Side, StylePatch, Underline, VAlign,
+    Border, BorderStyle, Borders, CellStyle, Color, DefaultFont, Diagonal, FillPattern, FontFamily,
+    FontSize, HAlign, Rotation, Side, StylePatch, Underline, VAlign,
 };
 pub use validation::{DataValidation, ErrorStyle, ValidationError, ValidationKind, ValidationOp};
 pub use value::{CellError, CellValue, format_general};

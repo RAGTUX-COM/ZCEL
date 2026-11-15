@@ -8,7 +8,6 @@ use gpui::{Div, SharedString, Window, div, prelude::*, px};
 use zcel_core::{CellRef, CellStyle, FontSize, HAlign, RichText, RunFont, VertAlign};
 
 use super::{Workbook, styling};
-use crate::state::DEFAULT_FONT_POINTS;
 
 /// How much smaller a raised or lowered run is drawn, as Excel does.
 const SCRIPT_SCALE: f32 = 0.7;
@@ -44,7 +43,7 @@ fn run_style(font: Option<&RunFont>, style: &CellStyle) -> CellStyle {
 fn script_style(style: &CellStyle) -> CellStyle {
     let points = style
         .font_size
-        .map_or(DEFAULT_FONT_POINTS, FontSize::points);
+        .map_or_else(super::styling::default_points, FontSize::points);
     CellStyle {
         font_size: Some(FontSize::from_points(points * SCRIPT_SCALE)),
         ..*style
@@ -309,6 +308,7 @@ pub(super) fn rich_block(rich: &RichText, style: &CellStyle, width: f32, window:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::DEFAULT_FONT_POINTS;
     use zcel_core::TextRun;
 
     /// Every character 7 pixels wide at 11 points, in proportion at other

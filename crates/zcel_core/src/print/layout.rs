@@ -16,7 +16,8 @@ use crate::{
     Underline, VAlign, column_name, format_general,
 };
 
-/// The font cells without one of their own print in.
+/// The font headers and footers without one of their own print in; cells
+/// print in the book's default font (see [`Book::default_font`]).
 pub const DEFAULT_FONT: &str = "Calibri";
 pub const DEFAULT_FONT_POINTS: f32 = 11.;
 /// Room left between a cell's edge and its text, in points at 100 %.
@@ -563,12 +564,10 @@ impl Painter<'_> {
 
     /// The font of a cell's style, at the page's scale.
     fn font(&self, style: &CellStyle) -> Font {
+        let default = self.book.default_font();
         Font {
-            family: style
-                .font_family
-                .map_or(DEFAULT_FONT, |f| f.name())
-                .to_owned(),
-            size: style.font_size.map_or(DEFAULT_FONT_POINTS, |s| s.points()) * self.scale,
+            family: default.family_of(style.font_family).name().to_owned(),
+            size: default.points_of(style.font_size) * self.scale,
             bold: style.bold,
             italic: style.italic,
         }
@@ -1008,12 +1007,8 @@ impl Painter<'_> {
         (w, h): (f32, f32),
         items: &mut Vec<Item>,
     ) {
-        let font = Font {
-            family: DEFAULT_FONT.to_owned(),
-            size: DEFAULT_FONT_POINTS * self.scale,
-            bold: false,
-            italic: false,
-        };
+        // In the Normal style's font, as Excel prints them.
+        let font = self.font(&CellStyle::default());
         let ascent = self.measure.ascent(&font);
         let descent = self.measure.descent(&font);
         // Column letters are centred, row numbers on the left, as Excel
@@ -1398,6 +1393,42 @@ mod tests {
         // Both on the bottom of the first row.
         assert!(t[0].2 > 54. && t[0].2 < 54. + 15.);
         assert_eq!(layout.regions.len(), 1);
+    }
+
+    #[test]
+    fn cells_print_in_the_books_default_font() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_default_font(crate::DefaultFont {
+            family: crate::FontFamily::named("Arial"),
+            size: crate::FontSize::from_points(10.),
+            row_points: 12.75,
+        });
+        book.set_input(sheet, CellRef::new(0, 0), "Plain").unwrap();
+        book.set_input(sheet, CellRef::new(1, 0), "Own").unwrap();
+        let _ = book.set_style(
+            sheet,
+            CellRange::single(CellRef::new(1, 0)),
+            StylePatch {
+                font_family: Some(Some(crate::FontFamily::named("Courier New"))),
+                ..StylePatch::default()
+            },
+        );
+        let layout = lay(&book, &PageSetup::default(), 0);
+        let fonts: Vec<(&str, &str, f32)> = layout
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text { text, font, .. } => {
+                    Some((text.as_str(), font.family.as_str(), font.size))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            fonts,
+            [("Plain", "Arial", 10.), ("Own", "Courier New", 10.)]
+        );
     }
 
     #[test]

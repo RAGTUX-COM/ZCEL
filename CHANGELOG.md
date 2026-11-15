@@ -121,6 +121,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook's default font (the Normal style's) is kept when it is
+  saved: a book in Arial 10, Aptos Narrow or Meiryo no longer saves with
+  Calibri 11, bold and other styled cells stay in its family and size,
+  and the sheets' default row height is left to the font as Excel leaves
+  it. Cells without a font of their own draw and print in it. New books
+  are still Calibri 11.
 - Lookups compare numbers exactly, as Excel does, so MATCH, VLOOKUP,
   XLOOKUP and their kin no longer find `0.1+0.2` when asked for `0.3`
   (COUNTIF and the other criteria still count them equal, as Excel
