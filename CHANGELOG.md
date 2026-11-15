@@ -60,6 +60,13 @@ pull request to build its artefacts regardless.
 
 ### Added
 
+- XLOOKUP and XMATCH's next-smaller and next-larger matches, wildcard
+  lookups, criteria such as `">=5"`, `"<b"` and `"ap*"` in COUNTIF(S),
+  SUMIF(S), AVERAGEIF(S), MAXIFS and MINIFS, and the database functions
+  use the lookup indexes instead of reading every cell each time: a
+  column of 1,000 such formulas over 100,000 rows recalculates in 20 to
+  200 ms instead of 8 to 22 s.
+
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
@@ -96,6 +103,17 @@ pull request to build its artefacts regardless.
 
 ### Fixed
 
+- Lookups compare numbers exactly, as Excel does, so MATCH, VLOOKUP,
+  XLOOKUP and their kin no longer find `0.1+0.2` when asked for `0.3`
+  (COUNTIF and the other criteria still count them equal, as Excel
+  does).
+- `VLOOKUP(x, A:B, 2, TRUE)` and the other approximate lookups over
+  ranges with empty cells, whole columns among them, pass over the empty
+  cells as Excel does instead of giving `#N/A`, and XLOOKUP's and
+  XMATCH's binary search treats them as Excel does.
+- A nearest match in XLOOKUP or XMATCH that finds nothing of its kind on
+  the near side takes the closest value of the next kind (numbers, text,
+  booleans), as in Excel.
 - Where a protected sheet lets only unlocked cells be selected, the arrow
   keys, Tab, Enter and Home go from one unlocked cell to the next as in
   Excel, instead of stopping at locked ones; Ctrl+arrows and Shift no

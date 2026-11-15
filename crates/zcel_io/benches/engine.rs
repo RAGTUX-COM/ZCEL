@@ -135,7 +135,12 @@ const LOOKUPS: u32 = 10_000;
 /// the first lookup searches cell by cell, the second builds an index,
 /// and the rest use it.
 fn lookups(bencher: Bencher, formula: &str) {
-    let book = workload::lookup_book(LOOKUP_ROWS, LOOKUPS, formula);
+    lookups_of(bencher, LOOKUPS, formula);
+}
+
+/// [`lookups`] with `count` formulas.
+fn lookups_of(bencher: Bencher, count: u32, formula: &str) {
+    let book = workload::lookup_book(LOOKUP_ROWS, count, formula);
     bencher
         .with_inputs(|| book.clone())
         .bench_local_values(|mut book| {
@@ -177,6 +182,77 @@ fn index_match_100k(bencher: Bencher) {
 #[divan::bench(sample_count = 3, sample_size = 1)]
 fn countif_100k(bencher: Bencher) {
     lookups(bencher, "=COUNTIF(A$1:A${rows},C{row})");
+}
+
+/// Fewer formulas for the searches that scanned every cell per call
+/// before they had indexes, so the benchmarks of the old code finish.
+const SCANNING_LOOKUPS: u32 = 1_000;
+
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn xlookup_next_smaller_100k(bencher: Bencher) {
+    lookups_of(
+        bencher,
+        SCANNING_LOOKUPS,
+        "=XLOOKUP({row}*0.97,B$1:B${rows},A$1:A${rows},\"\",-1)",
+    );
+}
+
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn xmatch_next_larger_text_100k(bencher: Bencher) {
+    lookups_of(
+        bencher,
+        SCANNING_LOOKUPS,
+        "=XMATCH(C{row}&\"5\",A$1:A${rows},1)",
+    );
+}
+
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn vlookup_wildcard_100k(bencher: Bencher) {
+    lookups_of(
+        bencher,
+        SCANNING_LOOKUPS,
+        "=VLOOKUP(C{row}&\"?*\",A$1:B${rows},2,FALSE)",
+    );
+}
+
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn countif_greater_100k(bencher: Bencher) {
+    lookups_of(
+        bencher,
+        SCANNING_LOOKUPS,
+        "=COUNTIF(B$1:B${rows},\">\"&{row}*0.97)",
+    );
+}
+
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn sumifs_between_100k(bencher: Bencher) {
+    lookups_of(
+        bencher,
+        SCANNING_LOOKUPS,
+        "=SUMIFS(B$1:B${rows},B$1:B${rows},\">=\"&{row}*0.97,B$1:B${rows},\"<\"&{row}*0.97+5)",
+    );
+}
+
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn countifs_prefix_100k(bencher: Bencher) {
+    lookups_of(
+        bencher,
+        SCANNING_LOOKUPS,
+        "=COUNTIFS(A$1:A${rows},C{row}&\"*\",B$1:B${rows},\">500\")",
+    );
+}
+
+/// DSUM, DCOUNT and DGET over 100,000 records, each with a criteria
+/// block of its own.
+#[divan::bench(sample_count = 3, sample_size = 1)]
+fn database_100k(bencher: Bencher) {
+    let book = workload::database_book(LOOKUP_ROWS, SCANNING_LOOKUPS);
+    bencher
+        .with_inputs(|| book.clone())
+        .bench_local_values(|mut book| {
+            book.calculate_all();
+            book
+        });
 }
 
 /// What the grid asks of the book for one screen of cells: the value,

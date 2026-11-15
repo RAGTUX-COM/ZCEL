@@ -63,6 +63,52 @@ pub(super) enum Wanted<'a> {
     Bool(bool),
 }
 
+/// How a comparison orders the cells it passes against its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Order {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl Order {
+    /// Whether a cell ordering as `ord` against the value passes.
+    pub fn holds(self, ord: Ordering) -> bool {
+        match self {
+            Self::Lt => ord.is_lt(),
+            Self::Le => ord.is_le(),
+            Self::Gt => ord.is_gt(),
+            Self::Ge => ord.is_ge(),
+        }
+    }
+}
+
+/// The cells a comparison or a wildcard pattern passes, for finding them
+/// in a lookup index: always cells of one kind, never blanks.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Span<'a> {
+    /// Numbers ordering against this one as wanted, to 15 digits.
+    Numbers(Order, f64),
+    /// Text ordering against this ignoring case as wanted.
+    Texts(Order, &'a FoldedText),
+    Bools(Order, bool),
+    /// Text matching a lower-cased wildcard pattern.
+    Pattern(&'a [Glob]),
+}
+
+/// What a `<>` criterion fails, every other cell (blanks too) passing.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Unequal<'a> {
+    /// Numbers equal to this to 15 digits; text that reads as it passes.
+    Number(f64),
+    /// Text equal to this, ignoring case.
+    Text(&'a FoldedText),
+    Bool(bool),
+    /// Text matching a lower-cased wildcard pattern.
+    Pattern(&'a [Glob]),
+}
+
 impl Criterion {
     pub fn equal_number(n: f64) -> Self {
         Self {
@@ -130,6 +176,62 @@ impl Criterion {
             Target::Text(pattern, None) => Some(Wanted::Text(pattern)),
             Target::Bool(b) => Some(Wanted::Bool(*b)),
             Target::Text(_, Some(_)) | Target::Error(_) | Target::Empty { .. } => None,
+        }
+    }
+
+    /// Whether a lookup index can find the cells this passes, or with
+    /// `counting` how many cells it fails, so an index is worth making.
+    pub fn indexable(&self, counting: bool) -> bool {
+        let prefixed = |glob: &[Glob]| !glob_prefix(glob).is_empty();
+        self.wanted().is_some()
+            || match self.span() {
+                Some(Span::Pattern(glob)) => prefixed(glob),
+                Some(_) => true,
+                None => match self.unequal() {
+                    Some(Unequal::Pattern(glob)) => counting && prefixed(glob),
+                    Some(_) => counting,
+                    None => false,
+                },
+            }
+    }
+
+    /// What a comparison (`<`, `<=`, `>`, `>=`) or an equality with a
+    /// wildcard pattern passes, when an index can find those cells.
+    pub fn span(&self) -> Option<Span<'_>> {
+        let order = match self.op {
+            Op::Lt => Order::Lt,
+            Op::Le => Order::Le,
+            Op::Gt => Order::Gt,
+            Op::Ge => Order::Ge,
+            Op::Eq => {
+                return match &self.target {
+                    Target::Text(_, Some(glob)) => Some(Span::Pattern(glob)),
+                    _ => None,
+                };
+            }
+            Op::Ne => return None,
+        };
+        match &self.target {
+            Target::Number(n) => Some(Span::Numbers(order, *n)),
+            // Comparisons order text by the pattern as written.
+            Target::Text(pattern, _) => Some(Span::Texts(order, pattern)),
+            Target::Bool(b) => Some(Span::Bools(order, *b)),
+            Target::Error(_) | Target::Empty { .. } => None,
+        }
+    }
+
+    /// What a `<>` criterion with a value fails, when an index can count
+    /// those cells.
+    pub fn unequal(&self) -> Option<Unequal<'_>> {
+        if self.op != Op::Ne {
+            return None;
+        }
+        match &self.target {
+            Target::Number(n) => Some(Unequal::Number(*n)),
+            Target::Text(pattern, None) => Some(Unequal::Text(pattern)),
+            Target::Text(_, Some(glob)) => Some(Unequal::Pattern(glob)),
+            Target::Bool(b) => Some(Unequal::Bool(*b)),
+            Target::Error(_) | Target::Empty { .. } => None,
         }
     }
 
@@ -284,6 +386,18 @@ pub(super) fn glob_match_folded(pattern: &[Glob], text: &str) -> bool {
 #[cfg(test)]
 fn wildcard_match(pattern: &str, text: &str) -> bool {
     glob_match(&glob(pattern), &text.chars().collect::<Vec<_>>())
+}
+
+/// The fixed text a compiled pattern starts with, before its first `*`
+/// or `?`: only text starting with it can match.
+pub(super) fn glob_prefix(pattern: &[Glob]) -> String {
+    pattern
+        .iter()
+        .map_while(|g| match g {
+            Glob::Char(c) => Some(*c),
+            Glob::Any | Glob::One => None,
+        })
+        .collect()
 }
 
 /// Whether text used as a lookup pattern has any wildcards in it.

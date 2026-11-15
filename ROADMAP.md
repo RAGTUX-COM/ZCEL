@@ -2306,9 +2306,50 @@ would do.
   slow (M4). Cache the grouping per source range like the lookup index.
   Check headers with several column fields and numeric functions over
   empty values while there.
-- **M** Lookup caches for the cases still scanning (M5): nearest-match
+- **M** ~~Lookup caches for the cases still scanning (M5): nearest-match
   searches that are not binary, criteria other than equality, the
-  database functions.
+  database functions.~~ Done 2026-11-15. The lookup index
+  (`formula/eval/index.rs`) already kept a range's numbers sorted; it now
+  also puts its text in order ignoring case the first time a search
+  wants it (4 bytes a text cell, within the same bounds), and answers by
+  binary search: XLOOKUP's and XMATCH's next-smaller and next-larger
+  linear modes (`nearest`); wildcard patterns starting with fixed text in
+  exact VLOOKUP, HLOOKUP, MATCH and XLOOKUP and XMATCH mode 2
+  (`find_pattern`), trying only the text with that prefix; and criteria
+  comparing numbers, text or booleans (`>`, `>=`, `<`, `<=`), equal to a
+  prefix pattern (`"ap*"`), or, counted alone, unequal (`<>`, counting
+  what it fails). COUNTIF(S), SUMIF(S), AVERAGEIF(S), MAXIFS and MINIFS
+  visit only the cells of the criterion passing fewest, or of two
+  comparisons over one range together (`">=5"` with `"<10"`), put back
+  in order (a bit set when dense) so sums round as before; a lone
+  criterion counts without visiting. The database functions pick the
+  same way per row of the criteria block, over the table's columns, and
+  test the union. On 100,000 rows, a column of 1,000 formulas, release
+  build: XLOOKUP next smaller 10.6 s to 22 ms, XMATCH next larger on text
+  13.5 s to 85 ms, VLOOKUP with `"k12?*"` 9.7 s to 89 ms,
+  `COUNTIF(B:B,">"&x)` 7.7 s to 25 ms, SUMIFS between two bounds 8.1 s to
+  126 ms, COUNTIFS of a prefix and `">500"` 9.7 s to 98 ms, DSUM, DCOUNT
+  and DGET each with its own criteria 21.6 s to 206 ms (new benches in
+  `benches/engine.rs`); the exact-match benches are unchanged. Comparing
+  805 formulas with Excel 365 for Windows (COM,
+  `tests/lookups_excel.txt`, each formula entered three times so cached
+  and uncached answers are both checked) found what the old searches got
+  wrong too, now fixed in both: lookups compare numbers exactly where
+  criteria compare to 15 digits (`MATCH(0.3,A:A,0)` does not find
+  `=0.1+0.2`, COUNTIF counts it); a linear nearest match with nothing of
+  its kind on the near side takes the closest of the next kind (numbers,
+  text, booleans); LOOKUP, VLOOKUP, HLOOKUP and MATCH's approximate
+  searches pass over empty cells, so `VLOOKUP(x,A:B,2,TRUE)` over a
+  whole column no longer gives `#N/A`, and stop at an equal value met on
+  the way; XLOOKUP's and XMATCH's binary search up takes an empty cell
+  for the largest value, the first of equal values, and neighbours of
+  any kind. Left scanning: patterns starting with a wildcard (`"*x"`),
+  criteria that blanks pass (`""`, `"="`, `"<>"`) or errors match, `<>`
+  beside other criteria or a sum range, arrays rather than ranges,
+  ranges under 64 cells and a range's first two searches (the second
+  builds the index). The database functions still skip criteria under
+  headings the table lacks (computed criteria), and binary searches over
+  unsorted data with empty cells were not compared with Excel.
 - **M** Formula localisation (M4): function names in the remaining twelve
   languages, localised formulas in the names, conditional format and
   validation dialogs, and a check against a localised Excel for at least

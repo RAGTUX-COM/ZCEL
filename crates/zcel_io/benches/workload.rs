@@ -135,3 +135,44 @@ pub fn lookup_book(rows: u32, lookups: u32, formula: &str) -> Book {
     book.apply(&edits);
     book
 }
+
+/// A table of `rows` records under the headings `key` and `value` (keys
+/// and values as in [`lookup_book`]), and `count` database functions in
+/// column G, each with a two-row criteria block of its own in `E:F`: a key
+/// prefix, a value range, or both.
+pub fn database_book(rows: u32, count: u32) -> Book {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+    edits.push((sheet, CellRef::new(0, 0), "key".to_owned()));
+    edits.push((sheet, CellRef::new(0, 1), "value".to_owned()));
+    for r in 0..rows {
+        let key = (u64::from(r) * 7919) % u64::from(rows);
+        edits.push((sheet, CellRef::new(r + 1, 0), format!("k{key}")));
+        edits.push((sheet, CellRef::new(r + 1, 1), number(r, 1).to_string()));
+    }
+    let table = format!("A$1:B${}", rows + 1);
+    for i in 0..count {
+        let (top, low) = (2 * i, 2 * i + 1);
+        let key = (u64::from(i) * 104_729) % u64::from(rows);
+        let value = f64::from(i % 1000);
+        let (heading, condition, function) = match i % 3 {
+            0 => ("key", format!("k{key}"), "DCOUNT"),
+            1 => ("value", format!(">={value}"), "DSUM"),
+            _ => ("key", format!("=k{key}"), "DGET"),
+        };
+        edits.push((sheet, CellRef::new(top, 4), heading.to_owned()));
+        edits.push((sheet, CellRef::new(low, 4), condition));
+        if i % 3 == 1 {
+            edits.push((sheet, CellRef::new(top, 5), "value".to_owned()));
+            edits.push((sheet, CellRef::new(low, 5), format!("<{}", value + 2.)));
+        }
+        edits.push((
+            sheet,
+            CellRef::new(i, 6),
+            format!("={function}({table},\"value\",E{}:F{})", top + 1, low + 1),
+        ));
+    }
+    book.apply(&edits);
+    book
+}
