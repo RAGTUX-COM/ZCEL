@@ -33,6 +33,16 @@ name: Release
 #   job compares against the base branch rather than against HEAD^1.
 # - The release is made through Forgejo's API with the job's token rather
 #   than `gh release create`.
+#
+# The arm64 builds are cross-compiled, as there is no arm64 Linux or
+# Windows runner: Linux aarch64 on homelab against Ubuntu's arm64 packages
+# (multiarch, from ports.ubuntu.com) with gcc-aarch64-linux-gnu, and
+# Windows arm64 on w11 with Visual Studio's MSVC ARM64 build tools and
+# clang (ring builds for aarch64-pc-windows-msvc with clang only). They
+# check the binary's machine type but never run it, so neither has had a
+# smoke test on arm64 hardware, and they may fail without holding back
+# the release until they have. Linux aarch64 ships the tarball only, no
+# AppImage yet.
 
 on:
   push:
@@ -153,22 +163,97 @@ jobs:
             image: ghcr.io/catthehacker/ubuntu:act-22.04
           - name: Windows x86_64
             os: windows-latest
+          - name: Linux aarch64
+            os: ubuntu-latest
+            image: ghcr.io/catthehacker/ubuntu:act-22.04
+            target: aarch64-unknown-linux-gnu
+            artefact: Linux-aarch64
+            experimental: true
+          - name: Windows arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            artefact: Windows-aarch64
+            experimental: true
     runs-on: ${{ matrix.os }}
+    # Drop once the arm64 builds have run on hardware.
+    continue-on-error: ${{ matrix.experimental == true }}
     container:
       image: ${{ matrix.image }}
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
       - name: Install Linux deps
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.target
         run: |
           $(command -v sudo) apt-get update
           $(command -v sudo) apt-get install -y build-essential pkg-config curl libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libx11-xcb-dev libxcb1-dev libvulkan1 libssl-dev
+      - name: Install the Linux arm64 cross toolchain and libraries
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          set -eu
+          sudo=$(command -v sudo || true)
+          $sudo dpkg --add-architecture arm64
+          # The image's mirrors carry amd64 only; arm64 comes from ports.
+          for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+            [ -f "$f" ] || continue
+            $sudo sed -i -E -e '/^deb .*arch=/!{s/^deb \[/deb [arch=amd64 /;t' -e 's/^deb /deb [arch=amd64] /}' "$f"
+          done
+          for f in /etc/apt/sources.list.d/*.sources; do
+            [ -f "$f" ] || continue
+            awk 'BEGIN { RS = ""; ORS = "\n\n" } !/Architectures:/ { sub(/Types:[^\n]*/, "&\nArchitectures: amd64") } { print }' "$f" > "$RUNNER_TEMP/sources"
+            $sudo cp "$RUNNER_TEMP/sources" "$f"
+          done
+          codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          for suite in "$codename" "$codename-updates" "$codename-security"; do
+            echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $suite main restricted universe multiverse"
+          done | $sudo tee /etc/apt/sources.list.d/arm64-ports.list
+          $sudo apt-get update
+          # The host's compiler builds the build scripts and proc macros.
+          $sudo apt-get install -y build-essential pkg-config curl gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+            libxkbcommon-x11-dev:arm64 libwayland-dev:arm64 libfontconfig-dev:arm64 libx11-xcb-dev:arm64 libxcb1-dev:arm64
+          {
+            echo CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+            echo CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+            echo AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
+            echo PKG_CONFIG_ALLOW_CROSS=1
+            echo PKG_CONFIG_LIBDIR_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          } >> "$GITHUB_ENV"
+      # Fails early, naming what the runner lacks, rather than in ring's
+      # build script or at the link.
+      - name: Find the MSVC ARM64 tools and clang
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: bash
+        run: |
+          set -eu
+          vswhere="C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath | tr -d '\r')
+          if [ -z "$vs" ]; then
+            echo "::error::no Visual Studio with the MSVC ARM64 build tools; add the component Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+            exit 1
+          fi
+          echo "MSVC ARM64 build tools in $vs"
+          if ! command -v clang > /dev/null; then
+            vs=$(cygpath -u "$vs")
+            found=""
+            for dir in "$vs/VC/Tools/Llvm/x64/bin" "/c/Program Files/LLVM/bin"; do
+              if [ -f "$dir/clang.exe" ]; then
+                found=$dir
+                break
+              fi
+            done
+            if [ -z "$found" ]; then
+              echo "::error::no clang, which ring needs for arm64; add the component Microsoft.VisualStudio.Component.VC.Llvm.Clang or install LLVM"
+              exit 1
+            fi
+            echo "clang in $found"
+            cygpath -w "$found" >> "$GITHUB_PATH"
+          fi
       - uses: https://github.com/dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target || '' }}
       - uses: https://github.com/Swatinem/rust-cache@v2
         with:
-          key: release
+          # The cross builds keep caches of their own.
+          key: release${{ matrix.target && format('-{0}', matrix.target) || '' }}
       # Signed ad-hoc until a Developer ID certificate is configured
       # (ZCEL_CODESIGN_IDENTITY); not notarised yet.
       - name: Bundle zcel.app
@@ -183,19 +268,45 @@ jobs:
       - name: Pack the archive
         if: runner.os != 'macOS'
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          archive=$(tools/release/archive.sh | tail -n 1)
+          archive=$(tools/release/archive.sh ${TARGET:+--target "$TARGET"} | tail -n 1)
           rm -rf dist && mkdir -p dist
           cp "$archive" dist/
+      # The cross builds cannot run here; check at least that they are
+      # built for arm64.
+      - name: Check the binary is arm64
+        if: matrix.target
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -eu
+          release="$(tools/release/target_dir.sh)/$TARGET/release"
+          case "$TARGET" in
+            *-windows-*)
+              # The PE header's machine field, little-endian: 0xaa64 is ARM64.
+              exe="$release/zcel.exe"
+              pe=$(od -An -tu4 -j60 -N4 "$exe" | tr -d ' ')
+              machine=$(od -An -tx1 -j$((pe + 4)) -N2 "$exe" | tr -d ' ')
+              echo "$exe: PE machine bytes $machine"
+              [ "$machine" = 64aa ] || { echo "::error::zcel.exe is not ARM64"; exit 1; }
+              ;;
+            *)
+              readelf -h "$release/zcel" | tee "$RUNNER_TEMP/header.txt"
+              grep -q 'Machine: *AArch64' "$RUNNER_TEMP/header.txt" || { echo "::error::zcel is not AArch64"; exit 1; }
+              ;;
+          esac
       - name: Install appimagetool and the metadata validators
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.target
         run: |
           $(command -v sudo) apt-get install -y desktop-file-utils appstream
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/appimagetool"
       - name: Build the AppImage
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.target
         env:
           ZCEL_APPIMAGETOOL: ${{ runner.temp }}/appimagetool
           # The job container has no FUSE to mount appimagetool's own image.
@@ -208,8 +319,10 @@ jobs:
       - name: Build the installer
         if: runner.os == 'Windows'
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          installer=$(tools/bundle/windows.sh --no-build | tail -n 1)
+          installer=$(tools/bundle/windows.sh --no-build ${TARGET:+--target "$TARGET"} | tail -n 1)
           cp "$installer" dist/
       - name: Check the artefact names carry the version
         shell: bash
@@ -223,7 +336,7 @@ jobs:
           done
       - uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
-          name: dist-${{ runner.os }}
+          name: dist-${{ matrix.artefact || runner.os }}
           path: dist/*
           if-no-files-found: error
           # A week is enough to try a pull request's or a nightly build;
@@ -233,7 +346,10 @@ jobs:
   publish:
     name: publish the Forgejo release
     needs: [plan, build]
-    if: needs.plan.outputs.publish == 'true'
+    # always(): an experimental arm64 entry failing must not hold back the
+    # release, whether or not the runner honours continue-on-error for
+    # needs. The gather step below insists on the required builds instead.
+    if: always() && needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -245,6 +361,12 @@ jobs:
           path: artifacts
       - name: Gather the files and write SHA256SUMS
         run: |
+          for required in dist-macOS dist-Linux dist-Windows; do
+            if [ ! -d "artifacts/$required" ]; then
+              echo "::error::$required is missing; a required build failed"
+              exit 1
+            fi
+          done
           mkdir -p dist
           cp artifacts/dist-*/* dist/
           cp artifacts/notes/notes.md .

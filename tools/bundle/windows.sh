@@ -4,29 +4,41 @@
 # Setup into a per-user setup program that adds zcel to Start, and to
 # Explorer's "Open with" for the formats it reads.
 #
-#   tools/bundle/windows.sh [--no-build]
+#   tools/bundle/windows.sh [--target <triple>] [--no-build]
 #
-# Writes <target-dir>/dist/zcel-<version>-windows-x86_64-setup.exe and
-# prints its path last. Runs in Git Bash and needs Inno Setup 6: ISCC on
+# Writes <target-dir>/dist/zcel-<version>-windows-<arch>-setup.exe and
+# prints its path last; <arch> is x86_64, or aarch64 with --target
+# aarch64-pc-windows-msvc. Runs in Git Bash and needs Inno Setup 6: ISCC on
 # PATH, in its default install directories, or named by ZCEL_ISCC
 # (`winget install JRSoftware.InnoSetup` or `choco install innosetup`).
 # The installer is unsigned until a code signing certificate exists.
 set -eu
 
+triple=""
 build=1
-for arg in "$@"; do
-    case "$arg" in
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --target) triple=$2; shift ;;
         --no-build) build=0 ;;
         -h | --help)
-            sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
-            echo "windows.sh: unknown argument: $arg" >&2
+            echo "windows.sh: unknown argument: $1" >&2
             exit 2
             ;;
     esac
+    shift
 done
+case "$triple" in
+    "" | x86_64-pc-windows-msvc) arch=x86_64 ;;
+    aarch64-pc-windows-msvc) arch=aarch64 ;;
+    *)
+        echo "windows.sh: no installer for target $triple" >&2
+        exit 2
+        ;;
+esac
 
 case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*) ;;
@@ -55,11 +67,11 @@ fi
 [ -n "$iscc" ] || { echo "windows.sh: Inno Setup's ISCC not found; install Inno Setup 6 or set ZCEL_ISCC" >&2; exit 1; }
 
 if [ "$build" = 1 ]; then
-    cargo build --release --locked -p zcel
+    cargo build --release --locked -p zcel ${triple:+--target "$triple"}
 fi
 
 target=$(tools/release/target_dir.sh)
-release="$target/release"
+release="$target/${triple:+$triple/}release"
 [ -f "$release/zcel.exe" ] || { echo "windows.sh: no release binary at $release/zcel.exe" >&2; exit 1; }
 
 pkgid=$(cargo pkgid -p zcel)
@@ -74,6 +86,6 @@ MSYS2_ARG_CONV_EXCL='*' "$iscc" -Q \
     "-DAppVersion=$version" \
     "-DSourceDir=$(cygpath -w "$release")" \
     "-DOutputDir=$(cygpath -w "$dist")" \
-    "-DArch=x86_64" \
+    "-DArch=$arch" \
     "$(cygpath -w "$root/tools/bundle/zcel.iss")"
-echo "$dist/zcel-$version-windows-x86_64-setup.exe"
+echo "$dist/zcel-$version-windows-$arch-setup.exe"
