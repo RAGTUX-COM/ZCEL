@@ -113,6 +113,7 @@ pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
+pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
