@@ -2,7 +2,7 @@
 //! and following the one on a cell. Changes to links are undoable steps.
 
 use zcel_core::formula::{self, Expr};
-use zcel_core::{CellRange, CellRef, Hyperlink, LinkSnapshot, LinkTarget};
+use zcel_core::{CellRange, CellRef, Hyperlink, LineEdit, LinkSnapshot, LinkTarget, SheetId};
 
 use super::{Change, GridState};
 
@@ -18,6 +18,17 @@ impl LinkStep {
     /// Puts these links back and returns the ones they replaced.
     pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
         Self(book.restore_hyperlinks(self.0))
+    }
+
+    /// Whether `sheet` now has a link on a cell these links did not have
+    /// it on: a step that only takes links off adds none.
+    pub(super) fn adds_to(&self, book: &zcel_core::Book, sheet: SheetId) -> bool {
+        let before = self.0.of(sheet);
+        book.hyperlinks(sheet).iter().any(|(range, link)| {
+            !before
+                .iter()
+                .any(|(r, l)| l == link && r.contains(range.start) && r.contains(range.end))
+        })
     }
 }
 
@@ -120,6 +131,50 @@ impl GridState {
         Followed::Moved
     }
 
+    /// Whether links may be put on the current sheet's cells: not on a
+    /// protected sheet that does not allow inserting them, where a paste or
+    /// fill brings none, as in Excel.
+    pub(super) fn may_insert_links(&self) -> bool {
+        self.book
+            .active_protection(self.sheet)
+            .is_none_or(|p| p.insert_hyperlinks)
+    }
+
+    /// Takes off the links touching `range`, whole, as Excel's Clear
+    /// Contents does, as part of the step pushed since the undo stack was
+    /// `undo_len` long: unless a locked cell on a protected sheet is among
+    /// them.
+    pub(super) fn clear_links_touching(
+        &mut self,
+        range: CellRange,
+        before: LinkStep,
+        undo_len: usize,
+    ) {
+        if self.book.first_locked_in(self.sheet, range).is_some() {
+            return;
+        }
+        if self.book.remove_links_touching(self.sheet, range) {
+            self.record_links(before, undo_len);
+        }
+    }
+
+    /// Puts back the links as `before` had them, then moves them as Excel
+    /// moves links with Insert or Delete Cells (`edit` in the lanes
+    /// `lanes`), recording the change in the step pushed since the undo
+    /// stack was `undo_len` long. The cut and paste that moved the cells
+    /// moves links otherwise.
+    pub(super) fn shift_links_in_lanes(
+        &mut self,
+        before: LinkStep,
+        undo_len: usize,
+        edit: &LineEdit,
+        lanes: (u32, u32),
+    ) {
+        let _ = before.clone().restore(&mut self.book);
+        self.book.shift_links_in_lanes(self.sheet, edit, lanes);
+        self.record_links(before, undo_len);
+    }
+
     /// Makes a change to links (from `before`) undoable: as part of the
     /// step pushed since the undo stack was `undo_len` long, or as a step
     /// of its own. Does nothing if the links did not change.
@@ -148,6 +203,140 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    /// Every cell of A1:T20 with a link, and where the link goes.
+    fn links_on(book: &Book, sheet: zcel_core::SheetId) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for row in 0..20 {
+            for col in 0..20 {
+                let at = CellRef::new(row, col);
+                if let Some(link) = book.hyperlink_at(sheet, at) {
+                    out.push((at.to_string(), link.target.address()));
+                }
+            }
+        }
+        out
+    }
+
+    fn pick(state: &mut GridState, range: &str) {
+        let (a, b) = range.split_once(':').unwrap_or((range, range));
+        state.select(at(a), false);
+        state.select(at(b), true);
+    }
+
+    fn excel_oracle(file: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../zcel_io/tests/fixtures/excel-oracle")
+            .join(file)
+    }
+
+    /// What `make-excel-files.ps1` had Excel do to links-src.xlsx, done
+    /// here: zcel's links land on the cells Excel's did.
+    #[test]
+    fn links_follow_their_cells_through_what_excel_did_to_them() {
+        use super::super::PasteSpecial;
+        let loaded = zcel_io::load(&excel_oracle("links-src.xlsx")).unwrap();
+        let mut s = GridState::new(loaded.book);
+        let sheet = s.sheet();
+        s.sort_with_keys(
+            CellRange::new(at("A1"), at("C6")),
+            false,
+            vec![zcel_core::SortKey::descending(0)],
+        )
+        .unwrap();
+        pick(&mut s, "A2:B3");
+        s.copy(false).unwrap();
+        pick(&mut s, "F1");
+        s.paste(None);
+        pick(&mut s, "B3:B5");
+        s.copy(false).unwrap();
+        pick(&mut s, "H1");
+        let clip = s.clip().cloned();
+        s.try_paste_from(clip, None, &PasteSpecial::values())
+            .unwrap();
+        pick(&mut s, "F1:F4");
+        s.fill_down();
+        pick(&mut s, "A4:B5");
+        s.copy(true).unwrap();
+        pick(&mut s, "J10");
+        s.paste(None);
+        pick(&mut s, "B2");
+        s.shift_cells(true, zcel_core::Axis::Rows).unwrap();
+        pick(&mut s, "A1");
+        s.shift_cells(false, zcel_core::Axis::Rows).unwrap();
+        pick(&mut s, "A1:B1");
+        s.copy(false).unwrap();
+        pick(&mut s, "P1");
+        let clip = s.clip().cloned();
+        s.try_paste_from(clip, None, &PasteSpecial::transposed())
+            .unwrap();
+        pick(&mut s, "F3");
+        s.delete();
+        pick(&mut s, "N1:N2");
+        s.fill_to(CellRange::new(at("N1"), at("N6")));
+
+        let excel = zcel_io::load(&excel_oracle("links-edited.xlsx"))
+            .unwrap()
+            .book;
+        let ours = links_on(&s.book, sheet);
+        assert_eq!(ours, links_on(&excel, excel.first_sheet()));
+        assert_eq!(ours.len(), 13, "{ours:?}");
+    }
+
+    #[test]
+    fn delete_takes_links_and_a_protected_sheet_lets_links_go_but_pastes_none() {
+        let mut s = GridState::new(Book::new());
+        s.set_cell(at("A1"), "a").unwrap();
+        for (cells, to) in [("A1", "a"), ("B1:B3", "b"), ("C1", "c")] {
+            pick(&mut s, cells);
+            s.set_hyperlink(&format!("https://{to}.example/"), None)
+                .unwrap();
+        }
+        // Delete, as Excel's Clear Contents, takes a link it touches whole.
+        pick(&mut s, "B2");
+        s.delete();
+        assert!(s.hyperlink_at(at("B1")).is_none());
+        assert!(s.hyperlink_at(at("A1")).is_some());
+        s.undo();
+        assert!(s.hyperlink_at(at("B3")).is_some());
+
+        pick(&mut s, "A1:C3");
+        s.set_style(zcel_core::StylePatch {
+            unlocked: Some(true),
+            ..zcel_core::StylePatch::default()
+        });
+        // Formatting allowed, so a paste of everything may come.
+        let protection = zcel_core::SheetProtection {
+            format_cells: true,
+            ..zcel_core::SheetProtection::default()
+        };
+        s.protect_sheet(protection, "");
+        // Pasted there, the cell comes but its link does not; pasted over,
+        // and deleted, links go.
+        pick(&mut s, "A1");
+        s.copy(false).unwrap();
+        pick(&mut s, "A2");
+        s.paste(None);
+        assert_eq!(s.input(at("A2")).as_deref(), Some("a"));
+        assert!(s.hyperlink_at(at("A2")).is_none());
+        pick(&mut s, "C3");
+        s.copy(false).unwrap();
+        pick(&mut s, "C1");
+        s.paste(None);
+        assert!(s.hyperlink_at(at("C1")).is_none());
+        pick(&mut s, "A1");
+        s.delete();
+        assert!(s.hyperlink_at(at("A1")).is_none());
+        pick(&mut s, "B2");
+        s.delete();
+        assert!(s.hyperlink_at(at("B1")).is_none());
+        assert!(s.take_refusal().is_none());
+        // Putting one on is still refused.
+        pick(&mut s, "C2");
+        s.set_hyperlink("https://new.example/", None).unwrap();
+        assert!(s.hyperlink_at(at("C2")).is_none());
+        assert!(s.take_refusal().is_some());
     }
 
     #[test]

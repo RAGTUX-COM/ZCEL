@@ -2583,9 +2583,51 @@ oracle. Each item says where its gap was recorded.
 Exit: no entry in `docs/limitations.md` is marked "Data-loss risk" for
 something zcel does (as opposed to a format that cannot hold it).
 
-- **M** Hyperlinks move with their cells when sorted, and are copied,
+- **M** ~~Hyperlinks move with their cells when sorted, and are copied,
   cut, filled and moved by Insert and Delete Cells with them (M2,
-  limitations "sorting and copying", 0.2-B tables).
+  limitations "sorting and copying", 0.2-B tables).~~ Done 2026-11-15.
+  Excel for Windows was asked what each does (COM, probe scripts kept out
+  of the repo). Paste brings the copied cells' links, each cut to them,
+  and copies of one link that meet are one link; every link with a cell
+  in the pasted area goes first, whole, even where it reaches beyond it
+  (with Skip Blanks, only those a pasted link lands on). A transposed
+  paste turns them; Paste Values, Formulas, Formats and Validation bring
+  none and leave those there. A cut moves only the links wholly inside
+  it, a link reaching out staying where it was, and takes off only the
+  links wholly inside the pasted area. Fill Down and Right and the handle
+  (series or copies) repeat the source's links as they repeat its cells,
+  in place of those there, a link reaching into the source staying.
+  Sorting moves a link with its row when it is in one row and in the
+  sorted columns; one over several rows or reaching out stays. Insert
+  and Delete Cells move, grow and shrink the links in the moving columns
+  (or rows) as whole lines would, and leave those reaching out; table
+  rows made room for follow the same way. No place a link goes to is
+  rewritten by any of these, as in Excel. Clear Contents (Delete, and the
+  handle dragged back) takes off every link it touches, whole, and on a
+  protected sheet that does not allow inserting hyperlinks a paste or
+  fill brings none but still takes them off, both as in Excel
+  (`book/links.rs`, `book/sort.rs`, `state/clipboard.rs`,
+  `state/fill.rs`). Excel made `links-src.xlsx` and, sorting, pasting,
+  filling, cutting, inserting and deleting cells, clearing and filling a
+  series over it, `links-edited.xlsx`;
+  `links_follow_their_cells_through_what_excel_did_to_them` does the same
+  in zcel and finds every link on the cells Excel put it on.
+  `copies_bring_links_cut_to_the_cells_and_replace_those_they_land_on_whole`,
+  `a_cut_moves_only_the_links_wholly_inside_it_as_excel_does`,
+  `inserting_and_deleting_cells_moves_the_links_in_their_lanes`,
+  `links_in_one_row_move_with_it_and_the_rest_stay_as_in_excel`,
+  `a_paste_brings_hyperlinks_and_paste_special_leaves_them_as_excel_does`,
+  `a_cut_drag_and_insert_or_delete_cells_move_hyperlinks_with_their_cells`,
+  `fills_carry_hyperlinks_over_those_there_as_excel_does` and
+  `delete_takes_links_and_a_protected_sheet_lets_links_go_but_pastes_none`
+  keep it so, through a save and a load; Excel opens zcel's
+  `links-moved.xlsx` without repair. Left: Excel lets links overlap,
+  keeping a link that a cut, sort or Insert Cells leaves under one moved
+  onto part of it; zcel's never overlap, so the moved link takes those
+  cells. Pasting cells whose link reaches into where they are pasted
+  loses the link in Excel (it goes before it is copied); zcel pastes it.
+  Text pasted from another program leaves the cells' links, unchecked
+  against Excel.
 - **M** Chart ranges follow cells moved by cut and paste, dragging and
   Insert or Delete Cells, and a deleted sheet's ranges become `#REF!` as
   in Excel (limitations "chart ranges", 0.2-B tables).

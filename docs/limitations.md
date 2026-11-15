@@ -144,12 +144,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Editing and UI
 
-- **Data-loss risk: sorting and copying.** Hyperlinks do not move with
-  their cells when sorted, and are not copied or filled with them. After a
-  sort, a link can sit on a different row from the data it described.
-  Notes and sparklines are copied, cut and sorted as in Excel, but a
-  transposed paste leaves sparklines out (Excel refuses it), and a copy
-  pasted into another window brings no sparklines.
+- **Sorting and copying.** Notes, sparklines and hyperlinks are copied,
+  cut, filled and sorted as in Excel, but a transposed paste leaves
+  sparklines out (Excel refuses it), and a copy pasted into another
+  window brings no sparklines. Excel lets two links cover one cell, as
+  when a cut, sort or Insert Cells moves a link onto part of one that
+  stays; zcel's links never overlap, so the moved link takes those cells.
+  Pasting cells whose link reaches into where they are pasted loses the
+  link in Excel; zcel pastes it.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
@@ -191,7 +193,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Format Cells can still change the Locked flag where formatting is
   allowed. Protecting clears the undo history, as in Excel.
 - **Tables.** When a header, totals or new row moves the cells under a
-  table down, charts and hyperlinks reading them do not follow, and a
+  table down, charts reading them do not follow, and a
   validation rule across the moved cells is not split. Where the table is
   to move down for its header row and a merged cell lies across its
   columns below, zcel refuses where Excel unmerges it. Insert Cells from

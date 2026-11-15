@@ -127,7 +127,12 @@ impl GridState {
         if change.validation.is_some() {
             return Some(VALIDATION);
         }
-        if change.links.is_some() && !p.insert_hyperlinks {
+        if !p.insert_hyperlinks
+            && change
+                .links
+                .as_ref()
+                .is_some_and(|before| before.adds_to(&self.book, sheet))
+        {
             return Some(LINKS);
         }
         if (change.notes.is_some() || change.drawings.is_some() || change.sparklines.is_some())

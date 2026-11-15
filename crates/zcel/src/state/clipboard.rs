@@ -1,6 +1,6 @@
 //! Copy, cut and paste: what a copy remembers (inputs, values, styles,
-//! number formats, merges, validation, notes, sparklines and column
-//! widths), pasting it
+//! number formats, merges, validation, notes, sparklines, hyperlinks and
+//! column widths), pasting it
 //! whole or in part (Paste Special), tiling it over a larger selection,
 //! and moving the references of a cut along with its cells.
 
@@ -9,10 +9,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
-    Axis, CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, Note,
-    NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule, delimited,
+    Axis, CellRange, CellRef, CellStyle, CellValue, Hyperlink, LineEdit, MAX_COLS, MAX_ROWS,
+    MergeError, Note, NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule, delimited,
 };
 
+use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
@@ -56,6 +57,8 @@ pub struct Clip {
     /// The name of the sheet copied from as it was then, which the
     /// sparklines' ranges name.
     pub(super) sheet_name: String,
+    /// The hyperlinks on the copied cells, each cut to them.
+    pub(super) links: Vec<(CellRange, Hyperlink)>,
 }
 
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
@@ -97,6 +100,7 @@ impl Clip {
             notes: Vec::new(),
             sparklines: Vec::new(),
             sheet_name: String::new(),
+            links: Vec::new(),
         }
     }
 
@@ -165,6 +169,11 @@ impl Clip {
             // Excel will not paste sparklines turned.
             sparklines: Vec::new(),
             sheet_name: self.sheet_name.clone(),
+            links: self
+                .links
+                .iter()
+                .map(|(r, l)| (CellRange::new(flip(r.start), flip(r.end)), l.clone()))
+                .collect(),
         }
     }
 }
@@ -242,7 +251,8 @@ impl PasteWhat {
         matches!(self, Self::All)
     }
 
-    /// Notes and sparklines come only with everything, as in Excel.
+    /// Notes, sparklines and hyperlinks come only with everything, as in
+    /// Excel.
     fn objects(self) -> bool {
         matches!(self, Self::All)
     }
@@ -484,6 +494,7 @@ impl GridState {
             notes: book.notes_in(sheet, source),
             sparklines: book.sparkline_groups_in(sheet, source),
             sheet_name: book.sheet_name(sheet).to_owned(),
+            links: book.links_in(sheet, source),
         });
         text
     }
@@ -524,13 +535,37 @@ impl GridState {
             return result.map_err(|_| MergeError::PartOfMerge);
         }
         let s = self.selection();
+        let undo_len = self.undo.len();
+        // Links move as Excel moves them with the cells, not as the cut
+        // and paste below would move them.
+        let (links, refusals) = (LinkStep::capture(self), self.refusal_count());
+        let (edit, lanes) = match (axis, insert) {
+            (Axis::Rows, true) => (
+                LineEdit::insert(axis, s.start.row, s.rows()),
+                (s.start.col, s.end.col),
+            ),
+            (Axis::Rows, false) => (
+                LineEdit::delete(axis, s.start.row, s.rows()),
+                (s.start.col, s.end.col),
+            ),
+            (Axis::Cols, true) => (
+                LineEdit::insert(axis, s.start.col, s.cols()),
+                (s.start.row, s.end.row),
+            ),
+            (Axis::Cols, false) => (
+                LineEdit::delete(axis, s.start.col, s.cols()),
+                (s.start.row, s.end.row),
+            ),
+        };
         let Some(used) = self.book.used_range(self.sheet) else {
             if !insert {
                 self.delete();
             }
+            if self.refusal_count() == refusals {
+                self.shift_links_in_lanes(links, undo_len, &edit, lanes);
+            }
             return Ok(());
         };
-        let undo_len = self.undo.len();
         let saved = self.clip.take();
         // The block that moves: everything in the selection's lanes from
         // the selection (insert) or just past it (delete) to the data's end.
@@ -591,6 +626,9 @@ impl GridState {
         self.select(s.start, false);
         self.select(s.end, true);
         self.merge_changes_since(undo_len);
+        if result.is_ok() && self.refusal_count() == refusals {
+            self.shift_links_in_lanes(links, undo_len, &edit, lanes);
+        }
         result
     }
 
@@ -844,6 +882,9 @@ impl GridState {
     /// notes in the pasted area go, unless blanks are skipped and nothing
     /// lands on them, and so do its sparklines; a cut moves the notes and
     /// sparklines of its cells, and sparklines anywhere reading them follow.
+    /// Hyperlinks come as Excel brings them (see
+    /// [`zcel_core::Book::paste_links`] and [`zcel_core::Book::move_links`]),
+    /// but not onto a protected sheet that does not allow inserting them.
     /// Text from elsewhere brings none and leaves the cells' own.
     fn paste_objects(
         &mut self,
@@ -853,12 +894,18 @@ impl GridState {
         special: &PasteSpecial,
         undo_len: usize,
     ) {
-        if clip.sheet.is_none() && clip.notes.is_empty() && clip.sparklines.is_empty() {
+        if clip.sheet.is_none()
+            && clip.notes.is_empty()
+            && clip.sparklines.is_empty()
+            && clip.links.is_empty()
+        {
             return;
         }
         let sheet = self.sheet;
         let notes = NoteStep::capture(self);
         let sparklines = self.book.sparkline_snapshot();
+        let links = LinkStep::capture(self);
+        let may_link = self.may_insert_links();
         match clip.sheet {
             Some(from) if clip.cut => {
                 let moved = self.book.take_notes(from, clip.source);
@@ -870,6 +917,9 @@ impl GridState {
                     .paste_notes(sheet, dest, &moved, &[delta], false, false);
                 self.book
                     .move_sparklines(from, clip.source, sheet, dest.start);
+                if may_link {
+                    self.book.move_links(from, clip.source, sheet, dest.start);
+                }
             }
             from => {
                 let offsets: Vec<(i64, i64)> = origins
@@ -889,6 +939,9 @@ impl GridState {
                     special.skip_blanks,
                     true,
                 );
+                let pasted = if may_link { &clip.links[..] } else { &[] };
+                self.book
+                    .paste_links(sheet, dest, pasted, &offsets, special.skip_blanks, None);
                 if from.is_some() {
                     self.book.paste_sparklines(
                         sheet,
@@ -902,6 +955,7 @@ impl GridState {
         }
         self.record_notes(notes, undo_len);
         self.record_sparklines_since(sparklines, undo_len);
+        self.record_links(links, undo_len);
     }
 
     /// The inputs a paste writes: each tile's cells placed from its
@@ -1356,6 +1410,136 @@ mod tests {
         s.undo();
         assert_eq!(note(&s, "A3").as_deref(), Some("First"));
         assert_eq!(sparklines(&s)[0][0].0, "D3");
+    }
+
+    /// The current sheet's links as `range->address`, in order.
+    fn links(s: &GridState) -> Vec<String> {
+        let mut out: Vec<String> = s
+            .book
+            .hyperlinks(s.sheet())
+            .iter()
+            .map(|(r, l)| {
+                let host = l.target.address();
+                let host = host.trim_start_matches("https://").trim_end_matches('/');
+                if r.is_single() {
+                    format!("{}->{host}", r.start)
+                } else {
+                    format!("{}:{}->{host}", r.start, r.end)
+                }
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn link(s: &mut GridState, cells: &str, host: &str) {
+        let (a, b) = cells.split_once(':').unwrap_or((cells, cells));
+        select(s, a, b);
+        s.set_hyperlink(&format!("https://{host}/"), None).unwrap();
+    }
+
+    #[test]
+    fn a_paste_brings_hyperlinks_and_paste_special_leaves_them_as_excel_does() {
+        let mut s = state();
+        s.set_cell(at("A1"), "a").unwrap();
+        s.set_cell(at("A2"), "b").unwrap();
+        for (cells, host) in [("A1", "a"), ("C1", "c1"), ("C2", "c2"), ("C3", "c3")] {
+            link(&mut s, cells, host);
+        }
+        select(&mut s, "A1", "A2");
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+        s.select(at("C1"), false);
+        s.paste(None);
+        // C2's link goes with the unlinked A2 pasted on it; C3's stays.
+        assert_eq!(links(&s), ["A1->a", "C1->a", "C3->c3"]);
+
+        // One undo takes the paste back, links and all.
+        s.undo();
+        assert_eq!(links(&s), ["A1->a", "C1->c1", "C2->c2", "C3->c3"]);
+        s.redo();
+        assert_eq!(links(&s), ["A1->a", "C1->a", "C3->c3"]);
+
+        // Saved and opened again, they are where they were pasted.
+        let path =
+            std::env::temp_dir().join(format!("zcel-paste-links-{}.xlsx", std::process::id()));
+        zcel_io::save(&s.book, s.sheet(), &path).unwrap();
+        let again = zcel_io::load(&path).unwrap().book;
+        let _ = std::fs::remove_file(&path);
+        let sheet = again.first_sheet();
+        assert_eq!(
+            again
+                .hyperlink_at(sheet, at("C1"))
+                .map(|l| l.target.address()),
+            Some("https://a/".into())
+        );
+        assert_eq!(again.hyperlink_at(sheet, at("C2")), None);
+
+        // Turned, the links turn too.
+        s.select(at("E1"), false);
+        s.try_paste_from(clip.clone(), None, &PasteSpecial::transposed())
+            .unwrap();
+        assert_eq!(links(&s), ["A1->a", "C1->a", "C3->c3", "E1->a"]);
+
+        // Values, formats and the rest bring none and leave those there.
+        for special in [PasteSpecial::values(), PasteSpecial::formats()] {
+            s.select(at("C3"), false);
+            s.try_paste_from(clip.clone(), None, &special).unwrap();
+            assert_eq!(links(&s), ["A1->a", "C1->a", "C3->c3", "E1->a"]);
+        }
+
+        // On another sheet they come as they are.
+        s.add_sheet();
+        s.select(at("B2"), false);
+        s.try_paste_from(clip, None, &PasteSpecial::default())
+            .unwrap();
+        assert_eq!(links(&s), ["B2->a"]);
+    }
+
+    #[test]
+    fn a_cut_drag_and_insert_or_delete_cells_move_hyperlinks_with_their_cells() {
+        let mut s = state();
+        s.set_cell(at("A1"), "a").unwrap();
+        s.set_cell(at("A2"), "b").unwrap();
+        link(&mut s, "A1", "a");
+        link(&mut s, "C2", "c2");
+        select(&mut s, "A1", "A2");
+        s.copy(true).unwrap();
+        s.select(at("C1"), false);
+        s.paste(None);
+        assert_eq!(links(&s), ["C1->a"], "C2's is pasted over");
+        s.undo();
+        assert_eq!(links(&s), ["A1->a", "C2->c2"]);
+
+        // Dragged, the link goes along.
+        s.select(at("A1"), false);
+        s.move_selection(at("B5"), false).unwrap();
+        assert_eq!(links(&s), ["B5->a", "C2->c2"]);
+
+        // Insert Cells moves the links in the moving column, and leaves
+        // one reaching out of it where it is, as Excel does; Delete Cells
+        // brings them back, and takes the link of a deleted cell.
+        link(&mut s, "B9:C9", "bc9");
+        select(&mut s, "B2", "B3");
+        s.shift_cells(true, Axis::Rows).unwrap();
+        assert_eq!(links(&s), ["B7->a", "B9:C9->bc9", "C2->c2"]);
+        select(&mut s, "B2", "B3");
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert_eq!(links(&s), ["B5->a", "B9:C9->bc9", "C2->c2"]);
+        s.undo();
+        assert_eq!(links(&s), ["B7->a", "B9:C9->bc9", "C2->c2"]);
+        select(&mut s, "A7", "B7");
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert_eq!(links(&s), ["B9:C9->bc9", "C2->c2"]);
+        s.undo();
+        assert_eq!(links(&s), ["B7->a", "B9:C9->bc9", "C2->c2"]);
+
+        // Shifting right and left moves them along the row.
+        select(&mut s, "A7", "A7");
+        s.shift_cells(true, Axis::Cols).unwrap();
+        assert_eq!(links(&s), ["B9:C9->bc9", "C2->c2", "C7->a"]);
+        s.shift_cells(false, Axis::Cols).unwrap();
+        assert_eq!(links(&s), ["B7->a", "B9:C9->bc9", "C2->c2"]);
     }
 
     #[test]

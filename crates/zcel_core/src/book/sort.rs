@@ -100,6 +100,8 @@ pub struct SortUndo {
     validations: Vec<super::ValidationRule>,
     /// The notes of those rows inside the range, as they were.
     notes: Vec<(CellRef, Note)>,
+    /// The sheet's links, as they were.
+    links: Vec<(CellRange, super::Hyperlink)>,
 }
 
 impl SortUndo {
@@ -281,6 +283,7 @@ impl Book {
             .collect();
         cell_styles.sort_unstable_by_key(|(at, _)| *at);
         let validations = grid.validations.to_vec();
+        let links = grid.links.to_vec();
         let notes: Vec<(CellRef, Note)> = grid
             .notes
             .iter()
@@ -351,6 +354,7 @@ impl Book {
                 })
                 .collect();
             super::validation::sort_rows(grid, cols, &moved, &dest);
+            super::links::sort_rows(grid, cols, &dest);
             // Notes move with their cells, as in Excel; sparklines stay
             // where they are, reading the same cells, as in Excel too.
             for (at, _) in &notes {
@@ -379,6 +383,7 @@ impl Book {
             cell_styles,
             validations,
             notes,
+            links,
         })
     }
 
@@ -397,6 +402,7 @@ impl Book {
             cell_styles,
             validations,
             notes,
+            links,
         } = undo;
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
@@ -424,6 +430,7 @@ impl Book {
             grid.cell_styles.retain(|at, _| !in_rows(at));
             grid.cell_styles.extend(cell_styles);
             grid.validations = validations.into();
+            grid.links = links.into();
             grid.notes.retain(|at, _| !in_rows(at));
             grid.notes.extend(notes);
         }
@@ -853,6 +860,38 @@ mod tests {
         assert_eq!(text(&b, "B3").as_deref(), Some("five"));
         assert_eq!(text(&b, "A3"), None);
         assert_eq!(b.notes(S).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn links_in_one_row_move_with_it_and_the_rest_stay_as_in_excel() {
+        use crate::Hyperlink;
+        let mut b = book(&[("A1", "3"), ("A2", "9"), ("A3", "5"), ("A4", "1")]);
+        for (cells, to) in [
+            ("B1", "one"),
+            ("B3:C3", "three"),
+            ("C1:C2", "rows"),
+            ("C4:D4", "out"),
+            ("E2", "beside"),
+        ] {
+            b.set_hyperlink(S, range(cells), Hyperlink::to(&format!("https://{to}/")));
+        }
+        let before = b.link_snapshot();
+        let undo = b
+            .sort(S, range("A1:C4"), &[SortKey::descending(0)])
+            .unwrap();
+        assert_eq!(column(&b, "A", 1..=4), ["9", "5", "3", "1"]);
+        let to = |b: &Book, cell: &str| b.hyperlink_at(S, at(cell)).map(|l| l.target.address());
+        // Rows 1 and 3 went to 3 and 2; a link over two rows, or reaching
+        // out of the range, stays, as in Excel.
+        assert_eq!(to(&b, "B3").as_deref(), Some("https://one/"));
+        assert_eq!(to(&b, "B2").as_deref(), Some("https://three/"));
+        assert_eq!(to(&b, "C2").as_deref(), Some("https://three/"));
+        assert_eq!(to(&b, "C1").as_deref(), Some("https://rows/"));
+        assert_eq!(to(&b, "D4").as_deref(), Some("https://out/"));
+        assert_eq!(to(&b, "E2").as_deref(), Some("https://beside/"));
+        assert_eq!(to(&b, "B1"), None);
+        b.undo_sort(undo);
+        assert_eq!(b.link_snapshot(), before);
     }
 
     #[test]

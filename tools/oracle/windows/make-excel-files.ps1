@@ -22,6 +22,9 @@
 #   sparkline-dates.xlsx  sparklines spaced by date, and a group with every option
 #   filters.xlsx       AutoFilter conditions of every kind, one per sheet
 #   rich-runs.xlsx     rich text runs sized, raised and lowered, rows fitted
+#   links-src.xlsx     hyperlinks on cells, and links-edited.xlsx the same after
+#                      Excel sorted, pasted, filled, cut, inserted and deleted
+#                      cells, cleared and filled a series over them
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -784,4 +787,41 @@ $s.Rows('1:13').AutoFit() | Out-Null
 $wb.SaveAs("$Out\rich-runs.xlsx", 51)
 $wb.Close($false)
 "rich-runs.xlsx"
+
+# ---- Hyperlinks moved with their cells ---------------------------------
+# Links on single cells, on two rows of a column and to a place in the
+# workbook, then what Excel does with them: a sort, a paste, Paste Values,
+# Fill Down, a cut, Insert and Delete Cells, a transposed paste, Clear
+# Contents and a series filled by the handle. links-src.xlsx is before,
+# links-edited.xlsx after.
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Links'
+$vals = 3, 9, 5, 1, 7, 2
+for ($i = 0; $i -lt 6; $i++) {
+    $s.Cells($i + 1, 1).Value2 = $vals[$i]; $s.Cells($i + 1, 2).Value2 = "r$($i + 1)"
+}
+$s.Range('C1').Value2 = 'c'; $s.Range('N1').Value2 = 1; $s.Range('N2').Value2 = 2
+$null = $s.Hyperlinks.Add($s.Range('B1'), 'https://one.example/')
+$null = $s.Hyperlinks.Add($s.Range('B3'), '', 'Links!H1')
+$null = $s.Hyperlinks.Add($s.Range('A5'), 'https://five.example/')
+$null = $s.Hyperlinks.Add($s.Range('B6'), 'https://six.example/')
+$null = $s.Hyperlinks.Add($s.Range('C1:C2'), 'https://c.example/')
+$null = $s.Hyperlinks.Add($s.Range('D2'), 'https://d.example/')
+$null = $s.Hyperlinks.Add($s.Range('N1'), 'https://n.example/')
+$wb.SaveAs("$Out\links-src.xlsx", 51)
+$null = $s.Range('A1:C6').Sort($s.Range('A1'), 2)
+$null = $s.Range('A2:B3').Copy($s.Range('F1'))
+$null = $s.Range('B3:B5').Copy(); $null = $s.Range('H1').PasteSpecial(-4163)
+$x.CutCopyMode = 0
+$null = $s.Range('F1:F4').FillDown()
+$null = $s.Range('A4:B5').Cut($s.Range('J10'))
+$null = $s.Range('B2').Insert(-4121)
+$null = $s.Range('A1').Delete(-4162)
+$null = $s.Range('A1:B1').Copy(); $null = $s.Range('P1').PasteSpecial(-4104, -4142, $false, $true)
+$x.CutCopyMode = 0
+$null = $s.Range('F3').ClearContents()
+$null = $s.Range('N1:N2').AutoFill($s.Range('N1:N6'), 0)
+$wb.SaveAs("$Out\links-edited.xlsx", 51)
+$wb.Close($false)
+"links-src.xlsx, links-edited.xlsx"
 $x.Quit()
