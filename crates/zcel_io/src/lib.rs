@@ -1407,7 +1407,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
                     let written =
                         arrays::write_formula(book, sheet, at, src, worksheet, &mut format_of)?;
                     if let Some(text) = written {
-                        shared.add(at, &text);
+                        shared.add(at, &text, book.is_shared_formula(sheet, at));
                     }
                 }
                 _ => match value {
@@ -2004,9 +2004,11 @@ mod tests {
                 at(&format!("C{r}")),
                 format!("=IF(B{r}>50,\"big\",\"small\")"),
             ));
+            // Excel refuses shared formulas that name a sheet.
+            edits.push((s, at(&format!("D{r}")), format!("=Sheet1!A{r}+1")));
         }
         book.apply(&edits);
-        assert_eq!(book.shared_formula_cells(s), 99);
+        assert_eq!(book.shared_formula_cells(s), 149);
         save(&book, s, &path).unwrap();
 
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
@@ -2019,18 +2021,19 @@ mod tests {
         assert!(xml.contains(r#"<f t="shared" ref="C1:C50" si="1">"#));
         assert!(xml.contains(r#"<f t="shared" ref="B21:B50" si="2">A21*2+SUM($A$1:A21)</f>"#));
         assert!(xml.contains("<f>A20*3</f>"));
+        assert!(xml.contains("<f>Sheet1!A2+1</f>"));
         assert_eq!(xml.matches(r#"<f t="shared" si="#).count(), 18 + 49 + 29);
 
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         for r in 1..=50 {
-            for c in ["A", "B", "C"] {
+            for c in ["A", "B", "C", "D"] {
                 let cell = at(&format!("{c}{r}"));
                 assert_eq!(loaded.input(s, cell), book.input(s, cell), "{cell}");
                 assert_eq!(loaded.display(s, cell), book.display(s, cell), "{cell}");
             }
         }
-        assert_eq!(loaded.shared_formula_cells(s), 99, "read back as copies");
+        assert_eq!(loaded.shared_formula_cells(s), 149, "read back as copies");
     }
 
     #[test]

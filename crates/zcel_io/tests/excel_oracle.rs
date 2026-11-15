@@ -1142,8 +1142,10 @@ fn write_files_for_excel() {
     let out = out_dir();
 
     // Filled columns, written as shared formulas: relative, mixed and
-    // absolute references, another sheet, text results, a row inserted
-    // inside the run and a copy typed over in the middle.
+    // absolute references, whole columns, text results, a row inserted
+    // inside the run and a copy typed over in the middle. The column
+    // reading another sheet is written out in full (Excel refuses a
+    // shared formula that names a sheet).
     let mut book = Book::new();
     let s = book.first_sheet();
     let data = book.add_sheet(Some("Data 2"), None).unwrap();
@@ -1158,6 +1160,7 @@ fn write_files_for_excel() {
             format!("=IF(B{r}>100,\"big\",\"small\")"),
         ));
         edits.push((s, CellRef::new(r - 1, 4), format!("='Data 2'!A{r}+A$1")));
+        edits.push((s, CellRef::new(r - 1, 5), format!("=$A{r}+A$1-SUM(A:A)")));
         edits.push((data, CellRef::new(r - 1, 0), (r * 10).to_string()));
     }
     book.apply(&edits);

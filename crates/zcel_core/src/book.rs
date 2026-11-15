@@ -1047,6 +1047,14 @@ impl Book {
         })
     }
 
+    /// Whether the formula in a cell shares its tree with copies of it
+    /// beside it (see `book/copies.rs`), and so reads only plain cells
+    /// and ranges.
+    pub fn is_shared_formula(&self, sheet: SheetId, at: CellRef) -> bool {
+        self.cell(Addr { sheet, at })
+            .is_some_and(|c| matches!(c.content, Content::Copy(_)))
+    }
+
     pub fn has_formulas(&self, sheet: SheetId) -> bool {
         self.grid(sheet)
             .is_some_and(|g| g.cells.values().any(|c| c.formula().is_some()))

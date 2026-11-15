@@ -8,6 +8,10 @@
 //! Runs are found from the text written, as the cells are written row by
 //! row, so a run is shared exactly when each cell's text is what copying
 //! the first one there writes (see [`zcel_core::formula::shift_references`]).
+//! Only formulas the book shares between copies, which read plain cells
+//! and ranges, are written so, and not those naming a sheet: Excel 365
+//! refuses to open a file whose shared formula reads another sheet, or
+//! names its own.
 
 use std::collections::HashMap;
 
@@ -35,9 +39,11 @@ pub(crate) struct Runs {
 impl Runs {
     /// Notes the formula written as `text` (in file form, without `=`) in
     /// `at`, cells coming row by row. Only formulas written plainly, not
-    /// as arrays, count.
-    pub fn add(&mut self, at: CellRef, text: &str) {
+    /// as arrays, count, and only those `shared` in the book can be part
+    /// of a run.
+    pub fn add(&mut self, at: CellRef, text: &str, shared: bool) {
         if let Some((first, src, last)) = self.open.get_mut(&at.col)
+            && shared
             && *last + 1 == at.row
             && may_be_copy(src, text)
             && shift_references_checked(src, i64::from(at.row - first.row), 0).as_deref()
@@ -49,7 +55,7 @@ impl Runs {
         if let Some(open) = self.open.remove(&at.col) {
             self.close(open);
         }
-        if shareable(text) {
+        if shared && shareable(text) {
             self.open.insert(at.col, (at, text.to_owned(), at.row));
         }
     }
@@ -72,11 +78,12 @@ impl Runs {
     }
 }
 
-/// Whether formula text can head a shared formula. Table and external
-/// references (anything in brackets) stay written out in full, as do
-/// formulas too long for a shared formula's text.
+/// Whether formula text can head a shared formula. References naming a
+/// sheet (anything with a `!`), table and external references (anything
+/// in brackets) stay written out in full, as do formulas too long for a
+/// shared formula's text.
 fn shareable(text: &str) -> bool {
-    !text.contains('[') && text.len() < 8192
+    !text.contains(['!', '[']) && text.len() < 8192
 }
 
 /// Worksheet XML with each run's formulas written as one shared formula.
@@ -192,8 +199,10 @@ mod tests {
             ("B7", "A7*3"),
             ("D1", "Sales[@Q1]"),
             ("D2", "Sales[@Q1]"),
+            ("E1", "Other!A1"),
+            ("E2", "Other!A2"),
         ] {
-            runs.add(at(cell), text);
+            runs.add(at(cell), text, true);
         }
         let first_last = |r: &Run| (r.first.to_string(), r.last_row + 1);
         let found: Vec<_> = runs.finish().iter().map(first_last).collect();
