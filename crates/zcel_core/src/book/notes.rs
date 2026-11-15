@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use super::{Book, Grid};
-use crate::{CellRef, LineEdit, SheetId};
+use crate::{CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
 
 /// Who a threaded comment is by, as the workbook's list of persons has
 /// them.
@@ -83,6 +83,47 @@ impl Note {
             ..Self::default()
         }
     }
+
+    /// The note as a copy of it is pasted: a threaded comment gets fresh
+    /// ids for itself, its replies and its mentions, as Excel gives the
+    /// copy of a thread, since a file may not hold one id twice. A note
+    /// is copied as it is.
+    pub fn copied(&self) -> Self {
+        let mut copy = self.clone();
+        if copy.threaded {
+            copy.meta.fresh_ids();
+            for reply in &mut copy.replies {
+                reply.meta.fresh_ids();
+            }
+        }
+        copy
+    }
+}
+
+impl CommentMeta {
+    fn fresh_ids(&mut self) {
+        self.id = Some(new_comment_id());
+        self.kept = fresh_mention_ids(&self.kept);
+    }
+}
+
+/// Unmodelled comment XML with each `mentionId` given a fresh GUID.
+fn fresh_mention_ids(kept: &str) -> String {
+    const ATTR: &str = "mentionId=\"";
+    let mut out = String::with_capacity(kept.len());
+    let mut rest = kept;
+    while let Some(i) = rest.find(ATTR) {
+        let (head, tail) = rest.split_at(i + ATTR.len());
+        out.push_str(head);
+        let Some(end) = tail.find('"') else {
+            rest = tail;
+            break;
+        };
+        out.push_str(&new_comment_id());
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A fresh GUID in braces, as Excel writes comment and person ids.
@@ -383,6 +424,66 @@ impl Book {
         )
     }
 
+    /// The notes on the cells of `range`, for a copy.
+    pub fn notes_in(&self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, Note)> {
+        let Some(notes) = self.notes(sheet) else {
+            return Vec::new();
+        };
+        let last = CellRef::new(range.end.row, u32::MAX);
+        notes
+            .range(CellRef::new(range.start.row, 0)..=last)
+            .filter(|(at, _)| range.contains_col(at.col))
+            .map(|(at, note)| (*at, note.clone()))
+            .collect()
+    }
+
+    /// Takes the notes off the cells of `range`, returning them, for a
+    /// cut.
+    pub fn take_notes(&mut self, sheet: SheetId, range: CellRange) -> Vec<(CellRef, Note)> {
+        let notes = self.notes_in(sheet, range);
+        if let Some(grid) = self.grid_mut(sheet) {
+            for (at, _) in &notes {
+                grid.notes.remove(at);
+            }
+        }
+        notes
+    }
+
+    /// Pastes `notes` into `dest`, once for each of `offsets` (rows and
+    /// columns from where each note was): as Excel's Paste does, the notes
+    /// in `dest` go first, unless `skip_blanks` keeps those where nothing
+    /// lands on them. With `copy`, each threaded comment pasted is a new
+    /// one (see [`Note::copied`]); a cut keeps them as they were.
+    pub fn paste_notes(
+        &mut self,
+        sheet: SheetId,
+        dest: CellRange,
+        notes: &[(CellRef, Note)],
+        offsets: &[(i64, i64)],
+        skip_blanks: bool,
+        copy: bool,
+    ) {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return;
+        };
+        if !skip_blanks {
+            grid.notes.retain(|at, _| !dest.contains(*at));
+        }
+        for &(rows, cols) in offsets {
+            for (at, note) in notes {
+                let (row, col) = (i64::from(at.row) + rows, i64::from(at.col) + cols);
+                let (Ok(row), Ok(col)) = (u32::try_from(row), u32::try_from(col)) else {
+                    continue;
+                };
+                if row >= MAX_ROWS || col >= MAX_COLS {
+                    continue;
+                }
+                let note = if copy { note.copied() } else { note.clone() };
+                grid.notes.insert(CellRef::new(row, col), note);
+            }
+        }
+    }
+
     /// Puts back notes from a snapshot, returning the ones they replaced.
     pub fn restore_notes(&mut self, snapshot: NoteSnapshot) -> NoteSnapshot {
         let current = self.note_snapshot();
@@ -467,6 +568,90 @@ mod tests {
         });
         book.set_note(S, at("C1"), Some(thread));
         assert!(book.has_threaded_comments(S));
+    }
+
+    #[test]
+    fn pasted_notes_replace_those_where_they_land_and_threads_are_new() {
+        let mut book = Book::new();
+        let mut thread = Note::new("Why?", Some("Ada"));
+        thread.threaded = true;
+        thread.meta.id = Some("{T}".into());
+        thread.meta.kept =
+            r#"<mentions><mention mentionId="{M}" startIndex="0" length="2"/></mentions>"#.into();
+        thread.replies.push(Reply {
+            text: "Because.".into(),
+            meta: CommentMeta {
+                id: Some("{R}".into()),
+                ..CommentMeta::default()
+            },
+            ..Reply::default()
+        });
+        book.set_note(S, at("A1"), Some(Note::new("Plain", Some("Ada"))));
+        book.set_note(S, at("B1"), Some(thread));
+        for cell in ["A3", "C3", "D4"] {
+            book.set_note(S, at(cell), Some(Note::new(cell, None)));
+        }
+        let copied = book.notes_in(S, CellRange::new(at("A1"), at("C1")));
+        assert_eq!(copied.len(), 2);
+
+        // Pasted on A3:C3: what was there goes, C3's too, but not D4's.
+        book.paste_notes(
+            S,
+            CellRange::new(at("A3"), at("C3")),
+            &copied,
+            &[(2, 0)],
+            false,
+            true,
+        );
+        let texts = |book: &Book| -> Vec<(String, String)> {
+            book.notes(S)
+                .unwrap()
+                .iter()
+                .map(|(at, n)| (at.to_string(), n.text.clone()))
+                .collect()
+        };
+        assert_eq!(
+            texts(&book)[2..],
+            [
+                ("A3".to_owned(), "Plain".to_owned()),
+                ("B3".to_owned(), "Why?".to_owned()),
+                ("D4".to_owned(), "D4".to_owned()),
+            ]
+        );
+        let copy = book.note_at(S, at("B3")).unwrap();
+        let ids = |n: &Note| (n.meta.id.clone(), n.replies[0].meta.id.clone());
+        assert_ne!(ids(copy), (Some("{T}".into()), Some("{R}".into())));
+        assert_ne!(copy.meta.id, copy.replies[0].meta.id);
+        assert!(!copy.meta.kept.contains("{M}") && copy.meta.kept.contains("startIndex=\"0\""));
+        assert_eq!(copy.replies[0].text, "Because.");
+
+        // Skipping blanks keeps the notes nothing lands on.
+        book.paste_notes(
+            S,
+            CellRange::new(at("B4"), at("D4")),
+            &copied,
+            &[(3, 0)],
+            true,
+            true,
+        );
+        assert_eq!(book.note_at(S, at("D4")).unwrap().text, "D4");
+        assert_eq!(book.note_at(S, at("A4")).unwrap().text, "Plain");
+
+        // A cut takes them off and keeps a thread as it was.
+        let moved = book.take_notes(S, CellRange::new(at("A1"), at("B1")));
+        assert!(book.note_at(S, at("B1")).is_none());
+        book.paste_notes(
+            S,
+            CellRange::new(at("A9"), at("B9")),
+            &moved,
+            &[(8, 0)],
+            false,
+            false,
+        );
+        assert_eq!(
+            book.note_at(S, at("B9")).unwrap().meta.id.as_deref(),
+            Some("{T}")
+        );
     }
 
     #[test]

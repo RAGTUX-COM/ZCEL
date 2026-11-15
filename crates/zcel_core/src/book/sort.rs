@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
 
-use super::{Addr, Book, Cell};
+use super::{Addr, Book, Cell, Note};
 use crate::formula;
 use crate::{
     CellRange, CellRef, CellStyle, CellValue, Color, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
@@ -98,6 +98,8 @@ pub struct SortUndo {
     styles: Vec<(CellRange, StylePatch)>,
     cell_styles: Vec<(CellRef, CellStyle)>,
     validations: Vec<super::ValidationRule>,
+    /// The notes of those rows inside the range, as they were.
+    notes: Vec<(CellRef, Note)>,
 }
 
 impl SortUndo {
@@ -279,6 +281,12 @@ impl Book {
             .collect();
         cell_styles.sort_unstable_by_key(|(at, _)| *at);
         let validations = grid.validations.to_vec();
+        let notes: Vec<(CellRef, Note)> = grid
+            .notes
+            .iter()
+            .filter(|(at, _)| in_moved(at))
+            .map(|(at, n)| (*at, n.clone()))
+            .collect();
 
         let taken: Vec<(CellRef, Cell)> = cells
             .iter()
@@ -343,6 +351,15 @@ impl Book {
                 })
                 .collect();
             super::validation::sort_rows(grid, cols, &moved, &dest);
+            // Notes move with their cells, as in Excel; sparklines stay
+            // where they are, reading the same cells, as in Excel too.
+            for (at, _) in &notes {
+                grid.notes.remove(at);
+            }
+            for (at, note) in &notes {
+                grid.notes
+                    .insert(CellRef::new(dest[&at.row], at.col), note.clone());
+            }
         }
         touched.sort_unstable();
         touched.dedup();
@@ -358,6 +375,7 @@ impl Book {
             styles,
             cell_styles,
             validations,
+            notes,
         })
     }
 
@@ -375,6 +393,7 @@ impl Book {
             styles,
             cell_styles,
             validations,
+            notes,
         } = undo;
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
@@ -402,6 +421,8 @@ impl Book {
             grid.cell_styles.retain(|at, _| !in_rows(at));
             grid.cell_styles.extend(cell_styles);
             grid.validations = validations.into();
+            grid.notes.retain(|at, _| !in_rows(at));
+            grid.notes.extend(notes);
         }
         touched.sort_unstable();
         touched.dedup();
@@ -790,6 +811,45 @@ mod tests {
         assert_eq!(parts, ["D1:D2", "B2:C3"]);
         assert_eq!(permute_layer(range("A1:C3"), (0, 2), &[0, 2], &dest), None);
         assert_eq!(permute_layer(range("E1:E3"), (0, 2), &[0, 2], &dest), None);
+    }
+
+    #[test]
+    fn notes_move_with_their_rows_and_sparklines_stay_as_in_excel() {
+        use crate::{Note, Sparkline, SparklineGroup, SparklineKind};
+        let mut b = book(&[("A1", "3"), ("A2", "9"), ("A3", "5"), ("A4", "1")]);
+        b.set_note(S, at("A1"), Some(Note::new("three", None)));
+        b.set_note(S, at("B3"), Some(Note::new("five", None)));
+        b.set_note(S, at("D1"), Some(Note::new("outside", None)));
+        b.add_sparkline_group(
+            S,
+            SparklineGroup {
+                sparklines: vec![Sparkline {
+                    at: at("C1"),
+                    formula: "Sheet1!A1:B1".to_owned(),
+                }],
+                ..SparklineGroup::new(SparklineKind::Line)
+            },
+        );
+        let sparklines = b.sparkline_snapshot();
+        let undo = b
+            .sort(S, range("A1:C4"), &[SortKey::descending(0)])
+            .unwrap();
+        assert_eq!(column(&b, "A", 1..=4), ["9", "5", "3", "1"]);
+        let text = |b: &Book, cell: &str| b.note_at(S, at(cell)).map(|n| n.text.clone());
+        assert_eq!(text(&b, "A3").as_deref(), Some("three"));
+        assert_eq!(text(&b, "B2").as_deref(), Some("five"));
+        assert_eq!(text(&b, "A1"), None);
+        assert_eq!(
+            text(&b, "D1").as_deref(),
+            Some("outside"),
+            "outside the range"
+        );
+        assert_eq!(b.sparkline_snapshot(), sparklines);
+        b.undo_sort(undo);
+        assert_eq!(text(&b, "A1").as_deref(), Some("three"));
+        assert_eq!(text(&b, "B3").as_deref(), Some("five"));
+        assert_eq!(text(&b, "A3"), None);
+        assert_eq!(b.notes(S).unwrap().len(), 3);
     }
 
     #[test]

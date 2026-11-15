@@ -118,10 +118,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Editing and UI
 
-- **Data-loss risk: sorting and copying.** Hyperlinks, notes and
-  sparklines do not move with their cells when sorted, and are not copied
-  or filled with them. After a sort, a link or note can sit on a different
-  row from the data it described.
+- **Data-loss risk: sorting and copying.** Hyperlinks do not move with
+  their cells when sorted, and are not copied or filled with them. After a
+  sort, a link can sit on a different row from the data it described.
+  Notes and sparklines are copied, cut and sorted as in Excel, but a
+  transposed paste leaves sparklines out (Excel refuses it), and a copy
+  pasted into another window brings no sparklines.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.

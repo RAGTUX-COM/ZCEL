@@ -62,6 +62,10 @@ pull request to build its artefacts regardless.
 
 - Saving a sheet whose notes or threaded comments changed no longer drops
   the pictures in its header or footer.
+- Notes and threaded comments are no longer left behind by copy, cut and
+  paste or by sorting, nor sparklines by copy, cut and paste or fills:
+  they come with their cells as in Excel, sparkline ranges shifting as a
+  copied formula's references do, and each undoes in one step.
 
 ## [0.1.0] - 2026-11-14
 
