@@ -13,13 +13,15 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::array::{Area, Array, MAX_CELLS};
-use super::dynamic::{directed, keeps, unique_key};
+use super::dynamic::{directed, keeps};
+use super::fold::{cmp_text, fold_hash};
 use super::functions::arity;
 use super::lambda::Lambda;
 use super::{Arg, Eval, Result, Value};
-use crate::CellError;
+use crate::{CellError, CellRange, SheetId};
 
 /// What `field_headers` says about the first row of the data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,61 +63,112 @@ struct Node {
     /// root, which holds every row.
     depth: usize,
     parent: usize,
-    /// The values of the field columns the node's rows share.
-    keys: Vec<Value>,
+    /// The first data row met in the node, whose field value labels it: a
+    /// group shows the first value it met (text is grouped ignoring case).
+    /// The root's means nothing.
+    first: u32,
     children: Vec<usize>,
 }
 
 /// The groups of one axis.
+#[derive(Debug)]
 struct Tree {
     nodes: Vec<Node>,
-    /// For each data row, the node it is in at each depth (empty for rows
-    /// left out).
-    path: Vec<Vec<usize>>,
 }
 
 impl Tree {
     /// Groups `rows` by the values of `fields` (columns indexed by data
-    /// row), text ignoring case; a group shows the first values it met.
-    fn new(fields: &[Vec<Value>], rows: &[usize], total_rows: usize) -> Self {
+    /// row), text ignoring case. Also gives, for each of `rows` in turn,
+    /// the node it is in at each depth: `fields.len() + 1` nodes a row.
+    fn new(fields: &[Vec<Value>], rows: &[u32]) -> (Self, Vec<usize>) {
         let mut nodes = vec![Node {
             depth: 0,
             parent: 0,
-            keys: Vec::new(),
+            first: 0,
             children: Vec::new(),
         }];
-        let mut path = vec![Vec::new(); total_rows];
-        let mut index: HashMap<(usize, String), usize> = HashMap::new();
+        let mut path = Vec::with_capacity(rows.len() * (fields.len() + 1));
+        // The children of a node by the hash of their value; those whose
+        // hashes agree are told apart by their values.
+        let mut index: HashMap<(usize, u64), Vec<usize>> = HashMap::new();
         for &r in rows {
             let mut node = 0;
-            let mut p = Vec::with_capacity(fields.len() + 1);
-            p.push(0);
+            path.push(0);
             for field in fields {
-                let value = &field[r];
-                let key = (node, unique_key(std::slice::from_ref(value)));
-                let id = match index.get(&key) {
-                    Some(&id) => id,
+                let value = &field[r as usize];
+                let same = index.entry((node, group_hash(value))).or_default();
+                let found = same
+                    .iter()
+                    .copied()
+                    .find(|&id| same_group(&field[nodes[id].first as usize], value));
+                let id = match found {
+                    Some(id) => id,
                     None => {
                         let id = nodes.len();
-                        let mut keys = nodes[node].keys.clone();
-                        keys.push(value.clone());
                         nodes.push(Node {
                             depth: nodes[node].depth + 1,
                             parent: node,
-                            keys,
+                            first: r,
                             children: Vec::new(),
                         });
                         nodes[node].children.push(id);
-                        index.insert(key, id);
+                        same.push(id);
                         id
                     }
                 };
-                p.push(id);
+                path.push(id);
                 node = id;
             }
-            path[r] = p;
         }
-        Self { nodes, path }
+        (Self { nodes }, path)
+    }
+
+    /// The values of the field columns each node's rows share, read from
+    /// `fields` at the first rows of the node and its parents.
+    fn keys(&self, eval: &Eval<'_>, fields: Option<&Area>) -> Vec<Vec<Value>> {
+        let mut out: Vec<Vec<Value>> = Vec::with_capacity(self.nodes.len());
+        for node in &self.nodes {
+            let keys = match (node.depth, fields) {
+                (0, _) | (_, None) => Vec::new(),
+                (depth, Some(area)) => {
+                    let mut keys = Vec::with_capacity(depth);
+                    // Parents come before their children.
+                    keys.extend_from_slice(&out[node.parent]);
+                    keys.push(eval.area_get(area, node.first, (depth - 1) as u32));
+                    keys
+                }
+            };
+            out.push(keys);
+        }
+        out
+    }
+}
+
+/// A hash of a field value that values in the same group share: text
+/// ignoring case, `-0` as `0`.
+fn group_hash(v: &Value) -> u64 {
+    let (kind, bits) = match v {
+        Value::Blank => (0, 0),
+        Value::Number(n) => (1, (n + 0.).to_bits()),
+        Value::Text(t) => (2, fold_hash(t)),
+        Value::Bool(b) => (3, u64::from(*b)),
+        Value::Error(e) => (4, *e as u64),
+        Value::Array(_) | Value::Lambda(_) => (5, 0),
+    };
+    bits.rotate_left(3) ^ kind
+}
+
+/// Whether two field values put their rows in the same group: equal, text
+/// ignoring case, as UNIQUE compares them.
+fn same_group(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Blank, Value::Blank) => true,
+        (Value::Number(x), Value::Number(y)) => (x + 0.).to_bits() == (y + 0.).to_bits(),
+        (Value::Text(x), Value::Text(y)) => cmp_text(x, y).is_eq(),
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Error(x), Value::Error(y)) => x == y,
+        (Value::Array(_) | Value::Lambda(_), Value::Array(_) | Value::Lambda(_)) => true,
+        _ => false,
     }
 }
 
@@ -123,16 +176,22 @@ impl Tree {
 /// any, in order: every cell of the output, and every set of values a cell
 /// may be relative to. Node 0 of a tree, the root, holds every row, so
 /// `(id, 0)` is all the rows of row node `id`, and `(0, 0)` all the rows.
-struct Buckets(HashMap<(usize, usize), Vec<usize>>);
+#[derive(Debug)]
+struct Buckets(HashMap<(usize, usize), Vec<u32>>);
 
 impl Buckets {
     /// One pass over the rows: each lands in a bucket for every pair of
-    /// the nodes it is in on either axis.
-    fn new(rows: &[usize], row_tree: &Tree, col_tree: &Tree) -> Self {
-        let mut map: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-        for &r in rows {
-            for &rn in &row_tree.path[r] {
-                for &cn in &col_tree.path[r] {
+    /// the nodes it is in on either axis (`row_path` and `col_path` as
+    /// [`Tree::new`] gives them).
+    fn new(rows: &[u32], row_path: &[usize], col_path: &[usize]) -> Self {
+        let mut map: HashMap<(usize, usize), Vec<u32>> = HashMap::new();
+        if rows.is_empty() {
+            return Self(map);
+        }
+        let (rw, cw) = (row_path.len() / rows.len(), col_path.len() / rows.len());
+        for (i, &r) in rows.iter().enumerate() {
+            for &rn in &row_path[i * rw..(i + 1) * rw] {
+                for &cn in &col_path[i * cw..(i + 1) * cw] {
                     map.entry((rn, cn)).or_default().push(r);
                 }
             }
@@ -140,8 +199,221 @@ impl Buckets {
         Self(map)
     }
 
-    fn get(&self, row_node: usize, col_node: usize) -> &[usize] {
+    fn get(&self, row_node: usize, col_node: usize) -> &[u32] {
         self.0.get(&(row_node, col_node)).map_or(&[], Vec::as_slice)
+    }
+
+    /// How many rows all buckets hold.
+    fn len(&self) -> usize {
+        self.0.values().map(Vec::len).sum()
+    }
+}
+
+/// How the data rows of a GROUPBY or PIVOTBY fall into groups on both
+/// axes: everything about its groups but their values, which are read
+/// from the field columns at each group's first row. Shared through the
+/// [`GroupCache`] by every call over the same field ranges and rows.
+#[derive(Debug)]
+pub(super) struct Grouping {
+    /// The data rows grouped: those after the headers the filter keeps.
+    rows: Vec<u32>,
+    row_tree: Tree,
+    col_tree: Tree,
+    buckets: Buckets,
+    /// About how many numbers it holds, to bound the cache.
+    size: usize,
+}
+
+impl Grouping {
+    fn new(row_fields: &[Vec<Value>], col_fields: &[Vec<Value>], rows: Vec<u32>) -> Self {
+        let (row_tree, row_path) = Tree::new(row_fields, &rows);
+        let (col_tree, col_path) = Tree::new(col_fields, &rows);
+        let buckets = Buckets::new(&rows, &row_path, &col_path);
+        let size = rows.len() + buckets.len() + row_tree.nodes.len() + col_tree.nodes.len();
+        Self {
+            rows,
+            row_tree,
+            col_tree,
+            buckets,
+            size,
+        }
+    }
+}
+
+/// GROUPBYs and PIVOTBYs of fewer data rows than this group them afresh:
+/// keeping their groups would save next to nothing.
+const MIN_CACHED_ROWS: usize = 64;
+
+/// Most groupings the cache keeps.
+const MAX_GROUPINGS: usize = 32;
+
+/// Most numbers all kept groupings together hold, 4 to 8 bytes each.
+const MAX_GROUPING_SIZE: usize = 1 << 22;
+
+/// The field ranges a grouping was made from: the row fields' and the
+/// column fields' (`None` for none, as in a GROUPBY).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GroupSource {
+    row: Option<(SheetId, CellRange)>,
+    col: Option<(SheetId, CellRange)>,
+}
+
+impl GroupSource {
+    fn overlaps(&self, sheet: SheetId, range: CellRange) -> bool {
+        let hit = |s: &Option<(SheetId, CellRange)>| {
+            s.is_some_and(|(s, r)| {
+                s == sheet
+                    && r.start.row <= range.end.row
+                    && range.start.row <= r.end.row
+                    && r.start.col <= range.end.col
+                    && range.start.col <= r.end.col
+            })
+        };
+        hit(&self.row) || hit(&self.col)
+    }
+
+    fn on(&self, sheet: SheetId) -> bool {
+        [self.row, self.col]
+            .iter()
+            .any(|s| s.is_some_and(|(s, _)| s == sheet))
+    }
+}
+
+/// Groupings of GROUPBY and PIVOTBY kept between evaluations, so that
+/// formulas over the same field columns (several functions over the same
+/// groups, or a formula recalculated after its values changed) do not
+/// group every row again. A grouping is found by its field ranges and the
+/// data rows it groups, so other headers or another filter make another;
+/// values, functions, totals and sort orders are applied to it afresh.
+///
+/// It lives in the [`LookupCache`], whose owner says which cells change:
+/// a grouping goes when a cell of its field ranges changes what it shows.
+/// Like the lookup indexes it is shared by threads, behind a lock never
+/// held while a grouping is made, and holds at most [`MAX_GROUPINGS`] of
+/// [`MAX_GROUPING_SIZE`] numbers in all, least recently used dropped first.
+///
+/// [`LookupCache`]: super::LookupCache
+#[derive(Default)]
+pub(super) struct GroupCache {
+    entries: Mutex<GroupEntries>,
+}
+
+#[derive(Default)]
+struct GroupEntries {
+    list: Vec<GroupEntry>,
+    size: usize,
+    clock: u64,
+}
+
+struct GroupEntry {
+    source: GroupSource,
+    grouping: Arc<Grouping>,
+    used: u64,
+}
+
+impl std::fmt::Debug for GroupCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("GroupCache");
+        if let Ok(entries) = self.entries.try_lock() {
+            out.field("groupings", &entries.list.len())
+                .field("size", &entries.size);
+        }
+        out.finish_non_exhaustive()
+    }
+}
+
+impl GroupCache {
+    fn lock(&self) -> MutexGuard<'_, GroupEntries> {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn entries(&mut self) -> &mut GroupEntries {
+        self.entries.get_mut().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Forgets the groupings made from fields overlapping `range`.
+    pub(super) fn invalidate_range(&mut self, sheet: SheetId, range: CellRange) {
+        let entries = self.entries();
+        if !entries.list.is_empty() {
+            entries.remove(|e| e.source.overlaps(sheet, range));
+        }
+    }
+
+    /// Forgets the groupings made from fields on `sheet`.
+    pub(super) fn invalidate_sheet(&mut self, sheet: SheetId) {
+        self.entries().remove(|e| e.source.on(sheet));
+    }
+
+    /// Forgets every grouping.
+    pub(super) fn clear(&mut self) {
+        *self.entries() = GroupEntries::default();
+    }
+
+    /// How many groupings are kept.
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.lock().list.len()
+    }
+
+    /// The grouping of `rows` by the fields at `source`: the one kept, or
+    /// the one `build` makes, which is then kept.
+    fn grouping(
+        &self,
+        source: GroupSource,
+        rows: Vec<u32>,
+        build: impl FnOnce(Vec<u32>) -> Result<Grouping>,
+    ) -> Result<Arc<Grouping>> {
+        {
+            let mut entries = self.lock();
+            entries.clock += 1;
+            let now = entries.clock;
+            if let Some(entry) = entries
+                .list
+                .iter_mut()
+                .find(|e| e.source == source && e.grouping.rows == rows)
+            {
+                entry.used = now;
+                return Ok(entry.grouping.clone());
+            }
+        }
+        // Building reads cells, which must not find the cache locked.
+        // Threads that ask at the same moment each build one, and each
+        // is kept until it is the least recently used.
+        let grouping = Arc::new(build(rows)?);
+        let size = grouping.size;
+        if size <= MAX_GROUPING_SIZE {
+            let mut entries = self.lock();
+            let used = entries.clock;
+            entries.list.push(GroupEntry {
+                source,
+                grouping: grouping.clone(),
+                used,
+            });
+            entries.size += size;
+            entries.evict();
+        }
+        Ok(grouping)
+    }
+}
+
+impl GroupEntries {
+    /// Drops the least recently used entries until within the limits.
+    fn evict(&mut self) {
+        while self.list.len() > MAX_GROUPINGS || self.size > MAX_GROUPING_SIZE {
+            let Some(oldest) = (0..self.list.len()).min_by_key(|&i| self.list[i].used) else {
+                return;
+            };
+            let gone = self.list.swap_remove(oldest);
+            self.size -= gone.grouping.size;
+        }
+    }
+
+    fn remove(&mut self, gone: impl Fn(&GroupEntry) -> bool) {
+        let before = self.list.len();
+        self.list.retain(|e| !gone(e));
+        if self.list.len() != before {
+            self.size = self.list.iter().map(|e| e.grouping.size).sum();
+        }
     }
 }
 
@@ -166,20 +438,29 @@ struct Measure {
 
 /// The value at row `r` of each column of an area, column by column.
 fn columns(eval: &Eval<'_>, area: &Area) -> Result<Vec<Vec<Value>>> {
-    let array = match area {
-        Area::Range(sheet, range) => Rc::new(eval.range_array(*sheet, *range)?),
-        Area::Array(a) => a.clone(),
-    };
-    Ok((0..array.cols())
-        .map(|c| (0..array.rows()).map(|r| array.get(r, c).clone()).collect())
-        .collect())
+    match area {
+        Area::Range(sheet, range) => {
+            if u64::from(range.rows()) * u64::from(range.cols()) > MAX_CELLS {
+                return Err(CellError::Num);
+            }
+            let mut out = vec![vec![Value::Blank; range.rows() as usize]; range.cols() as usize];
+            eval.cells.for_each_cell(*sheet, *range, &mut |at, v| {
+                out[(at.col - range.start.col) as usize][(at.row - range.start.row) as usize] =
+                    Value::from(Some(v));
+            });
+            Ok(out)
+        }
+        Area::Array(a) => Ok((0..a.cols())
+            .map(|c| (0..a.rows()).map(|r| a.get(r, c).clone()).collect())
+            .collect()),
+    }
 }
 
 /// The values of `col` at `rows`, as a function's argument: always an
 /// array, even of one value, so a built-in function treats them as Excel
 /// does values in a range (SUM skips text rather than failing on it).
-fn values_at(col: &[Value], rows: &[usize]) -> Value {
-    let values: Vec<Value> = rows.iter().map(|&r| col[r].clone()).collect();
+fn values_at(col: &[Value], rows: &[u32]) -> Value {
+    let values: Vec<Value> = rows.iter().map(|&r| col[r as usize].clone()).collect();
     Value::Array(Rc::new(Array::new(values.len() as u32, 1, values)))
 }
 
@@ -383,6 +664,7 @@ impl Eval<'_> {
     fn group_order(
         &self,
         tree: &Tree,
+        keys: &[Vec<Value>],
         fields: usize,
         spec: &AxisSpec,
         value_of: &dyn Fn(usize, usize) -> Value,
@@ -392,11 +674,11 @@ impl Eval<'_> {
         }
         let nodes = &tree.nodes;
         let compare = |a: usize, b: usize| -> Ordering {
-            let (na, nb) = (&nodes[a], &nodes[b]);
+            let (na, ka, kb) = (&nodes[a], &keys[a], &keys[b]);
             for &(by, up) in &spec.sort {
                 let o = match by {
                     SortBy::Field(j) if spec.table || j + 1 == na.depth => {
-                        directed(&na.keys[j], &nb.keys[j], up)
+                        directed(&ka[j], &kb[j], up)
                     }
                     SortBy::Field(_) => continue,
                     SortBy::Measure(m) => directed(&value_of(a, m), &value_of(b, m), up),
@@ -407,7 +689,7 @@ impl Eval<'_> {
             }
             let fallback = if spec.table { 0 } else { na.depth - 1 };
             (fallback..na.depth)
-                .map(|j| directed(&na.keys[j], &nb.keys[j], true))
+                .map(|j| directed(&ka[j], &kb[j], true))
                 .find(|o| o.is_ne())
                 .unwrap_or(Ordering::Equal)
         };
@@ -460,6 +742,38 @@ impl Eval<'_> {
             out.push(0);
         }
         out
+    }
+
+    /// The grouping of data `rows` by the field columns of `row_area` and
+    /// `col_area`: kept in the [`GroupCache`] when both are ranges (or
+    /// missing) and there are enough rows to be worth it, else made afresh.
+    fn grouping(
+        &self,
+        row_area: Option<&Area>,
+        col_area: Option<&Area>,
+        rows: Vec<u32>,
+    ) -> Result<Arc<Grouping>> {
+        let build = |rows: Vec<u32>| -> Result<Grouping> {
+            let fields = |a: Option<&Area>| a.map_or(Ok(Vec::new()), |a| columns(self, a));
+            Ok(Grouping::new(&fields(row_area)?, &fields(col_area)?, rows))
+        };
+        let source = |a: Option<&Area>| match a {
+            None => Some(None),
+            Some(Area::Range(sheet, range)) => Some(Some((*sheet, *range))),
+            Some(Area::Array(_)) => None,
+        };
+        let cache = self
+            .cells
+            .lookup_cache()
+            .filter(|_| rows.len() >= MIN_CACHED_ROWS);
+        match (cache, source(row_area), source(col_area)) {
+            (Some(cache), Some(row), Some(col)) => {
+                cache
+                    .groups()
+                    .grouping(GroupSource { row, col }, rows, build)
+            }
+            _ => build(rows).map(Arc::new),
+        }
     }
 
     /// GROUPBY and PIVOTBY.
@@ -516,16 +830,9 @@ impl Eval<'_> {
                 return Err(CellError::Value);
             }
         }
-        let row_fields = match &row_area {
-            Some(a) => columns(self, a)?,
-            None => Vec::new(),
-        };
-        let col_fields = match &col_area {
-            Some(a) => columns(self, a)?,
-            None => Vec::new(),
-        };
+        let fields_of = |a: &Option<Area>| a.as_ref().map_or(0, |a| a.cols() as usize);
         let values = columns(self, &value_area)?;
-        let (kr, kc, kv) = (row_fields.len(), col_fields.len(), values.len());
+        let (kr, kc, kv) = (fields_of(&row_area), fields_of(&col_area), values.len());
 
         let detected = headers == Headers::Auto
             && n >= 2
@@ -537,9 +844,9 @@ impl Eval<'_> {
             Headers::Show | Headers::Generate => true,
             Headers::No | Headers::Hide => false,
         };
-        let name_of = |cols: &[Vec<Value>], j: usize, made_up: &str| {
+        let name_of = |area: &Area, j: usize, made_up: &str| {
             if has_headers {
-                shown(&cols[j][0])
+                shown(&self.area_get(area, 0, j as u32))
             } else {
                 Value::Text(format!("{made_up} {}", j + 1))
             }
@@ -564,7 +871,7 @@ impl Eval<'_> {
                     continue;
                 }
             }
-            rows.push(r);
+            rows.push(r as u32);
         }
         if rows.is_empty() {
             return Err(CellError::Calc);
@@ -603,9 +910,11 @@ impl Eval<'_> {
             table: false,
         };
 
-        let row_tree = Tree::new(&row_fields, &rows, n);
-        let col_tree = Tree::new(&col_fields, &rows, n);
-        let buckets = Buckets::new(&rows, &row_tree, &col_tree);
+        let grouping = self.grouping(row_area.as_ref(), col_area.as_ref(), rows)?;
+        let (row_tree, col_tree) = (&grouping.row_tree, &grouping.col_tree);
+        let buckets = &grouping.buckets;
+        let row_keys = row_tree.keys(self, row_area.as_ref());
+        let col_keys = col_tree.keys(self, col_area.as_ref());
 
         // The values of a value column in a bucket, kept for those used
         // again and again: what cells are relative to, and sort values.
@@ -644,8 +953,12 @@ impl Eval<'_> {
                 .insert((row_node, col_node, m), v.clone());
             v
         };
-        let row_items = self.group_order(&row_tree, kr, &row_spec, &|id, m| cached(id, 0, m));
-        let col_items = self.group_order(&col_tree, kc, &col_spec, &|id, m| cached(0, id, m));
+        let row_items = self.group_order(row_tree, &row_keys, kr, &row_spec, &|id, m| {
+            cached(id, 0, m)
+        });
+        let col_items = self.group_order(col_tree, &col_keys, kc, &col_spec, &|id, m| {
+            cached(0, id, m)
+        });
 
         // Layout: label columns then values; header rows then data. Shown
         // headers of a PIVOTBY take a row of their own for the column
@@ -673,7 +986,7 @@ impl Eval<'_> {
             corner(&mut out);
             for j in 0..col_items.len() * across.len() {
                 out.push(if j < kc {
-                    name_of(&col_fields, j, "Col Field")
+                    name_of(col_area.as_ref().expect("column fields"), j, "Col Field")
                 } else {
                     empty()
                 });
@@ -690,7 +1003,7 @@ impl Eval<'_> {
                         empty()
                     }
                 } else if level < node.depth {
-                    key_label(&node.keys[level])
+                    key_label(&col_keys[c][level])
                 } else {
                     empty()
                 };
@@ -709,14 +1022,18 @@ impl Eval<'_> {
         }
         if show {
             for j in 0..kr {
-                out.push(name_of(&row_fields, j, "Row Field"));
+                out.push(name_of(
+                    row_area.as_ref().expect("row fields"),
+                    j,
+                    "Row Field",
+                ));
             }
             if down {
                 out.push(empty());
             }
             for _ in &col_items {
                 for m in &across {
-                    out.push(name_of(&values, m.value, "Value"));
+                    out.push(name_of(&value_area, m.value, "Value"));
                 }
             }
         }
@@ -749,7 +1066,7 @@ impl Eval<'_> {
                             empty()
                         }
                     } else if j < row_node.depth {
-                        key_label(&row_node.keys[j])
+                        key_label(&row_keys[r][j])
                     } else {
                         empty()
                     });

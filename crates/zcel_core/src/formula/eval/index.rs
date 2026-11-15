@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use super::criteria::text_as_number;
 use super::fold::{FoldedText, fold_hash};
+use super::groupby::GroupCache;
 use super::{CellSource, compare_numbers};
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
@@ -46,6 +47,8 @@ const MAX_POSITIONS: usize = 1 << 22;
 #[derive(Default)]
 pub struct LookupCache {
     entries: Mutex<Entries>,
+    /// The groupings of GROUPBY and PIVOTBY, dropped as indexes are.
+    groups: GroupCache,
 }
 
 /// A copy of a book starts with an empty cache rather than sharing one.
@@ -62,7 +65,7 @@ impl std::fmt::Debug for LookupCache {
             out.field("entries", &entries.list.len())
                 .field("positions", &entries.positions);
         }
-        out.finish_non_exhaustive()
+        out.field("groups", &self.groups).finish_non_exhaustive()
     }
 }
 
@@ -111,6 +114,7 @@ impl LookupCache {
 
     /// Forgets what is known about ranges overlapping `range`.
     pub fn invalidate_range(&mut self, sheet: SheetId, range: CellRange) {
+        self.groups.invalidate_range(sheet, range);
         let entries = self.entries.get_mut().unwrap_or_else(|e| e.into_inner());
         if !entries.bounds.is_some_and(|b| overlaps(b, range)) {
             return;
@@ -120,6 +124,7 @@ impl LookupCache {
 
     /// Forgets what is known about the ranges of a sheet.
     pub fn invalidate_sheet(&mut self, sheet: SheetId) {
+        self.groups.invalidate_sheet(sheet);
         self.entries
             .get_mut()
             .unwrap_or_else(|e| e.into_inner())
@@ -128,7 +133,13 @@ impl LookupCache {
 
     /// Forgets everything.
     pub fn clear(&mut self) {
+        self.groups.clear();
         *self.entries.get_mut().unwrap_or_else(|e| e.into_inner()) = Entries::default();
+    }
+
+    /// The groupings of GROUPBY and PIVOTBY.
+    pub(super) fn groups(&self) -> &GroupCache {
+        &self.groups
     }
 
     /// How many ranges have an index.
