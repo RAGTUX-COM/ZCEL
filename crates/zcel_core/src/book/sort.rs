@@ -357,8 +357,11 @@ impl Book {
                 grid.notes.remove(at);
             }
             for (at, note) in &notes {
-                grid.notes
-                    .insert(CellRef::new(dest[&at.row], at.col), note.clone());
+                let row = dest[&at.row];
+                let mut note = note.clone();
+                let by = i64::from(row) - i64::from(at.row);
+                note.shape = note.shape.map(|b| b.moved_by(by, 0));
+                grid.notes.insert(CellRef::new(row, at.col), note);
             }
         }
         touched.sort_unstable();

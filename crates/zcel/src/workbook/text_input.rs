@@ -605,8 +605,13 @@ impl Workbook {
             };
             this.edit_text_of(target, cx, |b| b.insert(&text));
         }))
-        // A line break has no place in a field; keep it from the grid.
-        .on_action(cx.listener(|_, _: &NewLine, _, _| {}))
+        // A line break has no place in a field but a note's; keep it from
+        // the grid.
+        .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
+            if target == TextTarget::Note {
+                this.edit_text_of(target, cx, |b| b.insert("\n"));
+            }
+        }))
     }
 
     /// Copies the selected text of `target` to the clipboard, and with

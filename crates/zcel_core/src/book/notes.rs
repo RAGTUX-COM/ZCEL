@@ -2,8 +2,9 @@
 //! cell, and threaded comments, Excel's newer conversations on a cell.
 //! Both live in the same place, one per cell: a threaded comment is a
 //! note marked `threaded`, with its replies and what the file needs to
-//! keep it: each comment's id and person, and the parts of it zcel does
-//! not model (mentions, extensions), carried through as they were.
+//! keep it: each comment's id and person, the people it mentions, and
+//! the parts of it zcel does not model (extensions), carried through as
+//! they were.
 
 use std::collections::BTreeMap;
 
@@ -30,6 +31,10 @@ pub struct Person {
 /// The provider Excel writes for a person who is only a name.
 pub const NO_PROVIDER: &str = "None";
 
+/// The provider of a person picked from Excel's list to mention, as Excel
+/// writes the people its mentions name.
+const PICKED: &str = "PeoplePicker";
+
 /// What a threaded comment or note carries besides its author and text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CommentMeta {
@@ -38,14 +43,114 @@ pub struct CommentMeta {
     /// The person who wrote it (see [`Person`]).
     pub person_id: Option<String>,
     /// For a threaded comment, child elements zcel does not model
-    /// (`mentions`, `extLst`), as the file had them. For a note, the runs
-    /// of its text as the file had them, author line (if any) and fonts
-    /// and all, written back while its text is still `kept_text`.
+    /// (`extLst`), as the file had them. For a note, the runs of its text
+    /// as the file had them, author line (if any) and fonts and all,
+    /// written back while its text is still `kept_text`.
     pub kept: String,
-    /// The text `kept` was read with: mentions point into it by position,
-    /// so they are dropped once the text changes, and a note's runs no
-    /// longer hold once its text does.
+    /// The text `kept` was read with: a note's runs no longer hold once
+    /// its text changes.
     pub kept_text: String,
+    /// The people a threaded comment mentions, in the order of their
+    /// places in its text.
+    pub mentions: Vec<Mention>,
+}
+
+/// A person mentioned in a threaded comment: `@` and their name in its
+/// text, which Excel shows as a link to them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Mention {
+    /// The [`Person`] mentioned.
+    pub person_id: String,
+    /// The mention's own GUID in braces.
+    pub id: String,
+    /// Where the `@` is in the text and how long the mention is, `@`
+    /// included, in UTF-16 code units as the file counts them.
+    pub start: usize,
+    pub len: usize,
+}
+
+/// The UTF-16 length of `s`.
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// The byte where UTF-16 unit `unit` of `text` starts, if one does.
+fn byte_at_unit(text: &str, unit: usize) -> Option<usize> {
+    let mut units = 0;
+    for (i, c) in text.char_indices() {
+        if units == unit {
+            return Some(i);
+        }
+        units += c.len_utf16();
+    }
+    (units == unit).then_some(text.len())
+}
+
+/// The text a mention covers in `text`, if it lies on whole characters.
+fn mention_text<'a>(text: &'a str, m: &Mention) -> Option<&'a str> {
+    let start = byte_at_unit(text, m.start)?;
+    let end = byte_at_unit(text, m.start + m.len)?;
+    text.get(start..end)
+}
+
+/// Each mention of `mentions`, made in `old`, found again in `new`: the
+/// n-th mention of a name goes to the n-th `@Name` in the new text, so
+/// one whose name was edited out is dropped and the rest keep their ids.
+pub fn relocate_mentions(old: &str, mentions: &[Mention], new: &str) -> Vec<Mention> {
+    let mut out: Vec<Mention> = Vec::new();
+    let mut taken: Vec<(usize, usize)> = Vec::new();
+    for m in mentions {
+        let Some(label) = mention_text(old, m).filter(|l| !l.is_empty()) else {
+            continue;
+        };
+        let mut from = 0;
+        while let Some(found) = new[from..].find(label).map(|i| from + i) {
+            let end = found + label.len();
+            if !taken.iter().any(|&(a, b)| found < b && a < end) {
+                taken.push((found, end));
+                out.push(Mention {
+                    start: utf16_len(&new[..found]),
+                    len: utf16_len(label),
+                    ..m.clone()
+                });
+                break;
+            }
+            from = end;
+        }
+    }
+    out.sort_by_key(|m| m.start);
+    out
+}
+
+/// `mentions` with a mention added for each `@Name` in `text` of the
+/// people in `people` (id and display name) that no mention covers yet,
+/// longer names first, so "@Ada Lovelace" is not taken for "@Ada".
+pub fn add_mentions(text: &str, mentions: &[Mention], people: &[(&str, &str)]) -> Vec<Mention> {
+    let mut out = mentions.to_vec();
+    let mut people = people.to_vec();
+    people.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
+    for (id, name) in people.into_iter().filter(|(_, n)| !n.is_empty()) {
+        let label = format!("@{name}");
+        let mut from = 0;
+        while let Some(found) = text[from..].find(&label).map(|i| from + i) {
+            from = found + label.len();
+            let (start, len) = (utf16_len(&text[..found]), utf16_len(&label));
+            if out
+                .iter()
+                .any(|m| start < m.start + m.len && m.start < start + len)
+            {
+                continue;
+            }
+            out.push(Mention {
+                person_id: id.to_owned(),
+                id: new_comment_id(),
+                start,
+                len,
+            });
+        }
+    }
+    out.sort_by_key(|m| m.start);
+    out
 }
 
 /// One reply in a threaded comment.
@@ -56,6 +161,124 @@ pub struct Reply {
     /// When it was written, as the file has it (ISO 8601).
     pub date: Option<String>,
     pub meta: CommentMeta,
+}
+
+/// One corner of a note's box: a column and row, and how far into each
+/// it is, in pixels, as VML's `x:Anchor` gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BoxCorner {
+    pub col: u32,
+    pub dx: u32,
+    pub row: u32,
+    pub dy: u32,
+}
+
+/// Where a note's box is, as the file placed it: Excel places a note's
+/// box by its anchor (the `style` beside it does not count), keeps it
+/// where the user moved or sized it, and can show it all the time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NoteBox {
+    pub from: BoxCorner,
+    pub to: BoxCorner,
+    /// Shown all the time, not only while the pointer rests on its cell.
+    pub visible: bool,
+}
+
+impl NoteBox {
+    /// The eight numbers of VML's `x:Anchor`, `None` unless there are
+    /// eight.
+    pub fn from_anchor(anchor: &str, visible: bool) -> Option<Self> {
+        let n: Vec<u32> = anchor
+            .split(',')
+            .map(|v| v.trim().parse().ok())
+            .collect::<Option<_>>()?;
+        let &[c1, dx1, r1, dy1, c2, dx2, r2, dy2] = n.as_slice() else {
+            return None;
+        };
+        let corner = |col, dx, row, dy| BoxCorner { col, dx, row, dy };
+        Some(Self {
+            from: corner(c1, dx1, r1, dy1),
+            to: corner(c2, dx2, r2, dy2),
+            visible,
+        })
+    }
+
+    /// The box as VML's `x:Anchor` writes it.
+    pub fn anchor(&self) -> String {
+        let (a, b) = (self.from, self.to);
+        format!(
+            "{}, {}, {}, {}, {}, {}, {}, {}",
+            a.col, a.dx, a.row, a.dy, b.col, b.dx, b.row, b.dy
+        )
+    }
+
+    /// The box moved by `rows` and `cols`, as a cut moves it with its
+    /// cell; a corner stops at the sheet's edge.
+    pub fn moved_by(&self, rows: i64, cols: i64) -> Self {
+        let line = |v: u32, by: i64, max: u32| {
+            u32::try_from((i64::from(v) + by).clamp(0, i64::from(max) - 1)).unwrap_or(0)
+        };
+        let corner = |c: BoxCorner| BoxCorner {
+            col: line(c.col, cols, MAX_COLS),
+            row: line(c.row, rows, MAX_ROWS),
+            ..c
+        };
+        Self {
+            from: corner(self.from),
+            to: corner(self.to),
+            ..*self
+        }
+    }
+
+    /// The box put where Excel puts a pasted note's, beside `at` (a
+    /// column to the right, a row up), keeping the columns and rows it
+    /// spans and so its size.
+    pub fn beside(&self, at: CellRef) -> Self {
+        let col = (at.col + 1).min(MAX_COLS - 1);
+        let (row, dy) = if at.row == 0 {
+            (0, 2)
+        } else {
+            (at.row - 1, 12)
+        };
+        let from = BoxCorner {
+            col,
+            dx: 10,
+            row,
+            dy,
+        };
+        let to = BoxCorner {
+            col: (col + self.to.col.saturating_sub(self.from.col)).min(MAX_COLS - 1),
+            dx: self.to.dx,
+            row: (row + self.to.row.saturating_sub(self.from.row)).min(MAX_ROWS - 1),
+            dy: self.to.dy,
+        };
+        Self { from, to, ..*self }
+    }
+
+    /// The box after rows or columns are inserted or deleted: each corner
+    /// moves with its line, and one on a deleted line goes to where the
+    /// lines were.
+    fn shifted(&self, edit: &LineEdit) -> Self {
+        let line = |v: u32| {
+            edit.map_line(v)
+                .unwrap_or_else(|| edit.start.min(edit.axis.size() - 1))
+        };
+        let corner = |c: BoxCorner| match edit.axis {
+            crate::Axis::Rows => BoxCorner {
+                row: line(c.row),
+                ..c
+            },
+            crate::Axis::Cols => BoxCorner {
+                col: line(c.col),
+                ..c
+            },
+        };
+        Self {
+            from: corner(self.from),
+            to: corner(self.to),
+            ..*self
+        }
+    }
 }
 
 /// A note on a cell, or a threaded comment.
@@ -73,6 +296,9 @@ pub struct Note {
     pub done: bool,
     /// A threaded comment's first comment: its id, person and the rest.
     pub meta: CommentMeta,
+    /// Where the note's box is, as the file placed it; `None` puts it
+    /// where Excel puts a new note's, beside its cell.
+    pub shape: Option<NoteBox>,
 }
 
 impl Note {
@@ -104,6 +330,9 @@ impl CommentMeta {
     fn fresh_ids(&mut self) {
         self.id = Some(new_comment_id());
         self.kept = fresh_mention_ids(&self.kept);
+        for m in &mut self.mentions {
+            m.id = new_comment_id();
+        }
     }
 }
 
@@ -323,8 +552,9 @@ impl Book {
     }
 
     /// Changes the text of a thread's comment: 0 is the first, 1 the first
-    /// reply and so on. False if there is no such comment or the text is
-    /// empty.
+    /// reply and so on. Its mentions follow their names in the new text;
+    /// one whose name is gone is dropped. False if there is no such
+    /// comment or the text is empty.
     pub fn edit_thread_comment(
         &mut self,
         sheet: SheetId,
@@ -338,15 +568,82 @@ impl Book {
         let Some(thread) = self.thread_mut(sheet, at) else {
             return false;
         };
-        let slot = match index {
-            0 => &mut thread.text,
-            i => match thread.replies.get_mut(i - 1) {
-                Some(reply) => &mut reply.text,
-                None => return false,
-            },
+        let Some((slot, meta)) = comment_mut(thread, index) else {
+            return false;
         };
+        meta.mentions = relocate_mentions(slot, &meta.mentions, text);
         text.clone_into(slot);
         true
+    }
+
+    /// Mentions `people` (ids of the book's persons) in a thread's comment
+    /// (0 is the first) wherever its text has `@` and their name and no
+    /// mention is yet. As Excel does, a mention names the person as picked
+    /// from a list (provider `PeoplePicker`), added for them if the book
+    /// has none. False if there is no such comment.
+    pub fn mention_in_comment(
+        &mut self,
+        sheet: SheetId,
+        at: CellRef,
+        index: usize,
+        people: &[String],
+    ) -> bool {
+        let Some((text, old)) = self
+            .thread_mut(sheet, at)
+            .and_then(|t| comment_mut(t, index))
+            .map(|(text, meta)| (text.clone(), meta.mentions.clone()))
+        else {
+            return false;
+        };
+        let named: Vec<(&str, &str)> = self
+            .persons
+            .iter()
+            .filter(|p| people.contains(&p.id))
+            .map(|p| (p.id.as_str(), p.display_name.as_str()))
+            .collect();
+        let mut mentions = add_mentions(&text, &old, &named);
+        for m in &mut mentions {
+            if !old.iter().any(|o| o.id == m.id) {
+                m.person_id = self.picked_person(&m.person_id);
+            }
+        }
+        if let Some((_, meta)) = self
+            .thread_mut(sheet, at)
+            .and_then(|t| comment_mut(t, index))
+        {
+            meta.mentions = mentions;
+        }
+        true
+    }
+
+    /// The person Excel names in a mention of `id`: that one if it was
+    /// picked from a list, or the one by the same name that was, added
+    /// with the same account if there is none.
+    fn picked_person(&mut self, id: &str) -> String {
+        let Some(person) = self.persons.iter().find(|p| p.id == id) else {
+            return id.to_owned();
+        };
+        if person.provider_id.as_deref() == Some(PICKED) {
+            return id.to_owned();
+        }
+        let name = person.display_name.clone();
+        let user = person.user_id.clone().unwrap_or_else(|| name.clone());
+        if let Some(picked) = self
+            .persons
+            .iter()
+            .find(|p| p.display_name == name && p.provider_id.as_deref() == Some(PICKED))
+        {
+            return picked.id.clone();
+        }
+        let id = new_comment_id();
+        self.persons.push(Person {
+            id: id.clone(),
+            display_name: name,
+            user_id: Some(user),
+            provider_id: Some(PICKED.to_owned()),
+            kept: String::new(),
+        });
+        id
     }
 
     /// Takes a reply (1 for the first) off a thread. The first comment is
@@ -371,6 +668,14 @@ impl Book {
             }
             _ => false,
         }
+    }
+
+    /// The number of comments in the thread on a cell, the first and its
+    /// replies; 0 without a thread.
+    pub fn thread_len(&self, sheet: SheetId, at: CellRef) -> usize {
+        self.note_at(sheet, at)
+            .filter(|n| n.threaded)
+            .map_or(0, |n| n.replies.len() + 1)
     }
 
     fn thread_mut(&mut self, sheet: SheetId, at: CellRef) -> Option<&mut Note> {
@@ -478,8 +783,18 @@ impl Book {
                 if row >= MAX_ROWS || col >= MAX_COLS {
                     continue;
                 }
-                let note = if copy { note.copied() } else { note.clone() };
-                grid.notes.insert(CellRef::new(row, col), note);
+                let to = CellRef::new(row, col);
+                // A cut takes the box along with its cell; a copy's is put
+                // beside its new cell, keeping its size, as in Excel.
+                let mut note = if copy { note.copied() } else { note.clone() };
+                note.shape = note.shape.map(|b| {
+                    if copy {
+                        b.beside(to)
+                    } else {
+                        b.moved_by(rows, cols)
+                    }
+                });
+                grid.notes.insert(to, note);
             }
         }
     }
@@ -496,12 +811,26 @@ impl Book {
     }
 }
 
+/// The text and meta of a thread's comment, 0 being the first.
+fn comment_mut(thread: &mut Note, index: usize) -> Option<(&mut String, &mut CommentMeta)> {
+    match index {
+        0 => Some((&mut thread.text, &mut thread.meta)),
+        i => thread
+            .replies
+            .get_mut(i - 1)
+            .map(|r| (&mut r.text, &mut r.meta)),
+    }
+}
+
 /// Moves a sheet's notes with its rows and columns; a note on a deleted
 /// line goes with it.
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     grid.notes = std::mem::take(&mut grid.notes)
         .into_iter()
-        .filter_map(|(at, note)| Some((edit.map_cell(at)?, note)))
+        .filter_map(|(at, mut note)| {
+            note.shape = note.shape.map(|b| b.shifted(edit));
+            Some((edit.map_cell(at)?, note))
+        })
         .collect();
 }
 
@@ -738,6 +1067,50 @@ mod tests {
         book.set_note(S, at("C1"), Some(Note::new("Plain", None)));
         assert!(!book.reply_to_thread(S, at("C1"), "Ada", "x", date));
         assert!(!book.set_thread_done(S, at("C1"), true));
+    }
+
+    #[test]
+    fn note_boxes_move_as_excel_moves_them() {
+        // Excel's B2 note, moved and resized (notes-src.xlsx).
+        let placed = NoteBox::from_anchor("\n 6, 16, 6, 17, 10, 26, 13, 2", false).unwrap();
+        assert_eq!(placed.anchor(), "6, 16, 6, 17, 10, 26, 13, 2");
+        assert_eq!(NoteBox::from_anchor("1, 2, 3", false), None);
+        assert_eq!(NoteBox::from_anchor("1, 2, 3, 4, 5, 6, 7, x", false), None);
+
+        let mut book = Book::new();
+        let note = Note {
+            shape: Some(placed),
+            ..Note::new("Boxed", None)
+        };
+        book.set_note(S, at("B2"), Some(note));
+        let shape = |book: &Book, cell: &str| book.note_at(S, at(cell)).unwrap().shape.unwrap();
+
+        // Rows inserted above move it down; columns deleted under its left
+        // edge take that edge to where they were.
+        book.edit_lines(S, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(shape(&book, "B4").anchor(), "6, 16, 8, 17, 10, 26, 15, 2");
+        book.edit_lines(S, LineEdit::delete(Axis::Cols, 5, 3))
+            .unwrap();
+        assert_eq!(shape(&book, "B4").anchor(), "5, 16, 8, 17, 7, 26, 15, 2");
+
+        // A cut takes the box along; a copy's goes beside its new cell,
+        // spanning as many columns and rows, as Excel pastes it.
+        let notes = book.notes_in(S, CellRange::new(at("B4"), at("B4")));
+        let dest = CellRange::new(at("H20"), at("H20"));
+        book.paste_notes(S, dest, &notes, &[(16, 6)], false, true);
+        assert_eq!(shape(&book, "H20").anchor(), "8, 10, 18, 12, 10, 26, 25, 2");
+        let cut = book.take_notes(S, CellRange::new(at("B4"), at("B4")));
+        let dest = CellRange::new(at("D5"), at("D5"));
+        book.paste_notes(S, dest, &cut, &[(1, 2)], false, false);
+        assert_eq!(shape(&book, "D5").anchor(), "7, 16, 9, 17, 9, 26, 16, 2");
+
+        // At the top row a copy's box sits on row 1.
+        let notes = book.notes_in(S, dest);
+        let top = CellRange::new(at("A1"), at("A1"));
+        book.paste_notes(S, top, &notes, &[(-4, -3)], false, true);
+        assert_eq!(shape(&book, "A1").from.row, 0);
+        assert_eq!(shape(&book, "A1").from.col, 1);
     }
 
     #[test]

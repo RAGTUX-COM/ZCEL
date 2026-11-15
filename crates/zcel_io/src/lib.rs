@@ -1357,7 +1357,8 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<Vec<u8>, Error> {
         let kept = keep_notes.get(index).copied().unwrap_or(false);
         if let Some(notes) = book.notes(sheet).filter(|_| !kept) {
             for (at, note) in notes.iter().filter(|(_, n)| !n.threaded) {
-                let mut written = rust_xlsxwriter::Note::new(note.text.clone());
+                let mut written = rust_xlsxwriter::Note::new(note.text.clone())
+                    .set_visible(note.shape.is_some_and(|b| b.visible));
                 written = match &note.author {
                     Some(author) => written.set_author(author),
                     None => written.set_author("").add_author_prefix(false),

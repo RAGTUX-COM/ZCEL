@@ -641,3 +641,249 @@ fn a_note_changed_in_zcel_gets_the_author_line() {
     let budget = again.sheet_by_name("Budget").unwrap();
     assert_eq!(again.note_at(budget, at("D4")).unwrap().text, "Newer note");
 }
+
+/// Excel's own file of notes in boxes it placed (Notes!B2 moved and
+/// resized, C5 shown all the time, E3 where Excel puts a note) and a
+/// thread on D8 over two lines with two replies, in a copy to save over.
+fn excel_notes(dir: &Path) -> PathBuf {
+    let path = dir.join("notes.xlsx");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/notes-src.xlsx"),
+        &path,
+    )
+    .unwrap();
+    path
+}
+
+/// Line breaks in notes and threads are read as Excel wrote them, and a
+/// note or comment edited over several lines is saved and read back with
+/// its breaks, in the placeholder note too.
+#[test]
+fn notes_and_comments_keep_their_line_breaks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    assert_eq!(
+        book.note_at(s, at("B2")).unwrap().text,
+        "First line\nSecond line"
+    );
+    let thread = book.note_at(s, at("D8")).unwrap();
+    assert_eq!(thread.text, "First line\nsecond line");
+    assert_eq!(thread.replies.len(), 2);
+
+    book.set_note(
+        s,
+        at("E3"),
+        Some(Note::new("One\nTwo\n\nFour", Some("Excel User"))),
+    );
+    assert!(book.edit_thread_comment(s, at("D8"), 1, "Reply one\nnow two lines"));
+    let date = "2026-11-15T10:00:00.00";
+    assert!(book.start_thread(s, at("F9"), "Excel User", "New\nthread", date));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = entries(&path);
+    let threads = part_named(&after, "xl/threadedComments/");
+    assert!(
+        threads.contains("<text>Reply one\nnow two lines</text>"),
+        "{threads}"
+    );
+    let placeholder = comment_on(&after, "D8");
+    assert!(
+        placeholder.contains("Reply:\n    Reply one\nnow two lines\nReply:\n    Reply two"),
+        "{placeholder}"
+    );
+    let again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    assert_eq!(again.note_at(s, at("E3")).unwrap().text, "One\nTwo\n\nFour");
+    assert_eq!(
+        again.note_at(s, at("D8")).unwrap().replies[0].text,
+        "Reply one\nnow two lines"
+    );
+    assert_eq!(again.note_at(s, at("F9")).unwrap().text, "New\nthread");
+    assert_eq!(
+        again.note_at(s, at("B2")).unwrap().text,
+        "First line\nSecond line"
+    );
+}
+
+/// An earlier reply edited keeps its id, author and time, as Excel keeps
+/// them: Excel writes no mark of an edit in the file (an edit through its
+/// object model leaves `dT` as it was), and the reply after it stays.
+#[test]
+fn an_earlier_reply_edited_keeps_its_id_and_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let before = part_named(&entries(&path), "xl/threadedComments/");
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    let thread = book.note_at(s, at("D8")).unwrap().clone();
+    let first = thread.replies[0].clone();
+    assert_eq!(first.text, "Reply one");
+    assert!(book.edit_thread_comment(s, at("D8"), 1, "Reply one, edited"));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = part_named(&entries(&path), "xl/threadedComments/");
+    assert_eq!(after.matches("<threadedComment ").count(), 3, "{after}");
+    let tag = |xml: &str, id: &str| {
+        let from = xml.find(&format!("id=\"{id}\"")).unwrap();
+        let start = xml[..from].rfind("<threadedComment ").unwrap();
+        xml[start..from].to_owned()
+    };
+    let id = first.meta.id.as_deref().unwrap();
+    assert_eq!(tag(&after, id), tag(&before, id), "{after}");
+    assert!(after.contains("<text>Reply one, edited</text>"));
+    assert!(after.contains("<text>Reply two</text>"));
+    let again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    let thread = again.note_at(s, at("D8")).unwrap();
+    assert_eq!(thread.replies[0].text, "Reply one, edited");
+    assert_eq!(thread.replies[0].date, first.date);
+    assert_eq!(thread.replies[1].text, "Reply two");
+}
+
+/// The VML note shape on `cell` (row and column from 0) in the sheet's
+/// drawing: its `x:Anchor` numbers and whether it has `x:Visible`.
+fn note_shape(entries: &HashMap<String, Vec<u8>>, row: u32, col: u32) -> (String, bool) {
+    let vml = part_named(entries, "xl/drawings/vmlDrawing");
+    let key = format!("<x:Row>{row}</x:Row>");
+    let shapes: Vec<&str> = vml
+        .split("<v:shape ")
+        .filter(|s| s.contains(&key) && s.contains(&format!("<x:Column>{col}</x:Column>")))
+        .collect();
+    assert_eq!(shapes.len(), 1, "{row},{col}: {vml}");
+    let shape = shapes[0];
+    let from = shape.find("<x:Anchor>").unwrap() + "<x:Anchor>".len();
+    let to = shape.find("</x:Anchor>").unwrap();
+    let anchor: Vec<&str> = shape[from..to].split(',').map(str::trim).collect();
+    (anchor.join(", "), shape.contains("<x:Visible/>"))
+}
+
+/// A note's box stays where the file placed it: moved and resized, or
+/// shown all the time, it is anchored and shown as it was when its sheet's
+/// notes are written again, its text edited, and rows inserted above it
+/// move it down with its cell. A note made in zcel goes where Excel puts
+/// a new one.
+#[test]
+fn note_boxes_stay_where_the_file_placed_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    let b2 = book.note_at(s, at("B2")).unwrap().shape.unwrap();
+    assert_eq!(b2.anchor(), "6, 16, 6, 17, 10, 26, 13, 2");
+    assert!(!b2.visible);
+    assert!(book.note_at(s, at("C5")).unwrap().shape.unwrap().visible);
+
+    // B2's text changes, keeping its box (as the note bar keeps it), and
+    // a row goes in above everything.
+    let mut edited = book.note_at(s, at("B2")).unwrap().clone();
+    edited.text = "Edited".into();
+    book.set_note(s, at("B2"), Some(edited));
+    book.edit_lines(s, zcel_core::LineEdit::insert(zcel_core::Axis::Rows, 0, 1))
+        .unwrap();
+    book.set_note(s, at("H20"), Some(Note::new("New", Some("Excel User"))));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = entries(&path);
+    assert_eq!(
+        note_shape(&after, 2, 1),
+        ("6, 16, 7, 17, 10, 26, 14, 2".to_owned(), false)
+    );
+    assert_eq!(
+        note_shape(&after, 5, 2),
+        ("3, 10, 4, 12, 5, 20, 8, 17".to_owned(), true)
+    );
+    assert_eq!(note_shape(&after, 3, 4).0, "5, 10, 2, 12, 7, 20, 6, 17");
+    // The thread's placeholder keeps its box too.
+    assert_eq!(note_shape(&after, 8, 3).0, "4, 10, 7, 12, 6, 20, 11, 17");
+    // The new note is put beside its cell by the writer.
+    let (new, shown) = note_shape(&after, 19, 7);
+    assert!(new.starts_with("8, 15, 18, "), "{new}");
+    assert!(!shown);
+
+    let again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    let b3 = again.note_at(s, at("B3")).unwrap();
+    assert_eq!(b3.text, "Edited");
+    assert_eq!(b3.shape.unwrap().anchor(), "6, 16, 7, 17, 10, 26, 14, 2");
+    assert!(again.note_at(s, at("C6")).unwrap().shape.unwrap().visible);
+}
+
+/// A mention made in zcel is written as Excel writes one, after the
+/// comment's text, naming a person of the persons part picked from a list
+/// (`PeoplePicker`, as Excel rewrites the people its mentions name); read
+/// back, it is where it was, and it follows its name when the text is
+/// edited.
+#[test]
+fn mentions_are_written_and_read_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = excel_notes(dir.path());
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let s = book.sheet_by_name("Notes").unwrap();
+    let excel_user = book.persons()[0].id.clone();
+    let ada = book.person_for("Ada");
+    let date = "2026-11-16T10:00:00.00";
+    assert!(book.reply_to_thread(s, at("D8"), "Ada", "@Excel User and @Ada, see", date));
+    assert!(book.mention_in_comment(s, at("D8"), 3, &[excel_user.clone(), ada.clone()]));
+    zcel_io::save(&book, s, &path).unwrap();
+
+    let after = entries(&path);
+    let threads = part_named(&after, "xl/threadedComments/");
+    let start = threads.find("@Excel User and").unwrap();
+    let reply = &threads[start..];
+    let mentions = &reply[reply.find("<mentions>").unwrap()..reply.find("</mentions>").unwrap()];
+    let persons = xml(&after, "xl/persons/person.xml");
+    let saved = zcel_io::load(&path).unwrap().book;
+    for name in ["Excel User", "Ada"] {
+        let picked = saved
+            .persons()
+            .iter()
+            .find(|p| p.display_name == name && p.provider_id.as_deref() == Some("PeoplePicker"))
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| panic!("{name}: {persons}"));
+        assert!(
+            mentions.contains(&format!(r#"mentionpersonId="{picked}""#)),
+            "{mentions}"
+        );
+    }
+    assert!(
+        !mentions.contains(&excel_user),
+        "the author is not the one named"
+    );
+    assert!(
+        mentions.contains(r#"startIndex="0" length="11""#),
+        "{mentions}"
+    );
+    assert!(
+        mentions.contains(r#"startIndex="16" length="4""#),
+        "{mentions}"
+    );
+    assert!(
+        persons.contains(&format!(r#"displayName="Ada" id="{ada}""#)),
+        "{persons}"
+    );
+
+    let mut again = zcel_io::load(&path).unwrap().book;
+    let s = again.sheet_by_name("Notes").unwrap();
+    let reply = &again.note_at(s, at("D8")).unwrap().replies[2];
+    assert_eq!(reply.meta.mentions.len(), 2);
+    let named = |id: &str| {
+        again
+            .persons()
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.display_name.clone())
+    };
+    assert_eq!(
+        named(&reply.meta.mentions[1].person_id).as_deref(),
+        Some("Ada")
+    );
+    assert!(again.edit_thread_comment(s, at("D8"), 3, "Thanks @Ada"));
+    let reply = &again.note_at(s, at("D8")).unwrap().replies[2];
+    assert_eq!(reply.meta.mentions.len(), 1, "@Excel User is gone");
+    assert_eq!(
+        (reply.meta.mentions[0].start, reply.meta.mentions[0].len),
+        (7, 4)
+    );
+}

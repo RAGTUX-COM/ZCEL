@@ -2,14 +2,15 @@
 //! save writes a thread's legacy placeholder note through it, as Excel
 //! pairs every thread with one for versions that cannot read threads, and
 //! adds the threaded comments parts and the workbook's list of persons to
-//! the package it built. Each comment keeps its id, person and the parts
-//! zcel does not model; a mention is dropped once its comment's text has
-//! changed, as it points into the text by position.
+//! the package it built. Each comment keeps its id, person, mentions and
+//! the parts zcel does not model.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
 
-use zcel_core::{Book, CellRef, CommentMeta, NO_PROVIDER, Note, Person, new_comment_id};
+use zcel_core::{
+    Book, CellRef, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, Person, new_comment_id,
+};
 use zip::ZipArchive;
 
 use super::{
@@ -42,7 +43,8 @@ struct Comment {
     person_id: String,
     date: Option<String>,
     text: String,
-    /// Elements zcel does not model, as the file had them.
+    /// The comment's mentions, then the elements zcel does not model, as
+    /// the file had them.
     kept: String,
 }
 
@@ -83,6 +85,9 @@ pub(crate) struct Plan {
     /// Each sheet's notes whose text is as the file had it, with the runs
     /// the file had it in, to put back in place of the writer's.
     runs: Vec<HashMap<CellRef, String>>,
+    /// Each sheet's notes (and threads' placeholders) whose boxes the
+    /// file placed, to anchor the writer's note shapes where it had them.
+    boxes: Vec<HashMap<CellRef, NoteBox>>,
     persons: Vec<Person>,
 }
 
@@ -128,11 +133,16 @@ impl Plan {
         };
         let mut sheets = Vec::new();
         let mut runs = Vec::new();
+        let mut boxes = Vec::new();
         for (index, sheet) in book.sheet_ids().into_iter().enumerate() {
             let mut threads = Vec::new();
             let mut kept_runs = HashMap::new();
+            let mut placed = HashMap::new();
             let skip = keep.get(index).copied().unwrap_or(false);
             for (&at, note) in book.notes(sheet).filter(|_| !skip).into_iter().flatten() {
+                if let Some(shape) = note.shape {
+                    placed.insert(at, shape);
+                }
                 if !note.threaded {
                     if !note.meta.kept.is_empty() && note.text == note.meta.kept_text {
                         kept_runs.insert(at, note.meta.kept.clone());
@@ -144,7 +154,7 @@ impl Plan {
                     person_id: person_of(note.author.as_deref(), &note.meta),
                     date: note.date.clone(),
                     text: note.text.clone(),
-                    kept: kept(&note.text, &note.meta),
+                    kept: extras(&note.meta),
                 }];
                 for reply in &note.replies {
                     comments.push(Comment {
@@ -152,7 +162,7 @@ impl Plan {
                         person_id: person_of(reply.author.as_deref(), &reply.meta),
                         date: reply.date.clone(),
                         text: reply.text.clone(),
-                        kept: kept(&reply.text, &reply.meta),
+                        kept: extras(&reply.meta),
                     });
                 }
                 threads.push(Thread {
@@ -163,10 +173,12 @@ impl Plan {
             }
             sheets.push(threads);
             runs.push(kept_runs);
+            boxes.push(placed);
         }
         Self {
             sheets,
             runs,
+            boxes,
             persons,
         }
     }
@@ -176,19 +188,53 @@ impl Plan {
     }
 
     fn is_empty(&self) -> bool {
-        !self.has_threads() && self.runs.iter().all(HashMap::is_empty)
+        !self.has_threads()
+            && self.runs.iter().all(HashMap::is_empty)
+            && self.boxes.iter().all(HashMap::is_empty)
     }
 }
 
-/// What of a comment's unmodelled elements still holds for `text`.
-fn kept(text: &str, meta: &CommentMeta) -> String {
-    if text == meta.kept_text {
-        return meta.kept.clone();
+/// What a comment has after its text: its mentions, as Excel writes
+/// them, and the elements zcel does not model.
+fn extras(meta: &CommentMeta) -> String {
+    let mut out = String::new();
+    if !meta.mentions.is_empty() {
+        out.push_str("<mentions>");
+        for m in &meta.mentions {
+            let mut tag = Tag {
+                name: "mention".to_owned(),
+                attrs: Vec::new(),
+            };
+            tag.set("mentionpersonId", escape(&m.person_id));
+            tag.set("mentionId", escape(&m.id));
+            tag.set("startIndex", m.start.to_string());
+            tag.set("length", m.len.to_string());
+            out.push_str(&tag.to_xml(""));
+        }
+        out.push_str("</mentions>");
     }
-    children(&format!("<k>{}</k>", meta.kept))
+    for c in children(&format!("<k>{}</k>", meta.kept)) {
+        if local(&c.name) != "mentions" {
+            out.push_str(&c.xml);
+        }
+    }
+    out
+}
+
+/// The mentions of a `<mentions>` element.
+fn read_mentions(xml: &str) -> Vec<Mention> {
+    children(xml)
         .into_iter()
-        .filter(|c| local(&c.name) != "mentions")
-        .map(|c| c.xml)
+        .filter(|m| local(&m.name) == "mention")
+        .filter_map(|m| {
+            let tag = Tag::parse(&m.xml)?;
+            Some(Mention {
+                person_id: tag.get("mentionpersonId")?,
+                id: tag.get("mentionId").unwrap_or_else(new_comment_id),
+                start: tag.get("startIndex")?.parse().ok()?,
+                len: tag.get("length")?.parse().ok()?,
+            })
+        })
         .collect()
 }
 
@@ -318,18 +364,32 @@ pub(crate) fn with_threads(generated: Vec<u8>, plan: &Plan) -> Result<Vec<u8>, E
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
     let mut added: Vec<(String, Vec<u8>)> = Vec::new();
     let mut count = 0;
-    for ((sheet, threads), runs) in sheet_entries(&workbook, &rels)
+    for (((sheet, threads), runs), boxes) in sheet_entries(&workbook, &rels)
         .iter()
         .zip(&plan.sheets)
         .zip(&plan.runs)
+        .zip(&plan.boxes)
     {
-        if threads.is_empty() && runs.is_empty() {
+        if threads.is_empty() && runs.is_empty() && boxes.is_empty() {
             continue;
         }
         let rels_name = rels_part(&sheet.part);
         let mut sheet_rels = text(&mut zip, &rels_name)
             .and_then(|xml| Rels::parse(&xml))
             .ok_or_else(|| malformed(&rels_name))?;
+        // The writer put every note's box beside its cell; those the file
+        // placed go back where it had them.
+        if !boxes.is_empty()
+            && let Some(rel) = sheet_rels
+                .all()
+                .into_iter()
+                .find(|r| r.kind.ends_with("/vmlDrawing"))
+        {
+            let part = rel.part("xl/worksheets");
+            let xml = required(&mut zip, &part)?;
+            let placed = super::vml::place_notes(&xml, boxes).ok_or_else(|| malformed(&part))?;
+            replaced.insert(part, placed.into_bytes());
+        }
         // The writer put the placeholders in the sheet's comments part.
         let ids: HashMap<CellRef, String> =
             threads.iter().map(|t| (t.at, t.id().to_owned())).collect();
@@ -427,8 +487,13 @@ pub(crate) fn read_threads(xml: &str, persons: &[Person]) -> Vec<(CellRef, Note)
                 .unwrap_or_default();
             let kept: String = parts
                 .iter()
-                .filter(|t| local(&t.name) != "text")
+                .filter(|t| !matches!(local(&t.name), "text" | "mentions"))
                 .map(|t| t.xml.as_str())
+                .collect();
+            let mentions = parts
+                .iter()
+                .filter(|t| local(&t.name) == "mentions")
+                .flat_map(|t| read_mentions(&t.xml))
                 .collect();
             let person = tag.get("personId");
             Some(Read {
@@ -442,6 +507,7 @@ pub(crate) fn read_threads(xml: &str, persons: &[Person]) -> Vec<(CellRef, Note)
                     person_id: person,
                     kept,
                     kept_text: text.clone(),
+                    mentions,
                 },
                 text,
             })
@@ -473,6 +539,7 @@ pub(crate) fn read_threads(xml: &str, persons: &[Person]) -> Vec<(CellRef, Note)
             date: root.date.clone(),
             done: root.done,
             meta: root.meta.clone(),
+            shape: None,
         });
     }
     out.into_iter().collect()
@@ -483,15 +550,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mentions_go_once_the_text_changes_and_the_rest_stays() {
+    fn mentions_are_written_before_what_is_kept() {
         let meta = CommentMeta {
-            kept: r#"<mentions><mention mentionId="{M}"/></mentions><extLst><ext uri="{X}"/></extLst>"#
-                .to_owned(),
-            kept_text: "@Bob hi".to_owned(),
+            kept: r#"<extLst><ext uri="{X}"/></extLst>"#.to_owned(),
+            mentions: vec![Mention {
+                person_id: "{P}".into(),
+                id: "{M}".into(),
+                start: 0,
+                len: 4,
+            }],
             ..CommentMeta::default()
         };
-        assert_eq!(kept("@Bob hi", &meta), meta.kept);
-        assert_eq!(kept("hi", &meta), r#"<extLst><ext uri="{X}"/></extLst>"#);
+        let written = extras(&meta);
+        assert_eq!(
+            written,
+            r#"<mentions><mention mentionpersonId="{P}" mentionId="{M}" startIndex="0" length="4"/></mentions><extLst><ext uri="{X}"/></extLst>"#
+        );
+        let parts = children(&format!("<k>{written}</k>"));
+        assert_eq!(read_mentions(&parts[0].xml), meta.mentions);
     }
 
     #[test]

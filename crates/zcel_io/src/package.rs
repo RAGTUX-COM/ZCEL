@@ -2062,6 +2062,20 @@ pub(crate) fn read_notes(archive: &Archive) -> Option<ReadNotes> {
                     && !note.author.as_deref().is_some_and(|a| a.starts_with("tc="))
             }));
         }
+        // Each note's box, from the sheet's drawings (a header picture's
+        // drawing has no notes).
+        if !notes.is_empty() {
+            let boxes: HashMap<CellRef, zcel_core::NoteBox> = sheet_rels
+                .all()
+                .into_iter()
+                .filter(|r| r.kind.ends_with("/vmlDrawing"))
+                .filter_map(|r| archive.read_entry(&r.part("xl/worksheets")))
+                .flat_map(|xml| vml::note_boxes(&xml))
+                .collect();
+            for (at, note) in &mut notes {
+                note.shape = boxes.get(at).copied();
+            }
+        }
         if !notes.is_empty() {
             sheets.insert(sheet.name, notes);
         }

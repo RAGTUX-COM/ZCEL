@@ -2,9 +2,11 @@
 //! cell or taking it off, and starting, answering, editing, resolving and
 //! deleting a thread there, each as an undoable step.
 
-use zcel_core::{Book, CellRef, Note, NoteSnapshot, SheetId};
+use zcel_core::{
+    Anchor, Book, CellRef, EMU_PER_PIXEL, Follows, Marker, Note, NoteSnapshot, SheetId,
+};
 
-use super::{Change, GridState};
+use super::{Change, GridState, Rect};
 
 /// Notes to put back, reversing a step that changed them.
 #[derive(Debug, Clone)]
@@ -51,6 +53,32 @@ fn needs_text(text: &str) -> Result<(), String> {
     }
 }
 
+/// The most people offered for a mention being typed.
+const MAX_CANDIDATES: usize = 6;
+
+/// A mention being typed before `cursor` in `text`: where its `@` is and
+/// what follows it. The `@` starts the text or a word; what follows is on
+/// one line and does not start with a space.
+pub fn mention_query(text: &str, cursor: usize) -> Option<(usize, &str)> {
+    let before = text.get(..cursor)?;
+    let at = before.rfind('@')?;
+    let starts_word = before[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|c| c.is_whitespace() || "([{\"'".contains(c));
+    let query = &before[at + 1..];
+    let fits = !query.contains('\n') && !query.starts_with(' ') && query.chars().count() <= 40;
+    (starts_word && fits).then_some((at, query))
+}
+
+/// `text` with the mention typed from byte `at` to `cursor` completed to
+/// `@` and `name` and a space, and where the caret goes after it.
+pub fn complete_mention(text: &str, at: usize, cursor: usize, name: &str) -> (String, usize) {
+    let done = format!("@{name} ");
+    let rest = text[cursor..].strip_prefix(' ').unwrap_or(&text[cursor..]);
+    (format!("{}{done}{rest}", &text[..at]), at + done.len())
+}
+
 /// Who wrote comment `index` of a thread (0 is the first), if the thread
 /// has that comment.
 fn written_by(thread: &Note, index: usize) -> Option<Option<&str>> {
@@ -89,7 +117,12 @@ impl GridState {
             return Err(THREADED.to_owned());
         }
         let author = existing.and_then(|n| n.author.clone()).or_else(author);
-        let note = (!text.trim().is_empty()).then(|| Note::new(text, author.as_deref()));
+        // The box stays where it was, as in Excel.
+        let shape = existing.and_then(|n| n.shape);
+        let note = (!text.trim().is_empty()).then(|| Note {
+            shape,
+            ..Note::new(text, author.as_deref())
+        });
         let before = NoteStep::capture(self);
         let undo_len = self.undo.len();
         self.book.set_note(self.sheet, self.active, note);
@@ -113,9 +146,17 @@ impl GridState {
         Ok(true)
     }
 
-    /// Starts a thread on the active cell, signed by the user, as one
-    /// undoable step. A cell has a note or a thread, not both.
+    /// Starts a thread mentioning no one.
+    #[cfg(test)]
     pub fn start_thread(&mut self, text: &str) -> Result<(), String> {
+        self.start_thread_mentioning(text, &[])
+    }
+
+    /// Starts a thread on the active cell, signed by the user, as one
+    /// undoable step; it mentions `people`, ids of the book's persons,
+    /// wherever it has `@` and their name. A cell has a note or a thread,
+    /// not both.
+    pub fn start_thread_mentioning(&mut self, text: &str, people: &[String]) -> Result<(), String> {
         needs_text(text)?;
         // Finishing an entry can move the view, so the cell is read after.
         self.finish_entry()?;
@@ -131,29 +172,54 @@ impl GridState {
         let author = comment_author();
         let date = zcel_core::comment_time_now();
         self.edit_thread(true, |book, sheet, at| {
-            book.start_thread(sheet, at, &author, text, &date)
-                .then_some(())
-                .ok_or_else(|| "The comment could not be started here".to_owned())
+            if !book.start_thread(sheet, at, &author, text, &date) {
+                return Err("The comment could not be started here".to_owned());
+            }
+            book.mention_in_comment(sheet, at, 0, people);
+            Ok(())
         })
     }
 
-    /// Replies to the thread on the active cell, as one undoable step.
+    /// Replies mentioning no one.
+    #[cfg(test)]
     pub fn reply_to_thread(&mut self, text: &str) -> Result<(), String> {
+        self.reply_mentioning(text, &[])
+    }
+
+    /// Replies to the thread on the active cell, mentioning `people` as a
+    /// new thread does, as one undoable step.
+    pub fn reply_mentioning(&mut self, text: &str, people: &[String]) -> Result<(), String> {
         needs_text(text)?;
         self.finish_entry()?;
         let author = comment_author();
         let date = zcel_core::comment_time_now();
         self.edit_thread(false, |book, sheet, at| {
-            book.reply_to_thread(sheet, at, &author, text, &date)
-                .then_some(())
-                .ok_or_else(|| NOT_THREADED.to_owned())
+            if !book.reply_to_thread(sheet, at, &author, text, &date) {
+                return Err(NOT_THREADED.to_owned());
+            }
+            let last = book.thread_len(sheet, at) - 1;
+            book.mention_in_comment(sheet, at, last, people);
+            Ok(())
         })
+    }
+
+    /// Edits a comment mentioning no one new.
+    #[cfg(test)]
+    pub fn edit_thread_comment(&mut self, index: usize, text: &str) -> Result<(), String> {
+        self.edit_comment_mentioning(index, text, &[])
     }
 
     /// Changes the text of one of the user's own comments in the thread on
     /// the active cell (0 is the first), as one undoable step. As in Excel,
-    /// a comment someone else wrote cannot be edited.
-    pub fn edit_thread_comment(&mut self, index: usize, text: &str) -> Result<(), String> {
+    /// a comment someone else wrote cannot be edited. The people it
+    /// mentioned stay mentioned where their names still are, and `people`
+    /// are mentioned too.
+    pub fn edit_comment_mentioning(
+        &mut self,
+        index: usize,
+        text: &str,
+        people: &[String],
+    ) -> Result<(), String> {
         needs_text(text)?;
         self.finish_entry()?;
         let me = comment_author();
@@ -165,9 +231,11 @@ impl GridState {
             }
         }
         self.edit_thread(false, |book, sheet, at| {
-            book.edit_thread_comment(sheet, at, index, text)
-                .then_some(())
-                .ok_or_else(|| NO_COMMENT.to_owned())
+            if !book.edit_thread_comment(sheet, at, index, text) {
+                return Err(NO_COMMENT.to_owned());
+            }
+            book.mention_in_comment(sheet, at, index, people);
+            Ok(())
         })
     }
 
@@ -222,6 +290,84 @@ impl GridState {
             return Ok((0, thread.text.clone()));
         }
         Err("You can only edit your own comments; reply to this thread instead".to_owned())
+    }
+
+    /// The people a mention typed as `query` may be, as ids and names: the
+    /// book's persons whose name, or a word of it, starts with `query`,
+    /// ignoring case; each name once.
+    pub fn mention_candidates(&self, query: &str) -> Vec<(String, String)> {
+        let query = query.to_lowercase();
+        let mut out: Vec<(String, String)> = Vec::new();
+        for p in self.book.persons() {
+            let name = p.display_name.to_lowercase();
+            let fits =
+                name.starts_with(&query) || name.split_whitespace().any(|w| w.starts_with(&query));
+            if fits && !p.display_name.is_empty() && !out.iter().any(|(_, n)| *n == p.display_name)
+            {
+                out.push((p.id.clone(), p.display_name.clone()));
+            }
+        }
+        out.truncate(MAX_CANDIDATES);
+        out
+    }
+
+    /// Where the box of the note on `at` is drawn in the cell area, in
+    /// pixels, when the file placed it: across the cells its anchor
+    /// names, as Excel draws it. `None` for a note placed by default,
+    /// which goes beside its cell, and for a thread, whose card does.
+    pub fn note_box_rect(&self, at: CellRef) -> Option<Rect> {
+        let note = self.note_at(at).filter(|n| !n.threaded)?;
+        let b = note.shape?;
+        let marker = |c: zcel_core::BoxCorner| {
+            Marker::new(
+                c.col,
+                i64::from(c.dx) * EMU_PER_PIXEL,
+                c.row,
+                i64::from(c.dy) * EMU_PER_PIXEL,
+            )
+        };
+        Some(self.drawing_rect(&Anchor::TwoCell {
+            from: marker(b.from),
+            to: marker(b.to),
+            follows: Follows::Stay,
+            size: None,
+        }))
+    }
+
+    /// The comments of the thread on `at` the user wrote, first to last
+    /// (0 is the first comment): the ones "Edit Comment" can open, any of
+    /// them, not only the last.
+    pub fn own_comments(&self, at: CellRef) -> Vec<usize> {
+        let Some(thread) = self.note_at(at).filter(|n| n.threaded) else {
+            return Vec::new();
+        };
+        let me = comment_author();
+        (0..=thread.replies.len())
+            .filter(|&i| written_by(thread, i).flatten() == Some(me.as_str()))
+            .collect()
+    }
+
+    /// The user's comment before (or with `later`, after) comment `index`
+    /// of the thread on `at`, with its text, for stepping through them
+    /// while editing. `None` at either end.
+    pub fn adjacent_own_comment(
+        &self,
+        at: CellRef,
+        index: usize,
+        later: bool,
+    ) -> Option<(usize, String)> {
+        let own = self.own_comments(at);
+        let next = if later {
+            own.into_iter().find(|&i| i > index)
+        } else {
+            own.into_iter().rev().find(|&i| i < index)
+        }?;
+        let thread = self.note_at(at)?;
+        let text = match next {
+            0 => thread.text.clone(),
+            i => thread.replies[i - 1].text.clone(),
+        };
+        Some((next, text))
     }
 
     /// Changes the thread on the active cell with `change`, as one
@@ -478,5 +624,180 @@ mod tests {
             "Mine, edited"
         );
         assert!(state.comment_to_edit(at("B1")).is_err());
+    }
+
+    #[test]
+    fn a_placed_note_box_is_drawn_where_the_file_put_it_and_kept() {
+        let mut state = GridState::new(Book::new());
+        // From the top-left of B2 to the middle of D4 in Excel's pixels
+        // (a column is 64 of them, a row 20).
+        let placed = zcel_core::NoteBox::from_anchor("1, 0, 1, 0, 3, 32, 3, 10", true).unwrap();
+        let boxed = Note {
+            shape: Some(placed),
+            ..Note::new("Boxed", Some("Ada"))
+        };
+        state.book.set_note(state.sheet(), at("A1"), Some(boxed));
+        state.book.set_note(
+            state.sheet(),
+            at("A5"),
+            Some(Note::new("Default", Some("Ada"))),
+        );
+        let rect = state.note_box_rect(at("A1")).unwrap();
+        let (col, row) = (state.shown_col_width(1), state.shown_row_height(1));
+        assert!((rect.x - state.shown_col_width(0)).abs() < 0.01, "{rect:?}");
+        assert!(
+            (rect.y - state.shown_row_height(0)).abs() < 0.01,
+            "{rect:?}"
+        );
+        assert!((rect.w - 2.5 * col).abs() < 0.5, "{rect:?}");
+        assert!((rect.h - 2.5 * row).abs() < 0.5, "{rect:?}");
+        assert_eq!(state.note_box_rect(at("A5")), None, "beside its cell");
+
+        // Editing the text keeps the box, as in Excel.
+        state.select(at("A1"), false);
+        state.set_note("Boxed\nover two lines").unwrap();
+        let note = state.note_at(at("A1")).unwrap();
+        assert_eq!(note.shape, Some(placed));
+        assert_eq!(note.text, "Boxed\nover two lines");
+    }
+
+    #[test]
+    fn a_mention_is_offered_while_typed_and_written_when_posted() {
+        assert_eq!(mention_query("Ask @Ad", 7), Some((4, "Ad")));
+        assert_eq!(mention_query("@", 1), Some((0, "")));
+        assert_eq!(mention_query("(@Bo", 4), Some((1, "Bo")));
+        assert_eq!(mention_query("mail@host", 9), None, "not a word's start");
+        assert_eq!(mention_query("@Ada\nnext", 10), None, "on one line");
+        assert_eq!(mention_query("@ Ada", 5), None);
+        assert_eq!(mention_query("@Ada Lo", 7), Some((0, "Ada Lo")));
+        assert_eq!(
+            complete_mention("Ask @Ad please", 4, 7, "Ada Lovelace"),
+            ("Ask @Ada Lovelace please".to_owned(), 18)
+        );
+
+        let mut state = GridState::new(Book::new());
+        let ada = state.book.person_for("Ada Lovelace");
+        let bob = state.book.person_for("Bob");
+        assert_eq!(
+            state.mention_candidates("lo"),
+            [(ada.clone(), "Ada Lovelace".to_owned())],
+            "a later word matches"
+        );
+        assert_eq!(state.mention_candidates("").len(), 2);
+        assert_eq!(
+            state.mention_candidates("B"),
+            [(bob.clone(), "Bob".to_owned())]
+        );
+        assert!(state.mention_candidates("x").is_empty());
+
+        // Posted, the picked people are mentioned where their names are,
+        // in UTF-16 units as Excel counts them.
+        state
+            .start_thread_mentioning(
+                "\u{e9}t\u{e9} @Ada Lovelace, see @Bob",
+                std::slice::from_ref(&ada),
+            )
+            .unwrap();
+        let thread = state.note_at(at("A1")).unwrap();
+        let m = &thread.meta.mentions;
+        assert_eq!(m.len(), 1, "Bob was not picked");
+        assert_eq!((m[0].start, m[0].len), (4, 13));
+        // Named as a person picked from a list, as Excel names them.
+        let picked = state.book.persons().iter().find(|p| p.id == m[0].person_id);
+        let picked = picked.unwrap();
+        assert_ne!(picked.id, ada);
+        assert_eq!(picked.display_name, "Ada Lovelace");
+        assert_eq!(picked.provider_id.as_deref(), Some("PeoplePicker"));
+        assert_eq!(
+            state.mention_candidates("Ada").len(),
+            1,
+            "offered once by name"
+        );
+        state
+            .reply_mentioning("@Bob and @Bob", std::slice::from_ref(&bob))
+            .unwrap();
+        let reply = &state.note_at(at("A1")).unwrap().replies[0];
+        let starts: Vec<usize> = reply.meta.mentions.iter().map(|m| m.start).collect();
+        assert_eq!(starts, [0, 9]);
+
+        // Edited, a mention follows its name and goes when the name does.
+        let id = reply.meta.mentions[1].id.clone();
+        state
+            .edit_comment_mentioning(1, "Thanks @Bob", &[])
+            .unwrap();
+        let reply = &state.note_at(at("A1")).unwrap().replies[0];
+        assert_eq!(reply.meta.mentions.len(), 1);
+        assert_eq!(reply.meta.mentions[0].start, 7);
+        assert_ne!(
+            reply.meta.mentions[0].id, id,
+            "the first one kept its place"
+        );
+        state.edit_comment_mentioning(1, "Thanks", &[]).unwrap();
+        assert!(
+            state.note_at(at("A1")).unwrap().replies[0]
+                .meta
+                .mentions
+                .is_empty()
+        );
+        state.undo();
+        assert_eq!(
+            state.note_at(at("A1")).unwrap().replies[0]
+                .meta
+                .mentions
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn any_of_your_own_replies_can_be_edited() {
+        let mut state = GridState::new(Book::new());
+        let me = comment_author();
+        let other = format!("{me} (someone else)");
+        let mut thread = thread_by(&me, "Mine first");
+        for (by, text) in [
+            (&other, "Theirs"),
+            (&me, "Mine second"),
+            (&other, "Theirs again"),
+            (&me, "Mine last"),
+        ] {
+            thread.replies.push(zcel_core::Reply {
+                author: Some(by.clone()),
+                text: text.into(),
+                ..zcel_core::Reply::default()
+            });
+        }
+        state.book.set_note(state.sheet(), at("A1"), Some(thread));
+        assert_eq!(state.own_comments(at("A1")), [0, 2, 4]);
+        assert_eq!(state.comment_to_edit(at("A1")), Ok((4, "Mine last".into())));
+        assert_eq!(
+            state.adjacent_own_comment(at("A1"), 4, false),
+            Some((2, "Mine second".into()))
+        );
+        assert_eq!(
+            state.adjacent_own_comment(at("A1"), 2, false),
+            Some((0, "Mine first".into()))
+        );
+        assert_eq!(state.adjacent_own_comment(at("A1"), 0, false), None);
+        assert_eq!(
+            state.adjacent_own_comment(at("A1"), 0, true),
+            Some((2, "Mine second".into()))
+        );
+        assert_eq!(state.adjacent_own_comment(at("A1"), 4, true), None);
+
+        // An earlier reply of yours is edited in place, line breaks and
+        // all, and the replies around it stay as they were.
+        state
+            .edit_thread_comment(2, "Mine second,\nedited")
+            .unwrap();
+        let thread = state.note_at(at("A1")).unwrap();
+        assert_eq!(thread.replies[1].text, "Mine second,\nedited");
+        assert_eq!(thread.replies[3].text, "Mine last");
+        assert_eq!(thread.replies[0].text, "Theirs");
+        assert_eq!(
+            state.edit_thread_comment(3, "Not mine"),
+            Err(NOT_YOURS.to_owned())
+        );
+        assert!(state.own_comments(at("B1")).is_empty());
     }
 }

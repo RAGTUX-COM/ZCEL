@@ -126,6 +126,8 @@ blank-line and repeated-label settings, each field set on its own as
 Field Settings does, several value fields down the rows or across the
 top, three column fields, and a filter set to an item), `threads-src.xlsx` (threaded comments and
 notes), `header-picture.xlsx` (a header picture beside a note),
+`notes-src.xlsx` (notes over two lines in boxes moved, resized and shown,
+and a thread over two lines with two replies),
 `charts-src.xlsx` (two charts with Excel's style and colour parts),
 `table-src.xlsx` with `table-unlisted.xlsx` (a table read by structured
 references of every form, before and after Excel's Convert to Range), and

@@ -42,12 +42,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   renaming a sheet, inserting or deleting rows and columns and the fill
   handle do not rewrite references inside a kept formula, so it can end up
   pointing at the wrong cells. Copying a kept cell pastes its text as text.
-- **Notes and comments.** On a sheet whose notes or threads changed, note
-  boxes are placed by zcel's writer rather than where the file had them.
-  Notes and threaded comments are edited on a single line. Edit Comment
-  changes only your own last reply, or the first comment if you wrote it;
-  other people's comments cannot be edited. Mentions cannot
-  be added, and a mention is dropped when its comment is edited.
+- **Notes and comments.** Note boxes stay where the file placed them but
+  cannot be moved or resized in zcel; a new note's box goes where Excel
+  puts one, beside its cell. Other people's comments cannot be edited,
+  as in Excel. Only people already named in the workbook can be
+  mentioned (Excel looks people up in your organisation's directory),
+  and a mention is kept only while its `@Name` is still in the text.
 - **Data-loss risk: form controls in a malformed VML.** On a sheet whose
   notes or threads changed, form controls in the sheet's own VML are kept,
   unless that VML is not well-formed XML: then it is replaced by zcel's

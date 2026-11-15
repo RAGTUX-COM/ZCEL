@@ -58,6 +58,7 @@ mod tables;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
 use notes::NoteStep;
+pub use notes::{complete_mention, mention_query};
 pub use pivots::PivotDesign;
 use pivots::PivotStep;
 use sparklines::SparklineStep;
