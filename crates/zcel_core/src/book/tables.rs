@@ -509,18 +509,7 @@ impl Book {
             })
             .collect();
         for &addr in &users {
-            // Copies share trees without table references, so these have
-            // their own.
-            let Some(super::FormulaOf::Own(f)) = self.cell(addr).and_then(|c| c.formula()) else {
-                continue;
-            };
-            let old = f.deps.clone();
-            let new = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
-            self.unlink(addr, &old);
-            self.link(addr, &new);
-            if let Some(super::Content::Formula(f)) = self.cell_mut(addr).map(|c| &mut c.content) {
-                f.deps = new;
-            }
+            self.relink_formula(addr);
         }
         users
     }

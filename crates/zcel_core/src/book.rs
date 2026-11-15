@@ -949,8 +949,12 @@ impl Book {
             let addr = Addr { sheet: id, at };
             // What the copy's formulas read on their own sheet is on the
             // copy.
-            if let Content::Formula(f) = &mut cell.content {
-                f.deps = self.dependencies(id, Some(at), &f.expr);
+            match &mut cell.content {
+                Content::Formula(f) => f.deps = self.dependencies(id, Some(at), &f.expr),
+                Content::Copy(c) if c.deps.is_some() => {
+                    c.deps = Some(Box::new(self.dependencies(id, Some(at), &c.expr())));
+                }
+                _ => {}
             }
             self.put(addr, cell);
             touched.push(addr);
@@ -1067,8 +1071,8 @@ impl Book {
     }
 
     /// Whether the formula in a cell shares its tree with copies of it
-    /// beside it (see `book/copies.rs`), and so reads only plain cells
-    /// and ranges.
+    /// beside it (see `book/copies.rs`): its text is what copying the
+    /// formula next to it there writes.
     pub fn is_shared_formula(&self, sheet: SheetId, at: CellRef) -> bool {
         self.cell(Addr { sheet, at })
             .is_some_and(|c| matches!(c.content, Content::Copy(_)))
@@ -1442,6 +1446,9 @@ impl Book {
                 implicit = self.infer_format(addr.sheet, &f.expr);
             }
             Content::Copy(c) => {
+                if let Some(deps) = c.deps.clone() {
+                    self.link(addr, &deps);
+                }
                 let expr = c.expr();
                 #[cfg(debug_assertions)]
                 {
@@ -1857,8 +1864,13 @@ impl Book {
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
         self.restore_pivots(pivots);
-        // The copies put back join their runs together.
-        let back: FastSet<CellRef> = before.iter().map(|(addr, _)| addr.at).collect();
+        // The copies put back join their runs together. Those on other
+        // sheets (formulas reading this one) leave theirs one by one.
+        let back: FastSet<CellRef> = before
+            .iter()
+            .filter(|(addr, _)| addr.sheet == sheet)
+            .map(|(addr, _)| addr.at)
+            .collect();
         self.leave_runs_where(sheet, |at| back.contains(&at));
         let mut rejoin = Vec::new();
         for (addr, cell) in before {
@@ -1973,8 +1985,7 @@ impl Book {
         if let Some(grid) = self.grid(sheet) {
             for (at, cell) in grid.cells.range(lines_from(edit.axis, edit.start)) {
                 match cell.formula() {
-                    Some(FormulaOf::Own(f)) => moving.push((at, Some(f.deps.clone()))),
-                    Some(FormulaOf::Copy(_)) => moving.push((at, None)),
+                    Some(f) => moving.push((at, f.linked().map(<[_]>::to_vec))),
                     None if spills_here => values.push(at),
                     None => {}
                 }
@@ -1985,12 +1996,16 @@ impl Book {
         // The copies that move leave their runs together.
         self.leave_runs_where(sheet, |at| edit.axis.of(at) >= edit.start);
         for &addr in &in_place {
-            match self.cell(addr).and_then(Cell::formula) {
-                Some(FormulaOf::Own(f)) => {
-                    let deps = f.deps.clone();
+            match self
+                .cell(addr)
+                .and_then(Cell::formula)
+                .map(FormulaOf::linked)
+            {
+                Some(Some(deps)) => {
+                    let deps = deps.to_vec();
                     self.unlink(addr, &deps);
                 }
-                Some(FormulaOf::Copy(_)) => self.leave_run(addr),
+                Some(None) => self.leave_run(addr),
                 None => {}
             }
             self.calc.forget(addr);
@@ -2080,16 +2095,19 @@ impl Book {
             touched.push(addr);
         }
         self.join_runs(rejoin);
-        // With every other formula linked again, rewritten copies share
-        // again, and the rest are linked by what they read.
+        // With every formula linked again, by what it reads for those
+        // rewritten, rewritten copies share again.
         rewritten.sort_unstable();
+        for &addr in &rewritten {
+            if let Some(Content::Formula(f)) = self.cell(addr).map(|c| &c.content) {
+                let deps = f.deps.clone();
+                self.link(addr, &deps);
+            }
+        }
         let mut shared = Vec::new();
         for addr in rewritten {
             if let Some(copy) = self.share_if_copy(addr) {
                 shared.push(copy);
-            } else if let Some(Content::Formula(f)) = self.cell(addr).map(|c| &c.content) {
-                let deps = f.deps.clone();
-                self.link(addr, &deps);
             }
         }
         self.join_runs(shared);
@@ -2178,9 +2196,9 @@ impl Book {
         self.lookups.invalidate(addr.sheet, addr.at);
         let cell = self.grid_mut(addr.sheet)?.cells.remove(&addr.at)?;
         if let Some(f) = cell.formula() {
-            match f {
-                FormulaOf::Own(f) => self.unlink(addr, &f.deps),
-                FormulaOf::Copy(_) => self.leave_run(addr),
+            match f.linked() {
+                Some(deps) => self.unlink(addr, deps),
+                None => self.leave_run(addr),
             }
             self.calc.forget(addr);
             // Its spill, if it had one, is gone.
@@ -2209,6 +2227,11 @@ impl Book {
         match &cell.content {
             Content::Formula(f) => {
                 let deps = f.deps.clone();
+                self.link(addr, &deps);
+            }
+            // Linked by what it reads, whether or not runs are joined.
+            Content::Copy(c) if c.deps.is_some() => {
+                let deps = c.deps.clone().expect("checked");
                 self.link(addr, &deps);
             }
             Content::Copy(c) if join => self.join_run(addr, &c.tree, c.offset),

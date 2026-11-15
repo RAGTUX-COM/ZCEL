@@ -317,8 +317,10 @@ impl Eval<'_> {
             }
             "ANCHORARRAY" => {
                 let (sheet, at) = match &args[0] {
-                    Expr::Ref(at) => (None, *at),
-                    Expr::SheetRef(sheet, r) if r.is_single() => (Some(*sheet), r.start),
+                    Expr::Ref(at) => (None, self.placed(&args[0], *at)?),
+                    Expr::SheetRef(sheet, r) if r.is_single() => {
+                        (Some(*sheet), self.placed_range(&args[0], *r)?.start)
+                    }
                     _ => return Err(CellError::Value),
                 };
                 let (sheet, range) = self.spill_ref(sheet, at)?;

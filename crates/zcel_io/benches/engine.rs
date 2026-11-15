@@ -512,3 +512,89 @@ fn insert_a_row(bencher: Bencher) {
             book
         });
 }
+
+const FILLED_ROWS: u32 = 100_000;
+
+/// The formulas filled down a column of `FILLED_ROWS`: copies of one
+/// formula, which share its tree. Plain references, a name, LET and a
+/// LAMBDA called in place.
+const FILLED: [&str; 4] = [
+    "=A{r}*B{r}+C{r}",
+    "=A{r}*Rate+B{r}",
+    "=LET(x,A{r}*B{r},x+C{r})",
+    "=LAMBDA(v,v*2)(A{r})+C{r}",
+];
+
+/// Numbers in A:C, a name and the formula `FILLED[which]` filled down D.
+fn filled_column(which: usize) -> Book {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
+    for r in 0..FILLED_ROWS {
+        for c in 0..3 {
+            edits.push((sheet, CellRef::new(r, c), ((r * 7 + c) % 1000).to_string()));
+        }
+    }
+    book.apply(&edits);
+    book.define_name("Rate", None, "=1.5").expect("a name");
+    let edits: Vec<(SheetId, CellRef, String)> = (0..FILLED_ROWS)
+        .map(|r| {
+            let text = FILLED[which].replace("{r}", &(r + 1).to_string());
+            (sheet, CellRef::new(r, 3), text)
+        })
+        .collect();
+    book.apply(&edits);
+    book
+}
+
+/// Filling a column of `FILLED_ROWS` copies.
+#[divan::bench(sample_count = 5, sample_size = 1, args = [0, 1, 2, 3])]
+fn fill_a_column_100k(bencher: Bencher, which: usize) {
+    let mut book = filled_column(which);
+    let sheet = book.first_sheet();
+    let edits: Vec<(SheetId, CellRef, String)> = (0..FILLED_ROWS)
+        .map(|r| {
+            let text = FILLED[which].replace("{r}", &(r + 1).to_string());
+            (sheet, CellRef::new(r, 4), text)
+        })
+        .collect();
+    bencher.bench_local(|| {
+        book.apply(&edits);
+    });
+}
+
+/// Recalculating a filled column of `FILLED_ROWS` copies.
+#[divan::bench(sample_count = 5, sample_size = 1, args = [0, 1, 2, 3])]
+fn recalculate_a_filled_column_100k(bencher: Bencher, which: usize) {
+    let book = filled_column(which);
+    bencher
+        .with_inputs(|| book.clone())
+        .bench_local_values(|mut book| {
+            book.calculate_all();
+            book
+        });
+}
+
+/// Evaluating `FILLED_ROWS` copies of a formula of seven references, from
+/// the shared tree with each reference moved as it is read (`true`, what
+/// recalculation does), or from each copy's own tree made first
+/// (`false`, what it did before).
+#[divan::bench(sample_count = 5, sample_size = 1, args = [true, false])]
+fn evaluate_copies_100k(bencher: Bencher, from_the_tree: bool) {
+    let book = filled_column(0);
+    let sheet = book.first_sheet();
+    let src = "IF(AND(A1>0,B1<100),ROUND(SUM(A1:C1)*C1/MAX(1,B1),2),IFERROR(INDEX($X$1:$X$100,MATCH(A1,$Y$1:$Y$100,0)),\"none\"))";
+    let tree = zcel_core::formula::SharedTree::new(src, &|_| None).expect("shares");
+    bencher.bench_local(|| {
+        for r in 0..FILLED_ROWS {
+            let at = CellRef::new(r, 3);
+            let result = if from_the_tree {
+                zcel_core::formula::evaluate_copy(&tree, (r.into(), 0), &book, sheet, at)
+            } else {
+                let expr = tree.at(r.into(), 0).expect("on the sheet");
+                zcel_core::formula::evaluate_cell(&expr, &book, sheet, at)
+            };
+            black_box(result);
+        }
+    });
+}

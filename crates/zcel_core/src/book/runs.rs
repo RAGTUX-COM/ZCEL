@@ -283,7 +283,12 @@ impl Book {
     /// Adds `len` copies of `tree` down from `start`, the first `offset`
     /// from the tree's own formula and each one row further, as
     /// [`Book::join_run`] adds one.
+    /// Copies of a tree that reads more than its references are linked by
+    /// what each reads, not as runs, and are left out.
     fn join_line(&mut self, start: Addr, len: u32, tree: &Arc<SharedTree>, offset: (i32, i32)) {
+        if tree.reads_more() {
+            return;
+        }
         let Addr { sheet, at } = start;
         let fits =
             |run: &Run, way: Way| Arc::ptr_eq(&run.tree, tree) && (run.way == way || run.len == 1);

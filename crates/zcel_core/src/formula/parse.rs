@@ -1314,6 +1314,49 @@ pub fn shift_references_checked(src: &str, rows: i64, cols: i64) -> Option<Strin
     Some(out)
 }
 
+/// Formula text with its references picked out, so the text of a copy
+/// elsewhere is written without reading the text again: what
+/// [`shift_references_checked`] writes, from the same pieces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TextTemplate {
+    /// Each reference, with where its text starts and ends in the source.
+    refs: Box<[(u32, u32, RangeText)]>,
+}
+
+impl TextTemplate {
+    /// The template of formula text (without its `=`), or `None` when it
+    /// does not tokenize.
+    pub(super) fn new(src: &str) -> Option<Self> {
+        let tokens = tokenize(src).ok()?;
+        let mut refs = Vec::new();
+        let mut i = 0;
+        while i < tokens.len() {
+            let Some((reference, last)) = RangeText::at(&tokens, i) else {
+                i += 1;
+                continue;
+            };
+            refs.push((tokens[i].1 as u32, tokens[last].2 as u32, reference));
+            i = last + 1;
+        }
+        Some(Self { refs: refs.into() })
+    }
+
+    /// The text of `src`, the text the template was made from, copied
+    /// `(rows, cols)` away; `None` when a reference would leave the sheet.
+    pub(super) fn shifted(&self, src: &str, rows: i64, cols: i64) -> Option<String> {
+        let mut out = String::with_capacity(src.len() + 4);
+        let mut copied = 0;
+        for &(start, end, reference) in &self.refs {
+            let shifted = reference.shifted(rows, cols)?;
+            out.push_str(&src[copied..start as usize]);
+            let _ = fmt::Write::write_fmt(&mut out, format_args!("{shifted}"));
+            copied = end as usize;
+        }
+        out.push_str(&src[copied..]);
+        Some(out)
+    }
+}
+
 /// Rewrites formula text (without its `=`) as a defined name's definition
 /// reads from a formula in a cell `(rows, cols)` away from A1: relative
 /// parts of references move by that much, going round the sheet's edges

@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 
-use super::{Addr, Book, Content};
+use super::{Addr, Book};
 use crate::formula::{self, Expr, FormulaError};
 use crate::{CellError, CellRange, CellRef, LineEdit, SheetId};
 
@@ -389,20 +389,7 @@ impl Book {
             })
             .collect();
         for &addr in &users {
-            // Copies share trees without names, so these have their own.
-            let Some(super::FormulaOf::Own(f)) = self.cell(addr).and_then(|c| c.formula()) else {
-                continue;
-            };
-            let old = f.deps.clone();
-            let new = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
-            if old == new {
-                continue;
-            }
-            self.unlink(addr, &old);
-            self.link(addr, &new);
-            if let Some(Content::Formula(f)) = self.cell_mut(addr).map(|c| &mut c.content) {
-                f.deps = new;
-            }
+            self.relink_formula(addr);
         }
         users
     }

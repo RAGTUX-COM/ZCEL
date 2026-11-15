@@ -344,6 +344,23 @@ pub fn evaluate_cell(
     Eval::new(cells, sheet, Some(at)).run(expr)
 }
 
+/// Evaluates the copy in cell `at` of `sheet` of a shared formula,
+/// `(rows, cols)` from the formula the tree was made from, from that tree:
+/// what [`evaluate_cell`] gives for the copy's own tree, without making it.
+pub fn evaluate_copy(
+    tree: &super::SharedTree,
+    (rows, cols): (i64, i64),
+    cells: &dyn CellSource,
+    sheet: SheetId,
+    at: CellRef,
+) -> Evaluation {
+    let mut eval = Eval::new(cells, sheet, Some(at));
+    if (rows, cols) != (0, 0) {
+        eval.moved = Some(tree.moved(rows, cols));
+    }
+    eval.run(tree.expr())
+}
+
 fn to_cell_value(value: Value) -> CellValue {
     match value {
         Value::Blank => CellValue::Number(0.),
@@ -387,6 +404,9 @@ struct Eval<'a> {
     locals: RefCell<Vec<Local>>,
     /// How many LAMBDA calls are in progress inside one another.
     lambda_depth: Cell<u32>,
+    /// For a copy evaluated from a shared tree, where the tree's
+    /// references point in the copy.
+    moved: Option<super::shared::Moved<'a>>,
 }
 
 /// A name bound by LET or by a LAMBDA call.
@@ -410,6 +430,24 @@ impl<'a> Eval<'a> {
             reads: RefCell::new(Vec::new()),
             locals: RefCell::new(Vec::new()),
             lambda_depth: Cell::new(0),
+            moved: None,
+        }
+    }
+
+    /// Where the cell `at` of the reference `node` points: for a copy
+    /// evaluated from a shared tree, where the copy's reference does.
+    fn placed(&self, node: &Expr, at: CellRef) -> Result<CellRef> {
+        match &self.moved {
+            None => Ok(at),
+            Some(moved) => moved.cell(node, at),
+        }
+    }
+
+    /// [`Eval::placed`] for the range `r` of the reference `node`.
+    fn placed_range(&self, node: &Expr, r: CellRange) -> Result<CellRange> {
+        match &self.moved {
+            None => Ok(r),
+            Some(moved) => moved.range(node, r),
         }
     }
 
@@ -549,10 +587,22 @@ impl Eval<'_> {
             Expr::Bool(b) => Value::Bool(*b),
             Expr::Error(e) => Value::Error(*e),
             Expr::Empty => Value::Blank,
-            Expr::Ref(at) => self.cells.value(self.sheet.get(), *at).into(),
-            Expr::Range(r) => self.range_value(self.sheet.get(), *r),
-            Expr::SheetRef(sheet, r) => self.range_value(*sheet, *r),
-            Expr::Spill(sheet, at) => match self.spill_ref(*sheet, *at) {
+            Expr::Ref(at) => match self.placed(expr, *at) {
+                Ok(at) => self.cells.value(self.sheet.get(), at).into(),
+                Err(e) => Value::Error(e),
+            },
+            Expr::Range(r) => match self.placed_range(expr, *r) {
+                Ok(r) => self.range_value(self.sheet.get(), r),
+                Err(e) => Value::Error(e),
+            },
+            Expr::SheetRef(sheet, r) => match self.placed_range(expr, *r) {
+                Ok(r) => self.range_value(*sheet, r),
+                Err(e) => Value::Error(e),
+            },
+            Expr::Spill(sheet, at) => match self
+                .placed(expr, *at)
+                .and_then(|at| self.spill_ref(*sheet, at))
+            {
                 Ok((sheet, r)) => self.range_value(sheet, r),
                 Err(e) => Value::Error(e),
             },
@@ -573,7 +623,10 @@ impl Eval<'_> {
             },
             Expr::Apply(callee, args) => self.deref(self.apply_expr(callee, args)),
             Expr::Optional(_) => Value::Error(CellError::Value),
-            Expr::External(e) => self.external(&e.book, &e.sheet, e.range),
+            Expr::External(e) => match self.placed_range(expr, e.range) {
+                Ok(range) => self.external(&e.book, &e.sheet, range),
+                Err(e) => Value::Error(e),
+            },
             Expr::Structured(_) => self.deref(self.arg(expr)),
             Expr::Unary(op, e) => {
                 let op = *op;
@@ -674,17 +727,33 @@ impl Eval<'_> {
     /// INDIRECT, INDEX, CHOOSE and IF return.
     fn arg(&self, expr: &Expr) -> Arg {
         match expr {
-            Expr::Ref(at) => Arg::Range(self.sheet.get(), CellRange::single(*at)),
-            Expr::Range(r) => Arg::Range(self.sheet.get(), *r),
-            Expr::SheetRef(sheet, r) => Arg::Range(*sheet, *r),
+            Expr::Ref(at) => match self.placed(expr, *at) {
+                Ok(at) => Arg::Range(self.sheet.get(), CellRange::single(at)),
+                Err(e) => Arg::Value(Value::Error(e)),
+            },
+            Expr::Range(r) => match self.placed_range(expr, *r) {
+                Ok(r) => Arg::Range(self.sheet.get(), r),
+                Err(e) => Arg::Value(Value::Error(e)),
+            },
+            Expr::SheetRef(sheet, r) => match self.placed_range(expr, *r) {
+                Ok(r) => Arg::Range(*sheet, r),
+                Err(e) => Arg::Value(Value::Error(e)),
+            },
             Expr::SheetSpan(first, last, r) => {
+                let r = match self.placed_range(expr, *r) {
+                    Ok(r) => r,
+                    Err(e) => return Arg::Value(Value::Error(e)),
+                };
                 let sheets = self.cells.sheets_between(*first, *last);
                 match sheets[..] {
-                    [sheet] => Arg::Range(sheet, *r),
-                    _ => Arg::Union(sheets.into_iter().map(|s| (s, *r)).collect()),
+                    [sheet] => Arg::Range(sheet, r),
+                    _ => Arg::Union(sheets.into_iter().map(|s| (s, r)).collect()),
                 }
             }
-            Expr::Spill(sheet, at) => match self.spill_ref(*sheet, *at) {
+            Expr::Spill(sheet, at) => match self
+                .placed(expr, *at)
+                .and_then(|at| self.spill_ref(*sheet, at))
+            {
                 Ok((sheet, r)) => Arg::Range(sheet, r),
                 Err(e) => Arg::Value(Value::Error(e)),
             },
@@ -1017,9 +1086,14 @@ impl Eval<'_> {
                         _ => Err(CellError::Value),
                     })
                     .collect::<Result<Vec<Param>>>()?;
+                // A copy's LAMBDA keeps the copy's body, not the tree's.
+                let body = match &self.moved {
+                    Some(moved) => moved.tree(&body[0]),
+                    None => body[0].clone(),
+                };
                 return Ok(Value::Lambda(Rc::new(Lambda {
                     params,
-                    body: Some(body[0].clone()),
+                    body: Some(body),
                     captured: self.locals.borrow().clone(),
                     builtin: None,
                 })));

@@ -92,6 +92,9 @@ fn main() {
             "=IF(AND(A{r}>0,B{r}<100),ROUND(SUM(A{r}:D{r})*C{r}/MAX(1,E{r}),2),             IFERROR(INDEX($X$1:$X$100,MATCH(A{r},$Y$1:$Y$100,0)),\"none\"))"
         )
     });
+    probe("=A1*Rate (a name)", n, |r| format!("=A{r}*Rate"));
+    probe("=LET(x,A1,x*2)", n, |r| format!("=LET(x,A{r},x*2)"));
+    probe("=LAMBDA(v,v*2)(A1)", n, |r| format!("=LAMBDA(v,v*2)(A{r})"));
     // Each a formula of its own, not a copy of the one above: what a
     // formula costs that shares its tree with nothing.
     probe("=A1*B1-C1, not copies", n, |r| {
