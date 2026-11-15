@@ -7,12 +7,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, FilterScope, FilterSnapshot, InsertCells, MAX_ROWS, SheetId,
-    StylePatch, Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
+    Axis, Book, CellRange, CellRef, FilterScope, FilterSnapshot, MAX_ROWS, SheetId, StylePatch,
+    Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
 };
 
 use super::data::DataStep;
-use super::links::LinkStep;
 use super::styling::FormatLayers;
 use super::{Change, FormatStep, GridState};
 
@@ -321,64 +320,6 @@ impl GridState {
         });
         self.merge_changes_since(undo_len);
         result
-    }
-
-    /// Inserts the cells of `band`, moving the cells below it in its
-    /// columns down by its height with what follows them (see
-    /// [`Book::plan_insert_cells`]): formulas, names, conditional formats,
-    /// validation, notes, sparklines, hyperlinks and tables. One undoable
-    /// step.
-    pub(super) fn insert_cells_down(&mut self, band: CellRange) -> Result<(), &'static str> {
-        let InsertCells {
-            block,
-            inputs,
-            names,
-            conditional,
-            tables,
-        } = self
-            .book
-            .plan_insert_cells(self.sheet, band)
-            .map_err(|e| e.message())?;
-        let undo_len = self.undo_len();
-        // Kept formulas are rewritten as kept formulas, in a step of their
-        // own folded into this one.
-        let (kept, inputs): (Vec<_>, Vec<_>) = inputs
-            .into_iter()
-            .partition(|(sheet, at, _)| self.book.kept_formula(*sheet, *at).is_some());
-        let (links, refusals) = (LinkStep::capture(self), self.refusal_count());
-        let drawings = super::drawings::DrawingStep::capture(self);
-        self.change_tables(conditional.is_some(), |book, sheet| {
-            if let Some(tables) = tables {
-                book.set_tables(tables);
-            }
-            if let Some(rules) = conditional {
-                book.set_conditional_rules(sheet, rules);
-            }
-            Ok(inputs)
-        })?;
-        let kept = kept
-            .into_iter()
-            .map(|(sheet, at, input)| (sheet, at, self.book.rewritten_input(sheet, at, input)))
-            .collect();
-        self.apply_inputs_with(kept, None);
-        for (name, scope, definition) in names {
-            // Moved references always make a valid definition.
-            let _ = self.define_name(&name, scope, &definition);
-        }
-        let mut moved = Ok(());
-        if let Some(block) = block {
-            let kept = (self.anchor, self.extent, self.active, self.tab_origin);
-            moved = self.move_block(block, block.start.offset(i64::from(band.rows()), 0));
-            (self.anchor, self.extent, self.active, self.tab_origin) = kept;
-        }
-        let edit = zcel_core::LineEdit::insert(Axis::Rows, band.start.row, band.rows());
-        self.shift_cells_in_charts(drawings, &edit, (band.start.col, band.end.col), undo_len);
-        self.merge_changes_since(undo_len);
-        if moved.is_ok() && self.refusal_count() == refusals {
-            let edit = zcel_core::LineEdit::insert(Axis::Rows, band.start.row, band.rows());
-            self.shift_links_in_lanes(links, undo_len, &edit, (band.start.col, band.end.col));
-        }
-        moved.map_err(|_| "The cells below can't move down")
     }
 
     /// Adds an empty data row at the end of the table called `name`, as

@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
-    Axis, CellInput, CellRange, CellRef, CellStyle, CellValue, Hyperlink, KeptFormula, LineEdit,
-    MAX_COLS, MAX_ROWS, MergeError, Note, NumberFormat, SheetId, SparklineGroup, StylePatch,
-    ValidationRule, delimited,
+    CellInput, CellRange, CellRef, CellStyle, CellValue, Hyperlink, KeptFormula, MAX_COLS,
+    MAX_ROWS, MergeError, Note, NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule,
+    delimited,
 };
 
 use super::drawings::DrawingStep;
@@ -46,6 +46,9 @@ pub struct Clip {
     /// Paste inputs as-is: true for cuts (which move) and external text.
     pub(super) verbatim: bool,
     pub(super) cut: bool,
+    /// A cut's references move with its cells: those elsewhere reading
+    /// them, and those among them reading each other.
+    pub(super) follow: bool,
     /// The text put on the system clipboard, to recognise our own copy.
     pub(super) text: String,
     /// The validation rules of the copied cells, which pasting brings.
@@ -99,6 +102,7 @@ impl Clip {
             merges: Vec::new(),
             verbatim: true,
             cut: false,
+            follow: true,
             text: text.to_owned(),
             validations: Vec::new(),
             rich: Vec::new(),
@@ -159,6 +163,7 @@ impl Clip {
                 .collect(),
             verbatim: self.verbatim,
             cut: false,
+            follow: true,
             text: self.text.clone(),
             // Rules do not turn with the cells.
             validations: Vec::new(),
@@ -503,6 +508,7 @@ impl GridState {
             merges,
             verbatim: cut,
             cut,
+            follow: true,
             text: text.clone(),
             validations: book.validations_in(sheet, source),
             rich,
@@ -531,142 +537,17 @@ impl GridState {
         result
     }
 
-    /// Insert Cells or Delete Cells: shifts the cells below (or right of)
-    /// the selection down (right) by the selection's height (width) to
-    /// make room, or up (left) over it to close the gap. Whole rows or
-    /// columns selected insert or delete lines instead. One undoable step;
-    /// formulas pointing at the shifted cells follow them.
-    pub fn shift_cells(&mut self, insert: bool, axis: Axis) -> Result<(), MergeError> {
-        if !self.commit() {
-            return Ok(());
-        }
-        let (whole_cols, whole_rows) = self.whole_lines();
-        if whole_rows || whole_cols {
-            let axis = if whole_cols { Axis::Cols } else { Axis::Rows };
-            let result = if insert {
-                self.insert_lines(axis)
-            } else {
-                self.delete_lines(axis)
-            };
-            return result.map_err(|_| MergeError::PartOfMerge);
-        }
-        let s = self.selection();
-        let undo_len = self.undo.len();
-        // Links move as Excel moves them with the cells, not as the cut
-        // and paste below would move them.
-        let (links, refusals) = (LinkStep::capture(self), self.refusal_count());
-        let (edit, lanes) = match (axis, insert) {
-            (Axis::Rows, true) => (
-                LineEdit::insert(axis, s.start.row, s.rows()),
-                (s.start.col, s.end.col),
-            ),
-            (Axis::Rows, false) => (
-                LineEdit::delete(axis, s.start.row, s.rows()),
-                (s.start.col, s.end.col),
-            ),
-            (Axis::Cols, true) => (
-                LineEdit::insert(axis, s.start.col, s.cols()),
-                (s.start.row, s.end.row),
-            ),
-            (Axis::Cols, false) => (
-                LineEdit::delete(axis, s.start.col, s.cols()),
-                (s.start.row, s.end.row),
-            ),
-        };
-        let Some(used) = self.book.used_range(self.sheet) else {
-            if !insert {
-                self.delete();
-            }
-            if self.refusal_count() == refusals {
-                self.shift_links_in_lanes(links, undo_len, &edit, lanes);
-            }
-            return Ok(());
-        };
-        let saved = self.clip.take();
-        let drawings = DrawingStep::capture(self);
-        // The block that moves: everything in the selection's lanes from
-        // the selection (insert) or just past it (delete) to the data's end.
-        let (block, to) = match (axis, insert) {
-            (Axis::Rows, true) => (
-                CellRange::new(
-                    s.start,
-                    CellRef::new(used.end.row.max(s.end.row), s.end.col),
-                ),
-                s.start.offset(i64::from(s.rows()), 0),
-            ),
-            (Axis::Rows, false) => (
-                CellRange::new(
-                    CellRef::new(s.end.row + 1, s.start.col),
-                    CellRef::new(used.end.row.max(s.end.row + 1), s.end.col),
-                ),
-                s.start,
-            ),
-            (Axis::Cols, true) => (
-                CellRange::new(
-                    s.start,
-                    CellRef::new(s.end.row, used.end.col.max(s.end.col)),
-                ),
-                s.start.offset(0, i64::from(s.cols())),
-            ),
-            (Axis::Cols, false) => (
-                CellRange::new(
-                    CellRef::new(s.start.row, s.end.col + 1),
-                    CellRef::new(s.end.row, used.end.col.max(s.end.col + 1)),
-                ),
-                s.start,
-            ),
-        };
-        if !insert {
-            self.delete();
-            // The deleted cells' notes and sparklines go with them.
-            let (notes, sparklines) = (NoteStep::capture(self), self.book.sparkline_snapshot());
-            let len = self.undo.len();
-            self.book.take_notes(self.sheet, s);
-            self.book.clear_sparklines(self.sheet, s);
-            self.record_notes(notes, len);
-            self.record_sparklines_since(sparklines, len);
-        }
-        let has_data = match axis {
-            Axis::Rows => block.start.row <= used.end.row,
-            Axis::Cols => block.start.col <= used.end.col,
-        };
-        let result = if has_data {
-            self.copy_range(block, true);
-            let clip = self.clip.take();
-            self.select(to, false);
-            self.paste_from(clip, None, &PasteSpecial::default())
-                .map(|_| ())
-        } else {
-            Ok(())
-        };
-        self.clip = saved;
-        // Charts follow the cells as Insert and Delete Cells move them, not
-        // as the cut and paste did, which leaves ranges partly cut alone.
-        let (edit, lanes) = match axis {
-            Axis::Rows => ((s.start.row, s.rows()), (s.start.col, s.end.col)),
-            Axis::Cols => ((s.start.col, s.cols()), (s.start.row, s.end.row)),
-        };
-        let edit = if insert {
-            LineEdit::insert(axis, edit.0, edit.1)
-        } else {
-            LineEdit::delete(axis, edit.0, edit.1)
-        };
-        self.shift_cells_in_charts(drawings, &edit, lanes, undo_len);
-        self.select(s.start, false);
-        self.select(s.end, true);
-        self.merge_changes_since(undo_len);
-        if result.is_ok() && self.refusal_count() == refusals {
-            self.shift_links_in_lanes(links, undo_len, &edit, lanes);
-        }
-        result
-    }
-
-    /// Cuts `block` and pastes it at `to`, with everything a cut carries,
-    /// leaving tables to the caller and the clipboard as it was.
+    /// Cuts `block` and pastes it at `to`, with everything a cut carries
+    /// but leaving references to its cells, and those in it, as they are
+    /// (the caller rewrites them), tables to the caller and the clipboard
+    /// as it was.
     pub(super) fn move_block(&mut self, block: CellRange, to: CellRef) -> Result<(), MergeError> {
         let saved = self.clip.take();
         self.copy_range(block, true);
-        let clip = self.clip.take();
+        let clip = self.clip.take().map(|mut c| {
+            c.follow = false;
+            c
+        });
         self.select(to, false);
         let result = self.paste_from(clip, None, &PasteSpecial::default());
         self.clip = saved;
@@ -833,7 +714,9 @@ impl GridState {
         let mut edits: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
         let moving = clip.cut && clip.sheet.is_some();
         if moving && special.what.inputs() {
-            edits.extend(self.moved_reference_edits(&clip, dest));
+            if clip.follow {
+                edits.extend(self.moved_reference_edits(&clip, dest));
+            }
             edits.extend(clip.cells.iter().map(|(at, _)| {
                 let sheet = clip.sheet.expect("moving");
                 (sheet, *at, CellInput::Typed(String::new()))
@@ -1049,8 +932,12 @@ impl GridState {
                         let k = if !clip.verbatim {
                             k.copied(dr, dc)
                         } else if clip.cut && clip.sheet.is_some() {
-                            let moved = self.moved_formula(clip, input, dest);
-                            let text = moved.strip_prefix('=').unwrap_or(&moved).to_owned();
+                            let text = if clip.follow {
+                                let moved = self.moved_formula(clip, input, dest);
+                                moved.strip_prefix('=').unwrap_or(&moved).to_owned()
+                            } else {
+                                k.formula.clone()
+                            };
                             k.moved(text, dr, dc)
                         } else {
                             (*k).clone()
@@ -1062,7 +949,7 @@ impl GridState {
                         Some(src) if !clip.verbatim && !special.what.values() => {
                             format!("={}", shift_references(src, dr, dc))
                         }
-                        Some(_) if clip.cut && clip.sheet.is_some() => {
+                        Some(_) if clip.cut && clip.sheet.is_some() && clip.follow => {
                             self.moved_formula(clip, input, dest)
                         }
                         _ => (*input).to_owned(),
@@ -1249,7 +1136,7 @@ impl GridState {
 mod tests {
     use super::*;
     use crate::state::FontToggle;
-    use zcel_core::{Book, CellError};
+    use zcel_core::{Axis, Book, CellError};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

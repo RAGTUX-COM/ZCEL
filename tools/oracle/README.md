@@ -115,6 +115,7 @@ pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
+pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
@@ -153,7 +154,14 @@ may be selected. **make-default-fonts** writes `default-font-arial.xlsx`,
 `-aptos` and `-meiryo` there, each with its Normal style in that font, a
 bold, a Calibri 11 and a 14-point cell, and prints the row height and
 column widths Excel gives the font on the screen it runs on.
-**protection-keys** opens it in a visible Excel and types
+**make-insert-cells** writes `insert-cells-*.xlsx`
+there: a sheet whose cells B6:C7 are read by formulas, names, conditional
+formats, validation and editable ranges, with merged cells and tables past
+them, after each of Excel's Insert Cells (Shift Down, Right) and Delete
+Cells (Shift Up, Left), and tables Excel deleted rows and a column from
+and added columns to that way; the app's
+`inserting_and_deleting_cells_moves_what_follows_them_as_excel_does`
+compares zcel's edits with them. **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks
 for a range's password; `-File` and `-Shift 2` run it on zcel's
 `protection-moved.xlsx`, whose ranges zcel moved two rows down. Excel stamps the account it runs under into these files (display

@@ -53,6 +53,7 @@ mod pivots;
 mod protection;
 #[cfg(test)]
 mod rich;
+mod shift;
 mod sparklines;
 mod tables;
 use drawings::DrawingStep;

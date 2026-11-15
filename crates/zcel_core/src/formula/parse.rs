@@ -723,6 +723,23 @@ impl RangeText {
     }
 }
 
+impl RangeText {
+    /// The reference with the end whose `axis` line is `from` moved to
+    /// line `to` along that axis.
+    fn with_across(self, axis: crate::Axis, from: u32, to: u32) -> Self {
+        self.map(|e| {
+            Some(match e {
+                EndText::Cell(r) if axis.of(r.at) == from => EndText::Cell(RefText {
+                    at: axis.with(r.at, to),
+                    ..r
+                }),
+                e => e,
+            })
+        })
+        .expect("moving an end never fails")
+    }
+}
+
 impl fmt::Display for RangeText {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.first)?;
@@ -1361,47 +1378,113 @@ pub fn adjust_references(
     adjust_references_where(src, edit, on_edited_sheet, &|_| true, false)
 }
 
-/// Rewrites formula text (without its `=`) for cells inserted in some
-/// lanes only, as Excel's Insert Cells does: `edit` inserts along its axis,
-/// and only references whose cells lie within `lanes` (columns, for rows
-/// inserted) move or grow; the rest read what they read. With `cut`, the
-/// references wholly within the lanes from the inserted cells to line
-/// `cut` are left as they are, for a cut and paste of those cells to move.
-pub fn insert_cells_references(
+/// Rewrites formula text (without its `=`) for cells inserted or deleted
+/// in some lanes only, as Excel's Insert Cells and Delete Cells do: `edit`
+/// inserts or deletes along its axis, and only references whose cells lie
+/// within `lanes` (columns, for rows edited) move, grow or shrink; one to
+/// cells all deleted becomes `#REF!`, keeping its sheet's name as Excel
+/// writes it (`Data!#REF!`). A reference across the lanes' edge reads what
+/// it read, except that deleting all of its cells in the lanes on one side
+/// of it trims it to the rest (`B6:D6` less `B6:C7` is `D6:D6`). Whole rows
+/// and columns are left alone. Text the parser rejects is rewritten as far
+/// as it reads (see [`rewrite_tokens`]).
+pub fn shift_cells_references(
     src: &str,
     edit: &LineEdit,
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
     lanes: (u32, u32),
-    cut: Option<u32>,
 ) -> String {
-    let keep = in_lanes(edit, lanes, cut);
-    adjust_references_where(src, edit, on_edited_sheet, &keep, false)
+    let tokens = rewrite_tokens(src);
+    let across_axis = edit.axis.other();
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let (sheet, first_at) = match &tokens[i].0 {
+            Token::Sheet(name) => (Some(name.as_str()), i + 1),
+            _ => (None, i),
+        };
+        let Some((reference, last)) = RangeText::at(&tokens, first_at) else {
+            i += 1;
+            continue;
+        };
+        let range = reference.range();
+        let (lo, hi) = (across_axis.of(range.start), across_axis.of(range.end));
+        let skip = !on_edited_sheet(sheet)
+            || range.is_whole_columns()
+            || range.is_whole_rows()
+            || hi < lanes.0
+            || lo > lanes.1;
+        let text = if skip {
+            None
+        } else if lanes.0 <= lo && hi <= lanes.1 {
+            Some(
+                reference
+                    .adjusted(edit)
+                    .map_or_else(|| CellError::Ref.to_string(), |r| r.to_string()),
+            )
+        } else {
+            let (a, b) = (edit.axis.of(range.start), edit.axis.of(range.end));
+            let gone = !edit.insert && edit.start <= a && b < edit.start + edit.count;
+            let trim = if !gone {
+                None
+            } else if lanes.0 <= lo {
+                Some((lo, lanes.1 + 1))
+            } else if hi <= lanes.1 {
+                Some((hi, lanes.0 - 1))
+            } else {
+                None
+            };
+            trim.map(|(from, to)| reference.with_across(across_axis, from, to).to_string())
+        };
+        if let Some(text) = text {
+            out.push_str(&src[copied..tokens[first_at].1]);
+            out.push_str(&text);
+            copied = tokens[last].2;
+        }
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    out
 }
 
-/// Whether Insert Cells in `lanes` moves a reference to `range` (see
-/// [`insert_cells_references`]).
-fn in_lanes(edit: &LineEdit, lanes: (u32, u32), cut: Option<u32>) -> impl Fn(CellRange) -> bool {
-    let edit = *edit;
-    move |range| {
-        let across = |at: CellRef| match edit.axis {
-            crate::Axis::Rows => at.col,
-            crate::Axis::Cols => at.row,
-        };
-        let (lo, hi) = (across(range.start), across(range.end));
-        let (a, b) = (edit.axis.of(range.start), edit.axis.of(range.end));
-        lanes.0 <= lo
-            && hi <= lanes.1
-            && !range.is_whole_columns()
-            && !range.is_whole_rows()
-            && cut.is_none_or(|cut| !(edit.start <= a && b <= cut))
+/// How far the relative parts of each end of each reference in formula
+/// text written for `at` lie from it, as `(rows, cols)`: `None` for a part
+/// that is `$`-absolute or that a whole line does not have. Text that does
+/// not tokenize has none.
+pub fn relative_offsets(src: &str, at: CellRef) -> Vec<(Option<i64>, Option<i64>)> {
+    let Ok(tokens) = tokenize(src) else {
+        return Vec::new();
+    };
+    let off = |line: u32, from: u32| i64::from(line) - i64::from(from);
+    let end = |e: EndText| match e {
+        EndText::Cell(r) => (
+            (!r.row_abs).then(|| off(r.at.row, at.row)),
+            (!r.col_abs).then(|| off(r.at.col, at.col)),
+        ),
+        EndText::Col { col, abs } => (None, (!abs).then(|| off(col, at.col))),
+        EndText::Row { row, abs } => ((!abs).then(|| off(row, at.row)), None),
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        match RangeText::at(&tokens, i) {
+            Some((reference, last)) => {
+                out.push(end(reference.first));
+                out.extend(reference.second.map(end));
+                i = last + 1;
+            }
+            None => i += 1,
+        }
     }
+    out
 }
 
 /// Rewrites a chart's formula for rows or columns inserted or deleted
 /// (`lanes`: `None`), or for cells inserted or deleted in `lanes` only
-/// (see [`insert_cells_references`]), as Excel rewrites a chart's ranges:
-/// as [`adjust_references`] does, but a reference whose cells are gone
-/// keeps its sheet prefix (`Data!#REF!`).
+/// (see [`shift_cells_references`]), as Excel rewrites a chart's ranges:
+/// as [`adjust_references`] and [`shift_cells_references`] do, but a
+/// reference whose cells are gone keeps its sheet prefix (`Data!#REF!`).
 pub fn adjust_series_references(
     src: &str,
     edit: &LineEdit,
@@ -1410,10 +1493,7 @@ pub fn adjust_series_references(
 ) -> String {
     match lanes {
         None => adjust_references_where(src, edit, on_edited_sheet, &|_| true, true),
-        Some(lanes) => {
-            let keep = in_lanes(edit, lanes, None);
-            adjust_references_where(src, edit, on_edited_sheet, &keep, true)
-        }
+        Some(lanes) => shift_cells_references(src, edit, on_edited_sheet, lanes),
     }
 }
 
@@ -1902,6 +1982,11 @@ impl Parser<'_> {
                 })),
                 at,
             ));
+        }
+        // `Data!#REF!`: cells deleted by Delete Cells, as Excel writes it.
+        if let Some(Token::Error(e)) = self.peek().cloned() {
+            self.pos += 1;
+            return Ok(self.node(Expr::Error(e), at));
         }
         let (first, last) = match (self.sheets)(name) {
             Some(sheet) => (sheet, sheet),

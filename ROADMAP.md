@@ -2064,12 +2064,11 @@ the common cases, and the gaps left are listed in `docs/limitations.md`.
   `the_resize_handle_resizes_the_table_in_one_step` and the tests in
   `insert_cells.rs`), and Excel opens zcel's saves of the four edits and a
   resize cleanly (`write_table_files_for_excel`, now run by
-  `resave-check.ps1`). Left: charts and hyperlinks do not follow the
-  moving cells; a validation rule across them is not split; Excel's paste
-  replaces the conditional formats where it lands, zcel's keeps them; Excel
-  unmerges a merged cell across the columns when the header row moves the
-  table (with alerts off), zcel refuses; Insert Cells from the menu still
-  moves cells without names, rules or tables.
+  `resave-check.ps1`). Left: Excel's paste replaces the conditional
+  formats where it lands, zcel's keeps them; Excel unmerges a merged cell
+  across the columns when the header row moves the table (with alerts
+  off), zcel refuses. (Charts, hyperlinks, split validation and Insert
+  and Delete Cells from the menu followed in 0.3-A.)
 - **M** ~~Notes and threaded comments (M2): multi-line editing in the bar,
   editing any of your own replies, writing mentions, keeping note boxes
   where the file placed them.~~ Done 2026-11-15. In the note bar Enter
@@ -2666,8 +2665,9 @@ something zcel does (as opposed to a format that cannot hold it).
   leaves the caches of a chart on a sheet not shown stale when its cells
   are lost; zcel writes what Excel writes once it draws it. Caches of an
   unchanged range still go stale when its cells are edited. Cell formulas
-  still drop the sheet from `Data!#REF!` and do not become `#REF!` where
-  a cut pastes over all the cells they read, which Excel does.
+  still drop the sheet from `Data!#REF!` when whole rows or columns are
+  deleted (Delete Cells now keeps it), and do not become `#REF!` where a
+  cut pastes over all the cells they read, which Excel does.
 - **S** ~~Keep the workbook's default font (the Normal style) through a
   save, and draw cells that use it in it (M1, limitations "default
   font").~~ Done 2026-11-15. `Book::default_font` (`DefaultFont`: family,
@@ -2729,7 +2729,7 @@ something zcel does (as opposed to a format that cannot hold it).
   `Sheet1!A2:Sheet1!B3` as two references), leaving everything else as
   written. The book rewrites kept cells on renames, deleted sheets (put
   back on undo), inserted and deleted lines (the block of an array formula
-  moving too) and the table Insert Cells plan (`book/kept.rs`); the app's
+  moving too) and the Insert and Delete Cells plan (`book/kept.rs`); the app's
   cut and paste, dragging and Insert and Delete Cells write kept formulas
   back as kept (`Book::rewritten_input`), and a paste or fill of a kept
   cell makes a kept copy with shifted references (`KeptFormula::copied`)
@@ -2742,8 +2742,8 @@ something zcel does (as opposed to a format that cannot hold it).
   `filling_from_a_kept_formula_makes_kept_copies_with_shifted_references`
   and `kept_formulas_follow_inserted_rows_and_a_renamed_sheet_through_a_save`
   keep it so. Left: sorting moves a kept formula without shifting it; a
-  reference to deleted cells drops its sheet prefix (`#REF!` for Excel's
-  `Data!#REF!`), and one moved by a cut onto its own sheet drops a prefix
+  reference to deleted rows or columns drops its sheet prefix (`#REF!` for
+  Excel's `Data!#REF!`; Delete Cells keeps it), and one moved by a cut onto its own sheet drops a prefix
   naming that sheet, as for formulas zcel parses; 3-D references
   (`Sheet1:Sheet3!A1`) in kept text do not follow lines inserted in a
   sheet of the span; text after an unclosed string or bracket is left
@@ -2798,9 +2798,52 @@ something zcel does (as opposed to a format that cannot hold it).
   still dropped; zcel shows the default grand total and label captions
   where the file has its own; a table made in zcel lists items in the
   data's order where Excel sorts them.
-- **M** Insert and Delete Cells from the menu move names, conditional
+- **M** ~~Insert and Delete Cells from the menu move names, conditional
   formats and tables as `Book::plan_insert_cells` does for tables, and a
-  validation rule across the moving cells is split (0.2-B tables).
+  validation rule across the moving cells is split (0.2-B tables).~~ Done
+  2026-11-15. Excel 365 for Windows was asked first, through COM
+  (`Range.Insert` and `Range.Delete`, which its dialogs run, and the
+  dialogs it raises with alerts on): references and names to cells in the
+  moving lanes move, grow and shrink, those to deleted cells become
+  `#REF!` keeping their sheet (`Data!#REF!`), and one across the lanes'
+  edge is trimmed only when all of its cells in them go and one block is
+  left (`B6:D6` less `B6:C7` is `D6:D6`). Insert Cells grows a conditional
+  format or validation rule across the new cells (a table's new row
+  splits it, as before), and both are split at the lanes' edge; each cell
+  keeps the formulas it had, read from where it was, so a rule whose
+  cells no longer read alike becomes two (`B8>B7` over B8:C9 less B6:C7
+  is `B6>#REF!` and `B7>B6`), and alike validation rules join. Deleting
+  all of a rule's cells in the lanes keeps it as it was when two parts
+  would be left, the cells moving in taking its place; editable ranges are
+  split instead. Merged cells in the lanes move, grow and shrink; one
+  across their edge makes Excel offer to unmerge it, and zcel refuses. A
+  deletion inside a table takes in its columns (Shift Up) or rows (Shift
+  Left) and deletes table rows or columns, Shift Right inside one adds
+  columns named `Column1` on, and a band across a table's end or taking
+  its header refuses; so does a protected sheet, whatever it allows.
+  `Book::plan_shift_cells` (`book/insert_cells.rs`) plans all of it from
+  the book before the move; the cells move by a cut that leaves references
+  alone (`state/shift.rs`), one undo step, and table rows use the same
+  plan. Hyperlinks in the moving lanes, the ranges charts read and kept
+  formulas follow the cells in the same step (`Book::shift_links_in_lanes`
+  and `Book::shift_cells_in_charts` from the plan's `edit` and `lanes`,
+  kept formulas through the plan's inputs and `Book::rewritten_input`);
+  anything else can use `ShiftCells::moved_cell`, `moved_area` and
+  `moved_formula`. `make-insert-cells.ps1` had Excel make
+  `insert-cells-src.xlsx` and its four edits, and a table source and three
+  edits; zcel's edits give the same cells, formulas, values, rules,
+  validation, editable ranges, merged cells, tables and names
+  (`inserting_and_deleting_cells_moves_what_follows_them_as_excel_does`,
+  with `inserting_and_deleting_cells_undoes_and_redoes_as_one_step`,
+  `cells_moving_part_of_a_table_or_merged_cell_or_on_a_protected_sheet_are_refused`
+  and the tests in `insert_cells.rs`), and Excel opens zcel's saves of all
+  seven cleanly (`write_insert_cells_files_for_excel`, run by
+  `resave-check.ps1`). Validation over several ranges is now read and
+  written relative to its cells' top-left corner, as Excel writes it.
+  Left: unmerging on the way;
+  formats for the inserted cells and past the last value; a table's
+  totals row or all its data rows deleted this way; structured references
+  to deleted table columns.
 
 ### 0.3-B. Edit what can only be shown
 

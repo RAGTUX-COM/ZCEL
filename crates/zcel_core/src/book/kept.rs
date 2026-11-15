@@ -151,15 +151,19 @@ impl Book {
         out
     }
 
-    /// The kept formulas that cells inserted on `sheet` in some lanes
-    /// rewrite (see [`formula::insert_cells_references`]), as typed text.
-    pub(super) fn kept_after_insert_cells(
+    /// The kept formulas that cells inserted or deleted on `sheet` in some
+    /// lanes rewrite, where they are before the cells move, with their new
+    /// text (without its `=`): `rewrite` rewrites formula text whose sheet
+    /// prefixes name `sheet` as the function it is given says (see
+    /// [`formula::shift_cells_references`]).
+    pub(super) fn kept_after_shift_cells<F>(
         &self,
         sheet: SheetId,
-        edit: &LineEdit,
-        lanes: (u32, u32),
-        cut: Option<u32>,
-    ) -> Vec<(SheetId, CellRef, String)> {
+        rewrite: F,
+    ) -> Vec<(Addr, String)>
+    where
+        F: Fn(&str, &dyn Fn(Option<&str>) -> bool) -> String,
+    {
         let mut out = Vec::new();
         for addr in self.kept_cells() {
             let Some(kept) = self.kept_at(addr) else {
@@ -169,9 +173,9 @@ impl Book {
                 None => addr.sheet == sheet,
                 Some(name) => self.sheet_by_name(name) == Some(sheet),
             };
-            let text = formula::insert_cells_references(&kept.formula, edit, &on_sheet, lanes, cut);
+            let text = rewrite(&kept.formula, &on_sheet);
             if text != kept.formula {
-                out.push((addr.sheet, addr.at, format!("={text}")));
+                out.push((addr, text));
             }
         }
         out

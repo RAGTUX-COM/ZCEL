@@ -7,7 +7,7 @@
 //! and follows column widths the way the cells under it do.
 
 use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px};
-use zcel_core::{Border, CellRange, CellRef, CellValue, MergeError, Side};
+use zcel_core::{Border, CellRange, CellRef, CellValue, Side};
 
 use super::document::Notice;
 use super::{CELL_PAD, FillDown, FillRight, HEADER_H, HEADER_W, Workbook, colors, fit_number};
@@ -78,10 +78,10 @@ impl Workbook {
     }
 
     /// Runs a command that merged cells can refuse, saying why they did.
-    pub(super) fn refusable(
+    pub(super) fn refusable<E: std::fmt::Display>(
         &mut self,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&mut crate::state::GridState) -> Result<(), MergeError>,
+        f: impl FnOnce(&mut crate::state::GridState) -> Result<(), E>,
     ) {
         let mut result = Ok(());
         self.update(cx, |s| result = f(s));
