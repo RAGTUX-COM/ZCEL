@@ -86,10 +86,12 @@ pub(crate) fn load(
     for (name, sheet) in sheets {
         let mut skipped = 0;
         for rule in rules.remove(name).unwrap_or_default() {
-            let kept = rule.ranges.first().is_some_and(|first| {
-                book.set_validation(*sheet, &rule.ranges, first.start, rule.validation)
-                    .is_ok()
-            });
+            // Formulas are relative to the top-left corner of the rule's
+            // cells, as Excel writes them (not to its first range's).
+            let kept = !rule.ranges.is_empty()
+                && book
+                    .set_validation(*sheet, &rule.ranges, corner(&rule.ranges), rule.validation)
+                    .is_ok();
             if !kept {
                 skipped += 1;
             }
@@ -346,14 +348,23 @@ fn xlsx_validation(v: &DataValidation) -> Result<XlsxValidation, XlsxError> {
     Ok(x)
 }
 
-/// Writes the sheet's rules. Formulas are rewritten for the first cell of
-/// each rule's first range, which is what files make them relative to.
+/// The top-left corner of a rule's cells, which need not be one of them:
+/// what a file's formulas are relative to.
+fn corner(ranges: &[CellRange]) -> CellRef {
+    CellRef::new(
+        ranges.iter().map(|r| r.start.row).min().unwrap_or(0),
+        ranges.iter().map(|r| r.start.col).min().unwrap_or(0),
+    )
+}
+
+/// Writes the sheet's rules. Formulas are rewritten for the top-left corner
+/// of each rule's cells, which is what files make them relative to.
 pub fn write(book: &Book, sheet: SheetId, worksheet: &mut Worksheet) -> Result<(), XlsxError> {
     for rule in book.validations(sheet) {
         let Some(first) = rule.ranges().first() else {
             continue;
         };
-        let mut x = xlsx_validation(&rule.validation_for(first.start))?;
+        let mut x = xlsx_validation(&rule.validation_for(corner(rule.ranges())))?;
         if rule.ranges().len() > 1 {
             let sqref: Vec<String> = rule.ranges().iter().map(ToString::to_string).collect();
             x = x.set_multi_range(sqref.join(" "));

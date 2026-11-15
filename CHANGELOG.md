@@ -121,6 +121,22 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Insert Cells and Delete Cells (Sheet menu and the cell menu, all four
+  directions) move what follows the cells as Excel does: formulas and
+  defined names reading them move, grow or shrink, and those reading
+  deleted cells become `#REF!` (`Data!#REF!` on another sheet) instead of
+  reading the cells that moved in; conditional formats, validation and
+  editable ranges move, grow, shrink or split, a rule whose cells no
+  longer read alike becoming two; merged cells and tables in the moving
+  cells move, tables grow or shrink, a deletion inside a table takes in
+  its columns (or rows) and Shift Right inside one adds columns. A table
+  or merged cell across the moving cells' edge refuses it, and so does a
+  protected sheet. A table's new header, totals or data row now splits
+  validation around the new cells as it did conditional formats.
+- Validation over several ranges is read and written relative to the
+  top-left corner of its cells, as Excel writes it, not to its first
+  range's first cell.
+
 - Lookups compare numbers exactly, as Excel does, so MATCH, VLOOKUP,
   XLOOKUP and their kin no longer find `0.1+0.2` when asked for `0.3`
   (COUNTIF and the other criteria still count them equal, as Excel

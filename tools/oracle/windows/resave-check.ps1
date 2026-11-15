@@ -10,7 +10,9 @@
 #   zcel/                  the files write_files_for_excel makes (charts,
 #                          threads, header pictures, pivots edited by zcel),
 #                          and the app's write_table_files_for_excel (tables
-#                          given header, totals and new rows by the grid)
+#                          given header, totals and new rows by the grid) and
+#                          write_insert_cells_files_for_excel (Insert and
+#                          Delete Cells)
 #   canary/broken.xlsx     a file with a truncated sheet, which must fail
 #   failed/                a copy of every file that did not open cleanly
 #   summary.txt            open-check's verdict on each file
@@ -46,6 +48,8 @@ try {
     if ($LASTEXITCODE) { throw 'write_files_for_excel failed' }
     cargo test --locked -q -p zcel --bin zcel -- --ignored write_table_files_for_excel
     if ($LASTEXITCODE) { throw 'write_table_files_for_excel failed' }
+    cargo test --locked -q -p zcel --bin zcel -- --ignored write_insert_cells_files_for_excel
+    if ($LASTEXITCODE) { throw 'write_insert_cells_files_for_excel failed' }
 
     # ---- The canary: a sheet cut off mid-way, which Excel must refuse -----
     # Without it, a check that stopped seeing repairs would pass everything.

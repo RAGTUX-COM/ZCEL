@@ -20,9 +20,9 @@ const MAX_LIST_ITEMS: usize = 32_767;
 /// A rule and the cells it covers on its sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidationRule {
-    ranges: Vec<CellRange>,
-    anchor: CellRef,
-    validation: DataValidation,
+    pub(super) ranges: Vec<CellRange>,
+    pub(super) anchor: CellRef,
+    pub(super) validation: DataValidation,
 }
 
 impl ValidationRule {
@@ -161,6 +161,14 @@ impl Book {
     /// The rules of a sheet, in no particular order.
     pub fn validations(&self, sheet: SheetId) -> &[ValidationRule] {
         self.grid(sheet).map_or(&[], |g| g.validations.as_slice())
+    }
+
+    /// Replaces the rules of a sheet, as [`Book::plan_shift_cells`] gives
+    /// them.
+    pub fn set_validations(&mut self, sheet: SheetId, rules: Vec<ValidationRule>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.validations = rules.into();
+        }
     }
 
     /// The rule covering a cell, if any.

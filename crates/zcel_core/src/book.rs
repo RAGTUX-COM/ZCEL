@@ -61,7 +61,7 @@ pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterOp,
     FilterScope, FilterSnapshot, SortState,
 };
-pub use insert_cells::InsertCells;
+pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
 pub use names::{DefinedName, NameError};

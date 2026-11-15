@@ -2598,9 +2598,48 @@ something zcel does (as opposed to a format that cannot hold it).
 - **M** Rearranged pivot tables keep per-field number formats, custom
   captions and full row and column items in the file (M6, limitations
   "rearranged pivot tables").
-- **M** Insert and Delete Cells from the menu move names, conditional
+- **M** ~~Insert and Delete Cells from the menu move names, conditional
   formats and tables as `Book::plan_insert_cells` does for tables, and a
-  validation rule across the moving cells is split (0.2-B tables).
+  validation rule across the moving cells is split (0.2-B tables).~~ Done
+  2026-11-15. Excel 365 for Windows was asked first, through COM
+  (`Range.Insert` and `Range.Delete`, which its dialogs run, and the
+  dialogs it raises with alerts on): references and names to cells in the
+  moving lanes move, grow and shrink, those to deleted cells become
+  `#REF!` keeping their sheet (`Data!#REF!`), and one across the lanes'
+  edge is trimmed only when all of its cells in them go and one block is
+  left (`B6:D6` less `B6:C7` is `D6:D6`). Insert Cells grows a conditional
+  format or validation rule across the new cells (a table's new row
+  splits it, as before), and both are split at the lanes' edge; each cell
+  keeps the formulas it had, read from where it was, so a rule whose
+  cells no longer read alike becomes two (`B8>B7` over B8:C9 less B6:C7
+  is `B6>#REF!` and `B7>B6`), and alike validation rules join. Deleting
+  all of a rule's cells in the lanes keeps it as it was when two parts
+  would be left, the cells moving in taking its place; editable ranges are
+  split instead. Merged cells in the lanes move, grow and shrink; one
+  across their edge makes Excel offer to unmerge it, and zcel refuses. A
+  deletion inside a table takes in its columns (Shift Up) or rows (Shift
+  Left) and deletes table rows or columns, Shift Right inside one adds
+  columns named `Column1` on, and a band across a table's end or taking
+  its header refuses; so does a protected sheet, whatever it allows.
+  `Book::plan_shift_cells` (`book/insert_cells.rs`) plans all of it from
+  the book before the move; the cells move by a cut that leaves references
+  alone (`state/shift.rs`), one undo step, and table rows use the same
+  plan. Hyperlinks and charts can hook in through `ShiftCells::moved_cell`,
+  `moved_area` and `moved_formula`. `make-insert-cells.ps1` had Excel make
+  `insert-cells-src.xlsx` and its four edits, and a table source and three
+  edits; zcel's edits give the same cells, formulas, values, rules,
+  validation, editable ranges, merged cells, tables and names
+  (`inserting_and_deleting_cells_moves_what_follows_them_as_excel_does`,
+  with `inserting_and_deleting_cells_undoes_and_redoes_as_one_step`,
+  `cells_moving_part_of_a_table_or_merged_cell_or_on_a_protected_sheet_are_refused`
+  and the tests in `insert_cells.rs`), and Excel opens zcel's saves of all
+  seven cleanly (`write_insert_cells_files_for_excel`, run by
+  `resave-check.ps1`). Validation over several ranges is now read and
+  written relative to its cells' top-left corner, as Excel writes it.
+  Left: charts and hyperlinks (their own items); unmerging on the way;
+  formats for the inserted cells and past the last value; a table's
+  totals row or all its data rows deleted this way; structured references
+  to deleted table columns.
 
 ### 0.3-B. Edit what can only be shown
 

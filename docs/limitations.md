@@ -191,13 +191,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Format Cells can still change the Locked flag where formatting is
   allowed. Protecting clears the undo history, as in Excel.
 - **Tables.** When a header, totals or new row moves the cells under a
-  table down, charts and hyperlinks reading them do not follow, and a
-  validation rule across the moved cells is not split. Where the table is
-  to move down for its header row and a merged cell lies across its
-  columns below, zcel refuses where Excel unmerges it. Insert Cells from
-  the menu does not move names, conditional formats or tables with the
-  cells. A paste under a table keeps the conditional formats where it
-  lands (Excel replaces them). Custom table styles cannot be edited.
+  table down, charts and hyperlinks reading them do not follow. Where the
+  table is to move down for its header row and a merged cell lies across
+  its columns below, zcel refuses where Excel unmerges it. A paste under a
+  table keeps the conditional formats where it lands (Excel replaces
+  them). Custom table styles cannot be edited.
+- **Insert and Delete Cells.** Charts and hyperlinks do not follow the
+  moving cells. Where a merged cell lies across the moving cells' edge,
+  Excel offers to unmerge it and zcel refuses. The inserted cells are left
+  unformatted (Excel takes the format of the cells above or to the left),
+  and formatting past the last value or note in the moving lanes stays
+  where it is. Deleting a table's totals row, or all of its data rows, by
+  Delete Cells is refused, and structured references to table columns
+  deleted that way are not rewritten to `#REF!`. An editable range all of
+  whose cells are deleted is dropped.
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.

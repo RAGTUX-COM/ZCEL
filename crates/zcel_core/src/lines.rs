@@ -21,6 +21,14 @@ impl Axis {
         }
     }
 
+    /// The other axis: columns for rows.
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Rows => Self::Cols,
+            Self::Cols => Self::Rows,
+        }
+    }
+
     /// The row or column of `at`.
     pub const fn of(self, at: CellRef) -> u32 {
         match self {

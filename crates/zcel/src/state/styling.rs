@@ -25,6 +25,8 @@ pub(super) struct FormatLayers {
     styles: Vec<(CellRange, StylePatch)>,
     merges: Vec<CellRange>,
     conditional: Vec<ConditionalRule>,
+    /// Editable ranges, which Insert and Delete Cells move.
+    protected: Vec<zcel_core::ProtectedRange>,
 }
 
 impl FormatLayers {
@@ -44,6 +46,7 @@ impl FormatLayers {
             styles: book.style_layers(sheet).to_vec(),
             merges: book.merges(sheet).to_vec(),
             conditional: book.conditional_rules(sheet).to_vec(),
+            protected: book.protected_ranges(sheet).to_vec(),
         }
     }
 
@@ -54,6 +57,7 @@ impl FormatLayers {
         book.set_style_layers(sheet, self.styles);
         book.set_merges(sheet, self.merges);
         book.set_conditional_rules(sheet, self.conditional);
+        book.set_protected_ranges(sheet, self.protected);
         current
     }
 }
