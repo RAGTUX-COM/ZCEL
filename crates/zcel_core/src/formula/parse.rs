@@ -1219,6 +1219,28 @@ pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
     out
 }
 
+/// Like [`shift_references`], but `None` when a reference would leave the
+/// sheet or the text does not tokenize, so the copy is a true copy.
+pub fn shift_references_checked(src: &str, rows: i64, cols: i64) -> Option<String> {
+    let tokens = tokenize(src).ok()?;
+    let mut out = String::with_capacity(src.len() + 4);
+    let mut copied = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((reference, last)) = RangeText::at(&tokens, i) else {
+            i += 1;
+            continue;
+        };
+        let shifted = reference.shifted(rows, cols)?;
+        out.push_str(&src[copied..tokens[i].1]);
+        let _ = fmt::Write::write_fmt(&mut out, format_args!("{shifted}"));
+        copied = tokens[last].2;
+        i = last + 1;
+    }
+    out.push_str(&src[copied..]);
+    Some(out)
+}
+
 /// Rewrites formula text (without its `=`) as a defined name's definition
 /// reads from a formula in a cell `(rows, cols)` away from A1: relative
 /// parts of references move by that much, going round the sheet's edges

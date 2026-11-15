@@ -7,6 +7,7 @@ mod legacy;
 mod locale;
 mod locale_names;
 mod parse;
+mod shared;
 mod structured;
 
 pub use editing::{
@@ -16,6 +17,7 @@ pub use editing::{
 
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
+pub use shared::{SharedTree, may_be_copy};
 pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
 pub(crate) use eval::wildcard_span;
@@ -26,7 +28,7 @@ pub use parse::{
     has_relative_references, implicit_from_file, implicit_to_file, insert_cells_references,
     map_external_books, move_references, optional_params_from_file, params_to_file, parse,
     parse_spanned, parse_with, quote_sheet_name, rename_sheet_references, shift_references,
-    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    shift_references_checked, shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
 };
 
 use crate::{CellError, CellRange, CellRef, SheetId};
