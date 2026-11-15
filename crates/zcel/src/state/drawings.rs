@@ -7,7 +7,7 @@ use std::sync::Arc;
 use zcel_core::chart::{Chart, ChartType};
 use zcel_core::{
     Anchor, CellRange, Drawing, DrawingId, DrawingKind, DrawingSnapshot, EMU_PER_PIXEL, Follows,
-    Marker, Picture,
+    LineEdit, Marker, Picture,
 };
 
 use super::{Change, GridState};
@@ -417,6 +417,39 @@ impl GridState {
         }
         self.record_drawings(before);
         true
+    }
+
+    /// Moves the ranges charts read for cells inserted or deleted on this
+    /// sheet as `edit` in `lanes` (see [`zcel_core::Book::shift_cells_in_charts`]),
+    /// from the drawings as they were before (`before`), as part of the
+    /// step pushed since the undo stack was `undo_len` long.
+    pub(super) fn shift_cells_in_charts(
+        &mut self,
+        before: DrawingStep,
+        edit: &LineEdit,
+        lanes: (u32, u32),
+        undo_len: usize,
+    ) {
+        // What a cut and paste of the cells did to the charts is replaced.
+        self.book.restore_drawings(before.0.clone());
+        self.book.shift_cells_in_charts(self.sheet, edit, lanes);
+        self.record_drawings_since(before, undo_len);
+    }
+
+    /// Makes a change to drawings (from `before`) undoable: as part of the
+    /// step pushed since the undo stack was `undo_len` long, or as a step
+    /// of its own. Does nothing if they did not change.
+    pub(super) fn record_drawings_since(&mut self, before: DrawingStep, undo_len: usize) {
+        if self.book.drawing_snapshot() == before.0 {
+            return;
+        }
+        if self.undo.len() > undo_len
+            && let Some(change) = self.undo.last_mut()
+        {
+            change.drawings = Some(before);
+            return;
+        }
+        self.record_drawings(before);
     }
 
     /// Makes a change to drawings (from `before`) an undoable step. Does

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::{Book, Grid};
 use crate::chart::Chart;
-use crate::{Axis, LineEdit, SheetId};
+use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
 pub const EMU_PER_PIXEL: i64 = 9525;
@@ -479,15 +479,64 @@ impl Book {
 
     /// Moves the ranges charts read with the rows and columns of `sheet`.
     pub(super) fn edit_lines_in_charts(&mut self, sheet: SheetId, edit: &LineEdit) {
-        let on_sheet: Vec<(SheetId, String)> =
-            self.sheets.iter().map(|s| (s.id, s.name.clone())).collect();
+        self.edit_chart_ranges(sheet, edit, None);
+    }
+
+    /// Moves the ranges charts read with cells inserted or deleted in some
+    /// lanes of `sheet`, as Excel's Insert and Delete Cells do: `edit`
+    /// inserts or deletes along its axis, in the columns (for rows) or
+    /// rows (for columns) `lanes`. A range wholly in the lanes moves, grows
+    /// or shrinks, and one whose cells are all deleted becomes
+    /// `Sheet!#REF!`; the rest read what they read.
+    pub fn shift_cells_in_charts(&mut self, sheet: SheetId, edit: &LineEdit, lanes: (u32, u32)) {
+        self.edit_chart_ranges(sheet, edit, Some(lanes));
+    }
+
+    fn edit_chart_ranges(&mut self, sheet: SheetId, edit: &LineEdit, lanes: Option<(u32, u32)>) {
+        let name = self.sheet_name(sheet).to_owned();
         self.rewrite_chart_formulas(&|chart_sheet, formula| {
-            crate::formula::adjust_references(formula, edit, &|name| match name {
+            let on_sheet = |prefix: Option<&str>| match prefix {
                 None => chart_sheet == sheet,
-                Some(name) => on_sheet
-                    .iter()
-                    .any(|(id, n)| *id == sheet && n.eq_ignore_ascii_case(name)),
-            })
+                Some(prefix) => prefix.eq_ignore_ascii_case(&name),
+            };
+            crate::formula::adjust_series_references(formula, edit, &on_sheet, lanes)
+        });
+    }
+
+    /// Moves the ranges charts read with cells cut from `source` on `from`
+    /// and pasted at `to` on `sheet`, as Excel does: a range that reads
+    /// only cut cells follows them (onto another sheet too, where the chart
+    /// stays), and one that reads only cells pasted over, without moving,
+    /// becomes `Sheet!#REF!`. A range partly cut or pasted over stays.
+    pub fn move_chart_ranges(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        sheet: SheetId,
+        to: CellRef,
+    ) {
+        let delta = (
+            i64::from(to.row) - i64::from(source.start.row),
+            i64::from(to.col) - i64::from(source.start.col),
+        );
+        if !self.contains_sheet(from) || !self.contains_sheet(sheet) {
+            return;
+        }
+        let dest = CellRange::new(to, source.end.offset(delta.0, delta.1));
+        let from_name = self.sheet_name(from).to_owned();
+        let dest_name = self.sheet_name(sheet).to_owned();
+        self.rewrite_chart_formulas(&|chart_sheet, formula| {
+            let on_source = |prefix: Option<&str>| match prefix {
+                None => chart_sheet == from,
+                Some(prefix) => prefix.eq_ignore_ascii_case(&from_name),
+            };
+            let on_dest = |prefix: Option<&str>| match prefix {
+                None => chart_sheet == sheet,
+                Some(prefix) => prefix.eq_ignore_ascii_case(&dest_name),
+            };
+            crate::formula::move_series_references(
+                formula, &on_source, source, delta, &dest_name, &on_dest, dest,
+            )
         });
     }
 
@@ -496,6 +545,51 @@ impl Book {
         self.rewrite_chart_formulas(&|_, formula| {
             crate::formula::rename_sheet_references(formula, old, new)
         });
+    }
+
+    /// Gives the charts' references to a deleted sheet `#REF!`, as Excel
+    /// does, returning the charts that changed as they were, for
+    /// [`Book::restore_charts`].
+    pub(super) fn delete_sheet_in_charts(
+        &mut self,
+        old: &str,
+    ) -> Vec<(SheetId, DrawingId, Arc<Chart>)> {
+        let charts = |book: &Self| {
+            book.sheets
+                .iter()
+                .flat_map(|s| {
+                    s.grid
+                        .drawings
+                        .items
+                        .iter()
+                        .filter_map(move |d| match &d.kind {
+                            DrawingKind::Chart(chart) => Some((s.id, d.id, chart.clone())),
+                            _ => None,
+                        })
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = charts(self);
+        self.rename_sheet_in_charts(old, None);
+        let after = charts(self);
+        before
+            .into_iter()
+            .zip(after)
+            .filter(|(was, now)| !Arc::ptr_eq(&was.2, &now.2))
+            .map(|(was, _)| was)
+            .collect()
+    }
+
+    /// Puts back charts [`Book::delete_sheet_in_charts`] changed, where
+    /// they still are.
+    pub(super) fn restore_charts(&mut self, charts: Vec<(SheetId, DrawingId, Arc<Chart>)>) {
+        for (sheet, id, chart) in charts {
+            if let Some(drawing) = self.drawing_mut(sheet, id)
+                && matches!(drawing.kind, DrawingKind::Chart(_))
+            {
+                drawing.kind = DrawingKind::Chart(chart);
+            }
+        }
     }
 
     /// Every sheet's drawings, to put back with [`Book::restore_drawings`].
@@ -615,6 +709,265 @@ mod tests {
         book.remove_drawing(S, a);
         book.add_drawing(S, two_cell((0, 0), (1, 1)), picture(), None);
         assert!(book.drawings(S).any(|d| d.name == "Picture 1"));
+    }
+
+    /// A book whose sheet `Data` holds the data Excel was asked about,
+    /// months in A2:A5 and two series in B and C, with a column chart of
+    /// A1:C5 on it. With `by_rows` its first series reads along row 2
+    /// instead, as Excel's chart of the same cells by rows does.
+    fn charted(by_rows: bool) -> (Book, DrawingId) {
+        use crate::chart::ChartType;
+        let mut book = Book::new();
+        book.rename_sheet(S, "Data").unwrap();
+        let rows = [
+            ["Month", "North", "South"],
+            ["Jan", "1", "5"],
+            ["Feb", "2", "6"],
+            ["Mar", "3", "7"],
+            ["Apr", "4", "8"],
+        ];
+        for (r, row) in rows.iter().enumerate() {
+            for (c, text) in row.iter().enumerate() {
+                book.set_input(S, CellRef::new(r as u32, c as u32), text)
+                    .unwrap();
+            }
+        }
+        book.set_input(S, at("F1"), "99").unwrap();
+        let range = CellRange::new(at("A1"), at("C5"));
+        let mut chart = book.chart_from_range(S, range, ChartType::Column).unwrap();
+        if by_rows {
+            let first = &mut chart.plots[0].series[0];
+            for (source, formula) in [
+                (&mut first.name, "Data!$A$2"),
+                (&mut first.categories, "Data!$B$1:$C$1"),
+                (&mut first.values, "Data!$B$2:$C$2"),
+            ] {
+                source.as_mut().unwrap().formula = Some(formula.into());
+            }
+        }
+        let anchor = two_cell((6, 0), (12, 8));
+        let id = book
+            .add_drawing(S, anchor, DrawingKind::Chart(Arc::new(chart)), None)
+            .unwrap();
+        (book, id)
+    }
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn chart_of(book: &Book, sheet: SheetId, id: DrawingId) -> Arc<Chart> {
+        match &book.drawing(sheet, id).unwrap().kind {
+            DrawingKind::Chart(chart) => chart.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Each series' name, categories and values, as Excel's `SERIES`
+    /// formula lists them.
+    fn series(book: &Book, sheet: SheetId, id: DrawingId) -> Vec<String> {
+        chart_of(book, sheet, id)
+            .all_series()
+            .map(|s| {
+                [&s.name, &s.categories, &s.values]
+                    .map(|s| {
+                        s.as_ref()
+                            .and_then(|s| s.formula.clone())
+                            .unwrap_or_default()
+                    })
+                    .join(",")
+            })
+            .collect()
+    }
+
+    const SERIES: [&str; 2] = [
+        "Data!$B$1,Data!$A$2:$A$5,Data!$B$2:$B$5",
+        "Data!$C$1,Data!$A$2:$A$5,Data!$C$2:$C$5",
+    ];
+
+    /// What Excel 365 for Windows did to the same chart's `SERIES`
+    /// formulas, cut by cut (`Range.Cut Destination`, as a drag does).
+    #[test]
+    fn chart_ranges_follow_cut_cells_as_in_excel() {
+        let range = |a: &str, b: &str| CellRange::new(at(a), at(b));
+        let cut = |source: CellRange, to: &str| {
+            let (mut book, id) = charted(false);
+            book.move_chart_ranges(S, source, S, at(to));
+            series(&book, S, id)
+        };
+        assert_eq!(
+            cut(range("B1", "B5"), "E1"),
+            ["Data!$E$1,Data!$A$2:$A$5,Data!$E$2:$E$5", SERIES[1]]
+        );
+        // A range cut in part stays.
+        assert_eq!(cut(range("B2", "B3"), "E2"), SERIES);
+        assert_eq!(
+            cut(range("B2", "B5"), "E2"),
+            ["Data!$B$1,Data!$A$2:$A$5,Data!$E$2:$E$5", SERIES[1]]
+        );
+        assert_eq!(
+            cut(range("A1", "C5"), "A10"),
+            [
+                "Data!$B$10,Data!$A$11:$A$14,Data!$B$11:$B$14",
+                "Data!$C$10,Data!$A$11:$A$14,Data!$C$11:$C$14"
+            ]
+        );
+        // Onto cells of its own.
+        assert_eq!(
+            cut(range("B1", "B5"), "B2"),
+            ["Data!$B$2,Data!$A$2:$A$5,Data!$B$3:$B$6", SERIES[1]]
+        );
+        // Pasting over all the cells a range reads loses it; over some of
+        // them, it stays.
+        assert_eq!(cut(range("F1", "F1"), "B3"), SERIES);
+        assert_eq!(
+            cut(range("F1", "F1"), "B1"),
+            ["Data!#REF!,Data!$A$2:$A$5,Data!$B$2:$B$5", SERIES[1]]
+        );
+        assert_eq!(
+            cut(range("E1", "E5"), "B1"),
+            ["Data!#REF!,Data!$A$2:$A$5,Data!#REF!", SERIES[1]]
+        );
+        // Onto another sheet, the chart stays and reads them there.
+        let (mut book, id) = charted(false);
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        book.move_chart_ranges(S, range("B1", "B5"), other, at("A1"));
+        assert_eq!(
+            series(&book, S, id),
+            ["Other!$A$1,Data!$A$2:$A$5,Other!$A$2:$A$5", SERIES[1]]
+        );
+    }
+
+    /// A range that is gone holds what Excel caches for it: `#REF!` for a
+    /// name, the number 1 for values, nothing for categories.
+    #[test]
+    fn a_lost_chart_range_holds_what_excel_caches_for_it() {
+        use crate::chart::Datum;
+        let (mut book, id) = charted(false);
+        let empty = |col: &str| CellRange::new(at(&format!("{col}1")), at(&format!("{col}5")));
+        book.move_chart_ranges(S, empty("E"), S, at("B1"));
+        book.move_chart_ranges(S, empty("G"), S, at("A1"));
+        let chart = chart_of(&book, S, id);
+        let first = chart.all_series().next().unwrap();
+        assert_eq!(
+            first.name.as_ref().unwrap().cached,
+            [Some(Datum::Text("#REF!".into()))]
+        );
+        assert!(first.categories.as_ref().unwrap().cached.is_empty());
+        let values = first.values.as_ref().unwrap();
+        assert_eq!(values.cached, [Some(Datum::Number(1.))]);
+        // Which is what the chart draws, as Excel does.
+        let (points, _) = book.chart_source(S, values, true);
+        assert_eq!(points, [(Some(1.), "1".to_owned())]);
+    }
+
+    /// What Excel 365 for Windows did to the same chart's `SERIES`
+    /// formulas on Insert and Delete Cells (`Range.Insert` and
+    /// `Range.Delete` with a shift).
+    #[test]
+    fn chart_ranges_follow_inserted_and_deleted_cells_as_in_excel() {
+        let shift = |by_rows: bool, edit: LineEdit, lanes: (u32, u32)| {
+            let (mut book, id) = charted(by_rows);
+            book.shift_cells_in_charts(S, &edit, lanes);
+            series(&book, S, id)
+        };
+        let (b, c) = (1, 2);
+        let down = |row, n| LineEdit::insert(Axis::Rows, row, n);
+        let up = |row, n| LineEdit::delete(Axis::Rows, row, n);
+        // Insert B3, shifting down: B2:B5 grows.
+        assert_eq!(
+            shift(false, down(2, 1), (b, b)),
+            ["Data!$B$1,Data!$A$2:$A$5,Data!$B$2:$B$6", SERIES[1]]
+        );
+        assert_eq!(
+            shift(false, down(1, 1), (b, b)),
+            ["Data!$B$1,Data!$A$2:$A$5,Data!$B$3:$B$6", SERIES[1]]
+        );
+        assert_eq!(shift(false, down(5, 1), (b, b)), SERIES);
+        assert_eq!(
+            shift(false, down(0, 1), (b, c)),
+            [
+                "Data!$B$2,Data!$A$2:$A$5,Data!$B$3:$B$6",
+                "Data!$C$2,Data!$A$2:$A$5,Data!$C$3:$C$6"
+            ]
+        );
+        // Insert B1:B5, shifting right.
+        assert_eq!(
+            shift(false, LineEdit::insert(Axis::Cols, b, 1), (0, 4)),
+            [
+                "Data!$C$1,Data!$A$2:$A$5,Data!$C$2:$C$5",
+                "Data!$D$1,Data!$A$2:$A$5,Data!$D$2:$D$5"
+            ]
+        );
+        // B3:B4 only: the series' cells move in part, so it stays.
+        assert_eq!(
+            shift(false, LineEdit::insert(Axis::Cols, b, 1), (2, 3)),
+            SERIES
+        );
+        assert_eq!(
+            shift(false, up(2, 1), (b, b)),
+            ["Data!$B$1,Data!$A$2:$A$5,Data!$B$2:$B$4", SERIES[1]]
+        );
+        assert_eq!(
+            shift(false, up(4, 1), (b, b)),
+            ["Data!$B$1,Data!$A$2:$A$5,Data!$B$2:$B$4", SERIES[1]]
+        );
+        assert_eq!(
+            shift(false, up(1, 4), (b, b)),
+            ["Data!$B$1,Data!$A$2:$A$5,Data!#REF!", SERIES[1]]
+        );
+        // A series along a row moves only with cells across all of it.
+        let first = |edit, lanes| shift(true, edit, lanes)[0].clone();
+        assert_eq!(
+            first(LineEdit::insert(Axis::Rows, 2, 1), (c, c)),
+            "Data!$A$2,Data!$B$1:$C$1,Data!$B$2:$C$2"
+        );
+        assert_eq!(
+            first(LineEdit::insert(Axis::Rows, 1, 1), (b, c)),
+            "Data!$A$2,Data!$B$1:$C$1,Data!$B$3:$C$3"
+        );
+        assert_eq!(
+            first(LineEdit::insert(Axis::Cols, c, 1), (1, 1)),
+            "Data!$A$2,Data!$B$1:$C$1,Data!$B$2:$D$2"
+        );
+        assert_eq!(
+            first(LineEdit::delete(Axis::Cols, c, 1), (1, 1)),
+            "Data!$A$2,Data!$B$1:$C$1,Data!$B$2:$B$2"
+        );
+    }
+
+    /// Excel writes `Data!#REF!` in the part for rows deleted under a
+    /// chart's range, keeping the sheet.
+    #[test]
+    fn deleted_rows_leave_a_chart_range_naming_its_sheet() {
+        let (mut book, id) = charted(false);
+        book.edit_lines(S, LineEdit::delete(Axis::Rows, 1, 4))
+            .unwrap();
+        assert_eq!(
+            series(&book, S, id),
+            [
+                "Data!$B$1,Data!#REF!,Data!#REF!",
+                "Data!$C$1,Data!#REF!,Data!#REF!"
+            ]
+        );
+    }
+
+    /// Excel writes `#REF!` for every range on a deleted sheet; putting
+    /// the sheet back (undo) gives the charts their ranges back.
+    #[test]
+    fn a_deleted_sheets_chart_ranges_become_ref_errors_and_come_back_with_it() {
+        let (mut book, id) = charted(false);
+        let charts = book.add_sheet(Some("Charts"), None).unwrap();
+        let chart = (*chart_of(&book, S, id)).clone();
+        let anchor = two_cell((0, 0), (5, 5));
+        let there = book
+            .add_drawing(charts, anchor, DrawingKind::Chart(Arc::new(chart)), None)
+            .unwrap();
+        let removed = book.take_sheet(S).unwrap();
+        assert_eq!(series(&book, charts, there), ["#REF!,#REF!,#REF!"; 2]);
+        book.restore_sheet(removed);
+        assert_eq!(series(&book, charts, there), SERIES);
+        assert_eq!(series(&book, S, id), SERIES);
     }
 
     #[test]

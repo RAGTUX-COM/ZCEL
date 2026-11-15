@@ -306,7 +306,20 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
 
 /// `xml`, a chart part, with the formulas `formulas` gives by slot in
 /// place of the ones it has there. `None` if nothing differs.
+#[cfg(test)]
 pub(crate) fn with_formulas(xml: &str, formulas: &[(u32, &str)]) -> Option<String> {
+    with_formulas_cached(xml, formulas, &|_, _| None)
+}
+
+/// [`with_formulas`], and where a formula changes, the cache after it
+/// (`numCache`, or `strCache`) holds what `cache` gives for its slot
+/// instead: the content of a number cache when told `true`, of a text
+/// cache when `false`; `None` keeps the cache as it is.
+pub(crate) fn with_formulas_cached(
+    xml: &str,
+    formulas: &[(u32, &str)],
+    cache: &dyn Fn(u32, bool) -> Option<String>,
+) -> Option<String> {
     let mut out = String::with_capacity(xml.len());
     let (mut rest, mut slot, mut changed) = (xml, 0u32, false);
     // Each `<c:f>text</c:f>` in turn; the prefix is whatever the part uses.
@@ -323,6 +336,15 @@ pub(crate) fn with_formulas(xml: &str, formulas: &[(u32, &str)]) -> Option<Strin
                         .replace('>', "&gt;"),
                 );
                 changed = true;
+                if let Some((inner, numeric)) = cache_after(&rest[end..])
+                    && let Some(fresh) = cache(slot, numeric)
+                {
+                    out.push_str(&rest[end..end + inner.0]);
+                    out.push_str(&fresh);
+                    rest = &rest[end + inner.1..];
+                    slot += 1;
+                    continue;
+                }
             }
             _ => out.push_str(old),
         }
@@ -331,6 +353,28 @@ pub(crate) fn with_formulas(xml: &str, formulas: &[(u32, &str)]) -> Option<Strin
     }
     out.push_str(rest);
     changed.then_some(out)
+}
+
+/// Where the content of the cache that follows a formula starts and ends
+/// in `xml` (which starts at the formula's closing tag), and whether it
+/// holds numbers: `None` when no `numCache` or `strCache` follows.
+fn cache_after(xml: &str) -> Option<((usize, usize), bool)> {
+    let close = xml.find('>')? + 1;
+    let open = close + xml[close..].find(|c: char| !c.is_whitespace())?;
+    let tag_end = open + xml[open..].find('>')?;
+    let tag = xml.get(open + 1..tag_end)?;
+    if tag.ends_with('/') {
+        return None;
+    }
+    let name = tag.split_whitespace().next()?;
+    let numeric = match name.rsplit(':').next()? {
+        "numCache" => true,
+        "strCache" => false,
+        _ => return None,
+    };
+    let start = tag_end + 1;
+    let end = start + xml[start..].find(&format!("</{name}>"))?;
+    Some(((start, end), numeric))
 }
 
 /// Where the text of the next formula element in `xml` starts and ends.

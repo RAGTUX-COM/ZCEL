@@ -2586,9 +2586,45 @@ something zcel does (as opposed to a format that cannot hold it).
 - **M** Hyperlinks move with their cells when sorted, and are copied,
   cut, filled and moved by Insert and Delete Cells with them (M2,
   limitations "sorting and copying", 0.2-B tables).
-- **M** Chart ranges follow cells moved by cut and paste, dragging and
+- **M** ~~Chart ranges follow cells moved by cut and paste, dragging and
   Insert or Delete Cells, and a deleted sheet's ranges become `#REF!` as
-  in Excel (limitations "chart ranges", 0.2-B tables).
+  in Excel (limitations "chart ranges", 0.2-B tables).~~ Done 2026-11-15.
+  Excel 365 for Windows was asked what each does to a chart's `SERIES`
+  formulas and its part (COM, `Range.Cut Destination`, `Range.Insert`
+  and `Range.Delete` with a shift, `Worksheet.Delete`). A cut moves a
+  range only when all of it is cut, onto another sheet too (the chart
+  stays); a range wholly pasted over becomes `Data!#REF!`, one pasted
+  over in part stays. Insert and Delete Cells grow, shrink and move a
+  range wholly in the moving columns (or rows), as they do formulas, and
+  a range all deleted is `Data!#REF!`; Excel keeps the sheet there, for
+  deleted rows too, where zcel wrote `#REF!`. A deleted sheet's ranges
+  are a bare `#REF!`. Beside a lost range Excel caches `#REF!` for a
+  name or title and the single number 1 for values. zcel does each:
+  `Book::move_chart_ranges` (`formula::move_series_references`) from a
+  paste of cut cells, which a drag is; `Book::shift_cells_in_charts`
+  (`formula::adjust_series_references`) from Insert and Delete Cells and
+  a table's new rows, replacing what their cut and paste did to the
+  charts; `Book::take_sheet` keeps the charts it changed for
+  `restore_sheet`, so undo brings them back. Each is in its edit's undo
+  step. A saved chart part now gets fresh caches beside each formula that
+  changed (`charts::with_formulas_cached`). Excel made
+  `chart-ranges-src.xlsx` (two charts on two sheets) and six edits of it
+  (`tools/oracle/windows/make-chart-ranges.ps1`);
+  `charts_follow_moved_and_lost_cells_as_in_excel` makes the same edits
+  in zcel and finds the same formulas and caches in the parts, and Excel
+  opens zcel's seven files (`write_files_for_excel`) without repair.
+  `chart_ranges_follow_cut_cells_as_in_excel`,
+  `chart_ranges_follow_inserted_and_deleted_cells_as_in_excel`,
+  `a_deleted_sheets_chart_ranges_become_ref_errors_and_come_back_with_it`
+  and `charts_follow_cells_cut_dragged_and_shifted_and_undo_with_them`
+  keep the rest so. Left: Excel moves lost categories (and, when every
+  range of a series is lost, its name) out of the series into a `c15`
+  extension and numbers the points; zcel leaves them in the series. Excel
+  leaves the caches of a chart on a sheet not shown stale when its cells
+  are lost; zcel writes what Excel writes once it draws it. Caches of an
+  unchanged range still go stale when its cells are edited. Cell formulas
+  still drop the sheet from `Data!#REF!` and do not become `#REF!` where
+  a cut pastes over all the cells they read, which Excel does.
 - **S** Keep the workbook's default font (the Normal style) through a
   save, and draw cells that use it in it (M1, limitations "default
   font").

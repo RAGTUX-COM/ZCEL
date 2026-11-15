@@ -338,6 +338,7 @@ impl GridState {
             .plan_insert_cells(self.sheet, band)
             .map_err(|e| e.message())?;
         let undo_len = self.undo_len();
+        let drawings = super::drawings::DrawingStep::capture(self);
         self.change_tables(conditional.is_some(), |book, sheet| {
             if let Some(tables) = tables {
                 book.set_tables(tables);
@@ -357,6 +358,8 @@ impl GridState {
             moved = self.move_block(block, block.start.offset(i64::from(band.rows()), 0));
             (self.anchor, self.extent, self.active, self.tab_origin) = kept;
         }
+        let edit = zcel_core::LineEdit::insert(Axis::Rows, band.start.row, band.rows());
+        self.shift_cells_in_charts(drawings, &edit, (band.start.col, band.end.col), undo_len);
         self.merge_changes_since(undo_len);
         moved.map_err(|_| "The cells below can't move down")
     }

@@ -121,6 +121,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Charts follow the cells they read when the cells are cut and pasted,
+  dragged, or moved by Insert and Delete Cells, as Excel's do, onto
+  another sheet too; a range whose cells are all pasted over or deleted,
+  or that is on a deleted sheet, becomes `#REF!` as in Excel, and comes
+  back when the deletion is undone. The values a chart part caches
+  beside a changed range are written afresh from the cells, so a file
+  no longer shows the old ones until Excel redraws the chart.
 - Lookups compare numbers exactly, as Excel does, so MATCH, VLOOKUP,
   XLOOKUP and their kin no longer find `0.1+0.2` when asked for `0.3`
   (COUNTIF and the other criteria still count them equal, as Excel

@@ -831,18 +831,22 @@ fn title_is(title: Option<&Source>) -> TitleIs {
 pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let was = crate::charts::read(xml, chart.accents)?;
 
-    // Formulas, in the places the part has them now.
+    // Formulas, in the places the part has them now, with the sources
+    // that hold them.
     let mut formulas: Vec<(u32, &str)> = Vec::new();
-    fn pair<'a>(formulas: &mut Vec<(u32, &'a str)>, old: Option<&Source>, new: Option<&'a Source>) {
-        if let (Some(slot), Some(formula)) = (
-            old.and_then(|s| s.slot),
-            new.and_then(|s| s.formula.as_deref()),
-        ) && old.is_some_and(|s| s.formula.is_some())
+    let mut sources: Vec<(u32, &Source)> = Vec::new();
+    type Slots<'a> = (Vec<(u32, &'a str)>, Vec<(u32, &'a Source)>);
+    fn pair<'a>(slots: &mut Slots<'a>, old: Option<&Source>, new: Option<&'a Source>) {
+        if let (Some(slot), Some(new)) = (old.and_then(|s| s.slot), new)
+            && let Some(formula) = new.formula.as_deref()
+            && old.is_some_and(|s| s.formula.is_some())
         {
-            formulas.push((slot, formula));
+            slots.0.push((slot, formula));
+            slots.1.push((slot, new));
         }
     }
-    pair(&mut formulas, was.title.as_ref(), chart.title.as_ref());
+    let mut slots: Slots<'_> = (Vec::new(), Vec::new());
+    pair(&mut slots, was.title.as_ref(), chart.title.as_ref());
     // A series is the file's it was read from; one the chart added has its
     // formulas written with it below, and a plot area written afresh has
     // them all from the book.
@@ -850,25 +854,53 @@ pub(crate) fn patched(xml: &str, chart: &Chart, book: &Book, sheet: SheetId) -> 
         let Some(old) = was.all_series().find(|s| edits::same_series(s, new)) else {
             continue;
         };
-        pair(&mut formulas, old.name.as_ref(), new.name.as_ref());
-        pair(
-            &mut formulas,
-            old.categories.as_ref(),
-            new.categories.as_ref(),
-        );
-        pair(&mut formulas, old.values.as_ref(), new.values.as_ref());
+        pair(&mut slots, old.name.as_ref(), new.name.as_ref());
+        pair(&mut slots, old.categories.as_ref(), new.categories.as_ref());
+        pair(&mut slots, old.values.as_ref(), new.values.as_ref());
     }
+    formulas.append(&mut slots.0);
+    sources.append(&mut slots.1);
     if was.other_formulas.len() == chart.other_formulas.len() {
         for ((slot, _), (_, formula)) in was.other_formulas.iter().zip(&chart.other_formulas) {
             formulas.push((*slot, formula));
         }
     }
-    let mut out = crate::charts::with_formulas(xml, &formulas).unwrap_or_else(|| xml.to_owned());
     let data = Data {
         book,
         sheet,
         visible_only: chart.visible_only,
     };
+    // A formula that changed has its cache filled from the cells it reads
+    // now, so the part does not show what they held before.
+    let names: Vec<u32> = was
+        .title
+        .iter()
+        .chain(was.all_series().filter_map(|s| s.name.as_ref()))
+        .filter_map(|s| s.slot)
+        .collect();
+    let cache = |slot: u32, numeric: bool| {
+        let read;
+        let source = match sources.iter().find(|(s, _)| *s == slot) {
+            Some((_, source)) => *source,
+            None => {
+                read = Source {
+                    formula: Some((*formulas.iter().find(|(s, _)| *s == slot)?.1).to_owned()),
+                    ..Source::default()
+                };
+                &read
+            }
+        };
+        // Names and titles read hidden cells too.
+        let visible_only = chart.visible_only && !names.contains(&slot);
+        let (points, format) = data.points(source, visible_only);
+        Some(if numeric {
+            Data::num_cache(&points, &format)
+        } else {
+            Data::str_cache(&points)
+        })
+    };
+    let mut out = crate::charts::with_formulas_cached(xml, &formulas, &cache)
+        .unwrap_or_else(|| xml.to_owned());
 
     // Series taken out or put in, colours and axes, where they are; what
     // is left to differ in the plots (a new kind) rewrites the plot area.
@@ -1504,17 +1536,46 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_range_is_written_in_its_place() {
+    fn a_moved_range_is_written_in_its_place_with_the_values_it_reads() {
         let mut chart = excel();
         chart
             .set_series_input(0, SeriesPart::Values, "=Sheet1!$C$2:$C$4")
             .unwrap();
         let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        let cache = r#"<c:formatCode>General</c:formatCode><c:ptCount val="3"/>"#;
         assert_eq!(
             out,
-            EXCEL.replace("<c:f>Sheet1!$B$2:$B$4</c:f>", "<c:f>Sheet1!$C$2:$C$4</c:f>"),
+            EXCEL.replace(
+                &format!("<c:f>Sheet1!$B$2:$B$4</c:f><c:numCache>{cache}"),
+                &format!(
+                    "<c:f>Sheet1!$C$2:$C$4</c:f><c:numCache>{cache}{}",
+                    r#"<c:pt idx="0"><c:v>30</c:v></c:pt><c:pt idx="1"><c:v>-5</c:v></c:pt><c:pt idx="2"><c:v>20</c:v></c:pt>"#
+                )
+            ),
             "nothing else changes"
         );
+        assert_eq!(patched(&out, &chart, &book(), s()), None);
+    }
+
+    /// Excel writes `Sheet1!#REF!` for a range whose cells are gone, and
+    /// caches `#REF!` for a title or name and the number 1 for values.
+    #[test]
+    fn a_lost_range_is_written_with_the_cache_excel_gives_it() {
+        let chart = excel()
+            .with_formulas(&|f| match f {
+                "Sheet1!$A$1" | "Sheet1!$B$2:$B$4" => "Sheet1!#REF!".to_owned(),
+                f => f.to_owned(),
+            })
+            .unwrap();
+        let out = patched(EXCEL, &chart, &book(), s()).unwrap();
+        assert!(out.contains(
+            r#"<c:f>Sheet1!#REF!</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>#REF!</c:v></c:pt></c:strCache>"#
+        ));
+        assert!(out.contains(
+            r#"<c:f>Sheet1!#REF!</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numCache>"#
+        ));
+        // A formula with no cache after it gets none.
+        assert!(out.contains("<c:f>Sheet1!$B$1</c:f></c:strRef>"));
         assert_eq!(patched(&out, &chart, &book(), s()), None);
     }
 

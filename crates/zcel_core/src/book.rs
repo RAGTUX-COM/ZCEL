@@ -380,6 +380,8 @@ pub struct RemovedSheet {
     data: SheetData,
     /// Formulas on other sheets that read it, as they were.
     readers: Vec<(Addr, String)>,
+    /// Charts on other sheets that read it, as they were.
+    charts: Vec<(SheetId, DrawingId, Arc<crate::chart::Chart>)>,
 }
 
 impl RemovedSheet {
@@ -834,6 +836,7 @@ impl Book {
         self.rename_sheet_in_validations(&old, None);
         self.rename_sheet_in_links(&old, None);
         self.rename_sheet_in_conditional(&old, None);
+        let charts = self.delete_sheet_in_charts(&old);
 
         for addr in &reader_addrs {
             let input = self
@@ -854,6 +857,7 @@ impl Book {
             index,
             data,
             readers,
+            charts,
         })
     }
 
@@ -868,6 +872,7 @@ impl Book {
             index,
             mut data,
             readers,
+            charts,
         } = removed;
         let sheet = data.id;
         if self.sheet_index(sheet).is_some() {
@@ -892,6 +897,7 @@ impl Book {
             self.write_input(addr, &input);
             touched.push(addr);
         }
+        self.restore_charts(charts);
         self.recalculate(&touched);
     }
 

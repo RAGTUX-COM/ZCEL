@@ -1302,7 +1302,7 @@ pub fn adjust_references(
     edit: &LineEdit,
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
 ) -> String {
-    adjust_references_where(src, edit, on_edited_sheet, &|_| true)
+    adjust_references_where(src, edit, on_edited_sheet, &|_| true, false)
 }
 
 /// Rewrites formula text (without its `=`) for cells inserted in some
@@ -1318,11 +1318,19 @@ pub fn insert_cells_references(
     lanes: (u32, u32),
     cut: Option<u32>,
 ) -> String {
-    let across = |at: CellRef| match edit.axis {
-        crate::Axis::Rows => at.col,
-        crate::Axis::Cols => at.row,
-    };
-    adjust_references_where(src, edit, on_edited_sheet, &|range| {
+    let keep = in_lanes(edit, lanes, cut);
+    adjust_references_where(src, edit, on_edited_sheet, &keep, false)
+}
+
+/// Whether Insert Cells in `lanes` moves a reference to `range` (see
+/// [`insert_cells_references`]).
+fn in_lanes(edit: &LineEdit, lanes: (u32, u32), cut: Option<u32>) -> impl Fn(CellRange) -> bool {
+    let edit = *edit;
+    move |range| {
+        let across = |at: CellRef| match edit.axis {
+            crate::Axis::Rows => at.col,
+            crate::Axis::Cols => at.row,
+        };
         let (lo, hi) = (across(range.start), across(range.end));
         let (a, b) = (edit.axis.of(range.start), edit.axis.of(range.end));
         lanes.0 <= lo
@@ -1330,15 +1338,37 @@ pub fn insert_cells_references(
             && !range.is_whole_columns()
             && !range.is_whole_rows()
             && cut.is_none_or(|cut| !(edit.start <= a && b <= cut))
-    })
+    }
 }
 
-/// [`adjust_references`] for the references `keep` accepts.
+/// Rewrites a chart's formula for rows or columns inserted or deleted
+/// (`lanes`: `None`), or for cells inserted or deleted in `lanes` only
+/// (see [`insert_cells_references`]), as Excel rewrites a chart's ranges:
+/// as [`adjust_references`] does, but a reference whose cells are gone
+/// keeps its sheet prefix (`Data!#REF!`).
+pub fn adjust_series_references(
+    src: &str,
+    edit: &LineEdit,
+    on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
+    lanes: Option<(u32, u32)>,
+) -> String {
+    match lanes {
+        None => adjust_references_where(src, edit, on_edited_sheet, &|_| true, true),
+        Some(lanes) => {
+            let keep = in_lanes(edit, lanes, None);
+            adjust_references_where(src, edit, on_edited_sheet, &keep, true)
+        }
+    }
+}
+
+/// [`adjust_references`] for the references `keep` accepts; with
+/// `keep_prefix`, a reference that is gone keeps its sheet prefix.
 fn adjust_references_where(
     src: &str,
     edit: &LineEdit,
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
     keep: &dyn Fn(CellRange) -> bool,
+    keep_prefix: bool,
 ) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
@@ -1360,9 +1390,11 @@ fn adjust_references_where(
             continue;
         }
         let text = reference.adjusted(edit).map(|r| r.to_string());
-        // A reference that is gone takes its sheet prefix with it.
+        // A reference that is gone takes its sheet prefix with it, unless
+        // the prefix is kept.
         let start = match text {
             Some(_) => tokens[first_at].1,
+            None if keep_prefix => tokens[first_at].1,
             None => tokens[i].1,
         };
         out.push_str(&src[copied..start]);
@@ -1393,6 +1425,58 @@ pub fn move_references(
     dest_prefix: Option<&str>,
     stay_prefix: Option<&str>,
 ) -> String {
+    move_references_over(
+        src,
+        on_source_sheet,
+        source,
+        delta,
+        dest_prefix,
+        stay_prefix,
+        None,
+    )
+}
+
+/// Rewrites a chart's formula after cells were cut from `source` and
+/// pasted `delta` rows and columns away, as Excel rewrites a chart's
+/// ranges: as [`move_references`] does, each moved reference written with
+/// `dest_prefix`, and a reference that does not move but lies wholly in
+/// the cells pasted over (`dest`, on the sheet `on_dest_sheet` says)
+/// becomes `#REF!`, keeping its sheet prefix (`Data!#REF!`).
+pub fn move_series_references(
+    src: &str,
+    on_source_sheet: &dyn Fn(Option<&str>) -> bool,
+    source: CellRange,
+    delta: (i64, i64),
+    dest_prefix: &str,
+    on_dest_sheet: &dyn Fn(Option<&str>) -> bool,
+    dest: CellRange,
+) -> String {
+    move_references_over(
+        src,
+        on_source_sheet,
+        source,
+        delta,
+        Some(dest_prefix),
+        None,
+        Some((on_dest_sheet, dest)),
+    )
+}
+
+/// The cells a paste lands on, and whether a sheet prefix names their
+/// sheet (see [`move_series_references`]).
+type PastedOver<'a> = (&'a dyn Fn(Option<&str>) -> bool, CellRange);
+
+/// [`move_references`], and with `over`, references wholly in the cells
+/// pasted over become `#REF!` (see [`move_series_references`]).
+fn move_references_over(
+    src: &str,
+    on_source_sheet: &dyn Fn(Option<&str>) -> bool,
+    source: CellRange,
+    delta: (i64, i64),
+    dest_prefix: Option<&str>,
+    stay_prefix: Option<&str>,
+    over: Option<PastedOver<'_>>,
+) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
@@ -1416,16 +1500,19 @@ pub fn move_references(
         let range = reference.range();
         let inside = source.contains(range.start) && source.contains(range.end);
         let moved = on_source_sheet(sheet) && inside;
-        let text = if moved {
+        let lost = over.is_some_and(|(on_dest, dest)| {
+            on_dest(sheet) && dest.contains(range.start) && dest.contains(range.end)
+        });
+        let (start, text) = if moved {
             let body = reference.translated(delta.0, delta.1).to_string();
-            Some(prefixed(dest_prefix, body))
+            (start, Some(prefixed(dest_prefix, body)))
+        } else if lost {
+            (tokens[first_at].1, Some(CellError::Ref.to_string()))
         } else if sheet.is_none() && stay_prefix.is_some() {
-            Some(prefixed(
-                stay_prefix,
-                src[tokens[first_at].1..end].to_owned(),
-            ))
+            let body = src[tokens[first_at].1..end].to_owned();
+            (start, Some(prefixed(stay_prefix, body)))
         } else {
-            None
+            (start, None)
         };
         if let Some(text) = text {
             out.push_str(&src[copied..start]);

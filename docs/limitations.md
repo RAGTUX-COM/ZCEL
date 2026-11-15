@@ -191,7 +191,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Format Cells can still change the Locked flag where formatting is
   allowed. Protecting clears the undo history, as in Excel.
 - **Tables.** When a header, totals or new row moves the cells under a
-  table down, charts and hyperlinks reading them do not follow, and a
+  table down, hyperlinks reading them do not follow, and a
   validation rule across the moved cells is not split. Where the table is
   to move down for its header row and a merged cell lies across its
   columns below, zcel refuses where Excel unmerges it. Insert Cells from
@@ -238,10 +238,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   drawn; radar, bubble, stock, surface and the
   newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
   sheets are kept but not shown. Text uses the window font.
-- **Data-loss risk: chart ranges.** A chart's ranges follow inserted and
-  deleted rows and columns and renamed sheets, but not cells moved by
-  dragging or cut and paste, nor a deleted sheet. The values cached in a
-  chart part go stale until Excel refreshes them.
+- **Chart ranges** follow inserted and deleted rows, columns and cells,
+  cells cut and pasted or dragged, and renamed sheets, and become
+  `#REF!` where their cells are lost, as in Excel; the values cached
+  beside a range that changed are written afresh. Where a chart's
+  categories are lost, Excel moves their formula out of the series into
+  an extension and numbers the points 1, 2, 3; zcel keeps it in the
+  series. The caches of a range that did not change still go stale when
+  the cells it reads are edited, until Excel redraws the chart.
 - **Copying a sheet** takes its charts, shapes and pictures along, and
   its charts and sparklines read the copy where they read the original,
   as Excel's copies do. A copy saved, and saved again after the sheet it

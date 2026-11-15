@@ -9,10 +9,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zcel_core::formula::{move_references, shift_references};
 use zcel_core::{
-    Axis, CellRange, CellRef, CellStyle, CellValue, MAX_COLS, MAX_ROWS, MergeError, Note,
+    Axis, CellRange, CellRef, CellStyle, CellValue, LineEdit, MAX_COLS, MAX_ROWS, MergeError, Note,
     NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule, delimited,
 };
 
+use super::drawings::DrawingStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
@@ -532,6 +533,7 @@ impl GridState {
         };
         let undo_len = self.undo.len();
         let saved = self.clip.take();
+        let drawings = DrawingStep::capture(self);
         // The block that moves: everything in the selection's lanes from
         // the selection (insert) or just past it (delete) to the data's end.
         let (block, to) = match (axis, insert) {
@@ -588,6 +590,18 @@ impl GridState {
             Ok(())
         };
         self.clip = saved;
+        // Charts follow the cells as Insert and Delete Cells move them, not
+        // as the cut and paste did, which leaves ranges partly cut alone.
+        let (edit, lanes) = match axis {
+            Axis::Rows => ((s.start.row, s.rows()), (s.start.col, s.end.col)),
+            Axis::Cols => ((s.start.col, s.cols()), (s.start.row, s.end.row)),
+        };
+        let edit = if insert {
+            LineEdit::insert(axis, edit.0, edit.1)
+        } else {
+            LineEdit::delete(axis, edit.0, edit.1)
+        };
+        self.shift_cells_in_charts(drawings, &edit, lanes, undo_len);
         self.select(s.start, false);
         self.select(s.end, true);
         self.merge_changes_since(undo_len);
@@ -635,6 +649,7 @@ impl GridState {
                     first.links = first.links.or(step.links);
                     first.notes = first.notes.or(step.notes);
                     first.sparklines = first.sparklines.or(step.sparklines);
+                    first.drawings = first.drawings.or(step.drawings);
                     first.size = first.size.or(step.size);
                     first
                 }
@@ -843,8 +858,9 @@ impl GridState {
     /// one pushed since the stack was `undo_len` long). As in Excel, the
     /// notes in the pasted area go, unless blanks are skipped and nothing
     /// lands on them, and so do its sparklines; a cut moves the notes and
-    /// sparklines of its cells, and sparklines anywhere reading them follow.
-    /// Text from elsewhere brings none and leaves the cells' own.
+    /// sparklines of its cells, and sparklines and charts anywhere reading
+    /// them follow. Text from elsewhere brings none and leaves the cells'
+    /// own.
     fn paste_objects(
         &mut self,
         clip: &Clip,
@@ -859,6 +875,7 @@ impl GridState {
         let sheet = self.sheet;
         let notes = NoteStep::capture(self);
         let sparklines = self.book.sparkline_snapshot();
+        let drawings = DrawingStep::capture(self);
         match clip.sheet {
             Some(from) if clip.cut => {
                 let moved = self.book.take_notes(from, clip.source);
@@ -870,6 +887,8 @@ impl GridState {
                     .paste_notes(sheet, dest, &moved, &[delta], false, false);
                 self.book
                     .move_sparklines(from, clip.source, sheet, dest.start);
+                self.book
+                    .move_chart_ranges(from, clip.source, sheet, dest.start);
             }
             from => {
                 let offsets: Vec<(i64, i64)> = origins
@@ -902,6 +921,7 @@ impl GridState {
         }
         self.record_notes(notes, undo_len);
         self.record_sparklines_since(sparklines, undo_len);
+        self.record_drawings_since(drawings, undo_len);
     }
 
     /// The inputs a paste writes: each tile's cells placed from its
@@ -1154,6 +1174,65 @@ mod tests {
     fn select(s: &mut GridState, from: &str, to: &str) {
         s.select(at(from), false);
         s.select(at(to), true);
+    }
+
+    /// Charts follow their cells as Excel's do: cut and pasted, dragged,
+    /// and moved by Insert and Delete Cells, which grow and shrink a range
+    /// a cut of the same cells would leave alone. Each undoes at once.
+    #[test]
+    fn charts_follow_cells_cut_dragged_and_shifted_and_undo_with_them() {
+        use zcel_core::DrawingKind;
+        use zcel_core::chart::ChartType;
+        let mut s = state();
+        for (cell, text) in [
+            ("A1", "Month"),
+            ("B1", "North"),
+            ("A2", "Jan"),
+            ("B2", "1"),
+            ("A3", "Feb"),
+            ("B3", "2"),
+            ("A4", "Mar"),
+            ("B4", "3"),
+        ] {
+            s.set_cell(at(cell), text).unwrap();
+        }
+        select(&mut s, "A1", "B4");
+        s.insert_chart(ChartType::Column).unwrap();
+        let id = s.selected_chart().unwrap().0;
+        let values = |s: &GridState| match &s.book.drawing(s.sheet(), id).unwrap().kind {
+            DrawingKind::Chart(c) => c.plots[0].series[0].values.clone().unwrap().formula,
+            _ => unreachable!(),
+        };
+        let was = Some("Sheet1!$B$2:$B$4".to_owned());
+        assert_eq!(values(&s), was);
+
+        select(&mut s, "B1", "B4");
+        s.copy(true).unwrap();
+        s.select(at("D1"), false);
+        s.paste(None);
+        assert_eq!(values(&s).as_deref(), Some("Sheet1!$D$2:$D$4"));
+        s.undo();
+        assert_eq!(values(&s), was);
+
+        select(&mut s, "B1", "B4");
+        s.move_selection(at("E1"), false).unwrap();
+        assert_eq!(values(&s).as_deref(), Some("Sheet1!$E$2:$E$4"));
+        s.undo();
+        assert_eq!(values(&s), was);
+
+        s.select(at("B3"), false);
+        s.shift_cells(true, Axis::Rows).unwrap();
+        assert_eq!(values(&s).as_deref(), Some("Sheet1!$B$2:$B$5"));
+        assert_eq!(s.input(at("B4")).as_deref(), Some("2"));
+        s.undo();
+        assert_eq!(values(&s), was);
+        assert_eq!(s.input(at("B3")).as_deref(), Some("2"));
+
+        select(&mut s, "B2", "B4");
+        s.shift_cells(false, Axis::Rows).unwrap();
+        assert_eq!(values(&s).as_deref(), Some("Sheet1!#REF!"));
+        s.undo();
+        assert_eq!(values(&s), was);
     }
 
     #[test]
