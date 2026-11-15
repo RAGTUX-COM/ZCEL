@@ -21,8 +21,8 @@ and their files can rely on.
   - the command-line arguments (the files to open);
   - keyboard shortcuts and menu commands;
   - settings and environment overrides: `ZCEL_APPEARANCE`,
-    `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR` and
-    `ZCEL_MENU_BAR` in the app, `ZCEL_CODESIGN` and
+    `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
+    `ZCEL_MENU_BAR` and `ZCEL_SINGLE_INSTANCE` in the app, `ZCEL_CODESIGN` and
     `ZCEL_CODESIGN_IDENTITY` for the macOS bundle script, `ZCEL_ISCC`
     for the Windows installer script, and `ZCEL_APPIMAGETOOL` for the
     Linux AppImage script. Variables meant for
@@ -106,6 +106,11 @@ pull request to build its artefacts regardless.
   the ones picked as Excel does. A note's box stays where the file
   placed it, at its size, when it is shown and when it is saved, and a
   note the file shows all the time is shown so in zcel.
+- On Windows, opening a file from Explorer while zcel is running opens it
+  in the running zcel, in its untouched Untitled window if it has one,
+  instead of starting another zcel. Starting zcel again with no file
+  brings that window forward or opens a new one.
+  `ZCEL_SINGLE_INSTANCE=0` starts a separate process.
 
 ### Fixed
 

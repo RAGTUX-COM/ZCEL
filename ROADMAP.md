@@ -2464,8 +2464,25 @@ would do.
 Exit: the same build behaves the same way on every platform zcel ships
 for, and the release workflow builds every target without a hand step.
 
-- **M** Windows single-instance hand-off (M7): a second launch passes its
-  files to the running zcel instead of starting a process of its own.
+- **M** ~~Windows single-instance hand-off (M7): a second launch passes its
+  files to the running zcel instead of starting a process of its own.~~
+  Done 2026-11-15 (`crates/zcel/src/single_instance.rs`). The first zcel
+  of a user's Windows session creates a named pipe as its only first
+  instance; a later launch makes its arguments absolute against its own
+  working directory, sends them down the pipe, lets the running zcel take
+  the foreground and exits once it has an answer. The running zcel opens
+  them as launch files: the first in an untouched Untitled window if it
+  has one, the rest in new windows, the last brought to the front. Files
+  sent while it is still starting count as its own launch files. A launch
+  with no files brings forward an untouched window or opens a new one,
+  like starting zcel. The pipe goes with its process, so a crashed zcel
+  leaves nothing stale; a running zcel that does not answer within ten
+  seconds leaves the launch to open its files itself.
+  `ZCEL_SINGLE_INSTANCE=0` opts a process out. Gaps: the pipe's name
+  (session, domain and user name) can be taken first by another user of
+  the same session, which zcel would then send paths to; while an
+  elevated zcel owns the pipe an ordinary launch cannot write to it and
+  runs its own zcel; files still open one window each, as at launch.
 - **M** arm64 builds: Linux aarch64 and Windows arm64 in the release
   workflow (M7). Needs a runner for each, or cross-compilation with a
   smoke test on hardware.

@@ -254,6 +254,8 @@ use formula_aids::ToggleAbsolute;
 use text_input::Surface;
 use theme::colors;
 
+#[cfg(windows)]
+pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
 pub use recovery::restore_all;
 
