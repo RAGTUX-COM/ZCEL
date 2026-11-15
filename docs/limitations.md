@@ -316,12 +316,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and tabular layouts, each field in a form of its own if need be (Field
   Settings), with several value fields down the rows or across the top at
   any place among the fields there, any number of column fields, and
-  filters set to an item from the PivotTable Fields dialog; 32 layouts
-  Excel for Windows made are compared cell for cell. The classic layout,
-  calculated and grouped fields, "show values as" and external sources
-  are shown and kept but refused a refresh. A filter lets through one
-  item or all of them, not several, and the dialog offers a field's first
-  40 items. "Show items with no data" is followed only on the innermost
+  filters set to an item or to several from the PivotTable Fields dialog,
+  values shown as Excel's fifteen "Show Values As" calculations, dates,
+  numbers and items grouped, and calculated fields; 62 tables Excel for
+  Windows made are compared cell for cell. The classic layout,
+  calculated items (`Apples+Pears`) and external sources are shown and
+  kept but refused a refresh, and zcel makes no calculated items. The
+  dialog offers a field's first 40 items. Grouping follows Excel's
+  English labels ("Qtr1", "Jan", "1/15/2024 - 3/14/2024", "1-4") whatever
+  the system's language; a date field that is not grouped shows its
+  dates as serial numbers after a refresh. A calculated field's formula
+  may name only fields of the data, not other calculated fields, and
+  there is no dialog to change or delete one (it goes with Fields…
+  taking it out of the values). Grouping items by hand groups the items
+  ticked in the dialog, not the cells selected, and a field grouped so
+  cannot be grouped again on top. "Show items with no data" is followed only on the innermost
   fields: on a field above one that does not show its own, it changes
   nothing until Excel refreshes the table. Field Settings turns the
   automatic subtotal on or off, without Excel's choice of functions for

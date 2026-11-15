@@ -10,7 +10,11 @@
 //!   (`pivot-captions.xlsx`), then rearranged (`pivot-captions-moved.xlsx`);
 //!   filtered on a column of numbers no table had used as a field
 //!   (`pivot-filter-number.xlsx`), and with that column down the rows
-//!   (`pivot-units-rows.xlsx`).
+//!   (`pivot-units-rows.xlsx`). From `make-pivot-fields.ps1`: filters on
+//!   several items (`pivot-filter-multi*.xlsx`), each "Show Values As"
+//!   (`pivot-show-*.xlsx`), grouped dates, numbers and items
+//!   (`pivot-group-*.xlsx`) and calculated fields and items
+//!   (`pivot-calc-*.xlsx`).
 //! - `threads-src.xlsx`: threaded comments and notes written by Excel.
 //! - `header-picture.xlsx`: a picture in the header beside a note, each in
 //!   a VML drawing of its own.

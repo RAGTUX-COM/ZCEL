@@ -62,6 +62,19 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Pivot tables: a filter can let several items through (Select multiple
+  items in the PivotTable Fields dialog), shown as "(Multiple Items)".
+  Value Field Settings shows a value field as any of Excel's fifteen "Show
+  Values As" calculations (% of the grand, column, row or parent total,
+  % of an item, difference and % difference from an item or the previous
+  or next one, running totals, ranks and the index), worked out on
+  refresh. Grouping puts dates into years, quarters, months, days (or
+  runs of days), hours, minutes or seconds, numbers into ranges and
+  items into groups of their own; Ungroup takes it away. Insert
+  Calculated Field adds a field worked out from the sums of others, as
+  Excel works it. Tables with any of these from Excel refresh too, and
+  all of them are saved as Excel saves them.
+
 - The in-window menu bar (Windows and Linux) works from the keyboard as
   Windows menus do: Alt or F10 focuses it, Alt and an underlined letter
   opens a menu (File F, Edit E, View V, Format O, Data D, Window W), the

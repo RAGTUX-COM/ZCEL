@@ -119,6 +119,7 @@ pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xl
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
+pwsh tools/oracle/windows/make-pivot-fields.ps1 [-Parts filter,show,group,calc]  # pivot filters on several items, Show Values As, groups, calculated fields
 pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types into and replaces characters of cells
 pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
@@ -170,6 +171,13 @@ Cells (Shift Up, Left), and tables Excel deleted rows and a column from
 and added columns to that way; the app's
 `inserting_and_deleting_cells_moves_what_follows_them_as_excel_does`
 compares zcel's edits with them.
+**make-pivot-fields** writes `pivot-filter-multi*.xlsx`,
+`pivot-show-*.xlsx` (each of Excel's twenty "Show Values As" cases),
+`pivot-group-*.xlsx` (dates by months, quarters and years and by runs of
+days, numbers in ranges, items grouped by hand, in tables Excel made over
+the corpus data with a column of dates) and `pivot-calc-*.xlsx`
+(calculated fields and a calculated item) there; `pivot_layouts_match_excel`
+refreshes each again in zcel and compares every cell.
 **make-sparklines** drives a visible Excel's Sparkline tab and writes
 `sparkline-groups-src.xlsx`, `sparkline-grouped.xlsx`,
 `sparkline-ungrouped.xlsx`, `sparkline-groups-cleared.xlsx` and
