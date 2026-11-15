@@ -11,6 +11,10 @@
 //!   a VML drawing of its own.
 //! - `sheet-copy.xlsx`: a sheet with two charts, a shape, a picture and
 //!   sparklines, one chart and one sparkline also reading another sheet.
+//! - `charts-src.xlsx`: two charts, each with Excel's style and colours
+//!   parts.
+//! - `chart-extras.xlsx`: a column chart with data labels, a trendline,
+//!   error bars read from cells and a line on a secondary axis.
 //! - `bonds.xlsx`: the odd-period bond functions computed by Excel, from
 //!   `tools/oracle/windows/make-bonds.ps1`.
 //! - `phonetic.xlsx`: phonetic guides in the shared strings, saved by Excel.
@@ -541,6 +545,198 @@ fn phonetic_guides_survive_a_save() {
     }
 }
 
+fn zip_names(path: &Path) -> Vec<String> {
+    let zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut names: Vec<String> = (0..zip.len())
+        .map(|i| zip.name_for_index(i).unwrap().unwrap().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+fn zip_part(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name(name).ok()?, &mut bytes).unwrap();
+    Some(bytes)
+}
+
+/// The chart edits the oracle files are made with: a new chart saved in
+/// place, edited and saved again; and Excel's second chart deleted.
+type ChartEdit = fn(&Path);
+const CHART_EDITS: [(&str, ChartEdit); 2] = [
+    ("new-edited-twice", |path| {
+        let mut book = zcel_io::load(path).unwrap().book;
+        let s = book.first_sheet();
+        let range = CellRange::new(at("A1"), at("C4"));
+        let chart = book.chart_from_range(s, range, ChartType::Pie).unwrap();
+        let id = book
+            .add_drawing(s, anchor(20), DrawingKind::Chart(Arc::new(chart)), None)
+            .unwrap();
+        zcel_io::save(&book, s, path).unwrap();
+        for (title, kind) in [
+            ("Edited", ChartType::Bar),
+            ("Edited again", ChartType::Line),
+        ] {
+            let drawing = book.drawings(s).find(|d| d.id == id).unwrap();
+            let DrawingKind::Chart(chart) = &drawing.kind else {
+                unreachable!()
+            };
+            let mut chart = (**chart).clone();
+            chart.set_title(title);
+            chart.set_type(kind);
+            assert!(book.set_chart(s, id, chart));
+            zcel_io::save(&book, s, path).unwrap();
+        }
+    }),
+    ("second-deleted", |path| {
+        let mut book = zcel_io::load(path).unwrap().book;
+        let s = book.first_sheet();
+        let id = book.drawings(s).nth(1).unwrap().id;
+        book.remove_drawing(s, id).unwrap();
+        zcel_io::save(&book, s, path).unwrap();
+    }),
+];
+
+/// Excel's charts through those edits: a chart edited between saves
+/// leaves no part behind, and a deleted one takes its style and colours
+/// with it, while the other chart's parts stay byte for byte.
+#[test]
+fn chart_parts_follow_the_charts_across_saves() {
+    let source = fixtures().join("charts-src.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    let charts = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .filter(|n| n.starts_with("xl/charts/"))
+            .cloned()
+            .collect()
+    };
+    let first = [
+        "xl/charts/chart1.xml",
+        "xl/charts/_rels/chart1.xml.rels",
+        "xl/charts/style1.xml",
+        "xl/charts/colors1.xml",
+    ];
+
+    let path = dir.path().join("new.xlsx");
+    std::fs::copy(&source, &path).unwrap();
+    CHART_EDITS[0].1(&path);
+    let names = zip_names(&path);
+    // Excel's two charts with their parts, and one chart part of zcel's.
+    assert_eq!(charts(&names).len(), 9, "{names:?}");
+    let book = zcel_io::load(&path).unwrap().book;
+    let s = book.first_sheet();
+    let titles: Vec<String> = book
+        .drawings(s)
+        .filter_map(|d| match &d.kind {
+            DrawingKind::Chart(c) => Some(c.title_input()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["Columns", "Lines", "Edited again"]);
+    let types = String::from_utf8(zip_part(&path, "[Content_Types].xml").unwrap()).unwrap();
+    assert_eq!(types.matches("drawingml.chart+xml").count(), 3, "{types}");
+
+    let path = dir.path().join("deleted.xlsx");
+    std::fs::copy(&source, &path).unwrap();
+    CHART_EDITS[1].1(&path);
+    let names = zip_names(&path);
+    let mut expected: Vec<String> = first.iter().map(|s| s.to_string()).collect();
+    expected.sort();
+    assert_eq!(charts(&names), expected);
+    for name in first {
+        assert_eq!(zip_part(&path, name), zip_part(&source, name), "{name}");
+    }
+    let types = String::from_utf8(zip_part(&path, "[Content_Types].xml").unwrap()).unwrap();
+    for gone in ["chart2.xml", "style2.xml", "colors2.xml"] {
+        assert!(!types.contains(gone), "{gone} in {types}");
+    }
+}
+
+/// Excel's chart of `chart-extras.xlsx` made a chart of `kind` by zcel
+/// and saved as `path`.
+fn extras_as(kind: ChartType, path: &Path) {
+    let source = fixtures().join("chart-extras.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let drawing = book.drawings(sheet).next().unwrap();
+    let (id, DrawingKind::Chart(chart)) = (drawing.id, &drawing.kind) else {
+        panic!("a chart")
+    };
+    let mut chart = (**chart).clone();
+    chart.set_type(kind);
+    assert!(book.set_chart(sheet, id, chart));
+    zcel_io::save_as(&book, sheet, path, Some(&source)).unwrap();
+}
+
+/// Excel's column chart with data labels, a trendline, error bars read
+/// from cells and a line on a secondary axis, made each kind by zcel,
+/// keeps what Excel keeps when it changes the kind (`Chart.ChartType`):
+/// the labels everywhere, the trendline and error bars but on a pie. The
+/// secondary axis stays too, where Excel would move the line onto the
+/// primary axis; a pie has no axes.
+#[test]
+fn a_new_kind_keeps_labels_trendlines_error_bars_and_the_secondary_axis() {
+    let dir = tempfile::tempdir().unwrap();
+    for kind in ChartType::ALL {
+        let path = dir.path().join(format!("{}.xlsx", kind.name()));
+        extras_as(kind, &path);
+        let xml = String::from_utf8(zip_part(&path, "xl/charts/chart1.xml").unwrap()).unwrap();
+        let count = |what: &str| xml.matches(what).count();
+        let pie = kind == ChartType::Pie;
+        let book = zcel_io::load(&path).unwrap().book;
+        let s = book.first_sheet();
+        let DrawingKind::Chart(chart) = &book.drawings(s).next().unwrap().kind else {
+            panic!("a chart")
+        };
+        assert_eq!(chart.chart_type(), Some(kind));
+        let secondary: Vec<bool> = chart.plots.iter().map(|p| p.secondary).collect();
+        assert_eq!(secondary, if pie { vec![false] } else { vec![false, true] });
+        // North and Margin are labelled, as are both plots (none shown).
+        assert_eq!(count("<c:dLbls>"), if pie { 3 } else { 4 }, "{kind:?}");
+        let north = chart.all_series().next().unwrap().extras;
+        assert!(north.labels);
+        let trend = u32::from(!pie);
+        assert_eq!(
+            (north.trendlines, north.error_bars),
+            (trend, trend),
+            "{kind:?}"
+        );
+        assert_eq!(count("<c:f>Sales!$E$2:$E$5</c:f>"), if pie { 0 } else { 2 });
+        let margin = chart.all_series().find(|s| s.index == 2).unwrap();
+        assert!(margin.extras.labels);
+        // Excel names the error bars' direction for all but bars.
+        let named = !pie && !matches!(kind, ChartType::Column | ChartType::Bar);
+        assert_eq!(
+            count(r#"<c:errDir val="y"/>"#),
+            usize::from(named),
+            "{kind:?}"
+        );
+        // The secondary value axis keeps Excel's look and faces the
+        // primary one, over a hidden axis of its own.
+        let facing = if kind == ChartType::Bar { "t" } else { "r" };
+        assert_eq!(
+            count(&format!(r#"<c:axPos val="{facing}"/>"#)),
+            usize::from(!pie),
+            "{kind:?}"
+        );
+        assert_eq!(count(r#"<c:crosses val="max"/>"#), usize::from(!pie));
+        assert_eq!(
+            count("<c:valAx>") + count("<c:catAx>"),
+            if pie { 0 } else { 4 }
+        );
+        // Saved again, nothing changes.
+        let again = dir.path().join(format!("{}-again.xlsx", kind.name()));
+        zcel_io::save_as(&book, s, &again, Some(&path)).unwrap();
+        assert_eq!(
+            zip_part(&again, "xl/charts/chart1.xml"),
+            zip_part(&path, "xl/charts/chart1.xml"),
+            "{kind:?}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -726,6 +922,22 @@ fn write_files_for_excel() {
     let again = out.join("sheet-copy-saved-twice.xlsx");
     zcel_io::save_as(&book, sheet, &again, Some(&first)).unwrap();
     std::fs::remove_file(first).unwrap();
+
+    // Excel's charts, edited across saves.
+    for (name, edit) in CHART_EDITS {
+        let path = out.join(format!("charts-{name}.xlsx"));
+        std::fs::copy(fixtures().join("charts-src.xlsx"), &path).unwrap();
+        edit(&path);
+    }
+
+    // Excel's chart with labels, a trendline, error bars and a secondary
+    // axis, made each kind.
+    for kind in ChartType::ALL {
+        extras_as(
+            kind,
+            &out.join(format!("chart-extras-{}.xlsx", kind.name())),
+        );
+    }
 
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");

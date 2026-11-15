@@ -1,9 +1,10 @@
 //! Drawings in the package: reading each sheet's drawing part into the
 //! book, and writing back what changed. An anchor the book did not touch
 //! stays byte for byte as the file had it; one that moved has its corners
-//! rewritten in place; a deleted one is left out; a new picture gets an
-//! anchor, an image part and a relationship of its own. A sheet without a
-//! drawing part is given one when it gains its first picture.
+//! rewritten in place; a deleted one is left out, a chart taking its part
+//! with it; a new picture gets an anchor, an image part and a relationship
+//! of its own. A sheet without a drawing part is given one when it gains
+//! its first picture.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -280,6 +281,8 @@ pub(crate) fn apply(
         .collect();
     let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
     let mut added: Vec<(String, Vec<u8>)> = Vec::new();
+    // Chart parts no anchor uses any more, with what only they refer to.
+    let mut removed: HashSet<String> = HashSet::new();
     // Image parts written in this save, by the picture they hold.
     let mut media: Vec<(Arc<Picture>, String)> = Vec::new();
     // The original file, for the drawing parts copies of its sheets take
@@ -585,6 +588,19 @@ pub(crate) fn apply(
                 children: anchors,
             },
         };
+        // A chart part no anchor names goes: the part an earlier save wrote
+        // for a new chart since changed (written afresh above), or the part
+        // of a chart deleted from the sheet.
+        let used: HashSet<String> = doc
+            .children
+            .iter()
+            .flat_map(|c| relationship_ids(&c.xml))
+            .collect();
+        let unused = |r: &super::Rel| r.kind == CHART_REL && !r.external && !used.contains(&r.id);
+        for rel in part_rels.all().into_iter().filter(|r| unused(r)) {
+            removed.insert(rel.part(dir_of(&part)));
+        }
+        part_rels.remove(unused);
         put(
             &mut replaced,
             &mut added,
@@ -651,8 +667,82 @@ pub(crate) fn apply(
     if replaced.is_empty() && added.is_empty() {
         return Ok(package);
     }
+    let removed = with_dependents(&mut zip, removed, &taken, &replaced);
+    for name in &removed {
+        types.remove_part(name);
+        replaced.remove(name);
+    }
     replaced.insert(CONTENT_TYPES.to_owned(), types.to_xml().into_bytes());
-    rewrite_zip(&mut zip, replaced, &HashSet::new(), added)
+    rewrite_zip(&mut zip, replaced, &removed, added)
+}
+
+/// `parts` with their relationships parts and the parts those name (a
+/// chart's style and colours, its shapes, its embedded workbook), followed
+/// as far as they go, short of any part some other relationship in the
+/// package still names. `replaced` holds relationships parts as this save
+/// rewrites them.
+fn with_dependents(
+    zip: &mut ZipArchive<Cursor<&[u8]>>,
+    parts: HashSet<String>,
+    names: &HashSet<String>,
+    replaced: &HashMap<String, Vec<u8>>,
+) -> HashSet<String> {
+    // What a relationships part names, read as this save leaves it.
+    let mut targets = |rels: &str| -> Vec<String> {
+        let xml = match replaced.get(rels) {
+            Some(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
+            None => text(zip, rels),
+        };
+        let base = rels
+            .strip_suffix(".rels")
+            .and_then(|r| r.rsplit_once("/_rels/"))
+            .map(|(dir, _)| dir.to_owned())
+            .unwrap_or_default();
+        xml.as_deref()
+            .and_then(Rels::parse)
+            .map(|r| {
+                r.all()
+                    .into_iter()
+                    .filter(|rel| !rel.external)
+                    .map(|rel| rel.part(&base))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut gone = HashSet::new();
+    let mut queue: Vec<String> = parts.into_iter().collect();
+    while let Some(part) = queue.pop() {
+        if !gone.insert(part.clone()) {
+            continue;
+        }
+        let rels = rels_part(&part);
+        if names.contains(&rels) {
+            gone.insert(rels.clone());
+            queue.extend(targets(&rels));
+        }
+    }
+    // Keep whatever a relationship outside the removed parts still names.
+    let all_rels: Vec<String> = names
+        .iter()
+        .filter(|n| n.ends_with(".rels") && !gone.contains(*n))
+        .cloned()
+        .collect();
+    let still: HashSet<String> = all_rels.iter().flat_map(|r| targets(r)).collect();
+    gone.retain(|p| !still.contains(p));
+    // A kept part keeps its relationships.
+    let kept_rels: Vec<String> = gone
+        .iter()
+        .filter(|p| {
+            p.strip_suffix(".rels")
+                .and_then(|r| r.rsplit_once("/_rels/"))
+                .is_some_and(|(dir, name)| !gone.contains(&format!("{dir}/{name}")))
+        })
+        .cloned()
+        .collect();
+    for rels in kept_rels {
+        gone.remove(&rels);
+    }
+    gone
 }
 
 /// Whether a sheet is a copy whose drawings were read from another

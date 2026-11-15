@@ -5,7 +5,8 @@
 //! An edit that only changes formulas keeps the chart's plots as they
 //! are, so a save can write the new ranges into the file's chart part in
 //! place. Changing the kind rebuilds the plots from the series, which a
-//! save writes afresh; see `Chart::same_plots`.
+//! save writes afresh, carrying over what the file had that zcel does not
+//! draw; see `Chart::same_plots` and `Chart::set_type`.
 
 use super::{AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source};
 use crate::formula::quote_sheet_name;
@@ -167,34 +168,118 @@ impl Chart {
         self.plots.iter_mut().flat_map(|p| &mut p.series).nth(n)
     }
 
-    /// Makes the chart one plot of `kind` holding all its series. Formats
-    /// the old kind implied (a scatter's missing lines, markers) go; the
-    /// part's formulas outside the series (error bars, trendlines) go
-    /// with the plots that had them.
+    /// Makes the chart a plot of `kind` holding all its series, and a
+    /// second one of that kind for the series on a secondary axis. Formats
+    /// the old kind implied (a scatter's missing lines, markers) go. Data
+    /// labels, trendlines and error bars stay where `kind` can have them,
+    /// as Excel keeps them: a pie has no trendlines, error bars or axes,
+    /// and only a scatter chart has error bars along x. Unlike Excel, which
+    /// moves every series onto the primary axis, a secondary axis stays.
+    /// [`Chart::type_warning`] says what is lost.
     pub fn set_type(&mut self, kind: ChartType) {
-        if self.plots.len() == 1 && self.chart_type() == Some(kind) {
+        let one_each = |secondary: bool| {
+            self.plots
+                .iter()
+                .filter(|p| p.secondary == secondary)
+                .count()
+                <= 1
+        };
+        if !self.plots.is_empty()
+            && self
+                .plots
+                .iter()
+                .all(|p| ChartType::of(&p.kind) == Some(kind))
+            && one_each(false)
+            && one_each(true)
+        {
             return;
         }
-        let series: Vec<Series> = self
+        let pie = kind == ChartType::Pie;
+        let flat: Vec<bool> = self
             .plots
-            .drain(..)
-            .flat_map(|p| p.series)
-            .map(|mut s| {
+            .iter()
+            .flat_map(|p| p.series.iter().map(|_| p.secondary))
+            .collect();
+        // The formulas outside the series follow the cells still if every
+        // element holding one stays, in the order it was.
+        let keeps_formulas = !pie && self.lost_by_type(kind).is_empty() && flat.is_sorted();
+        let (mut primary, mut secondary) = (Vec::new(), Vec::new());
+        for plot in self.plots.drain(..) {
+            for mut s in plot.series {
                 s.no_line = kind == ChartType::Scatter;
                 s.markers = (kind == ChartType::Line).then_some(false);
                 s.point_fills.clear();
-                s
-            })
-            .collect();
-        self.plots = vec![Plot {
+                if pie {
+                    s.extras.trendlines = 0;
+                    s.extras.error_bars = 0;
+                }
+                if kind != ChartType::Scatter {
+                    s.extras.x_error_bars = 0;
+                }
+                if plot.secondary && !pie {
+                    secondary.push(s);
+                } else {
+                    primary.push(s);
+                }
+            }
+        }
+        // A chart has its primary axes first.
+        if primary.is_empty() {
+            primary = std::mem::take(&mut secondary);
+        }
+        let plot = |series, secondary| Plot {
             kind: kind.plot_kind(),
             series,
-            vary_colors: kind == ChartType::Pie,
-        }];
-        self.other_formulas.clear();
-        if kind == ChartType::Pie && self.legend.is_none() {
+            vary_colors: pie,
+            secondary,
+        };
+        self.plots = vec![plot(primary, false)];
+        if !secondary.is_empty() {
+            self.plots.push(plot(secondary, true));
+        }
+        if !keeps_formulas {
+            self.other_formulas.clear();
+        }
+        if pie && self.legend.is_none() {
             self.legend = Some(LegendPos::Right);
         }
+    }
+
+    /// What the chart has that a chart of `kind` cannot, and changing to
+    /// it takes away.
+    pub fn lost_by_type(&self, kind: ChartType) -> Vec<&'static str> {
+        let extras = || self.all_series().map(|s| s.extras);
+        let mut lost = Vec::new();
+        if kind == ChartType::Pie {
+            if extras().any(|e| e.trendlines > 0) {
+                lost.push("trendlines");
+            }
+            if extras().any(|e| e.error_bars > 0 || e.x_error_bars > 0) {
+                lost.push("error bars");
+            }
+            if self.plots.iter().any(|p| p.secondary) {
+                lost.push("a secondary axis");
+            }
+        } else if kind != ChartType::Scatter && extras().any(|e| e.x_error_bars > 0) {
+            lost.push("horizontal error bars");
+        }
+        lost
+    }
+
+    /// A warning to show before the chart becomes a chart of `kind`, if
+    /// that takes something away.
+    pub fn type_warning(&self, kind: ChartType) -> Option<String> {
+        let lost = self.lost_by_type(kind);
+        let (last, rest) = lost.split_last()?;
+        let list = if rest.is_empty() {
+            (*last).to_owned()
+        } else {
+            format!("{} or {last}", rest.join(", "))
+        };
+        Some(format!(
+            "A {} chart cannot have {list}: they are removed on OK.",
+            kind.name().to_lowercase()
+        ))
     }
 
     /// Sets the title from what was typed: empty for none, `=` and a
@@ -278,6 +363,7 @@ impl Chart {
             && self.plots.iter().zip(&other.plots).all(|(a, b)| {
                 a.kind == b.kind
                     && a.vary_colors == b.vary_colors
+                    && a.secondary == b.secondary
                     && a.series.len() == b.series.len()
                     && a.series.iter().zip(&b.series).all(|(x, y)| {
                         shape(x) == shape(y)
@@ -463,6 +549,7 @@ impl Book {
                 kind: kind.plot_kind(),
                 series,
                 vary_colors: kind == ChartType::Pie,
+                secondary: false,
             }],
             // Excel 2013 on: a legend below when there is more than one
             // thing to tell apart.
@@ -477,7 +564,7 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chart::Datum;
+    use crate::chart::{Datum, SeriesExtras};
 
     const S: SheetId = SheetId(0);
 
@@ -706,14 +793,31 @@ mod tests {
         assert!(!book.chart_formula_reads_cells(S, "SUM(1,2)"));
     }
 
-    #[test]
-    fn a_combination_becomes_one_plot() {
-        let mut chart = Chart {
+    /// A column chart with a line on a secondary axis, the first series
+    /// labelled, with a trendline and error bars both ways.
+    fn combination() -> Chart {
+        let extras = SeriesExtras {
+            labels: true,
+            trendlines: 1,
+            error_bars: 1,
+            x_error_bars: 1,
+        };
+        Chart {
             plots: vec![
                 Plot {
                     kind: ChartType::Column.plot_kind(),
-                    series: vec![Series::default()],
+                    series: vec![
+                        Series {
+                            extras,
+                            ..Series::default()
+                        },
+                        Series {
+                            index: 2,
+                            ..Series::default()
+                        },
+                    ],
                     vary_colors: false,
+                    secondary: false,
                 },
                 Plot {
                     kind: ChartType::Line.plot_kind(),
@@ -722,15 +826,76 @@ mod tests {
                         ..Series::default()
                     }],
                     vary_colors: false,
+                    secondary: true,
                 },
             ],
             other_formulas: vec![(4, "Sheet1!$D$1".into())],
             ..Chart::default()
-        };
+        }
+    }
+
+    #[test]
+    fn a_combination_becomes_one_plot_per_axis() {
+        let mut chart = combination();
+        chart.set_type(ChartType::Line);
+        let kinds: Vec<_> = chart
+            .plots
+            .iter()
+            .map(|p| (p.kind.clone(), p.secondary))
+            .collect();
+        let line = ChartType::Line.plot_kind();
+        assert_eq!(kinds, [(line.clone(), false), (line, true)]);
+        let indexes: Vec<u32> = chart.all_series().map(|s| s.index).collect();
+        assert_eq!(indexes, [0, 2, 1]);
+        let first = chart.plots[0].series[0].extras;
+        assert!(first.labels);
+        assert_eq!(
+            (first.trendlines, first.error_bars, first.x_error_bars),
+            (1, 1, 0)
+        );
+        // The horizontal error bars went with the formulas they may have.
+        assert!(chart.other_formulas.is_empty());
+        assert_eq!(chart.legend, None);
+        // Again, nothing changes.
+        let again = chart.clone();
+        chart.set_type(ChartType::Line);
+        assert_eq!(chart, again);
+        // A kind that loses nothing keeps the formulas outside the series.
+        let mut scatter = combination();
+        scatter.plots[0].series.truncate(1);
+        scatter.set_type(ChartType::Scatter);
+        assert_eq!(scatter.other_formulas.len(), 1);
+        assert_eq!(scatter.plots[0].series[0].extras.x_error_bars, 1);
+    }
+
+    #[test]
+    fn a_pie_takes_everything_into_one_plot_after_a_warning() {
+        let mut chart = combination();
+        assert_eq!(
+            chart.type_warning(ChartType::Pie).as_deref(),
+            Some(
+                "A pie chart cannot have trendlines, error bars or a secondary axis: they are removed on OK."
+            )
+        );
+        assert_eq!(
+            chart.type_warning(ChartType::Bar).as_deref(),
+            Some("A bar chart cannot have horizontal error bars: they are removed on OK.")
+        );
+        assert_eq!(chart.type_warning(ChartType::Scatter), None);
         chart.set_type(ChartType::Pie);
         assert_eq!(chart.plots.len(), 1);
-        assert_eq!(chart.plots[0].series.len(), 2);
+        assert!(!chart.plots[0].secondary);
+        assert_eq!(chart.plots[0].series.len(), 3);
+        let first = chart.plots[0].series[0].extras;
+        assert_eq!(
+            first,
+            SeriesExtras {
+                labels: true,
+                ..SeriesExtras::default()
+            }
+        );
         assert!(chart.other_formulas.is_empty());
         assert_eq!(chart.legend, Some(LegendPos::Right));
+        assert_eq!(chart.type_warning(ChartType::Column), None);
     }
 }

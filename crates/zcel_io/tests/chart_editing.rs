@@ -268,3 +268,104 @@ fn edited_charts_from_a_file_keep_what_zcel_does_not_model() {
     assert_eq!(before, after);
     assert!(!names(&out).contains(&"xl/charts/chart4.xml".to_owned()));
 }
+
+/// The chart parts a package holds, and the content types it lists for
+/// charts.
+fn chart_parts(path: &Path) -> (Vec<String>, usize) {
+    let parts = names(path)
+        .into_iter()
+        .filter(|n| n.starts_with("xl/charts/") && n.ends_with(".xml"))
+        .collect();
+    let types = text(path, "[Content_Types].xml")
+        .matches("drawingml.chart+xml")
+        .count();
+    (parts, types)
+}
+
+/// A new chart changed between two saves into the file the book came from
+/// has its part rewritten; the part the first save wrote does not stay
+/// behind. (A book not loaded from a package is written from scratch each
+/// time, so it needs a file to start from.)
+#[test]
+fn a_new_chart_edited_between_saves_leaves_no_part_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("twice.xlsx");
+    std::fs::copy(corpus("charts.xlsx"), &out).unwrap();
+    let mut book = zcel_io::load(&out).unwrap().book;
+    let sheet = book.first_sheet();
+    let (before, _) = chart_parts(&out);
+    assert_eq!(before.len(), 2);
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(5, 1));
+    let new = book
+        .chart_from_range(sheet, range, ChartType::Column)
+        .unwrap();
+    let id = book
+        .add_drawing(sheet, beside(), DrawingKind::Chart(Arc::new(new)), None)
+        .unwrap();
+    zcel_io::save(&book, sheet, &out).unwrap();
+    assert_eq!(chart_parts(&out).0.len(), 3);
+
+    let edit = |book: &mut Book, title: &str, kind: ChartType| {
+        let drawing = book.drawings(sheet).find(|d| d.id == id).unwrap();
+        let DrawingKind::Chart(chart) = &drawing.kind else {
+            panic!("not a chart")
+        };
+        let mut chart = (**chart).clone();
+        chart.set_title(title);
+        chart.set_type(kind);
+        assert!(book.set_chart(sheet, id, chart));
+    };
+    edit(&mut book, "Edited", ChartType::Line);
+    zcel_io::save(&book, sheet, &out).unwrap();
+    let (parts, types) = chart_parts(&out);
+    assert_eq!((parts.len(), types), (3, 3), "{parts:?}");
+    let rels = text(&out, "xl/drawings/_rels/drawing1.xml.rels");
+    assert_eq!(rels.matches("relationships/chart\"").count(), 3, "{rels}");
+    let again = zcel_io::load(&out).unwrap().book;
+    let read = charts(&again, again.first_sheet());
+    assert_eq!(read.len(), 3);
+    assert_eq!(read[2].title_input(), "Edited");
+    assert_eq!(read[2].chart_type(), Some(ChartType::Line));
+
+    // Once more: still three.
+    edit(&mut book, "Edited again", ChartType::Bar);
+    zcel_io::save(&book, sheet, &out).unwrap();
+    let (parts, types) = chart_parts(&out);
+    assert_eq!((parts.len(), types), (3, 3), "{parts:?}");
+    // The two charts from the file were not touched.
+    for name in ["xl/charts/chart1.xml", "xl/charts/chart2.xml"] {
+        assert_eq!(
+            part(&out, name),
+            part(&corpus("charts.xlsx"), name),
+            "{name}"
+        );
+    }
+}
+
+/// A chart from the file, deleted, takes its part with it; the other
+/// chart stays as it was.
+#[test]
+fn a_deleted_chart_takes_its_part_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("charts.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let ids: Vec<_> = book.drawings(sheet).map(|d| d.id).collect();
+    assert_eq!(ids.len(), 2);
+    book.remove_drawing(sheet, ids[1]).unwrap();
+    let out = dir.path().join("deleted.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+
+    assert_eq!(
+        chart_parts(&out),
+        (vec!["xl/charts/chart1.xml".to_owned()], 1)
+    );
+    assert_eq!(
+        part(&out, "xl/charts/chart1.xml"),
+        part(&source, "xl/charts/chart1.xml")
+    );
+    let rels = text(&out, "xl/drawings/_rels/drawing1.xml.rels");
+    assert!(!rels.contains("chart2.xml"), "{rels}");
+    let again = zcel_io::load(&out).unwrap().book;
+    assert_eq!(charts(&again, again.first_sheet()).len(), 1);
+}

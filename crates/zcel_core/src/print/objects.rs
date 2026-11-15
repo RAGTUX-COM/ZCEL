@@ -417,6 +417,7 @@ mod tests {
                     ..Series::default()
                 }],
                 vary_colors: false,
+                secondary: false,
             }],
             ..Chart::default()
         };

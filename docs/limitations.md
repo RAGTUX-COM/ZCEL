@@ -169,9 +169,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Charts** can be made from a selection (column, bar, line, pie,
   scatter, area), and their kind, title, legend and series ranges edited.
   Series cannot be added or removed, and axes, colours and styles cannot
-  be edited. Changing a chart's kind rewrites its plot area, which drops
-  data labels, trendlines, error bars and secondary axes. Data labels, trendlines, error bars, secondary
-  axes and 3-D depth are not drawn; radar, bubble, stock, surface and the
+  be edited. Changing a chart's kind rewrites its plot area. Data labels,
+  trendlines, error bars and a secondary axis stay where the new kind can
+  have them; Edit Chart warns before a pie drops trendlines, error bars
+  and the secondary axis, or a kind other than scatter drops horizontal
+  error bars. A label position the new kind does not allow falls back to
+  its default, as in Excel. The rewrite still loses the primary axes'
+  formatting, an axis title read from a cell, and the formatting of
+  single points. Data labels, trendlines, error bars,
+  secondary axes and 3-D depth are not drawn; radar, bubble, stock, surface and the
   newer kinds (waterfall, treemap and so on) show a frame saying so. Chart
   sheets are kept but not shown. Text uses the window font.
 - **Data-loss risk: chart ranges.** A chart's ranges follow inserted and

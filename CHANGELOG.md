@@ -70,6 +70,9 @@ pull request to build its artefacts regardless.
   paste or by sorting, nor sparklines by copy, cut and paste or fills:
   they come with their cells as in Excel, sparkline ranges shifting as a
   copied formula's references do, and each undoes in one step.
+- A chart made in zcel and edited between two saves no longer leaves its
+  old chart part in the file, and a deleted chart takes its part, style
+  and colours with it.
 
 ## [0.1.0] - 2026-11-14
 

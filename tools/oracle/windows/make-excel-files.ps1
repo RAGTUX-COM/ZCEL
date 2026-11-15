@@ -8,6 +8,9 @@
 #   table-src.xlsx     a table read by structured references of every form
 #   table-unlisted.xlsx  the same after Excel's Convert to Range
 #   phonetic.xlsx      phonetic guides in the shared strings, saved by Excel
+#   charts-src.xlsx    two charts with Excel's style and colour parts
+#   chart-extras.xlsx  a column chart with data labels, a trendline, error
+#                      bars read from cells and a line on a secondary axis
 # PowerShell 7 and a desktop Excel; see tools/oracle/README.md.
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
@@ -223,6 +226,7 @@ $s.Range('F2').SparklineGroups.Add(2, 'Other!A1:D1') | Out-Null
 $wb.SaveAs("$Out\sheet-copy.xlsx", 51)
 $wb.Close($false)
 "sheet-copy.xlsx"
+
 # ---- A table read by structured references, before and after Convert to Range
 # Every form of structured reference, inside the table, beside it, on
 # another sheet and in defined names.
@@ -381,4 +385,44 @@ $wb.SaveAs("$Out\phonetic.xlsx", 51)
 $wb.Close($false)
 Remove-Item $base
 "phonetic.xlsx"
+
+# ---- Two charts, each with its style and colours parts ------------------
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Sales'
+$rows = @(@('Month', 'North', 'South'), @('Jan', 10, 30), @('Feb', 40, -5), @('Mar', 25, 15))
+for ($r = 0; $r -lt $rows.Count; $r++) {
+    for ($c = 0; $c -lt 3; $c++) { $s.Cells($r + 1, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$a = $s.Shapes.AddChart2(201, 51, 250, 10, 300, 180)   # clustered column
+$a.Chart.SetSourceData($s.Range('A1:C4'))
+$a.Chart.ChartTitle.Text = 'Columns'
+$b = $s.Shapes.AddChart2(227, 4, 250, 200, 300, 180)   # line
+$b.Chart.SetSourceData($s.Range('A1:C4'))
+$b.Chart.ChartTitle.Text = 'Lines'
+$wb.SaveAs("$Out\charts-src.xlsx", 51)
+$wb.Close($false)
+"charts-src.xlsx"
+
+# ---- A chart with what zcel keeps but does not draw ---------------------
+$wb = $x.Workbooks.Add()
+$s = $wb.Sheets(1); $s.Name = 'Sales'
+$rows = @(@('Month', 'North', 'South', 'Margin', 'Spread'),
+    @('Jan', 10, 30, 0.12, 2), @('Feb', 40, 25, 0.3, 4), @('Mar', 25, 15, 0.22, 3), @('Apr', 35, 20, 0.28, 5))
+for ($r = 0; $r -lt $rows.Count; $r++) {
+    for ($c = 0; $c -lt 5; $c++) { $s.Cells($r + 1, $c + 1).Formula = [string]$rows[$r][$c] }
+}
+$ch = $s.Shapes.AddChart2(201, 51, 300, 10, 400, 250).Chart   # clustered column
+$ch.SetSourceData($s.Range('A1:D5'), 2)                         # series down the columns
+$ch.ChartTitle.Text = 'Sales'
+$north = $ch.SeriesCollection(1)
+$north.HasDataLabels = $true
+$north.Trendlines().Add(-4132) | Out-Null                       # linear
+$north.ErrorBar(1, 1, -4114, '=Sales!$E$2:$E$5', '=Sales!$E$2:$E$5') | Out-Null   # y, both, custom
+$margin = $ch.SeriesCollection(3)
+$margin.ChartType = 65                                          # line with markers
+$margin.AxisGroup = 2                                           # secondary
+$margin.HasDataLabels = $true
+$wb.SaveAs("$Out\chart-extras.xlsx", 51)
+$wb.Close($false)
+"chart-extras.xlsx"
 $x.Quit()

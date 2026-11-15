@@ -44,6 +44,9 @@ pub(super) struct ChartDialog {
     /// The chart as edited so far: kind and legend are set on it as they
     /// are picked; the text fields go in on OK.
     chart: Chart,
+    /// The chart as it was, which each kind picked is made from, so that
+    /// trying a kind that cannot hold what the chart has takes nothing.
+    original: Chart,
     /// Each field and its text; the one being typed in is in `buffer`.
     fields: Vec<(Field, String)>,
     current: usize,
@@ -69,6 +72,7 @@ impl ChartDialog {
         buffer.select_all();
         Self {
             id,
+            original: chart.clone(),
             chart,
             fields,
             current: 0,
@@ -88,6 +92,30 @@ impl ChartDialog {
         self.buffer.select_all();
     }
 
+    /// Makes the chart one of `kind`, from the chart as it was with the
+    /// legend as picked.
+    fn set_type(&mut self, kind: ChartType) {
+        let mut chart = self.original.clone();
+        chart.legend = self.chart.legend;
+        chart.set_type(kind);
+        self.chart = chart;
+    }
+
+    /// What the kind picked takes away from the chart, if anything.
+    fn warning(&self) -> Option<String> {
+        self.original.type_warning(self.chart.chart_type()?)
+    }
+
+    /// Where the series that was the `n`th when the dialog opened is now:
+    /// a new kind puts the series on a secondary axis last.
+    fn series_now(&self, n: usize) -> usize {
+        let index = self.original.all_series().nth(n).map(|s| s.index);
+        self.chart
+            .all_series()
+            .position(|s| Some(s.index) == index)
+            .unwrap_or(n)
+    }
+
     /// The chart with every field put in, or what is wrong with one.
     fn result(
         &mut self,
@@ -99,7 +127,8 @@ impl ChartDialog {
         for (field, text) in &self.fields {
             match *field {
                 Field::Title => chart.set_title(text),
-                Field::Series(n, part) => {
+                Field::Series(field_n, part) => {
+                    let n = self.series_now(field_n);
                     // Keep a field as it was unless it was changed, so
                     // text that cannot be typed back (a cache) is kept.
                     let was = self.chart.all_series().nth(n).and_then(|s| match part {
@@ -126,7 +155,7 @@ impl ChartDialog {
                     if !reads(source) {
                         return Err(format!(
                             "Series {}: \u{201c}{text}\u{201d} is not a range of cells",
-                            n + 1
+                            field_n + 1
                         ));
                     }
                 }
@@ -350,7 +379,7 @@ impl Workbook {
             .gap_1()
             .children(ChartType::ALL.map(|k| {
                 dialog::choice(k.name(), kind == Some(k), cx, move |this, _, cx| {
-                    this.chart_dialog_mut(cx, |d| d.chart.set_type(k));
+                    this.chart_dialog_mut(cx, |d| d.set_type(k));
                 })
             }));
         let legends: [(&str, Option<LegendPos>); 5] = [
@@ -408,6 +437,12 @@ impl Workbook {
             .child(dialog::title("Edit Chart"))
             .child(dialog::section("Type"))
             .child(kinds)
+            .children(d.warning().map(|w| {
+                div()
+                    .mt_1()
+                    .text_color(colors::error())
+                    .child(SharedString::from(w))
+            }))
             .child(dialog::section("Title"))
             .child(Self::labelled("Title", self.chart_field(0, window, cx)))
             .child(
@@ -499,7 +534,7 @@ mod tests {
         d.buffer = TextBuffer::new("Monthly".to_owned());
         d.focus_field(3);
         d.buffer = TextBuffer::new("=Sheet1!$B$2:$B$2".to_owned());
-        d.chart.set_type(ChartType::Bar);
+        d.set_type(ChartType::Bar);
         let edited = d.result(&book, sheet).unwrap();
         assert_eq!(edited.title_input(), "Monthly");
         assert_eq!(edited.chart_type(), Some(ChartType::Bar));
@@ -517,5 +552,25 @@ mod tests {
         assert!(d.result(&book, sheet).is_err(), "not a range");
         d.buffer = TextBuffer::new(String::new());
         assert!(d.result(&book, sheet).is_err(), "values are needed");
+    }
+
+    #[test]
+    fn a_kind_that_loses_something_warns_and_trying_it_loses_nothing() {
+        let book = book();
+        let sheet = book.first_sheet();
+        let mut chart = chart(&book);
+        chart.plots[0].series[0].extras.trendlines = 1;
+        let mut d = ChartDialog::new(DrawingId(1), chart.clone());
+        assert_eq!(d.warning(), None);
+        d.set_type(ChartType::Pie);
+        assert!(d.warning().unwrap().contains("trendlines"));
+        assert_eq!(d.chart.plots[0].series[0].extras.trendlines, 0);
+        // Picked back, the chart is as it was, the legend as picked.
+        d.chart.legend = None;
+        d.set_type(ChartType::Column);
+        assert_eq!(d.warning(), None);
+        let back = d.result(&book, sheet).unwrap();
+        assert_eq!(back.plots[0].series[0].extras.trendlines, 1);
+        assert_eq!(back.legend, None);
     }
 }
