@@ -66,7 +66,7 @@ pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -
         r.end.row
     };
     let nth = |level: u8, kinds: [E; 3]| kinds.get(usize::from(level)).copied();
-    let depth = pivot.rows.len() as u8;
+    let depth = pivot.row_dims().len() as u8;
     // The parts the cell is in, lowest precedence first.
     let mut parts: Vec<(E, Region)> = vec![(E::WholeTable, whole)];
     if pivot.style.col_stripes && at.col >= body_left && at.row >= body_top {

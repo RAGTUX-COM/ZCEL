@@ -15,8 +15,8 @@ use std::io::Cursor;
 use zip::ZipArchive;
 
 use zcel_core::{
-    Aggregate, Book, DataField, PivotField, PivotLine, PivotSource, PivotStyleInfo, PivotTable,
-    SheetId,
+    Aggregate, Book, DataField, PivotDim, PivotField, PivotLine, PivotSource, PivotStyleInfo,
+    PivotTable, SheetId,
 };
 
 use super::{
@@ -149,6 +149,10 @@ fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTab
         .attr("firstDataCol")
         .and_then(|v| v.parse().ok())
         .unwrap_or(1);
+    pivot.page_rows = location
+        .attr("rowPageCount")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     pivot.row_grand_totals = flag(def, "rowGrandTotals", true);
     pivot.col_grand_totals = flag(def, "colGrandTotals", true);
     pivot.compact = flag(def, "compact", true);
@@ -220,6 +224,9 @@ fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTab
                     })
                     .unwrap_or_default(),
             );
+            if let (Some(target), Some(list)) = (pivot.fields.last_mut(), shared.last()) {
+                target.cache_items.clone_from(list);
+            }
         }
         if cache
             .child("cacheSource")
@@ -248,6 +255,7 @@ fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTab
         target.subtotal_top = flag(field, "subtotalTop", true);
         target.blank_row = flag(field, "insertBlankRow", false);
         target.repeat_labels = fill_down(field).unwrap_or(fill_down_default);
+        target.show_all = flag(field, "showAll", true);
         if let Some(name) = field.attr("name") {
             target.name = name.to_owned();
         }
@@ -286,13 +294,27 @@ fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTab
     pivot.lines = line_kinds(def.child("rowItems"));
     pivot.columns = line_kinds(def.child("colItems"));
     let (rows, cols) = (on_axis("rowFields"), on_axis("colFields"));
-    // The values as a field of their own belong across the top; down the
-    // side is a layout zcel does not work out.
-    if rows.contains(&-2) {
-        pivot.unsupported = Some("its values are listed down the rows");
+    // The values as a field of their own (`x="-2"`): down the side or
+    // across the top, at their place among the fields there.
+    pivot.data_on_rows = flag(def, "dataOnRows", false) || rows.contains(&-2);
+    let values_at = |axis: &[i64]| axis.iter().position(|x| *x == -2);
+    pivot.data_position = if pivot.data_on_rows {
+        values_at(&rows)
+    } else {
+        values_at(&cols)
     }
+    .or_else(|| def.attr("dataPosition")?.parse().ok());
     pivot.rows = fields(&rows);
     pivot.cols = fields(&cols);
+    // At the end is where the values go when nothing says.
+    let placed = if pivot.data_on_rows {
+        &pivot.rows
+    } else {
+        &pivot.cols
+    };
+    if pivot.data_position == Some(placed.len()) {
+        pivot.data_position = None;
+    }
     for page in def
         .child("pageFields")
         .into_iter()
@@ -344,9 +366,67 @@ fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTab
 
 // ---- Writing -----------------------------------------------------------
 
+/// The item the filter on field `index` lets through, if it is set to one.
+fn page_item(pivot: &PivotTable, index: usize) -> Option<&str> {
+    pivot
+        .filters
+        .iter()
+        .find(|(f, _)| *f == index)
+        .and_then(|(_, item)| item.as_deref())
+}
+
+/// The values the cache lists for field `index`, as the save will have
+/// them: the file's own, then those a filter set to an item needs that
+/// they lack. A field the file's cache lists no values for (a column of
+/// numbers no table has used as a field) gets none: its records hold
+/// their values, not where they are in a list. `fresh` for a cache zcel
+/// writes whole.
+fn cache_list(pivot: &PivotTable, index: usize, fresh: bool) -> Vec<String> {
+    let field = &pivot.fields[index];
+    let mut list = field.cache_items.clone();
+    if let Some(item) = page_item(pivot, index)
+        && (fresh || !list.is_empty())
+    {
+        for value in field.items.iter().map(String::as_str).chain([item]) {
+            if !list.iter().any(|l| l == value) {
+                list.push(value.to_owned());
+            }
+        }
+    }
+    list
+}
+
+/// The items of a filter's field set to `item`, to write in its
+/// `pivotField` as `x`s into `list`, and where `item` is among them; `None`
+/// if `list` cannot name them all.
+fn page_items(field: &PivotField, item: &str, list: &[String]) -> Option<(Vec<usize>, usize)> {
+    let mut items = field.items.clone();
+    if !items.iter().any(|i| i == item) {
+        items.push(item.to_owned());
+    }
+    let xs = items
+        .iter()
+        .map(|i| list.iter().position(|l| l == i))
+        .collect::<Option<Vec<usize>>>()?;
+    let at = items.iter().position(|i| i == item)?;
+    Some((xs, at))
+}
+
+/// The `x` attribute of a field on an axis: the values are `-2`.
+fn dim_x(dim: PivotDim) -> i64 {
+    match dim {
+        PivotDim::Field(f) => f as i64,
+        PivotDim::Values => -2,
+    }
+}
+
 /// The definition of a pivot table with just its layout, for Excel to
-/// fill in when it refreshes on opening the file.
-fn table_xml(pivot: &PivotTable, cache_id: u32) -> String {
+/// fill in when it refreshes on opening the file. `fresh` when zcel
+/// writes its cache whole.
+fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
+    // Which item each filter lets through, by where it is among its
+    // field's items.
+    let mut page_at: HashMap<usize, usize> = HashMap::new();
     let mut fields = String::new();
     for (index, _) in pivot.fields.iter().enumerate() {
         let axis = if pivot.rows.contains(&index) {
@@ -373,35 +453,43 @@ fn table_xml(pivot: &PivotTable, cache_id: u32) -> String {
             }
         }
         let mut inner = String::new();
-        // A field's subtotal is an item of its own.
+        // A filter set to an item lists its field's items, to name it
+        // by; and a field's subtotal is an item of its own.
+        let mut items: Vec<String> = page_item(pivot, index)
+            .and_then(|item| page_items(field, item, &cache_list(pivot, index, fresh)))
+            .map(|(xs, at)| {
+                page_at.insert(index, at);
+                xs.iter().map(|x| format!(r#"<item x="{x}"/>"#)).collect()
+            })
+            .unwrap_or_default();
         if axis.is_some() && field.subtotal {
-            inner.push_str(r#"<items count="1"><item t="default"/></items>"#);
+            items.push(r#"<item t="default"/>"#.to_owned());
+        }
+        if !items.is_empty() {
+            inner.push_str(&format!(
+                r#"<items count="{}">{}</items>"#,
+                items.len(),
+                items.concat()
+            ));
         }
         if field.repeat_labels {
             inner.push_str(&format!("<extLst>{}</extLst>", fill_down_ext(true)));
         }
         if inner.is_empty() {
-            fields.push_str(&format!(r#"<pivotField{attrs} showAll="0"/>"#));
+            fields.push_str(&format!(r#"<pivotField{attrs}/>"#));
         } else {
-            fields.push_str(&format!(
-                r#"<pivotField{attrs} showAll="0">{inner}</pivotField>"#
-            ));
+            fields.push_str(&format!(r#"<pivotField{attrs}>{inner}</pivotField>"#));
         }
     }
-    let axis = |name: &str, list: &[usize], values: bool| -> String {
-        let mut inner: String = list
+    let axis = |name: &str, dims: &[PivotDim]| -> String {
+        let inner: String = dims
             .iter()
-            .map(|f| format!(r#"<field x="{f}"/>"#))
+            .map(|d| format!(r#"<field x="{}"/>"#, dim_x(*d)))
             .collect();
-        let mut count = list.len();
-        if values {
-            inner.push_str(r#"<field x="-2"/>"#);
-            count += 1;
-        }
-        if count == 0 {
+        if dims.is_empty() {
             String::new()
         } else {
-            format!(r#"<{name} count="{count}">{inner}</{name}>"#)
+            format!(r#"<{name} count="{}">{inner}</{name}>"#, dims.len())
         }
     };
     let items = |name: &str| format!(r#"<{name} count="1"><i t="grand"><x/></i></{name}>"#);
@@ -414,7 +502,10 @@ fn table_xml(pivot: &PivotTable, cache_id: u32) -> String {
             pivot
                 .filters
                 .iter()
-                .map(|(f, _)| format!(r#"<pageField fld="{f}" hier="-1"/>"#))
+                .map(|(f, _)| match page_at.get(f) {
+                    Some(at) => format!(r#"<pageField fld="{f}" item="{at}" hier="-1"/>"#),
+                    None => format!(r#"<pageField fld="{f}" hier="-1"/>"#),
+                })
                 .collect::<String>()
         )
     };
@@ -454,7 +545,7 @@ fn table_xml(pivot: &PivotTable, cache_id: u32) -> String {
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1"{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="1" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}<dataFields count="{data_count}">{data}</dataFields>{style}</pivotTableDefinition>"#,
+<pivotTableDefinition xmlns="{MAIN_NS}" name="{name}" cacheId="{cache_id}"{data_place} applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1"{row_grand}{col_grand} itemPrintTitles="1" createdVersion="6" indent="0"{forms} multipleFieldFilters="0"><location ref="{range}" firstHeaderRow="1" firstDataRow="{first_data_row}" firstDataCol="{first_data_col}"{page_counts}/><pivotFields count="{count}">{fields}</pivotFields>{rows}{row_items}{cols}{col_items}{pages}<dataFields count="{data_count}">{data}</dataFields>{style}</pivotTableDefinition>"#,
         name = escape(&pivot.name),
         forms = table_flags(pivot)
             .into_iter()
@@ -467,16 +558,34 @@ fn table_xml(pivot: &PivotTable, cache_id: u32) -> String {
         first_data_row = pivot.header_rows.max(1),
         first_data_col = pivot.label_cols.max(1),
         count = pivot.fields.len(),
-        rows = axis("rowFields", &pivot.rows, false),
+        data_place = data_place(pivot),
+        page_counts = if pivot.filters.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#" rowPageCount="{}" colPageCount="1""#,
+                pivot.filters.len()
+            )
+        },
+        rows = axis("rowFields", &pivot.row_dims()),
         row_items = items("rowItems"),
-        cols = axis(
-            "colFields",
-            &pivot.cols,
-            pivot.cols.is_empty() && pivot.data.len() > 1
-        ),
+        cols = axis("colFields", &pivot.col_dims()),
         col_items = items("colItems"),
         data_count = pivot.data.len(),
     )
+}
+
+/// Where a table's values go, as its definition's attributes say:
+/// `dataOnRows`, and `dataPosition` when not after the other fields.
+fn data_place(pivot: &PivotTable) -> String {
+    let mut out = String::new();
+    if pivot.data_on_rows {
+        out.push_str(r#" dataOnRows="1""#);
+    }
+    if let Some(at) = pivot.data_position {
+        out.push_str(&format!(r#" dataPosition="{at}""#));
+    }
+    out
 }
 
 /// The attributes of the cache's source for `pivot`.
@@ -500,10 +609,12 @@ fn cache_xml(pivot: &PivotTable) -> String {
     let fields: String = pivot
         .fields
         .iter()
-        .map(|f| {
+        .enumerate()
+        .map(|(i, f)| {
             format!(
-                r#"<cacheField name="{}" numFmtId="0"><sharedItems/></cacheField>"#,
-                escape(&f.name)
+                r#"<cacheField name="{}" numFmtId="0">{}</cacheField>"#,
+                escape(&f.name),
+                shared_items_xml(&cache_list(pivot, i, true))
             )
         })
         .collect();
@@ -515,12 +626,95 @@ fn cache_xml(pivot: &PivotTable) -> String {
     )
 }
 
-/// An existing cache definition, marked to refresh when the file opens
-/// and reading from `source`.
-fn refreshed_cache(xml: &str, source: &PivotSource) -> Option<String> {
+/// A value as a cache lists it among a field's shared items.
+fn shared_item(value: &str) -> String {
+    if value == "(blank)" {
+        "<m/>".to_owned()
+    } else if value.parse::<f64>().is_ok_and(f64::is_finite) {
+        format!(r#"<n v="{value}"/>"#)
+    } else {
+        format!(r#"<s v="{}"/>"#, escape(value))
+    }
+}
+
+/// A cache field's `sharedItems` listing `list`, saying what kinds of
+/// value they are as Excel does.
+fn shared_items_xml(list: &[String]) -> String {
+    if list.is_empty() {
+        return "<sharedItems/>".to_owned();
+    }
+    let number = |v: &String| v.parse::<f64>().is_ok_and(f64::is_finite);
+    let numbers = list.iter().filter(|v| number(v)).count();
+    let blanks = list.iter().filter(|v| *v == "(blank)").count();
+    let strings = list.len() - numbers - blanks;
+    let mut attrs = String::new();
+    if strings == 0 {
+        attrs.push_str(r#" containsSemiMixedTypes="0" containsString="0""#);
+    }
+    if numbers > 0 {
+        attrs.push_str(if strings > 0 {
+            r#" containsMixedTypes="1" containsNumber="1""#
+        } else {
+            r#" containsNumber="1""#
+        });
+    }
+    if blanks > 0 {
+        attrs.push_str(r#" containsBlank="1""#);
+    }
+    let items: String = list.iter().map(|v| shared_item(v)).collect();
+    format!(
+        r#"<sharedItems{attrs} count="{}">{items}</sharedItems>"#,
+        list.len()
+    )
+}
+
+/// The `cacheFields` of a cache definition with the values `pivot`'s
+/// filters need that its fields' shared items lack added after the ones
+/// they have, so that the table can name them.
+fn with_page_values(xml: &str, pivot: &PivotTable) -> Option<String> {
+    let (tag, _) = split_element(xml)?;
+    let fields: Vec<String> = children(xml)
+        .into_iter()
+        .enumerate()
+        .map(|(i, field)| {
+            let Some(list) = pivot.fields.get(i).map(|_| cache_list(pivot, i, false)) else {
+                return Some(field.xml);
+            };
+            let had = pivot.fields[i].cache_items.len();
+            if list.len() <= had {
+                return Some(field.xml);
+            }
+            let (field_tag, _) = split_element(&field.xml)?;
+            let parts: Vec<String> = children(&field.xml)
+                .into_iter()
+                .map(|c| {
+                    if local(&c.name) != "sharedItems" {
+                        return Some(c.xml);
+                    }
+                    let (mut items_tag, inner) = split_element(&c.xml)?;
+                    items_tag.set("count", list.len().to_string());
+                    let added: String = list[had..].iter().map(|v| shared_item(v)).collect();
+                    Some(items_tag.to_xml(&format!("{inner}{added}")))
+                })
+                .collect::<Option<_>>()?;
+            Some(field_tag.to_xml(&parts.concat()))
+        })
+        .collect::<Option<_>>()?;
+    Some(tag.to_xml(&fields.concat()))
+}
+
+/// An existing cache definition, marked to refresh when the file opens,
+/// reading from `pivot`'s source and listing the values its filters
+/// need.
+fn refreshed_cache(xml: &str, pivot: &PivotTable) -> Option<String> {
+    let source = &pivot.source;
     let mut doc = Doc::parse(xml)?;
     doc.root.set("refreshOnLoad", "1");
     for child in &mut doc.children {
+        if local(&child.name) == "cacheFields" {
+            child.xml = with_page_values(&child.xml, pivot)?;
+            continue;
+        }
         if local(&child.name) != "cacheSource" {
             continue;
         }
@@ -562,14 +756,16 @@ fn table_flags(pivot: &PivotTable) -> [(&'static str, bool, bool); 4] {
     ]
 }
 
-/// The layout attributes of a `pivotField`: name, value, default.
-fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 5] {
+/// The layout attributes of a `pivotField`, in the order Excel writes
+/// them: name, value, default.
+fn field_flags(field: &PivotField) -> [(&'static str, bool, bool); 6] {
     [
-        ("defaultSubtotal", field.subtotal, true),
         ("compact", field.compact, true),
         ("outline", field.outline, true),
         ("subtotalTop", field.subtotal_top, true),
+        ("showAll", field.show_all, true),
         ("insertBlankRow", field.blank_row, false),
+        ("defaultSubtotal", field.subtotal, true),
     ]
 }
 
@@ -678,6 +874,49 @@ fn patched_field(xml: &str, field: &PivotField) -> Option<String> {
     Some(tag.to_xml(&parts.concat()))
 }
 
+/// A `pivotField` whose items take in the cache's value `x`, added before
+/// its subtotal when it has none for it, and where that item is among
+/// them.
+fn with_item(xml: &str, x: usize) -> Option<(String, usize)> {
+    let (tag, _) = split_element(xml)?;
+    let mut parts: Vec<String> = children(xml).into_iter().map(|c| c.xml).collect();
+    let names_x = |item: &String| {
+        Tag::parse(item).is_some_and(|t| {
+            t.get("t").is_none() && t.get("x").and_then(|v| v.parse().ok()) == Some(x)
+        })
+    };
+    let new_item = format!(r#"<item x="{x}"/>"#);
+    let at = match parts
+        .iter()
+        .position(|p| Tag::parse(p).is_some_and(|t| local(&t.name) == "items"))
+    {
+        Some(list) => {
+            let (mut items_tag, _) = split_element(&parts[list])?;
+            let mut items: Vec<String> =
+                children(&parts[list]).into_iter().map(|c| c.xml).collect();
+            match items.iter().position(names_x) {
+                Some(at) => at,
+                None => {
+                    // Before the subtotal, which comes last.
+                    let at = items
+                        .iter()
+                        .position(|i| Tag::parse(i).is_some_and(|t| t.get("t").is_some()))
+                        .unwrap_or(items.len());
+                    items.insert(at, new_item);
+                    items_tag.set("count", items.len().to_string());
+                    parts[list] = items_tag.to_xml(&items.concat());
+                    at
+                }
+            }
+        }
+        None => {
+            parts.insert(0, format!(r#"<items count="1">{new_item}</items>"#));
+            0
+        }
+    };
+    Some((tag.to_xml(&parts.concat()), at))
+}
+
 /// The order the schema gives a table definition's children.
 const TABLE_ORDER: &[&str] = &[
     "location",
@@ -700,30 +939,28 @@ const TABLE_ORDER: &[&str] = &[
 ];
 
 /// A `rowItems` or `colItems` (`name`) listing `lines`, the lines or
-/// columns of the body as zcel last laid them out, along the fields of
-/// `axis`; `values` when the axis is the value fields' own.
+/// columns of the body as zcel last laid them out, along the levels
+/// `dims` of that axis (fields, and perhaps the values).
 ///
 /// Each `i` says, as Excel writes it, how many levels it shares with the
-/// one before (`r`), what kind of line it is, and the item it starts at
-/// each new level (`x`), so that it reads back as `lines`. zcel keeps the
+/// one before (`r`), what kind of line it is, the item it starts at each
+/// new level (`x`) and, with the values a level of the axis, which value
+/// field it shows (`i`), so that it reads back as `lines`. zcel keeps the
 /// kinds of the lines but not which items they are, so each new item is
 /// taken to be the next one its field shows under its parent: right
 /// where every group has every item, and in any case a count and shape
 /// that agree with the table's location until Excel refreshes it.
-fn items_xml(
-    name: &str,
-    lines: &[PivotLine],
-    pivot: &PivotTable,
-    axis: &[usize],
-    values: bool,
-) -> String {
-    let depth = axis.len().max(1);
+fn items_xml(name: &str, lines: &[PivotLine], pivot: &PivotTable, dims: &[PivotDim]) -> String {
+    let depth = dims.len().max(1);
+    let values = dims.iter().position(|d| *d == PivotDim::Values);
     // Which of its field's items the `n`th shown at `level` is.
     let item = |level: usize, n: usize| -> usize {
-        if values {
-            return n.min(pivot.data.len().saturating_sub(1));
-        }
-        let Some(field) = axis.get(level).and_then(|f| pivot.fields.get(*f)) else {
+        let field = match dims.get(level) {
+            Some(PivotDim::Values) => return n.min(pivot.data.len().saturating_sub(1)),
+            Some(PivotDim::Field(f)) => pivot.fields.get(*f),
+            None => None,
+        };
+        let Some(field) = field else {
             return 0;
         };
         field
@@ -733,6 +970,16 @@ fn items_xml(
             .filter(|(_, i)| !field.hidden.contains(i))
             .nth(n)
             .map_or(field.items.len().saturating_sub(1), |(at, _)| at)
+    };
+    // How many items show at `level` under each item above it.
+    let count = |level: usize| -> usize {
+        match dims.get(level) {
+            Some(PivotDim::Values) => pivot.data.len(),
+            Some(PivotDim::Field(f)) => pivot.fields.get(*f).map_or(0, |f| {
+                f.items.iter().filter(|i| !f.hidden.contains(i)).count()
+            }),
+            None => 0,
+        }
     };
     let x = |v: usize| {
         if v == 0 {
@@ -748,18 +995,46 @@ fn items_xml(
             format!(r#" r="{shared}""#)
         }
     };
+    let data = |d: usize| {
+        if d == 0 {
+            String::new()
+        } else {
+            format!(r#" i="{d}""#)
+        }
+    };
     // The next item to show at each level, and the one each shows now.
     let mut next = vec![0usize; depth];
     let mut open = vec![0usize; depth];
     // How many levels of the line before are still open.
     let mut shared = 0usize;
+    // The totals in a row of the same kind and level: one for each value
+    // field, where the values are a level below them.
+    let mut run: Option<(PivotLine, usize)> = None;
     let mut out = String::new();
     for line in lines {
+        let nth = match run {
+            Some((kind, n)) if kind == *line => n + 1,
+            _ => 0,
+        };
+        run = Some((*line, nth));
+        // The value field of a line at `level`, the values being at
+        // `values`: the one open above it, or, for a total that has one
+        // for each, its place among them.
+        let value_of = |open: &[usize], level: usize, total: bool| match values {
+            Some(v) if v <= level && !(total && v == level) => open[v],
+            Some(_) if total => nth.min(pivot.data.len().saturating_sub(1)),
+            _ => 0,
+        };
         match *line {
-            PivotLine::Item { .. } if axis.is_empty() && !values => out.push_str("<i/>"),
+            PivotLine::Item { .. } if dims.is_empty() => out.push_str("<i/>"),
             PivotLine::Item { level } => {
                 let level = usize::from(level).min(depth - 1);
-                let from = shared.min(level);
+                // A level whose items have all been shown moves the one
+                // above it on (where no subtotal line said so).
+                let mut from = shared.min(level);
+                while from > 0 && next[from] >= count(from) {
+                    from -= 1;
+                }
                 let mut xs = String::new();
                 for l in from..=level {
                     open[l] = item(l, next[l]);
@@ -767,12 +1042,12 @@ fn items_xml(
                     next[l + 1..].iter_mut().for_each(|n| *n = 0);
                     xs.push_str(&x(open[l]));
                 }
-                let data = if values && open[0] > 0 {
-                    format!(r#" i="{}""#, open[0])
+                let d = if values.is_some_and(|v| v <= level) {
+                    value_of(&open, level, false)
                 } else {
-                    String::new()
+                    0
                 };
-                out.push_str(&format!("<i{}{data}>{xs}</i>", r(from)));
+                out.push_str(&format!("<i{}{}>{xs}</i>", r(from), data(d)));
                 shared = level + 1;
             }
             PivotLine::Subtotal { level } | PivotLine::Blank { level } => {
@@ -782,15 +1057,26 @@ fn items_xml(
                     "default"
                 };
                 let level = usize::from(level).min(depth - 1);
+                let d = if kind == "blank" {
+                    0
+                } else {
+                    value_of(&open, level, values.is_some_and(|v| v > level))
+                };
                 out.push_str(&format!(
-                    r#"<i t="{kind}"{}>{}</i>"#,
+                    r#"<i t="{kind}"{}{}>{}</i>"#,
                     r(level),
+                    data(d),
                     x(open[level])
                 ));
                 shared = level;
             }
             PivotLine::Grand => {
-                out.push_str(r#"<i t="grand"><x/></i>"#);
+                let d = if values.is_some() {
+                    nth.min(pivot.data.len().saturating_sub(1))
+                } else {
+                    0
+                };
+                out.push_str(&format!(r#"<i t="grand"{}><x/></i>"#, data(d)));
                 shared = 0;
             }
         }
@@ -806,6 +1092,8 @@ fn items_xml(
 /// stays as written.
 fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
     let mut doc = Doc::parse(xml)?;
+    // Where the item each filter lets through is among its field's items.
+    let mut page_at: HashMap<usize, usize> = HashMap::new();
     for (key, value, default) in table_flags(pivot) {
         set_flag(&mut doc.root, key, value, default);
     }
@@ -841,14 +1129,48 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
                 let fields: Vec<String> = children(&child.xml)
                     .into_iter()
                     .enumerate()
-                    .map(|(i, f)| match pivot.fields.get(i) {
-                        Some(field) => patched_field(&f.xml, field),
-                        None => Some(f.xml),
+                    .map(|(i, f)| {
+                        let Some(field) = pivot.fields.get(i) else {
+                            return Some(f.xml);
+                        };
+                        let mut xml = patched_field(&f.xml, field)?;
+                        // A filter set to an item names it by where it is
+                        // among the field's items, added if it is not.
+                        if let Some(item) = page_item(pivot, i)
+                            && let Some(x) =
+                                cache_list(pivot, i, false).iter().position(|v| v == item)
+                        {
+                            let (patched, at) = with_item(&xml, x)?;
+                            xml = patched;
+                            page_at.insert(i, at);
+                        }
+                        Some(xml)
                     })
                     .collect::<Option<_>>()?;
                 if !fields.is_empty() {
                     child.xml = tag.to_xml(&fields.concat());
                 }
+            }
+            "pageFields" => {
+                let (tag, _) = split_element(&child.xml)?;
+                let pages: Vec<String> = children(&child.xml)
+                    .into_iter()
+                    .map(|page| {
+                        let (mut t, inner) = split_element(&page.xml)?;
+                        let Some(field) = t.get("fld").and_then(|f| f.parse::<usize>().ok()) else {
+                            return Some(page.xml);
+                        };
+                        let want = page_at.get(&field).map(ToString::to_string);
+                        if t.get("item") != want {
+                            match want {
+                                Some(at) => t.set("item", at),
+                                None => t.remove("item"),
+                            }
+                        }
+                        Some(t.to_xml(inner))
+                    })
+                    .collect::<Option<_>>()?;
+                child.xml = tag.to_xml(&pages.concat());
             }
             _ => {}
         }
@@ -857,10 +1179,9 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
     // what the file says: after a refresh, or a new form, subtotals or
     // blank lines.
     let mut replace = std::collections::BTreeMap::new();
-    let values = pivot.cols.is_empty() && pivot.data.len() > 1;
-    for (name, lines, axis, values) in [
-        ("rowItems", &pivot.lines, &pivot.rows, false),
-        ("colItems", &pivot.columns, &pivot.cols, values),
+    for (name, lines, dims) in [
+        ("rowItems", &pivot.lines, pivot.row_dims()),
+        ("colItems", &pivot.columns, pivot.col_dims()),
     ] {
         let written = doc
             .children
@@ -869,7 +1190,7 @@ fn patched_table(xml: &str, pivot: &PivotTable) -> Option<String> {
             .and_then(|c| Node::parse(&c.xml));
         let written = line_kinds(written.as_ref().and_then(|n| n.child(name)));
         if !lines.is_empty() && written != *lines {
-            replace.insert(name, vec![items_xml(name, lines, pivot, axis, values)]);
+            replace.insert(name, vec![items_xml(name, lines, pivot, &dims)]);
         }
     }
     if !replace.is_empty() {
@@ -985,7 +1306,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                         .and_then(|d| d.root.get("cacheId")?.parse::<u32>().ok())
                         .unwrap_or(0);
                     let new = if pivot.rearranged {
-                        Some(table_xml(pivot, cache_id))
+                        Some(table_xml(pivot, cache_id, false))
                     } else {
                         patched_table(&old, pivot)
                     };
@@ -994,7 +1315,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     }
                     if let Some(cache_part) = &pivot.cache_part
                         && let Some(xml) = text(&mut zip, cache_part)
-                        && let Some(new) = refreshed_cache(&xml, &pivot.source)
+                        && let Some(new) = refreshed_cache(&xml, pivot)
                     {
                         replaced.insert(cache_part.clone(), new.into_bytes());
                     }
@@ -1015,7 +1336,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
                     types.add_override(&cache_part, CACHE_TYPE);
                     types.add_override(&part, TABLE_TYPE);
                     added.push((cache_part.clone(), cache_xml(pivot).into_bytes()));
-                    added.push((part.clone(), table_xml(pivot, cache_id).into_bytes()));
+                    added.push((part.clone(), table_xml(pivot, cache_id, true).into_bytes()));
                     let file = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
                     let mut table_rels = Rels::empty();
                     table_rels.add(
@@ -1203,11 +1524,11 @@ mod tests {
             .replace("<pageFields", &format!("{cols}<pageFields"));
         let pivot = read_table(&xml, Some(CACHE), sheet()).unwrap();
         assert_eq!(
-            items_xml("rowItems", &pivot.lines, &pivot, &pivot.rows, false),
+            items_xml("rowItems", &pivot.lines, &pivot, &pivot.row_dims()),
             rows
         );
         assert_eq!(
-            items_xml("colItems", &pivot.columns, &pivot, &pivot.cols, false),
+            items_xml("colItems", &pivot.columns, &pivot, &pivot.col_dims()),
             cols
         );
         // Items that agree are left as they are.
@@ -1234,18 +1555,156 @@ mod tests {
         }
     }
 
+    /// A part of one of the files Excel made in `tests/fixtures/excel-oracle`.
+    fn excel_part(file: &str, part: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/excel-oracle")
+            .join(file);
+        let mut zip = ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name(part).unwrap(), &mut text).unwrap();
+        text
+    }
+
+    /// The child `name` of a table definition, as written.
+    fn element(xml: &str, name: &str) -> Option<String> {
+        Doc::parse(xml)?
+            .children
+            .into_iter()
+            .find(|c| local(&c.name) == name)
+            .map(|c| c.xml)
+    }
+
+    /// Excel's own tables, the values down the rows or across the top at
+    /// each place, read and written again: the fields on each axis, where
+    /// the values go and what each line and column is come out as Excel
+    /// wrote them. (These are tables in which every group has every item,
+    /// as the lines zcel writes take them to.)
     #[test]
-    fn layouts_zcel_does_not_work_out_are_noted() {
+    fn excels_layouts_are_written_as_excel_writes_them() {
+        for name in [
+            "compact",
+            "tabular-blank",
+            "outline-bottom",
+            "filter-item",
+            "values-rows",
+            "values-rows-middle",
+            "values-rows-outline",
+            "values-rows-tabular",
+            "values-rows-nocols",
+            "values-cols",
+            "values-cols-outer",
+            "values-cols-tabular",
+            "values-cols-two",
+            "field-cols",
+            "field-showall",
+        ] {
+            let file = format!("pivot-{name}.xlsx");
+            let table = excel_part(&file, "xl/pivotTables/pivotTable1.xml");
+            let cache = excel_part(&file, "xl/pivotCache/pivotCacheDefinition1.xml");
+            let pivot = read_table(&table, Some(&cache), sheet()).unwrap();
+            assert_eq!(pivot.unsupported, None, "{name}");
+            for (part, lines, dims) in [
+                ("rowItems", &pivot.lines, pivot.row_dims()),
+                ("colItems", &pivot.columns, pivot.col_dims()),
+            ] {
+                assert_eq!(
+                    Some(items_xml(part, lines, &pivot, &dims)),
+                    element(&table, part),
+                    "{name}: {part}"
+                );
+            }
+            let ours = table_xml(&pivot, 1, false);
+            for part in ["rowFields", "colFields", "pageFields"] {
+                assert_eq!(
+                    element(&ours, part),
+                    element(&table, part),
+                    "{name}: {part}"
+                );
+            }
+            let root = |xml: &str| Doc::parse(xml).unwrap().root;
+            for key in ["dataOnRows", "dataPosition"] {
+                assert_eq!(root(&ours).get(key), root(&table).get(key), "{name}: {key}");
+            }
+            let again = read_table(&ours, Some(&cache), sheet()).unwrap();
+            assert_eq!(
+                (again.row_dims(), again.col_dims(), again.filters),
+                (pivot.row_dims(), pivot.col_dims(), pivot.filters.clone()),
+                "{name}"
+            );
+        }
+    }
+
+    /// Each field's settings, as Excel's Field Settings dialog left them
+    /// (form, subtotals and where, blank lines, repeated labels, items with
+    /// no data), are written as Excel wrote them, attribute for attribute,
+    /// both into a definition written afresh and into Excel's own.
+    #[test]
+    fn each_fields_settings_are_written_as_excel_writes_them() {
+        type Fields = Vec<(Vec<(String, String)>, Option<bool>)>;
+        let fields_of = |xml: &str| -> Fields {
+            let pivot_fields = element(xml, "pivotFields").unwrap();
+            children(&pivot_fields)
+                .iter()
+                .map(|f| {
+                    let mut attrs = Tag::parse(&f.xml).unwrap().attrs;
+                    attrs.sort();
+                    let node = Node::parse(&f.xml).unwrap();
+                    (attrs, fill_down(node.child("pivotField").unwrap()))
+                })
+                .collect()
+        };
+        for name in [
+            "field-mixed",
+            "field-subtotals",
+            "field-cols",
+            "field-showall",
+            "tabular-repeat",
+            "outline-none",
+        ] {
+            let file = format!("pivot-{name}.xlsx");
+            let table = excel_part(&file, "xl/pivotTables/pivotTable1.xml");
+            let cache = excel_part(&file, "xl/pivotCache/pivotCacheDefinition1.xml");
+            let pivot = read_table(&table, Some(&cache), sheet()).unwrap();
+            let excel = fields_of(&table);
+            assert_eq!(fields_of(&table_xml(&pivot, 1, false)), excel, "{name}");
+            // Into Excel's own definition laid out otherwise, and back.
+            let mut other = pivot.clone();
+            other.set_layout(zcel_core::PivotLayout::Compact);
+            other.set_subtotals(zcel_core::PivotSubtotals::Top);
+            other.set_blank_rows(false);
+            other.set_repeat_labels(false);
+            let patched = patched_table(&table, &other).unwrap();
+            let back = patched_table(&patched, &pivot).unwrap();
+            let attrs = |fields: Fields| {
+                fields
+                    .into_iter()
+                    .map(|(a, fill)| (a, fill.unwrap_or(false)))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(attrs(fields_of(&back)), attrs(excel), "{name}");
+        }
+    }
+
+    #[test]
+    fn layouts_zcel_does_not_work_out_are_noted_and_values_are_placed() {
         let on_rows = TABLE.replace(
             r#"<rowFields count="1"><field x="0"/></rowFields>"#,
             r#"<rowFields count="2"><field x="0"/><field x="-2"/></rowFields>"#,
         );
-        assert!(
-            read_table(&on_rows, Some(CACHE), sheet())
-                .unwrap()
-                .unsupported
-                .is_some()
+        // Values down the rows are a level of them now, at their place.
+        let read = read_table(&on_rows, Some(CACHE), sheet()).unwrap();
+        assert!(read.unsupported.is_none() && read.data_on_rows);
+        assert_eq!(read.data_position, None);
+        assert_eq!(read.row_dims(), [PivotDim::Field(0), PivotDim::Values]);
+        let outer = on_rows.replace(
+            r#"<field x="0"/><field x="-2"/>"#,
+            r#"<field x="-2"/><field x="0"/>"#,
         );
+        let read = read_table(&outer, Some(CACHE), sheet()).unwrap();
+        assert_eq!(read.data_position, Some(0));
+        assert_eq!(read.row_dims(), [PivotDim::Values, PivotDim::Field(0)]);
+        assert_eq!(read.col_dims(), [PivotDim::Field(2)]);
         let classic = TABLE.replace(r#"dataCaption="Values""#, r#"gridDropZones="1""#);
         assert!(
             read_table(&classic, Some(CACHE), sheet())
@@ -1359,7 +1818,7 @@ mod tests {
         // A definition written afresh says the same.
         let mut made = pivot.clone();
         made.set_subtotals(zcel_core::PivotSubtotals::Bottom);
-        let xml = table_xml(&made, 3);
+        let xml = table_xml(&made, 3, true);
         let read = read_table(&xml, Some(&cache_xml(&made)), sheet()).unwrap();
         assert_eq!(layout_of(&read), layout_of(&made));
         assert_eq!(read.layout(), Some(zcel_core::PivotLayout::Tabular));
@@ -1370,7 +1829,7 @@ mod tests {
     fn a_written_definition_reads_back_as_the_layout_it_was_given() {
         let mut pivot = read_table(TABLE, Some(CACHE), sheet()).unwrap();
         pivot.range = super::super::parse_range("B5:F20").unwrap();
-        let xml = table_xml(&pivot, 7);
+        let xml = table_xml(&pivot, 7, true);
         let cache = cache_xml(&pivot);
         let again = read_table(&xml, Some(&cache), sheet()).unwrap();
         assert_eq!(again.range, pivot.range);
@@ -1378,11 +1837,15 @@ mod tests {
             (again.rows, again.cols),
             (pivot.rows.clone(), pivot.cols.clone())
         );
-        assert_eq!(
-            again.filters,
-            [(1, None)],
-            "which item is for Excel to match"
+        // The filter's item is named by where it is among its field's
+        // items, which the cache lists.
+        assert_eq!(again.filters, [(1, Some("Pears".to_owned()))]);
+        assert!(
+            xml.contains(r#"<pageField fld="1" item="1" hier="-1"/>"#),
+            "{xml}"
         );
+        assert!(xml.contains(r#"rowPageCount="1" colPageCount="1""#));
+        assert!(cache.contains(r#"<sharedItems containsBlank="1" count="3"><s v="Apples"/><s v="Pears"/><m/></sharedItems>"#), "{cache}");
         assert_eq!(again.data, pivot.data);
         assert_eq!(again.style, pivot.style);
         assert_eq!(again.source, pivot.source);
@@ -1403,7 +1866,7 @@ mod tests {
         assert!(table.contains(r#"<location ref="A3:E19" firstHeaderRow="1""#));
         assert!(table.contains(r#"rowPageCount="1""#));
         assert_eq!(table.len(), TABLE.len());
-        let cache = refreshed_cache(CACHE, &pivot.source).unwrap();
+        let cache = refreshed_cache(CACHE, &pivot).unwrap();
         assert!(cache.contains(r#"<worksheetSource ref="A1:E14" sheet="Data"/>"#));
         assert!(cache.contains(r#"refreshOnLoad="1""#));
         assert!(cache.contains(r#"r:id="rId1""#));

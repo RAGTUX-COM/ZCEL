@@ -134,6 +134,33 @@ $variants = [ordered]@{
     'tabular-blank'       = @{ layout = 1; blank = $true; where = 2 }
     'tabular-none'        = @{ layout = 1; subtotals = $false }
     'tabular-nogrand'     = @{ layout = 1; grand = $false }
+    # Several value fields, the values (the "Σ Values" field) in the rows
+    # or the columns, at a place of their own among the fields there.
+    'values-rows'         = @{ layout = 0; sum = 'rows'; at = 3 }
+    'values-rows-middle'  = @{ layout = 0; sum = 'rows'; at = 2 }
+    'values-rows-outline' = @{ layout = 2; sum = 'rows'; at = 1; rows = @('Region') }
+    'values-rows-tabular' = @{ layout = 1; sum = 'rows'; at = 3; where = 2 }
+    'values-rows-nocols'  = @{ layout = 0; sum = 'rows'; at = 2; rows = @('Region'); cols = @() }
+    'values-cols'         = @{ layout = 0; sum = 'cols'; at = 2 }
+    'values-cols-outer'   = @{ layout = 0; sum = 'cols'; at = 1 }
+    'values-cols-tabular' = @{ layout = 1; sum = 'cols'; at = 2 }
+    'values-cols-two'     = @{ layout = 0; sum = 'cols'; at = 3; rows = @('Product'); cols = @('Quarter', 'Region') }
+    # Three column fields.
+    'cols3'               = @{ layout = 0; rows = @('Units'); cols = @('Quarter', 'Region', 'Product') }
+    'cols3-tabular'       = @{ layout = 1; rows = @('Units'); cols = @('Quarter', 'Region', 'Product') }
+    # A filter set to one item.
+    'filter-item'         = @{ layout = 0; rows = @('Region'); page = 'Product'; pick = 'Pears' }
+    # Each field laid out on its own, as the Field Settings dialog does.
+    'field-mixed'         = @{ layout = 0; rows = @('Region', 'Quarter', 'Product'); cols = @(); fields = @(
+            @{ name = 'Region'; form = 'tabular'; repeat = $true; blank = $true },
+            @{ name = 'Quarter'; form = 'outline'; where = 1 }) }
+    'field-subtotals'     = @{ layout = 2; rows = @('Region', 'Quarter', 'Product'); cols = @(); fields = @(
+            @{ name = 'Region'; sub = $false },
+            @{ name = 'Quarter'; where = 2; blank = $true }) }
+    'field-cols'          = @{ layout = 0; rows = @('Product'); cols = @('Quarter', 'Region'); fields = @(
+            @{ name = 'Quarter'; sub = $false }) }
+    'field-showall'       = @{ layout = 0; rows = @('Product', 'Region'); page = 'Quarter'; pick = 'Q1'; fields = @(
+            @{ name = 'Region'; all = $true }) }
 }
 # Excel rejects calls while it is busy (refreshing after an open); retry.
 function Busy([scriptblock] $b) {
@@ -150,11 +177,40 @@ foreach ($name in $variants.Keys) {
     $v = $variants[$name]
     $wb = Busy { $x.Workbooks.Open("$Corpus\pivot.xlsx") }
     $pt = Busy { $wb.Worksheets.Item('Pivot').PivotTables(1) }
+    # Fields placed anew: rows, columns, a filter, then a second value.
+    if ($v.ContainsKey('rows') -or $v.ContainsKey('cols')) {
+        foreach ($f in 'Region', 'Product', 'Quarter') { Busy { $pt.PivotFields($f).Orientation = 0 } }
+        $n = 1; foreach ($f in @($v.rows)) { if ($f) { Busy { $pt.PivotFields($f).Orientation = 1 }; Busy { $pt.PivotFields($f).Position = $n }; $n++ } }
+        $cols = if ($v.ContainsKey('cols')) { @($v.cols) } else { @('Quarter') }
+        if (-not $v.ContainsKey('rows')) { foreach ($f in 'Region', 'Product') { Busy { $pt.PivotFields($f).Orientation = 1 } } }
+        $n = 1; foreach ($f in $cols) { if ($f) { Busy { $pt.PivotFields($f).Orientation = 2 }; Busy { $pt.PivotFields($f).Position = $n }; $n++ } }
+    }
+    if ($v.page) {
+        Busy { $pt.PivotFields($v.page).Orientation = 3 }
+        Busy { $pt.PivotFields($v.page).CurrentPage = $v.pick }
+    }
+    if ($v.sum) {
+        Busy { $pt.AddDataField($pt.PivotFields('Units'), 'Sum of Units', -4157) } | Out-Null
+        Busy { $pt.DataPivotField.Orientation = $(if ($v.sum -eq 'rows') { 1 } else { 2 }) }
+        Busy { $pt.DataPivotField.Position = $v.at }
+    }
     Busy { $pt.ManualUpdate = $true }
     Busy { $pt.RowAxisLayout($v.layout) }
+    foreach ($f in @($v.fields)) {
+        if (-not $f) { continue }
+        $pf = Busy { $pt.PivotFields($f.name) }
+        if ($f.form -eq 'tabular') { Busy { $pf.LayoutForm = 0 } }
+        if ($f.form -eq 'outline') { Busy { $pf.LayoutForm = 1 }; Busy { $pf.LayoutCompactRow = $false } }
+        if ($f.ContainsKey('sub')) { Busy { SetSubtotals $pf $f.sub } }
+        if ($f.where) { Busy { $pf.LayoutSubtotalLocation = $f.where } }
+        if ($f.blank) { Busy { $pf.LayoutBlankLine = $true } }
+        if ($f.repeat) { Busy { $pf.RepeatLabels = $true } }
+        if ($f.all) { Busy { $pf.ShowAllItems = $true } }
+    }
     if ($v.repeat) { Busy { $pt.RepeatAllLabels(2) } }
     function Fields($pt, $kind) { $n = $pt.$kind().Count; for ($i = 1; $i -le $n; $i++) { $pt.$kind($i) } }
     foreach ($pf in (Busy { Fields $pt 'RowFields' })) {
+        if ((Busy { $pf.Name }) -eq (Busy { $pt.DataPivotField.Name })) { continue }
         if ($v.blank) { Busy { $pf.LayoutBlankLine = $true } }
         if ($v.where) { Busy { $pf.LayoutSubtotalLocation = $v.where } }
         if ($v.ContainsKey('subtotals')) { Busy { SetSubtotals $pf $v.subtotals } }

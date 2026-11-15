@@ -118,9 +118,15 @@ fn odd_period_bonds_match_excel() {
     assert!(result.mismatches.is_empty());
 }
 
+/// What a pivot table shows, from the lines its filters take above it.
 fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
     let pivot = &book.pivot_tables()[index];
-    (pivot.range.start.row..=pivot.range.end.row)
+    let top = pivot
+        .range
+        .start
+        .row
+        .saturating_sub(pivot.page_rows + u32::from(pivot.page_rows > 0));
+    (top..=pivot.range.end.row)
         .map(|row| {
             (pivot.range.start.col..=pivot.range.end.col)
                 .map(|col| {
@@ -133,7 +139,8 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
 }
 
 /// Every pivot table Excel arranged and refreshed, refreshed again by zcel:
-/// the grids must agree.
+/// the grids must agree, filters above them too, and what each line and
+/// column is (which the style goes by).
 #[test]
 fn pivot_layouts_match_excel() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
@@ -147,13 +154,17 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 12);
+    assert_eq!(paths.len(), 28);
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let mut book = zcel_io::load(&path).unwrap().book;
         let excel = shown(&book, 0);
         let excel_range = book.pivot_tables()[0].range;
+        let excel_kinds = (
+            book.pivot_tables()[0].lines.clone(),
+            book.pivot_tables()[0].columns.clone(),
+        );
         let pivot = &book.pivot_tables()[0];
         let settings = format!(
             "layout {:?}, subtotals {:?}",
@@ -161,12 +172,24 @@ fn pivot_layouts_match_excel() {
             pivot.subtotals()
         );
         if let Err(e) = book.refresh_pivot(0) {
-            println!("{file}: zcel refused a refresh: {e:?} ({settings})");
+            println!("{file}: zcel refused a refresh: {e:?} ({settings}); Excel {excel_range}");
+            for line in &excel {
+                println!("    excel: {}", line.join(" | "));
+            }
             failed.push(file);
             continue;
         }
         let ours = shown(&book, 0);
         let range = book.pivot_tables()[0].range;
+        let kinds = (
+            book.pivot_tables()[0].lines.clone(),
+            book.pivot_tables()[0].columns.clone(),
+        );
+        if kinds != excel_kinds {
+            println!("{file}: lines and columns differ: Excel {excel_kinds:?}, zcel {kinds:?}");
+            failed.push(file);
+            continue;
+        }
         if ours == excel && range == excel_range {
             println!("{file}: same ({} rows; {settings})", ours.len());
             continue;
@@ -206,6 +229,14 @@ fn sales() -> Book {
         book.set_input(sheet, at(cell), text).unwrap();
     }
     book
+}
+
+fn sum_of_units() -> zcel_core::DataField {
+    zcel_core::DataField {
+        field: 4,
+        name: "Sum of Units".to_owned(),
+        function: zcel_core::Aggregate::Sum,
+    }
 }
 
 fn anchor(row: u32) -> Anchor {
@@ -942,7 +973,7 @@ fn write_files_for_excel() {
     // The corpus pivot table rearranged by zcel.
     let source = corpus("pivot.xlsx");
     type Arrange = fn(&mut zcel_core::PivotTable);
-    let layouts: [(&str, Arrange); 6] = [
+    let layouts: [(&str, Arrange); 14] = [
         ("outline", |p| p.set_layout(PivotLayout::Outline)),
         ("outline-bottom", |p| {
             p.set_layout(PivotLayout::Outline);
@@ -959,20 +990,104 @@ fn write_files_for_excel() {
             p.set_subtotals(PivotSubtotals::Hidden);
         }),
         ("compact-blank", |p| p.set_blank_rows(true)),
+        // Two value fields down the rows, under and between the fields.
+        ("values-rows", |p| {
+            p.data.push(sum_of_units());
+            p.data_on_rows = true;
+        }),
+        ("values-rows-middle", |p| {
+            p.set_layout(PivotLayout::Tabular);
+            p.data.push(sum_of_units());
+            p.data_on_rows = true;
+            p.data_position = Some(1);
+        }),
+        // Two value fields under and over a column field.
+        ("values-cols", |p| p.data.push(sum_of_units())),
+        ("values-cols-outer", |p| {
+            p.rows = vec![0];
+            p.data.push(sum_of_units());
+            p.data_position = Some(0);
+        }),
+        ("cols3", |p| {
+            p.rows = vec![4];
+            p.cols = vec![2, 0, 1];
+        }),
+        // Each field laid out on its own (Field Settings), written into
+        // the file's own definition.
+        ("field-settings", |p| {
+            p.fields[0].set_field_layout(zcel_core::FieldLayout {
+                form: PivotLayout::Tabular,
+                subtotals: PivotSubtotals::Bottom,
+                blank_row: true,
+                repeat_labels: true,
+                show_all: false,
+            });
+            let quarter = zcel_core::FieldLayout {
+                subtotals: PivotSubtotals::Hidden,
+                show_all: true,
+                ..p.fields[2].field_layout()
+            };
+            p.fields[2].set_field_layout(quarter);
+        }),
+        ("field-outline-top", |p| {
+            p.fields[0].set_field_layout(zcel_core::FieldLayout {
+                form: PivotLayout::Outline,
+                subtotals: PivotSubtotals::Top,
+                blank_row: false,
+                repeat_labels: false,
+                show_all: true,
+            });
+        }),
+        // A filter set to an item.
+        ("filter-item", |p| {
+            p.rows = vec![0];
+            p.filters = vec![(1, Some("Pears".to_owned()))];
+        }),
     ];
+    let write = |book: &Book, name: &str, from: Option<&Path>| {
+        let sheet = book.first_sheet();
+        zcel_io::save_as(book, sheet, &out.join(format!("pivot-{name}.xlsx")), from).unwrap();
+        // What zcel shows, for dump-content.ps1's grid of what Excel does.
+        let grid: Vec<String> = (0..book.pivot_tables().len())
+            .flat_map(|i| shown(book, i).into_iter().map(|line| line.join(" | ")))
+            .collect();
+        std::fs::write(out.join(format!("pivot-{name}.txt")), grid.join("\n")).unwrap();
+    };
     for (name, arrange) in layouts {
         let mut book = zcel_io::load(&source).unwrap().book;
         book.arrange_pivot(0, arrange);
         book.refresh_pivot(0).unwrap();
-        let sheet = book.first_sheet();
-        zcel_io::save_as(
-            &book,
-            sheet,
-            &out.join(format!("pivot-{name}.xlsx")),
-            Some(&source),
-        )
-        .unwrap();
+        write(&book, name, Some(&source));
     }
+    // Excel's filter set to another item, and to all of them: the file's
+    // own definition with just the item changed.
+    let excel_filter = fixtures().join("pivot-filter-item.xlsx");
+    for (name, item) in [("filter-figs", Some("Figs")), ("filter-all", None)] {
+        let mut book = zcel_io::load(&excel_filter).unwrap().book;
+        book.arrange_pivot(0, |p| p.filters[0].1 = item.map(str::to_owned));
+        assert!(!book.pivot_tables()[0].rearranged);
+        book.refresh_pivot(0).unwrap();
+        write(&book, name, Some(&excel_filter));
+    }
+    // A table made in zcel with a filter set to an item: its cache lists
+    // the item.
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.add_sheet(Some("New"), None).unwrap();
+    let mut made = book.pivot_tables()[0].clone();
+    made.name = "Made".to_owned();
+    made.sheet = sheet;
+    made.range = CellRange::single(at("B2"));
+    made.part = None;
+    made.cache_part = None;
+    made.rows = vec![0];
+    made.cols.clear();
+    made.filters = vec![(1, Some("Figs".to_owned())), (2, None)];
+    for field in &mut made.fields {
+        field.cache_items.clear();
+    }
+    let made = book.add_pivot_table(made);
+    book.refresh_pivot(made).unwrap();
+    write(&book, "made-filter", Some(&source));
 
     // Excel's phonetic guides, saved beside a changed cell, with and
     // without the file they came from.
