@@ -1,16 +1,20 @@
 //! Charts in the window: Insert > Chart and the toolbar's Chart dropdown,
 //! which make a chart of the selection, and the Edit Chart dialog, which
-//! changes a chart's kind, title and legend, adds and removes series and
-//! sets the ranges they read (typed, or picked by dragging over the grid
-//! as Excel's range picker does), their colours, line widths and markers,
-//! and the axes' titles, bounds, units, formats and gridlines. Charts are
-//! drawn, moved and resized as drawings (`drawings.rs`).
+//! changes a chart's kind, title, legend and palette (Excel's Change
+//! Colors), adds and removes series and sets the ranges they read (typed,
+//! or picked by dragging over the grid as Excel's range picker does),
+//! their colours, line widths and markers, the colours of single bars and
+//! slices, and the axes' titles (written, or read from a cell), bounds,
+//! units, formats and gridlines, the secondary value axis' too. Charts
+//! are drawn, moved and resized as drawings (`drawings.rs`).
 
 use gpui::{
     Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, Window,
     actions, div, prelude::*, px, rgb,
 };
-use zcel_core::chart::{AxisField, AxisPart, Chart, ChartType, LegendPos, SeriesPart, Source};
+use zcel_core::chart::{
+    AxisField, AxisPart, Chart, ChartType, LegendPos, SeriesPart, Source, palette,
+};
 use zcel_core::{CellRange, DrawingId, TextBuffer};
 
 use super::document::Notice;
@@ -46,7 +50,7 @@ const STANDARD_COLORS: [u32; 10] = [
 const LINE_WIDTHS: [f32; 5] = [0.75, 1.5, 2.25, 3., 4.5];
 
 /// The axis fields in the order the dialog has them.
-const AXIS_FIELDS: [(AxisPart, AxisField); 10] = [
+const AXIS_FIELDS: [(AxisPart, AxisField); 15] = [
     (AxisPart::Category, AxisField::Title),
     (AxisPart::Category, AxisField::Min),
     (AxisPart::Category, AxisField::Max),
@@ -57,7 +61,24 @@ const AXIS_FIELDS: [(AxisPart, AxisField); 10] = [
     (AxisPart::Value, AxisField::Max),
     (AxisPart::Value, AxisField::MajorUnit),
     (AxisPart::Value, AxisField::Format),
+    (AxisPart::SecondaryValue, AxisField::Title),
+    (AxisPart::SecondaryValue, AxisField::Min),
+    (AxisPart::SecondaryValue, AxisField::Max),
+    (AxisPart::SecondaryValue, AxisField::MajorUnit),
+    (AxisPart::SecondaryValue, AxisField::Format),
 ];
+
+/// How many of a palette's colours its swatch shows.
+const PALETTE_SWATCHES: u32 = 5;
+
+/// What a row of colour swatches colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Paint {
+    /// A series, by its index.
+    Series(u32),
+    /// A point of a series (a bar, a column or a slice).
+    Point(u32, u32),
+}
 
 /// One text field of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +115,14 @@ pub(super) struct ChartDialog {
     kind: Option<ChartType>,
     legend: Option<LegendPos>,
     gridlines: bool,
+    /// The palette picked (Change Colors), if one was.
+    palette: Option<u32>,
     looks: Vec<(u32, Look)>,
+    /// Points given a colour (or their automatic one), by series index
+    /// and point.
+    point_looks: Vec<(u32, u32, Option<u32>)>,
+    /// The point whose colour is being picked, for each series.
+    points: Vec<(u32, u32)>,
     /// Series added here, which must be given values.
     added: Vec<u32>,
     /// The chart as edited so far, made from the above: what is drawn
@@ -151,7 +179,10 @@ impl ChartDialog {
             gridlines: chart.value_axis.gridlines,
             base: chart.clone(),
             kind: None,
+            palette: None,
             looks: Vec::new(),
+            point_looks: Vec::new(),
+            points: Vec::new(),
             added: Vec::new(),
             chart,
             fields,
@@ -167,6 +198,9 @@ impl ChartDialog {
         let mut chart = self.base.clone();
         if let Some(kind) = self.kind {
             chart.set_type(kind);
+        }
+        if let Some(palette) = self.palette {
+            chart.set_palette(palette);
         }
         chart.legend = self.legend;
         chart.value_axis.gridlines = self.gridlines;
@@ -184,14 +218,21 @@ impl ChartDialog {
                 chart.set_series_markers(n, markers);
             }
         }
+        for &(index, point, color) in &self.point_looks {
+            if let Some(n) = position(&chart, index) {
+                chart.set_point_color(n, point, color);
+            }
+        }
         self.chart = chart;
     }
 
     /// Whether `field` is shown for the chart as it is: axes only where
-    /// the chart has them, and bounds and units along the categories only
-    /// for a scatter chart's x values.
+    /// the chart has them, the secondary one only with plots on it, and
+    /// bounds and units along the categories only for a scatter chart's x
+    /// values.
     fn shows(&self, field: Field) -> bool {
         match field {
+            Field::Axis(AxisPart::SecondaryValue, _) => self.chart.has_secondary_axis(),
             Field::Axis(axis, f) => {
                 self.chart.has_axes()
                     && (axis == AxisPart::Value
@@ -283,6 +324,7 @@ impl ChartDialog {
         self.store();
         self.base.remove_series(n);
         self.looks.retain(|(i, _)| *i != index);
+        self.point_looks.retain(|(i, _, _)| *i != index);
         self.added.retain(|i| *i != index);
         let current = self.fields[self.current].0;
         self.fields
@@ -322,6 +364,42 @@ impl ChartDialog {
     fn set_markers(&mut self, index: u32, markers: bool) {
         self.look_mut(index).markers = Some(markers);
         self.rebuild();
+    }
+
+    /// Change Colors: the series and slices without colours of their own
+    /// take palette `id`'s.
+    fn set_palette(&mut self, id: u32) {
+        self.palette = Some(id);
+        self.rebuild();
+    }
+
+    /// The point of the series of `index` whose colour is being picked.
+    fn point(&self, index: u32) -> u32 {
+        self.points
+            .iter()
+            .find(|(i, _)| *i == index)
+            .map_or(0, |(_, p)| *p)
+    }
+
+    fn pick_point(&mut self, index: u32, point: u32) {
+        self.points.retain(|(i, _)| *i != index);
+        self.points.push((index, point));
+    }
+
+    /// Gives a point of the series of `index` a colour, or its automatic
+    /// one.
+    fn set_point_color(&mut self, index: u32, point: u32, color: Option<u32>) {
+        self.point_looks
+            .retain(|(i, p, _)| (*i, *p) != (index, point));
+        self.point_looks.push((index, point, color));
+        self.rebuild();
+    }
+
+    fn paint(&mut self, target: Paint, color: Option<u32>) {
+        match target {
+            Paint::Series(index) => self.set_color(index, color),
+            Paint::Point(index, point) => self.set_point_color(index, point, color),
+        }
     }
 
     // ---- Picking a range on the grid ------------------------------------
@@ -399,6 +477,7 @@ impl ChartDialog {
                     let name = match axis {
                         AxisPart::Category => "Category axis",
                         AxisPart::Value => "Value axis",
+                        AxisPart::SecondaryValue => "Secondary axis",
                     };
                     chart
                         .set_axis_input(axis, f, text)
@@ -720,12 +799,32 @@ impl Workbook {
             .child(field)
     }
 
-    /// A row of colour swatches for the series of `index`: automatic, the
-    /// theme's accents and Excel's standard colours.
-    fn chart_swatches(&self, d: &ChartDialog, index: u32, cx: &mut Context<Self>) -> Div {
-        let n = position(&d.chart, index);
-        let own = n.is_some_and(|n| d.chart.series_has_color(n));
-        let current = n.and_then(|n| d.chart.series_color(n));
+    /// A row of colour swatches for a series or one of its points:
+    /// automatic, the theme's accents and Excel's standard colours.
+    /// `points` is how many points the series has.
+    fn chart_swatches(
+        &self,
+        d: &ChartDialog,
+        target: Paint,
+        points: u32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (own, current) = match target {
+            Paint::Series(index) => {
+                let n = position(&d.chart, index);
+                (
+                    n.is_some_and(|n| d.chart.series_has_color(n)),
+                    n.and_then(|n| d.chart.series_color(n)),
+                )
+            }
+            Paint::Point(index, point) => {
+                let n = position(&d.chart, index);
+                (
+                    n.is_some_and(|n| d.chart.point_has_color(n, point, points)),
+                    n.and_then(|n| d.chart.point_color(n, point, points)),
+                )
+            }
+        };
         let swatch = |color: Option<u32>, cx: &mut Context<Self>| {
             let chosen = match color {
                 None => !own,
@@ -755,7 +854,7 @@ impl Workbook {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.chart_dialog_mut(cx, |d| d.set_color(index, color));
+                        this.chart_dialog_mut(cx, |d| d.paint(target, color));
                     }),
                 )
         };
@@ -767,6 +866,78 @@ impl Workbook {
         row
     }
 
+    /// Change Colors' palettes, each a strip of its first colours; the
+    /// chart's own is marked.
+    fn chart_palettes(&self, d: &ChartDialog, cx: &mut Context<Self>) -> Div {
+        let strip = |id: u32, cx: &mut Context<Self>| {
+            let chosen = d.chart.palette == id;
+            div()
+                .id(("palette", id as usize))
+                .flex()
+                .flex_none()
+                .p(px(2.))
+                .border_1()
+                .rounded_sm()
+                .border_color(if chosen {
+                    colors::accent()
+                } else {
+                    colors::header_border()
+                })
+                .children((0..PALETTE_SWATCHES).map(|i| {
+                    let tone = palette::tone(id, i, i, PALETTE_SWATCHES);
+                    div()
+                        .w(px(7.))
+                        .h(px(SWATCH))
+                        .bg(rgb(tone.rgb(&d.chart.accents)))
+                }))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.chart_dialog_mut(cx, |d| d.set_palette(id));
+                    }),
+                )
+        };
+        let row = |ids: &[u32], cx: &mut Context<Self>| {
+            let mut row = div().flex().flex_wrap().gap(px(4.)).items_center();
+            for &id in ids {
+                row = row.child(strip(id, cx));
+            }
+            row
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(Self::labelled("Colorful", row(&palette::PALETTES[..4], cx)))
+            .child(Self::labelled("Mono", row(&palette::PALETTES[4..], cx)))
+            .child(
+                div()
+                    .mt_1()
+                    .text_color(colors::muted())
+                    .child(SharedString::from(palette::name(d.chart.palette))),
+            )
+    }
+
+    /// The labels of the points of the `n`th series, as the chart reads
+    /// them now: its categories, or the points' numbers.
+    fn chart_point_labels(&self, chart: &Chart, n: usize) -> Vec<String> {
+        let data = self.state.book.chart_data(self.state.sheet(), chart);
+        let Some(series) = data.plots.iter().flatten().nth(n) else {
+            return Vec::new();
+        };
+        (0..series.values.len())
+            .map(|i| {
+                series
+                    .categories
+                    .get(i)
+                    .filter(|c| !c.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| (i + 1).to_string())
+            })
+            .collect()
+    }
+
     /// The colour, and for lines the width and markers, of a series.
     fn chart_series_look(&self, d: &ChartDialog, index: u32, cx: &mut Context<Self>) -> Vec<Div> {
         let mut rows = Vec::new();
@@ -776,7 +947,33 @@ impl Workbook {
         // A pie's slices each take a colour of their own.
         let pie = d.chart.chart_type() == Some(ChartType::Pie);
         if !pie {
-            rows.push(Self::labelled("Colour", self.chart_swatches(d, index, cx)));
+            rows.push(Self::labelled(
+                "Colour",
+                self.chart_swatches(d, Paint::Series(index), 0, cx),
+            ));
+        }
+        // A bar, a column or a slice picked, and its colour.
+        if d.chart.series_has_point_colors(n) {
+            let labels = self.chart_point_labels(&d.chart, n);
+            let count = labels.len() as u32;
+            let picked = d.point(index).min(count.saturating_sub(1));
+            let mut choices = div().flex().flex_wrap().gap_1();
+            for (p, label) in labels.into_iter().enumerate() {
+                let p = p as u32;
+                choices = choices.child(dialog::choice(
+                    label,
+                    p == picked,
+                    cx,
+                    move |this, _, cx| this.chart_dialog_mut(cx, |d| d.pick_point(index, p)),
+                ));
+            }
+            if count > 0 {
+                rows.push(Self::labelled(if pie { "Slice" } else { "Point" }, choices));
+                rows.push(Self::labelled(
+                    "",
+                    self.chart_swatches(d, Paint::Point(index, picked), count, cx),
+                ));
+            }
         }
         if d.chart.series_is_lined(n) {
             let s = d.chart.all_series().nth(n);
@@ -820,7 +1017,11 @@ impl Workbook {
                 AxisPart::Value,
                 if scatter { "Y axis" } else { "Value axis" },
             ),
+            (AxisPart::SecondaryValue, "Secondary value axis"),
         ] {
+            if !d.shows(Field::Axis(axis, AxisField::Title)) {
+                continue;
+            }
             axes = axes.child(
                 div()
                     .mt_2()
@@ -862,7 +1063,7 @@ impl Workbook {
             div()
                 .mt_1()
                 .text_color(colors::muted())
-                .child("Leave a bound, the unit or the format empty for automatic."),
+                .child("Leave a bound, the unit or the format empty for automatic; type = and a cell for a title read from it."),
         )
     }
 
@@ -1019,6 +1220,8 @@ impl Workbook {
             )
             .child(dialog::section("Legend"))
             .child(legend)
+            .child(dialog::section("Colours"))
+            .child(self.chart_palettes(d, cx))
             .child(dialog::section("Series"))
             .child(series);
         if d.chart.has_axes() {
@@ -1233,7 +1436,15 @@ mod tests {
         type_in(&mut d, field(AxisPart::Category, AxisField::Format), "mmm");
         d.toggle_gridlines();
         let chart = d.result(&book, sheet).unwrap();
-        assert_eq!(chart.value_axis.title.as_deref(), Some("Amount"));
+        assert_eq!(
+            chart
+                .value_axis
+                .title
+                .as_ref()
+                .map(|t| t.input())
+                .as_deref(),
+            Some("Amount")
+        );
         assert_eq!(chart.value_axis.max, Some(10.));
         assert!(!chart.value_axis.gridlines);
         assert_eq!(chart.category_axis.format.as_deref(), Some("mmm"));
@@ -1305,5 +1516,62 @@ mod tests {
         d.pick_range("Sheet1", CellRange::single(CellRef::new(0, 2)));
         d.end_pick(true);
         assert_eq!(d.fields[name].1, "=Sheet1!$C$1");
+    }
+
+    #[test]
+    fn the_dialog_sets_the_palette_point_colours_and_the_secondary_axis() {
+        use zcel_core::chart::{Plot, Series};
+        let book = book();
+        let sheet = book.first_sheet();
+        let mut chart = chart(&book);
+        let d = ChartDialog::new(DrawingId(1), chart.clone());
+        let secondary = |f| Field::Axis(AxisPart::SecondaryValue, f);
+        assert!(!d.shows(secondary(AxisField::Max)), "no plot on it");
+        chart.plots.push(Plot {
+            kind: ChartType::Line.plot_kind(),
+            series: vec![Series {
+                index: 1,
+                values: Some(Source::reading("Sheet1!$C$2:$C$3")),
+                ..Series::default()
+            }],
+            vary_colors: false,
+            secondary: true,
+        });
+        let mut d = ChartDialog::new(DrawingId(1), chart);
+        assert!(d.shows(secondary(AxisField::Max)));
+        type_in(&mut d, secondary(AxisField::Max), "8");
+        type_in(&mut d, secondary(AxisField::Title), "Costs");
+        // A title read from a cell is typed as one, and shown with its
+        // text.
+        type_in(
+            &mut d,
+            Field::Axis(AxisPart::Value, AxisField::Title),
+            "=Sheet1!$C$1",
+        );
+        d.set_palette(14);
+        d.pick_point(0, 1);
+        assert_eq!(d.point(0), 1);
+        d.set_point_color(0, d.point(0), Some(0xFF0000));
+        let edited = d.result(&book, sheet).unwrap();
+        assert_eq!(edited.palette, 14);
+        assert_eq!(edited.secondary_value_axis.max, Some(8.));
+        assert_eq!(
+            edited.axis_input(AxisPart::SecondaryValue, AxisField::Title),
+            "Costs"
+        );
+        let title = edited.value_axis.title.as_ref().unwrap();
+        assert_eq!(title.formula.as_deref(), Some("Sheet1!$C$1"));
+        assert_eq!(
+            book.chart_data(sheet, &edited).axis_titles[1].as_deref(),
+            Some("Costs")
+        );
+        assert_eq!(edited.plots[0].series[0].point_fills, [(1, 0xFF0000)]);
+        // Back to automatic, the point takes the series' colour again.
+        d.set_point_color(0, 1, None);
+        let back = d.result(&book, sheet).unwrap();
+        assert!(back.plots[0].series[0].point_fills.is_empty());
+        // Untouched, a title read from a cell stays as it was.
+        let mut again = ChartDialog::new(DrawingId(1), edited.clone());
+        assert_eq!(again.result(&book, sheet).unwrap(), edited);
     }
 }

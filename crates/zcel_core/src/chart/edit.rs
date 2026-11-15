@@ -10,9 +10,7 @@
 //! which a save writes afresh, carrying over what the file had that zcel
 //! does not draw; see `Chart::same_plots` and `Chart::set_type`.
 
-use super::{
-    AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source, automatic_color,
-};
+use super::{AxisOptions, Chart, Grouping, LegendPos, Plot, PlotKind, Series, Source, palette};
 use crate::formula::quote_sheet_name;
 use crate::print::absolute_range;
 use crate::{Book, CellRange, CellRef, CellValue, SheetId};
@@ -104,12 +102,14 @@ pub enum SeriesPart {
     Values,
 }
 
-/// One of the chart's primary axes.
+/// One of the chart's axes the dialog edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AxisPart {
     /// Along the categories, or a scatter chart's x values.
     Category,
     Value,
+    /// The value axis of the plots on the secondary axes.
+    SecondaryValue,
 }
 
 /// What the chart dialog edits of an axis.
@@ -377,11 +377,26 @@ impl Chart {
     /// but the formulas they read: what decides whether a save can patch a
     /// chart part's formulas or must write its plots afresh.
     pub fn same_plots(&self, other: &Self) -> bool {
-        let shape = |s: &Series| {
+        let shape = |s: &Series, varies: bool| {
             let has = |s: &Option<Source>| s.as_ref().map(|s| s.formula.is_some());
+            // Slices Excel writes out in the palette's colours are none
+            // of their own either.
+            let count = s
+                .values
+                .as_ref()
+                .map_or(0, |v| v.cached.len() as u32)
+                .max(s.point_fills.iter().map(|(i, _)| i + 1).max().unwrap_or(0));
+            let points: Vec<(u32, u32)> = s
+                .point_fills
+                .iter()
+                .copied()
+                .filter(|(i, c)| {
+                    !varies || *c != self.automatic_point_tone(*i, count).rgb(&self.accents)
+                })
+                .collect();
             // A colour that is the series' automatic one is no colour of
             // its own: Excel writes its accents out on every series.
-            let auto = automatic_color(&self.accents, s.index);
+            let auto = self.automatic_color(s.index);
             let own = |c: Option<u32>| c.filter(|c| *c != auto);
             (
                 s.index,
@@ -393,8 +408,11 @@ impl Chart {
                 s.no_line,
                 s.line_width,
                 s.markers,
-                s.point_fills.clone(),
+                points,
             )
+        };
+        let varies = |p: &Plot| {
+            matches!(p.kind, PlotKind::Pie { .. }) || (p.vary_colors && p.series.len() == 1)
         };
         self.plots.len() == other.plots.len()
             && self.plots.iter().zip(&other.plots).all(|(a, b)| {
@@ -403,7 +421,7 @@ impl Chart {
                     && a.secondary == b.secondary
                     && a.series.len() == b.series.len()
                     && a.series.iter().zip(&b.series).all(|(x, y)| {
-                        shape(x) == shape(y)
+                        shape(x, varies(a)) == shape(y, varies(b))
                             // Text written in the chart is no formula to
                             // patch.
                             && [(&x.name, &y.name), (&x.categories, &y.categories), (&x.values, &y.values)]
@@ -416,8 +434,11 @@ impl Chart {
             })
             // A pie has no axes in the file to compare.
             && (self.plots.iter().all(|p| matches!(p.kind, PlotKind::Pie { .. }))
-                || (self.category_axis == other.category_axis
-                    && self.value_axis == other.value_axis))
+                || self
+                    .axes()
+                    .iter()
+                    .zip(other.axes())
+                    .all(|(a, b)| a.same_as(b)))
     }
 }
 
@@ -430,10 +451,17 @@ impl Chart {
             .any(|p| !matches!(p.kind, PlotKind::Pie { .. } | PlotKind::Other(_)))
     }
 
+    /// Whether the chart has plots on the secondary axes, whose value
+    /// axis can be edited.
+    pub fn has_secondary_axis(&self) -> bool {
+        self.has_axes() && self.plots.iter().any(|p| p.secondary)
+    }
+
     pub fn axis(&self, axis: AxisPart) -> &AxisOptions {
         match axis {
             AxisPart::Category => &self.category_axis,
             AxisPart::Value => &self.value_axis,
+            AxisPart::SecondaryValue => &self.secondary_value_axis,
         }
     }
 
@@ -441,6 +469,7 @@ impl Chart {
         match axis {
             AxisPart::Category => &mut self.category_axis,
             AxisPart::Value => &mut self.value_axis,
+            AxisPart::SecondaryValue => &mut self.secondary_value_axis,
         }
     }
 
@@ -450,7 +479,7 @@ impl Chart {
         let opts = self.axis(axis);
         let number = |n: Option<f64>| n.map(crate::format_general).unwrap_or_default();
         match field {
-            AxisField::Title => opts.title.clone().unwrap_or_default(),
+            AxisField::Title => opts.title.as_ref().map(Source::input).unwrap_or_default(),
             AxisField::Min => number(opts.min),
             AxisField::Max => number(opts.max),
             AxisField::MajorUnit => number(opts.major_unit),
@@ -481,7 +510,18 @@ impl Chart {
         };
         let opts = self.axis_mut(axis);
         match field {
-            AxisField::Title => opts.title = text,
+            // `=` and a reference reads the title from a cell, as the
+            // chart's title does; a formula keeps its place in the file.
+            AxisField::Title => {
+                let keep = opts.title.as_ref().and_then(|t| t.slot);
+                opts.title = text.map(|t| match t.strip_prefix('=') {
+                    Some(f) => Source {
+                        slot: keep,
+                        ..Source::reading(f.trim())
+                    },
+                    None => Source::text(t),
+                });
+            }
             AxisField::Format => opts.format = text,
             AxisField::Min => opts.min = number()?,
             AxisField::Max => opts.max = number()?,
@@ -507,6 +547,10 @@ impl Chart {
     /// colour) and the look of the series before it, and reads the same
     /// categories; what it reads is left to set.
     pub fn add_series(&mut self) -> usize {
+        // In a monochromatic palette the others take new shades.
+        if self.palette_counts_series() {
+            self.forget_automatic_colors();
+        }
         let taken: Vec<u32> = self.all_series().map(|s| s.index).collect();
         let index = (0..).find(|i| !taken.contains(i)).unwrap_or_default();
         if self.plots.is_empty() {
@@ -544,6 +588,10 @@ impl Chart {
     /// too, unless it is the last. The others keep their indexes, and so
     /// their colours, as in Excel. `false` if there is no such series.
     pub fn remove_series(&mut self, n: usize) -> bool {
+        // Excel leaves the others their shades.
+        if self.palette_counts_series() && n < self.all_series().count() {
+            self.pin_automatic_colors();
+        }
         let mut at = n;
         for p in 0..self.plots.len() {
             let count = self.plots[p].series.len();
@@ -588,14 +636,14 @@ impl Chart {
         } else {
             s.fill.or(s.line)
         };
-        Some(own.unwrap_or_else(|| automatic_color(&self.accents, s.index)))
+        Some(own.unwrap_or_else(|| self.automatic_color(s.index)))
     }
 
     /// Whether the `n`th series has a colour of its own, other than its
     /// automatic one.
     pub fn series_has_color(&self, n: usize) -> bool {
         self.all_series().nth(n).is_some_and(|s| {
-            let auto = automatic_color(&self.accents, s.index);
+            let auto = self.automatic_color(s.index);
             [s.fill, s.line].iter().flatten().any(|c| *c != auto)
         })
     }
@@ -653,6 +701,153 @@ impl Chart {
             .nth(n)
             .and_then(|s| s.markers)
             .unwrap_or(default)
+    }
+
+    /// Whether the points of the `n`th series can each have a colour of
+    /// their own: a bar's, a column's or a slice's.
+    pub fn series_has_point_colors(&self, n: usize) -> bool {
+        self.plot_of(n)
+            .is_some_and(|p| matches!(p.kind, PlotKind::Bar { .. } | PlotKind::Pie { .. }))
+    }
+
+    /// Whether the `n`th series' points take a colour each, as a pie's
+    /// slices do.
+    pub fn series_varies(&self, n: usize) -> bool {
+        let count = self.plot_of(n).map_or(0, |p| p.series.len());
+        self.plot_of(n).is_some_and(|p| {
+            matches!(p.kind, PlotKind::Pie { .. }) || (p.vary_colors && count == 1)
+        })
+    }
+
+    /// The colour point `point` (of `count`) of the `n`th series is drawn
+    /// in: its own, or the one it takes from the series or the palette.
+    pub fn point_color(&self, n: usize, point: u32, count: u32) -> Option<u32> {
+        let s = self.all_series().nth(n)?;
+        if let Some((_, c)) = s.point_fills.iter().find(|(i, _)| *i == point) {
+            return Some(*c);
+        }
+        if self.series_varies(n) {
+            return Some(self.automatic_point_tone(point, count).rgb(&self.accents));
+        }
+        self.series_color(n)
+    }
+
+    /// Whether point `point` (of `count`) of the `n`th series has a colour
+    /// of its own, other than the one it would take.
+    pub fn point_has_color(&self, n: usize, point: u32, count: u32) -> bool {
+        let Some(s) = self.all_series().nth(n) else {
+            return false;
+        };
+        let Some((_, own)) = s.point_fills.iter().find(|(i, _)| *i == point) else {
+            return false;
+        };
+        let taken = if self.series_varies(n) {
+            self.automatic_point_tone(point, count).rgb(&self.accents)
+        } else {
+            self.series_color(n).unwrap_or_default()
+        };
+        *own != taken
+    }
+
+    /// Gives point `point` of the `n`th series a colour of its own (a
+    /// `dPt`), or with `None` the one it takes. Only bars, columns and
+    /// slices have them. `false` if the point cannot.
+    pub fn set_point_color(&mut self, n: usize, point: u32, color: Option<u32>) -> bool {
+        if !self.series_has_point_colors(n) {
+            return false;
+        }
+        let Some(s) = self.nth_series_mut(n) else {
+            return false;
+        };
+        s.point_fills.retain(|(i, _)| *i != point);
+        if let Some(color) = color {
+            let at = s.point_fills.partition_point(|(i, _)| *i < point);
+            s.point_fills.insert(at, (point, color));
+        }
+        true
+    }
+
+    /// Colours that are what the palette gives now, as Excel writes them
+    /// out on every series and slice, are made automatic again, to follow
+    /// the palette or the series about them as those change.
+    fn forget_automatic_colors(&mut self) {
+        let autos: Vec<u32> = self
+            .all_series()
+            .map(|s| self.automatic_color(s.index))
+            .collect();
+        let varies: Vec<bool> = (0..autos.len()).map(|n| self.series_varies(n)).collect();
+        let tones = |chart: &Self, count: u32| -> Vec<u32> {
+            (0..count)
+                .map(|p| chart.automatic_point_tone(p, count).rgb(&chart.accents))
+                .collect()
+        };
+        let counts: Vec<u32> = self
+            .all_series()
+            .map(|s| s.point_fills.iter().map(|(i, _)| i + 1).max().unwrap_or(0))
+            .collect();
+        let points: Vec<Vec<u32>> = counts.iter().map(|&c| tones(self, c)).collect();
+        for (n, s) in self
+            .plots
+            .iter_mut()
+            .flat_map(|p| &mut p.series)
+            .enumerate()
+        {
+            let auto = autos[n];
+            if s.fill == Some(auto) {
+                s.fill = None;
+            }
+            if s.line == Some(auto) {
+                s.line = None;
+            }
+            if varies[n] {
+                s.point_fills
+                    .retain(|(i, c)| points[n].get(*i as usize) != Some(c));
+            }
+        }
+    }
+
+    /// Gives every series without a colour of its own the one it is drawn
+    /// in now, so that it keeps it as the series about it change.
+    fn pin_automatic_colors(&mut self) {
+        let lined: Vec<bool> = (0..self.all_series().count())
+            .map(|n| self.series_is_lined(n))
+            .collect();
+        let autos: Vec<u32> = self
+            .all_series()
+            .map(|s| self.automatic_color(s.index))
+            .collect();
+        for (n, s) in self
+            .plots
+            .iter_mut()
+            .flat_map(|p| &mut p.series)
+            .enumerate()
+        {
+            if s.fill.is_some() || s.line.is_some() {
+                continue;
+            }
+            if lined[n] && !s.no_line {
+                s.line = Some(autos[n]);
+            } else {
+                s.fill = Some(autos[n]);
+            }
+        }
+    }
+
+    /// Changes the chart's palette (Change Colors), as Excel's does: the
+    /// series and slices that had the old palette's colours take the new
+    /// one's, and those with colours of their own keep them.
+    pub fn set_palette(&mut self, id: u32) {
+        if !palette::is_palette(id) || id == self.palette {
+            return;
+        }
+        self.forget_automatic_colors();
+        self.palette = id;
+    }
+
+    /// Whether the palette spreads one colour over the series there are,
+    /// so that their number changes each one's.
+    fn palette_counts_series(&self) -> bool {
+        palette::method(self.palette) != palette::Method::Cycle
     }
 }
 
@@ -1295,7 +1490,10 @@ mod tests {
         chart.set_axis_input(v, AxisField::Format, "0.0").unwrap();
         chart.set_axis_input(c, AxisField::Title, "Month").unwrap();
         let axis = &chart.value_axis;
-        assert_eq!(axis.title.as_deref(), Some("Amount"));
+        assert_eq!(
+            axis.title.as_ref().map(|t| t.input()).as_deref(),
+            Some("Amount")
+        );
         assert_eq!(
             (axis.min, axis.max, axis.major_unit),
             (Some(-10.), Some(50.), Some(10.))
@@ -1326,5 +1524,176 @@ mod tests {
         );
         chart.set_type(ChartType::Pie);
         assert!(!chart.has_axes());
+    }
+
+    /// Three column series, the first two with the colours Excel writes
+    /// out (their accents), the third a colour of its own.
+    fn three_columns() -> Chart {
+        let series = |index: u32, fill: u32| Series {
+            index,
+            fill: Some(fill),
+            values: Some(Source::reading(format!(
+                "Sheet1!$B${}:$D${}",
+                index + 1,
+                index + 1
+            ))),
+            ..Series::default()
+        };
+        Chart {
+            plots: vec![Plot {
+                kind: ChartType::Column.plot_kind(),
+                series: vec![
+                    series(0, crate::chart::OFFICE_ACCENTS[0]),
+                    series(1, crate::chart::OFFICE_ACCENTS[1]),
+                    series(2, 0xFF0000),
+                ],
+                vary_colors: false,
+                secondary: false,
+            }],
+            ..Chart::default()
+        }
+    }
+
+    #[test]
+    fn a_new_palette_recolours_the_series_without_colours_of_their_own() {
+        let mut chart = three_columns();
+        chart.set_palette(14);
+        assert_eq!(chart.palette, 14);
+        let accent = crate::chart::OFFICE_ACCENTS[0];
+        let shades: Vec<u32> = (0..3).map(|n| chart.series_color(n).unwrap()).collect();
+        assert_eq!(
+            shades,
+            [
+                palette::changed(accent, None, None, Some(65_000), None),
+                accent,
+                0xFF0000
+            ]
+        );
+        assert!(!chart.series_has_color(0) && chart.series_has_color(2));
+        // Colorful Palette 2: the accents 1, 3 and 5 by index.
+        chart.set_palette(11);
+        assert_eq!(chart.series_color(1), Some(crate::chart::OFFICE_ACCENTS[2]));
+        assert_eq!(chart.series_color(2), Some(0xFF0000));
+        // Not a palette of Excel's: nothing changes.
+        chart.set_palette(9);
+        assert_eq!(chart.palette, 11);
+    }
+
+    #[test]
+    fn a_monochromatic_palette_reshades_the_others_for_a_new_series_but_not_for_one_gone() {
+        let mut chart = three_columns();
+        chart.set_palette(14);
+        let shade = |chart: &Chart, n: usize| {
+            let index = chart.all_series().nth(n).unwrap().index;
+            let t = chart.automatic_tone(index);
+            (t.shade, t.tint)
+        };
+        assert_eq!(shade(&chart, 0), (Some(65_000), None));
+        // Four now: Excel writes them all again, the red one kept.
+        let n = chart.add_series();
+        assert_eq!(n, 3);
+        assert_eq!(shade(&chart, 0), (Some(58_000), None));
+        assert_eq!(shade(&chart, 3), (None, Some(58_000)));
+        assert_eq!(chart.series_color(2), Some(0xFF0000));
+        let before: Vec<u32> = (0..4).map(|n| chart.series_color(n).unwrap()).collect();
+        // One deleted, the others keep their shades, as in Excel.
+        assert!(chart.remove_series(1));
+        let after: Vec<u32> = (0..3).map(|n| chart.series_color(n).unwrap()).collect();
+        assert_eq!(after, [before[0], before[2], before[3]]);
+    }
+
+    #[test]
+    fn bars_and_slices_take_colours_of_their_own_and_give_them_back() {
+        let mut chart = three_columns();
+        assert!(chart.series_has_point_colors(0));
+        assert!(chart.set_point_color(0, 1, Some(0x00B050)));
+        assert_eq!(chart.point_color(0, 1, 3), Some(0x00B050));
+        assert!(chart.point_has_color(0, 1, 3));
+        // The others take the series' colour.
+        assert_eq!(chart.point_color(0, 0, 3), chart.series_color(0));
+        assert!(!chart.same_plots(&three_columns()));
+        assert!(chart.set_point_color(0, 1, None));
+        assert!(chart.same_plots(&three_columns()));
+
+        // A pie's slices vary through the palette; Excel writes them all
+        // out, which is no colour of their own.
+        chart.set_type(ChartType::Pie);
+        let accents = crate::chart::OFFICE_ACCENTS;
+        chart.plots[0].series[0].point_fills = vec![(0, accents[0]), (1, accents[1])];
+        assert!(!chart.point_has_color(0, 1, 2));
+        chart.set_point_color(0, 1, Some(0x00B050));
+        chart.set_palette(11);
+        // The slice coloured keeps it; the other takes the palette's.
+        assert_eq!(chart.point_color(0, 1, 2), Some(0x00B050));
+        assert_eq!(chart.point_color(0, 0, 2), Some(accents[0]));
+        assert_eq!(chart.plots[0].series[0].point_fills, [(1, 0x00B050)]);
+        // Lines have none.
+        chart.set_type(ChartType::Line);
+        assert!(!chart.set_point_color(0, 0, Some(1)));
+    }
+
+    #[test]
+    fn axis_titles_read_from_cells_show_the_cells_and_stay_references() {
+        let book = book(&[
+            ("A1", "Month"),
+            ("B1", "North"),
+            ("A2", "Jan"),
+            ("B2", "1"),
+            ("D1", "Units"),
+        ]);
+        let mut chart = book
+            .chart_from_range(S, range("A1:B2"), ChartType::Column)
+            .unwrap();
+        let v = AxisPart::Value;
+        chart.value_axis.title = Some(Source {
+            slot: Some(4),
+            cached: vec![Some(Datum::Text("Old".into()))],
+            ..Source::reading("Sheet1!$D$1")
+        });
+        assert_eq!(chart.axis_input(v, AxisField::Title), "=Sheet1!$D$1");
+        // Drawn with what the cell holds now.
+        assert_eq!(
+            book.chart_data(S, &chart).axis_titles[1].as_deref(),
+            Some("Units")
+        );
+        // Another cell typed keeps its place in the file; text replaces it.
+        chart
+            .set_axis_input(v, AxisField::Title, "=Sheet1!$A$1")
+            .unwrap();
+        let title = chart.value_axis.title.clone().unwrap();
+        assert_eq!(
+            (title.formula.as_deref(), title.slot),
+            (Some("Sheet1!$A$1"), Some(4))
+        );
+        assert!(chart.formulas().contains(&(4, "Sheet1!$A$1")));
+        // It caches #REF! when its cells are lost.
+        let moved = chart
+            .with_formulas(&|f| f.replace("Sheet1!$A$1", "#REF!"))
+            .unwrap();
+        let lost = moved.value_axis.title.unwrap();
+        assert_eq!(lost.cached, [Some(Datum::Text("#REF!".into()))]);
+        chart.set_axis_input(v, AxisField::Title, "Amount").unwrap();
+        assert_eq!(chart.axis_input(v, AxisField::Title), "Amount");
+        assert!(chart.value_axis.title.as_ref().unwrap().formula.is_none());
+    }
+
+    #[test]
+    fn the_secondary_value_axis_is_edited_as_the_primary_one() {
+        let mut chart = combination();
+        assert!(chart.has_secondary_axis());
+        let s = AxisPart::SecondaryValue;
+        chart.set_axis_input(s, AxisField::Max, "40").unwrap();
+        chart.set_axis_input(s, AxisField::Format, "0.0").unwrap();
+        chart.set_axis_input(s, AxisField::Title, "West").unwrap();
+        assert_eq!(chart.secondary_value_axis.max, Some(40.));
+        assert_eq!(chart.axis_input(s, AxisField::Format), "0.0");
+        assert_eq!(chart.axis_input(s, AxisField::Title), "West");
+        assert_eq!(
+            chart.set_axis_input(s, AxisField::Min, "50"),
+            Err(ChartInputError::MinNotBelowMax)
+        );
+        assert!(!chart.same_plots(&combination()));
+        chart.set_type(ChartType::Pie);
+        assert!(!chart.has_secondary_axis());
     }
 }

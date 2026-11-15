@@ -252,14 +252,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Charts** can be made from a selection (column, bar, line, pie,
   scatter, area), and their kind, title and legend edited, series added
   and removed, the ranges they read typed or picked on the grid, a
-  series' colour and a line's width and markers set, and the primary
-  axes given titles, bounds, a unit, a number format and gridlines. Not
-  editable: the chart style (Excel's numbered styles and Change Colors
-  palettes), the colours of single points or pie slices, the secondary
-  value axis, and an axis title read from a cell (it shows empty, and
-  typing one makes it text). A range can be picked only on the chart's
-  own sheet, and not as whole rows or columns. A new series takes the
-  look of the series before it, where Excel takes the chart style's.
+  series' colour and a line's width and markers set, a bar, column or
+  slice given a colour of its own, the palette changed (Change Colors),
+  and the axes (the secondary value axis too) given titles, written or
+  read from a cell, bounds, a unit, a number format and gridlines. Not
+  editable: Excel's numbered chart styles (`ChartStyle`, which reformat
+  the whole chart; a chart keeps the one it has), the colours of single
+  points of lines, areas and scatter series, and the secondary axis'
+  gridlines. A new axis title takes the look of Excel's default style,
+  whatever style the chart has. A range can be picked only on the
+  chart's own sheet, and not as whole rows or columns. A copied sheet's
+  chart given another palette before the copy is first saved keeps its
+  series' old colours in the file. Luminance changes (`lumMod`,
+  `lumOff`) are drawn by scaling red, green and blue, which comes close
+  to Excel's for the palettes' variations. A chart made in zcel, or one
+  whose kind zcel changed, has no style of Excel's, so Excel draws its
+  palette's colours but reports its palette and style as 2.
   Removing a series whose error bars read cells leaves the chart's other
   formulas outside series not following moved cells until the file is
   opened again. Changing a chart's kind rewrites its plot area. Data labels,
@@ -268,8 +276,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and the secondary axis, or a kind other than scatter drops horizontal
   error bars. A label position the new kind does not allow falls back to
   its default, as in Excel. The rewrite still loses the primary axes'
-  formatting, an axis title read from a cell, and the formatting of
-  single points. Data labels, trendlines, error bars and a secondary
+  formatting and the colours of single points; an axis title read from
+  a cell stays one. Data labels, trendlines, error bars and a secondary
   value axis are drawn, but labels do not move apart where they
   overlap, a pie's best-fit labels stay inside their slices, and leader
   lines, label fonts and fills, and a label or trendline label moved by

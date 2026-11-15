@@ -125,6 +125,14 @@ ordinary code changes meet the optimised build before a tag.
   and markers, and gives the axes titles, bounds, a unit, a number format
   and gridlines. A chart from a file is patched where it has these, so
   its other formatting stays.
+- Edit Chart changes a chart's colours as Excel's Change Colors does (the
+  four colourful palettes and the thirteen monochromatic ones, each
+  series and slice without a colour of its own taking the palette's),
+  colours a single bar, column or pie slice, edits the secondary value
+  axis' title, bounds, unit and format, and takes an axis title read
+  from a cell (`=Sheet1!$C$1`). Axis titles read from cells show the
+  cell's text, and stay references through edits and a change of kind;
+  a new series takes the chart's palette colour.
 - Pivot tables refresh with several value fields down the rows or across
   the top, at any place among the fields there, and with any number of
   column fields, as Excel lays them out. A filter can be set to an item in
@@ -189,6 +197,11 @@ ordinary code changes meet the optimised build before a tag.
   Excel's does, and a filter by colour read from Excel's file names
   Excel's colour: zcel read the white behind it, and a font colour as
   none. Colour filters are written as Excel writes them.
+- Chart colours shaded or tinted from the theme (Excel's monochromatic
+  palettes) draw as Excel draws them, mixed in linear light; they came
+  out too dark. An axis title added to a chart from a file is written in
+  Excel's default style, so Excel no longer reads the chart as having
+  no style or palette.
 
 - A workbook's default font (the Normal style's) is kept when it is
   saved: a book in Arial 10, Aptos Narrow or Meiryo no longer saves with
