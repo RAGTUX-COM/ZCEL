@@ -60,8 +60,8 @@ pub use drawings::{
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
 pub use filter::{
-    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterOp,
-    FilterScope, FilterSnapshot, SortState,
+    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
+    FilterOp, FilterScope, FilterSnapshot, SortState,
 };
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};

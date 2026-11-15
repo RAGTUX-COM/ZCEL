@@ -387,6 +387,17 @@ impl fmt::Display for Criteria {
     }
 }
 
+/// The colours and icons a filtered column's cells show (see
+/// [`Book::filter_colors_in`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilterColors {
+    pub fills: Vec<Option<Color>>,
+    pub fonts: Vec<Option<Color>>,
+    /// The icon set and which of its icons, lowest first; `None` for
+    /// cells with no icon.
+    pub icons: Vec<Option<(IconStyle, u8)>>,
+}
+
 /// The last sort applied to a filtered block, as files remember it for
 /// the sort dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -821,12 +832,8 @@ impl Book {
                 number.is_some_and(|n| kind.in_period(self.date_system().to_1900(n), stats.today))
             }
             Criteria::Color { color, font } => {
-                let style = self.style_at(sheet, at);
-                let actual = if *font {
-                    style.font_color
-                } else {
-                    style.shown_fill()
-                };
+                let actual = self.shown_colors(eval, at);
+                let actual = if *font { actual.1 } else { actual.0 };
                 actual.map(|c| c.to_rgb()) == color.map(|c| c.to_rgb())
             }
             Criteria::Icon { style, index } => {
@@ -838,6 +845,74 @@ impl Book {
                 }
             }
         }
+    }
+
+    /// The fill and font colour a cell shows, a conditional format's over
+    /// its own, as Excel's filter by colour sees them (`None`: no fill, or
+    /// the automatic font colour).
+    fn shown_colors(
+        &self,
+        eval: &super::ConditionalEval,
+        at: CellRef,
+    ) -> (Option<Color>, Option<Color>) {
+        let style = self.style_at(eval.sheet, at);
+        let look = self.conditional_look(eval, at);
+        let fill = look
+            .as_ref()
+            .and_then(|l| l.style.fill)
+            .unwrap_or_else(|| style.shown_fill());
+        let font = look
+            .as_ref()
+            .and_then(|l| l.style.font_color)
+            .unwrap_or(style.font_color);
+        (fill, font)
+    }
+
+    /// The fill colours, font colours and conditional format icons the
+    /// cells of column `col` below the filter's headings show, for Excel's
+    /// Filter by Color: each colour once, in the order the column first
+    /// shows it, then `None` (no fill, the automatic colour, no icon)
+    /// where some cell has it, as Excel's menu lists them. Icons go
+    /// lowest first, in each set.
+    pub fn filter_colors_in(&self, sheet: SheetId, scope: &FilterScope, col: u32) -> FilterColors {
+        let mut colors = FilterColors::default();
+        let Some(grid) = self.grid(sheet) else {
+            return colors;
+        };
+        let Some(filter) = self.filter_in(sheet, scope) else {
+            return colors;
+        };
+        let mut range = filter.range;
+        if *scope == FilterScope::Sheet {
+            range.end.row = data_end(grid, range);
+        }
+        let eval = self.conditional_eval(sheet);
+        let rgb = |c: Option<Color>| c.map(|c| c.to_rgb());
+        let mut icons = Vec::new();
+        for row in range.start.row + 1..=range.end.row {
+            let at = CellRef::new(row, col);
+            let (fill, font) = self.shown_colors(&eval, at);
+            if !colors.fills.iter().any(|f| rgb(*f) == rgb(fill)) {
+                colors.fills.push(fill);
+            }
+            if !colors.fonts.iter().any(|f| rgb(*f) == rgb(font)) {
+                colors.fonts.push(font);
+            }
+            let icon = self
+                .conditional_look(&eval, at)
+                .and_then(|l| l.icon)
+                .map(|i| (i.style, i.index as u8));
+            if !icons.contains(&icon) {
+                icons.push(icon);
+            }
+        }
+        // No fill, the automatic colour and no icon last, as Excel's menu
+        // lists them; icons lowest first.
+        colors.fills.sort_by_key(Option::is_none);
+        colors.fonts.sort_by_key(Option::is_none);
+        icons.sort_by_key(|i| i.map_or((u8::MAX, u8::MAX), |(s, n)| (s as u8, n)));
+        colors.icons = icons;
+        colors
     }
 
     /// The distinct values shown in column `col` below the filter's

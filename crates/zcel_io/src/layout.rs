@@ -82,7 +82,7 @@ pub(crate) fn read_layout(
     let theme = archive.read_entry("xl/theme/theme1.xml");
     let looks = crate::styles::cell_styles(&styles_xml, theme.as_deref());
     let palette = crate::styles::Palette::new(&styles_xml, theme.as_deref());
-    let dxfs = crate::styles::dxf_styles(&styles_xml, &palette);
+    let dxfs = crate::styles::dxf_filter_colors(&styles_xml, &palette);
 
     let mut layouts = HashMap::new();
     for (name, entry) in entries {
@@ -104,13 +104,7 @@ pub(crate) fn read_layout(
             .and_then(|a| palette.color(a));
         // Colour filters name their colour through a format.
         for (col, dxf, font) in std::mem::take(&mut layout.color_filters) {
-            let color = dxfs.get(dxf).and_then(|patch| {
-                if font {
-                    patch.font_color.flatten()
-                } else {
-                    patch.fill.flatten()
-                }
-            });
+            let color = dxfs.get(dxf).copied().flatten();
             if let Some(column) = layout
                 .auto_filter
                 .as_mut()
@@ -622,7 +616,7 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
 /// The AutoFilter of a table part, with its sort, and the colours of its
 /// colour filters taken from `dxfs`. `None` when the table shows no
 /// filter buttons.
-pub(crate) fn table_filter(xml: &str, dxfs: &[zcel_core::StylePatch]) -> Option<AutoFilter> {
+pub(crate) fn table_filter(xml: &str, dxfs: &[Option<Color>]) -> Option<AutoFilter> {
     let mut layout = SheetLayout::default();
     let mut column = None;
     let mut reader = Reader::from_str(xml);
@@ -648,13 +642,7 @@ pub(crate) fn table_filter(xml: &str, dxfs: &[zcel_core::StylePatch]) -> Option<
     }
     let mut filter = layout.auto_filter?;
     for (col, dxf, font) in layout.color_filters {
-        let color = dxfs.get(dxf).and_then(|patch| {
-            if font {
-                patch.font_color.flatten()
-            } else {
-                patch.fill.flatten()
-            }
-        });
+        let color = dxfs.get(dxf).copied().flatten();
         if let Some(column) = filter.columns.get_mut(&col) {
             column.criteria = Some(Criteria::Color { color, font });
         }

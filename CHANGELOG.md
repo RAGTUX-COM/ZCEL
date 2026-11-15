@@ -168,6 +168,28 @@ ordinary code changes meet the optimised build before a tag.
 - Rich text read from a file whose runs follow its theme's font keeps
   its font when saved as a new file, instead of turning to Calibri in
   Excel.
+- Format > Row > Height… and Format > Column > Width… (and Row Height…
+  and Column Width… on the header menus) set the selected lines' size in
+  Excel's units, points and characters, as one undo step: blank when the
+  lines differ, 0 hides them, Excel's limits (409 points, 255
+  characters) and messages.
+- Sheet > Allow Edit Ranges… lists the sheet's editable ranges, whether
+  each has a password and which have been unlocked, and adds, changes
+  and deletes them (not while the sheet is protected, as in Excel),
+  with passwords kept under the spun SHA-512 hash Excel writes.
+- The filter menu filters by cell colour, font colour and conditional
+  format icon (Filter by Color), listing what the column shows in
+  Excel's order, and Custom Filter… opens a Custom Autofilter dialog of
+  Excel's shape: two conditions from Excel's twelve operators, And or
+  Or, and its hint on wildcards.
+
+### Fixed
+
+- A colour filter sees a conditional format's fill and font colour, as
+  Excel's does, and a filter by colour read from Excel's file names
+  Excel's colour: zcel read the white behind it, and a font colour as
+  none. Colour filters are written as Excel writes them.
+
 - A workbook's default font (the Normal style's) is kept when it is
   saved: a book in Arial 10, Aptos Narrow or Meiryo no longer saves with
   Calibri 11, bold and other styled cells stay in its family and size,

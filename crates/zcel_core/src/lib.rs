@@ -36,9 +36,9 @@ pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
 };
 pub use book::{
-    FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS, TableElement,
-    TableFormat, TableInput, TableLooks, TableStyleDef, TotalsCell, TotalsFunction, Unlist,
-    builtin_table_styles, table_cell_look, under_table_look, valid_table_name,
+    FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
+    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TotalsCell, TotalsFunction,
+    Unlist, builtin_table_styles, table_cell_look, under_table_look, valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 

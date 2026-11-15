@@ -27,8 +27,8 @@ use zip::ZipArchive;
 use zip::write::SimpleFileOptions;
 
 use zcel_core::{
-    AutoFilter, CellRange, CellRef, Color, ColumnFilter, CommentMeta, Condition, Criteria,
-    FilterOp, Hyperlink, LinkTarget, Note, Person, SheetView,
+    AutoFilter, CellRange, CellRef, ColumnFilter, CommentMeta, Condition, Criteria, FilterOp,
+    Hyperlink, LinkTarget, Note, Person, SheetView,
 };
 
 use crate::archive::Archive;
@@ -2012,17 +2012,16 @@ fn filter_column_xml(filter: &ColumnFilter, dxfs: &mut Vec<String>) -> Option<St
             format!(r#"<dynamicFilter type="{}"{attrs}/>"#, kind.name())
         }
         Criteria::Color { color, font } => {
-            let rgb = |c: &Color| format!("FF{:06X}", c.to_rgb());
+            // As Excel writes them: the colour, a font's too, as a solid
+            // fill's foreground over white; no fill as no pattern, the
+            // automatic font colour as an automatic foreground.
             let dxf = match (color, font) {
-                (Some(c), false) => format!(
-                    r#"<dxf><fill><patternFill><bgColor rgb="{}"/></patternFill></fill></dxf>"#,
-                    rgb(c)
+                (Some(c), _) => format!(
+                    r#"<dxf><fill><patternFill patternType="solid"><fgColor rgb="FF{:06X}"/><bgColor rgb="FFFFFFFF"/></patternFill></fill></dxf>"#,
+                    c.to_rgb()
                 ),
-                (None, false) => {
-                    r#"<dxf><fill><patternFill patternType="none"/></fill></dxf>"#.to_owned()
-                }
-                (Some(c), true) => format!(r#"<dxf><font><color rgb="{}"/></font></dxf>"#, rgb(c)),
-                (None, true) => "<dxf><font/></dxf>".to_owned(),
+                (None, false) => r#"<dxf><fill><patternFill patternType="none"><fgColor indexed="64"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
+                (None, true) => r#"<dxf><fill><patternFill patternType="solid"><fgColor auto="1"/><bgColor indexed="65"/></patternFill></fill></dxf>"#.to_owned(),
             };
             dxfs.push(dxf);
             format!(

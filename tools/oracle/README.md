@@ -114,6 +114,7 @@ pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what eac
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
+pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
 pwsh tools/oracle/windows/make-sparklines.ps1           # Excel groups, ungroups and styles sparklines (visible)
@@ -152,7 +153,11 @@ zcel_core --lib matches_a_localised_excel -- --ignored` compares zcel's
 formula language with them. It stops on an English Excel unless given
 `-AllowEnglish`. **make-protection** writes `protection.xlsx` there: editable ranges under
 passwords of their own and none, and a sheet on which only unlocked cells
-may be selected. **make-default-fonts** writes `default-font-arial.xlsx`,
+may be selected. **make-dialogs** writes `dialogs.xlsx` there: sheets
+filtered by cell colour, font colour and icon (conditional formats'
+among them) and by two custom conditions, rows and columns sized, and
+editable ranges added, each through Excel's automation as the dialogs
+would, and prints the rows Excel hid. **make-default-fonts** writes `default-font-arial.xlsx`,
 `-aptos` and `-meiryo` there, each with its Normal style in that font, a
 bold, a Calibri 11 and a 14-point cell, and prints the row height and
 column widths Excel gives the font on the screen it runs on.

@@ -53,7 +53,7 @@ impl std::error::Error for RuleError {}
 /// book as it was when made; make a new one after the book changes.
 #[derive(Debug)]
 pub struct ConditionalEval {
-    sheet: SheetId,
+    pub(super) sheet: SheetId,
     prepared: Vec<OnceCell<Prepared>>,
 }
 

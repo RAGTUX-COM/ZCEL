@@ -1,6 +1,8 @@
 //! Sorting from the Data menu, and the AutoFilter: dropdown buttons on its
 //! headings and the menu of a column's values they open, with a search
-//! box over the values and number, text and date conditions.
+//! box over the values, number, text and date conditions (Excel's Custom
+//! AutoFilter dialog among them), and filtering by cell colour, font
+//! colour and icon.
 
 use std::ops::Range;
 
@@ -9,8 +11,8 @@ use gpui::{
     uniform_list,
 };
 use zcel_core::{
-    CellValue, ColumnFilter, Condition, Criteria, DateSystem, DynamicKind, FilterOp, FilterScope,
-    SheetId, TextBuffer,
+    CellRef, CellValue, Color, ColumnFilter, Condition, Criteria, DateSystem, DynamicKind,
+    FilterColors, FilterOp, FilterScope, IconStyle, SheetId, TextBuffer,
 };
 
 use super::document::Notice;
@@ -20,6 +22,8 @@ use crate::state::FilterKind;
 
 const BUTTON_W: f32 = 16.;
 const MENU_W: f32 = 260.;
+/// The Custom AutoFilter dialog's width.
+const CUSTOM_W: f32 = 420.;
 const ITEM_H: f32 = 22.;
 /// Height of the scrolling list of values.
 const LIST_H: f32 = 176.;
@@ -40,7 +44,7 @@ pub(super) enum FilterField {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
     Values,
-    /// One or two comparisons.
+    /// One or two comparisons: Excel's Custom AutoFilter dialog.
     Custom,
     /// The top or bottom so many.
     Top,
@@ -64,12 +68,21 @@ pub(super) struct FilterMenu {
     pane: Pane,
     search: TextBuffer,
     field: FilterField,
-    first_op: FilterOp,
+    first_op: CustomOp,
     first: TextBuffer,
-    second_on: bool,
     and: bool,
-    second_op: FilterOp,
+    /// The second condition's operator; `None` (Excel's blank) for none.
+    second_op: Option<CustomOp>,
     second: TextBuffer,
+    /// The operator list open under the first condition (`false`) or the
+    /// second.
+    op_list: Option<bool>,
+    /// The column's colours and icons, for Filter by Color.
+    colors: FilterColors,
+    /// Where the Filter by Color popup opens, when open.
+    colors_at: Option<gpui::Point<gpui::Pixels>>,
+    /// The column's heading, as the Custom AutoFilter dialog names it.
+    heading: String,
     top: bool,
     percent: bool,
     count: TextBuffer,
@@ -164,16 +177,14 @@ impl FilterMenu {
         if first.is_empty() {
             return Err("Type a value to compare with");
         }
-        let second = self.second_on.then(|| Condition {
-            op: self.second_op,
-            value: value(self.second.text()),
-        });
+        let second = self
+            .second_op
+            .map(|op| (op, value(self.second.text())))
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(op, v)| op.condition(&v));
         Ok(Criteria::Custom {
-            first: Condition {
-                op: self.first_op,
-                value: first,
-            },
-            second: second.filter(|c| !c.value.is_empty()),
+            first: self.first_op.condition(&first),
+            second,
             and: self.and,
         })
     }
@@ -196,6 +207,156 @@ impl FilterMenu {
     }
 }
 
+/// An operator of Excel's Custom AutoFilter dialog. The text ones are
+/// comparisons with wildcards around the value (`begins with x` is
+/// `= x*`), as Excel writes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CustomOp {
+    Equals,
+    NotEqual,
+    Greater,
+    GreaterOrEqual,
+    Less,
+    LessOrEqual,
+    BeginsWith,
+    NotBeginsWith,
+    EndsWith,
+    NotEndsWith,
+    Contains,
+    NotContains,
+}
+
+impl CustomOp {
+    const ALL: [Self; 12] = [
+        Self::Equals,
+        Self::NotEqual,
+        Self::Greater,
+        Self::GreaterOrEqual,
+        Self::Less,
+        Self::LessOrEqual,
+        Self::BeginsWith,
+        Self::NotBeginsWith,
+        Self::EndsWith,
+        Self::NotEndsWith,
+        Self::Contains,
+        Self::NotContains,
+    ];
+
+    /// The operator as Excel's dialog lists it; a date column's
+    /// comparisons are after and before.
+    fn label(self, kind: FilterKind) -> &'static str {
+        let dates = kind == FilterKind::Date;
+        match self {
+            Self::Equals => "equals",
+            Self::NotEqual => "does not equal",
+            Self::Greater if dates => "is after",
+            Self::Greater => "is greater than",
+            Self::GreaterOrEqual if dates => "is after or equal to",
+            Self::GreaterOrEqual => "is greater than or equal to",
+            Self::Less if dates => "is before",
+            Self::Less => "is less than",
+            Self::LessOrEqual if dates => "is before or equal to",
+            Self::LessOrEqual => "is less than or equal to",
+            Self::BeginsWith => "begins with",
+            Self::NotBeginsWith => "does not begin with",
+            Self::EndsWith => "ends with",
+            Self::NotEndsWith => "does not end with",
+            Self::Contains => "contains",
+            Self::NotContains => "does not contain",
+        }
+    }
+
+    /// The comparison and the wildcards it puts before and after the value.
+    fn parts(self) -> (FilterOp, &'static str, &'static str) {
+        use FilterOp::*;
+        match self {
+            Self::Equals => (Equal, "", ""),
+            Self::NotEqual => (NotEqual, "", ""),
+            Self::Greater => (GreaterThan, "", ""),
+            Self::GreaterOrEqual => (GreaterOrEqual, "", ""),
+            Self::Less => (LessThan, "", ""),
+            Self::LessOrEqual => (LessOrEqual, "", ""),
+            Self::BeginsWith => (Equal, "", "*"),
+            Self::NotBeginsWith => (NotEqual, "", "*"),
+            Self::EndsWith => (Equal, "*", ""),
+            Self::NotEndsWith => (NotEqual, "*", ""),
+            Self::Contains => (Equal, "*", "*"),
+            Self::NotContains => (NotEqual, "*", "*"),
+        }
+    }
+
+    /// The condition the operator and `value` make.
+    pub(super) fn condition(self, value: &str) -> Condition {
+        let (op, before, after) = self.parts();
+        Condition {
+            op,
+            value: format!("{before}{value}{after}"),
+        }
+    }
+
+    /// The operator and value a condition shows as in the dialog: an equal
+    /// or unequal comparison with a wildcard at either end (not escaped
+    /// with `~`) is a text operator, as Excel shows it again.
+    pub(super) fn of(condition: &Condition) -> (Self, String) {
+        let v = condition.value.as_str();
+        let plain = |op| (op, v.to_owned());
+        let lead = v.len() > 1 && v.starts_with('*');
+        let trail = v.len() > 1 && v.ends_with('*') && !v.ends_with("~*");
+        let inner = |a: usize, b: usize| v[a..v.len() - b].to_owned();
+        let not = condition.op == FilterOp::NotEqual;
+        match condition.op {
+            FilterOp::Equal | FilterOp::NotEqual if lead && trail && v.len() > 2 => (
+                if not {
+                    Self::NotContains
+                } else {
+                    Self::Contains
+                },
+                inner(1, 1),
+            ),
+            FilterOp::Equal | FilterOp::NotEqual if trail => (
+                if not {
+                    Self::NotBeginsWith
+                } else {
+                    Self::BeginsWith
+                },
+                inner(0, 1),
+            ),
+            FilterOp::Equal | FilterOp::NotEqual if lead => (
+                if not {
+                    Self::NotEndsWith
+                } else {
+                    Self::EndsWith
+                },
+                inner(1, 0),
+            ),
+            FilterOp::Equal => plain(Self::Equals),
+            FilterOp::NotEqual => plain(Self::NotEqual),
+            FilterOp::GreaterThan => plain(Self::Greater),
+            FilterOp::GreaterOrEqual => plain(Self::GreaterOrEqual),
+            FilterOp::LessThan => plain(Self::Less),
+            FilterOp::LessOrEqual => plain(Self::LessOrEqual),
+        }
+    }
+}
+
+/// What Filter by Color can pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ColorPick {
+    Fill(Option<Color>),
+    Font(Option<Color>),
+    Icon(IconStyle, Option<u8>),
+}
+
+impl ColorPick {
+    fn criteria(self) -> Criteria {
+        match self {
+            Self::Fill(color) => Criteria::Color { color, font: false },
+            Self::Font(color) => Criteria::Color { color, font: true },
+            Self::Icon(style, index) => Criteria::Icon { style, index },
+        }
+    }
+}
+
 /// The presets popup: its items and where it opens.
 pub(super) type Presets = (Vec<(&'static str, Preset)>, gpui::Point<gpui::Pixels>);
 
@@ -208,6 +369,8 @@ pub(super) enum Preset {
     Between,
     Top,
     Dynamic(DynamicKind),
+    /// The Custom AutoFilter dialog, with the column's conditions.
+    Custom,
 }
 
 fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
@@ -230,6 +393,7 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
             ("Top 10…", Preset::Top),
             ("Above Average", Preset::Dynamic(DynamicKind::AboveAverage)),
             ("Below Average", Preset::Dynamic(DynamicKind::BelowAverage)),
+            ("Custom Filter…", Preset::Custom),
         ],
         FilterKind::Text => vec![
             ("Equals…", Preset::Compare(Equal, "", "")),
@@ -238,6 +402,7 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
             ("Ends With…", Preset::Compare(Equal, "*", "")),
             ("Contains…", Preset::Compare(Equal, "*", "*")),
             ("Does Not Contain…", Preset::Compare(NotEqual, "*", "*")),
+            ("Custom Filter…", Preset::Custom),
         ],
         FilterKind::Date => vec![
             ("Equals…", Preset::Compare(Equal, "", "")),
@@ -278,18 +443,8 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
             ("October", Preset::Dynamic(DynamicKind::Month(10))),
             ("November", Preset::Dynamic(DynamicKind::Month(11))),
             ("December", Preset::Dynamic(DynamicKind::Month(12))),
+            ("Custom Filter…", Preset::Custom),
         ],
-    }
-}
-
-fn op_symbol(op: FilterOp) -> &'static str {
-    match op {
-        FilterOp::Equal => "=",
-        FilterOp::NotEqual => "\u{2260}",
-        FilterOp::GreaterThan => ">",
-        FilterOp::GreaterOrEqual => "\u{2265}",
-        FilterOp::LessThan => "<",
-        FilterOp::LessOrEqual => "\u{2264}",
     }
 }
 
@@ -429,6 +584,12 @@ impl Workbook {
             .as_ref()
             .and_then(|f| f.criteria.as_ref())
             .map(ToString::to_string);
+        let colors = self.state.filter_colors_in(&scope, col);
+        let heading = self
+            .state
+            .filter_in(&scope)
+            .and_then(|f| self.state.display(CellRef::new(f.header_row(), col)))
+            .unwrap_or_default();
         self.filter_menu = Some(FilterMenu {
             sheet: self.state.sheet(),
             kind: self.state.filter_column_kind_in(&scope, col),
@@ -441,12 +602,15 @@ impl Workbook {
             pane: Pane::Values,
             search: TextBuffer::default(),
             field: FilterField::Search,
-            first_op: FilterOp::Equal,
+            first_op: CustomOp::Equals,
             first: TextBuffer::default(),
-            second_on: false,
             and: true,
-            second_op: FilterOp::Equal,
+            second_op: None,
             second: TextBuffer::default(),
+            op_list: None,
+            colors,
+            colors_at: None,
+            heading,
             top: true,
             percent: false,
             count: TextBuffer::new("10"),
@@ -513,24 +677,69 @@ impl Workbook {
                 let filter = ColumnFilter::by(Criteria::Dynamic(kind));
                 self.apply_column_filter(Some(filter), window, cx);
             }
+            // As in Excel, each opens the Custom AutoFilter dialog with
+            // its operator chosen.
             Preset::Compare(op, before, after) => self.edit_filter_menu(cx, |m| {
+                let (op, _) = CustomOp::of(&Condition {
+                    op,
+                    value: format!("{before}x{after}"),
+                });
                 m.pane = Pane::Custom;
                 m.first_op = op;
-                m.first = TextBuffer::new(format!("{before}{after}"));
-                m.first.move_to(before.len(), false);
-                m.second_on = false;
+                m.first = TextBuffer::default();
+                m.second_op = None;
+                m.second = TextBuffer::default();
+                m.and = true;
                 m.field = FilterField::First;
             }),
             Preset::Between => self.edit_filter_menu(cx, |m| {
                 m.pane = Pane::Custom;
-                m.first_op = FilterOp::GreaterOrEqual;
+                m.first_op = CustomOp::GreaterOrEqual;
                 m.first = TextBuffer::default();
-                m.second_on = true;
                 m.and = true;
-                m.second_op = FilterOp::LessOrEqual;
+                m.second_op = Some(CustomOp::LessOrEqual);
                 m.second = TextBuffer::default();
                 m.field = FilterField::First;
             }),
+            Preset::Custom => {
+                let system = self.state.book.date_system();
+                let current = self.filter_menu.as_ref().and_then(|m| {
+                    self.state
+                        .filter_in(&m.scope)?
+                        .columns
+                        .get(&m.col)?
+                        .criteria
+                        .clone()
+                });
+                self.edit_filter_menu(cx, |m| {
+                    m.pane = Pane::Custom;
+                    m.field = FilterField::First;
+                    m.and = true;
+                    m.first_op = CustomOp::Equals;
+                    m.first = TextBuffer::default();
+                    m.second_op = None;
+                    m.second = TextBuffer::default();
+                    // The column's conditions, as Excel fills the dialog in:
+                    // a date column's serials shown as dates.
+                    let shown = |value: String| match value.parse::<f64>() {
+                        Ok(n) if m.kind == FilterKind::Date => {
+                            zcel_core::NumberFormat::new("yyyy-mm-dd").format_in(n, system)
+                        }
+                        _ => value,
+                    };
+                    if let Some(Criteria::Custom { first, second, and }) = current {
+                        let (op, value) = CustomOp::of(&first);
+                        m.first_op = op;
+                        m.first = TextBuffer::new(shown(value));
+                        if let Some(second) = second {
+                            let (op, value) = CustomOp::of(&second);
+                            m.second_op = Some(op);
+                            m.second = TextBuffer::new(shown(value));
+                        }
+                        m.and = and;
+                    }
+                });
+            }
             Preset::Top => self.edit_filter_menu(cx, |m| {
                 m.pane = Pane::Top;
                 m.field = FilterField::Count;
@@ -629,11 +838,23 @@ impl Workbook {
         let header = filter?.header_row();
 
         let viewport = window.viewport_size();
-        let left = (HEADER_W + self.state.col_offset(col))
-            .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.));
+        // The Custom AutoFilter is a dialog of its own, centred as Excel's
+        // is; the rest drop down under the heading.
+        let custom = menu.pane == Pane::Custom;
+        let width = if custom { CUSTOM_W } else { MENU_W };
+        let left = if custom {
+            ((f32::from(viewport.width) - width) / 2.).max(0.)
+        } else {
+            (HEADER_W + self.state.col_offset(col))
+                .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.))
+        };
         // Below the bars above the grid, the column headers, and the
         // heading row, wherever frozen and hidden rows put it.
-        let top = self.grid_top() + HEADER_H + self.row_y(header + 1);
+        let top = if custom {
+            self.bar_height() + 24.
+        } else {
+            self.grid_top() + HEADER_H + self.row_y(header + 1)
+        };
 
         let separator = || div().my_1().h(px(1.)).bg(colors::header_border());
         let body = match menu.pane {
@@ -651,7 +872,7 @@ impl Workbook {
                     .absolute()
                     .left(px(left))
                     .top(px(top))
-                    .w(px(MENU_W))
+                    .w(px(width))
                     .py_1()
                     .flex()
                     .flex_col()
@@ -679,6 +900,11 @@ impl Workbook {
                         cx.listener(|this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             window.focus(&this.filter_focus);
+                            // A click beside an open list or popup closes it.
+                            this.edit_filter_menu(cx, |m| {
+                                m.op_list = None;
+                                m.colors_at = None;
+                            });
                         }),
                     )
                     .on_action(cx.listener(|this, _: &Confirm, window, cx| {
@@ -703,6 +929,7 @@ impl Workbook {
                     this.close_filter_menu(window, cx);
                 }),
             );
+        let popup = self.render_color_popup(menu, cx);
         Some(
             div()
                 .absolute()
@@ -710,7 +937,8 @@ impl Workbook {
                 .left_0()
                 .size_full()
                 .child(backdrop)
-                .child(panel),
+                .child(panel)
+                .children(popup),
         )
     }
 
@@ -832,6 +1060,7 @@ impl Workbook {
             .child(action("Sort Ascending", false, cx))
             .child(action("Sort Descending", true, cx))
             .child(separator())
+            .child(self.render_color_row(menu, cx))
             .child(conditions_row)
             .children(clear)
             .children(criteria)
@@ -916,125 +1145,264 @@ impl Workbook {
         )
     }
 
-    /// One or two comparisons to type.
+    /// Excel's Custom AutoFilter dialog: "Show rows where" the column
+    /// meets one condition, and or or another, each an operator from
+    /// Excel's list and a value, with its hint on wildcards.
     fn render_filter_custom(
         &self,
         menu: &FilterMenu,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let ops = |current: FilterOp, second: bool, cx: &mut Context<Self>| {
-            let mut row = div().flex().gap_1();
-            for (op, _) in FilterOp::ALL {
-                row = row.child(
-                    div()
-                        .w(px(26.))
-                        .h(px(ITEM_H))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(if op == current {
-                            colors::accent()
-                        } else {
-                            colors::header_border()
-                        })
-                        .when(op == current, |d| {
-                            d.bg(colors::header_active_bg())
-                                .text_color(colors::accent())
-                        })
-                        .cursor_pointer()
-                        .child(op_symbol(op))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.edit_filter_menu(cx, |m| {
-                                    if second {
-                                        m.second_op = op;
-                                    } else {
-                                        m.first_op = op;
-                                    }
-                                });
-                            }),
-                        ),
-                );
-            }
-            row
+        let kind = menu.kind;
+        let open_list = menu.op_list;
+        // An operator box: the chosen operator, a click away from the list.
+        let op_box = |second: bool, current: Option<CustomOp>, cx: &mut Context<Self>| {
+            let label = current.map_or("", |op| op.label(kind));
+            let list = (open_list == Some(second)).then(|| {
+                let mut items: Vec<Option<CustomOp>> = Vec::new();
+                if second {
+                    items.push(None);
+                }
+                items.extend(CustomOp::ALL.into_iter().map(Some));
+                div()
+                    .absolute()
+                    .top(px(ITEM_H))
+                    .left_0()
+                    .w(px(200.))
+                    .py_1()
+                    .flex()
+                    .flex_col()
+                    .bg(colors::surface())
+                    .border_1()
+                    .border_color(colors::header_border())
+                    .shadow_lg()
+                    .occlude()
+                    .children(items.into_iter().map(|op| {
+                        Self::menu_item(cx)
+                            .when(op == current, |d| d.text_color(colors::accent()))
+                            .child(op.map_or("\u{a0}", |op| op.label(kind)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.edit_filter_menu(cx, |m| {
+                                        m.op_list = None;
+                                        match (second, op) {
+                                            (true, op) => m.second_op = op,
+                                            (false, Some(op)) => m.first_op = op,
+                                            (false, None) => {}
+                                        }
+                                    });
+                                }),
+                            )
+                    }))
+            });
+            div()
+                .relative()
+                .w(px(200.))
+                .h(px(ITEM_H))
+                .px_1()
+                .flex()
+                .items_center()
+                .justify_between()
+                .border_1()
+                .border_color(colors::header_border())
+                .rounded_sm()
+                .cursor_pointer()
+                .child(div().whitespace_nowrap().child(label))
+                .child(div().text_color(colors::muted()).child("\u{25be}"))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.edit_filter_menu(cx, |m| {
+                            m.op_list = if m.op_list == Some(second) {
+                                None
+                            } else {
+                                Some(second)
+                            };
+                        });
+                    }),
+                )
+                // Over the rows below it.
+                .children(list.map(gpui::deferred))
         };
         let and_or = div()
             .flex()
-            .gap_1()
+            .gap_2()
             .child(super::dialog::choice("And", menu.and, cx, |this, _, cx| {
-                this.edit_filter_menu(cx, |m| {
-                    m.and = true;
-                    m.second_on = true;
-                });
+                this.edit_filter_menu(cx, |m| m.and = true);
             }))
-            .child(super::dialog::choice(
-                "Or",
-                !menu.and && menu.second_on,
-                cx,
-                |this, _, cx| {
-                    this.edit_filter_menu(cx, |m| {
-                        m.and = false;
-                        m.second_on = true;
-                    });
-                },
-            ));
-        let back = Self::menu_item(cx)
-            .child("\u{2039} Back to values")
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.edit_filter_menu(cx, |m| {
-                        m.pane = Pane::Values;
-                        m.field = FilterField::Search;
-                    });
-                }),
-            );
-        let mut body = div()
+            .child(super::dialog::choice("Or", !menu.and, cx, |this, _, cx| {
+                this.edit_filter_menu(cx, |m| m.and = false);
+            }));
+        let condition = |second: bool, op: Option<CustomOp>, field: Div, cx: &mut Context<Self>| {
+            div()
+                .px_2()
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(op_box(second, op, cx))
+                .child(field)
+        };
+        let first_field = self.filter_field(FilterField::First, menu, "", window, cx);
+        let second_field = self.filter_field(FilterField::Second, menu, "", window, cx);
+        let first = condition(false, Some(menu.first_op), first_field, cx);
+        let second = condition(true, menu.second_op, second_field, cx);
+        div()
             .flex()
             .flex_col()
-            .gap_1()
-            .child(back)
+            .gap_2()
             .child(
                 div()
                     .px_2()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child("Custom Autofilter"),
+            )
+            .child(div().px_2().child("Show rows where"))
+            .child(div().px_2().child(SharedString::from(menu.heading.clone())))
+            .child(first)
+            .child(div().px_2().child(and_or))
+            .child(second)
+            .child(
+                div()
+                    .px_2()
+                    .pt_1()
                     .text_xs()
                     .text_color(colors::muted())
-                    .child("Show rows where the cell is"),
+                    .child("Use ? to represent any single character")
+                    .child("Use * to represent any series of characters"),
             )
-            .child(div().px_2().child(ops(menu.first_op, false, cx)))
-            .child(div().px_2().flex().child(self.filter_field(
-                FilterField::First,
-                menu,
-                "value",
-                window,
-                cx,
-            )))
-            .child(div().px_2().child(and_or));
-        if menu.second_on {
-            body = body
-                .child(div().px_2().child(ops(menu.second_op, true, cx)))
-                .child(div().px_2().flex().child(self.filter_field(
-                    FilterField::Second,
-                    menu,
-                    "value",
-                    window,
-                    cx,
-                )));
+    }
+
+    /// The Filter by Color row: a popup of the column's colours and icons,
+    /// greyed when its cells show none, as Excel's is.
+    fn render_color_row(&self, menu: &FilterMenu, cx: &mut Context<Self>) -> Div {
+        let c = &menu.colors;
+        let any = c.fills.iter().any(Option::is_some)
+            || c.fonts.iter().any(Option::is_some)
+            || c.icons.iter().any(Option::is_some);
+        let row = Self::menu_item(cx)
+            .justify_between()
+            .child("Filter by Color")
+            .child(div().text_color(colors::muted()).child("\u{203a}"));
+        if !any {
+            return row.text_color(colors::muted()).cursor_default();
         }
-        body.child(
+        row.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let at = event.position;
+                this.edit_filter_menu(cx, |m| m.colors_at = Some(at));
+            }),
+        )
+    }
+
+    /// The Filter by Color popup: Excel's Filter by Cell Color, by Font
+    /// Color and by Cell Icon, each with what the column shows.
+    fn render_color_popup(
+        &self,
+        menu: &FilterMenu,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let at = menu.colors_at?;
+        let c = &menu.colors;
+        let swatch = |color: Option<Color>, font: bool| {
+            let base = div()
+                .w(px(28.))
+                .h(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(colors::header_border());
+            match (color, font) {
+                (Some(color), false) => base.bg(gpui::rgb(color.to_rgb())),
+                (Some(color), true) => base
+                    .text_color(gpui::rgb(color.to_rgb()))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child("A"),
+                (None, _) => base,
+            }
+        };
+        let pick = |pick: ColorPick, label: Div, cx: &mut Context<Self>| {
+            Self::menu_item(cx).gap_2().child(label).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let filter = ColumnFilter::by(pick.criteria());
+                    this.apply_column_filter(Some(filter), window, cx);
+                }),
+            )
+        };
+        let heading = |text: &'static str| {
             div()
                 .px_2()
                 .pt_1()
                 .text_xs()
                 .text_color(colors::muted())
-                .child("Text may use * for any text and ? for one character."),
-        )
+                .child(text)
+        };
+        let mut body = div().flex().flex_col();
+        if c.fills.iter().any(Option::is_some) {
+            body = body.child(heading("Filter by Cell Color"));
+            for &fill in &c.fills {
+                let label = match fill {
+                    Some(_) => div().child(swatch(fill, false)),
+                    None => div().child("No Fill"),
+                };
+                body = body.child(pick(ColorPick::Fill(fill), label, cx));
+            }
+        }
+        if c.fonts.iter().any(Option::is_some) {
+            body = body.child(heading("Filter by Font Color"));
+            for &font in &c.fonts {
+                let label = match font {
+                    Some(_) => div().child(swatch(font, true)),
+                    None => div().child("Automatic"),
+                };
+                body = body.child(pick(ColorPick::Font(font), label, cx));
+            }
+        }
+        if let Some((style, _)) = c.icons.iter().flatten().next().copied() {
+            body = body.child(heading("Filter by Cell Icon"));
+            for icon in &c.icons {
+                let (pick_as, label) = match *icon {
+                    Some((style, index)) => {
+                        let (glyph, color) = style.glyph(usize::from(index));
+                        (
+                            ColorPick::Icon(style, Some(index)),
+                            div().text_color(gpui::rgb(color)).child(glyph),
+                        )
+                    }
+                    None => (ColorPick::Icon(style, None), div().child("No Icon")),
+                };
+                body = body.child(pick(pick_as, label, cx));
+            }
+        }
+        Some(gpui::deferred(
+            gpui::anchored()
+                .position(at)
+                .snap_to_window_with_margin(px(4.))
+                .child(
+                    div()
+                        .id("filter-colors")
+                        .min_w(px(160.))
+                        .max_h(px(PRESETS_MAX_H))
+                        .overflow_y_scroll()
+                        .py_1()
+                        .bg(colors::surface())
+                        .border_1()
+                        .border_color(colors::header_border())
+                        .rounded_md()
+                        .shadow_lg()
+                        .occlude()
+                        .text_sm()
+                        .child(body),
+                ),
+        ))
     }
 
     /// The top (or bottom) so many items or percent.
@@ -1195,12 +1563,15 @@ mod tests {
             pane: Pane::Custom,
             search: TextBuffer::default(),
             field: FilterField::First,
-            first_op: FilterOp::GreaterOrEqual,
+            first_op: CustomOp::GreaterOrEqual,
             first: TextBuffer::new(first.to_owned()),
-            second_on: second.is_some(),
             and: true,
-            second_op: FilterOp::LessOrEqual,
+            second_op: second.map(|_| CustomOp::LessOrEqual),
             second: TextBuffer::new(second.unwrap_or_default().to_owned()),
+            op_list: None,
+            colors: FilterColors::default(),
+            colors_at: None,
+            heading: String::new(),
             top: true,
             percent: false,
             count: TextBuffer::default(),
@@ -1236,6 +1607,60 @@ mod tests {
                 .custom_criteria(system)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn the_custom_autofilters_operators_write_what_excel_writes() {
+        // Excel's Custom AutoFilter wrote these for the operators chosen
+        // (dialogs.xlsx): begins with "ap" is "ap*", ends with "ch" is
+        // "*ch", does not contain "an" is "<>*an*".
+        let cases = [
+            (CustomOp::BeginsWith, "ap", FilterOp::Equal, "ap*"),
+            (CustomOp::EndsWith, "ch", FilterOp::Equal, "*ch"),
+            (CustomOp::NotContains, "an", FilterOp::NotEqual, "*an*"),
+            (CustomOp::NotBeginsWith, "p", FilterOp::NotEqual, "p*"),
+            (CustomOp::Contains, "e", FilterOp::Equal, "*e*"),
+            (CustomOp::NotEndsWith, "y", FilterOp::NotEqual, "*y"),
+            (CustomOp::NotEqual, "p?ar", FilterOp::NotEqual, "p?ar"),
+            (
+                CustomOp::GreaterOrEqual,
+                "70",
+                FilterOp::GreaterOrEqual,
+                "70",
+            ),
+        ];
+        for (op, typed, written, value) in cases {
+            let c = op.condition(typed);
+            assert_eq!((c.op, c.value.as_str()), (written, value), "{op:?}");
+            // Opened again, the dialog shows the operator and what was typed.
+            assert_eq!(CustomOp::of(&c), (op, typed.to_owned()), "{op:?}");
+        }
+        // A wildcard escaped with ~ is the character itself.
+        let c = Condition {
+            op: FilterOp::Equal,
+            value: "5~*".to_owned(),
+        };
+        assert_eq!(CustomOp::of(&c), (CustomOp::Equals, "5~*".to_owned()));
+        assert_eq!(CustomOp::Greater.label(FilterKind::Date), "is after");
+        assert_eq!(
+            CustomOp::Greater.label(FilterKind::Number),
+            "is greater than"
+        );
+        // A blank second operator, or no value for it, is one condition.
+        let mut m = menu(FilterKind::Number, "30", Some(""));
+        m.and = false;
+        let Criteria::Custom { second, .. } = m.custom_criteria(DateSystem::From1900).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(second, None);
+    }
+
+    #[test]
+    fn every_conditions_row_ends_with_custom_filter() {
+        for kind in [FilterKind::Number, FilterKind::Text, FilterKind::Date] {
+            assert_eq!(presets(kind).last().map(|p| p.1), Some(Preset::Custom));
+        }
     }
 
     #[test]

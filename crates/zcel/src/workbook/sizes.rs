@@ -1,0 +1,167 @@
+//! The Row Height and Column Width dialogs (Format > Row > Height…,
+//! Format > Column > Width…): one number, in points or in characters of
+//! the default font, filled in when every selected line has the same
+//! size, as in Excel. The grid does the work (`state/sizes.rs`).
+
+use gpui::{Context, Div, FocusHandle, Window, actions, div, prelude::*, px};
+use zcel_core::{Axis, TextBuffer};
+
+use super::text_input::{Surface, TextTarget};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use crate::state::format_size;
+
+actions!(zcel, [RowHeightDialog, ColumnWidthDialog]);
+
+const DIALOG_W: f32 = 260.;
+const DIALOG_CONTEXT: &str = "SizeDialog";
+
+pub(super) struct SizeDialog {
+    axis: Axis,
+    text: TextBuffer,
+    error: Option<String>,
+}
+
+pub(super) struct SizeUi {
+    pub(super) dialog: Option<SizeDialog>,
+    pub(super) focus: FocusHandle,
+}
+
+impl SizeUi {
+    pub(super) fn new(cx: &gpui::App) -> Self {
+        Self {
+            dialog: None,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        self.dialog.as_mut().map(|d| &mut d.text)
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        self.dialog.as_ref().map(|d| &d.text)
+    }
+}
+
+impl Workbook {
+    pub(super) fn size_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &RowHeightDialog, window, cx| {
+            this.open_size_dialog(Axis::Rows, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ColumnWidthDialog, window, cx| {
+            this.open_size_dialog(Axis::Cols, window, cx);
+        }))
+    }
+
+    fn open_size_dialog(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let size = match axis {
+            Axis::Rows => self.state.selection_row_points(),
+            Axis::Cols => self.state.selection_col_chars(),
+        };
+        let mut text = TextBuffer::new(size.map(format_size).unwrap_or_default());
+        text.select_all();
+        self.size_ui.dialog = Some(SizeDialog {
+            axis,
+            text,
+            error: None,
+        });
+        window.focus(&self.size_ui.focus);
+        cx.notify();
+    }
+
+    fn close_size_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.size_ui.dialog = None;
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    fn confirm_size_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.size_ui.dialog.as_ref() else {
+            return;
+        };
+        let (axis, text) = (d.axis, d.text.text().to_owned());
+        let mut result = Ok(());
+        self.apply(cx, |s| {
+            result = match axis {
+                Axis::Rows => s.set_row_height_text(&text),
+                Axis::Cols => s.set_col_width_text(&text),
+            }
+        });
+        match result {
+            Ok(()) => self.close_size_dialog(window, cx),
+            Err(e) => {
+                if let Some(d) = &mut self.size_ui.dialog {
+                    d.error = Some(e.to_string());
+                    d.text.select_all();
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn render_size_dialog(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let d = self.size_ui.dialog.as_ref()?;
+        let (title, label) = match d.axis {
+            Axis::Rows => ("Row Height", "Row height:"),
+            Axis::Cols => ("Column Width", "Column width:"),
+        };
+        let field = div()
+            .flex_1()
+            .h(px(LINE_H + 2.))
+            .px_1()
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .bg(colors::surface())
+            .border_1()
+            .border_color(colors::accent())
+            .cursor_text()
+            .child(self.text_view(Surface::Field(TextTarget::Size), LINE_H, window, cx));
+        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            .key_context(DIALOG_CONTEXT)
+            .track_focus(&self.size_ui.focus)
+            .child(dialog::title(title))
+            .child(
+                div()
+                    .mt_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().w(px(90.)).child(label))
+                    .child(field),
+            )
+            .children(d.error.clone().map(|e| {
+                div()
+                    .mt_1()
+                    .text_color(colors::error())
+                    .child(gpui::SharedString::from(e))
+            }))
+            .child(div().mt_3().flex().justify_end().gap_2().children([
+                dialog::button("OK", cx, Self::confirm_size_dialog),
+                dialog::button("Cancel", cx, Self::close_size_dialog),
+            ]))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.confirm_size_dialog(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.close_size_dialog(window, cx);
+            }));
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::backdrop(cx, Self::close_size_dialog))
+                .child(self.text_keys(panel, TextTarget::Size, cx)),
+        )
+    }
+}
