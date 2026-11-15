@@ -1553,7 +1553,7 @@ impl Workbook {
     pub(crate) fn shown_value(&self, cell: CellRef) -> Option<Cow<'_, CellValue>> {
         if self.state.show_formulas() {
             let input = self.state.input(cell)?;
-            return Some(Cow::Owned(CellValue::Text(input.to_owned())));
+            return Some(Cow::Owned(CellValue::Text(input.into_owned())));
         }
         let value = self.state.value(cell)?;
         match value {

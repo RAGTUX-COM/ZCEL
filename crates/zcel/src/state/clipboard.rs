@@ -407,7 +407,7 @@ impl GridState {
         let cells: Vec<(CellRef, String)> = book
             .inputs_in(sheet, source)
             .into_iter()
-            .map(|(at, input)| (at, input.to_owned()))
+            .map(|(at, input)| (at, input.into_owned()))
             .collect();
         // Text covers the selection up to its last occupied row and column,
         // so copying whole columns does not produce a million empty lines.
@@ -974,7 +974,7 @@ impl GridState {
     /// left as it was.
     fn combined(&self, at: CellRef, pasted: &str, op: Operation) -> String {
         let Some(CellValue::Number(b)) = CellValue::parse_input(pasted) else {
-            return self.input(at).unwrap_or_default().to_owned();
+            return self.input(at).unwrap_or_default().into_owned();
         };
         let here = self.input(at).unwrap_or_default();
         if let Some(body) = here.strip_prefix('=') {
@@ -984,10 +984,10 @@ impl GridState {
                 zcel_core::fill::number_input(b)
             );
         }
-        match CellValue::parse_input(here) {
+        match CellValue::parse_input(&here) {
             None => zcel_core::fill::number_input(op.apply(0., b)),
             Some(CellValue::Number(a)) => zcel_core::fill::number_input(op.apply(a, b)),
-            Some(_) => here.to_owned(),
+            Some(_) => here.into_owned(),
         }
     }
 
@@ -1168,7 +1168,7 @@ mod tests {
         s.copy(false).unwrap();
         s.select(at("C1"), false);
         s.paste(None);
-        assert_eq!(s.input(at("C2")), Some("=C1*2"));
+        assert_eq!(s.input(at("C2")).as_deref(), Some("=C1*2"));
         assert!(s.style_at(at("C1")).bold);
         assert!(!s.style_at(at("C2")).bold);
         assert_eq!(s.format_at(at("C1")).unwrap().code(), "0.00");
@@ -1373,8 +1373,8 @@ mod tests {
         s.select(at("D1"), false);
         s.try_paste_from(clip.clone(), None, &PasteSpecial::values())
             .unwrap();
-        assert_eq!(s.input(at("D2")), Some("6"));
-        assert_eq!(s.input(at("E1")), Some("x"));
+        assert_eq!(s.input(at("D2")).as_deref(), Some("6"));
+        assert_eq!(s.input(at("E1")).as_deref(), Some("x"));
         assert!(!s.style_at(at("D2")).italic, "values only");
 
         s.select(at("D5"), false);
@@ -1386,8 +1386,12 @@ mod tests {
         s.select(at("G1"), false);
         s.try_paste_from(clip, None, &PasteSpecial::transposed())
             .unwrap();
-        assert_eq!(s.input(at("H1")), Some("=G1*3"), "A2 lands at H1");
-        assert_eq!(s.input(at("G2")), Some("x"));
+        assert_eq!(
+            s.input(at("H1")).as_deref(),
+            Some("=G1*3"),
+            "A2 lands at H1"
+        );
+        assert_eq!(s.input(at("G2")).as_deref(), Some("x"));
         assert!(s.style_at(at("H1")).italic);
     }
 
@@ -1409,9 +1413,13 @@ mod tests {
             ..PasteSpecial::default()
         };
         s.try_paste_from(clip, None, &special).unwrap();
-        assert_eq!(s.input(at("C1")), Some("11"));
-        assert_eq!(s.input(at("C2")), Some("keep"), "blank source skipped");
-        assert_eq!(s.input(at("C3")), Some("=(1+1)+5"));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("11"));
+        assert_eq!(
+            s.input(at("C2")).as_deref(),
+            Some("keep"),
+            "blank source skipped"
+        );
+        assert_eq!(s.input(at("C3")).as_deref(), Some("=(1+1)+5"));
     }
 
     #[test]
@@ -1446,18 +1454,18 @@ mod tests {
         s.select(at("D5"), false);
         s.paste(None);
         assert_eq!(s.input(at("A1")), None);
-        assert_eq!(s.input(at("D5")), Some("1"));
+        assert_eq!(s.input(at("D5")).as_deref(), Some("1"));
         assert_eq!(
-            s.input(at("D6")),
+            s.input(at("D6")).as_deref(),
             Some("=D5+1"),
             "a moved formula follows its moved neighbour"
         );
-        assert_eq!(s.input(at("B1")), Some("=SUM(D5:D6)"));
-        assert_eq!(s.input(at("B2")), Some("=A3"), "untouched");
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=SUM(D5:D6)"));
+        assert_eq!(s.input(at("B2")).as_deref(), Some("=A3"), "untouched");
         assert_eq!(s.value(at("B1")), Some(&CellValue::Number(3.)));
         s.undo();
-        assert_eq!(s.input(at("B1")), Some("=SUM(A1:A2)"));
-        assert_eq!(s.input(at("A2")), Some("=A1+1"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=SUM(A1:A2)"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("=A1+1"));
     }
 
     #[test]
@@ -1473,10 +1481,10 @@ mod tests {
         let second = s.sheet();
         s.select(at("B3"), false);
         s.paste(None);
-        assert_eq!(s.input(at("B3")), Some("=Sheet1!A1*2"));
+        assert_eq!(s.input(at("B3")).as_deref(), Some("=Sheet1!A1*2"));
         assert_eq!(s.value(at("B3")), Some(&CellValue::Number(14.)));
         s.switch_sheet(first);
-        assert_eq!(s.input(at("C1")), Some("=Sheet2!B3"));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("=Sheet2!B3"));
         assert_eq!(s.input(at("A2")), None);
         let _ = second;
     }
@@ -1493,9 +1501,9 @@ mod tests {
         other
             .try_paste_from(Some(foreign), None, &PasteSpecial::default())
             .unwrap();
-        assert_eq!(other.input(at("B2")), Some("=1+1"));
+        assert_eq!(other.input(at("B2")).as_deref(), Some("=1+1"));
         // The cut did not take place in the window that pasted.
-        assert_eq!(s.input(at("A1")), Some("=1+1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=1+1"));
     }
 
     #[test]
@@ -1510,18 +1518,26 @@ mod tests {
         select(&mut s, "A1", "A2");
         s.move_selection(at("D4"), false).unwrap();
         assert_eq!(s.input(at("A1")), None);
-        assert_eq!(s.input(at("D5")), Some("=D4+1"));
-        assert_eq!(s.input(at("C1")), Some("=D5"), "references follow a move");
+        assert_eq!(s.input(at("D5")).as_deref(), Some("=D4+1"));
+        assert_eq!(
+            s.input(at("C1")).as_deref(),
+            Some("=D5"),
+            "references follow a move"
+        );
         assert_eq!(s.selection(), CellRange::new(at("D4"), at("D5")));
         assert_eq!(s.clip_range(), marquee, "the clipboard is untouched");
         s.move_selection(at("F1"), true).unwrap();
-        assert_eq!(s.input(at("D4")), Some("1"), "a copy leaves the source");
-        assert_eq!(s.input(at("F2")), Some("=F1+1"));
+        assert_eq!(
+            s.input(at("D4")).as_deref(),
+            Some("1"),
+            "a copy leaves the source"
+        );
+        assert_eq!(s.input(at("F2")).as_deref(), Some("=F1+1"));
         s.undo();
         assert_eq!(s.input(at("F2")), None);
         s.undo();
-        assert_eq!(s.input(at("A2")), Some("=A1+1"));
-        assert_eq!(s.input(at("C1")), Some("=A2"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("=A1+1"));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("=A2"));
     }
 
     #[test]
@@ -1540,38 +1556,46 @@ mod tests {
         s.toggle_font(FontToggle::Bold);
         s.shift_cells(true, Axis::Rows).unwrap();
         assert_eq!(s.input(at("A2")), None);
-        assert_eq!(s.input(at("A3")), Some("b"));
-        assert_eq!(s.input(at("A4")), Some("c"));
-        assert_eq!(s.input(at("B1")), Some("=A4"), "references follow");
-        assert_eq!(s.input(at("B2")), Some("x"), "other columns stay");
+        assert_eq!(s.input(at("A3")).as_deref(), Some("b"));
+        assert_eq!(s.input(at("A4")).as_deref(), Some("c"));
+        assert_eq!(
+            s.input(at("B1")).as_deref(),
+            Some("=A4"),
+            "references follow"
+        );
+        assert_eq!(
+            s.input(at("B2")).as_deref(),
+            Some("x"),
+            "other columns stay"
+        );
         assert!(s.style_at(at("A3")).bold, "styles move with the cells");
         assert_eq!(s.selection(), CellRange::single(at("A2")));
         s.undo();
-        assert_eq!(s.input(at("A2")), Some("b"));
-        assert_eq!(s.input(at("A3")), Some("c"));
-        assert_eq!(s.input(at("B1")), Some("=A3"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("b"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("c"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=A3"));
         assert!(s.style_at(at("A2")).bold);
 
         // Delete A1 shifting up: b and c move up, the last cell empties.
         s.select(at("A1"), false);
         s.shift_cells(false, Axis::Rows).unwrap();
-        assert_eq!(s.input(at("A1")), Some("b"));
-        assert_eq!(s.input(at("A2")), Some("c"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("b"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("c"));
         assert_eq!(s.input(at("A3")), None);
-        assert_eq!(s.input(at("B1")), Some("=A2"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=A2"));
         s.undo();
-        assert_eq!(s.input(at("A1")), Some("a"));
-        assert_eq!(s.input(at("A3")), Some("c"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("a"));
+        assert_eq!(s.input(at("A3")).as_deref(), Some("c"));
 
         // Shift right and left.
         s.select(at("A1"), false);
         s.shift_cells(true, Axis::Cols).unwrap();
         assert_eq!(s.input(at("A1")), None);
-        assert_eq!(s.input(at("B1")), Some("a"));
-        assert_eq!(s.input(at("C1")), Some("=A3"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("a"));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("=A3"));
         s.shift_cells(false, Axis::Cols).unwrap();
-        assert_eq!(s.input(at("A1")), Some("a"));
-        assert_eq!(s.input(at("B1")), Some("=A3"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("a"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("=A3"));
         assert_eq!(s.input(at("C1")), None);
 
         // Deleting with nothing beyond just clears.
@@ -1581,6 +1605,6 @@ mod tests {
         // Whole rows insert lines.
         s.select_rows(0, false);
         s.shift_cells(true, Axis::Rows).unwrap();
-        assert_eq!(s.input(at("A2")), Some("a"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("a"));
     }
 }

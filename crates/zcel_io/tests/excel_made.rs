@@ -42,17 +42,20 @@ fn reads_an_excel_workbook() {
 
     // Formulas are re-parsed and recalculated, including across sheets and
     // functions Excel stores with a `_xlfn.` prefix.
-    assert_eq!(book.input(budget, at("B4")), Some("=SUM(B2:B3)"));
+    assert_eq!(book.input(budget, at("B4")).as_deref(), Some("=SUM(B2:B3)"));
     assert_eq!(
         book.get(budget, at("B4")),
         Some(&CellValue::Number(1545.75))
     );
     assert_eq!(
-        book.input(budget, at("D1")),
+        book.input(budget, at("D1")).as_deref(),
         Some("='Q1 Data'!A1+'Q1 Data'!A2")
     );
     assert_eq!(shown("D1"), "42");
-    assert_eq!(book.input(budget, at("D2")), Some("=CONCAT(A2,\"!\")"));
+    assert_eq!(
+        book.input(budget, at("D2")).as_deref(),
+        Some("=CONCAT(A2,\"!\")")
+    );
     assert_eq!(shown("D2"), "Rent!");
     assert_eq!(shown("C2"), "2026-12-01");
 
@@ -169,7 +172,7 @@ fn reads_and_keeps_merged_cells() {
     let again = zcel_io::load(&path).unwrap().book;
     assert_eq!(merges(&again), ["A7:D7", "B4:C5"]);
     let first = again.first_sheet();
-    assert_eq!(again.input(first, at("B4")), Some("=SUM(B2:B3)"));
+    assert_eq!(again.input(first, at("B4")).as_deref(), Some("=SUM(B2:B3)"));
     assert_eq!(again.display(first, at("B4")).as_deref(), Some("$1,545.75"));
 }
 

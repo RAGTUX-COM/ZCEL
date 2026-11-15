@@ -495,14 +495,14 @@ mod tests {
 
     fn cell(n: u32) -> Cell {
         Cell {
-            input: n.to_string(),
+            text: n.to_string(),
             content: Content::Value(CellValue::Number(f64::from(n))),
             implicit: None,
         }
     }
 
     fn number(c: &Cell) -> u32 {
-        c.input.parse().unwrap()
+        c.text.parse().unwrap()
     }
 
     /// A small deterministic generator, so failures repeat.

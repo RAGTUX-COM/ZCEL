@@ -620,7 +620,7 @@ impl Book {
         let first = self.input(table.sheet, CellRef::new(data.start.row, col))?;
         let src = first.strip_prefix('=')?;
         (data.start.row..=data.end.row)
-            .all(|row| self.input(table.sheet, CellRef::new(row, col)) == Some(first))
+            .all(|row| self.input(table.sheet, CellRef::new(row, col)).as_deref() == Some(&*first))
             .then(|| src.to_owned())
     }
 
@@ -788,7 +788,7 @@ impl Book {
         let index = (at.col - t.range.start.col) as usize;
         t.columns[index].calculated_formula = Some(src.to_owned());
         let inputs = others
-            .map(|r| (CellRef::new(r, at.col), input.to_owned()))
+            .map(|r| (CellRef::new(r, at.col), input.to_string()))
             .collect();
         Some((t, inputs))
     }
@@ -922,7 +922,8 @@ impl Book {
                 if !any {
                     continue;
                 }
-                let src = cell.input.strip_prefix('=').unwrap_or(&cell.input);
+                let input = cell.input();
+                let src = input.strip_prefix('=').unwrap_or(&input);
                 let new = f(src, data.id, at);
                 if new != src {
                     out.push((data.id, at, format!("={new}")));
@@ -1148,9 +1149,12 @@ mod tests {
         book.set_input(s, at("C2"), "=Table1[@Count]*2").unwrap();
         book.apply(&[(s, at("B1"), "Qty".to_owned())]);
         assert_eq!(book.table_named("Table1").unwrap().columns[1].name, "Qty");
-        assert_eq!(book.input(s, at("D1")), Some("=SUM(Table1[Qty])"));
+        assert_eq!(
+            book.input(s, at("D1")).as_deref(),
+            Some("=SUM(Table1[Qty])")
+        );
         assert_eq!(show(&book, s, "D1"), "9");
-        assert_eq!(book.input(s, at("C2")), Some("=Table1[@Qty]*2"));
+        assert_eq!(book.input(s, at("C2")).as_deref(), Some("=Table1[@Qty]*2"));
         // A repeated name is made unique, a blank one named for its place.
         book.apply(&[(s, at("B1"), "name".to_owned())]);
         assert_eq!(show(&book, s, "B1"), "name2");

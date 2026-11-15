@@ -506,29 +506,29 @@ mod tests {
         s.type_text("9");
         assert!(s.editor().is_none());
         assert_eq!(s.take_refusal().as_deref(), Some(LOCKED));
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         // Delete, paste, fill and clearing put the cells back.
         s.select(at("A1"), false);
         s.select(at("A2"), true);
         s.delete();
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         assert!(s.take_refusal().is_some());
         s.select(at("B1"), false);
         s.copy(false);
         s.select(at("A1"), false);
         s.paste(None);
-        assert_eq!(s.input(at("A1")), Some("1"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("1"));
         assert!(s.take_refusal().is_some());
         s.select(at("A1"), false);
         s.select(at("A2"), true);
         s.fill_down();
-        assert_eq!(s.input(at("A2")), Some("2"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("2"));
         assert!(s.take_refusal().is_some());
         // Unlocked cells take edits.
         s.select(at("B1"), false);
         s.type_text("z");
         s.confirm(true);
-        assert_eq!(s.input(at("B1")), Some("z"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("z"));
         assert_eq!(s.take_refusal(), None);
         // A paste that reaches a locked cell is refused as a whole.
         s.select(at("B1"), false);
@@ -537,7 +537,7 @@ mod tests {
         s.select(at("A5"), false);
         s.paste(None);
         assert_eq!(s.input(at("A5")), None);
-        assert_eq!(s.input(at("B1")), Some("z"));
+        assert_eq!(s.input(at("B1")).as_deref(), Some("z"));
     }
 
     #[test]
@@ -551,7 +551,11 @@ mod tests {
         assert!(!s.style_at(at("B1")).bold, "formatting is not allowed");
         assert_eq!(s.take_refusal().as_deref(), Some(FORMAT));
         assert!(s.insert_lines(Axis::Rows).is_ok());
-        assert_eq!(s.input(at("A1")), Some("1"), "the row insert was put back");
+        assert_eq!(
+            s.input(at("A1")).as_deref(),
+            Some("1"),
+            "the row insert was put back"
+        );
         assert_eq!(s.take_refusal().as_deref(), Some(INSERT_ROWS));
         // Unprotected with the password, then protected allowing more.
         assert!(s.unprotect_sheet("PW").is_err());
@@ -739,12 +743,12 @@ mod tests {
         s.unlock_range("one").unwrap();
         assert_eq!(s.editor().map(|e| e.buffer.text()), Some("5"));
         s.confirm(true);
-        assert_eq!(s.input(at("A1")), Some("5"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("5"));
         // Every range of the sheet under that password is open now.
         s.select(at("C2"), false);
         s.type_text("7");
         s.confirm(true);
-        assert_eq!(s.input(at("C2")), Some("7"));
+        assert_eq!(s.input(at("C2")).as_deref(), Some("7"));
         assert_eq!(s.take_unlock_request(), None);
         // A paste into a locked range asks too, and does nothing; locked
         // cells outside any range are refused as before.
@@ -752,7 +756,7 @@ mod tests {
         s.protect_sheet(SheetProtection::default(), "");
         s.select(at("C2"), false);
         s.delete();
-        assert_eq!(s.input(at("C2")), Some("7"));
+        assert_eq!(s.input(at("C2")).as_deref(), Some("7"));
         assert_eq!(s.take_unlock_request().as_deref(), Some("Same"));
         s.cancel_unlock();
         s.select(at("B1"), false);

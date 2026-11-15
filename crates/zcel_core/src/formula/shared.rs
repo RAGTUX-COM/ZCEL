@@ -8,9 +8,11 @@ use super::parse::{parse_with, shift_references_checked};
 use super::{Expr, SheetLookup};
 use crate::{CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId};
 
-/// A formula's tree with what moves in it when it is copied.
-#[derive(Debug)]
+/// A formula's text and tree, with what moves in them when it is copied.
+#[derive(Debug, Clone)]
 pub struct SharedTree {
+    /// The formula's text, without its `=`.
+    text: Box<str>,
     expr: Expr,
     /// For each row and column number in the tree's references, in the
     /// order [`visit`] meets them, whether a copy moves it (it was written
@@ -101,6 +103,7 @@ impl SharedTree {
             let mut reads = Vec::new();
             collect_reads(&expr, &moves, &mut 0, true, &mut reads);
             let tree = Self {
+                text: src.into(),
                 expr: expr.clone(),
                 moves,
                 reads: reads.into(),
@@ -110,6 +113,31 @@ impl SharedTree {
             }
         }
         None
+    }
+
+    /// The formula's own text, without its `=`.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The text of the copy `(rows, cols)` away: what copying the formula
+    /// there writes (see [`super::shift_references`]), the formula's own
+    /// text as it was for no move at all. `None` when a reference would
+    /// leave the sheet.
+    pub fn text_at(&self, rows: i64, cols: i64) -> Option<std::borrow::Cow<'_, str>> {
+        if (rows, cols) == (0, 0) {
+            return Some(std::borrow::Cow::Borrowed(&self.text));
+        }
+        shift_references_checked(&self.text, rows, cols).map(std::borrow::Cow::Owned)
+    }
+
+    /// The same tree for the formula's text written anew, as renaming a
+    /// sheet it names writes it; what it reads is unchanged.
+    pub fn with_text(&self, text: &str) -> Self {
+        Self {
+            text: text.into(),
+            ..self.clone()
+        }
     }
 
     /// The tree of the formula itself.

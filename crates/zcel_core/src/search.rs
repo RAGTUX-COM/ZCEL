@@ -143,7 +143,7 @@ impl Search {
     /// The text of a cell this search reads.
     fn cell_text<'a>(&self, book: &'a Book, sheet: SheetId, at: CellRef) -> Option<Cow<'a, str>> {
         match self.options.look_in {
-            LookIn::Formulas => book.input(sheet, at).map(Cow::Borrowed),
+            LookIn::Formulas => book.input(sheet, at),
             LookIn::Values => book.display(sheet, at).map(Cow::Owned),
         }
     }
@@ -239,7 +239,7 @@ impl Search {
         at: CellRef,
         with: &str,
     ) -> Option<Result<String, FormulaError>> {
-        let new = self.replace(book.input(sheet, at)?, with)?;
+        let new = self.replace(&book.input(sheet, at)?, with)?;
         Some(match new.strip_prefix('=') {
             Some(src) => book.check_formula(src).map(|()| new),
             None => Ok(new),
@@ -260,7 +260,7 @@ impl Search {
         for found in replacing.find_all(book, within) {
             let (sheet, at) = (found.sheet, found.at);
             match replacing.replacement(book, sheet, at, with) {
-                Some(Ok(new)) if Some(new.as_str()) != book.input(sheet, at) => {
+                Some(Ok(new)) if Some(new.as_str()) != book.input(sheet, at).as_deref() => {
                     out.edits.push((sheet, at, new));
                 }
                 Some(Err(_)) => out.invalid.push(found),

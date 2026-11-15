@@ -33,6 +33,14 @@ pub(super) struct Copied {
 }
 
 impl Copied {
+    /// The formula's text, without its `=`.
+    pub(super) fn text(&self) -> Cow<'_, str> {
+        let (rows, cols) = self.offset;
+        self.tree
+            .text_at(rows.into(), cols.into())
+            .expect("a copy's references were checked to stay on the sheet")
+    }
+
     /// The formula's own tree.
     pub(super) fn expr(&self) -> Cow<'_, Expr> {
         match self.offset {
@@ -141,23 +149,26 @@ impl Book {
             let Some(cell) = self.cell(from) else {
                 continue;
             };
+            // A copy's text is what copying its tree's formula there
+            // writes, so the cell's must be that too.
             let (tree, offset) = match &cell.content {
-                Content::Copy(c) => (Some(c.tree.clone()), c.offset),
-                Content::Formula(f) if f.fixed.is_none() => (None, (0, 0)),
-                _ => continue,
-            };
-            let Some(from_src) = cell.input.strip_prefix('=') else {
-                continue;
-            };
-            if !formula::may_be_copy(from_src, src)
-                || formula::shift_references_checked(from_src, rows.into(), cols.into()).as_deref()
-                    != Some(src)
-            {
-                continue;
-            }
-            let tree = match tree {
-                Some(tree) => tree,
-                None => {
+                Content::Copy(c) => {
+                    let offset = (c.offset.0 + rows, c.offset.1 + cols);
+                    let text = c.tree.text_at(offset.0.into(), offset.1.into());
+                    if !formula::may_be_copy(c.tree.text(), src) || text.as_deref() != Some(src) {
+                        continue;
+                    }
+                    (c.tree.clone(), offset)
+                }
+                Content::Formula(f) if f.fixed.is_none() => {
+                    let Some(from_src) = cell.text.strip_prefix('=') else {
+                        continue;
+                    };
+                    let text =
+                        formula::shift_references_checked(from_src, rows.into(), cols.into());
+                    if !formula::may_be_copy(from_src, src) || text.as_deref() != Some(src) {
+                        continue;
+                    }
                     let Some(tree) = SharedTree::new(from_src, &|name| self.sheet_by_name(name))
                     else {
                         continue;
@@ -169,10 +180,10 @@ impl Book {
                     }
                     let tree = Arc::new(tree);
                     self.start_sharing(from, tree.clone());
-                    tree
+                    (tree, (rows, cols))
                 }
+                _ => continue,
             };
-            let offset = (offset.0 + rows, offset.1 + cols);
             // Copies stay on the sheet, since the text did.
             tree.at(offset.0.into(), offset.1.into())?;
             return Some(Copied {
@@ -199,7 +210,7 @@ impl Book {
         if f.fixed.is_some() {
             return None;
         }
-        let input = cell.input.clone();
+        let input = cell.text.clone();
         let mut copy = self.copy_of_neighbour(addr, &input)?;
         let cell = self.cell_mut(addr)?;
         let Content::Formula(f) = &mut cell.content else {
@@ -208,6 +219,7 @@ impl Book {
         copy.value = std::mem::replace(&mut f.value, CellValue::Number(0.));
         let (tree, offset) = (copy.tree.clone(), copy.offset);
         cell.content = Content::Copy(Box::new(copy));
+        cell.text = String::new();
         Some((addr, tree, offset))
     }
 
@@ -228,7 +240,13 @@ impl Book {
             value,
         };
         debug_assert_eq!(copy.deps(addr.sheet), deps, "a copy reads the same");
+        debug_assert_eq!(
+            format!("={}", copy.text()),
+            cell.text,
+            "a copy reads the same"
+        );
         cell.content = Content::Copy(Box::new(copy));
+        cell.text = String::new();
         // Linked now through its run rather than its references.
         self.unlink(addr, &deps);
         self.join_run(addr, &tree, (0, 0));
@@ -326,7 +344,8 @@ pub(super) mod tests {
                     let Some(f) = cell.formula() else {
                         continue;
                     };
-                    let src = cell.input.strip_prefix('=').expect("a formula");
+                    let input = cell.input();
+                    let src = input.strip_prefix('=').expect("a formula");
                     let parsed =
                         formula::parse_with(src, &|n| self.shared.sheet_by_name(n)).unwrap();
                     assert_eq!(*f.expr(), parsed, "{context}: {at} {src}");
@@ -481,6 +500,42 @@ pub(super) mod tests {
         twins.run(|book| book.set_input(S, at("D2"), "=A2*B2+C2").unwrap());
         twins.check("D2 typed again");
         assert_eq!(copies(&twins.shared, S), 37);
+    }
+
+    #[test]
+    fn copies_keep_the_text_they_were_given() {
+        let mut twins = sheet_with_filled_columns();
+        // Typed in lower case and with spaces; its copies are written as
+        // the fill handle writes them.
+        let cells: Vec<(CellRef, String)> = (1..=6)
+            .map(|r| {
+                let text = match r {
+                    1 => "=a1 * b1 + $c$1".to_owned(),
+                    r => format!("=A{r} * B{r} + $C$1"),
+                };
+                (at(&format!("H{r}")), text)
+            })
+            .collect();
+        twins.fill(S, &cells);
+        twins.check("typed");
+        assert_eq!(
+            twins.shared.input(S, at("H1")).as_deref(),
+            Some("=a1 * b1 + $c$1")
+        );
+        assert_eq!(
+            twins.shared.input(S, at("H6")).as_deref(),
+            Some("=A6 * B6 + $C$1")
+        );
+        assert_eq!(copies(&twins.shared, S), 46);
+        // Written again from below, the first is no longer the text the
+        // tree was made from, so it keeps its own.
+        twins.run(|book| book.clear_range(S, CellRange::single(at("H1"))));
+        twins.fill(S, &[(at("H1"), "=A1 * B1 + $C$1".to_owned())]);
+        twins.check("written again");
+        assert_eq!(
+            twins.shared.input(S, at("H1")).as_deref(),
+            Some("=A1 * B1 + $C$1")
+        );
     }
 
     #[test]

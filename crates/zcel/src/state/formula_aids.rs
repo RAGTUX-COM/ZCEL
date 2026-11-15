@@ -319,7 +319,7 @@ mod tests {
         s.type_text("r");
         assert_eq!(s.editor().unwrap().buffer.text(), "apricots");
         s.confirm(true);
-        assert_eq!(s.input(at("A5")), Some("apricots"));
+        assert_eq!(s.input(at("A5")).as_deref(), Some("apricots"));
         // Numbers and formulas are not completed; a gap ends the run.
         s.select(at("A6"), false);
         s.type_text("4");
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(s.formula_text(), "=1+Sheet2!B2:B3");
         s.confirm(true);
         assert_eq!(s.sheet(), first);
-        assert_eq!(s.input(at("A1")), Some("=1+Sheet2!B2:B3"));
+        assert_eq!(s.input(at("A1")).as_deref(), Some("=1+Sheet2!B2:B3"));
         assert_eq!(s.value(at("A1")), Some(&CellValue::Number(6.)));
         assert_eq!(s.active(), at("A2"));
         assert!(!s.editing_away());
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(s.sheet(), second);
         assert!(s.editor().is_none());
         s.switch_sheet(first);
-        assert_eq!(s.input(at("A2")), Some("hello"));
+        assert_eq!(s.input(at("A2")).as_deref(), Some("hello"));
     }
 
     #[test]
@@ -395,7 +395,10 @@ mod tests {
         s.type_text("=SUMME(1,5;{1.2};WAHR;\"a;b\")");
         assert!(s.commit());
         // Cells keep the invariant form, which is what files save.
-        assert_eq!(s.input(at("A1")), Some("=SUM(1.5,{1,2},TRUE,\"a;b\")"));
+        assert_eq!(
+            s.input(at("A1")).as_deref(),
+            Some("=SUM(1.5,{1,2},TRUE,\"a;b\")")
+        );
         assert_eq!(s.formula_text(), "=SUMME(1,5;{1.2};WAHR;\"a;b\")");
         s.begin_edit();
         assert_eq!(
@@ -435,12 +438,12 @@ mod tests {
         s.select(at("C2"), true);
         s.type_text("=ZEILE(A1)*1,5");
         s.confirm_all();
-        assert_eq!(s.input(at("C2")), Some("=ROW(A2)*1.5"));
+        assert_eq!(s.input(at("C2")).as_deref(), Some("=ROW(A2)*1.5"));
         s.select(at("D1"), false);
         s.select(at("D2"), true);
         s.type_text("=MTRANS({1.2})");
         s.confirm_array();
-        assert_eq!(s.input(at("D1")), Some("=TRANSPOSE({1,2})"));
+        assert_eq!(s.input(at("D1")).as_deref(), Some("=TRANSPOSE({1,2})"));
         s.select(at("D1"), false);
         assert_eq!(s.formula_text(), "{=MTRANS({1.2})}");
 
@@ -467,7 +470,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let sheet = loaded.book.first_visible_sheet();
         assert_eq!(
-            loaded.book.input(sheet, at("A1")),
+            loaded.book.input(sheet, at("A1")).as_deref(),
             Some("=IF(TRUE,COUNTIF(B1:B3,\">0,5\"),{1,2;3,4})")
         );
     }

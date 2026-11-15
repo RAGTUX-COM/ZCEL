@@ -82,7 +82,7 @@ mod tests {
         book.load_value(sheet, at("A4"), "TRUE", CellValue::Bool(true));
         book.apply_inputs(&[(sheet, at("B1"), CellInput::Typed("=A1*3+A2".into()))]);
         assert_eq!(book.get(sheet, at("A2")), Some(&CellValue::Number(0.3)));
-        assert_eq!(book.input(sheet, at("A3")), Some("'=x"));
+        assert_eq!(book.input(sheet, at("A3")).as_deref(), Some("'=x"));
         assert_eq!(book.get(sheet, at("B1")), Some(&CellValue::Number(6.3)));
         assert_eq!(book.format_at(sheet, at("A1")), None);
     }

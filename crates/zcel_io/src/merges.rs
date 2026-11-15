@@ -110,8 +110,8 @@ mod tests {
         let (one, two) = (again.first_sheet(), again.sheet_by_name("Other").unwrap());
         assert_eq!(sorted(&again, one), ["A1:D1", "C3:D6"]);
         assert_eq!(sorted(&again, two), ["B2:B3"]);
-        assert_eq!(again.input(one, at("A1")), Some("Title"));
-        assert_eq!(again.input(one, at("C3")), Some("=1+1"));
+        assert_eq!(again.input(one, at("A1")).as_deref(), Some("Title"));
+        assert_eq!(again.input(one, at("C3")).as_deref(), Some("=1+1"));
         assert_eq!(again.len(one), 2, "the other merged cells stay empty");
         assert_eq!(again.style_at(one, at("A1")).h_align, HAlign::Center);
         assert_eq!(again.style_at(one, at("C4")), CellStyle::default());

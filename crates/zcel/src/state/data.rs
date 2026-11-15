@@ -433,7 +433,7 @@ mod tests {
         s.sort_by_active(true).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
         assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
-        assert_eq!(s.input(at("E9")), Some("elsewhere"));
+        assert_eq!(s.input(at("E9")).as_deref(), Some("elsewhere"));
 
         // By text, the headings are still found from the other column.
         s.select(at("B3"), false);

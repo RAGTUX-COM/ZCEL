@@ -478,7 +478,7 @@ mod tests {
         assert_eq!(book.spill_range(s, at("D4")), Some(block));
         assert!(!book.is_array_formula(s, at("C1")) || true);
         // Its input is the formula; the block is kept through undo.
-        assert_eq!(book.input(s, at("C1")), Some("=A1:A3*2"));
+        assert_eq!(book.input(s, at("C1")).as_deref(), Some("=A1:A3*2"));
         let redo = book.apply_inputs(&before);
         assert_eq!(book.fixed_array(s, at("C1")), None);
         assert_eq!(shown(&book, "C4"), "x");
@@ -623,7 +623,10 @@ mod tests {
         book.set_input(s, at("A3"), "").unwrap();
         book.set_input(other, at("A1"), "=SUM(Sheet1!A1#)").unwrap();
         assert_eq!(show(&book, other, "A1"), "15");
-        assert_eq!(book.input(other, at("A1")), Some("=SUM(Sheet1!A1#)"));
+        assert_eq!(
+            book.input(other, at("A1")).as_deref(),
+            Some("=SUM(Sheet1!A1#)")
+        );
     }
 
     #[test]

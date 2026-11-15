@@ -1744,13 +1744,16 @@ mod tests {
         let book = load(&path).unwrap().book;
         let s = book.first_sheet();
 
-        assert_eq!(book.input(s, at("A2")), Some("Apples, red"));
+        assert_eq!(book.input(s, at("A2")).as_deref(), Some("Apples, red"));
         assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(3.0)));
         // Formulas come back upper-cased, and are recalculated on load.
-        assert_eq!(book.input(s, at("C2")), Some("=B2*2"));
+        assert_eq!(book.input(s, at("C2")).as_deref(), Some("=B2*2"));
         assert_eq!(book.get(s, at("C2")), Some(&CellValue::Number(6.0)));
-        assert_eq!(book.input(s, at("D2")), Some("=CONCAT(A2, \"!\")"));
-        assert_eq!(book.input(s, at("A3")), Some("'007"));
+        assert_eq!(
+            book.input(s, at("D2")).as_deref(),
+            Some("=CONCAT(A2, \"!\")")
+        );
+        assert_eq!(book.input(s, at("A3")).as_deref(), Some("'007"));
         assert_eq!(book.get(s, at("B3")), Some(&CellValue::Bool(true)));
         assert_eq!(
             book.get(s, at("C3")),
@@ -1951,7 +1954,7 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
         assert_eq!(
-            loaded.input(s, at("C1")),
+            loaded.input(s, at("C1")).as_deref(),
             Some("=XLOOKUP(\"x\", A1:A2, B1:B2)")
         );
         assert_eq!(loaded.display(s, at("C1")).as_deref(), Some("7"));
@@ -2010,9 +2013,12 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let ls = loaded.first_sheet();
         let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
-        assert_eq!(loaded.input(ls, at("B1")), Some("=SORT(A1:A3, 1, -1)"));
-        assert_eq!(loaded.input(ls, at("C1")), Some("=SUM(B1#)"));
-        assert_eq!(loaded.input(ls, at("D1")), Some("={1,2;3,4}"));
+        assert_eq!(
+            loaded.input(ls, at("B1")).as_deref(),
+            Some("=SORT(A1:A3, 1, -1)")
+        );
+        assert_eq!(loaded.input(ls, at("C1")).as_deref(), Some("=SUM(B1#)"));
+        assert_eq!(loaded.input(ls, at("D1")).as_deref(), Some("={1,2;3,4}"));
         assert_eq!(loaded.input(ls, at("B2")), None, "spilled, not stored");
         assert_eq!(
             loaded.spill_range(ls, at("B2")),
@@ -2085,7 +2091,7 @@ mod tests {
         let loaded = load(&path).unwrap().book;
         let ls = loaded.first_sheet();
         for (cell, input) in formulas {
-            assert_eq!(loaded.input(ls, at(cell)), Some(input), "{cell}");
+            assert_eq!(loaded.input(ls, at(cell)).as_deref(), Some(input), "{cell}");
         }
         let show = |cell: &str| loaded.display(ls, at(cell)).unwrap_or_default();
         for (cell, want) in [
@@ -2173,7 +2179,7 @@ mod tests {
         let ls = loaded.first_sheet();
         for (row, src) in (1..).zip(formulas) {
             let cell = at(&format!("B{row}"));
-            assert_eq!(loaded.input(ls, cell), Some(src));
+            assert_eq!(loaded.input(ls, cell).as_deref(), Some(src));
             assert_eq!(loaded.display(ls, cell), book.display(s, cell), "{src}");
         }
     }
@@ -2202,7 +2208,7 @@ mod tests {
         assert_eq!(names, ["Summary", "Raw data"]);
         let summary = loaded.first_sheet();
         assert_eq!(
-            loaded.input(summary, at("A1")),
+            loaded.input(summary, at("A1")).as_deref(),
             Some("=SUM('Raw data'!A1:A2)")
         );
         assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("12"));
@@ -2252,7 +2258,10 @@ mod tests {
         let summary = loaded.first_sheet();
         let data = loaded.sheet_by_name("Q1 Data").unwrap();
         // Names keep their case in formulas; functions are upper-cased.
-        assert_eq!(loaded.input(summary, at("A1")), Some("=SUM(Sales)*Rate"));
+        assert_eq!(
+            loaded.input(summary, at("A1")).as_deref(),
+            Some("=SUM(Sales)*Rate")
+        );
         assert_eq!(loaded.display(summary, at("A1")).as_deref(), Some("24"));
         assert_eq!(loaded.display(data, at("C1")).as_deref(), Some("6"));
         assert_eq!(
@@ -2359,7 +2368,7 @@ mod tests {
             .map(|&s| (loaded.show_gridlines(s), loaded.show_formulas(s)))
             .collect();
         assert_eq!(views, [(true, false), (false, false), (true, true)]);
-        assert_eq!(loaded.input(ids[2], at("A1")), Some("=1+1"));
+        assert_eq!(loaded.input(ids[2], at("A1")).as_deref(), Some("=1+1"));
     }
 
     #[test]
@@ -2459,7 +2468,7 @@ mod tests {
         );
         assert_eq!(book.get(s, at("A2")), Some(&CellValue::Number(42.)));
         assert_eq!(link("B4"), Some(tipped), "a range keeps all its cells");
-        assert_eq!(book.input(s, at("A3")), Some("=A2*2"));
+        assert_eq!(book.input(s, at("A3")).as_deref(), Some("=A2*2"));
         assert_eq!(
             link("A5"),
             None,
@@ -2783,7 +2792,11 @@ mod tests {
         let book = read_csv("x;y\n007;0.5\n").unwrap();
         let s = book.first_sheet();
         assert_eq!(book.get(s, at("A2")), Some(&CellValue::Text("007".into())));
-        assert_eq!(book.input(s, at("A2")), Some("'007"), "leading zeros stay");
+        assert_eq!(
+            book.input(s, at("A2")).as_deref(),
+            Some("'007"),
+            "leading zeros stay"
+        );
         assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(0.5)));
 
         assert_eq!(decode_text(b"\xEF\xBB\xBFa,b"), "a,b");
@@ -2885,18 +2898,18 @@ mod tests {
         let loaded = load(&path).unwrap();
         let (book, s) = (&loaded.book, loaded.book.first_sheet());
         assert_eq!(book.sheet_name(s), "Data");
-        assert_eq!(book.input(s, at("A1")), Some("Qty"));
-        assert_eq!(book.input(s, at("B1")), Some("Unit price"));
+        assert_eq!(book.input(s, at("A1")).as_deref(), Some("Qty"));
+        assert_eq!(book.input(s, at("B1")).as_deref(), Some("Unit price"));
         for (cell, formula, value) in [
             ("C2", "=A2*B2", 10.),
             ("C3", "=A3*B3", 15.),
             ("C4", "=A4*B4", 20.),
         ] {
-            assert_eq!(book.input(s, at(cell)), Some(formula), "{cell}");
+            assert_eq!(book.input(s, at(cell)).as_deref(), Some(formula), "{cell}");
             assert_eq!(book.get(s, at(cell)), Some(&CellValue::Number(value)));
         }
         // A date is its serial, shown through its cell's format.
-        assert_eq!(book.input(s, at("A6")), Some("45000.5"));
+        assert_eq!(book.input(s, at("A6")).as_deref(), Some("45000.5"));
         assert_eq!(book.get(s, at("A6")), Some(&CellValue::Number(45000.5)));
         assert_eq!(
             book.format_at(s, at("A6")).map(|f| f.code()),

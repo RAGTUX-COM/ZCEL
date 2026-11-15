@@ -221,6 +221,16 @@ impl Runs {
             .map(|(_, id)| *id)
     }
 
+    /// Has the runs of each tree in `renamed` (by its address) take the
+    /// tree written anew in its place, as their copies did.
+    pub(super) fn retree(&mut self, renamed: &FastMap<usize, Arc<SharedTree>>) {
+        for run in self.runs.values_mut() {
+            if let Some(tree) = renamed.get(&(Arc::as_ptr(&run.tree) as usize)) {
+                run.tree = tree.clone();
+            }
+        }
+    }
+
     fn key(run: &Run) -> (SheetId, u32, u32) {
         match run.way {
             Way::Down => (run.sheet, run.first.col, run.first.row),

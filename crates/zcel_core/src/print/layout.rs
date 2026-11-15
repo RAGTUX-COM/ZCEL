@@ -618,7 +618,7 @@ impl Painter<'_> {
             return self
                 .book
                 .input(self.sheet, at)
-                .map(|i| CellValue::Text(i.to_owned()));
+                .map(|i| CellValue::Text(i.into_owned()));
         }
         let value = self.book.get(self.sheet, at)?;
         Some(match value {

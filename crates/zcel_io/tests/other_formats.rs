@@ -105,5 +105,5 @@ fn an_ods_file_reads_its_cells_and_formulas() {
     assert_eq!(book.get(s, at("A1")), Some(&CellValue::Text("Item".into())));
     assert_eq!(book.get(s, at("B1")), Some(&CellValue::Number(5.)));
     assert_eq!(book.get(s, at("B2")), Some(&CellValue::Number(10.)));
-    assert_eq!(book.input(s, at("B2")), Some("=B1*2"));
+    assert_eq!(book.input(s, at("B2")).as_deref(), Some("=B1*2"));
 }
