@@ -26,6 +26,10 @@
 //!   `converting_to_a_range_writes_what_excel_writes` in the app's
 //!   `state/tables.rs` compares them with zcel's Convert to Range.
 //!
+//! - `protection.xlsx`: editable ranges under passwords of their own and
+//!   none, and a sheet where only unlocked cells may be selected, from
+//!   `tools/oracle/windows/make-protection.ps1`.
+//!
 //! All but the threads and tables are compared with zcel here, in every
 //! test run. The last
 //! test is ignored: it writes files for Excel to open into
@@ -39,8 +43,8 @@ use std::sync::Arc;
 
 use zcel_core::chart::{AxisField, AxisPart, Chart, ChartType, SeriesPart, automatic_color};
 use zcel_core::{
-    Anchor, Book, CellRange, CellRef, DrawingKind, Follows, Marker, Note, PivotLayout,
-    PivotSubtotals,
+    Anchor, Axis, Book, CellRange, CellRef, DrawingKind, Follows, LineEdit, Marker, Note,
+    PasswordHash, PivotLayout, PivotSubtotals,
 };
 
 fn fixtures() -> PathBuf {
@@ -899,6 +903,55 @@ fn chart_edits_match_excel() {
     }
 }
 
+/// Excel's editable ranges and their passwords, and its sheet on which
+/// only unlocked cells may be selected.
+#[test]
+fn excels_range_passwords_are_read_and_open_their_ranges() {
+    let mut book = zcel_io::load(&fixtures().join("protection.xlsx"))
+        .unwrap()
+        .book;
+    let s = book.sheet_by_name("Ranges").unwrap();
+    let ranges = book.protected_ranges(s);
+    let named: Vec<(&str, String, bool)> = ranges
+        .iter()
+        .map(|r| {
+            (
+                r.name.as_str(),
+                r.ranges[0].to_string(),
+                r.password.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("One", "A1:A3".to_owned(), true),
+            ("Same", "C1:C3".to_owned(), true),
+            ("Two", "E1:E3".to_owned(), true),
+            ("Open", "G1:G3".to_owned(), false),
+        ]
+    );
+    // Excel's SHA-512 hashes, salted and spun 100,000 times.
+    assert_eq!(
+        ranges[0].password.as_ref().unwrap().verify("one"),
+        Some(true)
+    );
+    assert_eq!(
+        ranges[2].password.as_ref().unwrap().verify("one"),
+        Some(false)
+    );
+    assert!(book.cell_locked(s, at("A1")) && !book.cell_locked(s, at("G2")));
+    assert!(!book.cell_locked(s, at("B2")), "B2 is unlocked");
+    assert_eq!(book.range_to_unlock(s, at("C2")), Some("Same"));
+    // As in Excel, "one" opens both ranges under it, and only those.
+    assert_eq!(book.unlock_ranges(s, "one"), Some(2));
+    assert!(!book.cell_locked(s, at("A1")) && !book.cell_locked(s, at("C3")));
+    assert!(book.cell_locked(s, at("E1")));
+    let select = book.sheet_by_name("Select").unwrap();
+    let p = book.active_protection(select).unwrap();
+    assert!(!p.select_locked_cells && p.select_unlocked_cells);
+}
+
 #[test]
 #[ignore = "writes files under ZCEL_ORACLE_DIR"]
 fn write_files_for_excel() {
@@ -1218,5 +1271,17 @@ fn write_files_for_excel() {
         book.define_name(&name, scope, &definition).unwrap();
     }
     zcel_io::save_as(&book, data, &out.join("table-unlisted.xlsx"), Some(&source)).unwrap();
+
+    // Excel's editable ranges moved by two rows inserted above them, the
+    // range under "two" now kept under the legacy 16-bit hash.
+    let source = fixtures().join("protection.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let s = book.sheet_by_name("Ranges").unwrap();
+    book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 2))
+        .unwrap();
+    let mut ranges = book.protected_ranges(s).to_vec();
+    ranges[2].password = Some(PasswordHash::legacy("two"));
+    book.set_protected_ranges(s, ranges);
+    zcel_io::save_as(&book, s, &out.join("protection-moved.xlsx"), Some(&source)).unwrap();
     println!("wrote {}", out.display());
 }

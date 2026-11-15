@@ -33,6 +33,9 @@ enum Kind {
     UnprotectSheet,
     ProtectWorkbook,
     UnprotectWorkbook,
+    /// The password of an editable range, asked for when one of its cells
+    /// is changed.
+    UnlockRange,
 }
 
 impl Kind {
@@ -181,8 +184,22 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Asks for an editable range's password when the grid wants it.
+    pub(super) fn ask_range_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.take_unlock_request().is_some() {
+            self.open_protection(Kind::UnlockRange, window, cx);
+            if self.protection.dialog.is_none() {
+                self.state.cancel_unlock();
+            }
+        }
+    }
+
     fn close_protection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.protection.dialog = None;
+        if let Some(d) = self.protection.dialog.take()
+            && d.kind == Kind::UnlockRange
+        {
+            self.state.cancel_unlock();
+        }
         window.focus(&self.focus);
         cx.notify();
     }
@@ -212,9 +229,14 @@ impl Workbook {
             Kind::UnprotectSheet => result = s.unprotect_sheet(&password),
             Kind::ProtectWorkbook => s.protect_workbook(&password),
             Kind::UnprotectWorkbook => result = s.unprotect_workbook(&password),
+            Kind::UnlockRange => result = s.unlock_range(&password),
         });
         match result {
-            Ok(()) => self.close_protection(window, cx),
+            Ok(()) => {
+                // What asked for the password has carried on.
+                self.protection.dialog = None;
+                self.close_protection(window, cx);
+            }
             Err(e) => self.edit_protection(cx, |d| d.error = Some(e.to_owned())),
         }
     }
@@ -269,6 +291,7 @@ impl Workbook {
             Kind::UnprotectSheet => "Unprotect Sheet",
             Kind::ProtectWorkbook => "Protect Workbook",
             Kind::UnprotectWorkbook => "Unprotect Workbook",
+            Kind::UnlockRange => "Unlock Range",
         };
         let row = |label: &'static str, field: Div| {
             div()
@@ -283,6 +306,13 @@ impl Workbook {
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.protection.focus)
             .child(dialog::title(title))
+            .when(d.kind == Kind::UnlockRange, |panel| {
+                panel.child(
+                    div()
+                        .mt_2()
+                        .child("A cell you are trying to change is password protected."),
+                )
+            })
             .child(row(
                 if d.kind.confirms() {
                     "Password (optional)"

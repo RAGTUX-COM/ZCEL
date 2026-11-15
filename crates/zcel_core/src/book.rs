@@ -466,6 +466,7 @@ struct Layout {
     notes: BTreeMap<CellRef, Note>,
     conditional: Indexed<ConditionalRule>,
     page: Option<Box<crate::print::PageSetup>>,
+    protected_ranges: Vec<protection::ProtectedRange>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -1615,6 +1616,7 @@ impl Book {
             notes: grid.notes.clone(),
             conditional: grid.conditional.clone(),
             page: grid.page.clone(),
+            protected_ranges: grid.protected_ranges.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -1688,6 +1690,7 @@ impl Book {
             grid.notes = layout.notes;
             grid.conditional = layout.conditional;
             grid.page = layout.page;
+            grid.protected_ranges = layout.protected_ranges;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -1778,6 +1781,10 @@ impl Book {
             drawings::shift_lines(grid, &edit);
             styles::shift_line_styles(grid, &edit);
             print::shift_lines(grid, &edit);
+            grid.protected_ranges = std::mem::take(&mut grid.protected_ranges)
+                .iter()
+                .filter_map(|r| r.after(&edit))
+                .collect();
         }
 
         // Cells move as they are, whole rows at a time; formulas that move

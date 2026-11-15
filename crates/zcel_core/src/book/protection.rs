@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use sha2::Digest;
 
 use super::Book;
-use crate::{CellRange, CellRef, SheetId};
+use crate::{CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId};
 
 /// A password as a file stores it: never the password itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +115,48 @@ fn spun_hash(algorithm: &str, salt: &[u8], password: &str, spin: u32) -> Option<
     })
 }
 
+/// The first cell of the block `lo..=hi` (in (major, minor) order, each
+/// line of the block running from `lo.1` to `hi.1`) after `p`, or its
+/// first cell when `p` is `None`.
+fn after(p: Option<(u32, u32)>, lo: (u32, u32), hi: (u32, u32)) -> Option<(u32, u32)> {
+    let Some((a, b)) = p else {
+        return Some(lo);
+    };
+    if a < lo.0 {
+        Some(lo)
+    } else if a > hi.0 {
+        None
+    } else if b < lo.1 {
+        Some((a, lo.1))
+    } else if b < hi.1 {
+        Some((a, b + 1))
+    } else if a < hi.0 {
+        Some((a + 1, lo.1))
+    } else {
+        None
+    }
+}
+
+/// The last cell of the block `lo..=hi` before `p` (see [`after`]).
+fn before(p: Option<(u32, u32)>, lo: (u32, u32), hi: (u32, u32)) -> Option<(u32, u32)> {
+    let Some((a, b)) = p else {
+        return Some(hi);
+    };
+    if a > hi.0 {
+        Some(hi)
+    } else if a < lo.0 {
+        None
+    } else if b > hi.1 {
+        Some((a, hi.1))
+    } else if b > lo.1 {
+        Some((a, b - 1))
+    } else if a > lo.0 {
+        Some((a - 1, hi.1))
+    } else {
+        None
+    }
+}
+
 /// A sheet's protection: whether it is on, its password, and what may
 /// still be done to the locked cells and the sheet (Excel's "Allow all
 /// users of this worksheet to" list).
@@ -176,6 +218,48 @@ pub struct ProtectedRange {
     pub password: Option<PasswordHash>,
     /// Attributes zcel does not model (`securityDescriptor`), as written.
     pub file_extras: Vec<(String, String)>,
+    /// Its password was given in this session, so its cells can be
+    /// changed until the sheet is protected again. Never saved.
+    pub unlocked: bool,
+}
+
+impl ProtectedRange {
+    /// Whether its cells may be changed on a protected sheet: it has no
+    /// password, or the password was given.
+    pub fn open(&self) -> bool {
+        self.password.is_none() || self.unlocked
+    }
+
+    pub fn contains(&self, at: CellRef) -> bool {
+        self.ranges.iter().any(|r| r.contains(at))
+    }
+
+    /// The range after rows or columns are inserted or deleted, as Excel
+    /// moves it: inserting at a range's first line moves it, inserting
+    /// inside it or on the line just after it grows it, and deleting
+    /// shrinks it. `None` when all of it is deleted.
+    pub fn after(&self, edit: &LineEdit) -> Option<Self> {
+        let ranges: Vec<CellRange> = self
+            .ranges
+            .iter()
+            .filter_map(|r| {
+                let (lo, hi) = (edit.axis.of(r.start), edit.axis.of(r.end));
+                if edit.insert && lo < edit.start && hi.checked_add(1) == Some(edit.start) {
+                    let last = edit.axis.size() - 1;
+                    let hi = hi.saturating_add(edit.count).min(last);
+                    return Some(CellRange {
+                        start: r.start,
+                        end: edit.axis.with(r.end, hi),
+                    });
+                }
+                edit.map_range(*r)
+            })
+            .collect();
+        (!ranges.is_empty()).then(|| Self {
+            ranges,
+            ..self.clone()
+        })
+    }
 }
 
 /// The workbook's protection: its structure (sheets cannot be added,
@@ -198,9 +282,14 @@ impl Book {
         self.sheet_protection(sheet).filter(|p| p.on)
     }
 
+    /// Sets a sheet's protection. Ranges unlocked with their password
+    /// lock again, as they do in Excel when a sheet is protected anew.
     pub fn set_sheet_protection(&mut self, sheet: SheetId, protection: Option<SheetProtection>) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.protection = protection;
+            for r in &mut grid.protected_ranges {
+                r.unlocked = false;
+            }
         }
     }
 
@@ -231,14 +320,148 @@ impl Book {
 
     /// Whether `at` cannot be changed: its sheet is protected, the cell is
     /// locked (as cells are unless formatted otherwise), and no editable
-    /// range without a password covers it.
+    /// range covers it that has no password or was unlocked with its own.
     pub fn cell_locked(&self, sheet: SheetId, at: CellRef) -> bool {
         self.active_protection(sheet).is_some()
             && !self.style_at(sheet, at).unlocked
             && !self
                 .protected_ranges(sheet)
                 .iter()
-                .any(|r| r.password.is_none() && r.ranges.iter().any(|g| g.contains(at)))
+                .any(|r| r.open() && r.contains(at))
+    }
+
+    /// The name of the editable range whose password would let `at` be
+    /// changed, when `at` is locked and one covers it.
+    pub fn range_to_unlock(&self, sheet: SheetId, at: CellRef) -> Option<&str> {
+        if !self.cell_locked(sheet, at) {
+            return None;
+        }
+        self.protected_ranges(sheet)
+            .iter()
+            .find(|r| r.contains(at))
+            .map(|r| r.name.as_str())
+    }
+
+    /// Unlocks, until the sheet is protected again, every editable range
+    /// of `sheet` that `password` opens (Excel takes a password for all
+    /// the sheet's ranges that share it). Returns how many it unlocked,
+    /// or `None` when none and some range's hash cannot be checked.
+    pub fn unlock_ranges(&mut self, sheet: SheetId, password: &str) -> Option<usize> {
+        let Some(grid) = self.grid_mut(sheet) else {
+            return Some(0);
+        };
+        let (mut opened, mut unknown) = (0, false);
+        for r in grid.protected_ranges.iter_mut().filter(|r| !r.open()) {
+            match r.password.as_ref().and_then(|h| h.verify(password)) {
+                Some(true) => {
+                    r.unlocked = true;
+                    opened += 1;
+                }
+                Some(false) => {}
+                None => unknown = true,
+            }
+        }
+        (opened > 0 || !unknown).then_some(opened)
+    }
+
+    /// The next cell formatted as unlocked after `from`, or before it
+    /// when not `forward`, reading the sheet a row at a time (`by_rows`,
+    /// as Tab and Left and Right go) or a column at a time (as Enter and
+    /// Up and Down go), and wrapping round the sheet's ends. `None` when
+    /// no other cell is unlocked. This is how Excel moves when only
+    /// unlocked cells may be selected.
+    pub fn next_unlocked(
+        &self,
+        sheet: SheetId,
+        from: CellRef,
+        forward: bool,
+        by_rows: bool,
+    ) -> Option<CellRef> {
+        let grid = self.grid(sheet)?;
+        // Every unlocked cell is in one of these, though a later layer
+        // may lock some of their cells again.
+        let mut rects: Vec<CellRange> = Vec::new();
+        rects.extend(
+            grid.cell_styles
+                .iter()
+                .filter(|(_, s)| s.unlocked)
+                .map(|(at, _)| CellRange::single(*at)),
+        );
+        rects.extend(
+            grid.row_styles
+                .iter()
+                .filter(|(_, s)| s.unlocked)
+                .map(|(r, _)| CellRange::new(CellRef::new(*r, 0), CellRef::new(*r, MAX_COLS - 1))),
+        );
+        rects.extend(
+            grid.col_styles
+                .iter()
+                .filter(|(_, s)| s.unlocked)
+                .map(|(c, _)| CellRange::new(CellRef::new(0, *c), CellRef::new(MAX_ROWS - 1, *c))),
+        );
+        rects.extend(
+            grid.styles
+                .iter()
+                .filter(|(_, p)| p.unlocked == Some(true))
+                .map(|(r, _)| *r),
+        );
+        // Work in (major, minor) pairs: (row, col) by rows, else (col, row).
+        let key = |at: CellRef| {
+            if by_rows {
+                (at.row, at.col)
+            } else {
+                (at.col, at.row)
+            }
+        };
+        let cell = |(a, b): (u32, u32)| {
+            if by_rows {
+                CellRef::new(a, b)
+            } else {
+                CellRef::new(b, a)
+            }
+        };
+        let spans: Vec<((u32, u32), (u32, u32))> =
+            rects.iter().map(|r| (key(r.start), key(r.end))).collect();
+        let step = |p: Option<(u32, u32)>| -> Option<(u32, u32)> {
+            let near = spans.iter().filter_map(|&(lo, hi)| {
+                if forward {
+                    after(p, lo, hi)
+                } else {
+                    before(p, lo, hi)
+                }
+            });
+            if forward { near.min() } else { near.max() }
+        };
+        let start = key(from);
+        let mut p = Some(start);
+        let mut wrapped = false;
+        // A layer may lock many cells of a larger unlocked one; give up
+        // rather than walk them all.
+        for _ in 0..100_000 {
+            match step(p) {
+                Some(next) => {
+                    if wrapped
+                        && (if forward {
+                            next >= start
+                        } else {
+                            next <= start
+                        })
+                    {
+                        return None;
+                    }
+                    if self.style_at(sheet, cell(next)).unlocked {
+                        return Some(cell(next));
+                    }
+                    p = Some(next);
+                }
+                None if wrapped => return None,
+                None => {
+                    wrapped = true;
+                    p = None;
+                }
+            }
+        }
+        None
     }
 
     /// The first locked cell of `range`, looking only where something
@@ -275,7 +498,7 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::StylePatch;
+    use crate::{Axis, CellStyle, StylePatch};
 
     #[test]
     fn legacy_hashes_match_excels() {
@@ -338,6 +561,7 @@ mod tests {
                 ranges: vec![CellRange::new(at("D1"), at("D9"))],
                 password: None,
                 file_extras: Vec::new(),
+                unlocked: false,
             }],
         );
         assert!(!book.cell_locked(s, at("D5")));
@@ -345,5 +569,190 @@ mod tests {
             book.first_locked_in(s, CellRange::new(at("B2"), at("C2"))),
             Some(at("C2"))
         );
+    }
+
+    fn at(c: &str) -> CellRef {
+        c.parse().unwrap()
+    }
+
+    fn unlock(book: &mut Book, s: SheetId, cells: &[&str]) {
+        for c in cells {
+            book.set_style(
+                s,
+                CellRange::single(at(c)),
+                StylePatch {
+                    unlocked: Some(true),
+                    ..StylePatch::default()
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn the_next_unlocked_cell_goes_as_excels_tab_and_enter_do() {
+        // As Excel 365 moved over these with only unlocked cells
+        // selectable: a row at a time for Tab, Left and Right, a column
+        // at a time for Enter, Up and Down, round the sheet's ends.
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        unlock(&mut book, s, &["B2", "D2", "E3", "B4", "C5", "B8"]);
+        let walk = |from: &str, forward: bool, by_rows: bool, n: usize| {
+            let mut at_ = at(from);
+            (0..n)
+                .map(|_| {
+                    at_ = book.next_unlocked(s, at_, forward, by_rows).unwrap();
+                    at_.to_string()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            walk("B2", true, true, 6),
+            ["D2", "E3", "B4", "C5", "B8", "B2"]
+        );
+        assert_eq!(
+            walk("C5", true, false, 7),
+            ["D2", "E3", "B2", "B4", "B8", "C5", "D2"]
+        );
+        assert_eq!(walk("D2", false, false, 1), ["C5"]);
+        assert_eq!(walk("B2", false, true, 2), ["B8", "C5"]);
+        // A locked cell inside an unlocked block is passed over, and a
+        // lone unlocked cell has nowhere to go.
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_style(
+            s,
+            CellRange::new(at("A1"), at("C1")),
+            StylePatch {
+                unlocked: Some(true),
+                ..StylePatch::default()
+            },
+        );
+        book.set_style(
+            s,
+            CellRange::single(at("B1")),
+            StylePatch {
+                unlocked: Some(false),
+                ..StylePatch::default()
+            },
+        );
+        assert_eq!(book.next_unlocked(s, at("A1"), true, true), Some(at("C1")));
+        assert_eq!(book.next_unlocked(s, at("C1"), true, true), Some(at("A1")));
+        let mut lone = Book::new();
+        let s = lone.first_sheet();
+        unlock(&mut lone, s, &["F6"]);
+        assert_eq!(lone.next_unlocked(s, at("F6"), true, false), None);
+        assert_eq!(lone.next_unlocked(s, at("A1"), true, false), Some(at("F6")));
+        // Whole unlocked columns, as files keep them.
+        lone.set_col_style(
+            s,
+            3,
+            Some(CellStyle {
+                unlocked: true,
+                ..CellStyle::default()
+            }),
+        );
+        assert_eq!(lone.next_unlocked(s, at("D7"), true, false), Some(at("D8")));
+        assert_eq!(lone.next_unlocked(s, at("A7"), true, true), Some(at("D7")));
+    }
+
+    fn range(name: &str, cells: &str, password: Option<&str>) -> ProtectedRange {
+        ProtectedRange {
+            name: name.into(),
+            ranges: cells
+                .split(',')
+                .map(|c| match c.split_once(':') {
+                    Some((a, b)) => CellRange::new(at(a), at(b)),
+                    None => CellRange::single(at(c)),
+                })
+                .collect(),
+            password: password.map(PasswordHash::legacy),
+            file_extras: Vec::new(),
+            unlocked: false,
+        }
+    }
+
+    #[test]
+    fn ranges_move_with_lines_as_excels_do() {
+        // What Excel 365 made of these ranges after each edit.
+        let ranges = [
+            range("Box", "B3:D6", None),
+            range("Two", "B3:B4,F8:G9", None),
+            range("Row", "A5:XFD5", None),
+            range("Pw", "H2", None),
+        ];
+        let after = |edit: LineEdit| {
+            ranges
+                .iter()
+                .map(|r| match r.after(&edit) {
+                    Some(r) => r
+                        .ranges
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    None => "-".to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let rows = Axis::Rows;
+        let cols = Axis::Cols;
+        assert_eq!(
+            after(LineEdit::insert(rows, 3, 2)),
+            "B3:D8 B3:B6,F10:G11 7:7 H2"
+        );
+        assert_eq!(
+            after(LineEdit::insert(rows, 0, 2)),
+            "B5:D8 B5:B6,F10:G11 7:7 H4"
+        );
+        assert_eq!(
+            after(LineEdit::insert(rows, 2, 1)),
+            "B4:D7 B4:B5,F9:G10 6:6 H2:H3"
+        );
+        assert_eq!(
+            after(LineEdit::insert(rows, 6, 1)),
+            "B3:D7 B3:B4,F9:G10 5:5 H2"
+        );
+        assert_eq!(after(LineEdit::delete(rows, 3, 2)), "B3:D4 B3,F6:G7 - H2");
+        assert_eq!(after(LineEdit::delete(rows, 1, 6)), "- F2:G3 - -");
+        assert_eq!(
+            after(LineEdit::delete(rows, 4, 1)),
+            "B3:D5 B3:B4,F7:G8 - H2"
+        );
+        assert_eq!(
+            after(LineEdit::insert(cols, 2, 1)),
+            "B3:E6 B3:C4,G8:H9 5:5 I2"
+        );
+        assert_eq!(after(LineEdit::delete(cols, 1, 3)), "- C8:D9 5:5 E2");
+        assert_eq!(
+            after(LineEdit::delete(cols, 7, 1)),
+            "B3:D6 B3:B4,F8:G9 5:5 -"
+        );
+    }
+
+    #[test]
+    fn a_password_unlocks_every_range_it_opens_until_protected_again() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_sheet_protection(s, Some(SheetProtection::default()));
+        book.set_protected_ranges(
+            s,
+            vec![
+                range("One", "A1:A3", Some("one")),
+                range("Same", "C1:C3", Some("one")),
+                range("Two", "E1:E3", Some("two")),
+            ],
+        );
+        assert!(book.cell_locked(s, at("A1")));
+        assert_eq!(book.range_to_unlock(s, at("A2")), Some("One"));
+        assert_eq!(book.range_to_unlock(s, at("B2")), None);
+        assert_eq!(book.unlock_ranges(s, "One"), Some(0));
+        assert_eq!(book.unlock_ranges(s, "one"), Some(2));
+        assert!(!book.cell_locked(s, at("A1")) && !book.cell_locked(s, at("C3")));
+        assert!(book.cell_locked(s, at("E1")));
+        assert_eq!(book.range_to_unlock(s, at("A2")), None);
+        // Protecting the sheet again locks them again.
+        book.set_sheet_protection(s, Some(SheetProtection::default()));
+        assert!(book.cell_locked(s, at("A1")));
     }
 }

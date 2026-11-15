@@ -147,10 +147,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   be edited, only deleted and added again. The data bar axis is not drawn.
 - **Filters.** Colour filters look at the cell's own style, not a
   conditional-format fill.
-- **Protection.** Ranges with their own password cannot be unlocked.
-  Protected ranges do not follow row and column edits. Format Cells can
-  still change the Locked flag where formatting is allowed. Protecting
-  clears the undo history, as in Excel.
+- **Protection.** There is no dialog to add, change or remove editable
+  ranges (Allow Edit Ranges); those a file has are kept and work. A
+  range unlocked with its password stays unlocked across Unprotect only
+  until the sheet is protected again, as in Excel, but zcel does not say
+  which ranges are unlocked. Where only unlocked cells may be selected,
+  the mouse can still drag a selection over locked cells, and Page Up,
+  Page Down and Ctrl+End do nothing. A file that lets only locked cells
+  be selected (no Excel dialog writes one) is treated as letting nothing
+  be selected. The fill handle on a protected sheet is still checked
+  only when released, since which cells it fills is not known before.
+  Format Cells can still change the Locked flag where formatting is
+  allowed. Protecting clears the undo history, as in Excel.
 - **Tables.** Showing a header or totals row is refused when the row it
   needs is occupied (Excel moves cells down). Pasting under a table does
   not grow it, Tab from the last cell adds no row, there is no resize

@@ -113,6 +113,8 @@ pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads and no
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
+pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
+pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do on it (takes the keyboard)
 python tools/oracle/windows/scrub.py --name "Your Name" --user-id ID *.xlsx  # before committing
 ```
 
@@ -129,7 +131,13 @@ without Japanese among its editing languages, so the script puts them
 into Excel's file and has Excel save it again). **make-bonds** writes `bonds.xlsx` there: ODDFPRICE, ODDFYIELD,
 ODDLPRICE and ODDLYIELD over a grid of dates on every frequency and
 basis (the `Bonds` sheet) and the formulas in `bond-cases.txt` (the
-`Edges` sheet), which `tests/excel_oracle.rs` compares with zcel. Excel stamps the account it runs under into these files (display
+`Edges` sheet), which `tests/excel_oracle.rs` compares with zcel.
+**make-protection** writes `protection.xlsx` there: editable ranges under
+passwords of their own and none, and a sheet on which only unlocked cells
+may be selected. **protection-keys** opens it in a visible Excel and types
+at it, reporting where each key moves the active cell and when Excel asks
+for a range's password; `-File` and `-Shift 2` run it on zcel's
+`protection-moved.xlsx`, whose ranges zcel moved two rows down. Excel stamps the account it runs under into these files (display
 name, Microsoft account id in `xl/persons/person.xml`, the folder saved
 in), so run `scrub.py` on them before committing; the committed ones say
 "Excel User". `tests/excel_oracle.rs` compares zcel with the first two in every

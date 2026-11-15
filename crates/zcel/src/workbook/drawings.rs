@@ -452,6 +452,11 @@ impl Workbook {
             return;
         };
         let from = self.state.anchor_rect(&drawing.anchor);
+        // A drag protection would put back does not start.
+        if !self.state.may_drag_drawing() {
+            self.apply(cx, |_| {});
+            return;
+        }
         self.drag = Drag::Drawing {
             id,
             handle,

@@ -63,8 +63,23 @@ pull request to build its artefacts regardless.
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
+- Ranges on a protected sheet that have a password of their own can be
+  unlocked: typing in one (or pasting, deleting or moving into it) asks
+  for its password, as Excel's Unlock Range does, and the password opens
+  every range of the sheet under it until the sheet is protected again.
 
 ### Fixed
+
+- Where a protected sheet lets only unlocked cells be selected, the arrow
+  keys, Tab, Enter and Home go from one unlocked cell to the next as in
+  Excel, instead of stopping at locked ones; Ctrl+arrows and Shift no
+  longer move or extend the selection there.
+- A protected sheet's editable ranges move, grow and shrink with inserted
+  and deleted rows and columns as Excel's do, and go when all their cells
+  are deleted.
+- On a protected sheet, resizing rows or columns, dragging pictures and
+  charts, and moving locked cells are refused when the drag starts,
+  rather than snapping back when it ends.
 
 - Saving a sheet whose notes or threaded comments changed no longer drops
   the pictures in its header or footer.
