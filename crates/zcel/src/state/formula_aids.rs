@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use zcel_core::formula::signature;
+use zcel_core::formula::function_info;
 use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
 
 use super::GridState;
@@ -27,6 +27,18 @@ pub struct Completion {
     /// The typed prefix, in the entry's text.
     pub span: Range<usize>,
     pub names: Vec<&'static str>,
+}
+
+/// The function call the caret is in, as the argument hint shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallHint {
+    /// The function's name in the formula language.
+    pub name: String,
+    pub args: Vec<&'static str>,
+    /// The argument the caret is at.
+    pub arg: usize,
+    /// What the function gives, in one sentence (in English).
+    pub description: &'static str,
 }
 
 /// The most rows AutoComplete looks through above and below the entry.
@@ -104,15 +116,22 @@ impl GridState {
     }
 
     /// The function call the caret is in: its name (in the formula
-    /// language), its arguments and which one the caret is at.
-    pub fn call_hint(&self) -> Option<(String, Vec<String>, usize)> {
+    /// language), its arguments, which one the caret is at and what the
+    /// function does.
+    pub fn call_hint(&self) -> Option<CallHint> {
         let e = self.editor.as_ref().filter(|e| e.is_formula())?;
         let locale = self.formula_locale;
         let call = locale.call_context(&e.buffer.text()[1..], e.buffer.cursor().checked_sub(1)?)?;
-        let args = signature(&call.name)?;
+        let info = function_info(&call.name)?;
+        let args = info.arg_list();
         // Past the named arguments, a repeating last one takes the rest.
         let arg = call.arg.min(args.len().saturating_sub(1));
-        Some((locale.function_name(&call.name).to_owned(), args, arg))
+        Some(CallHint {
+            name: locale.function_name(&call.name).to_owned(),
+            args,
+            arg,
+            description: info.description,
+        })
     }
 
     /// What goes between a function's arguments as formulas are typed:
@@ -279,11 +298,12 @@ mod tests {
         s.accept_completion("SUM");
         assert_eq!(s.formula_text(), "=1+SUM(");
         assert!(s.function_completion().is_none());
-        let (name, args, arg) = s.call_hint().unwrap();
-        assert_eq!((name.as_str(), arg), ("SUM", 0));
-        assert_eq!(args[0], "number1");
+        let hint = s.call_hint().unwrap();
+        assert_eq!((hint.name.as_str(), hint.arg), ("SUM", 0));
+        assert_eq!(hint.args[0], "number1");
+        assert_eq!(hint.description, "Adds the numbers.");
         s.type_text("A1,B1,");
-        assert_eq!(s.call_hint().unwrap().2, 2); // clamped to the last argument
+        assert_eq!(s.call_hint().unwrap().arg, 2); // clamped to the last argument
         s.type_text("xy");
         assert!(
             s.function_completion().is_none(),
@@ -420,9 +440,10 @@ mod tests {
         assert_eq!(c.names, ["SVERWEIS"]);
         s.accept_completion("SVERWEIS");
         s.type_text("A1;B1:C2;");
-        let (name, args, arg) = s.call_hint().unwrap();
-        assert_eq!((name.as_str(), arg), ("SVERWEIS", 2));
-        assert_eq!(args[0], "lookup_value");
+        let hint = s.call_hint().unwrap();
+        assert_eq!((hint.name.as_str(), hint.arg), ("SVERWEIS", 2));
+        assert_eq!(hint.args[0], "lookup_value");
+        assert!(hint.description.contains("first column"));
         assert_eq!(s.argument_separator(), "; ");
         s.cancel();
         s.type_text("=WENN(1,5;A1");

@@ -106,6 +106,11 @@ pull request to build its artefacts regardless.
   the ones picked as Excel does. A note's box stays where the file
   placed it, at its size, when it is shown and when it is saved, and a
   note the file shows all the time is shown so in zcel.
+- The argument hint shown while a formula is typed says what the
+  function does under its arguments, and `docs/functions.md` lists the
+  functions by Excel's categories with the same descriptions. A few
+  hints name their arguments as Excel does where they did not (COUNT,
+  COUNTA and AVERAGEA take values, ERROR.TYPE an error value).
 
 ### Fixed
 
@@ -176,6 +181,8 @@ pull request to build its artefacts regardless.
 - The formulas of a copied sheet recalculate when the copy's own cells
   change; they were linked to the cells of the sheet they were copied
   from.
+- `DELTA(5)` takes its second argument as 0, as Excel does, instead of
+  being refused for having too few arguments.
 
 ### Changed
 

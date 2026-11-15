@@ -1,5 +1,6 @@
 //! Formulas: parsing, evaluation and reference extraction.
 
+mod catalog;
 mod editing;
 mod eval;
 mod functions;
@@ -15,6 +16,7 @@ pub use editing::{
     toggle_absolute,
 };
 
+pub use catalog::{Category, FunctionInfo, function_info, functions};
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
 pub use shared::{SharedTree, may_be_copy};

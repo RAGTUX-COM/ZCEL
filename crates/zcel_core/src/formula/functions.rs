@@ -60,12 +60,12 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "DSUM" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT"
         | "DSTDEV" | "DSTDEVP" | "DVAR" | "DVARP" => (3, Some(3)),
         "DEC2BIN" | "DEC2OCT" | "DEC2HEX" | "BIN2OCT" | "BIN2HEX" | "OCT2BIN" | "OCT2HEX"
-        | "HEX2BIN" | "HEX2OCT" | "GESTEP" | "ERF" => (1, Some(2)),
+        | "HEX2BIN" | "HEX2OCT" | "GESTEP" | "DELTA" | "ERF" => (1, Some(2)),
         "BIN2DEC" | "OCT2DEC" | "HEX2DEC" | "ERFC" | "ERF.PRECISE" | "ERFC.PRECISE" | "IMABS"
         | "IMAGINARY" | "IMREAL" | "IMARGUMENT" | "IMCONJUGATE" | "IMSQRT" | "IMEXP" | "IMLN"
         | "IMLOG10" | "IMLOG2" | "IMSIN" | "IMCOS" | "IMTAN" | "IMSINH" | "IMCOSH" | "IMSEC"
         | "IMCSC" | "IMCOT" | "IMSECH" | "IMCSCH" => (1, Some(1)),
-        "BITAND" | "BITOR" | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "DELTA" | "IMSUB" | "IMDIV"
+        "BITAND" | "BITOR" | "BITXOR" | "BITLSHIFT" | "BITRSHIFT" | "IMSUB" | "IMDIV"
         | "IMPOWER" | "EFFECT" | "NOMINAL" | "FVSCHEDULE" | "DOLLARDE" | "DOLLARFR" => (2, Some(2)),
         "CONVERT" | "MIRR" | "PDURATION" | "RRI" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" => {
             (3, Some(3))
