@@ -73,7 +73,6 @@ pull request to build its artefacts regardless.
   Manager, the conditional format bar and rules list, and the data
   validation dialog now show and take formulas in the formula language
   too, storing them in the en-US form as cells do.
-
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
