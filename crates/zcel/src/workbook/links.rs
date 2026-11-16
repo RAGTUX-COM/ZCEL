@@ -3,8 +3,8 @@
 //! elsewhere) or Open Hyperlink.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Window, actions, div,
-    prelude::*, px,
+    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Stateful, Window, actions,
+    div, prelude::*, px,
 };
 use zcel_core::{CellRef, CellStyle, Color, TextBuffer, Underline};
 
@@ -272,7 +272,12 @@ impl Workbook {
         )
     }
 
-    fn render_link_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_link_field(
+        &self,
+        field: Field,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let focus = self.links.focus_handle(field).clone();
         let focused = focus.is_focused(window);
         let buffer = match field {
@@ -317,6 +322,16 @@ impl Workbook {
             .on_action(cx.listener(move |this, _: &TabPrev, window, cx| {
                 this.switch_link_field(field, window, cx)
             }));
+        let el = super::dialog::field(
+            el,
+            match field {
+                Field::Address => "Address",
+                Field::Text => "Text to display",
+            },
+            buffer.text(),
+            false,
+            false,
+        );
         self.text_field(el, TextTarget::Link(field), cx)
     }
 

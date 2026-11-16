@@ -5,8 +5,8 @@
 //! is shown beside its cell.
 
 use gpui::{
-    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Window, actions, div,
-    prelude::*, px,
+    App, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Stateful, Window, actions,
+    div, prelude::*, px,
 };
 use zcel_core::{CellRef, Note, TextBuffer};
 
@@ -599,7 +599,7 @@ impl Workbook {
         )
     }
 
-    fn render_note_field(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_note_field(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let focus = self.notes.focus.clone();
         let focused = focus.is_focused(window);
         let buffer = &self.notes.text;
@@ -682,6 +682,7 @@ impl Workbook {
             }))
             .on_action(cx.listener(|_, _: &TabPrev, _, _| {}));
         let offers = focused.then(|| self.render_mention_offers(cx)).flatten();
+        let el = super::dialog::field(el, "Note", buffer.text(), false, false);
         self.text_field(el, TextTarget::Note, cx)
             .relative()
             .children(offers)

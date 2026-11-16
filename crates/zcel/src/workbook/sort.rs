@@ -2,8 +2,8 @@
 //! ascending or descending, with a header row left out and a case option.
 
 use gpui::{
-    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Window,
-    actions, div, prelude::*, px,
+    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
+    Window, actions, div, prelude::*, px,
 };
 use zcel_core::{CellRange, Color, SheetId, SortKey};
 
@@ -145,7 +145,7 @@ impl Workbook {
 
         let mut levels = div().flex().flex_col().gap_2();
         for (i, level) in d.levels.iter().enumerate() {
-            let column_choices: Vec<Div> = columns
+            let column_choices: Vec<Stateful<Div>> = columns
                 .iter()
                 .map(|(col, label)| {
                     let col = *col;
@@ -285,7 +285,7 @@ impl Workbook {
                 .child(dialog::button("Cancel", cx, Self::close_sort_dialog))
                 .child(dialog::button("OK", cx, Self::apply_sort_dialog)),
         );
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Sort", DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sort_ui.focus)
             .child(dialog::title("Sort"))

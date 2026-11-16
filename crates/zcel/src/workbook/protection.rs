@@ -5,8 +5,8 @@
 //! bar (see `GridState::take_refusal`).
 
 use gpui::{
-    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Window,
-    actions, div, prelude::*, px,
+    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
+    Window, actions, div, prelude::*, px,
 };
 use zcel_core::{SheetProtection, TextBuffer};
 
@@ -248,7 +248,12 @@ impl Workbook {
     }
 
     /// A password field; its text shows as bullets.
-    fn password_field(&self, second: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn password_field(
+        &self,
+        second: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let d = self.protection.dialog.as_ref();
         let active =
             d.is_some_and(|d| d.second == second) && self.protection.focus.is_focused(window);
@@ -260,7 +265,7 @@ impl Workbook {
                 .map_or(0, |b| b.text().chars().count());
             div().child(SharedString::from("\u{2022}".repeat(n)))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(LINE_H + 2.))
             .px_1()
@@ -283,7 +288,18 @@ impl Workbook {
                     window.focus(&this.protection.focus, cx);
                     this.edit_protection(cx, |d| d.second = second);
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            if second {
+                "Confirm password"
+            } else {
+                "Password"
+            },
+            "",
+            true,
+            active,
+        )
     }
 
     pub(super) fn render_protection_dialog(
@@ -299,7 +315,7 @@ impl Workbook {
             Kind::UnprotectWorkbook => "Unprotect Workbook",
             Kind::UnlockRange => "Unlock Range",
         };
-        let row = |label: &'static str, field: Div| {
+        let row = |label: &'static str, field: Stateful<Div>| {
             div()
                 .mt_2()
                 .flex()
@@ -308,7 +324,7 @@ impl Workbook {
                 .child(div().w(px(130.)).child(label))
                 .child(field)
         };
-        let mut panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.protection.focus)
             .child(dialog::title(title))

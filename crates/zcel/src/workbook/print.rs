@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Window, actions, div, prelude::*, px,
+    Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::print::{
     HeaderContext, Orientation, PageOrder, PageSetup, PrintErrors, absolute_range, cols_of,
@@ -125,6 +125,31 @@ const FIELDS: usize = 19;
 impl Field {
     fn index(self) -> usize {
         self as usize
+    }
+
+    /// The field's name, as a screen reader reads it.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Scale => "Adjust to percent of normal size",
+            Self::FitWide => "Fit to pages wide",
+            Self::FitTall => "Fit to pages tall",
+            Self::FirstPage => "First page number",
+            Self::MarginTop => "Top margin",
+            Self::MarginBottom => "Bottom margin",
+            Self::MarginLeft => "Left margin",
+            Self::MarginRight => "Right margin",
+            Self::MarginHeader => "Header margin",
+            Self::MarginFooter => "Footer margin",
+            Self::HeaderLeft => "Left section of the header",
+            Self::HeaderCenter => "Center section of the header",
+            Self::HeaderRight => "Right section of the header",
+            Self::FooterLeft => "Left section of the footer",
+            Self::FooterCenter => "Center section of the footer",
+            Self::FooterRight => "Right section of the footer",
+            Self::PrintArea => "Print area",
+            Self::TitleRows => "Rows to repeat at top",
+            Self::TitleCols => "Columns to repeat at left",
+        }
     }
 }
 
@@ -702,24 +727,26 @@ impl Workbook {
         self.export_to(path, true, window, cx);
     }
 
+    #[track_caller]
     fn ps_choice<T: PartialEq + Copy + 'static>(
         label: impl Into<SharedString>,
         value: T,
         current: T,
         cx: &mut Context<Self>,
         set: impl Fn(&mut PageSetup, T) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::choice(label, value == current, cx, move |this, _, cx| {
             this.edit_page_setup(cx, |d| set(&mut d.setup, value));
         })
     }
 
+    #[track_caller]
     fn ps_check(
         label: &'static str,
         checked: bool,
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut PageSetup) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::checkbox(label, checked, cx, move |this, _, cx| {
             this.edit_page_setup(cx, |d| toggle(&mut d.setup));
         })
@@ -749,7 +776,7 @@ impl Workbook {
         d: &PageSetupDialog,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let active = d.field == field && self.print_ui.focus.is_focused(window);
         let content = if active {
             self.text_view(Surface::Field(TextTarget::PageSetup), LINE_H, window, cx)
@@ -795,6 +822,8 @@ impl Workbook {
                     }
                 }),
             );
+        let text = d.texts[field.index()].text();
+        let el = dialog::field(el, field.label(), text, false, active);
         match width {
             Some(w) => el.w(px(w)).flex_none(),
             None => el.flex_1(),
@@ -823,7 +852,7 @@ impl Workbook {
         if !papers.contains(&s.paper) {
             papers.push(s.paper);
         }
-        let paper_choices: Vec<Div> = papers
+        let paper_choices: Vec<Stateful<Div>> = papers
             .into_iter()
             .map(|code| {
                 let label =
@@ -941,7 +970,7 @@ impl Workbook {
                     .collect::<Vec<_>>(),
             )
         };
-        let codes: Vec<Div> = [
+        let codes: Vec<Stateful<Div>> = [
             ("Page", "&P"),
             ("Pages", "&N"),
             ("Date", "&D"),
@@ -980,7 +1009,7 @@ impl Workbook {
         if h.different_odd_even {
             pages.push(("Even pages", HfPages::Even));
         }
-        let page_choices: Vec<Div> = pages
+        let page_choices: Vec<Stateful<Div>> = pages
             .into_iter()
             .map(|(label, p)| {
                 dialog::choice(label, d.hf_pages == p, cx, move |this, _, cx| {
@@ -1162,7 +1191,7 @@ impl Workbook {
             return None;
         }
         let d = self.print_ui.dialog.as_ref()?;
-        let tabs: Vec<Div> = Tab::ALL
+        let tabs: Vec<Stateful<Div>> = Tab::ALL
             .into_iter()
             .map(|tab| {
                 dialog::choice(tab.label(), tab == d.tab, cx, move |this, _, cx| {
@@ -1196,7 +1225,7 @@ impl Workbook {
             .child(dialog::button("OK", cx, Self::apply_page_setup));
         let title = format!("Page Setup \u{2013} {}", d.sheet_name);
         let panel = self.text_keys(
-            dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.print_ui.focus)
                 .child(

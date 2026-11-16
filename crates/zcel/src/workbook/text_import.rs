@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{Context, Div, FocusHandle, SharedString, Window, div, prelude::*, px};
+use gpui::{Context, Div, FocusHandle, SharedString, Stateful, Window, div, prelude::*, px};
 use zcel_io::delimited::{self, DateOrder, Encoding, ImportOptions};
 
 use super::{Cancel, Confirm, Workbook, colors, dialog};
@@ -149,7 +149,7 @@ impl Workbook {
         let d = self.text_files.dialog.as_ref()?;
         let o = d.options;
         let found = d.detected;
-        let row = |label: &'static str, choices: Vec<Div>| {
+        let row = |label: &'static str, choices: Vec<Stateful<Div>>| {
             div()
                 .mt_1()
                 .flex()
@@ -165,7 +165,7 @@ impl Workbook {
                 name.to_owned().into()
             }
         };
-        let origins: Vec<Div> = Encoding::ALL
+        let origins: Vec<Stateful<Div>> = Encoding::ALL
             .into_iter()
             .map(|e| {
                 dialog::choice(
@@ -176,7 +176,7 @@ impl Workbook {
                 )
             })
             .collect();
-        let delimiters: Vec<Div> = delimited::DELIMITERS
+        let delimiters: Vec<Stateful<Div>> = delimited::DELIMITERS
             .into_iter()
             .map(|(c, name)| {
                 dialog::choice(
@@ -187,7 +187,7 @@ impl Workbook {
                 )
             })
             .collect();
-        let decimals: Vec<Div> = [('.', "Period"), (',', "Comma")]
+        let decimals: Vec<Stateful<Div>> = [('.', "Period"), (',', "Comma")]
             .into_iter()
             .map(|(c, name)| {
                 dialog::choice(name, o.decimal == c, cx, move |this, _, cx| {
@@ -195,7 +195,7 @@ impl Workbook {
                 })
             })
             .collect();
-        let thousands: Vec<Div> = delimited::THOUSANDS
+        let thousands: Vec<Stateful<Div>> = delimited::THOUSANDS
             .into_iter()
             .map(|(c, name)| {
                 dialog::choice(name, o.thousands == c, cx, move |this, _, cx| {
@@ -203,7 +203,7 @@ impl Workbook {
                 })
             })
             .collect();
-        let dates: Vec<Div> = DateOrder::ALL
+        let dates: Vec<Stateful<Div>> = DateOrder::ALL
             .into_iter()
             .map(|order| {
                 dialog::choice(
@@ -256,7 +256,7 @@ impl Workbook {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Text Import", DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.text_files.focus)
             .child(dialog::title("Text Import"))

@@ -2,8 +2,8 @@
 //! through matches, and replacing.
 
 use gpui::{
-    App, Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Window, div,
-    prelude::*, px,
+    App, Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
+    div, prelude::*, px,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{Found, LookIn, Search, SearchOptions, SearchOrder, TextBuffer};
@@ -436,7 +436,7 @@ impl Workbook {
         })
     }
 
-    fn render_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let focus = self.find.focus_handle(field).clone();
         let focused = focus.is_focused(window);
         let buffer = match field {
@@ -486,6 +486,16 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_find(window, cx)))
             .on_action(cx.listener(|this, _: &TabNext, window, cx| this.switch_field(window, cx)))
             .on_action(cx.listener(|this, _: &TabPrev, window, cx| this.switch_field(window, cx)));
+        let el = super::dialog::field(
+            el,
+            match field {
+                Field::Query => "Find what",
+                Field::Replacement => "Replace with",
+            },
+            buffer.text(),
+            false,
+            false,
+        );
         self.text_field(el, TextTarget::Find(field), cx)
     }
 

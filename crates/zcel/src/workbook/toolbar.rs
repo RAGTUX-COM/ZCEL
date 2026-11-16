@@ -2,12 +2,16 @@
 //! as buttons showing the active cell's state, with dropdowns that open
 //! the same menus the menu bar has.
 
+use std::rc::Rc;
+
+use gpui::accesskit::{HasPopup, Role};
 use gpui::{
-    Action, Context, Div, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, actions, div,
-    point, prelude::*, px,
+    Action, Context, Div, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
+    actions, div, point, prelude::*, px,
 };
 use zcel_core::{HAlign, NumberFormat, Underline};
 
+use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::{
     DecreaseDecimal, FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent,
     FormatScientific, FormatTime, IncreaseDecimal, Workbook, colors, merges, styling,
@@ -76,15 +80,29 @@ impl Workbook {
         cx.notify();
     }
 
-    /// A button that runs `action`, drawn pressed when `on`.
+    /// A button that runs `action`, drawn pressed when `on`. `name` is
+    /// what a screen reader calls it; one that turns something on or off
+    /// (`on` is `Some`) reads as a toggle, on or off.
     fn tool_button(
         &self,
         label: impl Into<SharedString>,
-        on: bool,
+        name: &'static str,
+        on: Option<bool>,
         action: impl Action + Clone,
         cx: &mut Context<Self>,
-    ) -> Div {
-        div()
+    ) -> Stateful<Div> {
+        let mut access = Access::new(Role::Button, name);
+        if let Some(on) = on {
+            access = access.toggled(on);
+        }
+        let el = access.apply(div().id(name));
+        let run = action.clone();
+        let press: Press = Rc::new(move |this, window, cx| {
+            window.focus(&this.focus, cx);
+            window.dispatch_action(Box::new(run.clone()), cx);
+        });
+        let on = on.unwrap_or(false);
+        on_press(el, cx, press)
             .h(px(BUTTON_H))
             .min_w(px(BUTTON_H))
             .px_1()
@@ -109,16 +127,31 @@ impl Workbook {
             )
     }
 
-    /// A button that opens `items` as a menu under the toolbar.
+    /// A button that opens `items` as a menu under the toolbar. `name` is
+    /// what a screen reader calls it; one showing a `value` (the font, its
+    /// size, the number format) reads as a combo box with that value.
     fn tool_dropdown(
         &self,
         label: impl IntoElement,
+        name: &'static str,
+        value: Option<String>,
         width: Option<f32>,
         items: impl Fn() -> Vec<MenuItem> + 'static,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let bottom = self.menu_bar_height() + TOOLBAR_H;
-        div()
+        let access = match value {
+            Some(value) => Access::new(Role::ComboBox, name).value(value),
+            None => Access::new(Role::Button, name),
+        };
+        let el = access.popup(HasPopup::Menu).apply(div().id(name));
+        let items = Rc::new(items);
+        let open = items.clone();
+        let press: Press = Rc::new(move |this, window, cx| {
+            window.focus(&this.focus, cx);
+            this.open_menu(open(), point(px(16.), px(bottom)), cx);
+        });
+        on_expand(el, false, cx, press)
             .h(px(BUTTON_H))
             .when_some(width, |d, w| d.w(px(w)))
             .px_2()
@@ -161,7 +194,7 @@ impl Workbook {
             )
     }
 
-    pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if !self.show_toolbar {
             return None;
         }
@@ -193,7 +226,8 @@ impl Workbook {
         let font_color = style.font_color.map(styling::color);
         let fill = style.shown_fill().map(styling::color);
         Some(
-            div()
+            Access::new(Role::Toolbar, "Formatting")
+                .apply(div().id("toolbar"))
                 .h(px(TOOLBAR_H))
                 .px_2()
                 .flex()
@@ -205,54 +239,71 @@ impl Workbook {
                 .text_sm()
                 .overflow_hidden()
                 .child(self.tool_dropdown(
-                    family,
+                    family.clone(),
+                    "Font",
+                    Some(family),
                     Some(132.),
                     || submenu(styling::menu_items(), "Font"),
                     cx,
                 ))
                 .child(self.tool_dropdown(
-                    size,
+                    size.clone(),
+                    "Font Size",
+                    Some(size),
                     Some(56.),
                     || submenu(styling::menu_items(), "Font Size"),
                     cx,
                 ))
                 .child(separator())
                 .child(
-                    self.tool_button("B", style.bold, styling::ToggleBold, cx)
+                    self.tool_button("B", "Bold", Some(style.bold), styling::ToggleBold, cx)
                         .font_weight(gpui::FontWeight::BOLD),
                 )
                 .child(
-                    self.tool_button("I", style.italic, styling::ToggleItalic, cx)
+                    self.tool_button("I", "Italic", Some(style.italic), styling::ToggleItalic, cx)
                         .italic(),
                 )
                 .child(
                     self.tool_button(
                         "U",
-                        style.underline != Underline::None,
+                        "Underline",
+                        Some(style.underline != Underline::None),
                         styling::ToggleUnderline,
                         cx,
                     )
                     .underline(),
                 )
                 .child(
-                    self.tool_button("S", style.strikethrough, styling::ToggleStrikethrough, cx)
-                        .line_through(),
+                    self.tool_button(
+                        "S",
+                        "Strikethrough",
+                        Some(style.strikethrough),
+                        styling::ToggleStrikethrough,
+                        cx,
+                    )
+                    .line_through(),
                 )
                 .child(separator())
                 .child(self.tool_dropdown(
                     Self::swatch("A", font_color),
+                    "Font Color",
+                    None,
                     None,
                     || submenu(styling::menu_items(), "Font Color"),
                     cx,
                 ))
                 .child(self.tool_dropdown(
                     Self::swatch("\u{25a7}", fill),
+                    "Fill Color",
+                    None,
                     None,
                     || submenu(styling::menu_items(), "Fill Color"),
                     cx,
                 ))
                 .child(self.tool_dropdown(
                     "\u{25a6}",
+                    "Borders",
+                    None,
                     None,
                     || submenu(styling::menu_items(), "Borders"),
                     cx,
@@ -260,25 +311,36 @@ impl Workbook {
                 .child(separator())
                 .child(self.tool_button(
                     "\u{21e4}",
-                    style.h_align == HAlign::Left,
+                    "Align Left",
+                    Some(style.h_align == HAlign::Left),
                     styling::AlignLeft,
                     cx,
                 ))
                 .child(self.tool_button(
                     "\u{21f9}",
-                    style.h_align == HAlign::Center,
+                    "Center",
+                    Some(style.h_align == HAlign::Center),
                     styling::AlignCenter,
                     cx,
                 ))
                 .child(self.tool_button(
                     "\u{21e5}",
-                    style.h_align == HAlign::Right,
+                    "Align Right",
+                    Some(style.h_align == HAlign::Right),
                     styling::AlignRight,
                     cx,
                 ))
-                .child(self.tool_button("\u{21b5}", style.wrap, styling::ToggleWrap, cx))
+                .child(self.tool_button(
+                    "\u{21b5}",
+                    "Wrap Text",
+                    Some(style.wrap),
+                    styling::ToggleWrap,
+                    cx,
+                ))
                 .child(self.tool_dropdown(
                     "Merge",
+                    "Merge",
+                    None,
                     None,
                     || {
                         merges::menu_items()
@@ -289,11 +351,37 @@ impl Workbook {
                     cx,
                 ))
                 .child(separator())
-                .child(self.tool_dropdown(format, Some(96.), number_format_items, cx))
-                .child(self.tool_button(".0\u{2192}", false, IncreaseDecimal, cx))
-                .child(self.tool_button(".0\u{2190}", false, DecreaseDecimal, cx))
+                .child(self.tool_dropdown(
+                    format,
+                    "Number Format",
+                    Some(format.to_owned()),
+                    Some(96.),
+                    number_format_items,
+                    cx,
+                ))
+                .child(self.tool_button(
+                    ".0\u{2192}",
+                    "Increase Decimal",
+                    None,
+                    IncreaseDecimal,
+                    cx,
+                ))
+                .child(self.tool_button(
+                    ".0\u{2190}",
+                    "Decrease Decimal",
+                    None,
+                    DecreaseDecimal,
+                    cx,
+                ))
                 .child(separator())
-                .child(self.tool_dropdown("Chart", None, super::charts::insert_items, cx)),
+                .child(self.tool_dropdown(
+                    "Chart",
+                    "Insert Chart",
+                    None,
+                    None,
+                    super::charts::insert_items,
+                    cx,
+                )),
         )
     }
 }

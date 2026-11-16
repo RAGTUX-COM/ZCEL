@@ -6,8 +6,8 @@
 //! several values go), and Field Settings, which lays out one field.
 
 use gpui::{
-    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, SharedString, Window, actions,
-    div, prelude::*, px,
+    Action, Context, Div, FocusHandle, KeyBinding, Menu, MenuItem, SharedString, Stateful, Window,
+    actions, div, prelude::*, px,
 };
 use zcel_core::{Aggregate, DataField, FieldLayout, PivotLayout, PivotSubtotals, PivotTable};
 
@@ -781,35 +781,36 @@ impl Workbook {
             .gap_2()
             .child(dialog::button("Cancel", cx, Self::close_pivot_fields))
             .child(dialog::button("OK", cx, Self::apply_pivot_fields));
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.pivots.focus)
-            .child(dialog::title("PivotTable Fields"))
-            .child(
-                div()
-                    .mt_1()
-                    .text_color(colors::muted())
-                    .child(SharedString::from(format!(
-                        "Where each column of the data goes in {}",
-                        d.name
-                    ))),
-            )
-            .child(div().mt_2().child(rows))
-            .children(values_place)
-            .child(options)
-            .children(d.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::error())
-                    .child(SharedString::from(e))
-            }))
-            .child(buttons)
-            .on_action(
-                cx.listener(|this, _: &Confirm, window, cx| this.apply_pivot_fields(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &Cancel, window, cx| this.close_pivot_fields(window, cx)),
-            );
+        let panel = dialog::panel(
+            "PivotTable Fields",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.pivots.focus)
+        .child(dialog::title("PivotTable Fields"))
+        .child(
+            div()
+                .mt_1()
+                .text_color(colors::muted())
+                .child(SharedString::from(format!(
+                    "Where each column of the data goes in {}",
+                    d.name
+                ))),
+        )
+        .child(div().mt_2().child(rows))
+        .children(values_place)
+        .child(options)
+        .children(d.error.clone().map(|e| {
+            div()
+                .mt_1()
+                .text_color(colors::error())
+                .child(SharedString::from(e))
+        }))
+        .child(buttons)
+        .on_action(cx.listener(|this, _: &Confirm, window, cx| this.apply_pivot_fields(window, cx)))
+        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_pivot_fields(window, cx)));
         Some(
             div()
                 .absolute()
@@ -847,7 +848,7 @@ impl Workbook {
             }
         };
         // The table's fields down the side and across the top, to pick.
-        let fields: Vec<Div> = pivot
+        let fields: Vec<Stateful<Div>> = pivot
             .rows
             .iter()
             .chain(&pivot.cols)
@@ -945,7 +946,7 @@ impl Workbook {
             .gap_2()
             .child(dialog::button("Cancel", cx, Self::close_field_settings))
             .child(dialog::button("OK", cx, Self::apply_field_settings));
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Field Settings", DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
             .child(dialog::title("Field Settings"))

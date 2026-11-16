@@ -8,12 +8,17 @@
 //! along the bar and down a menu, Enter or an item's letter chooses it and
 //! Escape closes a level at a time.
 
+use std::rc::Rc;
+
+use gpui::accesskit::{HasPopup, Role};
 use gpui::{
-    Action, Context, Div, HighlightStyle, Keystroke, Menu, MenuItem, MouseButton, MouseDownEvent,
-    OwnedMenu, OwnedMenuItem, Pixels, Point, SharedString, StyledText, UnderlineStyle, Window,
-    actions, anchored, canvas, deferred, div, point, prelude::*, px,
+    Action, AnyElement, Context, Div, FocusHandle, HighlightStyle, Keystroke, Menu, MenuItem,
+    MouseButton, MouseDownEvent, OwnedMenu, OwnedMenuItem, Pixels, Point, SharedString, Stateful,
+    StyledText, UnderlineStyle, Window, actions, anchored, canvas, deferred, div, point,
+    prelude::*, px,
 };
 
+use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::{Workbook, colors};
 
 actions!(
@@ -90,6 +95,12 @@ pub(super) struct Menus {
     title_x: Vec<f32>,
     /// Watches the keys while a menu is open (see `watch_menu_keys`).
     interceptor: Option<gpui::Subscription>,
+    /// Held by the deepest menu open, so a screen reader is told the
+    /// menu has the focus (its highlighted item claiming it), and what
+    /// had the focus before, for when the menus close. The keys reach
+    /// the menus through `watch_menu_keys` either way.
+    pub(super) focus: Option<FocusHandle>,
+    focus_before: Option<FocusHandle>,
 }
 
 /// A key the menus act on.
@@ -609,14 +620,25 @@ fn item_height(item: &OwnedMenuItem) -> f32 {
     }
 }
 
-/// Whether `item` can be chosen in this window: its action has a handler
-/// here or in the app, as the macOS menu bar greys out those without.
-fn item_enabled(item: &OwnedMenuItem, window: &Window, cx: &mut gpui::App) -> bool {
+/// Whether `item` can be chosen in this window: it is not disabled and
+/// its action has a handler here or in the app, as the macOS menu bar
+/// greys out those without. "Here" is from `root`, the workbook, where a
+/// chosen item's action is dispatched; the open menu holds the focus.
+fn item_enabled(
+    item: &OwnedMenuItem,
+    root: &FocusHandle,
+    window: &Window,
+    cx: &mut gpui::App,
+) -> bool {
     match item {
-        OwnedMenuItem::Action { action, .. } => {
-            window.is_action_available(action.as_ref(), cx)
-                || cx.is_action_available(action.as_ref())
+        OwnedMenuItem::Action {
+            action, disabled, ..
+        } => {
+            !disabled
+                && (window.is_action_available_in(action.as_ref(), root)
+                    || cx.is_action_available(action.as_ref()))
         }
+        OwnedMenuItem::Submenu(menu) => !menu.disabled,
         _ => true,
     }
 }
@@ -655,6 +677,11 @@ impl Workbook {
         }
     }
 
+    /// Whether the menu bar has the keyboard with no menu open.
+    pub(super) fn menu_bar_has_keyboard(&self) -> bool {
+        self.menu.open.is_none() && self.menu.bar_focus.is_some()
+    }
+
     /// Whether a popup menu is open, or the menu bar has the keyboard.
     pub(super) fn menu_open(&self) -> bool {
         self.menu.active()
@@ -682,6 +709,32 @@ impl Workbook {
         }));
     }
 
+    /// Gives an open menu the focus, and what had it before back when the
+    /// menus close, so a screen reader follows the menus. Run as the
+    /// window is drawn, which is after whatever opened or closed them.
+    pub(super) fn sync_menu_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self
+            .menu
+            .focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        if self.menu.open.is_some() {
+            if !focus.is_focused(window) {
+                self.menu.focus_before = window.focused(cx);
+                window.focus(&focus, cx);
+            }
+        } else if focus.is_focused(window) {
+            let back = self
+                .menu
+                .focus_before
+                .take()
+                .unwrap_or_else(|| self.focus.clone());
+            window.focus(&back, cx);
+        } else {
+            self.menu.focus_before = None;
+        }
+    }
+
     /// Gives `keystroke` to the menus; whether they took it.
     fn menu_keystroke(
         &mut self,
@@ -694,7 +747,8 @@ impl Workbook {
             self.close_menu(cx);
             return false;
         };
-        let mut enabled = |item: &OwnedMenuItem| item_enabled(item, window, cx);
+        let root = self.focus.clone();
+        let mut enabled = |item: &OwnedMenuItem| item_enabled(item, &root, window, cx);
         let outcome = if self.menu.active() {
             self.menu.key(key, &self.menu_bar, &mut enabled)
         } else if let NavKey::Char(c) = key
@@ -756,7 +810,7 @@ impl Workbook {
     }
 
     /// The menu bar, when the platform has none of its own.
-    pub(super) fn render_menu_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn render_menu_bar(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if !wants_menu_bar() {
             return None;
         }
@@ -770,10 +824,27 @@ impl Workbook {
         let keys = access_keys(&names);
         let cues = self.menu.cues;
         let entity = cx.entity().downgrade();
+        let count = self.menu_bar.len();
         let titles = self.menu_bar.iter().enumerate().map(|(i, menu)| {
             let entity = entity.clone();
-            div()
-                .id(("menu-title", i))
+            // A title is a menu item that opens its menu; while the bar has
+            // the keyboard with no menu open, the highlighted one has the
+            // focus.
+            let el = Access::new(Role::MenuItem, menu.name.clone())
+                .popup(HasPopup::Menu)
+                .expanded(open_index == Some(i))
+                .place(i, count)
+                .current(self.menu.open.is_none() && self.menu.bar_focus == Some(i))
+                .apply(div().id(("menu-title", i)));
+            let open: Press = Rc::new(move |this, _, cx| {
+                if this.menu.open.as_ref().and_then(|m| m.bar_index) == Some(i) {
+                    this.close_menu(cx);
+                } else {
+                    let at = this.menu.bar_position(i);
+                    this.open_bar_menu(i, at, cx);
+                }
+            });
+            on_expand(el, open_index == Some(i), cx, open)
                 .relative()
                 .px_2()
                 .h_full()
@@ -831,7 +902,8 @@ impl Workbook {
                 }))
         });
         Some(
-            div()
+            Access::new(Role::MenuBar, "Menu Bar")
+                .apply(div().id("menu-bar"))
                 .h(px(MENU_BAR_H))
                 .px_1()
                 .flex()
@@ -853,6 +925,10 @@ impl Workbook {
         let mut items = &menu.items;
         let mut position = menu.position;
         let mut path: Vec<usize> = Vec::new();
+        let mut name: SharedString = match menu.bar_index.and_then(|i| self.menu_bar.get(i)) {
+            Some(title) => title.name.clone(),
+            None => "Context Menu".into(),
+        };
         loop {
             let open_sub = menu.open_subs.get(path.len()).copied();
             let lit = match open_sub {
@@ -860,13 +936,25 @@ impl Workbook {
                 None if path.len() == menu.open_subs.len() => menu.selected,
                 None => None,
             };
-            popups.push(self.render_menu_list(items, position, &path, lit, window, cx));
+            let deepest = path.len() == menu.open_subs.len()
+                || !matches!(
+                    open_sub.and_then(|sub| items.get(sub)),
+                    Some(OwnedMenuItem::Submenu(_))
+                );
+            let list = MenuList {
+                name: name.clone(),
+                path: &path,
+                lit,
+                deepest,
+            };
+            popups.push(self.render_menu_list(items, position, list, window, cx));
             let Some(sub) = open_sub else {
                 break;
             };
             let Some(OwnedMenuItem::Submenu(submenu)) = items.get(sub) else {
                 break;
             };
+            name = submenu.name.clone();
             // The submenu opens beside its item.
             let y_offset: f32 = items[..sub].iter().map(item_height).sum::<f32>() + MENU_PAD_Y;
             position = point(
@@ -904,20 +992,36 @@ impl Workbook {
     /// One level of a menu: a list of its items at `position`. `path` is
     /// the chain of submenu indices that led here, so hovering an item
     /// can open its submenu in the right place; `lit` is the item
-    /// highlighted.
+    /// highlighted. To a screen reader it is a menu named after its title,
+    /// and the deepest open has the focus, its highlighted item claiming
+    /// it.
     fn render_menu_list(
         &self,
         items: &[OwnedMenuItem],
         position: Point<Pixels>,
-        path: &[usize],
-        lit: Option<usize>,
+        list: MenuList<'_>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let MenuList {
+            name,
+            path,
+            lit,
+            deepest,
+        } = list;
+        let depth = path.len();
         let path: Vec<usize> = path.to_vec();
         let keys = item_keys(items);
         let cues = self.menu.cues;
-        let rows: Vec<Div> = items
+        let count = items
+            .iter()
+            .filter(|i| matches!(i, OwnedMenuItem::Action { .. } | OwnedMenuItem::Submenu(_)))
+            .count();
+        let checks = items
+            .iter()
+            .any(|i| matches!(i, OwnedMenuItem::Action { checked: true, .. }));
+        let mut place = 0;
+        let rows: Vec<AnyElement> = items
             .iter()
             .enumerate()
             .map(|(i, item)| match item {
@@ -926,11 +1030,25 @@ impl Workbook {
                     .flex()
                     .items_center()
                     .px_2()
-                    .child(div().h(px(1.)).w_full().bg(colors::header_border())),
+                    .child(div().h(px(1.)).w_full().bg(colors::header_border()))
+                    .into_any_element(),
                 OwnedMenuItem::Submenu(submenu) => {
                     let path = path.clone();
-                    div()
-                        .h(px(ITEM_H))
+                    let open = self
+                        .menu
+                        .open
+                        .as_ref()
+                        .is_some_and(|m| m.open_subs.get(depth) == Some(&i));
+                    let enabled = !submenu.disabled && !submenu.items.is_empty();
+                    let el = Access::new(Role::MenuItem, submenu.name.clone())
+                        .popup(HasPopup::Menu)
+                        .expanded(open)
+                        .disabled(!enabled)
+                        .place(place, count)
+                        .current(deepest && lit == Some(i))
+                        .apply(div().id(("menu-item", i)));
+                    place += 1;
+                    el.h(px(ITEM_H))
                         .px_3()
                         .flex()
                         .items_center()
@@ -953,18 +1071,47 @@ impl Workbook {
                             MouseButton::Left,
                             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
                         )
+                        .into_any_element()
                 }
-                OwnedMenuItem::SystemMenu(_) => div(),
-                OwnedMenuItem::Action { name, action, .. } => {
+                OwnedMenuItem::SystemMenu(_) => div().into_any_element(),
+                OwnedMenuItem::Action {
+                    name,
+                    action,
+                    checked,
+                    ..
+                } => {
                     let shortcut = {
                         // GPUI gives the action's name for an unbound action.
                         let keys = window.keystroke_text_for(action.as_ref(), cx);
                         (!keys.is_empty() && keys != action.name()).then(|| shortcut_label(&keys))
                     };
-                    let enabled = item_enabled(item, window, cx);
+                    let enabled = item_enabled(item, &self.focus, window, cx);
                     let action = action.boxed_clone();
                     let path = path.clone();
-                    div()
+                    // A checked item reads as a checkbox that is on.
+                    let access = if *checked {
+                        Access::new(Role::MenuItemCheckBox, name.clone()).toggled(true)
+                    } else {
+                        Access::new(Role::MenuItem, name.clone())
+                    };
+                    let el = access
+                        .shortcut(shortcut.clone())
+                        .disabled(!enabled)
+                        .place(place, count)
+                        .current(deepest && lit == Some(i))
+                        .apply(div().id(("menu-item", i)));
+                    place += 1;
+                    let run: Press = {
+                        let action = action.boxed_clone();
+                        Rc::new(move |this, window, cx| {
+                            if enabled {
+                                this.close_menu(cx);
+                                window.focus(&this.focus, cx);
+                                window.dispatch_action(action.boxed_clone(), cx);
+                            }
+                        })
+                    };
+                    on_press(el, cx, run.clone())
                         .h(px(ITEM_H))
                         .px_3()
                         .flex()
@@ -976,7 +1123,19 @@ impl Workbook {
                         .when(lit == Some(i) && enabled, |d| {
                             d.bg(colors::header_active_bg())
                         })
-                        .child(label(name, keys[i], cues))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .when(checks, |d| {
+                                    d.child(div().w(px(16.)).flex_none().child(if *checked {
+                                        "\u{2713}"
+                                    } else {
+                                        ""
+                                    }))
+                                })
+                                .child(label(name, keys[i], cues)),
+                        )
                         .children(shortcut.map(|s| {
                             div()
                                 .text_color(colors::muted())
@@ -998,23 +1157,21 @@ impl Workbook {
                             MouseButton::Left,
                             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
-                                if !enabled {
-                                    return;
-                                }
-                                this.close_menu(cx);
-                                window.focus(&this.focus, cx);
-                                window.dispatch_action(action.boxed_clone(), cx);
+                                run(this, window, cx);
                             }),
                         )
+                        .into_any_element()
                 }
             })
             .collect();
+        let focus = self.menu.focus.clone().filter(|_| deepest);
+        let list = Access::new(Role::Menu, name).apply(div().id(("menu", depth)));
         deferred(
             anchored()
                 .position(position)
                 .snap_to_window_with_margin(px(4.))
                 .child(
-                    div()
+                    list.when_some(focus, |d, focus| d.track_focus(&focus))
                         .min_w(px(MENU_MIN_W))
                         .py(px(MENU_PAD_Y))
                         .flex()
@@ -1034,6 +1191,16 @@ impl Workbook {
                 ),
         )
     }
+}
+
+/// Which level of the open menu `render_menu_list` draws: its name, the
+/// submenu indices that lead to it, the item highlighted, and whether it
+/// is the deepest open, which has the focus.
+struct MenuList<'a> {
+    name: SharedString,
+    path: &'a [usize],
+    lit: Option<usize>,
+    deepest: bool,
 }
 
 /// The menus as the window draws them.

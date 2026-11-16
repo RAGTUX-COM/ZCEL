@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use gpui::{
     App, Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Window, actions, div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
+    Stateful, Window, actions, div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
@@ -964,7 +964,7 @@ impl Workbook {
         width: f32,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let focus = self.conditional.focus_handle(field).clone();
         let focused = focus.is_focused(window);
         let buffer = self.conditional.buffer_ref(field);
@@ -1006,6 +1006,17 @@ impl Workbook {
             .on_action(
                 cx.listener(|this, _: &TabPrev, window, cx| this.switch_rule_field(window, cx)),
             );
+        let el = super::dialog::field(
+            el,
+            &match field {
+                Field::First => "Value".to_owned(),
+                Field::Second => "Second value".to_owned(),
+                Field::Value(i) => format!("Value {}", i + 1),
+            },
+            buffer.text(),
+            false,
+            false,
+        );
         self.text_field(el, TextTarget::Conditional(field), cx)
     }
 

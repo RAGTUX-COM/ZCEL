@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use gpui::{
     App, Bounds, ContentMask, Context, Div, FontStyle, FontWeight, Hsla, Pixels, SharedString,
-    Window, canvas, div, fill, point, prelude::*, px, size,
+    Stateful, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use zcel_core::print::{
     Dash, HeaderContext, Item, JobPart, PageLayout, PrintWhat, job_page, job_pages, layout_page,
@@ -186,7 +186,7 @@ impl Workbook {
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    ) -> Option<Stateful<Div>> {
         let still_open = self
             .print_ui
             .preview
@@ -214,7 +214,7 @@ impl Workbook {
         let (setup, scale) = (part.setup.clone(), part.pagination.scale);
         let paper = setup.paper_points();
         let what = p.what;
-        let choices: Vec<Div> = [
+        let choices: Vec<Stateful<Div>> = [
             ("Sheet", PrintWhat::Sheet),
             ("Selection", PrintWhat::Selection(selection)),
             ("Workbook", PrintWhat::Workbook),
@@ -307,7 +307,8 @@ impl Workbook {
         )
         .size_full();
         Some(
-            div()
+            super::a11y_shell::Access::new(gpui::accesskit::Role::Dialog, "Print Preview")
+                .apply(div().id("print-preview"))
                 .absolute()
                 .top_0()
                 .left_0()

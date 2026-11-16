@@ -6,7 +6,7 @@
 
 use gpui::{
     Action, Context, CursorStyle, Div, FocusHandle, KeyBinding, Menu, MenuItem, MouseButton,
-    MouseDownEvent, SharedString, Window, actions, div, prelude::*, px,
+    MouseDownEvent, SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{
     CellRange, CellRef, TOTALS_FUNCTIONS, Table, TableColumn, TableStyleInfo, TextBuffer,
@@ -532,7 +532,7 @@ impl Workbook {
         )
     }
 
-    fn table_field(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn table_field(&self, label: &str, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let d = self.tables.dialog.as_ref();
         let active = self.tables.focus.is_focused(window);
         let content = if active {
@@ -542,7 +542,7 @@ impl Workbook {
                 d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
             ))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(LINE_H + 2.))
             .px_1()
@@ -565,7 +565,14 @@ impl Workbook {
                     window.focus(&this.tables.focus, cx);
                     this.text_mouse_down(Surface::Field(TextTarget::Table), event, window, cx);
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            label,
+            &d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
+            false,
+            active,
+        )
     }
 
     /// The open table dialog or style gallery, over a backdrop.
@@ -592,7 +599,11 @@ impl Workbook {
         )
     }
 
-    fn render_table_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    fn render_table_dialog(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let d = self.tables.dialog.as_ref()?;
         let (title, label) = match d.kind {
             DialogKind::Create => ("Create Table", "Where is the data for your table?"),
@@ -621,12 +632,17 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_table_popups),
             dialog::button("OK", cx, Self::confirm_table_dialog),
         ]);
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.tables.focus)
             .child(dialog::title(title))
             .child(div().mt_2().child(label))
-            .child(div().mt_1().flex().child(self.table_field(window, cx)))
+            .child(
+                div()
+                    .mt_1()
+                    .flex()
+                    .child(self.table_field(label, window, cx)),
+            )
             .children(headers)
             .children(hint)
             .children(d.error.clone().map(|e| {
@@ -645,7 +661,11 @@ impl Workbook {
         Some(self.text_keys(panel, TextTarget::Table, cx))
     }
 
-    fn render_table_gallery(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    fn render_table_gallery(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let hovered = self.tables.gallery.clone()?;
         let current = self
             .state
@@ -736,7 +756,7 @@ impl Workbook {
                     }),
                 )
         };
-        let mut panel = dialog::panel(GALLERY_W, self.bar_height() + 24., window)
+        let mut panel = dialog::panel("Table Style", GALLERY_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.tables.focus)
             .child(dialog::title("Table Style"));

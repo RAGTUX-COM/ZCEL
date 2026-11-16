@@ -2,12 +2,16 @@
 //! duplicating, hiding and colouring sheets, dragging tabs into a new
 //! order, and scrolling when the tabs outgrow the window.
 
+use std::rc::Rc;
+
+use gpui::accesskit::Role;
 use gpui::{
     Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, MouseMoveEvent, PromptLevel,
-    SharedString, Window, actions, div, prelude::*, px,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{Color, SheetId, TextBuffer};
 
+use super::a11y_shell::{Access, Press, on_press};
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
@@ -210,17 +214,30 @@ impl Workbook {
             Drag::Tab { target, .. } => Some(target),
             _ => None,
         };
-        let mut tabs: Vec<Div> = Vec::with_capacity(shown);
+        let mut tabs: Vec<Stateful<Div>> = Vec::with_capacity(shown);
         for (i, sheet) in sheets.iter().enumerate().skip(first).take(shown) {
-            let tab = self.render_tab(*sheet, i, *sheet == current, window, cx);
+            let tab = self.render_tab(*sheet, (i, sheets.len()), *sheet == current, window, cx);
             // The drop mark before this tab (or after the last).
             let marked = drag_target == Some(i);
             tabs.push(tab.when(marked, |d| d.border_l_2().border_color(colors::accent())));
         }
         let end_marked = drag_target == Some(sheets.len());
 
-        let arrow = |glyph: &'static str, enabled: bool, step: isize, cx: &mut Context<Self>| {
-            div()
+        let arrow = |glyph: &'static str,
+                     name: &'static str,
+                     enabled: bool,
+                     step: isize,
+                     cx: &mut Context<Self>| {
+            let el = Access::new(Role::Button, name)
+                .disabled(!enabled)
+                .apply(div().id(name));
+            let press: Press = Rc::new(move |this, _, cx| {
+                if enabled {
+                    this.tab_scroll = (this.tab_scroll as isize + step).max(0) as usize;
+                    cx.notify();
+                }
+            });
+            on_press(el, cx, press)
                 .w(px(ARROW_W))
                 .h_full()
                 .flex()
@@ -245,8 +262,12 @@ impl Workbook {
                 })
                 .child(glyph)
         };
-        let add = div()
-            .id("add-sheet")
+        let add_sheet: Press = Rc::new(|this, window, cx| {
+            window.focus(&this.focus, cx);
+            this.update(cx, |s| s.add_sheet());
+        });
+        let add = Access::new(Role::Button, "New Sheet").apply(div().id("add-sheet"));
+        let add = on_press(add, cx, add_sheet)
             .w(px(ADD_W))
             .h_full()
             .flex()
@@ -263,7 +284,9 @@ impl Workbook {
                     this.update(cx, |s| s.add_sheet());
                 }),
             );
-        div()
+        // The tabs are a tab list, the current sheet's tab selected.
+        Access::new(Role::TabList, "Sheets")
+            .apply(div().id("sheet-tabs"))
             .h(px(TAB_BAR_H))
             .flex()
             .bg(colors::header_bg())
@@ -271,12 +294,14 @@ impl Workbook {
             .border_color(colors::header_border())
             .overflow_hidden()
             .when(overflow, |d| {
-                d.child(arrow("\u{2039}", first > 0, -1, cx)).child(arrow(
-                    "\u{203a}",
-                    first + shown < sheets.len(),
-                    1,
-                    cx,
-                ))
+                d.child(arrow("\u{2039}", "Scroll Tabs Left", first > 0, -1, cx))
+                    .child(arrow(
+                        "\u{203a}",
+                        "Scroll Tabs Right",
+                        first + shown < sheets.len(),
+                        1,
+                        cx,
+                    ))
             })
             .children(tabs)
             .child(
@@ -301,15 +326,37 @@ impl Workbook {
             }))
     }
 
+    /// The tab of `sheet`, the `index`th of `count`: to a screen reader a
+    /// tab named after the sheet, selected when it is the current sheet,
+    /// and while it is renamed a text field with the focus.
     fn render_tab(
         &self,
         sheet: SheetId,
-        index: usize,
+        (index, count): (usize, usize),
         active: bool,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let tab = div()
+    ) -> Stateful<Div> {
+        let name = SharedString::from(self.state.book.sheet_name(sheet).to_owned());
+        let el = div().id(("sheet-tab", index));
+        let renaming = active && self.renaming.is_some();
+        let el = if renaming {
+            let text = self.renaming.as_ref().map(|b| b.text().to_owned());
+            Access::new(Role::TextInput, "Sheet Name")
+                .value(text.unwrap_or_default())
+                .apply(el)
+        } else {
+            let switch: Press = Rc::new(move |this, window, cx| {
+                window.focus(&this.focus, cx);
+                this.update(cx, |s| s.switch_sheet(sheet));
+            });
+            let el = Access::new(Role::Tab, name.clone())
+                .selected(active)
+                .place(index, count)
+                .apply(el);
+            on_press(el, cx, switch)
+        };
+        let tab = el
             .px_3()
             .flex()
             .flex_none()
@@ -338,7 +385,7 @@ impl Workbook {
                 },
             );
 
-        if active && self.renaming.is_some() {
+        if renaming {
             let tab =
                 tab.key_context(TAB_CONTEXT)
                     .track_focus(&self.rename_focus)
@@ -355,7 +402,6 @@ impl Workbook {
             return self.text_field(tab, TextTarget::Rename, cx);
         }
 
-        let name = SharedString::from(self.state.book.sheet_name(sheet).to_owned());
         tab.cursor_pointer()
             .hover(|d| d.bg(colors::header_active_bg()))
             .child(name)

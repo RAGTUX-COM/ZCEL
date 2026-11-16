@@ -178,13 +178,9 @@ impl Workbook {
         let items: Vec<MenuItem> = Stat::ALL
             .iter()
             .map(|stat| {
+                // Checked items draw their tick, and read as checked.
                 let on = self.stats_shown.contains(stat);
-                let label = format!(
-                    "{} {}",
-                    if on { "\u{2713}" } else { "\u{2003}" },
-                    stat.label()
-                );
-                MenuItem::action(label, ToggleStat { stat: *stat })
+                MenuItem::action(stat.label(), ToggleStat { stat: *stat }).checked(on)
             })
             .collect();
         let at = gpui::point(position.x, position.y - px(24. * items.len() as f32 + 12.));

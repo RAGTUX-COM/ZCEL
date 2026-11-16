@@ -866,7 +866,8 @@ impl Workbook {
         let cancel = Self::filter_button("Cancel", cx, Self::close_filter_menu);
         let panel =
             self.text_keys(
-                div()
+                super::a11y_shell::Access::new(gpui::accesskit::Role::Dialog, "AutoFilter")
+                    .apply(div().id("filter-menu"))
                     .key_context(MENU_CONTEXT)
                     .track_focus(&self.filter_focus)
                     .absolute()

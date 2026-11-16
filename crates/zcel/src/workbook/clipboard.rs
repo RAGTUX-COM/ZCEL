@@ -238,7 +238,7 @@ impl Workbook {
             .gap_2()
             .child(dialog::button("Cancel", cx, Self::close_paste_special))
             .child(dialog::button("OK", cx, Self::apply_paste_special));
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Paste Special", DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.paste_special.focus)
             .child(dialog::title("Paste Special"))

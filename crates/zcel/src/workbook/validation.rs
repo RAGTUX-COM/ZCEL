@@ -6,8 +6,8 @@ use std::ops::Range;
 
 use gpui::{
     App, Context, Div, FocusHandle, FontWeight, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
-    PromptLevel, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
-    prelude::*, px, uniform_list,
+    PromptLevel, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, actions,
+    div, prelude::*, px, uniform_list,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::validation::entry_from_formula;
@@ -499,26 +499,10 @@ impl Workbook {
                     .child(Self::dv_button("OK", cx, Self::apply_validation)),
             );
 
-        let viewport = window.viewport_size();
-        let left = ((f32::from(viewport.width) - DIALOG_W) / 2.).max(0.);
         let panel = self.text_keys(
-            div()
+            dialog::panel("Data Validation", DIALOG_W, self.bar_height() + 24., window)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.validation.dialog_focus)
-                .absolute()
-                .left(px(left))
-                .top(px(self.bar_height() + 24.))
-                .w(px(DIALOG_W))
-                .p_3()
-                .flex()
-                .flex_col()
-                .bg(colors::surface())
-                .border_1()
-                .border_color(colors::header_border())
-                .rounded_md()
-                .shadow_lg()
-                .occlude()
-                .text_xs()
                 .child(
                     div()
                         .text_sm()
@@ -624,37 +608,50 @@ impl Workbook {
                     }
                 }),
             );
-        Self::dv_row(dialog.label(field).0).child(input)
+        let label = dialog.label(field).0;
+        // The input and error messages' rows share their labels.
+        let name = match field {
+            Field::InputTitle => "Input title",
+            Field::InputMessage => "Input message",
+            Field::ErrorTitle => "Error title",
+            Field::ErrorMessage => "Error message",
+            _ => label,
+        };
+        let input = dialog::field(input, name, buffer.text(), false, active);
+        Self::dv_row(label).child(input)
     }
 
     /// One of a set of options, highlighted when chosen.
+    #[track_caller]
     fn dv_choice(
         label: &'static str,
         chosen: bool,
         cx: &mut Context<Self>,
         pick: impl Fn(&mut Dialog) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::choice(label, chosen, cx, move |this, _, cx| {
             this.edit_validation_dialog(cx, &pick);
         })
     }
 
+    #[track_caller]
     fn dv_checkbox(
         label: &'static str,
         checked: bool,
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut Dialog) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::checkbox(label, checked, cx, move |this, _, cx| {
             this.edit_validation_dialog(cx, &toggle);
         })
     }
 
+    #[track_caller]
     fn dv_button(
         label: &'static str,
         cx: &mut Context<Self>,
         press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::button(label, cx, press)
     }
 
@@ -778,24 +775,32 @@ impl Workbook {
                 };
                 range
                     .map(|i| {
-                        div()
-                            .h(px(LIST_ITEM_H))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .cursor_pointer()
-                            .when(i == menu.highlighted, |d| d.bg(colors::header_active_bg()))
-                            .hover(|d| d.bg(colors::header_active_bg()))
-                            .child(SharedString::from(menu.items[i].clone()))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.pick_validation_item(i, window, cx);
-                                }),
-                            )
+                        // An option of the list; the highlighted one has
+                        // the focus while the list has the keyboard.
+                        super::a11y_shell::Access::new(
+                            gpui::accesskit::Role::ListBoxOption,
+                            menu.items[i].clone(),
+                        )
+                        .selected(i == menu.highlighted)
+                        .current(i == menu.highlighted)
+                        .apply(div().id(i))
+                        .h(px(LIST_ITEM_H))
+                        .px_2()
+                        .flex()
+                        .items_center()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .when(i == menu.highlighted, |d| d.bg(colors::header_active_bg()))
+                        .hover(|d| d.bg(colors::header_active_bg()))
+                        .child(SharedString::from(menu.items[i].clone()))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.pick_validation_item(i, window, cx);
+                            }),
+                        )
                     })
                     .collect()
             }),
@@ -808,44 +813,46 @@ impl Workbook {
                 .text_color(colors::muted())
                 .child("(No values)")
         });
-        let panel = div()
-            .key_context(LIST_CONTEXT)
-            .track_focus(&self.validation.list_focus)
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .w(px(width))
-            .py_1()
-            .flex()
-            .flex_col()
-            .bg(colors::surface())
-            .border_1()
-            .border_color(colors::header_border())
-            .rounded_md()
-            .shadow_lg()
-            .occlude()
-            .children(empty)
-            .child(list)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
-            )
-            .on_action(
-                cx.listener(|this, _: &MoveUp, _, cx| this.move_validation_highlight(-1, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &MoveDown, _, cx| this.move_validation_highlight(1, cx)),
-            )
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                let i = this.validation.list.as_ref().map_or(0, |m| m.highlighted);
-                this.pick_validation_item(i, window, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &Cancel, window, cx| this.close_validation_list(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ShowListChoices, window, cx| {
-                this.close_validation_list(window, cx)
-            }));
+        let panel =
+            super::a11y_shell::Access::new(gpui::accesskit::Role::ListBox, "Allowed Values")
+                .apply(div().id("validation-list-box"))
+                .key_context(LIST_CONTEXT)
+                .track_focus(&self.validation.list_focus)
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .py_1()
+                .flex()
+                .flex_col()
+                .bg(colors::surface())
+                .border_1()
+                .border_color(colors::header_border())
+                .rounded_md()
+                .shadow_lg()
+                .occlude()
+                .children(empty)
+                .child(list)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
+                )
+                .on_action(
+                    cx.listener(|this, _: &MoveUp, _, cx| this.move_validation_highlight(-1, cx)),
+                )
+                .on_action(
+                    cx.listener(|this, _: &MoveDown, _, cx| this.move_validation_highlight(1, cx)),
+                )
+                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                    let i = this.validation.list.as_ref().map_or(0, |m| m.highlighted);
+                    this.pick_validation_item(i, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                    this.close_validation_list(window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &ShowListChoices, window, cx| {
+                    this.close_validation_list(window, cx)
+                }));
         Some(
             div()
                 .absolute()

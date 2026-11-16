@@ -9,8 +9,8 @@
 //! are drawn, moved and resized as drawings (`drawings.rs`).
 
 use gpui::{
-    Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, Window,
-    actions, div, prelude::*, px, rgb,
+    Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
+    Window, actions, div, prelude::*, px, rgb,
 };
 use zcel_core::chart::{
     AxisField, AxisPart, Chart, ChartType, LegendPos, SeriesPart, Source, palette,
@@ -509,7 +509,21 @@ impl ChartDialog {
                 format!("Series {n} {what}")
             }
             Field::Title => "Title".to_owned(),
-            Field::Axis(..) => "Axis".to_owned(),
+            Field::Axis(axis, f) => {
+                let axis = match axis {
+                    AxisPart::Category => "Category axis",
+                    AxisPart::Value => "Value axis",
+                    AxisPart::SecondaryValue => "Secondary value axis",
+                };
+                let what = match f {
+                    AxisField::Title => "title",
+                    AxisField::Min => "minimum",
+                    AxisField::Max => "maximum",
+                    AxisField::MajorUnit => "major unit",
+                    AxisField::Format => "number format",
+                };
+                format!("{axis} {what}")
+            }
         }
     }
 
@@ -797,23 +811,23 @@ impl Workbook {
     }
 
     /// A text field of the dialog: the one being typed in shows its caret.
-    fn chart_field(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn chart_field(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Some(d) = self.charts.dialog.as_ref() else {
-            return div();
+            return div().id("chart-field");
         };
         let active = d.current == index && self.charts.focus.is_focused(window);
+        let text = if d.current == index {
+            d.buffer.text().to_owned()
+        } else {
+            d.fields[index].1.clone()
+        };
+        let el = dialog::field(div(), &d.label(index), &text, false, active);
         let content = if active {
             self.text_view(Surface::Field(TextTarget::Chart), LINE_H, window, cx)
         } else {
-            let text = if d.current == index {
-                d.buffer.text().to_owned()
-            } else {
-                d.fields[index].1.clone()
-            };
             div().whitespace_nowrap().child(SharedString::from(text))
         };
-        div()
-            .flex_1()
+        el.flex_1()
             .min_w(px(40.))
             .h(px(LINE_H + 2.))
             .px_1()
@@ -859,7 +873,7 @@ impl Workbook {
             }))
     }
 
-    fn labelled(label: impl Into<SharedString>, field: Div) -> Div {
+    fn labelled(label: impl Into<SharedString>, field: impl IntoElement) -> Div {
         div()
             .mt_1()
             .flex()
@@ -1159,7 +1173,7 @@ impl Workbook {
     fn render_chart_picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.charts.dialog.as_ref()?;
         let pick = d.pick.as_ref()?;
-        let panel = dialog::panel(PICKER_W, self.bar_height() + 8., window)
+        let panel = dialog::panel("Choose Cells", PICKER_W, self.bar_height() + 8., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.charts.focus)
             .child(
@@ -1190,7 +1204,8 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.end_chart_pick(false, window, cx);
             }));
-        Some(self.text_keys(panel, TextTarget::Chart, cx))
+        // The panel places itself; the plain div only gives it the type.
+        Some(div().child(self.text_keys(panel, TextTarget::Chart, cx)))
     }
 
     /// The Edit Chart dialog, over a backdrop; or, while a range is being
@@ -1327,7 +1342,7 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_chart_dialog),
             dialog::button("OK", cx, Self::confirm_chart_dialog),
         ]);
-        let panel = dialog::panel(DIALOG_W, top, window)
+        let panel = dialog::panel("Edit Chart", DIALOG_W, top, window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.charts.focus)
             .child(dialog::title("Edit Chart"))

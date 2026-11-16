@@ -672,7 +672,12 @@ impl Workbook {
     /// moving and selecting, deleting, the clipboard, and clicks that
     /// focus the field and place the caret. The field's own keys (Enter,
     /// Escape, Tab) stay with it.
-    pub(super) fn text_field(&self, el: Div, target: TextTarget, cx: &mut Context<Self>) -> Div {
+    pub(super) fn text_field<E: InteractiveElement>(
+        &self,
+        el: E,
+        target: TextTarget,
+        cx: &mut Context<Self>,
+    ) -> E {
         let focus = self.focus_of(target).clone();
         self.text_keys(el, target, cx).on_mouse_down(
             MouseButton::Left,
@@ -685,7 +690,12 @@ impl Workbook {
     }
 
     /// The editing keys of a text field that holds `target`.
-    pub(super) fn text_keys(&self, el: Div, target: TextTarget, cx: &mut Context<Self>) -> Div {
+    pub(super) fn text_keys<E: InteractiveElement>(
+        &self,
+        el: E,
+        target: TextTarget,
+        cx: &mut Context<Self>,
+    ) -> E {
         macro_rules! edits {
             ($el:expr, { $($action:ty => $f:expr),* $(,)? }) => {
                 $el$(.on_action(cx.listener(move |this, _: &$action, _, cx| {
