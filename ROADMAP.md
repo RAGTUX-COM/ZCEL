@@ -2603,6 +2603,13 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   nor the release workflow on the three runners or the 1.88 MSRV
   (`gpui-pre` states no `rust-version`; built with 1.100). The menus'
   own "greyed" items could move to `MenuItem::Action { disabled }`.
+  Update 2026-11-16: CI on 960be2c passed with `gpui-pre`: the tests on
+  the ubuntu, windows and macos runners, the 1.88 MSRV build, and the
+  release builds for Linux x86_64, macOS universal, Windows x86_64 and
+  Windows arm64. So the Linux and macOS builds and the release workflow
+  are verified on all three runners. Linux aarch64 failed, for want of
+  a cross g++ for `freetype-sys`'s bundled FreeType (0.3-C, branch
+  `03c/linux-arm64`), not for anything `gpui-pre` brought.
 - **L** The grid's tree: the canvas element takes a Table role and pushes
   synthetic row and cell nodes for the cells on screen, built from
   `GridState` (address, shown text, formula as the description,
@@ -3696,6 +3703,25 @@ something zcel does (as opposed to a format that cannot hold it).
   cleanup deleted `rustup.exe` and broke every cargo proxy. Left: the
   release job itself on w11, the Linux aarch64 job's first run, and
   starting either binary on arm64 hardware.
+  Update 2026-11-16 (branch `03c/linux-arm64`): the Windows arm64 job
+  passes on w11 (960be2c). The Linux aarch64 job failed there and on
+  the nightly (f6273cc), reproduced on w11 by running its steps in the
+  job's own image (`ghcr.io/catthehacker/ubuntu:act-22.04`, pulled with
+  skopeo and unpacked as a chroot in WSL, as WSL has no docker). The
+  arm64 packages from ports install; the build stops in
+  `freetype-sys` 0.20.1's build script with `error occurred in cc-rs:
+  failed to find tool "aarch64-linux-gnu-g++"`. The crate links the
+  system FreeType only from 2.13.1 (pkg-config's `24.3.18`), 22.04 has
+  2.11.1, so it builds its bundled copy, as C++; the x86_64 job does
+  the same with build-essential's g++, but the cross job installed gcc
+  only. Not new with `gpui-pre`: the same `freetype-sys` was in the
+  tree before, and this was the job's first run. The job now installs
+  `g++-aarch64-linux-gnu` and sets `CXX_aarch64_unknown_linux_gnu`;
+  the steps then build in the image (6 minutes, warm cache), and
+  `archive.sh --target` packs `zcel-0.1.0-linux-aarch64.tar.gz` with
+  an AArch64 binary that needs only libxcb, libxkbcommon(-x11) and
+  glibc. Left: starting either binary on arm64 hardware, and an
+  aarch64 AppImage.
 - **L** 0.2-E carried over: move to `gpui-pre`, then the grid's
   accessibility tree.
   Update 2026-11-15: both started on branch `03c/gpui-pre`; see the
