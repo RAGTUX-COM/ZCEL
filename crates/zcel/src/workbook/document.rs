@@ -480,7 +480,11 @@ impl Workbook {
                     Ok((Loaded { book, report }, bom)) => {
                         wb.text_files.bom = bom;
                         wb.text_files.read_with = options.map(|o| (path.clone(), o));
+                        // The loaded book keeps the formula language
+                        // the window had.
+                        let locale = wb.state.formula_locale();
                         wb.state = GridState::new(book);
+                        wb.state.set_formula_locale(locale);
                         if let Some((original, copy)) = wb.restoring.take() {
                             // Recovered changes: they belong to the original
                             // file and are unsaved until saved there.

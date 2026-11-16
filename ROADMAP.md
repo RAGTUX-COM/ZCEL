@@ -2631,6 +2631,55 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   Windows adapter implements no UIA Grid, Table or GridItem pattern, so
   Narrator gets the name and value but not row and column. Then roles
   and labels on the rest of the window, as above.
+  Update 2026-11-16, second step (branch `03c/a11y-grid`,
+  `workbook/a11y.rs`): the grid holds a Row of ColumnHeaders (named by
+  letter, with their column index), then a Row per sheet row on screen
+  holding its RowHeader (named by number, with its row index) and its
+  GridCells. GPUI's builder still pushes synthetic nodes only as leaves
+  (`A11ySubtreeBuilder::push_child`, `gpui-pre`
+  `src/window/a11y.rs:346`), but a leaf may carry children and
+  `parent_node()` hands out the element's own node: every node is pushed
+  as a leaf, each Row is given its cells, and the grid's children are
+  then set to the Rows, so each node keeps one parent and gpui is not
+  patched. A merged cell is one node, keyed by its anchor, with its row
+  and column span and the bounds of its cells on screen, in the first of
+  its rows on screen; the cells it covers have none. The formula reads as
+  the formula bar shows it, in the formula language (a fixed array's in
+  braces from each of its cells), through `FormulaLocale::localize_input`
+  (0.2-C). Each cell supports Focus and Click: an empty canvas in the
+  grid registers `Window::on_a11y_action` for the cells' ids as it
+  paints, and either makes the cell the active one (in its pane).
+  Opening a file no longer drops the window's formula language (the
+  loaded state was a new `GridState` in the default language, so the
+  formula bar showed English formulas too). Checked through UI
+  Automation on Windows with `merges.xlsx` (probe kept out of the repo):
+  a DataGrid of 28 rows (localised type "row"), one of 16 column headers
+  and 27 with a row header each, 416 items; A1:D1 is one item as wide as
+  four columns and A3:B5 one as tall as three rows and wide as two; the
+  focused element follows the arrows (A1, A2, A3, C3, E3, E2) and
+  steps over merged cells; `SetFocus` on E5 and
+  `SelectionItemPattern.Select` (AccessKit sends Click) on C3 move the
+  active cell there; with `ZCEL_FORMULA_LOCALE=de-DE` A11's
+  FullDescription is `=SUMME(1;2;3)`. Tests:
+  `the_grid_holds_a_header_row_then_a_row_per_sheet_row_with_its_header_and_cells`,
+  `a_row_spans_from_its_header_to_its_last_cell`,
+  `a_merged_cell_is_one_node_spanning_its_rows_and_columns`,
+  `a_merged_cell_scrolled_partly_off_screen_stands_in_its_first_row_on_screen`,
+  `the_active_cell_is_the_active_descendant_and_follows_the_selection`,
+  `a_reader_may_focus_or_click_each_cell` and
+  `the_formula_reads_in_the_formula_language_as_the_formula_bar_shows_it`
+  build the tree from a `GridState` (GPUI's test platform never turns
+  accessibility on, so the window's own tree cannot be read headless).
+  Left: AccessKit 0.24 has no relation from a cell to its headers (no
+  `column_headers` property), so readers find them by position; its
+  Windows adapter implements no UIA Grid, GridItem, Table or TableItem
+  pattern (`accesskit_windows` 0.34 `src/node.rs`, "TODO: tables (#29)"),
+  so row and column index and the spans reach no UIA client, and an
+  item's Invoke pattern is withheld because a cell has a selected state
+  (`accesskit_consumer` 0.38 `src/node.rs:667`), leaving SelectionItem
+  as the way to click. The probe's arrows are read from UIA's focus, not
+  from a reader's speech; Narrator and VoiceOver remain by hand. What
+  floats over the cells (drawings, notes) still has no nodes.
 - **M** Verify with VoiceOver and Narrator by hand; GPUI's headless tests
   check the tree it builds, not what the reader says.
 
