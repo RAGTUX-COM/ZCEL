@@ -262,10 +262,36 @@ fn read_table_in(
                 target.cache_items.clone_from(list);
             }
         }
-        // Items worked out from others (`Apples+Pears`) are beyond a
-        // refresh here.
-        if cache.child("calculatedItems").is_some() {
-            pivot.unsupported = Some("it has calculated items");
+        // Items worked out from others (`Apples+Pears`), each naming its
+        // field and its place in the field's list.
+        for item in cache
+            .child("calculatedItems")
+            .into_iter()
+            .flat_map(|c| c.all("calculatedItem"))
+        {
+            let reference = item.at(&["pivotArea", "references", "reference"]);
+            let field = item
+                .attr("field")
+                .or_else(|| reference.and_then(|r| r.attr("field")))
+                .and_then(|f| f.parse::<usize>().ok());
+            let x = reference
+                .and_then(|r| r.child("x"))
+                .and_then(|x| x.attr("v"))
+                .and_then(|v| v.parse::<usize>().ok());
+            let (Some(field), Some(x), Some(formula)) = (field, x, item.attr("formula")) else {
+                pivot.unsupported = Some("it has calculated items zcel cannot read");
+                continue;
+            };
+            let Some(name) = shared.get(field).and_then(|l| l.get(x)).cloned() else {
+                pivot.unsupported = Some("it has calculated items zcel cannot read");
+                continue;
+            };
+            pivot.fields[field]
+                .calculated_items
+                .push(zcel_core::CalculatedItem {
+                    name,
+                    formula: formula.to_owned(),
+                });
         }
         if cache
             .child("cacheSource")
@@ -537,13 +563,20 @@ fn on_an_axis(pivot: &PivotTable, index: usize) -> bool {
 fn cache_list(pivot: &PivotTable, index: usize, fresh: bool) -> Vec<String> {
     let field = &pivot.fields[index];
     let mut list = field.cache_items.clone();
-    if on_an_axis(pivot, index) && (fresh || !list.is_empty()) {
+    let mut add = |value: &str| {
+        if !list.iter().any(|l| l == value) {
+            list.push(value.to_owned());
+        }
+    };
+    if on_an_axis(pivot, index) && (fresh || !field.cache_items.is_empty()) {
         let item = page_item(pivot, index);
         for value in field.items.iter().map(String::as_str).chain(item) {
-            if !list.iter().any(|l| l == value) {
-                list.push(value.to_owned());
-            }
+            add(value);
         }
+    }
+    // Calculated items are listed wherever the field is.
+    for item in &field.calculated_items {
+        add(&item.name);
     }
     list
 }
@@ -567,8 +600,8 @@ fn field_items(pivot: &PivotTable, index: usize, list: &[String]) -> Vec<String>
 }
 
 /// An `item` of a `pivotField`: the value at `x` in the cache's list, with
-/// the name it is shown under and whether it is hidden, as Excel writes
-/// them.
+/// the name it is shown under, whether it is hidden and whether it is a
+/// calculated item (`f`), as Excel writes them.
 fn item_xml(field: &PivotField, item: &str, x: usize) -> String {
     let mut attrs = String::new();
     if let Some((_, name)) = field.item_names.iter().find(|(i, _)| i == item) {
@@ -576,6 +609,9 @@ fn item_xml(field: &PivotField, item: &str, x: usize) -> String {
     }
     if field.hidden.iter().any(|h| h == item) {
         attrs.push_str(r#" h="1""#);
+    }
+    if field.calculated_items.iter().any(|c| c.name == item) {
+        attrs.push_str(r#" f="1""#);
     }
     format!(r#"<item{attrs} x="{x}"/>"#)
 }
@@ -637,8 +673,10 @@ fn table_xml(pivot: &PivotTable, cache_id: u32, fresh: bool) -> String {
         // item of its own.
         let mut items: Vec<String> = Vec::new();
         // A field that groups another's values, or whose values another
-        // groups, lists its items off the axes too, as Excel writes it.
+        // groups, or with calculated items, lists its items off the axes
+        // too, as Excel writes it.
         let grouping = pivot.fields[index].group.is_some()
+            || !pivot.fields[index].calculated_items.is_empty()
             || pivot
                 .fields
                 .iter()
@@ -860,10 +898,85 @@ fn cache_xml(pivot: &PivotTable, dates: &HashMap<usize, Vec<f64>>) -> String {
         .collect();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<pivotCacheDefinition xmlns="{MAIN_NS}" xmlns:r="{R_NS}" refreshOnLoad="1" refreshedBy="zcel" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="0"><cacheSource type="worksheet"><worksheetSource{}/></cacheSource><cacheFields count="{}">{fields}</cacheFields></pivotCacheDefinition>"#,
+<pivotCacheDefinition xmlns="{MAIN_NS}" xmlns:r="{R_NS}" refreshOnLoad="1" refreshedBy="zcel" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="0"><cacheSource type="worksheet"><worksheetSource{}/></cacheSource><cacheFields count="{}">{fields}</cacheFields>{}</pivotCacheDefinition>"#,
         source_attrs(&pivot.source),
-        pivot.fields.len()
+        pivot.fields.len(),
+        calculated_items_xml(pivot, true).unwrap_or_default()
     )
+}
+
+/// The order of a cache definition's children.
+const CACHE_ORDER: &[&str] = &[
+    "cacheSource",
+    "cacheFields",
+    "cacheHierarchies",
+    "kpis",
+    "tupleCache",
+    "calculatedItems",
+    "calculatedMembers",
+    "dimensions",
+    "measureGroups",
+    "maps",
+    "extLst",
+];
+
+/// Each calculated item of `pivot` as a cache names it: the field, the
+/// item's place in the field's list, and its formula.
+fn calculated_list(pivot: &PivotTable, fresh: bool) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    for (f, field) in pivot.fields.iter().enumerate() {
+        let list = cache_list(pivot, f, fresh);
+        for item in &field.calculated_items {
+            if let Some(x) = list.iter().position(|i| *i == item.name) {
+                out.push((f, x, item.formula.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The calculated items a cache's `calculatedItems` lists, as
+/// [`calculated_list`] gives them.
+fn calculated_list_in(xml: &str) -> Vec<(usize, usize, String)> {
+    let Some(node) = Node::parse(xml) else {
+        return Vec::new();
+    };
+    node.child("calculatedItems")
+        .into_iter()
+        .flat_map(|c| c.all("calculatedItem"))
+        .filter_map(|item| {
+            let reference = item.at(&["pivotArea", "references", "reference"]);
+            let field = item
+                .attr("field")
+                .or_else(|| reference.and_then(|r| r.attr("field")))?
+                .parse()
+                .ok()?;
+            let x = reference?.child("x")?.attr("v")?.parse().ok()?;
+            Some((field, x, item.attr("formula")?.to_owned()))
+        })
+        .collect()
+}
+
+/// A cache's `calculatedItems`, as Excel writes them: each item's formula
+/// and the field and place in its list it is; `None` when there are none.
+fn calculated_items_xml(pivot: &PivotTable, fresh: bool) -> Option<String> {
+    let list = calculated_list(pivot, fresh);
+    if list.is_empty() {
+        return None;
+    }
+    let items: String = list
+        .iter()
+        .map(|(f, x, formula)| {
+            format!(
+                r#"<calculatedItem formula="{}"><pivotArea cacheIndex="1" outline="0" fieldPosition="0"><references count="1"><reference field="{f}" count="1"><x v="{x}"/></reference></references></pivotArea></calculatedItem>"#,
+                escape(formula)
+            )
+        })
+        .collect();
+    Some(format!(
+        r#"<calculatedItems count="{}">{items}</calculatedItems>"#,
+        list.len()
+    ))
 }
 
 /// A cache's date from a serial, as Excel writes one.
@@ -997,7 +1110,7 @@ fn cache_field_xml(pivot: &PivotTable, index: usize, dates: &HashMap<usize, Vec<
         r#"<sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1"/>"#
             .to_owned()
     } else {
-        shared_items_xml(&cache_list(pivot, index, true))
+        shared_items_xml(&cache_list(pivot, index, true), field)
     };
     format!(r#"<cacheField name="{name}" numFmtId="0">{shared}{group}</cacheField>"#)
 }
@@ -1050,9 +1163,12 @@ fn with_fields(xml: &str, pivot: &PivotTable) -> Option<String> {
     Some(tag.to_xml(&out.concat()))
 }
 
-/// A value as a cache lists it among a field's shared items.
-fn shared_item(value: &str) -> String {
-    if value == "(blank)" {
+/// A value as a cache lists it among a field's shared items: a
+/// calculated item of `field` marked so (`f`).
+fn shared_item(value: &str, field: &PivotField) -> String {
+    if field.calculated_items.iter().any(|c| c.name == value) {
+        format!(r#"<s v="{}" f="1"/>"#, escape(value))
+    } else if value == "(blank)" {
         "<m/>".to_owned()
     } else if value.parse::<f64>().is_ok_and(f64::is_finite) {
         format!(r#"<n v="{value}"/>"#)
@@ -1061,9 +1177,9 @@ fn shared_item(value: &str) -> String {
     }
 }
 
-/// A cache field's `sharedItems` listing `list`, saying what kinds of
-/// value they are as Excel does.
-fn shared_items_xml(list: &[String]) -> String {
+/// A cache field's `sharedItems` listing `list`, the values of `field`,
+/// saying what kinds of value they are as Excel does.
+fn shared_items_xml(list: &[String], field: &PivotField) -> String {
     if list.is_empty() {
         return "<sharedItems/>".to_owned();
     }
@@ -1085,7 +1201,7 @@ fn shared_items_xml(list: &[String]) -> String {
     if blanks > 0 {
         attrs.push_str(r#" containsBlank="1""#);
     }
-    let items: String = list.iter().map(|v| shared_item(v)).collect();
+    let items: String = list.iter().map(|v| shared_item(v, field)).collect();
     format!(
         r#"<sharedItems{attrs} count="{}">{items}</sharedItems>"#,
         list.len()
@@ -1117,7 +1233,8 @@ fn with_page_values(xml: &str, pivot: &PivotTable) -> Option<String> {
                     }
                     let (mut items_tag, inner) = split_element(&c.xml)?;
                     items_tag.set("count", list.len().to_string());
-                    let added: String = list[had..].iter().map(|v| shared_item(v)).collect();
+                    let field = &pivot.fields[i];
+                    let added: String = list[had..].iter().map(|v| shared_item(v, field)).collect();
                     Some(items_tag.to_xml(&format!("{inner}{added}")))
                 })
                 .collect::<Option<_>>()?;
@@ -1167,6 +1284,22 @@ fn refreshed_cache(xml: &str, pivot: &PivotTable) -> Option<String> {
             })
             .collect();
         child.xml = tag.to_xml(&inner);
+    }
+    // The calculated items as the table has them, the file's own kept
+    // where they are the same.
+    let theirs = doc.child("calculatedItems").map(|c| c.xml.clone());
+    let same = theirs.as_deref().map_or_else(Vec::new, calculated_list_in)
+        == calculated_list(pivot, false);
+    if !same {
+        let ours: Vec<String> = calculated_items_xml(pivot, false).into_iter().collect();
+        let replace = std::collections::BTreeMap::from([("calculatedItems", ours)]);
+        doc.children = merge_children(&doc.children, &replace, CACHE_ORDER)
+            .into_iter()
+            .map(|xml| Child {
+                name: Tag::parse(&xml).map(|t| t.name).unwrap_or_default(),
+                xml,
+            })
+            .collect();
     }
     Some(doc.to_xml())
 }
@@ -2833,7 +2966,8 @@ mod tests {
             read.fields[4].cache_items,
             ["<1", "1-4", "5-8", "9-12", ">13"]
         );
-        // Calculated items are not worked out.
+        // A calculated item naming no field nor place in it is not worked
+        // out.
         let calculated = CACHE.replace(
             "</cacheFields>",
             r#"</cacheFields><calculatedItems count="1"><calculatedItem formula="1"/></calculatedItems>"#,

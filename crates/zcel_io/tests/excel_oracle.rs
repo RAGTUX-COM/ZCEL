@@ -213,15 +213,13 @@ fn shown(book: &Book, index: usize) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Tables Excel made that zcel shows and keeps but does not refresh:
-/// calculated items.
-const PIVOTS_REFUSED: &[&str] = &["pivot-calc-item.xlsx"];
-
 /// Every pivot table Excel arranged and refreshed, refreshed again by zcel:
 /// the grids must agree, filters above them too, and what each line and
 /// column is (which the style goes by). Among them filters letting several
 /// items through, each of "Show Values As", grouped dates, numbers and
-/// items, and calculated fields (`make-pivot-fields.ps1`).
+/// items, calculated fields, and calculated items under subtotals and
+/// totals, naming each other, dividing by nothing, hidden, counted, on the
+/// columns and off the table (`make-pivot-fields.ps1`).
 #[test]
 fn pivot_layouts_match_excel() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures())
@@ -235,7 +233,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 62);
+    assert_eq!(paths.len(), 73);
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -252,15 +250,7 @@ fn pivot_layouts_match_excel() {
             pivot.layout(),
             pivot.subtotals()
         );
-        let refused = book.refresh_pivot(0);
-        if PIVOTS_REFUSED.contains(&file.as_str()) {
-            if refused.is_ok() {
-                println!("{file}: zcel refreshed a table it is meant to refuse");
-                failed.push(file);
-            }
-            continue;
-        }
-        if let Err(e) = refused {
+        if let Err(e) = book.refresh_pivot(0) {
             println!("{file}: zcel refused a refresh: {e:?} ({settings}); Excel {excel_range}");
             for line in &excel {
                 println!("    excel: {}", line.join(" | "));
@@ -572,15 +562,16 @@ fn rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_sa
 
 /// The corpus table given in zcel what Excel gave it for each file: a
 /// filter letting all but one item through, values shown as a share of
-/// an item and of the parent row, a calculated field; and Excel's
-/// grouped tables ungrouped and grouped again in zcel as Excel grouped
-/// them. zcel's save says what Excel's does, part for part, the cache's
-/// grouped and calculated fields among them.
+/// an item and of the parent row, a calculated field, calculated items
+/// (one naming another, one of the column field); and Excel's grouped
+/// tables ungrouped and grouped again in zcel as Excel grouped them.
+/// zcel's save says what Excel's does, part for part, the cache's grouped
+/// and calculated fields and its calculated items among them.
 #[test]
 fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_them() {
     use zcel_core::{BaseItem, DateUnit, Grouping, ShowAs};
     type Arrange = fn(&mut Book);
-    let cases: [(&str, PathBuf, Arrange); 7] = [
+    let cases: [(&str, PathBuf, Arrange); 10] = [
         ("filter-multi", corpus("pivot.xlsx"), |b| {
             b.arrange_pivot(0, |p| {
                 p.rows = vec![0];
@@ -602,6 +593,21 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
         ("calc-field", corpus("pivot.xlsx"), |b| {
             b.add_calculated_field(0, "Profit", "=Amount-Units*5")
                 .unwrap();
+        }),
+        ("calc-item", corpus("pivot.xlsx"), |b| {
+            b.arrange_pivot(0, |p| p.rows = vec![1]);
+            b.add_calculated_item(0, 1, "Orchard", "=Apples+Pears")
+                .unwrap();
+        }),
+        ("calc-item-formula", corpus("pivot.xlsx"), |b| {
+            b.arrange_pivot(0, |p| p.rows = vec![1]);
+            b.add_calculated_item(0, 1, "Mix", "=Apples*2-Figs/2")
+                .unwrap();
+            b.add_calculated_item(0, 1, "Half", "=Mix/2").unwrap();
+        }),
+        ("calc-item-cols", corpus("pivot.xlsx"), |b| {
+            b.arrange_pivot(0, |p| p.rows = vec![1]);
+            b.add_calculated_item(0, 2, "Growth", "=Q2-Q1").unwrap();
         }),
         (
             "group-number",
@@ -655,7 +661,7 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
         }
         // The cache's fields: groups and calculated fields as Excel wrote
         // them.
-        let fields = |path: &Path| {
+        let cache_text = |path: &Path| {
             let file = std::fs::File::open(path).unwrap();
             let names: Vec<String> = zip::ZipArchive::new(file)
                 .unwrap()
@@ -666,7 +672,10 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
                 .iter()
                 .find(|n| n.starts_with("xl/pivotCache/pivotCacheDefinition"))
                 .unwrap();
-            let cache = part_text(path, part);
+            part_text(path, part)
+        };
+        let fields = |path: &Path| {
+            let cache = cache_text(path);
             let all = element_of(&cache, "cacheFields").unwrap_or_default();
             all.split("<cacheField ")
                 .skip(1)
@@ -684,6 +693,15 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
                 fields(&excel)
             ));
         }
+        // The calculated items, each naming its field and place.
+        let items = |path: &Path| element_of(&cache_text(path), "calculatedItems");
+        if items(&ours) != items(&excel) {
+            failed.push(format!(
+                "{name}: calculated items\n  zcel:  {:?}\n  excel: {:?}",
+                items(&ours),
+                items(&excel)
+            ));
+        }
         // And in a cache zcel writes whole, as for a table it made.
         let mut made = book.clone();
         made.arrange_pivot(0, |p| (p.part, p.cache_part) = (None, None));
@@ -694,6 +712,13 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
             failed.push(format!(
                 "{name}: cache fields written whole\n  zcel:  {fresh_fields:?}\n  excel: {:?}",
                 fields(&excel)
+            ));
+        }
+        let fresh_items = items(&fresh);
+        if fresh_items != items(&excel) {
+            failed.push(format!(
+                "{name}: calculated items written whole\n  zcel:  {fresh_items:?}\n  excel: {:?}",
+                items(&excel)
             ));
         }
         // Reopened, the table is Excel's without a refresh.
@@ -727,9 +752,6 @@ fn a_refreshed_tables_lines_and_fields_are_saved_as_excel_wrote_them() {
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
-        if PIVOTS_REFUSED.contains(&file.as_str()) {
-            continue;
-        }
         let excel_table = with_format_codes(&path);
         for afresh in [false, true] {
             let mut book = zcel_io::load(&path).unwrap().book;
@@ -3896,6 +3918,63 @@ fn write_files_for_excel() {
                 b.arrange_pivot(made, |p| {
                     p.data[1].set_show_as(ShowAs::PercentOfCol, 0, BaseItem::default());
                 });
+                b.refresh_pivot(made).unwrap();
+            }),
+        ];
+        for (name, from, change) in changes {
+            let mut book = zcel_io::load(from).unwrap().book;
+            change(&mut book);
+            book.refresh_pivot(0).unwrap();
+            write(&book, name, Some(from));
+        }
+    }
+
+    // Calculated items made in zcel: in the corpus table, under its
+    // regions' subtotals, of its column field, with the items they name
+    // hidden; Excel's changed and taken away; and in a table zcel made.
+    {
+        let excel_item = fixtures().join("pivot-calc-item.xlsx");
+        let excel_two = fixtures().join("pivot-calc-item-formula.xlsx");
+        type Change = fn(&mut Book);
+        let changes: [(&str, &Path, Change); 7] = [
+            ("items-add", &source, |b| {
+                b.arrange_pivot(0, |p| p.rows = vec![1]);
+                b.add_calculated_item(0, 1, "Orchard", "=Apples+Pears")
+                    .unwrap();
+                b.add_calculated_item(0, 1, "Ratio", "=Apples/(Pears-80)")
+                    .unwrap();
+            }),
+            ("items-sub", &source, |b| {
+                b.add_calculated_item(0, 1, "Plus", "=Figs+10").unwrap();
+            }),
+            ("items-cols", &source, |b| {
+                b.arrange_pivot(0, |p| p.rows = vec![1]);
+                b.add_calculated_item(0, 2, "Growth", "=Q2-Q1").unwrap();
+            }),
+            ("items-hidden", &source, |b| {
+                b.arrange_pivot(0, |p| p.rows = vec![1]);
+                b.add_calculated_item(0, 1, "Orchard", "=Apples+Pears")
+                    .unwrap();
+                b.arrange_pivot(0, |p| {
+                    p.fields[1].hidden = vec!["Apples".to_owned(), "Pears".to_owned()];
+                });
+            }),
+            ("items-changed", &excel_item, |b| {
+                b.change_calculated_item(0, 1, "Orchard", "=Apples*2-Figs")
+                    .unwrap();
+            }),
+            ("items-removed", &excel_two, |b| {
+                b.remove_calculated_item(0, 1, "Half").unwrap();
+            }),
+            ("items-made", &source, |b| {
+                let sheet = b.add_sheet(Some("Made"), None).unwrap();
+                let mut made = b.pivot_tables()[0].clone();
+                (made.name, made.sheet) = ("Made".to_owned(), sheet);
+                made.range = CellRange::single(at("A3"));
+                (made.part, made.cache_part) = (None, None);
+                let made = b.add_pivot_table(made);
+                b.add_calculated_item(made, 1, "Orchard", "=Apples+Pears")
+                    .unwrap();
                 b.refresh_pivot(made).unwrap();
             }),
         ];

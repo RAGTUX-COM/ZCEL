@@ -14,6 +14,11 @@
 #                             items into a group of their own (Range.Group)
 #   pivot-calc-*.xlsx         calculated fields (CalculatedFields.Add) and a
 #                             calculated item (CalculatedItems.Add)
+#   pivot-calc-item-*.xlsx    calculated items under subtotals, outside
+#                             another field, naming another item, dividing
+#                             by nothing, hiding the items they name, on the
+#                             columns, counted, the largest, where the items
+#                             named have no records, and off the table
 #
 # The default output is crates/zcel_io/tests/fixtures/excel-oracle, where
 # `pivot_layouts_match_excel` in crates/zcel_io/tests/excel_oracle.rs
@@ -21,8 +26,8 @@
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
     [string] $Corpus = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\corpus",
-    # Which parts to make: filter, show, group, calc.
-    [string] $Parts = 'filter,show,group,calc'
+    # Which parts to make: filter, show, group, calc, item.
+    [string] $Parts = 'filter,show,group,calc,item'
 )
 $Out = [IO.Path]::GetFullPath($Out); $Corpus = [IO.Path]::GetFullPath($Corpus)
 $Want = $Parts -split ','
@@ -200,6 +205,75 @@ try {
     Busy { $pt.PivotFields('Region').Orientation = 0 }
     Busy { $pt.PivotFields('Product').CalculatedItems().Add('Orchard', '=Apples+Pears', $true) } | Out-Null
     Save $wb $pt 'calc-item'
+    }
+
+    # ---- Calculated items --------------------------------------------
+    # Each a corpus table given items worked out from others.
+    function Item($pt, [string] $field, [string] $name, [string] $formula) {
+        Busy { $pt.PivotFields($field).CalculatedItems().Add($name, $formula, $true) } | Out-Null
+    }
+    if ($Want -contains 'item') {
+    # Region outside Product: each region's subtotal takes in the item.
+    $wb, $pt = Corpus
+    Item $pt 'Product' 'Orchard' '=Apples+Pears'
+    Save $wb $pt 'calc-item-sub'
+    # Product outside Region: the item has a line for each region.
+    $wb, $pt = Corpus
+    Busy { $pt.PivotFields('Product').Position = 1 } | Out-Null
+    Item $pt 'Product' 'Orchard' '=Apples+Pears'
+    Save $wb $pt 'calc-item-outer'
+    # A formula of constants and several items, and an item naming another.
+    $wb, $pt = Corpus
+    Busy { $pt.PivotFields('Region').Orientation = 0 }
+    Item $pt 'Product' 'Mix' '=Apples*2-Figs/2'
+    Item $pt 'Product' 'Half' '=Mix/2'
+    Save $wb $pt 'calc-item-formula'
+    # An item dividing by nothing in a column, and its total.
+    $wb, $pt = Corpus
+    Busy { $pt.PivotFields('Region').Orientation = 0 }
+    Item $pt 'Product' 'Ratio' '=Apples/(Pears-80)'
+    Save $wb $pt 'calc-item-error'
+    # The items an item names hidden.
+    $wb, $pt = Corpus
+    Busy { $pt.PivotFields('Region').Orientation = 0 }
+    Item $pt 'Product' 'Orchard' '=Apples+Pears'
+    Busy { $pt.PivotFields('Product').PivotItems('Apples').Visible = $false }
+    Busy { $pt.PivotFields('Product').PivotItems('Pears').Visible = $false }
+    Save $wb $pt 'calc-item-hidden'
+    # An item of the column field.
+    $wb, $pt = Corpus
+    Busy { $pt.PivotFields('Region').Orientation = 0 }
+    Item $pt 'Quarter' 'Growth' '=Q2-Q1'
+    Save $wb $pt 'calc-item-cols'
+    # Counted and the largest, not summed. Excel takes Max, Min, Product and Count Numbers
+    # too, but will not average (nor StdDev, Var) with calculated items:
+    # "Unable to set the Function property".
+    foreach ($v in @(@{ name = 'count'; f = -4112 }, @{ name = 'max'; f = -4136 })) {
+        $wb, $pt = Corpus
+        Busy { $pt.PivotFields('Region').Orientation = 0 }
+        Item $pt 'Product' 'Orchard' '=Apples+Pears'
+        Busy { $pt.DataFields(1).Function = $v.f }
+        Save $wb $pt "calc-item-$($v.name)"
+    }
+    # Where the items an item names have no records: Product outside
+    # Quarter, by region across the top, and filtered to North.
+    foreach ($v in @(@{ name = 'empty'; region = 2 }, @{ name = 'filter'; region = 3 })) {
+        $wb, $pt = Corpus
+        Busy { $pt.PivotFields('Quarter').Orientation = 1 }
+        Busy { $pt.PivotFields('Region').Orientation = $v.region }
+        if ($v.region -eq 3) { Busy { $pt.PivotFields('Region').CurrentPage = 'North' } }
+        Busy { $pt.PivotFields('Product').Position = 1 } | Out-Null
+        Item $pt 'Product' 'Twice' '=Figs*2'
+        Item $pt 'Product' 'Plus' '=Figs+10'
+        Save $wb $pt "calc-item-$($v.name)"
+    }
+    # The field with the item taken off the table: the total takes it in.
+    $wb, $pt = Corpus
+    Busy { $pt.PivotFields('Region').Orientation = 0 }
+    Item $pt 'Product' 'Orchard' '=Apples+Pears'
+    Busy { $pt.PivotFields('Product').Orientation = 0 }
+    Busy { $pt.PivotFields('Region').Orientation = 1 }
+    Save $wb $pt 'calc-item-off'
     }
 } finally {
     try { foreach ($w in @($x.Workbooks)) { $w.Close($false) } } catch {}

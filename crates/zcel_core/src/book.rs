@@ -44,6 +44,7 @@ mod notes;
 mod pivot_calc;
 mod pivot_formats;
 mod pivot_groups;
+mod pivot_items;
 mod pivot_styles;
 mod pivots;
 mod print;
@@ -78,6 +79,7 @@ pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };
 pub use pivot_groups::{DateUnit, FieldGroup, FieldKind, GroupBy, Grouping};
+pub use pivot_items::CalculatedItem;
 pub use pivot_styles::{pivot_cell_look, under_pivot_look};
 pub use pivots::{
     Aggregate, BaseItem, DataField, FieldLayout, PivotDim, PivotError, PivotField, PivotLayout,
