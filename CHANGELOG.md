@@ -65,7 +65,11 @@ ordinary code changes meet the optimised build before a tag.
 - A screen reader can read the grid: the cells on screen are exposed as
   a grid of cells, each giving its address, what it shows, its formula
   and whether it is selected, and the focus follows the active cell.
-  Checked through UI Automation on Windows; the menus, toolbar and
+  The cells are grouped in rows with their row and column headers, a
+  merged cell is one cell spanning its rows and columns, the formula
+  reads in the formula language as the formula bar shows it, and a
+  screen reader can move the active cell by focusing or selecting a
+  cell. Checked through UI Automation on Windows; the menus, toolbar and
   dialogs are not exposed yet.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
@@ -209,6 +213,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Opening a file keeps the formula language in force: the formula bar
+  showed the file's formulas in English until the language was picked
+  again.
 - Changing the notes of a sheet whose notes' drawing is not well-formed
   XML, as Excel 2007 and 2010 write it with unclosed `<br>` tags, keeps
   the form controls and other shapes in it as they were, instead of

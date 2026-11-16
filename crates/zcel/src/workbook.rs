@@ -1727,6 +1727,10 @@ impl Workbook {
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let break_lines = self.page_break_lines(&rows, &cols, (grid_w, grid_h));
         let cell_nodes = self.grid_nodes(&rows, &cols, window);
+        // The cells' node ids, known once the tree is built, for the
+        // actions a reader asks of them.
+        let a11y_ids = a11y::CellIds::default();
+        let a11y_actions = self.a11y_actions(a11y_ids.clone(), pane, cx);
         let selection = self.state.selection();
 
         let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
@@ -1869,7 +1873,9 @@ impl Workbook {
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
             .when(active, |d| d.aria_active_descendant())
-            .a11y_synthetic_children(move |builder| cell_nodes.push(builder))
+            .a11y_synthetic_children(move |builder| {
+                *a11y_ids.borrow_mut() = cell_nodes.push(builder)
+            })
             .relative()
             .flex()
             .flex_col()
@@ -1884,6 +1890,7 @@ impl Workbook {
                 }
                 None => this.on_scroll(event, window, cx),
             }))
+            .child(a11y_actions)
             .child(plain::plain_layer(painted))
             .child(column_headers)
             .children(body)
