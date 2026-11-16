@@ -433,7 +433,7 @@ pub struct GridState {
     /// Width of the cell area, in pixels.
     viewport_width: f32,
     /// Rows fitted to wrapped text, per sheet (see
-    /// [`GridState::fit_wrapped_rows`]).
+    /// [`GridState::fit_rows`]).
     fitted: HashMap<SheetId, Fitted>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
@@ -1500,7 +1500,7 @@ impl GridState {
         self.fit_rows(measure, |_, _, _| None);
     }
 
-    /// [`GridState::fit_wrapped_rows`], measuring a cell of rich text with
+    /// `GridState::fit_wrapped_rows` (built for tests), measuring a cell of rich text with
     /// `rich`: given its runs, the cell's style and the width it wraps at
     /// (`None` when it does not wrap), the height its lines take, each as
     /// tall as its tallest run. Cells whose runs set a size or are raised

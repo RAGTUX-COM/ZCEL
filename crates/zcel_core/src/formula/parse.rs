@@ -814,7 +814,7 @@ fn sheet_prefix(parts: &[&str]) -> String {
 /// Rewrites references to sheet `old` (matched case-insensitively): with
 /// `Some(new)` they name the renamed sheet; with `None` the sheet was
 /// deleted and each reference to it becomes `#REF!`. Text the parser
-/// rejects is rewritten as far as it reads (see [`rewrite_tokens`]).
+/// rejects is rewritten as far as it reads (see `rewrite_tokens`).
 pub fn rename_sheet_references(src: &str, old: &str, new: Option<&str>) -> String {
     let tokens = rewrite_tokens(src);
     let mut out = String::with_capacity(src.len());
@@ -1268,7 +1268,7 @@ pub fn canonical(src: &str) -> String {
 /// `(rows, cols)`: relative parts of references shift, `$`-absolute parts
 /// stay, and references pushed off the sheet become `#REF!`. Everything
 /// else, including spacing, is kept verbatim, in text the parser rejects
-/// too (see [`rewrite_tokens`]).
+/// too (see `rewrite_tokens`).
 pub fn shift_references(src: &str, rows: i64, cols: i64) -> String {
     let tokens = rewrite_tokens(src);
     let mut out = String::with_capacity(src.len());
@@ -1412,7 +1412,7 @@ pub fn has_relative_references(src: &str) -> bool {
 /// left alone. References move with their cells whether or not they are
 /// `$`-absolute, ranges grow and shrink (see [`LineEdit::map_span`]), and
 /// references to deleted cells become `#REF!`, in text the parser rejects
-/// too (see [`rewrite_tokens`]).
+/// too (see `rewrite_tokens`).
 pub fn adjust_references(
     src: &str,
     edit: &LineEdit,
@@ -1430,7 +1430,7 @@ pub fn adjust_references(
 /// it read, except that deleting all of its cells in the lanes on one side
 /// of it trims it to the rest (`B6:D6` less `B6:C7` is `D6:D6`). Whole rows
 /// and columns are left alone. Text the parser rejects is rewritten as far
-/// as it reads (see [`rewrite_tokens`]).
+/// as it reads (see `rewrite_tokens`).
 pub fn shift_cells_references(
     src: &str,
     edit: &LineEdit,
@@ -1593,7 +1593,7 @@ fn adjust_references_where(
 /// cells landing on another sheet, `stay_prefix` names its old sheet, so
 /// unqualified references to cells that did not move keep pointing at
 /// them. A range moves only when all of it was cut. Text the parser
-/// rejects is rewritten as far as it reads (see [`rewrite_tokens`]).
+/// rejects is rewritten as far as it reads (see `rewrite_tokens`).
 pub fn move_references(
     src: &str,
     on_source_sheet: &dyn Fn(Option<&str>) -> bool,
