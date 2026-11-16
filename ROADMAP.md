@@ -2766,6 +2766,44 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   VoiceOver are the next item.
 - **M** Verify with VoiceOver and Narrator by hand; GPUI's headless tests
   check the tree it builds, not what the reader says.
+  Update 2026-11-16, first pass on Windows (branch `03c/narrator`): a
+  script read the live UI Automation tree of the debug build, as
+  Narrator reads it, and logged UIA's focus and property events while
+  keys were sent (the menu bar, a context menu, Format Cells, Find, the
+  grid). Right: the window holds the menu bar, a "Formatting" toolbar,
+  the Name Box and Formula Bar as edits with their values, a data grid
+  named by its sheet with a header row and a row per sheet row, each
+  cell an item named by its address with its shown value, and the sheet
+  tabs; focus events follow the arrows, Ctrl+Home, F2 into the formula
+  bar and Escape back, F10 and Shift+F10 into the menus, Down opening a
+  menu (its ExpandCollapse changing), Ctrl+1 into Format Cells and
+  Escape back to the cell; Shift+Down raises IsSelected on the cell
+  added; Ctrl+B raises Bold's ToggleState. Found:
+  - Format Cells: Tab and Shift+Tab swap the current field between the
+    format code and the colour's hex, but each page draws at most one of
+    them, so Tab on the Number page moves to the hidden hex field: the
+    focus falls back to the dialog, typing goes into the hidden field
+    and Enter applies it as a colour. No dialog lets Tab reach its
+    buttons, radio buttons or checkboxes; Tab moves only between text
+    fields, and the rest is reached with the mouse or a reader's own
+    navigation (each answers Invoke or Select).
+  - The toolbar's combo boxes and its dropdown buttons (Font Color, Fill
+    Color, Borders, Merge, Insert Chart) report ExpandCollapse as
+    LeafNode, so a reader does not hear that they open; the Name Box's
+    Names button reports Collapsed as it should.
+  - The Font box reads "Default" for the theme's font, not its name.
+  - The window's root reads as a region, not a window (`gpui-pre`'s root
+    node).
+  - The save prompt on closing is GPUI's native task dialog, titled
+    "Warning", whose Save, Don't Save and Cancel read as panes with no
+    Invoke; and with it open, keys sent to the workbook's window still
+    moved the selection (seen once, with the window brought forward by
+    the script).
+  - A formula is set as the cell's description, which AccessKit gives
+    UIA as FullDescription; whether Narrator speaks it is to be heard.
+  Left: listening with Narrator itself (what it says for a cell, a
+  formula and a toggled button, and scan mode in dialogs), the fixes
+  above, then VoiceOver on a Mac.
 
 ## After 0.2: the 0.3 plan
 
