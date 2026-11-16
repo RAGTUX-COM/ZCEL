@@ -76,9 +76,13 @@ ordinary code changes meet the optimised build before a tag.
   refresh. Grouping puts dates into years, quarters, months, days (or
   runs of days), hours, minutes or seconds, numbers into ranges and
   items into groups of their own; Ungroup takes it away. Insert
-  Calculated Field adds a field worked out from the sums of others, as
-  Excel works it. Tables with any of these from Excel refresh too, and
-  all of them are saved as Excel saves them.
+  Calculated Field adds a field worked out from the sums of others (other
+  calculated fields among them), as Excel works it. Insert Calculated
+  Item adds an item worked out from a field's other items
+  (`=Apples+Pears`), cell by cell as Excel works it, the subtotals and
+  grand totals taking it in. Both dialogs change and delete the ones
+  there are. Tables with any of these from Excel refresh too, and all of
+  them are saved as Excel saves them.
 
 - The in-window menu bar (Windows and Linux) works from the keyboard as
   Windows menus do: Alt or F10 focuses it, Alt and an underlined letter
@@ -205,6 +209,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A pivot table's date field left ungrouped shows its dates after a
+  refresh, in its column's date format as in Excel, instead of serial
+  numbers.
 - Rich text read from a file whose runs follow its theme's font keeps
   its font when saved as a new file, instead of turning to Calibri in
   Excel.

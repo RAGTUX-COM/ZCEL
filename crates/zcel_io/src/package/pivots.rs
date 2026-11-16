@@ -1136,6 +1136,13 @@ fn with_fields(xml: &str, pivot: &PivotTable) -> Option<String> {
         };
         let read = Node::parse(&kept.xml);
         let node = read.as_ref().and_then(|n| n.child("cacheField"));
+        // A calculated field whose formula zcel changed is written afresh.
+        if field.formula.is_some()
+            && node.and_then(|n| n.attr("formula")) != field.formula.as_deref()
+        {
+            out.push(cache_field_xml(pivot, i, &HashMap::new()));
+            continue;
+        }
         let their_group = node.and_then(|n| n.child("fieldGroup"));
         let same = their_group.and_then(|g| field_group(g, i)) == field.group
             && their_group

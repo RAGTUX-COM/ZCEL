@@ -740,6 +740,56 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// Excel's calculated field and items changed and taken away in zcel are
+/// saved so: reopened, the file has the new formulas and not the ones
+/// taken away, and shows what zcel worked out.
+#[test]
+fn calculated_fields_and_items_changed_or_taken_away_are_saved_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let round = |file: &str, change: &dyn Fn(&mut Book)| {
+        let source = fixtures().join(file);
+        let mut book = zcel_io::load(&source).unwrap().book;
+        change(&mut book);
+        book.refresh_pivot(0).unwrap();
+        let ours = dir.path().join(file);
+        zcel_io::save_as(&book, book.first_sheet(), &ours, Some(&source)).unwrap();
+        let again = zcel_io::load(&ours).unwrap().book;
+        assert_eq!(shown(&again, 0), shown(&book, 0), "{file}");
+        again
+    };
+    let field = |b: &Book, name: &str| {
+        b.pivot_tables()[0]
+            .fields
+            .iter()
+            .position(|f| f.name == name)
+    };
+    let again = round("pivot-calc-field.xlsx", &|b| {
+        let profit = field(b, "Profit").unwrap();
+        b.change_calculated_field(0, profit, "=Amount*2-Units")
+            .unwrap();
+    });
+    let profit = field(&again, "Profit").unwrap();
+    assert_eq!(
+        again.pivot_tables()[0].fields[profit].formula.as_deref(),
+        Some("Amount*2-Units")
+    );
+    let again = round("pivot-calc-nested.xlsx", &|b| {
+        let margin = field(b, "Margin").unwrap();
+        b.remove_calculated_field(0, margin).unwrap();
+    });
+    assert_eq!(field(&again, "Margin"), None);
+    let again = round("pivot-calc-item-formula.xlsx", &|b| {
+        b.change_calculated_item(0, 1, "Mix", "=Apples*3").unwrap();
+        b.remove_calculated_item(0, 1, "Half").unwrap();
+    });
+    let items: Vec<(String, String)> = again.pivot_tables()[0].fields[1]
+        .calculated_items
+        .iter()
+        .map(|c| (c.name.clone(), c.formula.clone()))
+        .collect();
+    assert_eq!(items, [("Mix".to_owned(), "Product[Apples]*3".to_owned())]);
+}
+
 /// Every table Excel arranged and refreshed, refreshed by zcel and saved,
 /// once into Excel's own definition and once written afresh as a table
 /// whose fields were moved is: either way its lines and columns are
@@ -3943,11 +3993,37 @@ fn write_files_for_excel() {
     // Calculated items made in zcel: in the corpus table, under its
     // regions' subtotals, of its column field, with the items they name
     // hidden; Excel's changed and taken away; and in a table zcel made.
+    // And calculated fields naming another, changed and taken away.
     {
         let excel_item = fixtures().join("pivot-calc-item.xlsx");
         let excel_two = fixtures().join("pivot-calc-item-formula.xlsx");
+        let excel_field = fixtures().join("pivot-calc-field.xlsx");
+        let excel_nested = fixtures().join("pivot-calc-nested.xlsx");
         type Change = fn(&mut Book);
-        let changes: [(&str, &Path, Change); 7] = [
+        let changes: [(&str, &Path, Change); 10] = [
+            ("fields-nested", &source, |b| {
+                b.add_calculated_field(0, "Profit", "=Amount-Units*5")
+                    .unwrap();
+                b.add_calculated_field(0, "Share", "=Profit/Amount")
+                    .unwrap();
+            }),
+            ("fields-calc-changed", &excel_field, |b| {
+                let profit = b.pivot_tables()[0]
+                    .fields
+                    .iter()
+                    .position(|f| f.name == "Profit")
+                    .unwrap();
+                b.change_calculated_field(0, profit, "=Amount*2-Units")
+                    .unwrap();
+            }),
+            ("fields-calc-removed", &excel_nested, |b| {
+                let margin = b.pivot_tables()[0]
+                    .fields
+                    .iter()
+                    .position(|f| f.name == "Margin")
+                    .unwrap();
+                b.remove_calculated_field(0, margin).unwrap();
+            }),
             ("items-add", &source, |b| {
                 b.arrange_pivot(0, |p| p.rows = vec![1]);
                 b.add_calculated_item(0, 1, "Orchard", "=Apples+Pears")
