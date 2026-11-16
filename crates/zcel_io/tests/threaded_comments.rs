@@ -488,29 +488,81 @@ fn changed_notes_keep_a_form_control_in_their_drawing() {
     assert!(again.notes(budget).is_none_or(|n| n.is_empty()));
 }
 
-/// A notes' drawing that is not well-formed XML, with a checkbox among the
-/// notes' shapes, as old files sometimes have.
-const VML_UNREADABLE: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape><v:shape id="_x0000_s1026" type="#_x0000_t201"><x:ClientData ObjectType="Checkbox"><x:Checked>1<br></x:ClientData></v:shape></xml>"##;
+/// A notes' drawing as Excel 2007 and 2010 write it, which is not
+/// well-formed XML: a line break in a control's text is an unclosed `<br>`.
+/// Excel opens it as it is.
+const VML_LOOSE: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape><v:shape id="_x0000_s1026" type="#_x0000_t201"><v:textbox><div style='text-align:left'><font face="Segoe UI" size="160" color="auto">Tick<br>
+   me</font></div></v:textbox><x:ClientData ObjectType="Checkbox"><x:Checked>1</x:Checked></x:ClientData></v:shape></xml>"##;
 
-/// Changing the notes of a sheet whose drawing cannot be read still saves:
-/// the notes get a drawing of their own, losing what the old one held.
+/// The checkbox of [`VML_LOOSE`], as the drawing has it.
+const LOOSE_CHECKBOX: &str = r##"<v:shape id="_x0000_s1026" type="#_x0000_t201"><v:textbox><div style='text-align:left'><font face="Segoe UI" size="160" color="auto">Tick<br>
+   me</font></div></v:textbox><x:ClientData ObjectType="Checkbox"><x:Checked>1</x:Checked></x:ClientData></v:shape>"##;
+
+/// Changing the notes of a sheet whose drawing Excel wrote loosely keeps
+/// its form control, byte for byte, beside the notes written afresh.
 #[test]
-fn changed_notes_replace_a_drawing_that_cannot_be_read() {
+fn form_controls_survive_notes_edits_in_vml_excel_writes_loosely() {
     let dir = tempfile::tempdir().unwrap();
-    let path = fixture_with(dir.path(), VML_UNREADABLE);
+    let path = fixture_with(dir.path(), VML_LOOSE);
     let mut book = zcel_io::load(&path).unwrap().book;
     let budget = book.sheet_by_name("Budget").unwrap();
     book.set_note(budget, at("C3"), Some(Note::new("Added", Some("zcel"))));
     zcel_io::save(&book, budget, &path).unwrap();
     let after = entries(&path);
     let vml = part_named(&after, "xl/drawings/vmlDrawing");
-    assert!(!vml.contains("Checkbox"), "{vml}");
+    assert!(vml.contains(LOOSE_CHECKBOX), "{vml}");
     assert_eq!(vml.matches(r#"ObjectType="Note""#).count(), 3, "{vml}");
+    for id in ["_x0000_s1027", "_x0000_s1028", "_x0000_s1029"] {
+        assert!(vml.contains(id), "{id}: {vml}");
+    }
+    let sheet = xml(&after, "xl/worksheets/sheet1.xml");
+    assert_eq!(sheet.matches("<legacyDrawing ").count(), 1, "{sheet}");
     let again = zcel_io::load(&path).unwrap().book;
     let budget = again.sheet_by_name("Budget").unwrap();
     assert_eq!(again.notes(budget).unwrap().len(), 3);
     assert_eq!(again.note_at(budget, at("C3")).unwrap().text, "Added");
     assert_fixture_thread(&again, budget);
+
+    // With every note and thread taken off, the drawing stays for the
+    // checkbox alone, still as written.
+    let mut book = again;
+    for cell in ["B2", "C3", "D4"] {
+        book.set_note(budget, at(cell), None);
+    }
+    zcel_io::save(&book, budget, &path).unwrap();
+    let after = entries(&path);
+    let vml = part_named(&after, "xl/drawings/vmlDrawing");
+    assert!(vml.contains(LOOSE_CHECKBOX), "{vml}");
+    assert!(!vml.contains(r#"ObjectType="Note""#), "{vml}");
+}
+
+/// A notes' drawing that cannot be read even loosely: a shape is never
+/// closed, so where the checkbox ends is not known.
+const VML_UNREADABLE: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData></v:shape><v:shape id="_x0000_s1026" type="#_x0000_t201"><x:ClientData ObjectType="Checkbox"><x:Checked>1</x:Checked></xml>"##;
+
+/// Changing the notes of a sheet whose drawing cannot be read fails the
+/// save, saying why, and leaves the file as it was: writing the notes
+/// afresh would lose what else the drawing holds.
+#[test]
+fn changed_notes_refuse_to_replace_a_drawing_that_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_with(dir.path(), VML_UNREADABLE);
+    let before = std::fs::read(&path).unwrap();
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let budget = book.sheet_by_name("Budget").unwrap();
+    book.set_note(budget, at("C3"), Some(Note::new("Added", Some("zcel"))));
+    let err = zcel_io::save(&book, budget, &path).unwrap_err().to_string();
+    assert!(err.contains("notes on sheet \"Budget\""), "{err}");
+    assert!(err.contains("form controls"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    // A sheet whose notes did not change still saves, its drawing kept.
+    let mut book = zcel_io::load(&path).unwrap().book;
+    let budget = book.sheet_by_name("Budget").unwrap();
+    book.set_input(budget, at("A1"), "changed cell").unwrap();
+    zcel_io::save(&book, budget, &path).unwrap();
+    let vml = part_named(&entries(&path), "xl/drawings/vmlDrawing");
+    assert_eq!(vml, VML_UNREADABLE);
 }
 
 /// After a save, the file holds the saved notes: putting a note or a

@@ -205,6 +205,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Changing the notes of a sheet whose notes' drawing is not well-formed
+  XML, as Excel 2007 and 2010 write it with unclosed `<br>` tags, keeps
+  the form controls and other shapes in it as they were, instead of
+  dropping them without a word. A drawing that cannot be read at all
+  makes the save fail with a message, leaving the file as it was.
 - Rich text read from a file whose runs follow its theme's font keeps
   its font when saved as a new file, instead of turning to Calibri in
   Excel.

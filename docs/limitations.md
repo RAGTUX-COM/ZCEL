@@ -56,12 +56,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   as in Excel. Only people already named in the workbook can be
   mentioned (Excel looks people up in your organisation's directory),
   and a mention is kept only while its `@Name` is still in the text.
-- **Data-loss risk: form controls in a malformed VML.** On a sheet whose
-  notes or threads changed, form controls in the sheet's own VML are kept,
-  unless that VML is not well-formed XML: then it is replaced by zcel's
-  notes drawing and its form controls are dropped, without a warning.
-  (Header and footer pictures, in a VML of their own, are kept since
-  0.2.)
+- **A notes' drawing that cannot be read blocks saving changed notes.**
+  On a sheet whose notes or threads changed, the form controls and other
+  shapes in the sheet's VML are kept as written, VML that is not
+  well-formed XML included (Excel 2007 and 2010 write unclosed `<br>`
+  tags, and zcel reads it as loosely as Excel does). A VML that cannot be
+  read even so, where a shape is never closed or the part is not UTF-8,
+  makes the save fail with a message naming the sheet, rather than lose
+  what it holds; saving with that sheet's notes as the file had them
+  works. (Header and footer pictures, in a VML of their own, are kept
+  since 0.2.)
 - **External links.** References to other workbooks read the values cached
   in the file; zcel does not open the other workbook to update them. A
   reference to a workbook the file has no link part for cannot be made in
