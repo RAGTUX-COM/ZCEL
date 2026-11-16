@@ -4,19 +4,113 @@
 //! into the drawing the writer made, with that drawing's note shapes
 //! renumbered after them, so the ids the sheet's controls refer to still
 //! hold.
+//!
+//! VML is read the way Excel reads it, as loosely as HTML: older Excel
+//! writes a line break in a control's text as `<br>`, never closed, and
+//! opens what it wrote. A drawing like that is not well-formed XML, but its
+//! shapes are still found, and the ones kept are kept as written.
 
 use std::collections::{BTreeSet, HashMap};
 
+use quick_xml::Reader;
+use quick_xml::events::Event;
 use zcel_core::{CellRef, NoteBox};
 
-use super::{Child, Doc, Tag, add_namespaces, children, inner_text, local, split_element};
+use super::{Child, Doc, Tag, add_namespaces, inner_text, local, split_element};
 
 /// What a sheet's original VML drawing holds besides notes.
 pub(crate) enum Others {
-    /// Only note shapes, nothing, or nothing that can be kept.
+    /// Only note shapes, or nothing.
     None,
-    /// Other shapes, which are kept; the drawing as parsed.
+    /// Other shapes, which are kept; the drawing as read.
     Kept(Doc),
+    /// The drawing cannot be read even loosely, so what it holds is not
+    /// known: writing the notes afresh could lose it.
+    Unreadable,
+}
+
+/// `xml` split as [`Doc::parse`] splits a part, but read loosely: an end
+/// tag closes the elements opened since the one it names, as
+/// `</x:ClientData>` closes an unclosed `<br>` before it, and an end tag
+/// that names no open element is passed over. Each child is the text the
+/// drawing has for it, byte for byte. `None` if there is no root element,
+/// or a child of it is never closed, so that where it ends is not known.
+pub(crate) fn read(xml: &str) -> Option<Doc> {
+    let mut reader = Reader::from_str(xml);
+    let config = reader.config_mut();
+    config.check_end_names = false;
+    config.allow_unmatched_ends = true;
+    let mut open: Vec<String> = Vec::new();
+    let mut prolog_end = 0;
+    let mut root = None;
+    let mut children = Vec::new();
+    let mut child_start = 0;
+    loop {
+        let start = usize::try_from(reader.buffer_position()).ok()?;
+        let event = reader.read_event().ok()?;
+        let end = usize::try_from(reader.buffer_position()).ok()?;
+        match event {
+            Event::Eof => break,
+            Event::Start(e) if open.is_empty() => {
+                prolog_end = start;
+                root = Some(Tag::from_start(&e)?);
+                open.push(e.name().as_ref().to_owned());
+            }
+            Event::Empty(e) if open.is_empty() => {
+                prolog_end = start;
+                root = Some(Tag::from_start(&e)?);
+                break;
+            }
+            Event::Start(e) => {
+                if open.len() == 1 {
+                    child_start = start;
+                }
+                open.push(e.name().as_ref().to_owned());
+            }
+            Event::Empty(e) if open.len() == 1 => children.push(Child {
+                name: e.name().as_ref().to_owned(),
+                xml: xml[start..end].to_owned(),
+            }),
+            Event::End(e) => {
+                let name = e.name();
+                let Some(at) = open.iter().rposition(|n| n == name.as_ref()) else {
+                    continue;
+                };
+                // The root closing a child that was never closed: where the
+                // child was meant to end is not known.
+                if at == 0 && open.len() > 1 {
+                    return None;
+                }
+                if at == 1 {
+                    children.push(Child {
+                        name: open[1].clone(),
+                        xml: xml[child_start..end].to_owned(),
+                    });
+                }
+                open.truncate(at);
+                if open.is_empty() {
+                    // Whatever follows the root is not the drawing's.
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    // A drawing whose root is never closed still has its children; one
+    // that ends inside a child has lost the end of it.
+    if open.len() > 1 {
+        return None;
+    }
+    Some(Doc {
+        prolog: xml[..prolog_end].to_owned(),
+        root: root?,
+        children,
+    })
+}
+
+/// The children of the element `xml` holds, read loosely as [`read`] does.
+fn children(xml: &str) -> Vec<Child> {
+    read(xml).map(|d| d.children).unwrap_or_default()
 }
 
 /// Whether a VML element is a note's shape.
@@ -29,16 +123,18 @@ fn is_shape(child: &Child) -> bool {
     !matches!(local(&child.name), "shapelayout" | "shapetype")
 }
 
-/// What `vml` holds besides note shapes. A drawing that cannot be parsed
-/// has nothing that can be kept: the notes are written afresh in a drawing
-/// of their own, as they always were, and whatever else it held is lost
-/// rather than the save failing.
+/// What `vml` holds besides note shapes, read loosely. An empty drawing
+/// holds nothing.
 pub(crate) fn others(vml: &str) -> Others {
-    match Doc::parse(vml) {
+    if vml.trim().is_empty() {
+        return Others::None;
+    }
+    match read(vml) {
         Some(doc) if doc.children.iter().any(|c| is_shape(c) && !is_note(&c.xml)) => {
             Others::Kept(doc)
         }
-        _ => Others::None,
+        Some(_) => Others::None,
+        None => Others::Unreadable,
     }
 }
 
@@ -72,7 +168,7 @@ fn note_data(shape: &Child) -> Option<(CellRef, Vec<Child>)> {
 /// Where the note shapes of a drawing put their boxes, by the cell each
 /// note is on: the anchor, and whether the note is shown all the time.
 pub(crate) fn note_boxes(vml: &str) -> Vec<(CellRef, NoteBox)> {
-    let Some(doc) = Doc::parse(vml) else {
+    let Some(doc) = read(vml) else {
         return Vec::new();
     };
     doc.children
@@ -245,13 +341,53 @@ mod tests {
     fn a_drawing_of_notes_only_has_nothing_to_keep() {
         assert!(matches!(others(GENERATED), Others::None));
         assert!(matches!(
-            others(r#"<xml><x:ClientData ObjectType="Checkbox"></xml>"#),
+            others(r#"<xml><x:ClientData ObjectType="Note"/></xml>"#),
             Others::None
         ));
-        assert!(matches!(
-            others(r#"<xml><x:ClientData ObjectType="Note"></xml>"#),
-            Others::None
-        ));
+    }
+
+    #[test]
+    fn a_drawing_whose_shapes_cannot_be_told_apart_is_unreadable() {
+        for vml in [
+            r#"<xml><x:ClientData ObjectType="Checkbox"></xml>"#,
+            r#"<xml><v:shape><x:ClientData ObjectType="Checkbox">"#,
+            "not a drawing",
+        ] {
+            assert!(matches!(others(vml), Others::Unreadable), "{vml}");
+        }
+    }
+
+    /// Excel 2007 and 2010 write a line break in a control's text as an
+    /// unclosed `<br>`; Excel 365 writes `<br />`, but opens either.
+    const LOOSE: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+ <o:shapelayout v:ext="edit">
+  <o:idmap v:ext="edit" data="1"/>
+ </o:shapelayout><v:shape id="_x0000_s1025" type="#_x0000_t202"><v:textbox><div style='text-align:left'></div></v:textbox><x:ClientData ObjectType="Note"><x:Anchor>
+    2, 10, 0, 12, 4, 20, 4, 17</x:Anchor><x:Row>1</x:Row><x:Column>1</x:Column></x:ClientData>
+ </v:shape><v:shape id="_x0000_s1027" type="#_x0000_t201"><v:textbox style='mso-direction-alt:auto' o:singleclick="f">
+   <div style='text-align:center'><font face="Calibri" size="220" color="#000000">Line one<br>
+      Line two</font></div>
+  </v:textbox>
+  <x:ClientData ObjectType="Button"><x:FmlaMacro>[0]!Run</x:FmlaMacro></x:ClientData>
+ </v:shape></xml>"##;
+
+    #[test]
+    fn a_drawing_excel_writes_loosely_keeps_its_shapes_as_written() {
+        assert!(Doc::parse(LOOSE).is_none(), "not well-formed");
+        let Others::Kept(orig) = others(LOOSE) else {
+            panic!("a button");
+        };
+        let button = &orig.children[2];
+        assert!(LOOSE.contains(&button.xml), "byte for byte");
+        assert!(button.xml.starts_with(r#"<v:shape id="_x0000_s1027""#));
+        assert!(button.xml.ends_with("</v:shape>"));
+        let merged = merge(&orig, GENERATED).unwrap();
+        assert!(merged.contains(&button.xml), "{merged}");
+        assert!(merged.contains(r##"<v:shape id="_x0000_s1028" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>4</x:Row>"##), "{merged}");
+        assert!(!merged.contains("<x:Row>1</x:Row>"), "{merged}");
+        assert!(without_notes(&orig).contains(&button.xml));
+        // The notes' boxes are read from it too.
+        assert_eq!(note_boxes(LOOSE).len(), 1);
     }
 
     #[test]

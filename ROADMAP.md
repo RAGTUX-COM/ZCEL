@@ -2962,6 +2962,32 @@ something zcel does (as opposed to a format that cannot hold it).
   formats for the inserted cells and past the last value; a table's
   totals row or all its data rows deleted this way; structured references
   to deleted table columns.
+- **S** ~~Form controls in a notes' drawing that is not well-formed XML
+  are kept when the sheet's notes change (limitations "form controls in a
+  malformed VML").~~ Done 2026-11-15. A sheet has one `legacyDrawing`
+  (`CT_Worksheet` allows at most one, and Excel 365 for Windows will not
+  open a sheet with two, asked with the notes moved into a second VML
+  part), so the notes must go into the original's drawing. Excel 365
+  writes a control's line break as `<br />`; older Excel writes `<br>`,
+  never closed, and Excel 365 opens that with every control. The
+  original drawing is now read as loosely as Excel reads it
+  (`vml::read`): an end tag closes whatever was opened since the element
+  it names, and a stray end tag is passed over, so each shape is found
+  and kept byte for byte, with zcel's notes written after them as
+  before; the notes' boxes are read the same way. A drawing that cannot
+  be read even so (a shape never closed, no root, not UTF-8) is no longer
+  replaced: the save fails with a message naming the sheet and the file
+  is left as it was. Excel 365 made a sheet with a note, a checkbox, a
+  two-line button, a list box and a label; with its `<br />` turned to
+  `<br>`, zcel's save with a note added opens in Excel without repair
+  with all four controls and both notes. Tests:
+  `form_controls_survive_notes_edits_in_vml_excel_writes_loosely`,
+  `changed_notes_refuse_to_replace_a_drawing_that_cannot_be_read`,
+  `a_drawing_excel_writes_loosely_keeps_its_shapes_as_written` and
+  `a_drawing_whose_shapes_cannot_be_told_apart_is_unreadable`. Left: a
+  drawing that cannot be read at all still stops a save of that sheet's
+  changed notes, with no way to save them short of putting them back;
+  the probe files are not kept in the corpus.
 
 ### 0.3-B. Edit what can only be shown
 

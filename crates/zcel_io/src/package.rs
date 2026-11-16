@@ -416,15 +416,29 @@ pub(crate) fn merge(
                         || has_rel("/threadedComment"));
                 // The notes' drawing may hold form controls and other shapes
                 // too, which are kept: put into the drawing written for the
-                // notes, or, with no notes left, kept in the original's. A
-                // drawing that cannot be parsed is replaced, shapes and all.
+                // notes, or, with no notes left, kept in the original's. The
+                // drawing is read as loosely as Excel reads it; one that
+                // cannot be read even so is not replaced, since what it
+                // holds would go with it: the save fails instead.
                 let mut vml_others: Option<(String, Doc)> = None;
                 if owns_notes
                     && let Some(part) = legacy_drawing_part(&orig_doc, orig_rels.as_deref())
-                    && let Some(xml) = text(&mut orig, &part)
-                    && let vml::Others::Kept(doc) = vml::others(&xml)
+                    && has(&orig_names, &part)
                 {
-                    vml_others = Some((part, doc));
+                    let others = String::from_utf8(bytes_of(&mut orig, &part)?)
+                        .map_or(vml::Others::Unreadable, |xml| vml::others(&xml));
+                    match others {
+                        vml::Others::Kept(doc) => vml_others = Some((part, doc)),
+                        vml::Others::None => {}
+                        vml::Others::Unreadable => {
+                            let sheet = p.tag.get("name").unwrap_or_default();
+                            return Err(Error::Xlsx(format!(
+                                "the drawing of the notes on sheet \"{sheet}\" ({part}) \
+                                 could not be read, and saving the changed notes would \
+                                 lose whatever else it holds, such as form controls"
+                            )));
+                        }
+                    }
                 }
                 let gen_has_vml = gen_xml.contains("<legacyDrawing ");
                 let keep_vml = vml_others.is_some() && !gen_has_vml;
