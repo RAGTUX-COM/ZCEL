@@ -5,7 +5,8 @@
 //! while its threshold values are typed in the bar's fields.
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px, rgb,
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
+    rgb,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
@@ -789,13 +790,14 @@ impl Workbook {
     }
 
     /// A button that is on or off.
+    #[track_caller]
     fn toggle_button(
         &self,
         label: &'static str,
         on: bool,
         cx: &mut Context<Self>,
         change: impl Fn(&mut Graded) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::choice(label, on, cx, move |this, _, cx| {
             this.graded_mut(cx, &change)
         })
@@ -838,7 +840,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         if graded.threshold(field).is_some_and(|t| t.kind.has_value()) {
-            self.render_rule_field(Field::Value(field), VALUE_W, window, cx)
+            div().child(self.render_rule_field(Field::Value(field), VALUE_W, window, cx))
         } else {
             div().w(px(VALUE_W))
         }

@@ -2,9 +2,13 @@
 //! name standing for it; typing a reference or a name and pressing Enter
 //! goes there, and typing a new name defines it for the selection.
 
-use gpui::{Context, Div, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px};
+use gpui::accesskit::Role;
+use gpui::{
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
+};
 use zcel_core::TextBuffer;
 
+use super::a11y_shell::Access;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, HEADER_W, LINE_H, NAME_BOX_W, TabNext, TabPrev, Workbook, colors};
@@ -56,8 +60,17 @@ impl Workbook {
         }
     }
 
-    pub(super) fn render_name_box(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let field = div()
+    /// The name box: a text field named "Name Box" whose value is the
+    /// selection's reference or name, or what is typed in it. It has the
+    /// focus while it is open.
+    pub(super) fn render_name_box(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let text = match &self.name_box {
+            Some(buffer) => buffer.text().to_owned(),
+            None => self.state.name_box_text(),
+        };
+        let field = Access::new(Role::TextInput, "Name Box")
+            .value(text.clone())
+            .apply(div().id("name-box"))
             .w(px(HEADER_W + NAME_BOX_W))
             .h_full()
             .px_2()
@@ -70,7 +83,7 @@ impl Workbook {
             .cursor_text();
 
         if self.name_box.is_none() {
-            let text = SharedString::from(self.state.name_box_text());
+            let text = SharedString::from(text);
             return field
                 .justify_between()
                 .pr_0()

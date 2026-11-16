@@ -1,8 +1,16 @@
 //! Widgets the dialogs share: a backdrop that keeps clicks off the grid,
-//! buttons, one-of-a-set choices and checkboxes.
+//! buttons, one-of-a-set choices and checkboxes. Each says what it is to a
+//! screen reader (see `a11y_shell.rs`): the panel is a modal Dialog named
+//! by its title, and the widgets are named by their labels.
 
-use gpui::{Context, Div, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px};
+use std::rc::Rc;
 
+use gpui::accesskit::Role;
+use gpui::{
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
+};
+
+use super::a11y_shell::{Access, Press, on_press, widget_id};
 use super::{Workbook, colors};
 
 /// A full-window layer that swallows clicks, running `on_click`.
@@ -25,11 +33,22 @@ pub(super) fn backdrop(
         )
 }
 
-/// The dialog's panel: centred near the top, over a backdrop.
-pub(super) fn panel(width: f32, top: f32, window: &Window) -> Div {
+/// The dialog's panel: centred near the top, over a backdrop. `name` is
+/// its title, as a screen reader names the dialog; the panel takes the
+/// keyboard, so the dialog has the focus while it is open.
+pub(super) fn panel(
+    name: impl Into<SharedString>,
+    width: f32,
+    top: f32,
+    window: &Window,
+) -> Stateful<Div> {
+    let name: SharedString = name.into();
     let viewport = window.viewport_size();
     let left = ((f32::from(viewport.width) - width) / 2.).max(0.);
-    div()
+    let panel = div().id(SharedString::from(format!("dialog: {name}")));
+    Access::new(Role::Dialog, name)
+        .modal()
+        .apply(panel)
         .absolute()
         .left(px(left))
         .top(px(top))
@@ -65,12 +84,17 @@ pub(super) fn section(text: &'static str) -> Div {
         .child(text)
 }
 
+#[track_caller]
 pub(super) fn button(
     label: impl Into<SharedString>,
     cx: &mut Context<Workbook>,
     press: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
-) -> Div {
-    div()
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let press: Press = Rc::new(press);
+    let el = div().id(widget_id(std::panic::Location::caller(), label.clone()));
+    let el = Access::new(Role::Button, label.clone()).apply(el);
+    pressed(el, cx, press)
         .px_3()
         .py(px(2.))
         .rounded_sm()
@@ -78,24 +102,35 @@ pub(super) fn button(
         .border_color(colors::header_border())
         .cursor_pointer()
         .hover(|d| d.bg(colors::header_active_bg()))
-        .child(label.into())
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                press(this, window, cx);
-            }),
-        )
+        .child(label)
 }
 
-/// One of a set of options, highlighted when chosen.
+/// `el` run by a press of the mouse or a screen reader's Click.
+fn pressed(el: Stateful<Div>, cx: &mut Context<Workbook>, press: Press) -> Stateful<Div> {
+    let el = on_press(el, cx, press.clone());
+    el.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            press(this, window, cx);
+        }),
+    )
+}
+
+/// One of a set of options, highlighted when chosen: a radio button.
+#[track_caller]
 pub(super) fn choice(
     label: impl Into<SharedString>,
     chosen: bool,
     cx: &mut Context<Workbook>,
     pick: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
-) -> Div {
-    div()
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let el = div().id(widget_id(std::panic::Location::caller(), label.clone()));
+    let el = Access::new(Role::RadioButton, label.clone())
+        .toggled(chosen)
+        .apply(el);
+    pressed(el, cx, Rc::new(pick))
         .px_2()
         .py(px(2.))
         .rounded_sm()
@@ -112,23 +147,19 @@ pub(super) fn choice(
         .whitespace_nowrap()
         .cursor_pointer()
         .hover(|d| d.bg(colors::header_active_bg()))
-        .child(label.into())
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                pick(this, window, cx);
-            }),
-        )
+        .child(label)
 }
 
 /// A labelled checkbox.
+#[track_caller]
 pub(super) fn checkbox(
     label: impl Into<SharedString>,
     checked: bool,
     cx: &mut Context<Workbook>,
     toggle: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
-) -> Div {
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let at = std::panic::Location::caller();
     let tick = div()
         .size(px(12.))
         .flex_none()
@@ -147,18 +178,71 @@ pub(super) fn checkbox(
                 .text_color(colors::on_accent())
                 .child("\u{2713}")
         });
-    div()
+    let el = div().id(widget_id(at, label.clone()));
+    let el = Access::new(Role::CheckBox, label.clone())
+        .toggled(checked)
+        .apply(el);
+    pressed(el, cx, Rc::new(toggle))
         .flex()
         .items_center()
         .gap_1()
         .cursor_pointer()
         .child(tick)
-        .child(label.into())
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                toggle(this, window, cx);
-            }),
-        )
+        .child(label)
+}
+
+/// Says what a dialog's text field `el` is: a text input named `label`
+/// (a row's label, its colon dropped) with `text` as its value, or with
+/// `secret` a password field whose text is not told. The current field,
+/// the one with the caret while the dialog has the keyboard, claims the
+/// focus, so a screen reader follows Tab from field to field.
+#[track_caller]
+pub(super) fn field(
+    el: Div,
+    label: &str,
+    text: &str,
+    secret: bool,
+    current: bool,
+) -> Stateful<Div> {
+    let label = field_name(label);
+    let el = el.id(widget_id(std::panic::Location::caller(), label.clone()));
+    let access = if secret {
+        Access::new(Role::PasswordInput, label)
+    } else {
+        Access::new(Role::TextInput, label).value(text.to_owned())
+    };
+    access.current(current).apply(el)
+}
+
+/// A list in a dialog, named `label`, whose rows are [`option`]s.
+pub(super) fn list(label: &'static str) -> Stateful<Div> {
+    Access::new(Role::ListBox, label).apply(div().id(label))
+}
+
+/// The `index`th row of a dialog's [`list`], read as `name`. The selected
+/// row has the focus while the dialog has the keyboard and no field is
+/// current (pass `current`).
+pub(super) fn option(
+    el: Div,
+    index: usize,
+    name: impl Into<SharedString>,
+    selected: bool,
+    current: bool,
+) -> Stateful<Div> {
+    Access::new(Role::ListBoxOption, name)
+        .selected(selected)
+        .current(current)
+        .apply(el.id(index))
+}
+
+/// A row's label as a field's name: "Refers to:" names the field "Refers
+/// to".
+pub(super) fn field_name(label: &str) -> SharedString {
+    SharedString::from(
+        label
+            .trim()
+            .trim_end_matches([':', '\u{2026}'])
+            .trim_end()
+            .to_owned(),
+    )
 }

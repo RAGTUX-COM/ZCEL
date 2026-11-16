@@ -207,6 +207,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 }
 
 mod a11y;
+mod a11y_shell;
 mod breaks;
 mod calc;
 mod charts;
@@ -1240,8 +1241,16 @@ impl Workbook {
         let editing = self.state.editor().is_some();
         let content = self.text_view(Surface::FormulaBar, LINE_H, window, cx);
         // Cancel and accept buttons while an entry is in progress.
-        let button = |label: &'static str, cx: &mut Context<Self>, act: fn(&mut GridState)| {
-            div()
+        let button = |glyph: &'static str,
+                      name: &'static str,
+                      cx: &mut Context<Self>,
+                      act: fn(&mut GridState)| {
+            let press: a11y_shell::Press = std::rc::Rc::new(move |this, window, cx| {
+                window.focus(&this.focus, cx);
+                this.update(cx, act);
+            });
+            let el = a11y_shell::Access::new(gpui::Role::Button, name).apply(div().id(name));
+            a11y_shell::on_press(el, cx, press)
                 .w(px(20.))
                 .h(px(20.))
                 .flex()
@@ -1251,7 +1260,7 @@ impl Workbook {
                 .text_color(colors::muted())
                 .cursor_pointer()
                 .hover(|d| d.bg(colors::header_active_bg()))
-                .child(label)
+                .child(glyph)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -1268,8 +1277,8 @@ impl Workbook {
             .items_center()
             .gap_1()
             .when(editing, |d| {
-                d.child(button("\u{d7}", cx, GridState::cancel))
-                    .child(button("\u{2713}", cx, |s| {
+                d.child(button("\u{d7}", "Cancel", cx, GridState::cancel))
+                    .child(button("\u{2713}", "Enter", cx, |s| {
                         s.commit();
                     }))
             });
@@ -1294,7 +1303,14 @@ impl Workbook {
                     .child("fx"),
             )
             .child(
-                div()
+                // The formula bar's text field: the active cell's input,
+                // or the entry being typed, which has the focus (see
+                // `a11y_shell.rs`).
+                a11y_shell::Access::new(gpui::Role::MultilineTextInput, "Formula Bar")
+                    .value(self.state.formula_text().into_owned())
+                    .description(self.state.active().to_string())
+                    .current(self.root_focus() == a11y_shell::RootFocus::Entry)
+                    .apply(div().id("formula-bar"))
                     .flex_1()
                     .h_full()
                     .px_2()
@@ -1872,7 +1888,11 @@ impl Workbook {
             .id(("grid", pane.map_or(0, |p| p as usize + 1)))
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
-            .when(active, |d| d.aria_active_descendant())
+            // Unless the formula bar or the menu bar has it (`a11y_shell.rs`).
+            .when(
+                active && self.root_focus() == a11y_shell::RootFocus::Grid,
+                |d| d.aria_active_descendant(),
+            )
             .a11y_synthetic_children(move |builder| {
                 *a11y_ids.borrow_mut() = cell_nodes.push(builder)
             })
@@ -2326,6 +2346,8 @@ macro_rules! handlers {
 
 impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        a11y_shell::seen::begin_frame();
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -2343,6 +2365,7 @@ impl Render for Workbook {
         }
         self.close_blurred_name_box(window);
         self.watch_menu_keys(window, cx);
+        self.sync_menu_focus(window, cx);
         self.ask_range_password(window, cx);
         self.refresh_stats(window, cx);
         let started = std::time::Instant::now();

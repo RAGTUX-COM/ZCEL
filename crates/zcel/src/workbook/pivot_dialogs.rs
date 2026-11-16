@@ -5,7 +5,7 @@
 //! Insert Calculated Item (each adding one, or changing or deleting one
 //! there is).
 
-use gpui::{Context, Div, SharedString, Window, actions, div, prelude::*, px};
+use gpui::{Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px};
 use zcel_core::{
     Aggregate, BaseItem, CellValue, DateUnit, FieldKind, Grouping, ShowAs, TextBuffer,
 };
@@ -550,13 +550,14 @@ impl Workbook {
     /// its text, a click away from being typed into.
     fn pivot_text_field(
         &self,
+        label: &str,
         text: &str,
         current: bool,
         window: &Window,
         cx: &mut Context<Self>,
         pick: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> Div {
-        let field = div()
+    ) -> Stateful<Div> {
+        let field = dialog::field(div(), label, text, false, current)
             .flex_1()
             .h(px(LINE_H + 2.))
             .px_1()
@@ -675,7 +676,7 @@ impl Workbook {
             .children(named.then(|| dialog::button("Delete", cx, Self::delete_calculated)))
             .child(dialog::button("Cancel", cx, Self::close_field_dialogs))
             .child(dialog::button(if named { "Modify" } else { "OK" }, cx, ok));
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
             .child(dialog::title(title))
@@ -711,7 +712,7 @@ impl Workbook {
         let d = self.pivots.fields.value.as_ref()?;
         let pivot = self.state.book.pivot_tables().get(d.index)?;
         let line = |label: &'static str| div().w(px(110.)).flex_none().child(label);
-        let row = |label: &'static str, items: Vec<Div>| {
+        let row = |label: &'static str, items: Vec<Stateful<Div>>| {
             div()
                 .flex()
                 .flex_wrap()
@@ -720,7 +721,7 @@ impl Workbook {
                 .child(line(label))
                 .children(items)
         };
-        let values: Vec<Div> = pivot
+        let values: Vec<Stateful<Div>> = pivot
             .data
             .iter()
             .enumerate()
@@ -734,7 +735,7 @@ impl Workbook {
                 })
             })
             .collect();
-        let functions: Vec<Div> = Aggregate::ALL
+        let functions: Vec<Stateful<Div>> = Aggregate::ALL
             .into_iter()
             .map(|a| {
                 dialog::choice(a.label(), d.function == a, cx, move |this, _, cx| {
@@ -742,7 +743,7 @@ impl Workbook {
                 })
             })
             .collect();
-        let shows: Vec<Div> = ShowAs::ALL
+        let shows: Vec<Stateful<Div>> = ShowAs::ALL
             .into_iter()
             .map(|s| {
                 dialog::choice(s.label(), d.show_as == s, cx, move |this, _, cx| {
@@ -759,7 +760,7 @@ impl Workbook {
             .child(row("Summarize by", functions))
             .child(row("Show values as", shows));
         if d.show_as.needs_field() {
-            let bases: Vec<Div> = pivot
+            let bases: Vec<Stateful<Div>> = pivot
                 .fields
                 .iter()
                 .enumerate()
@@ -847,7 +848,7 @@ impl Workbook {
                     .children(kinds),
             );
         if d.kind == FieldKind::Items {
-            let items: Vec<Div> = d
+            let items: Vec<Stateful<Div>> = d
                 .picked
                 .iter()
                 .enumerate()
@@ -880,10 +881,16 @@ impl Workbook {
         ];
         for (i, label) in labels.into_iter().enumerate() {
             let text = d.texts[i].text().to_owned();
-            let field =
-                self.pivot_text_field(&text, d.current == i, window, cx, move |this, _, cx| {
+            let field = self.pivot_text_field(
+                label,
+                &text,
+                d.current == i,
+                window,
+                cx,
+                move |this, _, cx| {
                     this.edit_group(cx, |d| d.current = i);
-                });
+                },
+            );
             body = body.child(
                 div()
                     .flex()
@@ -899,7 +906,7 @@ impl Workbook {
             );
         }
         if d.kind == FieldKind::Dates {
-            let units: Vec<Div> = DateUnit::ALL
+            let units: Vec<Stateful<Div>> = DateUnit::ALL
                 .into_iter()
                 .enumerate()
                 .map(|(i, unit)| {
@@ -927,10 +934,16 @@ impl Workbook {
         let mut body = div().mt_2().flex().flex_col().gap_2();
         for (i, label) in ["Name", "Formula"].into_iter().enumerate() {
             let text = d.texts[i].text().to_owned();
-            let field =
-                self.pivot_text_field(&text, d.current == i, window, cx, move |this, _, cx| {
+            let field = self.pivot_text_field(
+                label,
+                &text,
+                d.current == i,
+                window,
+                cx,
+                move |this, _, cx| {
                     this.edit_calc(cx, |d| d.current = i);
-                });
+                },
+            );
             body = body.child(
                 div()
                     .flex()
@@ -941,7 +954,7 @@ impl Workbook {
             );
         }
         // One there is, clicked, is put in to be changed or deleted.
-        let existing: Vec<Div> = d
+        let existing: Vec<Stateful<Div>> = d
             .existing
             .iter()
             .map(|(name, formula)| {
@@ -973,7 +986,7 @@ impl Workbook {
             );
         }
         // A field clicked goes into the formula where it is being typed.
-        let fields: Vec<Div> = d
+        let fields: Vec<Stateful<Div>> = d
             .fields
             .iter()
             .map(|name| {

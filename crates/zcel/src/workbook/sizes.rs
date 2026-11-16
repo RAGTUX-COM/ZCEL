@@ -113,8 +113,8 @@ impl Workbook {
             Axis::Rows => ("Row Height", "Row height:"),
             Axis::Cols => ("Column Width", "Column width:"),
         };
-        let field = div()
-            .flex_1()
+        let field = div().flex_1();
+        let field = dialog::field(field, label, d.text.text(), false, true)
             .h(px(LINE_H + 2.))
             .px_1()
             .flex()
@@ -125,7 +125,7 @@ impl Workbook {
             .border_color(colors::accent())
             .cursor_text()
             .child(self.text_view(Surface::Field(TextTarget::Size), LINE_H, window, cx));
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.size_ui.focus)
             .child(dialog::title(title))

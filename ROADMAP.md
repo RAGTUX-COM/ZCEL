@@ -2687,6 +2687,83 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   as the way to click. The probe's arrows are read from UIA's focus, not
   from a reader's speech; Narrator and VoiceOver remain by hand. What
   floats over the cells (drawings, notes) still has no nodes.
+- **L** Roles, names and states on the rest of the window: the formula
+  bar, the menus, the dialogs, the toolbar and the sheet tabs.
+  Update 2026-11-16 (branch `03c/a11y-shell`, `workbook/a11y_shell.rs`):
+  each widget says what it is with an `Access` (role, name, value,
+  description, toggled, selected, expanded, disabled, modal, popup,
+  shortcut, place in its set), written onto its element's node after
+  GPUI makes it, since `div` has setters for some of these but not
+  disabled, modal or has-popup. The name box and formula bar are text
+  fields named "Name Box" and "Formula Bar", their values the reference
+  (or what is typed) and the active cell's input (or the entry), the
+  formula bar described by the active cell's address. The in-window menu
+  bar is a MenuBar of titles that pop up menus and say whether theirs is
+  open; each open menu is a Menu named after its title ("Context Menu"
+  for a right-click), its items MenuItems (a checked one a checked
+  MenuItemCheckBox) with their place, shortcut and disabled state.
+  Disabled now also follows `MenuItem::Action { disabled }` and
+  `Menu { disabled }`, and the status bar's statistics picker uses
+  `checked` (drawn as a tick column) in place of a tick in the name. The
+  shared dialog blocks name the panel a modal Dialog by its title and
+  give buttons, choices (radio buttons) and checkboxes their labels and
+  states; a shared `dialog::field` makes each dialog's text fields text
+  inputs named by their row's label (password fields tell no value), and
+  `dialog::list` and `dialog::option` the Name Manager's and Allow Edit
+  Ranges' lists; the find, link, note and rule bars' fields, the filter
+  dropdown, Print Preview and the validation list are labelled too. The
+  toolbar is a Toolbar of buttons named as their commands (Bold, Align
+  Left, Wrap Text...), the ones that turn something on telling whether
+  it is on, and dropdowns (combo boxes showing the font, size and number
+  format). The sheet tabs are a TabList whose tabs are named after their
+  sheets, the current one selected, a tab being renamed a text field.
+  Buttons, choices, checkboxes, menu items, tabs and toolbar buttons
+  answer a reader's Click as a click does (UIA Invoke and Toggle), menu
+  titles and dropdowns its Expand and Collapse. The focus: while the
+  workbook has the keyboard one part claims it, the active cell, the
+  formula bar while an entry is typed, or the menu bar's highlighted
+  title after Alt or F10; a dialog's panel has it as the dialog opens,
+  its current field claiming it; an open menu takes a focus handle of
+  its own (GPUI puts a deferred element's node under the window, not
+  under the workbook, so it cannot be the workbook's active descendant)
+  and gives the focus back as it closes, its highlighted item claiming
+  it, while the keys still reach the menus as before. Checked through UI
+  Automation on Windows (a PowerShell probe kept out of the repo): the
+  window reads as the MenuBar, Toolbar, the two Edits, the DataGrid and
+  the Tab list; typing `=1+2` moves the focus to Formula Bar with that
+  value, Enter gives it back to the cell; F5 focuses Name Box; F10
+  focuses the zcel title, Right File, Down opens the File menu with New
+  focused; every menu opens through Expand; Format Cells, Name Manager,
+  Page Setup, Paste Special, Data Validation, Protect Sheet and
+  Workbook, Calculation Options, Allow Edit Ranges and Create Table open
+  through Invoke on their items as Windows (dialog) elements named by
+  their titles, with the focus on their first field or on the dialog,
+  their radio buttons, checkboxes, text fields and buttons labelled with
+  their states, and Escape gives the focus back to the cell; the debug
+  build, which panics on a duplicate node id or two claims on the focus,
+  ran it all. GPUI builds the tree only while a reader listens, and a
+  test window never activates it (the test platform leaves `a11y_init`
+  empty), so the tests read the `Access` each element was drawn with:
+  `an_access_writes_its_role_name_and_states_onto_the_node`,
+  `a_rows_label_names_its_field_without_the_colon`,
+  `the_name_box_and_formula_bar_read_as_text_fields_that_follow_the_entry`,
+  `an_open_menu_has_the_focus_and_its_items_their_states`,
+  `the_menu_bar_hands_the_focus_along_its_titles_and_into_a_menu`,
+  `a_dialog_takes_the_focus_named_by_its_title_and_its_controls_by_their_labels`
+  and `the_toolbar_tells_bold_on_or_off_and_the_tabs_which_sheet_is_current`,
+  in headless GPUI windows (`gpui` with `test-support` as a
+  dev-dependency). Left: AccessKit's Windows adapter does not give UIA
+  the keyboard shortcut (no AcceleratorKey), and the text fields have no
+  text runs, so a reader hears their value but not the caret or the
+  selection move; radio buttons are not grouped in RadioGroups and the
+  dialogs' tab strips (Format Cells, Page Setup) read as radio buttons;
+  the colour and style swatches, the sort levels, the filter's value
+  list, the rules panel and the status bar have no nodes; the toolbar's
+  dropdowns do not say when their menu is open; widget ids come from
+  where a widget is made and its label, so two alike under one parent
+  would clash (the Data Validation dialog's two "Title" rows did, now
+  named apart); macOS and Linux are not tried, and Narrator and
+  VoiceOver are the next item.
 - **M** Verify with VoiceOver and Narrator by hand; GPUI's headless tests
   check the tree it builds, not what the reader says.
 

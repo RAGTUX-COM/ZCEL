@@ -3,7 +3,8 @@
 //! Sparkline's Data (a dialog of their own), and the style gallery.
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Window, actions, div, prelude::*, px,
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, actions, div,
+    prelude::*, px,
 };
 use zcel_core::{SPARKLINE_STYLES, SparklineColors, TextBuffer};
 
@@ -191,9 +192,14 @@ impl Workbook {
         cx.notify();
     }
 
-    fn sparkline_edit_field(&self, field: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn sparkline_edit_field(
+        &self,
+        field: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let Some(d) = self.sparkline_ui.edit.as_ref() else {
-            return div();
+            return div().id("field");
         };
         let active = d.current == field && self.sparkline_ui.focus.is_focused(window);
         let content = if active {
@@ -203,7 +209,7 @@ impl Workbook {
                 .whitespace_nowrap()
                 .child(SharedString::from(d.text(field).to_owned()))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(LINE_H + 2.))
             .px_1()
@@ -239,7 +245,18 @@ impl Workbook {
                         );
                     }
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            if field == 0 {
+                "Data Range"
+            } else {
+                "Location Range"
+            },
+            d.text(field),
+            false,
+            active,
+        )
     }
 
     /// The Edit Sparklines dialog, over a backdrop.
@@ -262,14 +279,15 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_sparkline_edit),
             dialog::button("OK", cx, Self::confirm_sparkline_edit),
         ]);
-        let mut panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let title = if d.single {
+            "Edit Sparkline Data"
+        } else {
+            "Edit Sparklines"
+        };
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sparkline_ui.focus)
-            .child(dialog::title(if d.single {
-                "Edit Sparkline Data"
-            } else {
-                "Edit Sparklines"
-            }))
+            .child(dialog::title(title))
             .child(dialog::section("Choose the data that you want"))
             .child(row("Data Range", 0, cx));
         if !d.single {
@@ -412,27 +430,32 @@ impl Workbook {
         let shown = hovered.map_or("Pick a style for the selected sparklines", |i| {
             SPARKLINE_STYLES[i].name
         });
-        let panel = dialog::panel(GALLERY_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.sparkline_ui.focus)
-            .child(dialog::title("Sparkline Style"))
-            .child(div().mt_2().flex().flex_col().gap_1().children(rows))
-            .child(
-                div()
-                    .mt_2()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_color(colors::muted())
-                            .child(SharedString::from(shown)),
-                    )
-                    .child(dialog::button("Close", cx, Self::close_sparkline_edit)),
-            )
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                this.close_sparkline_edit(window, cx);
-            }));
+        let panel = dialog::panel(
+            "Sparkline Style",
+            GALLERY_W,
+            self.bar_height() + 24.,
+            window,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.sparkline_ui.focus)
+        .child(dialog::title("Sparkline Style"))
+        .child(div().mt_2().flex().flex_col().gap_1().children(rows))
+        .child(
+            div()
+                .mt_2()
+                .flex()
+                .justify_between()
+                .items_center()
+                .child(
+                    div()
+                        .text_color(colors::muted())
+                        .child(SharedString::from(shown)),
+                )
+                .child(dialog::button("Close", cx, Self::close_sparkline_edit)),
+        )
+        .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+            this.close_sparkline_edit(window, cx);
+        }));
         Some(
             div()
                 .absolute()

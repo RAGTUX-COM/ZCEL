@@ -1,12 +1,16 @@
 //! Defined names in the window: the Name Manager dialog (list, new, edit,
 //! delete, scope) and the dropdown of names on the name box.
 
+use std::rc::Rc;
+
+use gpui::accesskit::{HasPopup, Role};
 use gpui::{
     Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Window, actions, div, prelude::*, px,
+    Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{SheetId, TextBuffer};
 
+use super::a11y_shell::{Access, Press, on_expand};
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
 use crate::state::NameInfo;
@@ -223,8 +227,16 @@ impl Workbook {
     }
 
     /// The dropdown button beside the name box, and the list it opens.
-    pub(super) fn render_name_dropdown_button(&self, cx: &mut Context<Self>) -> Div {
-        div()
+    pub(super) fn render_name_dropdown_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let press: Press = Rc::new(|this, _, cx| {
+            this.names.dropdown = !this.names.dropdown;
+            cx.notify();
+        });
+        let el = Access::new(Role::Button, "Names")
+            .popup(HasPopup::Listbox)
+            .expanded(self.names.dropdown)
+            .apply(div().id("name-dropdown"));
+        on_expand(el, self.names.dropdown, cx, press)
             .w(px(16.))
             .h_full()
             .flex()
@@ -350,7 +362,7 @@ impl Workbook {
         form: &NameForm,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let active = form.field == field && self.names.focus.is_focused(window);
         let buffer = match field {
             Field::Name => &form.name,
@@ -363,7 +375,7 @@ impl Workbook {
                 .whitespace_nowrap()
                 .child(SharedString::from(buffer.text().to_owned()))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(ROW_H - 4.))
             .px_1()
@@ -400,7 +412,17 @@ impl Workbook {
                         });
                     }
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            match field {
+                Field::Name => "Name",
+                Field::RefersTo => "Refers to",
+            },
+            buffer.text(),
+            false,
+            active,
+        )
     }
 
     pub(super) fn render_name_manager(
@@ -421,12 +443,15 @@ impl Workbook {
             .child(div().w(px(160.)).child("Name"))
             .child(div().flex_1().child("Refers to"))
             .child(div().w(px(100.)).child("Scope"));
-        let rows: Vec<Div> = d
+        let rows: Vec<Stateful<Div>> = d
             .names
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                div()
+                let formula = format!("={}", locale.localize(&n.formula));
+                let name = format!("{}, {formula}, {}", n.name, n.scope_label);
+                let selected = d.selected == Some(i);
+                dialog::option(div(), i, name, selected, selected && d.form.is_none())
                     .flex()
                     .px_2()
                     .h(px(ROW_H))
@@ -449,10 +474,7 @@ impl Workbook {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_color(colors::muted())
-                            .child(SharedString::from(format!(
-                                "={}",
-                                locale.localize(&n.formula)
-                            ))),
+                            .child(SharedString::from(formula)),
                     )
                     .child(
                         div()
@@ -475,7 +497,7 @@ impl Workbook {
                     )
             })
             .collect();
-        let list = div()
+        let list = dialog::list("Names")
             .h(px(LIST_H))
             .flex()
             .flex_col()
@@ -517,7 +539,7 @@ impl Workbook {
         ));
 
         let form = d.form.as_ref().map(|form| {
-            let scopes: Vec<Div> = std::iter::once(("Workbook".to_owned(), None))
+            let scopes: Vec<Stateful<Div>> = std::iter::once(("Workbook".to_owned(), None))
                 .chain(
                     self.state
                         .book
@@ -595,7 +617,7 @@ impl Workbook {
         });
 
         let panel = self.text_keys(
-            dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            dialog::panel("Name Manager", DIALOG_W, self.bar_height() + 24., window)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.names.focus)
                 .child(dialog::title("Name Manager"))

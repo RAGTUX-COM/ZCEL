@@ -5,8 +5,8 @@
 //! these options, as one undoable step.
 
 use gpui::{
-    Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Window, actions, div,
-    prelude::*, px,
+    Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
+    actions, div, prelude::*, px,
 };
 use zcel_core::{
     AxisBound, Color, EmptyAs, SparklineGroup, SparklineKind, TextBuffer, theme_palette_tints,
@@ -312,9 +312,14 @@ impl Workbook {
     }
 
     /// A text field of the dialog: the one being typed in shows its caret.
-    fn sparkline_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn sparkline_field(
+        &self,
+        field: Field,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let Some(d) = self.sparkline_ui.dialog.as_ref() else {
-            return div();
+            return div().id("field");
         };
         let active = d.current == field && self.sparkline_ui.focus.is_focused(window);
         let content = if active {
@@ -324,7 +329,7 @@ impl Workbook {
                 .whitespace_nowrap()
                 .child(SharedString::from(d.text(field).to_owned()))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(LINE_H + 2.))
             .px_1()
@@ -360,10 +365,21 @@ impl Workbook {
                         );
                     }
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            match field {
+                Field::Min => "Minimum",
+                Field::Max => "Maximum",
+                Field::Dates => "Date range",
+            },
+            d.text(field),
+            false,
+            active,
+        )
     }
 
-    fn sparkline_row(label: impl Into<SharedString>, content: Div) -> Div {
+    fn sparkline_row(label: impl Into<SharedString>, content: impl IntoElement) -> Div {
         div()
             .mt_1()
             .flex()
@@ -576,60 +592,67 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_sparkline_dialog),
             dialog::button("OK", cx, Self::confirm_sparkline_dialog),
         ]);
-        let panel =
-            dialog::panel(DIALOG_W, self.bar_height() + 24., window)
-                .key_context(DIALOG_CONTEXT)
-                .track_focus(&self.sparkline_ui.focus)
-                .child(dialog::title("Sparkline Options"))
-                .child(dialog::section("Type"))
-                .child(kinds)
-                .child(dialog::section("Show"))
-                .child(points)
-                .child(dialog::section("Colours"))
-                .child(self.sparkline_colors(d, cx))
-                .when(line, |p| {
-                    p.child(Self::sparkline_row("Line weight", weights))
-                })
-                .child(dialog::section("Vertical axis"))
-                .child(Self::sparkline_row(
-                    "Minimum",
-                    self.sparkline_bound(d, Field::Min, window, cx),
-                ))
-                .child(Self::sparkline_row(
-                    "Maximum",
-                    self.sparkline_bound(d, Field::Max, window, cx),
-                ))
-                .child(toggles)
-                .child(dialog::section("Dates"))
-                .child(Self::sparkline_row(
-                    "Date range",
-                    self.sparkline_field(Field::Dates, window, cx),
-                ))
-                .child(div().mt_1().text_color(colors::muted()).child(
-                    "Cells holding a date for each value; leave empty to space points evenly.",
-                ))
-                .child(dialog::section("Empty and hidden cells"))
-                .child(Self::sparkline_row("Empty cells", empties))
-                .child(div().mt_1().child(hidden))
-                .children(d.error.clone().map(|e| {
-                    div()
-                        .mt_1()
-                        .text_color(colors::error())
-                        .child(SharedString::from(e))
-                }))
-                .child(buttons)
-                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                    this.confirm_sparkline_dialog(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                    this.close_sparkline_dialog(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.sparkline_dialog_mut(cx, |d| d.focus_field(d.next_field(true)));
-                }))
-                .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.sparkline_dialog_mut(cx, |d| d.focus_field(d.next_field(false)));
-                }));
+        let panel = dialog::panel(
+            "Sparkline Options",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.sparkline_ui.focus)
+        .child(dialog::title("Sparkline Options"))
+        .child(dialog::section("Type"))
+        .child(kinds)
+        .child(dialog::section("Show"))
+        .child(points)
+        .child(dialog::section("Colours"))
+        .child(self.sparkline_colors(d, cx))
+        .when(line, |p| {
+            p.child(Self::sparkline_row("Line weight", weights))
+        })
+        .child(dialog::section("Vertical axis"))
+        .child(Self::sparkline_row(
+            "Minimum",
+            self.sparkline_bound(d, Field::Min, window, cx),
+        ))
+        .child(Self::sparkline_row(
+            "Maximum",
+            self.sparkline_bound(d, Field::Max, window, cx),
+        ))
+        .child(toggles)
+        .child(dialog::section("Dates"))
+        .child(Self::sparkline_row(
+            "Date range",
+            self.sparkline_field(Field::Dates, window, cx),
+        ))
+        .child(
+            div()
+                .mt_1()
+                .text_color(colors::muted())
+                .child("Cells holding a date for each value; leave empty to space points evenly."),
+        )
+        .child(dialog::section("Empty and hidden cells"))
+        .child(Self::sparkline_row("Empty cells", empties))
+        .child(div().mt_1().child(hidden))
+        .children(d.error.clone().map(|e| {
+            div()
+                .mt_1()
+                .text_color(colors::error())
+                .child(SharedString::from(e))
+        }))
+        .child(buttons)
+        .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+            this.confirm_sparkline_dialog(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+            this.close_sparkline_dialog(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &TabNext, _, cx| {
+            this.sparkline_dialog_mut(cx, |d| d.focus_field(d.next_field(true)));
+        }))
+        .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
+            this.sparkline_dialog_mut(cx, |d| d.focus_field(d.next_field(false)));
+        }));
         Some(
             div()
                 .absolute()

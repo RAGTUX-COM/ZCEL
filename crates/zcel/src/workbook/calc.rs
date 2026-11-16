@@ -4,7 +4,8 @@
 //! circular references and formulas waiting to be calculated.
 
 use gpui::{
-    Context, Div, FocusHandle, Menu, MenuItem, SharedString, Window, actions, div, prelude::*,
+    Context, Div, FocusHandle, Menu, MenuItem, SharedString, Stateful, Window, actions, div,
+    prelude::*,
 };
 use zcel_core::CalcSettings;
 
@@ -133,7 +134,7 @@ impl Workbook {
             iterations.push(d.max_iterations);
             iterations.sort_unstable();
         }
-        let iteration_choices: Vec<Div> = iterations
+        let iteration_choices: Vec<Stateful<Div>> = iterations
             .into_iter()
             .map(|n| {
                 dialog::choice(
@@ -151,7 +152,7 @@ impl Workbook {
             changes.push(d.max_change);
             changes.sort_by(|a, b| b.total_cmp(a));
         }
-        let change_choices: Vec<Div> = changes
+        let change_choices: Vec<Stateful<Div>> = changes
             .into_iter()
             .map(|c| {
                 let label = zcel_core::format_general(c);
@@ -190,7 +191,7 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_calc_dialog),
             dialog::button("OK", cx, Self::apply_calc_dialog),
         ]);
-        let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Calculation Options", DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.calc_ui.focus)
             .child(dialog::title("Calculation Options"))

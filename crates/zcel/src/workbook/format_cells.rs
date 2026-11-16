@@ -6,7 +6,7 @@
 
 use gpui::{
     Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
-    Window, actions, div, prelude::*, px,
+    Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::{
     Border, BorderStyle, CellRange, CellStyle, CellValue, Color, FillPattern, FontFamily, FontSize,
@@ -457,24 +457,26 @@ impl Workbook {
         }
     }
 
+    #[track_caller]
     fn fc_choice<T: PartialEq + Copy + 'static>(
         label: &'static str,
         value: T,
         current: T,
         cx: &mut Context<Self>,
         set: impl Fn(&mut FormatDialog, T) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::choice(label, value == current, cx, move |this, _, cx| {
             this.edit_format_cells(cx, |d| set(d, value));
         })
     }
 
+    #[track_caller]
     fn fc_check(
         label: &'static str,
         checked: bool,
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut FormatDialog) + 'static,
-    ) -> Div {
+    ) -> Stateful<Div> {
         dialog::checkbox(label, checked, cx, move |this, _, cx| {
             this.edit_format_cells(cx, &toggle);
         })
@@ -502,7 +504,7 @@ impl Workbook {
         d: &FormatDialog,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let active = d.field == field && self.format_cells.focus.is_focused(window);
         let buffer = match field {
             Field::Code => &d.code,
@@ -515,7 +517,7 @@ impl Workbook {
                 .whitespace_nowrap()
                 .child(SharedString::from(buffer.text().to_owned()))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(FIELD_H - 4.))
             .px_1()
@@ -552,7 +554,17 @@ impl Workbook {
                         this.edit_format_cells(cx, |d| d.field = field);
                     }
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            match field {
+                Field::Code => "Format code",
+                Field::Hex => "Hex",
+            },
+            buffer.text(),
+            false,
+            active,
+        )
     }
 
     /// The colour palette for the tab's colour, with a "none" button and
@@ -713,7 +725,7 @@ impl Workbook {
     }
 
     fn fc_font_tab(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
-        let family_choices: Vec<Div> = std::iter::once(("Default", None))
+        let family_choices: Vec<Stateful<Div>> = std::iter::once(("Default", None))
             .chain(FAMILIES.iter().map(|f| (*f, Some(FontFamily::named(f)))))
             .map(|(label, v)| {
                 Self::fc_choice(label, v, d.style.font_family, cx, |d, v| {
@@ -722,7 +734,7 @@ impl Workbook {
             })
             .collect();
         let default_points = self.state.book.default_font().size.points();
-        let size_choices: Vec<Div> = SIZES
+        let size_choices: Vec<Stateful<Div>> = SIZES
             .iter()
             .zip(SIZE_LABELS)
             .map(|(s, label)| {
@@ -826,7 +838,7 @@ impl Workbook {
                     }
                 });
             }));
-        let styles: Vec<Div> = [
+        let styles: Vec<Stateful<Div>> = [
             ("Thin", BorderStyle::Thin),
             ("Medium", BorderStyle::Medium),
             ("Thick", BorderStyle::Thick),
@@ -921,7 +933,7 @@ impl Workbook {
             Purpose::Conditional => &[Tab::Font, Tab::Border, Tab::Fill],
             Purpose::Characters => &[Tab::Font],
         };
-        let tabs: Vec<Div> = shown
+        let tabs: Vec<Stateful<Div>> = shown
             .iter()
             .copied()
             .map(|tab| {
@@ -957,7 +969,7 @@ impl Workbook {
             Purpose::Conditional => "Format for the Rule",
         };
         let panel = self.text_keys(
-            dialog::panel(DIALOG_W, self.bar_height() + 24., window)
+            dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
                 .key_context(DIALOG_CONTEXT)
                 .track_focus(&self.format_cells.focus)
                 .child(dialog::title(title))

@@ -6,8 +6,8 @@
 //! Sheet… The grid does the work (`state/edit_ranges.rs`).
 
 use gpui::{
-    Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Window, actions, div,
-    prelude::*, px,
+    Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
+    actions, div, prelude::*, px,
 };
 use zcel_core::TextBuffer;
 
@@ -289,7 +289,7 @@ impl Workbook {
         }
     }
 
-    fn range_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn range_field(&self, field: Field, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let form = self
             .edit_ranges
             .dialog
@@ -314,7 +314,7 @@ impl Workbook {
                     text
                 }))
         };
-        div()
+        let el = div()
             .flex_1()
             .h(px(LINE_H + 2.))
             .px_1()
@@ -348,7 +348,19 @@ impl Workbook {
                         cx.notify();
                     }
                 }),
-            )
+            );
+        dialog::field(
+            el,
+            match field {
+                Field::Title => "Title",
+                Field::Cells => "Refers to cells",
+                Field::Password => "Range password",
+                Field::Confirm => "Confirm password",
+            },
+            &form.map_or(String::new(), |f| f.buffer_ref(field).text().to_owned()),
+            field.secret(),
+            active,
+        )
     }
 
     fn render_range_list(
@@ -356,7 +368,7 @@ impl Workbook {
         ranges: &[EditRange],
         selected: Option<usize>,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let cell = |w: f32, text: SharedString| {
             div()
                 .w(px(w))
@@ -372,7 +384,9 @@ impl Workbook {
             .child(cell(200., "Refers to cells".into()))
             .child(cell(100., "Password".into()));
         let rows = ranges.iter().enumerate().map(|(i, r)| {
-            div()
+            let name = format!("{}, {}, {}", r.title, r.refers_to, r.access.label());
+            let on = selected == Some(i);
+            dialog::option(div(), i, name, on, on)
                 .flex()
                 .px_1()
                 .h(px(LINE_H + 2.))
@@ -397,7 +411,7 @@ impl Workbook {
                     }),
                 )
         });
-        div()
+        dialog::list("Ranges")
             .mt_1()
             .flex()
             .flex_col()
@@ -416,11 +430,16 @@ impl Workbook {
         let d = self.edit_ranges.dialog.as_ref()?;
         let ranges = self.state.edit_ranges();
         let protected = self.state.sheet_protection().is_some();
-        let mut panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.edit_ranges.focus);
+        let mut panel = dialog::panel(
+            "Allow Edit Ranges",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.edit_ranges.focus);
         if let Some(form) = &d.form {
-            let row = |label: &'static str, field: Div| {
+            let row = |label: &'static str, field: Stateful<Div>| {
                 div()
                     .mt_2()
                     .flex()
