@@ -3720,8 +3720,9 @@ something zcel does (as opposed to a format that cannot hold it).
   the steps then build in the image (6 minutes, warm cache), and
   `archive.sh --target` packs `zcel-0.1.0-linux-aarch64.tar.gz` with
   an AArch64 binary that needs only libxcb, libxkbcommon(-x11) and
-  glibc. Left: starting either binary on arm64 hardware, and an
-  aarch64 AppImage.
+  glibc. The release workflow, run by hand on the branch (97e1acf),
+  passes the Linux aarch64 job on homelab in 15 minutes. Left: starting
+  either binary on arm64 hardware, and an aarch64 AppImage.
 - **L** 0.2-E carried over: move to `gpui-pre`, then the grid's
   accessibility tree.
   Update 2026-11-15: both started on branch `03c/gpui-pre`; see the
