@@ -1,7 +1,9 @@
 //! The pivot table dialogs that work on values and fields: Value Field
 //! Settings (how a value field sums up its records and how it shows
 //! them, Excel's "Show Values As"), Grouping (dates by unit, numbers in
-//! ranges, items by hand, and Ungroup) and Insert Calculated Field.
+//! ranges, items by hand, and Ungroup), Insert Calculated Field and
+//! Insert Calculated Item (each adding one, or changing or deleting one
+//! there is).
 
 use gpui::{Context, Div, SharedString, Window, actions, div, prelude::*, px};
 use zcel_core::{
@@ -17,7 +19,8 @@ actions!(
         PivotValueSettings,
         PivotGroup,
         PivotUngroup,
-        PivotCalculatedField
+        PivotCalculatedField,
+        PivotCalculatedItem
     ]
 );
 
@@ -55,14 +58,34 @@ pub(super) struct GroupDialog {
     error: Option<String>,
 }
 
-/// Insert Calculated Field: a name and a formula.
+/// Insert Calculated Field, or Insert Calculated Item: a name and a
+/// formula.
 pub(super) struct CalcDialog {
     index: usize,
     name: String,
+    /// The field whose items it works on (Insert Calculated Item), or
+    /// none for a calculated field.
+    item_of: Option<usize>,
     texts: [TextBuffer; 2],
     current: usize,
+    /// What a click puts into the formula: the table's fields, or the
+    /// field's items.
     fields: Vec<String>,
+    /// The calculated fields or items there are, with their formulas.
+    existing: Vec<(String, String)>,
     error: Option<String>,
+}
+
+impl CalcDialog {
+    /// The calculated field or item of the name typed, if there is one
+    /// (OK then changes it, and Delete takes it away).
+    fn existing_named(&self) -> Option<&str> {
+        let name = self.texts[0].text().trim();
+        self.existing
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(n, _)| n.as_str())
+    }
 }
 
 /// The dialogs, at most one open.
@@ -197,6 +220,9 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &PivotCalculatedField, window, cx| {
             this.open_calculated_field(window, cx);
         }))
+        .on_action(cx.listener(|this, _: &PivotCalculatedItem, window, cx| {
+            this.open_calculated_item(window, cx);
+        }))
     }
 
     fn field_notice(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -291,13 +317,69 @@ impl Workbook {
         self.pivots.fields.calc = Some(CalcDialog {
             index,
             name: pivot.name.clone(),
+            item_of: None,
             texts: [name, TextBuffer::new("= 0")],
             current: 0,
+            // The data's fields, and the other calculated fields.
             fields: pivot
                 .fields
                 .iter()
-                .filter(|f| f.database && f.formula.is_none())
+                .filter(|f| f.database || f.formula.is_some())
                 .map(|f| f.name.clone())
+                .collect(),
+            existing: pivot
+                .fields
+                .iter()
+                .filter_map(|f| Some((f.name.clone(), format!("={}", f.formula.as_ref()?))))
+                .collect(),
+            error: None,
+        });
+        window.focus(&self.pivots.focus, cx);
+        cx.notify();
+    }
+
+    /// Insert Calculated Item, for the field at the active cell.
+    fn open_calculated_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        let Some((index, field)) = self.state.active_pivot_field() else {
+            self.field_notice(
+                "Select an item of a field in a PivotTable to add a calculated item to it",
+                cx,
+            );
+            return;
+        };
+        let book = &self.state.book;
+        let pivot = &book.pivot_tables()[index];
+        let f = &pivot.fields[field];
+        if f.formula.is_some() || !f.database {
+            self.field_notice(
+                "Calculated items can\u{2019}t be added to a calculated or grouped field",
+                cx,
+            );
+            return;
+        }
+        let items = book.pivot_field_items(index, field);
+        let taken = |n: &str| items.iter().any(|i| i.eq_ignore_ascii_case(n));
+        let fresh = (1..)
+            .map(|n| format!("Formula{n}"))
+            .find(|n| !taken(n))
+            .unwrap_or_default();
+        let mut name = TextBuffer::new(fresh);
+        name.select_all();
+        self.pivots.fields.calc = Some(CalcDialog {
+            index,
+            name: pivot.name.clone(),
+            item_of: Some(field),
+            texts: [name, TextBuffer::new("= 0")],
+            current: 0,
+            fields: items,
+            existing: f
+                .calculated_items
+                .iter()
+                .map(|c| (c.name.clone(), format!("={}", c.formula)))
                 .collect(),
             error: None,
         });
@@ -359,18 +441,75 @@ impl Workbook {
         }
     }
 
+    /// OK in Insert Calculated Field or Item: adds the field or item, or
+    /// changes the one of that name (Excel's Add and Modify).
     fn apply_calculated_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = self.pivots.fields.calc.as_ref() else {
             return;
         };
-        let (index, name, formula) = (
+        let (index, item_of, name, formula) = (
             d.index,
+            d.item_of,
             d.texts[0].text().to_owned(),
             d.texts[1].text().to_owned(),
         );
+        let existing = d.existing_named().map(str::to_owned);
+        let field_of = |s: &crate::state::GridState, name: &str| {
+            s.book.pivot_tables()[index]
+                .fields
+                .iter()
+                .position(|f| f.formula.is_some() && f.name == name)
+        };
         let mut result = Ok(());
         self.apply(cx, |s| {
-            result = s.add_pivot_calculated_field(index, &name, &formula);
+            result = match (item_of, existing) {
+                (Some(field), Some(name)) => {
+                    s.change_pivot_calculated_item(index, field, &name, &formula)
+                }
+                (Some(field), None) => s.add_pivot_calculated_item(index, field, &name, &formula),
+                (None, Some(name)) => match field_of(s, &name) {
+                    Some(field) => s.change_pivot_calculated_field(index, field, &formula),
+                    None => Err("There is no such calculated field".to_owned()),
+                },
+                (None, None) => s.add_pivot_calculated_field(index, &name, &formula),
+            };
+        });
+        match result {
+            Ok(()) => self.close_field_dialogs(window, cx),
+            Err(e) => {
+                if let Some(d) = &mut self.pivots.fields.calc {
+                    d.error = Some(e);
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// Delete in Insert Calculated Field or Item: takes away the one of
+    /// the name typed.
+    fn delete_calculated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.pivots.fields.calc.as_ref() else {
+            return;
+        };
+        let Some(name) = d.existing_named().map(str::to_owned) else {
+            return;
+        };
+        let (index, item_of) = (d.index, d.item_of);
+        let mut result = Ok(());
+        self.apply(cx, |s| {
+            result = match item_of {
+                Some(field) => s.remove_pivot_calculated_item(index, field, &name),
+                None => {
+                    let field = s.book.pivot_tables()[index]
+                        .fields
+                        .iter()
+                        .position(|f| f.formula.is_some() && f.name == name);
+                    match field {
+                        Some(field) => s.remove_pivot_calculated_field(index, field),
+                        None => Err("There is no such calculated field".to_owned()),
+                    }
+                }
+            };
         });
         match result {
             Ok(()) => self.close_field_dialogs(window, cx),
@@ -473,17 +612,30 @@ impl Workbook {
             self.pivots.fields = FieldDialogs::default();
             return None;
         }
-        let (title, body, ok): (&'static str, Div, Press) = if self.pivots.fields.value.is_some() {
+        let (title, body, ok): (SharedString, Div, Press) = if self.pivots.fields.value.is_some() {
             (
-                "Value Field Settings",
+                "Value Field Settings".into(),
                 self.value_body(cx)?,
                 Self::apply_value_settings,
             )
         } else if self.pivots.fields.group.is_some() {
-            ("Grouping", self.group_body(window, cx)?, Self::apply_group)
-        } else {
             (
-                "Insert Calculated Field",
+                "Grouping".into(),
+                self.group_body(window, cx)?,
+                Self::apply_group,
+            )
+        } else {
+            let d = self.pivots.fields.calc.as_ref()?;
+            let pivot = self.state.book.pivot_tables().get(d.index)?;
+            let title = match d.item_of.and_then(|f| pivot.fields.get(f)) {
+                Some(f) => format!(
+                    "Insert Calculated Item in \u{201c}{}\u{201d}",
+                    f.shown_name()
+                ),
+                None => "Insert Calculated Field".to_owned(),
+            };
+            (
+                title.into(),
                 self.calc_body(window, cx)?,
                 Self::apply_calculated_field,
             )
@@ -508,13 +660,21 @@ impl Workbook {
                     .as_ref()
                     .and_then(|d| d.error.clone())
             });
+        // Insert Calculated Field and Item change or delete the one named.
+        let named = self
+            .pivots
+            .fields
+            .calc
+            .as_ref()
+            .is_some_and(|d| d.existing_named().is_some());
         let buttons = div()
             .mt_3()
             .flex()
             .justify_end()
             .gap_2()
+            .children(named.then(|| dialog::button("Delete", cx, Self::delete_calculated)))
             .child(dialog::button("Cancel", cx, Self::close_field_dialogs))
-            .child(dialog::button("OK", cx, ok));
+            .child(dialog::button(if named { "Modify" } else { "OK" }, cx, ok));
         let panel = dialog::panel(DIALOG_W, self.bar_height() + 24., window)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
@@ -780,6 +940,38 @@ impl Workbook {
                     .child(field),
             );
         }
+        // One there is, clicked, is put in to be changed or deleted.
+        let existing: Vec<Div> = d
+            .existing
+            .iter()
+            .map(|(name, formula)| {
+                let chosen = d.existing_named() == Some(name.as_str());
+                let (name, formula) = (name.clone(), formula.clone());
+                dialog::choice(name.clone(), chosen, cx, move |this, _, cx| {
+                    let (name, formula) = (name.clone(), formula.clone());
+                    this.edit_calc(cx, |d| {
+                        d.texts = [TextBuffer::new(name), TextBuffer::new(formula)];
+                        d.current = 1;
+                    });
+                })
+            })
+            .collect();
+        if !existing.is_empty() {
+            let label = if d.item_of.is_some() {
+                "Items there are"
+            } else {
+                "Fields there are"
+            };
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(line(label))
+                    .children(existing),
+            );
+        }
         // A field clicked goes into the formula where it is being typed.
         let fields: Vec<Div> = d
             .fields
@@ -794,7 +986,19 @@ impl Workbook {
                     });
                 })
             })
+            .take(60)
             .collect();
+        let (insert, note) = if d.item_of.is_some() {
+            (
+                "Insert item",
+                "The item is worked out at each cell from the items it names, and the totals take it in, as in Excel.",
+            )
+        } else {
+            (
+                "Insert field",
+                "The formula works on the sums of the fields it names, as in Excel.",
+            )
+        };
         Some(
             body.child(
                 div()
@@ -802,14 +1006,10 @@ impl Workbook {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .child(line("Insert field"))
+                    .child(line(insert))
                     .children(fields),
             )
-            .child(
-                div()
-                    .text_color(colors::muted())
-                    .child("The formula works on the sums of the fields it names, as in Excel."),
-            ),
+            .child(div().text_color(colors::muted()).child(note)),
         )
     }
 }
@@ -860,5 +1060,22 @@ mod tests {
         );
         assert_eq!(formula_name("Amount"), "Amount");
         assert_eq!(formula_name("Unit Price"), "'Unit Price'");
+    }
+
+    #[test]
+    fn the_calculated_dialogs_change_the_one_named_and_add_others() {
+        let dialog = |name: &str| CalcDialog {
+            index: 0,
+            name: "P".to_owned(),
+            item_of: Some(1),
+            texts: [TextBuffer::new(name), TextBuffer::new("=Apples*2")],
+            current: 1,
+            fields: vec!["Apples".to_owned(), "Big Figs".to_owned()],
+            existing: vec![("Orchard".to_owned(), "=Product[Apples]".to_owned())],
+            error: None,
+        };
+        assert_eq!(dialog(" orchard ").existing_named(), Some("Orchard"));
+        assert_eq!(dialog("Formula1").existing_named(), None);
+        assert_eq!(formula_name("Big Figs"), "'Big Figs'");
     }
 }

@@ -291,6 +291,70 @@ impl GridState {
         })
     }
 
+    /// Gives calculated field `field` of pivot table `index` a new formula
+    /// (Modify in Insert Calculated Field).
+    pub fn change_pivot_calculated_field(
+        &mut self,
+        index: usize,
+        field: usize,
+        formula: &str,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| {
+            book.change_calculated_field(index, field, formula)
+        })
+    }
+
+    /// Takes calculated field `field` away from pivot table `index`, with
+    /// its value fields (Delete in Insert Calculated Field).
+    pub fn remove_pivot_calculated_field(
+        &mut self,
+        index: usize,
+        field: usize,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| book.remove_calculated_field(index, field))
+    }
+
+    /// Adds to field `field` of pivot table `index` an item worked out
+    /// from its other items (Excel's Insert Calculated Item).
+    pub fn add_pivot_calculated_item(
+        &mut self,
+        index: usize,
+        field: usize,
+        name: &str,
+        formula: &str,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| {
+            book.add_calculated_item(index, field, name, formula)
+        })
+    }
+
+    /// Gives calculated item `name` of field `field` a new formula
+    /// (Modify in Insert Calculated Item).
+    pub fn change_pivot_calculated_item(
+        &mut self,
+        index: usize,
+        field: usize,
+        name: &str,
+        formula: &str,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| {
+            book.change_calculated_item(index, field, name, formula)
+        })
+    }
+
+    /// Takes calculated item `name` away from field `field` (Delete in
+    /// Insert Calculated Item).
+    pub fn remove_pivot_calculated_item(
+        &mut self,
+        index: usize,
+        field: usize,
+        name: &str,
+    ) -> Result<(), String> {
+        self.change_pivot(index, |book| {
+            book.remove_calculated_item(index, field, name)
+        })
+    }
+
     /// Sets value field `data` of pivot table `index` as Value Field
     /// Settings does: how it sums up its records, and how it shows them,
     /// by the base field and item where that needs them. A field named
@@ -827,8 +891,65 @@ mod tests {
         assert_eq!(shown(&state, "C3"), "Sum of Double");
         assert_eq!(shown(&state, "C4"), "60");
         assert!(state.add_pivot_calculated_field(0, "Double", "=1").is_err());
+        // Changed, then taken away, a step each.
+        state
+            .change_pivot_calculated_field(0, 3, "=Amount*3")
+            .unwrap();
+        assert_eq!(shown(&state, "C4"), "90");
+        state.remove_pivot_calculated_field(0, 3).unwrap();
+        assert_eq!(state.book.pivot_tables()[0].fields.len(), 3);
+        state.undo();
+        assert_eq!(shown(&state, "C4"), "90");
+        state.undo();
         state.undo();
         assert_eq!(state.book.pivot_tables()[0].data.len(), 1);
+    }
+
+    #[test]
+    fn calculated_items_are_added_changed_and_taken_away_a_step_each() {
+        let mut state = sales();
+        state
+            .add_pivot_calculated_item(0, 1, "Both", "=Apples+Pears")
+            .unwrap();
+        // Each region's total takes the item in, as Excel's does.
+        assert_eq!(
+            column(&state, 'A', 4..=11),
+            [
+                "North",
+                "Apples",
+                "Pears",
+                "Both",
+                "South",
+                "Apples",
+                "Both",
+                "Grand Total"
+            ]
+        );
+        assert_eq!(
+            column(&state, 'B', 4..=11),
+            ["60", "10", "20", "30", "10", "5", "5", "70"]
+        );
+        assert!(
+            state
+                .add_pivot_calculated_item(0, 1, "Odd", "=Kiwis")
+                .is_err()
+        );
+        state
+            .change_pivot_calculated_item(0, 1, "Both", "=Apples*2")
+            .unwrap();
+        assert_eq!(shown(&state, "B7"), "20");
+        state.remove_pivot_calculated_item(0, 1, "Both").unwrap();
+        assert_eq!(column(&state, 'A', 7..=8), ["South", "Apples"]);
+        state.undo();
+        assert_eq!(shown(&state, "B7"), "20");
+        state.undo();
+        state.undo();
+        assert_eq!(shown(&state, "A7"), "South");
+        assert!(
+            state.book.pivot_tables()[0].fields[1]
+                .calculated_items
+                .is_empty()
+        );
     }
 
     #[test]

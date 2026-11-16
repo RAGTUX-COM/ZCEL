@@ -14,7 +14,8 @@
 #                             items into a group of their own (Range.Group)
 #   pivot-date-*.xlsx         dates left ungrouped, down the rows and across
 #                             the top
-#   pivot-calc-*.xlsx         calculated fields (CalculatedFields.Add) and a
+#   pivot-calc-*.xlsx         calculated fields (CalculatedFields.Add), one
+#                             naming another (pivot-calc-nested), and a
 #                             calculated item (CalculatedItems.Add)
 #   pivot-calc-item-*.xlsx    calculated items under subtotals, outside
 #                             another field, naming another item, dividing
@@ -28,8 +29,8 @@
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
     [string] $Corpus = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\corpus",
-    # Which parts to make: filter, show, group, date, calc, item.
-    [string] $Parts = 'filter,show,group,date,calc,item'
+    # Which parts to make: filter, show, group, date, calc, nested, item.
+    [string] $Parts = 'filter,show,group,date,calc,nested,item'
 )
 $Out = [IO.Path]::GetFullPath($Out); $Corpus = [IO.Path]::GetFullPath($Corpus)
 $Want = $Parts -split ','
