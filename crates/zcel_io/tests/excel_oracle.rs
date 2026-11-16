@@ -233,7 +233,7 @@ fn pivot_layouts_match_excel() {
         })
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 75);
+    assert_eq!(paths.len(), 76);
     let mut failed = Vec::new();
     for path in paths {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -562,7 +562,8 @@ fn rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_sa
 
 /// The corpus table given in zcel what Excel gave it for each file: a
 /// filter letting all but one item through, values shown as a share of
-/// an item and of the parent row, a calculated field, calculated items
+/// an item and of the parent row, a calculated field, one naming another,
+/// calculated items
 /// (one naming another, one of the column field); and Excel's grouped
 /// tables ungrouped and grouped again in zcel as Excel grouped them.
 /// zcel's save says what Excel's does, part for part, the cache's grouped
@@ -571,7 +572,7 @@ fn rearranged_tables_are_saved_with_their_formats_captions_and_items_as_excel_sa
 fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_them() {
     use zcel_core::{BaseItem, DateUnit, Grouping, ShowAs};
     type Arrange = fn(&mut Book);
-    let cases: [(&str, PathBuf, Arrange); 10] = [
+    let cases: [(&str, PathBuf, Arrange); 11] = [
         ("filter-multi", corpus("pivot.xlsx"), |b| {
             b.arrange_pivot(0, |p| {
                 p.rows = vec![0];
@@ -593,6 +594,16 @@ fn filters_shown_values_groups_and_calculated_fields_are_saved_as_excel_saves_th
         ("calc-field", corpus("pivot.xlsx"), |b| {
             b.add_calculated_field(0, "Profit", "=Amount-Units*5")
                 .unwrap();
+        }),
+        ("calc-nested", corpus("pivot.xlsx"), |b| {
+            let profit = b
+                .add_calculated_field(0, "Profit", "=Amount-Units*5")
+                .unwrap();
+            b.add_calculated_field(0, "Margin", "=Profit/Amount")
+                .unwrap();
+            // Excel's Insert Calculated Field adds Profit to the values
+            // only when asked; Margin is summed.
+            b.arrange_pivot(0, |p| p.data.retain(|d| d.field != profit));
         }),
         ("calc-item", corpus("pivot.xlsx"), |b| {
             b.arrange_pivot(0, |p| p.rows = vec![1]);

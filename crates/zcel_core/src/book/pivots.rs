@@ -1511,19 +1511,14 @@ impl Book {
                 None => column(d.field).map(Some),
             })
             .collect::<Result<_, _>>()?;
-        // The columns of the fields calculated fields name, by name.
+        // The columns of the fields calculated fields name, by name,
+        // through the calculated fields they name too.
         let mut named_cols: Vec<(String, u32)> = Vec::new();
         for d in &pivot.data {
             let Some(formula) = calculated(d.field) else {
                 continue;
             };
-            let known: Vec<&str> = pivot
-                .fields
-                .iter()
-                .filter(|f| f.database && f.formula.is_none())
-                .map(|f| f.name.as_str())
-                .collect();
-            for name in super::pivot_calc::formula_fields(formula, &known) {
+            for name in super::pivot_calc::data_fields_named(pivot, formula) {
                 if let Some(f) = pivot
                     .fields
                     .iter()
@@ -1809,7 +1804,7 @@ impl Book {
                             .sum(),
                     )
                 };
-                return Some(self.calculated_value(source_sheet, formula, &sum));
+                return Some(self.calculated_field_value(source_sheet, pivot, formula, &sum, 0));
             };
             let cells: Vec<&CellValue> = rows
                 .iter()
@@ -3748,6 +3743,46 @@ mod tests {
                 .is_err()
         );
         assert!(book.add_calculated_field(index, "None", "=2*3").is_err());
+    }
+
+    #[test]
+    fn a_calculated_field_can_name_another_and_be_changed_or_taken_away() {
+        let (mut book, _, index) = book();
+        let profit = book
+            .add_calculated_field(index, "Profit", "=Amount-Units*5")
+            .unwrap();
+        let margin = book
+            .add_calculated_field(index, "Margin", "=Profit/Amount")
+            .unwrap();
+        book.refresh_pivot(index).unwrap();
+        // From the sums, as Excel works it: (200 - 17*5) / 200 for North
+        // in Q1, and #DIV/0! where there is no amount.
+        let g = grid(&book, index);
+        assert_eq!(g[3][..3], ["North", "200", "115"]);
+        assert_eq!(g[3][3], "0.575");
+        assert_eq!(g[6][3], "#DIV/0!");
+        // Changed, and naming itself refused.
+        book.change_calculated_field(index, margin, "=Profit*2")
+            .unwrap();
+        assert!(
+            book.change_calculated_field(index, margin, "=Margin+1")
+                .is_err()
+        );
+        assert!(book.change_calculated_field(index, 3, "=1").is_err());
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[3][3], "230");
+        // Taken away with its value field, the later one moving down.
+        book.remove_calculated_field(index, profit).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.fields.len(), 6);
+        assert_eq!(pivot.fields[5].name, "Margin");
+        assert_eq!(
+            pivot.data.iter().map(|d| d.field).collect::<Vec<_>>(),
+            [3, 5]
+        );
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[3][2], "#NAME?");
+        assert!(book.remove_calculated_field(index, 0).is_err());
     }
 
     #[test]

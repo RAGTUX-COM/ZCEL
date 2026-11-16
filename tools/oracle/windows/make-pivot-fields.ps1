@@ -219,6 +219,14 @@ try {
     Busy { $pt.PivotFields('Product').CalculatedItems().Add('Orchard', '=Apples+Pears', $true) } | Out-Null
     Save $wb $pt 'calc-item'
     }
+    # A calculated field naming another.
+    if ($Want -contains 'nested') {
+    $wb, $pt = Corpus
+    Busy { $pt.CalculatedFields().Add('Profit', '=Amount-Units*5', $true) } | Out-Null
+    Busy { $pt.CalculatedFields().Add('Margin', '=Profit/Amount', $true) } | Out-Null
+    Busy { $pt.AddDataField($pt.PivotFields('Margin'), 'Sum of Margin', -4157) } | Out-Null
+    Save $wb $pt 'calc-nested'
+    }
 
     # ---- Calculated items --------------------------------------------
     # Each a corpus table given items worked out from others.
