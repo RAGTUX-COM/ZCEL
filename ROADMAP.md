@@ -3857,13 +3857,18 @@ something zcel does (as opposed to a format that cannot hold it).
   tree (a Grid node, a cell node per cell on screen, focus on the active
   cell). Next: the Linux and macOS builds and the release workflow on
   the three runners, then Narrator and VoiceOver by hand.
+  Update 2026-11-16: the builds and the release workflow pass on all
+  three runners with `gpui-pre` (960be2c, see 0.2-E), and the grid's tree
+  and the window's roles landed (`03c/a11y-grid`, `03c/a11y-shell`).
+  Left: Narrator and VoiceOver by hand (0.2-E).
 
 ### Waiting on others
 
 Not scheduled; check each again at the start of 0.3.
 
-- **S** Dropping the `libc` pin: waits on the next gpui release (M7).
-  Update 2026-11-15: lifted on branch `03c/gpui-pre` (0.3-C).
+- **S** ~~Dropping the `libc` pin: waits on the next gpui release (M7).~~
+  Done 2026-11-15: lifted by the move to `gpui-pre` (0.3-C); no
+  `Cargo.toml` names `libc` any more.
 - **L** macOS Developer ID signing and notarisation, **M** Windows
   SmartScreen signing, and a signed AppImage: wait on certificates (M7).
 - HTML on the clipboard and pasting between two zcel processes: wait on
