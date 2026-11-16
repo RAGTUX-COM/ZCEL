@@ -12,6 +12,8 @@
 #   pivot-group-*.xlsx        dates grouped by years, quarters and months,
 #                             by days seven at a time, numbers in ranges and
 #                             items into a group of their own (Range.Group)
+#   pivot-date-*.xlsx         dates left ungrouped, down the rows and across
+#                             the top
 #   pivot-calc-*.xlsx         calculated fields (CalculatedFields.Add) and a
 #                             calculated item (CalculatedItems.Add)
 #   pivot-calc-item-*.xlsx    calculated items under subtotals, outside
@@ -26,8 +28,8 @@
 param(
     [string] $Out = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\excel-oracle",
     [string] $Corpus = "$PSScriptRoot\..\..\..\crates\zcel_io\tests\fixtures\corpus",
-    # Which parts to make: filter, show, group, calc, item.
-    [string] $Parts = 'filter,show,group,calc,item'
+    # Which parts to make: filter, show, group, date, calc, item.
+    [string] $Parts = 'filter,show,group,date,calc,item'
 )
 $Out = [IO.Path]::GetFullPath($Out); $Corpus = [IO.Path]::GetFullPath($Corpus)
 $Want = $Parts -split ','
@@ -188,6 +190,17 @@ try {
     foreach ($c in $labels.Cells) { if ($c.Text -eq 'Apples') { $apples = $c }; if ($c.Text -eq 'Pears') { $pears = $c } }
     Busy { $x.Union($apples, $pears).Group() } | Out-Null
     Save $wb $pt 'group-items'
+    }
+
+    # ---- Dates left ungrouped -------------------------------------------
+    # Down the rows, and across the top under Quarter.
+    if ($Want -contains 'date') {
+    $wb, $pt = Dated @('Date') @()
+    Save $wb $pt 'date-rows'
+    $wb, $pt = Dated @('Quarter', 'Date') @()
+    Busy { $pt.PivotFields('Date').Orientation = 2 }
+    Busy { $pt.PivotFields('Quarter').Orientation = 1 }
+    Save $wb $pt 'date-cols'
     }
 
     # ---- Calculated fields and items ----------------------------------

@@ -2274,6 +2274,71 @@ impl Book {
             };
         }
         close(run);
+        // A date field left ungrouped shows its items as its column does
+        // (Excel gives the field the cache's `numFmtId`); other numbers
+        // among the labels lose a date format an earlier refresh gave.
+        let dated: HashMap<usize, NumberFormat> = pivot
+            .rows
+            .iter()
+            .chain(&pivot.cols)
+            .chain(pivot.filters.iter().map(|(f, _)| f))
+            .filter(|f| pivot.fields[**f].group.is_none() && pivot.fields[**f].database)
+            .filter_map(|f| Some((*f, self.pivot_field_date_format(index, *f)?)))
+            .collect();
+        let mut label_cells: Vec<(CellRef, Option<usize>)> = Vec::new();
+        for (k, (f, _)) in pivot.filters.iter().enumerate() {
+            let row = origin.row - page_rows - 1 + k as u32;
+            label_cells.push((CellRef::new(row, origin.col + 1), Some(*f)));
+        }
+        let field_at = |dim: PivotDim| match dim {
+            PivotDim::Field(f) => Some(f),
+            PivotDim::Values => None,
+        };
+        for (c, (_, _, heading)) in columns.iter().enumerate() {
+            for (r, value) in heading.iter().enumerate().skip(1) {
+                if value.is_some() {
+                    let dim = col_dims.get(r - 1).copied().and_then(field_at);
+                    label_cells.push((at(r as u32, label_cols + c as u32), dim));
+                }
+            }
+        }
+        for (l, line) in lines.iter().enumerate() {
+            let PivotLine::Item { level } = line.kind else {
+                continue;
+            };
+            for col in line.labels.keys() {
+                // The innermost level up to the line's own with its labels
+                // in this column.
+                let dim = (0..=usize::from(level))
+                    .rev()
+                    .find(|lv| form.cols.get(*lv) == Some(col))
+                    .and_then(|lv| field_at(row_dims[lv]));
+                label_cells.push((at(header_rows + l as u32, *col), dim));
+            }
+        }
+        let numbers: Vec<CellRef> = cells
+            .iter()
+            .filter(|(_, v)| matches!(v, CellValue::Number(_)))
+            .map(|(at, _)| *at)
+            .collect();
+        for (cell, field) in label_cells {
+            if let Some(format) = field.and_then(|f| dated.get(&f))
+                && numbers.contains(&cell)
+            {
+                value_formats.push((CellRange::single(cell), format.clone()));
+            }
+        }
+        let stale: Vec<CellRef> = numbers
+            .into_iter()
+            .filter(|cell| !value_formats.iter().any(|(r, _)| r.contains(*cell)))
+            .filter(|cell| {
+                self.format_at(pivot.sheet, *cell)
+                    .is_some_and(NumberFormat::is_date)
+            })
+            .collect();
+        for cell in stale {
+            value_formats.push((CellRange::single(cell), NumberFormat::general()));
+        }
         let line_kinds: Vec<PivotLine> = lines.iter().map(|l| l.kind).collect();
         let line_keys: Vec<Vec<String>> = lines.iter().map(|l| l.key.clone()).collect();
         let column_keys: Vec<Vec<String>> = columns.iter().map(|c| c.0.clone()).collect();
@@ -3536,6 +3601,34 @@ mod tests {
             });
         });
         (book, sheet, index)
+    }
+
+    #[test]
+    fn a_date_field_left_ungrouped_shows_its_items_as_dates() {
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![5], vec![]));
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[1], ["1/15/2024", "120"]);
+        assert_eq!(g[12], ["11/11/2025", "90"]);
+        // Across the top, under Quarter in the compact form, and as the
+        // item a filter lets through.
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![2], vec![5]));
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[1][1..3], ["1/15/2024", "2/20/2024"]);
+        assert_eq!(g[2][..2], ["Q1", "120"]);
+        // Other numbers in those cells lose the date format.
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![4], vec![]));
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[1], ["10", "120"]);
+        book.arrange_pivot(index, |p| {
+            (p.rows, p.filters) = (vec![2], vec![(5, Some("45306".to_owned()))]);
+        });
+        book.refresh_pivot(index).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        let filter = CellRef::new(pivot.range.start.row - 2, 1);
+        assert_eq!(book.display(pivot.sheet, filter).unwrap(), "1/15/2024");
     }
 
     #[test]

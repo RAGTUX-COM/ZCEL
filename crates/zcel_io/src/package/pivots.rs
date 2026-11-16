@@ -150,6 +150,8 @@ fn line_kinds(items: Option<&Node>) -> Vec<PivotLine> {
 fn cache_value_text(node: &Node) -> String {
     match (node.name.as_str(), node.attr("v")) {
         ("m", _) | (_, None) => "(blank)".to_owned(),
+        // A date as the serial its records' cells hold.
+        ("d", Some(v)) => cache_date(v).map_or_else(|| v.to_owned(), zcel_core::format_general),
         ("n", Some(v)) => v
             .parse::<f64>()
             .map_or_else(|_| v.to_owned(), zcel_core::format_general),
