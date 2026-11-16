@@ -65,8 +65,18 @@ ordinary code changes meet the optimised build before a tag.
 - A screen reader can read the grid: the cells on screen are exposed as
   a grid of cells, each giving its address, what it shows, its formula
   and whether it is selected, and the focus follows the active cell.
-  Checked through UI Automation on Windows; the menus, toolbar and
-  dialogs are not exposed yet.
+  Checked through UI Automation on Windows.
+- A screen reader can read the rest of the window: the name box and
+  formula bar are text fields whose values follow the selection and the
+  entry; the in-window menu bar, its menus and context menus give their
+  items with their shortcuts and whether they are disabled or checked,
+  and the focus follows the highlighted title or item; a dialog has the
+  focus as it opens, named by its title, with its fields, buttons, radio
+  buttons, checkboxes and lists labelled; the toolbar's buttons are named
+  and say whether bold, italic and the like are on; the sheet tabs are a
+  tab list with the current sheet selected. Buttons, menu items and tabs
+  can be pressed by the reader. Checked through UI Automation on
+  Windows.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
   Value Field Settings shows a value field as any of Excel's fifteen "Show
@@ -389,6 +399,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The status bar's statistics picker shows its ticks in a column of
+  their own, as checked menu items.
 - Find and Replace read and write formulas in the formula language, as
   the formula bar shows them (`SUMME(` and `1,5` in German), and find
   error values in what cells show in it. The items of a list typed into
