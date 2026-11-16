@@ -130,6 +130,8 @@ impl Workbook {
     /// A button that opens `items` as a menu under the toolbar. `name` is
     /// what a screen reader calls it; one showing a `value` (the font, its
     /// size, the number format) reads as a combo box with that value.
+    /// Either reads as collapsed, or expanded while its menu is open, and a
+    /// screen reader's Expand and Collapse open and close it.
     fn tool_dropdown(
         &self,
         label: impl IntoElement,
@@ -144,14 +146,22 @@ impl Workbook {
             Some(value) => Access::new(Role::ComboBox, name).value(value),
             None => Access::new(Role::Button, name),
         };
-        let el = access.popup(HasPopup::Menu).apply(div().id(name));
+        let expanded = self.menu_from(name);
+        let el = access
+            .popup(HasPopup::Menu)
+            .expanded(expanded)
+            .apply(div().id(name));
         let items = Rc::new(items);
         let open = items.clone();
         let press: Press = Rc::new(move |this, window, cx| {
+            if this.menu_from(name) {
+                this.close_menu(cx);
+                return;
+            }
             window.focus(&this.focus, cx);
-            this.open_menu(open(), point(px(16.), px(bottom)), cx);
+            this.open_menu_from(name, open(), point(px(16.), px(bottom)), cx);
         });
-        on_expand(el, false, cx, press)
+        on_expand(el, expanded, cx, press)
             .h(px(BUTTON_H))
             .when_some(width, |d, w| d.w(px(w)))
             .px_2()
@@ -173,7 +183,7 @@ impl Workbook {
                     cx.stop_propagation();
                     window.focus(&this.focus, cx);
                     let at = point(event.position.x - px(16.), px(bottom));
-                    this.open_menu(items(), at, cx);
+                    this.open_menu_from(name, items(), at, cx);
                 }),
             )
     }

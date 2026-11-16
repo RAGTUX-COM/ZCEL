@@ -2801,9 +2801,22 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
     the script).
   - A formula is set as the cell's description, which AccessKit gives
     UIA as FullDescription; whether Narrator speaks it is to be heard.
+  Update 2026-11-16, the first two fixed: in Format Cells each page owns
+  the field it draws (`Tab::field`), Tab and Shift+Tab go into that
+  field and never to one another page draws, turning the page makes the
+  format code current again (so Enter stays OK until Tab or a click
+  enters the hex), and a field the page does not draw takes no typing
+  (before, typing on Font, Border or Fill went into the hidden format
+  code). The toolbar's dropdowns read as collapsed, or expanded while the
+  menu they opened is open (`OpenMenu::owner`), and a reader's Collapse
+  closes it; checked over UIA on the debug build, and by
+  `tab_on_the_number_page_keeps_the_format_code_and_what_is_typed_goes_there`,
+  `a_palette_page_takes_no_typing_until_tab_enters_its_hex` and
+  `a_toolbar_dropdown_reads_as_collapsed_or_expanded_while_its_menu_is_open`.
   Left: listening with Narrator itself (what it says for a cell, a
-  formula and a toggled button, and scan mode in dialogs), the fixes
-  above, then VoiceOver on a Mac.
+  formula and a toggled button, and scan mode in dialogs), Tab through
+  every control of a dialog, the other findings above, then VoiceOver on
+  a Mac.
 
 ## After 0.2: the 0.3 plan
 

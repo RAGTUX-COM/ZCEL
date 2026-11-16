@@ -556,6 +556,48 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_toolbar_dropdown_reads_as_collapsed_or_expanded_while_its_menu_is_open(
+        cx: &mut TestAppContext,
+    ) {
+        let (wb, vcx) = open(cx);
+        for name in [
+            "Font",
+            "Font Size",
+            "Number Format",
+            "Font Color",
+            "Fill Color",
+            "Borders",
+            "Merge",
+            "Insert Chart",
+        ] {
+            let d = find(name);
+            assert_eq!(
+                (d.popup, d.expanded),
+                (Some(HasPopup::Menu), Some(false)),
+                "{name}"
+            );
+        }
+        wb.update(vcx, |wb, cx| {
+            let items = vec![MenuItem::action("Bold", ToggleBold)];
+            wb.open_menu_from("Fill Color", items, point(px(40.), px(40.)), cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(find("Fill Color").expanded, Some(true));
+        assert_eq!(find("Font Color").expanded, Some(false));
+        // A menu opened from elsewhere expands no dropdown.
+        wb.update(vcx, |wb, cx| {
+            let items = vec![MenuItem::action("Bold", ToggleBold)];
+            wb.open_menu(items, point(px(40.), px(40.)), cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(find("Fill Color").expanded, Some(false));
+        wb.update(vcx, |wb, cx| wb.close_menu(cx));
+        vcx.run_until_parked();
+        assert!(of_role(Role::Toolbar)[0].expanded.is_none());
+        assert_eq!(find("Fill Color").expanded, Some(false));
+    }
+
+    #[gpui::test]
     fn the_toolbar_tells_bold_on_or_off_and_the_tabs_which_sheet_is_current(
         cx: &mut TestAppContext,
     ) {

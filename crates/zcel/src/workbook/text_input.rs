@@ -208,7 +208,11 @@ impl Workbook {
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
             TextTarget::Note => Some(&self.notes.text),
             TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
-            TextTarget::FormatCells => self.format_cells.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::FormatCells => self
+                .format_cells
+                .dialog
+                .as_ref()
+                .and_then(|d| d.buffer_ref()),
             TextTarget::Names => self.names.buffer_ref(),
             TextTarget::Filter(field) => self
                 .filter_menu
@@ -257,8 +261,8 @@ impl Workbook {
                 }
             }
             TextTarget::FormatCells => {
-                if let Some(d) = &mut self.format_cells.dialog {
-                    f(d.buffer());
+                if let Some(b) = self.format_cells.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
                 }
             }
             TextTarget::Names => {

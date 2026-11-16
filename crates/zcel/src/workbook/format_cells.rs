@@ -109,6 +109,16 @@ impl Tab {
             Self::Protection => "Protection",
         }
     }
+
+    /// The text field the page draws, if it draws one: the format code on
+    /// Number, the colour's hex on the pages with a palette.
+    fn field(self) -> Option<Field> {
+        match self {
+            Self::Number => Some(Field::Code),
+            Self::Font | Self::Border | Self::Fill => Some(Field::Hex),
+            Self::Alignment | Self::Protection => None,
+        }
+    }
 }
 
 /// A text field of the dialog.
@@ -181,18 +191,52 @@ impl FormatDialog {
         }
     }
 
-    pub(super) fn buffer(&mut self) -> &mut TextBuffer {
-        match self.field {
-            Field::Code => &mut self.code,
-            Field::Hex => &mut self.hex,
+    /// Turns to `tab`, its palette's hex showing the colour it edits. The
+    /// format code is current again, so Enter is OK until Tab or a click
+    /// enters the hex.
+    fn show(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.error = None;
+        self.hex = TextBuffer::new(
+            self.tab_color()
+                .map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())),
+        );
+        self.field = Field::Code;
+    }
+
+    /// Tab and Shift+Tab: into the page's field, as each page draws one at
+    /// most, and never to a field another page draws.
+    fn tab_field(&mut self) {
+        if let Some(field) = self.tab.field() {
+            self.field = field;
         }
     }
 
-    pub(super) fn buffer_ref(&self) -> &TextBuffer {
-        match self.field {
+    /// Whether the current field is drawn on the page, so takes what is
+    /// typed; a field another page draws takes nothing.
+    fn typing(&self) -> bool {
+        self.tab.field() == Some(self.field)
+    }
+
+    /// The current field's text, while the page draws it.
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        if !self.typing() {
+            return None;
+        }
+        Some(match self.field {
+            Field::Code => &mut self.code,
+            Field::Hex => &mut self.hex,
+        })
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        if !self.typing() {
+            return None;
+        }
+        Some(match self.field {
             Field::Code => &self.code,
             Field::Hex => &self.hex,
-        }
+        })
     }
 
     /// The colour the current tab's palette edits.
@@ -344,7 +388,7 @@ impl Workbook {
             let style = font.over(&self.state.style_at(self.state.active()));
             let mut d = FormatDialog::new(self.state.sheet(), self.state.selection(), style, "");
             d.purpose = Purpose::Characters;
-            d.tab = Tab::Font;
+            d.show(Tab::Font);
             d.original_script = font.vert_align;
             d.script = font.vert_align;
             self.format_cells.dialog = Some(d);
@@ -387,7 +431,7 @@ impl Workbook {
         let mut d = FormatDialog::new(self.state.sheet(), self.state.selection(), style, "");
         d.original = CellStyle::default();
         d.purpose = Purpose::Conditional;
-        d.tab = Tab::Font;
+        d.show(Tab::Font);
         self.format_cells.dialog = Some(d);
         window.focus(&self.format_cells.focus, cx);
         cx.notify();
@@ -938,14 +982,7 @@ impl Workbook {
             .copied()
             .map(|tab| {
                 dialog::choice(tab.label(), tab == d.tab, cx, move |this, _, cx| {
-                    this.edit_format_cells(cx, |d| {
-                        d.tab = tab;
-                        d.error = None;
-                        d.hex = TextBuffer::new(
-                            d.tab_color()
-                                .map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())),
-                        );
-                    })
+                    this.edit_format_cells(cx, |d| d.show(tab))
                 })
             })
             .collect();
@@ -998,20 +1035,10 @@ impl Workbook {
                     cx.listener(|this, _: &Cancel, window, cx| this.close_format_cells(window, cx)),
                 )
                 .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                    this.edit_format_cells(cx, |d| {
-                        d.field = match d.field {
-                            Field::Code => Field::Hex,
-                            Field::Hex => Field::Code,
-                        }
-                    });
+                    this.edit_format_cells(cx, FormatDialog::tab_field);
                 }))
                 .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                    this.edit_format_cells(cx, |d| {
-                        d.field = match d.field {
-                            Field::Code => Field::Hex,
-                            Field::Hex => Field::Code,
-                        }
-                    });
+                    this.edit_format_cells(cx, FormatDialog::tab_field);
                 })),
             TextTarget::FormatCells,
             cx,
@@ -1025,5 +1052,93 @@ impl Workbook {
                 .child(dialog::backdrop(cx, Self::close_format_cells))
                 .child(panel),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+    use zcel_core::Book;
+
+    use super::*;
+    use crate::workbook::a11y_shell::{Access, seen};
+    use crate::workbook::key_bindings;
+
+    /// A workbook in a headless window with Format Cells open on its
+    /// Number page.
+    fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(FormatCells);
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn find(name: &str) -> Option<Access> {
+        seen::last_frame().into_iter().find(|a| a.label == name)
+    }
+
+    fn dialog<T>(
+        wb: &Entity<Workbook>,
+        vcx: &mut VisualTestContext,
+        f: impl FnOnce(&FormatDialog) -> T,
+    ) -> T {
+        vcx.update(|_, cx| f(wb.read(cx).format_cells.dialog.as_ref().unwrap()))
+    }
+
+    #[gpui::test]
+    fn tab_on_the_number_page_keeps_the_format_code_and_what_is_typed_goes_there(
+        cx: &mut TestAppContext,
+    ) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Format code").unwrap().current);
+        assert!(find("Hex").is_none());
+        vcx.simulate_keystrokes("shift-tab");
+        assert!(find("Format code").unwrap().current);
+        vcx.simulate_input("0.0");
+        assert_eq!(
+            dialog(&wb, vcx, |d| (
+                d.code.text().to_owned(),
+                d.hex.text().to_owned()
+            )),
+            ("0.0".to_owned(), String::new())
+        );
+    }
+
+    #[gpui::test]
+    fn a_palette_page_takes_no_typing_until_tab_enters_its_hex(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.edit_format_cells(cx, |d| d.show(Tab::Fill))
+        });
+        vcx.run_until_parked();
+        // No field is current, so the dialog keeps the focus and keys typed
+        // reach neither the hidden format code nor the hex.
+        assert!(!find("Hex").unwrap().current);
+        vcx.simulate_input("12");
+        assert_eq!(
+            dialog(&wb, vcx, |d| (
+                d.code.text().to_owned(),
+                d.hex.text().to_owned()
+            )),
+            (String::new(), String::new())
+        );
+        // Tab enters the hex, which then takes what is typed.
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Hex").unwrap().current);
+        vcx.simulate_input("FF0000");
+        assert_eq!(dialog(&wb, vcx, |d| d.hex.text().to_owned()), "FF0000");
+        // Back on Number the format code is current again and Tab stays there.
+        wb.update(vcx, |wb, cx| {
+            wb.edit_format_cells(cx, |d| d.show(Tab::Number))
+        });
+        vcx.simulate_keystrokes("tab");
+        assert!(find("Format code").unwrap().current);
+        assert_eq!(dialog(&wb, vcx, |d| d.field), Field::Code);
     }
 }

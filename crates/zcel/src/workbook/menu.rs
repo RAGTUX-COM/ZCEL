@@ -39,14 +39,16 @@ const MENU_PAD_Y: f32 = 4.;
 
 /// A menu that is open: its items, where its top-left corner is, the
 /// chain of submenus open under it (by item index at each level), the
-/// item highlighted in the deepest level open, and which title of the
-/// menu bar it hangs from, if any.
+/// item highlighted in the deepest level open, which title of the menu
+/// bar it hangs from, if any, and which toolbar dropdown opened it, if
+/// one did, so that dropdown reads as expanded.
 pub(super) struct OpenMenu {
     items: Vec<OwnedMenuItem>,
     position: Point<Pixels>,
     open_subs: Vec<usize>,
     selected: Option<usize>,
     bar_index: Option<usize>,
+    owner: Option<&'static str>,
 }
 
 impl OpenMenu {
@@ -57,6 +59,7 @@ impl OpenMenu {
             open_subs: Vec::new(),
             selected: None,
             bar_index,
+            owner: None,
         }
     }
 
@@ -658,6 +661,27 @@ impl Workbook {
             None,
         ));
         cx.notify();
+    }
+
+    /// Opens `items` as a menu at `position` for the toolbar dropdown
+    /// named `owner`, which reads as expanded while it is open.
+    pub(super) fn open_menu_from(
+        &mut self,
+        owner: &'static str,
+        items: Vec<MenuItem>,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_menu(items, position, cx);
+        if let Some(open) = &mut self.menu.open {
+            open.owner = Some(owner);
+        }
+    }
+
+    /// Whether the menu open is the one the toolbar dropdown `owner`
+    /// opened.
+    pub(super) fn menu_from(&self, owner: &str) -> bool {
+        self.menu.open.as_ref().and_then(|m| m.owner) == Some(owner)
     }
 
     /// Opens the `index`th menu of the menu bar under its title.
