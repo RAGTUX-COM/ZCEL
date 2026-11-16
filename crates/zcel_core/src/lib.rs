@@ -43,9 +43,9 @@ pub use book::{
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
 pub use book::{
-    Aggregate, BaseItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout, GroupBy,
-    Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField, PivotFormat,
-    PivotFormatKind, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotReference,
+    Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
+    GroupBy, Grouping, PivotArea, PivotAreaKind, PivotAxis, PivotDim, PivotError, PivotField,
+    PivotFormat, PivotFormatKind, PivotLayout, PivotLine, PivotNumFmt, PivotOutput, PivotReference,
     PivotSnapshot, PivotSource, PivotStyleInfo, PivotSubtotals, PivotTable, ShowAs,
     pivot_cell_look, under_pivot_look,
 };

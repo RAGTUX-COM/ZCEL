@@ -326,6 +326,32 @@ impl Book {
             .collect()
     }
 
+    /// The date format field `field` of pivot table `index` shows its
+    /// items in, as Excel does when the field is not grouped: its first
+    /// number's, when that is a date's and the field holds only numbers.
+    pub(super) fn pivot_field_date_format(
+        &self,
+        index: usize,
+        field: usize,
+    ) -> Option<crate::NumberFormat> {
+        if self.pivot_field_kind(index, field) != FieldKind::Dates {
+            return None;
+        }
+        let pivot = self.pivots.get(index)?;
+        let (sheet, source) = self.pivot_source(pivot)?;
+        let name = pivot.fields.get(field)?.name.as_str();
+        let col = (source.start.col..=source.end.col).find(|col| {
+            super::pivots::item_text(self.get(sheet, CellRef::new(source.start.row, *col)))
+                .eq_ignore_ascii_case(name)
+        })?;
+        (source.start.row + 1..=source.end.row)
+            .map(|row| CellRef::new(row, col))
+            .find(|at| matches!(self.get(sheet, *at), Some(CellValue::Number(_))))
+            .and_then(|at| self.format_at(sheet, at))
+            .filter(|f| f.is_date())
+            .cloned()
+    }
+
     /// Whether field `field` of pivot table `index` holds dates (its first
     /// number is shown as one), numbers, or other values, which Excel's
     /// Group command groups by dates, in ranges or by hand.

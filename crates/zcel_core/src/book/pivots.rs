@@ -16,11 +16,12 @@
 //! work out (the classic layout, calculated and grouped fields) are
 //! refused rather than guessed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::Book;
 use super::pivot_formats::{FormatUndo, PivotFormat};
 use super::pivot_groups::FieldGroup;
+use super::pivot_items::{self, CalculatedItem, Finest};
 use crate::{
     CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, NumberFormat, SheetId,
     formula,
@@ -208,6 +209,9 @@ pub struct PivotField {
     /// A calculated field: worked out from other fields' sums by this
     /// formula (`cacheField formula`), not read from a column.
     pub formula: Option<String>,
+    /// Items worked out from its other items (`calculatedItems`), each
+    /// also among its items (and the cache's, in a file Excel made).
+    pub calculated_items: Vec<CalculatedItem>,
     /// It is a column of the source (`databaseField`), not a group of
     /// another field's values or a calculated field.
     pub database: bool,
@@ -233,6 +237,7 @@ impl Default for PivotField {
             multiple: false,
             group: None,
             formula: None,
+            calculated_items: Vec::new(),
             database: true,
         }
     }
@@ -1506,19 +1511,14 @@ impl Book {
                 None => column(d.field).map(Some),
             })
             .collect::<Result<_, _>>()?;
-        // The columns of the fields calculated fields name, by name.
+        // The columns of the fields calculated fields name, by name,
+        // through the calculated fields they name too.
         let mut named_cols: Vec<(String, u32)> = Vec::new();
         for d in &pivot.data {
             let Some(formula) = calculated(d.field) else {
                 continue;
             };
-            let known: Vec<&str> = pivot
-                .fields
-                .iter()
-                .filter(|f| f.database && f.formula.is_none())
-                .map(|f| f.name.as_str())
-                .collect();
-            for name in super::pivot_calc::formula_fields(formula, &known) {
+            for name in super::pivot_calc::data_fields_named(pivot, formula) {
                 if let Some(f) = pivot
                     .fields
                     .iter()
@@ -1527,6 +1527,24 @@ impl Book {
                     named_cols.push((name, column(f)?));
                 }
             }
+        }
+        // Calculated items on the rows or columns: the cells are worked
+        // out from the finest ones up, as Excel works them
+        // (`pivot_items`), which an average cannot be.
+        let itemised = pivot
+            .rows
+            .iter()
+            .chain(&pivot.cols)
+            .any(|f| !pivot.fields[*f].calculated_items.is_empty());
+        if itemised
+            && pivot
+                .data
+                .iter()
+                .any(|d| !pivot_items::takes_calculated_items(d.function))
+        {
+            return Err(PivotError::Unsupported(
+                "a value field with calculated items is an average or a deviation",
+            ));
         }
         let filter_cols: Vec<(u32, &Option<String>, usize)> = pivot
             .filters
@@ -1548,6 +1566,9 @@ impl Book {
         // The records that pass the filters, as the items of their row
         // and column fields and their row in the source.
         let mut records: Vec<Record> = Vec::new();
+        // With calculated items, every record that passes the filters,
+        // hidden items' too, which the items' formulas read.
+        let mut every: Vec<Record> = Vec::new();
         for row in source.start.row + 1..=last_row {
             // A field's item for the record: its value, or the group its
             // value goes in.
@@ -1592,8 +1613,16 @@ impl Book {
                     .zip(keys)
                     .any(|(f, k)| pivot.fields[*f].hidden.contains(k))
             };
+            if passes && itemised {
+                every.push((r.clone(), c.clone(), row));
+            }
             if passes && !hidden(&pivot.rows, &r) && !hidden(&pivot.cols, &c) {
                 records.push((r, c, row));
+            }
+        }
+        for field in pivot.rows.iter().chain(&pivot.cols) {
+            for calc in &pivot.fields[*field].calculated_items {
+                note(*field, &calc.name);
             }
         }
         // A field of a file's table whose cache listed no values for it (a
@@ -1621,75 +1650,118 @@ impl Book {
         // set of its fields' items among the records, and with the values
         // a level of it, each of those once for each value field (its
         // index the item).
-        let ordered = |dims: &[PivotDim], pick: &dyn Fn(&Record) -> &Vec<String>| {
-            let mut keys: Vec<Vec<String>> = records.iter().map(|r| pick(r).clone()).collect();
+        // The keys calculated items add to an axis of `fields`: each key
+        // of the records' with an item of a field replaced by each of that
+        // field's calculated items, but for those with an item hidden.
+        let is_calc = |field: usize, item: &str| {
+            pivot.fields[field]
+                .calculated_items
+                .iter()
+                .any(|c| c.name == item)
+        };
+        let calc_keys = |fields: &[usize], pick: &dyn Fn(&Record) -> &Vec<String>| {
+            let mut keys: Vec<Vec<String>> = every.iter().map(|r| pick(r).clone()).collect();
             keys.sort();
             keys.dedup();
-            // Fields that show their items with no data show every one
-            // of them under each item above: from the first of the
-            // innermost fields that all do.
-            let fields: Vec<usize> = dims
-                .iter()
-                .filter_map(|d| match d {
-                    PivotDim::Field(f) => Some(*f),
-                    PivotDim::Values => None,
-                })
-                .collect();
-            let from = fields.len()
-                - fields
-                    .iter()
-                    .rev()
-                    .take_while(|f| pivot.fields[**f].show_all)
-                    .count();
-            if from < fields.len() {
-                let mut prefixes: Vec<Vec<String>> =
-                    keys.iter().map(|k| k[..from].to_vec()).collect();
-                prefixes.dedup();
-                for field in &fields[from..] {
-                    let shown: Vec<&String> = items[*field]
-                        .iter()
-                        .filter(|i| !pivot.fields[*field].hidden.contains(i))
-                        .collect();
-                    prefixes = prefixes
-                        .into_iter()
-                        .flat_map(|p| {
-                            shown.iter().map(move |i| {
-                                let mut p = p.clone();
-                                p.push((*i).clone());
-                                p
-                            })
-                        })
-                        .collect();
+            for (at, field) in fields.iter().enumerate() {
+                let calcs = &pivot.fields[*field].calculated_items;
+                if calcs.is_empty() {
+                    continue;
                 }
-                keys.extend(prefixes);
-                keys.sort();
-                keys.dedup();
-            }
-            if let Some(at) = values_on(dims) {
-                keys = keys
-                    .into_iter()
+                let more: Vec<Vec<String>> = keys
+                    .iter()
                     .flat_map(|k| {
-                        (0..pivot.data.len()).map(move |d| {
+                        calcs.iter().map(move |c| {
                             let mut k = k.clone();
-                            k.insert(at, d.to_string());
+                            k[at].clone_from(&c.name);
                             k
                         })
                     })
                     .collect();
+                keys.extend(more);
+                keys.sort();
+                keys.dedup();
             }
-            keys.sort_by_key(|k| {
-                k.iter()
-                    .zip(dims)
-                    .map(|(text, dim)| match dim {
-                        PivotDim::Field(f) => rank(*f, text),
-                        PivotDim::Values => text.parse().unwrap_or(usize::MAX),
-                    })
-                    .collect::<Vec<_>>()
+            keys.retain(|k| {
+                let mut both = fields.iter().zip(k);
+                both.clone().any(|(f, i)| is_calc(*f, i))
+                    && !both.any(|(f, i)| pivot.fields[*f].hidden.contains(i))
             });
             keys
         };
-        let row_keys = ordered(&row_dims, &|r| &r.0);
-        let col_keys = ordered(&col_dims, &|r| &r.1);
+        let row_calc = calc_keys(&pivot.rows, &|r| &r.0);
+        let col_calc = calc_keys(&pivot.cols, &|r| &r.1);
+        let ordered =
+            |dims: &[PivotDim], pick: &dyn Fn(&Record) -> &Vec<String>, extra: &[Vec<String>]| {
+                let mut keys: Vec<Vec<String>> = records.iter().map(|r| pick(r).clone()).collect();
+                keys.extend(extra.iter().cloned());
+                keys.sort();
+                keys.dedup();
+                // Fields that show their items with no data show every one
+                // of them under each item above: from the first of the
+                // innermost fields that all do.
+                let fields: Vec<usize> = dims
+                    .iter()
+                    .filter_map(|d| match d {
+                        PivotDim::Field(f) => Some(*f),
+                        PivotDim::Values => None,
+                    })
+                    .collect();
+                let from = fields.len()
+                    - fields
+                        .iter()
+                        .rev()
+                        .take_while(|f| pivot.fields[**f].show_all)
+                        .count();
+                if from < fields.len() {
+                    let mut prefixes: Vec<Vec<String>> =
+                        keys.iter().map(|k| k[..from].to_vec()).collect();
+                    prefixes.dedup();
+                    for field in &fields[from..] {
+                        let shown: Vec<&String> = items[*field]
+                            .iter()
+                            .filter(|i| !pivot.fields[*field].hidden.contains(i))
+                            .collect();
+                        prefixes = prefixes
+                            .into_iter()
+                            .flat_map(|p| {
+                                shown.iter().map(move |i| {
+                                    let mut p = p.clone();
+                                    p.push((*i).clone());
+                                    p
+                                })
+                            })
+                            .collect();
+                    }
+                    keys.extend(prefixes);
+                    keys.sort();
+                    keys.dedup();
+                }
+                if let Some(at) = values_on(dims) {
+                    keys = keys
+                        .into_iter()
+                        .flat_map(|k| {
+                            (0..pivot.data.len()).map(move |d| {
+                                let mut k = k.clone();
+                                k.insert(at, d.to_string());
+                                k
+                            })
+                        })
+                        .collect();
+                }
+                keys.sort_by_key(|k| {
+                    k.iter()
+                        .zip(dims)
+                        .map(|(text, dim)| match dim {
+                            PivotDim::Field(f) => rank(*f, text),
+                            PivotDim::Values => text.parse().unwrap_or(usize::MAX),
+                        })
+                        .collect::<Vec<_>>()
+                });
+                keys
+            };
+        let row_keys = ordered(&row_dims, &|r| &r.0, &row_calc);
+        let col_keys = ordered(&col_dims, &|r| &r.1, &col_calc);
 
         // A key of an axis as the items of its fields, and the value
         // field it names, if it does.
@@ -1709,15 +1781,13 @@ impl Book {
         // name, or `data`.
         // The summary of value field `data` over the records whose row
         // items start with `r` and column items with `c`.
-        let summed = |r: &[String], c: &[String], data: usize| -> Option<CellValue> {
-            let behind = records
-                .iter()
-                .filter(|rec| rec.0.starts_with(r) && rec.1.starts_with(c));
+        // The summary of value field `data` over the records in source
+        // rows `rows`.
+        let of_rows = |rows: &[u32], data: usize| -> Option<CellValue> {
             let Some(col) = data_cols[data] else {
                 // A calculated field: its formula over the sums of the
                 // fields it names, 0 where no records are behind the cell
                 // (so `Amount/Units` is `#DIV/0!` there, as in Excel).
-                let rows: Vec<u32> = behind.map(|rec| rec.2).collect();
                 let formula = calculated(pivot.data[data].field).unwrap_or_default();
                 let sum = |name: &str| -> Option<f64> {
                     let (_, col) = named_cols
@@ -1734,12 +1804,88 @@ impl Book {
                             .sum(),
                     )
                 };
-                return Some(self.calculated_value(source_sheet, formula, &sum));
+                return Some(self.calculated_field_value(source_sheet, pivot, formula, &sum, 0));
             };
-            let cells: Vec<&CellValue> = behind
-                .filter_map(|rec| self.get(source_sheet, CellRef::new(rec.2, col)))
+            let cells: Vec<&CellValue> = rows
+                .iter()
+                .filter_map(|row| self.get(source_sheet, CellRef::new(*row, col)))
                 .collect();
             pivot.data[data].function.of(&cells)
+        };
+        // With calculated items: the records behind each finest cell, one
+        // item of every row and column field, and each such cell the
+        // table shows.
+        let mut by_cell: HashMap<(&[String], &[String]), Vec<u32>> = HashMap::new();
+        for (r, c, row) in &every {
+            by_cell.entry((r, c)).or_default().push(*row);
+        }
+        let leaves = |keys: &[Vec<String>], dims: &[PivotDim]| -> Vec<Vec<String>> {
+            let mut out: Vec<Vec<String>> = Vec::new();
+            for key in keys {
+                let fields: Vec<String> = key
+                    .iter()
+                    .zip(dims)
+                    .filter(|(_, d)| matches!(d, PivotDim::Field(_)))
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                if !out.contains(&fields) {
+                    out.push(fields);
+                }
+            }
+            if out.is_empty() {
+                out.push(Vec::new());
+            }
+            out
+        };
+        let (row_leaves, col_leaves) = if itemised {
+            (leaves(&row_keys, &row_dims), leaves(&col_keys, &col_dims))
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let record_value = |r: &[String], c: &[String], data: usize| {
+            by_cell.get(&(r, c)).and_then(|rows| of_rows(rows, data))
+        };
+        let finest = Finest {
+            book: self,
+            sheet: source_sheet,
+            pivot,
+            items: &items,
+            records: &record_value,
+        };
+        type CellKey = (usize, usize, usize);
+        let finest_values: std::cell::RefCell<HashMap<CellKey, Option<CellValue>>> =
+            std::cell::RefCell::default();
+        let summed = |r: &[String], c: &[String], data: usize| -> Option<CellValue> {
+            if !itemised {
+                let rows: Vec<u32> = records
+                    .iter()
+                    .filter(|rec| rec.0.starts_with(r) && rec.1.starts_with(c))
+                    .map(|rec| rec.2)
+                    .collect();
+                return of_rows(&rows, data);
+            }
+            // Every total over a field with calculated items is the value
+            // field's function over the finest cells under it.
+            let mut values: Vec<CellValue> = Vec::new();
+            for (ri, rl) in row_leaves.iter().enumerate() {
+                if !rl.starts_with(r) {
+                    continue;
+                }
+                for (ci, cl) in col_leaves.iter().enumerate() {
+                    if !cl.starts_with(c) {
+                        continue;
+                    }
+                    let key = (ri, ci, data);
+                    let known = finest_values.borrow().get(&key).cloned();
+                    let value = known.unwrap_or_else(|| {
+                        let v = finest.value(rl, cl, data, 0);
+                        finest_values.borrow_mut().insert(key, v.clone());
+                        v
+                    });
+                    values.extend(value);
+                }
+            }
+            pivot_items::combined(pivot.data[data].function, &values)
         };
         // The items of the base field `field` the table shows, in order.
         let shown_items = |field: usize| -> Vec<String> {
@@ -2123,6 +2269,71 @@ impl Book {
             };
         }
         close(run);
+        // A date field left ungrouped shows its items as its column does
+        // (Excel gives the field the cache's `numFmtId`); other numbers
+        // among the labels lose a date format an earlier refresh gave.
+        let dated: HashMap<usize, NumberFormat> = pivot
+            .rows
+            .iter()
+            .chain(&pivot.cols)
+            .chain(pivot.filters.iter().map(|(f, _)| f))
+            .filter(|f| pivot.fields[**f].group.is_none() && pivot.fields[**f].database)
+            .filter_map(|f| Some((*f, self.pivot_field_date_format(index, *f)?)))
+            .collect();
+        let mut label_cells: Vec<(CellRef, Option<usize>)> = Vec::new();
+        for (k, (f, _)) in pivot.filters.iter().enumerate() {
+            let row = origin.row - page_rows - 1 + k as u32;
+            label_cells.push((CellRef::new(row, origin.col + 1), Some(*f)));
+        }
+        let field_at = |dim: PivotDim| match dim {
+            PivotDim::Field(f) => Some(f),
+            PivotDim::Values => None,
+        };
+        for (c, (_, _, heading)) in columns.iter().enumerate() {
+            for (r, value) in heading.iter().enumerate().skip(1) {
+                if value.is_some() {
+                    let dim = col_dims.get(r - 1).copied().and_then(field_at);
+                    label_cells.push((at(r as u32, label_cols + c as u32), dim));
+                }
+            }
+        }
+        for (l, line) in lines.iter().enumerate() {
+            let PivotLine::Item { level } = line.kind else {
+                continue;
+            };
+            for col in line.labels.keys() {
+                // The innermost level up to the line's own with its labels
+                // in this column.
+                let dim = (0..=usize::from(level))
+                    .rev()
+                    .find(|lv| form.cols.get(*lv) == Some(col))
+                    .and_then(|lv| field_at(row_dims[lv]));
+                label_cells.push((at(header_rows + l as u32, *col), dim));
+            }
+        }
+        let numbers: Vec<CellRef> = cells
+            .iter()
+            .filter(|(_, v)| matches!(v, CellValue::Number(_)))
+            .map(|(at, _)| *at)
+            .collect();
+        for (cell, field) in label_cells {
+            if let Some(format) = field.and_then(|f| dated.get(&f))
+                && numbers.contains(&cell)
+            {
+                value_formats.push((CellRange::single(cell), format.clone()));
+            }
+        }
+        let stale: Vec<CellRef> = numbers
+            .into_iter()
+            .filter(|cell| !value_formats.iter().any(|(r, _)| r.contains(*cell)))
+            .filter(|cell| {
+                self.format_at(pivot.sheet, *cell)
+                    .is_some_and(NumberFormat::is_date)
+            })
+            .collect();
+        for cell in stale {
+            value_formats.push((CellRange::single(cell), NumberFormat::general()));
+        }
         let line_kinds: Vec<PivotLine> = lines.iter().map(|l| l.kind).collect();
         let line_keys: Vec<Vec<String>> = lines.iter().map(|l| l.key.clone()).collect();
         let column_keys: Vec<Vec<String>> = columns.iter().map(|c| c.0.clone()).collect();
@@ -3388,6 +3599,34 @@ mod tests {
     }
 
     #[test]
+    fn a_date_field_left_ungrouped_shows_its_items_as_dates() {
+        let (mut book, _, index) = dated();
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![5], vec![]));
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[1], ["1/15/2024", "120"]);
+        assert_eq!(g[12], ["11/11/2025", "90"]);
+        // Across the top, under Quarter in the compact form, and as the
+        // item a filter lets through.
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![2], vec![5]));
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[1][1..3], ["1/15/2024", "2/20/2024"]);
+        assert_eq!(g[2][..2], ["Q1", "120"]);
+        // Other numbers in those cells lose the date format.
+        book.arrange_pivot(index, |p| (p.rows, p.cols) = (vec![4], vec![]));
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[1], ["10", "120"]);
+        book.arrange_pivot(index, |p| {
+            (p.rows, p.filters) = (vec![2], vec![(5, Some("45306".to_owned()))]);
+        });
+        book.refresh_pivot(index).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        let filter = CellRef::new(pivot.range.start.row - 2, 1);
+        assert_eq!(book.display(pivot.sheet, filter).unwrap(), "1/15/2024");
+    }
+
+    #[test]
     fn dates_numbers_and_items_are_grouped_and_ungrouped_as_excel_groups_them() {
         // Dates by quarter and year, the years outermost.
         let (mut book, _, index) = dated();
@@ -3504,5 +3743,138 @@ mod tests {
                 .is_err()
         );
         assert!(book.add_calculated_field(index, "None", "=2*3").is_err());
+    }
+
+    #[test]
+    fn a_calculated_field_can_name_another_and_be_changed_or_taken_away() {
+        let (mut book, _, index) = book();
+        let profit = book
+            .add_calculated_field(index, "Profit", "=Amount-Units*5")
+            .unwrap();
+        let margin = book
+            .add_calculated_field(index, "Margin", "=Profit/Amount")
+            .unwrap();
+        book.refresh_pivot(index).unwrap();
+        // From the sums, as Excel works it: (200 - 17*5) / 200 for North
+        // in Q1, and #DIV/0! where there is no amount.
+        let g = grid(&book, index);
+        assert_eq!(g[3][..3], ["North", "200", "115"]);
+        assert_eq!(g[3][3], "0.575");
+        assert_eq!(g[6][3], "#DIV/0!");
+        // Changed, and naming itself refused.
+        book.change_calculated_field(index, margin, "=Profit*2")
+            .unwrap();
+        assert!(
+            book.change_calculated_field(index, margin, "=Margin+1")
+                .is_err()
+        );
+        assert!(book.change_calculated_field(index, 3, "=1").is_err());
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[3][3], "230");
+        // Taken away with its value field, the later one moving down.
+        book.remove_calculated_field(index, profit).unwrap();
+        let pivot = &book.pivot_tables()[index];
+        assert_eq!(pivot.fields.len(), 6);
+        assert_eq!(pivot.fields[5].name, "Margin");
+        assert_eq!(
+            pivot.data.iter().map(|d| d.field).collect::<Vec<_>>(),
+            [3, 5]
+        );
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[3][2], "#NAME?");
+        assert!(book.remove_calculated_field(index, 0).is_err());
+    }
+
+    #[test]
+    fn a_calculated_item_is_worked_out_cell_by_cell_and_totalled_as_excel_does() {
+        let (mut book, _, index) = book();
+        book.arrange_pivot(index, |p| p.rows = vec![1]);
+        book.add_calculated_item(index, 1, "Orchard", "=Apples+Pears")
+            .unwrap();
+        let item = &book.pivot_tables()[index].fields[1].calculated_items[0];
+        assert_eq!(item.formula, "Product[Apples]+Product[Pears]");
+        book.refresh_pivot(index).unwrap();
+        // The grand totals take the item in, as Excel's do.
+        assert_eq!(
+            grid(&book, index),
+            lines(&[
+                &["Sum of Amount", "Column Labels", "", ""],
+                &["Row Labels", "Q1", "Q2", "Grand Total"],
+                &["Apples", "285", "255", "540"],
+                &["Pears", "80", "260", "340"],
+                &["Figs", "25", "70", "95"],
+                &["Orchard", "365", "515", "880"],
+                &["Grand Total", "755", "1100", "1855"],
+            ])
+        );
+        // Dividing by nothing in one cell runs into its totals; the items
+        // it names hidden, it still reads them.
+        book.change_calculated_item(index, 1, "Orchard", "=Apples/(Pears-80)")
+            .unwrap();
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[5], ["Orchard", "#DIV/0!", "1.41666666666666", "#DIV/0!"]);
+        assert_eq!(
+            g[6],
+            ["Grand Total", "#DIV/0!", "586.416666666666", "#DIV/0!"]
+        );
+        book.change_calculated_item(index, 1, "Orchard", "=Apples+Pears")
+            .unwrap();
+        book.arrange_pivot(index, |p| {
+            p.fields[1].hidden = vec!["Apples".to_owned(), "Pears".to_owned()];
+        });
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(
+            grid(&book, index)[2..],
+            lines(&[
+                &["Figs", "25", "70", "95"],
+                &["Orchard", "365", "515", "880"],
+                &["Grand Total", "390", "585", "975"],
+            ])
+        );
+        // Under each region, where the items it names have no records, a
+        // calculated item is 0; and a subtotal takes it in.
+        book.arrange_pivot(index, |p| {
+            p.fields[1].hidden.clear();
+            p.rows = vec![0, 1];
+        });
+        book.add_calculated_item(index, 1, "Plus", "=Figs+10")
+            .unwrap();
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[2], ["North", "410", "550", "960"]);
+        assert_eq!(g[6], ["Orchard", "200", "240", "440"]);
+        assert_eq!(g[7], ["Plus", "10", "40", "50"]);
+        // Counted, the counts are put together; averaged, Excel would not.
+        book.arrange_pivot(index, |p| p.data[0].function = Aggregate::Count);
+        book.refresh_pivot(index).unwrap();
+        assert_eq!(grid(&book, index)[6], ["Orchard", "2", "2", "4"]);
+        book.arrange_pivot(index, |p| p.data[0].function = Aggregate::Average);
+        assert!(matches!(
+            book.refresh_pivot(index),
+            Err(PivotError::Unsupported(_))
+        ));
+        assert!(book.add_calculated_item(index, 1, "More", "=1").is_err());
+        book.arrange_pivot(index, |p| p.data[0].function = Aggregate::Sum);
+        // Refused: a name taken, a formula that does not read, an item
+        // there is not, another field's item, a field of numbers grouped.
+        assert!(book.add_calculated_item(index, 1, "apples", "=1").is_err());
+        assert!(
+            book.add_calculated_item(index, 1, "Odd", "=Apples+(")
+                .is_err()
+        );
+        assert!(book.add_calculated_item(index, 1, "Odd", "=Kiwis").is_err());
+        assert!(
+            book.add_calculated_item(index, 1, "Odd", "=Region[North]")
+                .is_err()
+        );
+        // Taken away, it leaves the table.
+        book.remove_calculated_item(index, 1, "Plus").unwrap();
+        book.remove_calculated_item(index, 1, "Orchard").unwrap();
+        assert!(book.remove_calculated_item(index, 1, "Orchard").is_err());
+        book.refresh_pivot(index).unwrap();
+        let g = grid(&book, index);
+        assert_eq!(g[2], ["North", "200", "270", "470"]);
+        assert_eq!(g.last().unwrap(), &["Grand Total", "390", "585", "975"]);
     }
 }

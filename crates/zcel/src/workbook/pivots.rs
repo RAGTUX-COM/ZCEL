@@ -13,7 +13,8 @@ use zcel_core::{Aggregate, DataField, FieldLayout, PivotLayout, PivotSubtotals, 
 
 use super::document::Notice;
 use super::pivot_dialogs::{
-    FieldDialogs, PivotCalculatedField, PivotGroup, PivotUngroup, PivotValueSettings,
+    FieldDialogs, PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
+    PivotValueSettings,
 };
 use super::{Cancel, Confirm, Workbook, colors, dialog};
 use crate::state::{GridState, PivotDesign};
@@ -149,6 +150,7 @@ pub(super) fn context_items(state: &GridState) -> Vec<MenuItem> {
         MenuItem::action("Group…", PivotGroup),
         MenuItem::action("Ungroup", PivotUngroup),
         MenuItem::action("Insert Calculated Field…", PivotCalculatedField),
+        MenuItem::action("Insert Calculated Item…", PivotCalculatedItem),
         MenuItem::separator(),
     ];
     items.extend(design_items(Some(state)));
@@ -230,7 +232,7 @@ pub(super) struct FieldDialog {
 pub(super) struct PivotUi {
     pub(super) dialog: Option<PivotDialog>,
     pub(super) field_dialog: Option<FieldDialog>,
-    /// Value Field Settings, Grouping, Insert Calculated Field.
+    /// Value Field Settings, Grouping, Insert Calculated Field and Item.
     pub(super) fields: FieldDialogs,
     pub(super) focus: FocusHandle,
 }
@@ -260,6 +262,7 @@ pub(super) fn menu() -> Menu {
         MenuItem::action("Group…", PivotGroup),
         MenuItem::action("Ungroup", PivotUngroup),
         MenuItem::action("Insert Calculated Field…", PivotCalculatedField),
+        MenuItem::action("Insert Calculated Item…", PivotCalculatedItem),
         MenuItem::separator(),
     ];
     items.extend(design_items(None));

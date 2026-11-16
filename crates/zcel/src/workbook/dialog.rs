@@ -47,11 +47,11 @@ pub(super) fn panel(width: f32, top: f32, window: &Window) -> Div {
 }
 
 /// A dialog's title line.
-pub(super) fn title(text: &'static str) -> Div {
+pub(super) fn title(text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()
         .font_weight(gpui::FontWeight::BOLD)
-        .child(text)
+        .child(text.into())
 }
 
 /// A section heading inside a dialog.
