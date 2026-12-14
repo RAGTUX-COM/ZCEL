@@ -20,6 +20,7 @@ use gpui::{
 
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::{Workbook, colors};
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
     zcel,
@@ -542,7 +543,7 @@ fn label(name: &str, key: Option<usize>, cues: bool) -> StyledText {
                 at..end,
                 HighlightStyle {
                     underline: Some(UnderlineStyle {
-                        thickness: px(1.),
+                        thickness: px(tokens::STROKE_THIN),
                         color: None,
                         wavy: false,
                     }),
@@ -874,13 +875,10 @@ impl Workbook {
                 .h_full()
                 .flex()
                 .items_center()
-                .rounded_sm()
+                .radius_medium()
                 .cursor_pointer()
-                .when(lit == Some(i), |d| {
-                    d.bg(colors::header_active_bg())
-                        .text_color(colors::accent())
-                })
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .when(lit == Some(i), |d| d.bg(colors::bg1_hover()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(label(&menu.name, keys[i], cues))
                 .child(
                     canvas(
@@ -933,10 +931,10 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .gap_1()
-                .bg(colors::header_bg())
+                .bg(colors::bg4())
                 .border_b_1()
-                .border_color(colors::header_border())
-                .text_sm()
+                .border_color(colors::stroke1())
+                .type_tab()
                 .children(titles),
         )
     }
@@ -1045,168 +1043,172 @@ impl Workbook {
             .iter()
             .any(|i| matches!(i, OwnedMenuItem::Action { checked: true, .. }));
         let mut place = 0;
-        let rows: Vec<AnyElement> = items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| match item {
-                OwnedMenuItem::Separator => div()
-                    .h(px(SEPARATOR_H))
-                    .flex()
-                    .items_center()
-                    .px_2()
-                    .child(div().h(px(1.)).w_full().bg(colors::header_border()))
-                    .into_any_element(),
-                OwnedMenuItem::Submenu(submenu) => {
-                    let path = path.clone();
-                    let open = self
-                        .menu
-                        .open
-                        .as_ref()
-                        .is_some_and(|m| m.open_subs.get(depth) == Some(&i));
-                    let enabled = !submenu.disabled && !submenu.items.is_empty();
-                    let el = Access::new(Role::MenuItem, submenu.name.clone())
-                        .popup(HasPopup::Menu)
-                        .expanded(open)
-                        .disabled(!enabled)
-                        .place(place, count)
-                        .current(deepest && lit == Some(i))
-                        .apply(div().id(("menu-item", i)));
-                    place += 1;
-                    // A screen reader's Expand opens the submenu as the
-                    // pointer over the row does, and its Collapse closes it.
-                    let depth_here = path.len();
-                    let toggle: Press = Rc::new(move |this, _, cx| {
-                        if let Some(menu) = &mut this.menu.open {
-                            let was_open = menu.open_subs.get(depth_here) == Some(&i);
-                            menu.open_subs.truncate(depth_here);
-                            if !was_open {
-                                menu.open_subs.push(i);
-                            }
-                            menu.selected = None;
-                            cx.notify();
-                        }
-                    });
-                    let el = if enabled {
-                        on_expand(el, open, cx, toggle)
-                    } else {
-                        el
-                    };
-                    el.h(px(ITEM_H))
-                        .px_3()
+        let rows: Vec<AnyElement> =
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, item)| match item {
+                    OwnedMenuItem::Separator => div()
+                        .h(px(SEPARATOR_H))
                         .flex()
                         .items_center()
-                        .justify_between()
-                        .cursor_pointer()
-                        .when(lit == Some(i), |d| d.bg(colors::header_active_bg()))
-                        .child(label(&submenu.name, keys[i], cues))
-                        .child(div().text_color(colors::muted()).child("\u{203a}"))
-                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                            if let Some(menu) = &mut this.menu.open
-                                && menu.open_subs.get(path.len()) != Some(&i)
-                            {
-                                menu.open_subs.truncate(path.len());
-                                menu.open_subs.push(i);
+                        .px_2()
+                        .child(
+                            div()
+                                .h(px(tokens::STROKE_THIN))
+                                .w_full()
+                                .bg(colors::stroke1()),
+                        )
+                        .into_any_element(),
+                    OwnedMenuItem::Submenu(submenu) => {
+                        let path = path.clone();
+                        let open = self
+                            .menu
+                            .open
+                            .as_ref()
+                            .is_some_and(|m| m.open_subs.get(depth) == Some(&i));
+                        let enabled = !submenu.disabled && !submenu.items.is_empty();
+                        let el = Access::new(Role::MenuItem, submenu.name.clone())
+                            .popup(HasPopup::Menu)
+                            .expanded(open)
+                            .disabled(!enabled)
+                            .place(place, count)
+                            .current(deepest && lit == Some(i))
+                            .apply(div().id(("menu-item", i)));
+                        place += 1;
+                        // A screen reader's Expand opens the submenu as the
+                        // pointer over the row does, and its Collapse closes it.
+                        let depth_here = path.len();
+                        let toggle: Press = Rc::new(move |this, _, cx| {
+                            if let Some(menu) = &mut this.menu.open {
+                                let was_open = menu.open_subs.get(depth_here) == Some(&i);
+                                menu.open_subs.truncate(depth_here);
+                                if !was_open {
+                                    menu.open_subs.push(i);
+                                }
                                 menu.selected = None;
                                 cx.notify();
                             }
-                        }))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
-                        )
-                        .into_any_element()
-                }
-                OwnedMenuItem::SystemMenu(_) => div().into_any_element(),
-                OwnedMenuItem::Action {
-                    name,
-                    action,
-                    checked,
-                    ..
-                } => {
-                    let shortcut = {
-                        // GPUI gives the action's name for an unbound action.
-                        let keys = window.keystroke_text_for(action.as_ref(), cx);
-                        (!keys.is_empty() && keys != action.name()).then(|| shortcut_label(&keys))
-                    };
-                    let enabled = item_enabled(item, &self.focus, window, cx);
-                    let action = action.boxed_clone();
-                    let path = path.clone();
-                    // A checked item reads as a checkbox that is on.
-                    let access = if *checked {
-                        Access::new(Role::MenuItemCheckBox, name.clone()).toggled(true)
-                    } else {
-                        Access::new(Role::MenuItem, name.clone())
-                    };
-                    let el = access
-                        .shortcut(shortcut.clone())
-                        .disabled(!enabled)
-                        .place(place, count)
-                        .current(deepest && lit == Some(i))
-                        .apply(div().id(("menu-item", i)));
-                    place += 1;
-                    let run: Press = {
-                        let action = action.boxed_clone();
-                        Rc::new(move |this, window, cx| {
-                            if enabled {
-                                this.close_menu(cx);
-                                window.focus(&this.focus, cx);
-                                window.dispatch_action(action.boxed_clone(), cx);
-                            }
-                        })
-                    };
-                    on_press(el, cx, run.clone())
-                        .h(px(ITEM_H))
-                        .px_3()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_4()
-                        .when(enabled, |d| d.cursor_pointer())
-                        .when(!enabled, |d| d.text_color(colors::muted()))
-                        .when(lit == Some(i) && enabled, |d| {
-                            d.bg(colors::header_active_bg())
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .when(checks, |d| {
-                                    d.child(div().w(px(16.)).flex_none().child(if *checked {
-                                        "\u{2713}"
-                                    } else {
-                                        ""
-                                    }))
-                                })
-                                .child(label(name, keys[i], cues)),
-                        )
-                        .children(shortcut.map(|s| {
-                            div()
-                                .text_color(colors::muted())
-                                .child(SharedString::from(s))
-                        }))
-                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                            // The pointer highlights the item, and leaving a
-                            // submenu's item closes the submenu.
-                            if let Some(menu) = &mut this.menu.open {
-                                let here = enabled.then_some(i);
-                                if menu.open_subs.len() > path.len() || menu.selected != here {
+                        });
+                        let el = if enabled {
+                            on_expand(el, open, cx, toggle)
+                        } else {
+                            el
+                        };
+                        el.h(px(ITEM_H))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .cursor_pointer()
+                            .when(lit == Some(i), |d| d.bg(colors::bg1_hover()))
+                            .child(label(&submenu.name, keys[i], cues))
+                            .child(div().text_color(colors::fg2()).child("\u{203a}"))
+                            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                if let Some(menu) = &mut this.menu.open
+                                    && menu.open_subs.get(path.len()) != Some(&i)
+                                {
                                     menu.open_subs.truncate(path.len());
-                                    menu.selected = here;
+                                    menu.open_subs.push(i);
+                                    menu.selected = None;
                                     cx.notify();
                                 }
-                            }
-                        }))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                run(this, window, cx);
-                            }),
-                        )
-                        .into_any_element()
-                }
-            })
-            .collect();
+                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()),
+                            )
+                            .into_any_element()
+                    }
+                    OwnedMenuItem::SystemMenu(_) => div().into_any_element(),
+                    OwnedMenuItem::Action {
+                        name,
+                        action,
+                        checked,
+                        ..
+                    } => {
+                        let shortcut = {
+                            // GPUI gives the action's name for an unbound action.
+                            let keys = window.keystroke_text_for(action.as_ref(), cx);
+                            (!keys.is_empty() && keys != action.name())
+                                .then(|| shortcut_label(&keys))
+                        };
+                        let enabled = item_enabled(item, &self.focus, window, cx);
+                        let action = action.boxed_clone();
+                        let path = path.clone();
+                        // A checked item reads as a checkbox that is on.
+                        let access = if *checked {
+                            Access::new(Role::MenuItemCheckBox, name.clone()).toggled(true)
+                        } else {
+                            Access::new(Role::MenuItem, name.clone())
+                        };
+                        let el = access
+                            .shortcut(shortcut.clone())
+                            .disabled(!enabled)
+                            .place(place, count)
+                            .current(deepest && lit == Some(i))
+                            .apply(div().id(("menu-item", i)));
+                        place += 1;
+                        let run: Press = {
+                            let action = action.boxed_clone();
+                            Rc::new(move |this, window, cx| {
+                                if enabled {
+                                    this.close_menu(cx);
+                                    window.focus(&this.focus, cx);
+                                    window.dispatch_action(action.boxed_clone(), cx);
+                                }
+                            })
+                        };
+                        on_press(el, cx, run.clone())
+                            .h(px(ITEM_H))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_4()
+                            .when(enabled, |d| d.cursor_pointer())
+                            .when(!enabled, |d| d.text_color(colors::fg_disabled()))
+                            .when(lit == Some(i) && enabled, |d| d.bg(colors::bg1_hover()))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .when(checks, |d| {
+                                        d.child(
+                                            div()
+                                                .w(px(tokens::ICON))
+                                                .flex_none()
+                                                .child(if *checked { "\u{2713}" } else { "" }),
+                                        )
+                                    })
+                                    .child(label(name, keys[i], cues)),
+                            )
+                            .children(shortcut.map(|s| {
+                                div().text_color(colors::fg3()).child(SharedString::from(s))
+                            }))
+                            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                // The pointer highlights the item, and leaving a
+                                // submenu's item closes the submenu.
+                                if let Some(menu) = &mut this.menu.open {
+                                    let here = enabled.then_some(i);
+                                    if menu.open_subs.len() > path.len() || menu.selected != here {
+                                        menu.open_subs.truncate(path.len());
+                                        menu.selected = here;
+                                        cx.notify();
+                                    }
+                                }
+                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    run(this, window, cx);
+                                }),
+                            )
+                            .into_any_element()
+                    }
+                })
+                .collect();
         let focus = self.menu.focus.clone().filter(|_| deepest);
         let list = Access::new(Role::Menu, name).apply(div().id(("menu", depth)));
         deferred(
@@ -1219,13 +1221,13 @@ impl Workbook {
                         .py(px(MENU_PAD_Y))
                         .flex()
                         .flex_col()
-                        .bg(colors::surface())
+                        .bg(colors::bg1())
                         .border_1()
-                        .border_color(colors::header_border())
-                        .rounded_md()
-                        .shadow_lg()
-                        .text_sm()
-                        .text_color(colors::text())
+                        .border_color(colors::stroke_accessible())
+                        .radius_medium()
+                        .elevation(tokens::SHADOW16)
+                        .type_body()
+                        .text_color(colors::fg1())
                         .children(rows)
                         .on_mouse_down(
                             MouseButton::Left,

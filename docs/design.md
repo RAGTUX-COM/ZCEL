@@ -169,6 +169,10 @@ for states that were not captured.
 Status colours are Fluent's and were not measured in Excel: danger
 foreground `#B10E1C` light and `#DC626D` dark, warning foreground
 `#BC4B09` and `#FAA06B`, success foreground `#0E700E` and `#54B054`.
+The dark danger foreground is 4.16 to 1 on the dark `bg1`, under the
+4.5 to 1 of body text; every other text token reaches 4.5 on the
+backgrounds it is drawn on (`workbook/theme.rs` tests this). It is kept
+as Fluent has it until someone picks a lighter red.
 
 The cells are not chrome. A cell with no fill is white and its text
 black in both themes, as the file says; Excel's Black theme leaves the
@@ -929,6 +933,55 @@ colours, not chrome, and stay where they are.
 `Theme::for_appearance` keeps its shape; it gains the contrast case of
 section 7 and, in F4, the Office Theme setting (Use system setting,
 Light, Dark).
+
+### 8.1 As built
+
+The migration was made on 2026-12-14. The ramps and the tokens that do
+not change with the theme are in `crates/zcel/src/workbook/tokens.rs`,
+the colour tokens in `workbook/theme.rs`. What was decided on the way:
+
+- Colour tokens were added that section 2.3 does not list, for
+  values section 3 gives as plain colours: `cell_text` (`#000000` in
+  both themes, the text of a cell with no colour on no fill, and the
+  caret of an entry typed in a cell), `cell_text_selection` (`#CDEAD7`,
+  `BRAND_150`, in both themes: selected text in such an entry),
+  `sheet_tab_active_text` (`#242424` in both themes, section 3.8) and
+  the status colours `danger_fg`, `warning_fg` and `success_fg`.
+  `tooltip_bg` is gone, as the table says.
+- `point_bg` is `#EAF6EC` in both themes, where the table above keeps
+  the old dark `#243B2C`: it is the background of cells, whose text is
+  black on the white sheet in the dark theme too.
+- `grid_selection_fill` is drawn as one opaque colour, the fill
+  composited over the cell's own fill (or `cell_bg`), because a cell's
+  element has one background. The result is what drawing it over would
+  give: `#C7C7C7` on white.
+- The toolbar stands in for the ribbon body until F1 and is `bg1`; the
+  menu bar stands in for the tab strip and is `bg4` with `type_tab`
+  text. The formula bar is `bg4`; its three boxes are not built, so the
+  name box and the formula text sit on the band.
+- A header has one border colour for both of its lines, so the line
+  between headers and the line towards the cells are both
+  `grid_header_sep`; `grid_header_line`, the gradient between column
+  headers and the two-pixel edge of a selected header wait for F3.
+- A toggled toolbar button is `bg1_selected` with a `stroke_accessible`
+  border; every toolbar button has a transparent border of the same
+  width so that nothing moves. A text field with the caret has a
+  `stroke_focus` border, a dialog's control with the keyboard a
+  `stroke_focus` ring of `stroke_thick` inside its edge.
+- The scroll bars are still thin overlays on the grid: the thumb is
+  `scroll_thumb` (`fg3` under the pointer) and no track is drawn.
+- Dialog buttons are 24 high (`CONTROL_H`) with `stroke_control`; no
+  dialog marks a default button, so none is `brand_bg` yet.
+- Spacing is written with GPUI's helpers (`gap_2()`, `px_3()`), which
+  are the scale under other names while the window's rem is 16 px
+  (`_1` is `space_4`, `_2` `space_8`, `_3` `space_12`, `_4` `space_16`).
+  A test holds the two together.
+- Borders are `stroke_thin`, one logical pixel. `stroke_hairline` is a
+  function of the window's scale and no view calls it yet.
+- The base text of the window is `type_body`; the grid sets its own
+  size back for the cells, which the Grid metrics item of F3 owns.
+- Semibold is asked for as weight 600; a family without one is matched
+  to its bold by the system's font matching, not by zcel.
 
 ## 9. Other scales
 

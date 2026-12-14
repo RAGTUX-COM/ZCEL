@@ -30,6 +30,7 @@ use super::{
     Cancel, End, Home, MoveDown, MoveLeft, MoveRight, MoveUp, PageDown, PageUp, Workbook, colors,
     dialog, styling,
 };
+use crate::workbook::tokens::TokenStyle;
 
 const PREVIEW_CONTEXT: &str = "PrintPreview";
 const TOOLBAR_H: f32 = 40.;
@@ -252,10 +253,10 @@ impl Workbook {
             .flex()
             .items_center()
             .gap_2()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_b_1()
-            .border_color(colors::header_border())
-            .text_xs()
+            .border_color(colors::stroke1())
+            .type_body()
             .child(dialog::button("Close", cx, Self::close_preview))
             .child(dialog::button("\u{2039} Previous", cx, |this, _, cx| {
                 this.turn_page(|at, _| at.saturating_sub(1), cx);
@@ -272,7 +273,7 @@ impl Workbook {
             }))
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!(
                         "{} \u{00b7} {} \u{00b7} {:.0}%",
                         zcel_core::print::paper_size(setup.paper)
@@ -315,7 +316,7 @@ impl Workbook {
                 .size_full()
                 .flex()
                 .flex_col()
-                .bg(colors::header_bg())
+                .bg(colors::bg4())
                 .occlude()
                 .key_context(PREVIEW_CONTEXT)
                 .track_focus(&self.print_ui.preview_focus)
@@ -374,7 +375,7 @@ fn paint_page(
         at(0., 0.) - point(px(1.), px(1.)),
         size(px(pw * k + 2.), px(ph * k + 2.)),
     );
-    window.paint_quad(fill(edge, colors::header_border()));
+    window.paint_quad(fill(edge, colors::stroke1()));
     window.paint_quad(fill(sheet, colors::paper()));
     // A line at least a device pixel thick.
     let thin = 1. / window.scale_factor();

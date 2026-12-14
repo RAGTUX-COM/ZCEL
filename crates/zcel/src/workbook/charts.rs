@@ -20,6 +20,7 @@ use zcel_core::{CellRange, DrawingId, TextBuffer};
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -829,12 +830,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -920,19 +921,19 @@ impl Workbook {
             div()
                 .size(px(SWATCH))
                 .flex_none()
-                .rounded_sm()
+                .radius_medium()
                 .border_1()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .bg(rgb(shown))
                 .when(color.is_none(), |d| {
                     d.flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors::on_accent())
+                        .text_color(colors::fg_on_brand())
                         .child("A")
                 })
                 .cursor_pointer()
@@ -982,13 +983,13 @@ impl Workbook {
                 .id(("palette", id as usize))
                 .flex()
                 .flex_none()
-                .p(px(2.))
+                .p_0p5()
                 .border_1()
-                .rounded_sm()
+                .radius_medium()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .children((0..PALETTE_SWATCHES).map(|i| {
                     let tone = palette::tone(id, i, i, PALETTE_SWATCHES);
@@ -1007,7 +1008,7 @@ impl Workbook {
                 )
         };
         let row = |ids: &[u32], cx: &mut Context<Self>| {
-            let mut row = div().flex().flex_wrap().gap(px(4.)).items_center();
+            let mut row = div().flex().flex_wrap().gap_1().items_center();
             for &id in ids {
                 row = row.child(strip(id, cx));
             }
@@ -1021,7 +1022,7 @@ impl Workbook {
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(palette::name(d.chart.palette))),
             )
     }
@@ -1136,7 +1137,7 @@ impl Workbook {
             axes = axes.child(
                 div()
                     .mt_2()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(name)),
             );
             let at = |f: AxisField| d.field_index(Field::Axis(axis, f)).unwrap_or(0);
@@ -1173,7 +1174,7 @@ impl Workbook {
         axes.child(
             div()
                 .mt_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child("Leave a bound, the unit or the format empty for automatic; type = and a cell for a title read from it."),
         )
     }
@@ -1189,7 +1190,7 @@ impl Workbook {
             .track_focus(&self.charts.focus)
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!(
                         "Drag over the cells for {}, then press Enter",
                         d.label(pick.field)
@@ -1259,7 +1260,7 @@ impl Workbook {
             .children(d.warning().map(|w| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(w))
             }))
             .child(dialog::section("Title"))
@@ -1267,7 +1268,7 @@ impl Workbook {
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child("Leave empty for none, or type = and a cell to read it from."),
             );
         let legends: [(&str, Option<LegendPos>); 5] = [
@@ -1315,7 +1316,7 @@ impl Workbook {
                         .justify_between()
                         .child(
                             div()
-                                .text_color(colors::muted())
+                                .text_color(colors::fg3())
                                 .child(SharedString::from(format!("Series {}", n + 1))),
                         )
                         .child(dialog::button("Remove", cx, move |this, _, cx| {
@@ -1369,7 +1370,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)

@@ -15,6 +15,7 @@ use zcel_core::{
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog, format_cells};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SparklineOptions]);
 
@@ -334,12 +335,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -455,7 +456,7 @@ impl Workbook {
                         .size(px(10.))
                         .bg(gpui::rgb(color))
                         .border_1()
-                        .border_color(colors::header_border()),
+                        .border_color(colors::stroke1()),
                 )
             }),
         )
@@ -465,13 +466,13 @@ impl Workbook {
         let swatch = |color: Color, cx: &mut Context<Self>| {
             div()
                 .size(px(SWATCH))
-                .rounded_sm()
+                .radius_medium()
                 .bg(gpui::rgb(color.to_rgb()))
                 .border_2()
                 .border_color(if color == current {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .cursor_pointer()
                 .on_mouse_down(
@@ -640,7 +641,7 @@ impl Workbook {
         .child(
             div()
                 .mt_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child("Cells holding a date for each value; leave empty to space points evenly."),
         )
         .child(dialog::section("Empty and hidden cells"))
@@ -649,7 +650,7 @@ impl Workbook {
         .children(d.error.clone().map(|e| {
             div()
                 .mt_1()
-                .text_color(colors::error())
+                .text_color(colors::danger_fg())
                 .child(SharedString::from(e))
         }))
         .child(buttons)

@@ -15,12 +15,13 @@ use zcel_core::{
 
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, primary};
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [FormatCells]);
 
 const DIALOG_W: f32 = 560.;
 const DIALOG_CONTEXT: &str = "FormatCells";
-const FIELD_H: f32 = 24.;
+const FIELD_H: f32 = tokens::CONTROL_H;
 const SWATCH: f32 = 18.;
 
 /// The families the Font tab offers, besides the default.
@@ -526,7 +527,7 @@ impl Workbook {
                 div()
                     .w(px(80.))
                     .flex_none()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(label),
             )
     }
@@ -558,12 +559,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -617,13 +618,13 @@ impl Workbook {
             let chosen = current.is_some_and(|c| c.to_rgb() == rgb);
             div()
                 .size(px(SWATCH))
-                .rounded_sm()
+                .radius_medium()
                 .bg(gpui::rgb(rgb))
                 .border_2()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::header_border()
+                    colors::stroke_control()
                 })
                 .cursor_pointer()
                 .on_mouse_down(
@@ -706,7 +707,7 @@ impl Workbook {
                         .px_2()
                         .py_1()
                         .border_1()
-                        .border_color(colors::header_border())
+                        .border_color(colors::stroke1())
                         .child(SharedString::from(sample)),
                 ),
             )
@@ -916,7 +917,7 @@ impl Workbook {
             .w(px(120.))
             .h(px(FIELD_H))
             .border_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .when_some(d.style.shown_fill(), |el, c| {
                 el.bg(super::styling::color(c))
             });
@@ -944,7 +945,7 @@ impl Workbook {
                 cx,
                 |d| d.style.formula_hidden ^= true,
             )))
-            .child(div().text_color(colors::muted()).child(
+            .child(div().text_color(colors::fg3()).child(
                 "Locking cells and hiding formulas take effect when the sheet is protected.",
             ))
     }
@@ -1005,7 +1006,7 @@ impl Workbook {
                 .children(d.error.clone().map(|e| {
                     div()
                         .mt_1()
-                        .text_color(colors::error())
+                        .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
                 .child(buttons)

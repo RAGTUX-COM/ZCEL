@@ -255,6 +255,7 @@ mod tabs;
 mod text_import;
 mod text_input;
 mod theme;
+mod tokens;
 mod toolbar;
 mod validation;
 mod windows;
@@ -262,6 +263,7 @@ mod windows;
 use formula_aids::ToggleAbsolute;
 use text_input::Surface;
 use theme::colors;
+use tokens::TokenStyle;
 
 #[cfg(windows)]
 pub use document::open_handed_off;
@@ -1275,10 +1277,10 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
-                .text_color(colors::muted())
+                .radius_medium()
+                .text_color(colors::fg2())
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(glyph)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1306,8 +1308,9 @@ impl Workbook {
             .h(px(self.bar_height()))
             .flex()
             .items_start()
+            .bg(colors::bg4())
             .border_b_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .child(self.render_name_box(window, cx).h(px(BAR_H)))
             .child(buttons.h(px(BAR_H)))
             .child(
@@ -1317,7 +1320,7 @@ impl Workbook {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg2())
                     .italic()
                     .child("fx"),
             )
@@ -1362,17 +1365,18 @@ impl Workbook {
             .items_center()
             .justify_center()
             .bg(if active {
-                colors::header_active_bg()
+                colors::grid_header_selected_bg()
             } else {
-                colors::header_bg()
+                colors::bg4()
             })
             .border_r_1()
             .border_b_1()
-            .border_color(colors::header_border())
+            .border_color(colors::grid_header_sep())
+            .text_size(px(tokens::TYPE_TAB.size))
             .text_color(if active {
-                colors::accent()
+                colors::grid_header_selected_text()
             } else {
-                colors::muted()
+                colors::grid_header_text()
             })
             .child(label.into())
     }
@@ -1397,7 +1401,7 @@ impl Workbook {
         };
         let (hidden_before, hidden_after) = self.state.hidden_beside(axis, index);
         let mark = |before: bool| {
-            let mark = div().absolute().bg(colors::hidden_mark());
+            let mark = div().absolute().bg(colors::fg4());
             match (line, before) {
                 (Line::Column(_), true) => mark.top_0().left_0().w(px(HIDDEN_MARK_W)).h_full(),
                 (Line::Column(_), false) => mark.top_0().right_0().w(px(HIDDEN_MARK_W)).h_full(),
@@ -1486,8 +1490,12 @@ impl Workbook {
                 d.bg(fill).border_color(fill)
             })
             .when(!layout.covered, |d| d.border_r_1())
-            .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
-            .when(is_active, |d| d.border_2().border_color(colors::accent()))
+            .when(selected && !is_active, |d| {
+                d.bg(colors::selected(style.shown_fill().map(styling::color)))
+            })
+            .when(is_active, |d| {
+                d.border_2().border_color(colors::grid_selection())
+            })
             .when(linked, |d| d.cursor_pointer())
             .when(
                 self.state.point_range().is_some_and(|r| r.contains(cell)),
@@ -1891,9 +1899,9 @@ impl Workbook {
             .map(|r| (Some(r.range), (formula_aids::ref_color(r.index), false)));
         let outlines = [
             (self.state.spill_range(), (colors::spill(), false)),
-            (self.state.clip_range(), (colors::accent(), true)),
+            (self.state.clip_range(), (colors::grid_selection(), true)),
             (self.state.point_range(), (colors::point(), true)),
-            (fill_target, (colors::muted(), true)),
+            (fill_target, (colors::fg3(), true)),
         ]
         .into_iter()
         .chain(references)
@@ -1905,6 +1913,12 @@ impl Workbook {
             // The grid in the accessibility tree, its cells pushed as
             // nodes of their own (see `a11y.rs`).
             .id(("grid", pane.map_or(0, |p| p as usize + 1)))
+            // The sheet has its own colours and its own text size, not
+            // the interface's.
+            .bg(colors::cell_bg())
+            .text_color(colors::cell_text())
+            .text_size(px(styling::FONT_SIZE))
+            .line_height(gpui::phi())
             .role(gpui::Role::Grid)
             .aria_label(self.state.book.sheet_name(sheet).to_string())
             // Unless the formula bar or the menu bar has it (`a11y_shell.rs`).
@@ -1976,10 +1990,10 @@ impl Workbook {
         let dragging = matches!(self.drag, Drag::Scroll { axis: a, .. } if a == axis);
         let thumb = div()
             .absolute()
-            .rounded(px((SCROLLBAR_W - 2. * THUMB_INSET) / 2.))
-            .bg(colors::thumb())
-            .hover(|d| d.bg(colors::thumb_hover()))
-            .when(dragging, |d| d.bg(colors::thumb_hover()))
+            .radius_circular()
+            .bg(colors::scroll_thumb())
+            .hover(|d| d.bg(colors::fg3()))
+            .when(dragging, |d| d.bg(colors::fg3()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -2073,9 +2087,9 @@ impl Workbook {
                 .left(px(x - FILL_HANDLE / 2. - 1.))
                 .top(px(y - FILL_HANDLE / 2. - 1.))
                 .size(px(FILL_HANDLE))
-                .bg(colors::accent())
+                .bg(colors::grid_selection())
                 .border_1()
-                .border_color(colors::surface())
+                .border_color(colors::cell_bg())
                 .cursor(CursorStyle::Crosshair)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2153,7 +2167,7 @@ impl Workbook {
                 .whitespace_nowrap()
                 .bg(colors::cell_bg())
                 .border_2()
-                .border_color(colors::accent())
+                .border_color(colors::grid_selection())
                 .cursor_text()
                 .child(text)
                 .on_mouse_down(
@@ -2318,11 +2332,11 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_between()
-            .bg(colors::header_bg())
+            .bg(colors::bg3())
             .border_t_1()
-            .border_color(colors::header_border())
-            .text_xs()
-            .text_color(colors::muted())
+            .border_color(colors::status_top())
+            .type_caption()
+            .text_color(colors::fg1())
             .child(
                 div()
                     .flex()
@@ -2332,23 +2346,23 @@ impl Workbook {
                     .children(self.calculate_hint())
                     .children(self.circular_hint().map(|h| {
                         div()
-                            .text_color(colors::warning())
+                            .text_color(colors::warning_fg())
                             .child(SharedString::from(h))
                     }))
                     .children(self.kept_hint().map(SharedString::from))
                     .children(self.link_hint().map(SharedString::from))
                     .children(self.state.error().map(|e| {
                         div()
-                            .text_color(colors::error())
+                            .text_color(colors::danger_fg())
                             .child(SharedString::from(e.to_owned()))
                     }))
                     .children(self.notice.as_ref().map(|n| {
                         div()
                             .truncate()
                             .text_color(match n.level {
-                                document::Level::Info => colors::muted(),
-                                document::Level::Warning => colors::warning(),
-                                document::Level::Error => colors::error(),
+                                document::Level::Info => colors::fg3(),
+                                document::Level::Warning => colors::warning_fg(),
+                                document::Level::Error => colors::danger_fg(),
                             })
                             .child(SharedString::from(n.text.clone()))
                     })),
@@ -2413,9 +2427,10 @@ impl Render for Workbook {
             .size_full()
             .flex()
             .flex_col()
-            .bg(colors::surface())
-            .text_color(colors::text())
-            .text_sm()
+            .bg(colors::bg4())
+            .text_color(colors::fg1())
+            .font_family(tokens::interface_font(cx))
+            .type_body()
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.release_menu_bar(cx);

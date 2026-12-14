@@ -24,6 +24,7 @@ use super::a11y_shell::Access;
 use super::colors;
 use super::dialog::focus_ring;
 use super::dialog_keys::{self, Kind};
+use crate::workbook::tokens::{self, TokenStyle};
 
 /// How wide the box is, in pixels.
 const WIDTH: f32 = 380.;
@@ -147,13 +148,17 @@ impl Question {
             cx.notify();
         });
         focus_ring(el, focused)
+            .h(px(tokens::CONTROL_H))
             .px_3()
-            .py(px(2.))
-            .rounded_sm()
+            .flex()
+            .items_center()
+            .radius_medium()
+            .bg(colors::bg1())
             .border_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke_control())
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
+            .active(|d| d.bg(colors::bg1_pressed()))
             .child(label)
             .on_a11y_action(A11yAction::Click, move |_, window, cx: &mut App| {
                 press(&(), window, cx)
@@ -203,26 +208,22 @@ impl Render for Question {
             .flex()
             .flex_col()
             .gap_2()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
-            .border_color(colors::header_border())
-            .rounded_md()
-            .shadow_lg()
+            .border_color(colors::stroke1())
+            .radius_xlarge()
+            .elevation(tokens::SHADOW64)
             .occlude()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(self.message.clone()),
-            )
+            .child(div().type_body_strong().child(self.message.clone()))
             .children(self.detail.clone().map(|detail| div().child(detail)))
             .child(div().mt_1().flex().justify_end().gap_2().children(buttons));
         // A layer over the whole window, so the pointer reaches nothing
         // under the question.
         div()
             .size_full()
-            .text_xs()
-            .text_color(colors::text())
+            .font_family(tokens::interface_font(cx))
+            .type_body()
+            .text_color(colors::fg1())
             .child(
                 div()
                     .absolute()

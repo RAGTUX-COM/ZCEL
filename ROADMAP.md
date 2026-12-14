@@ -4184,17 +4184,35 @@ measurements behind it.
   derives what it can), no contrast theme was turned on (section 7 is
   stated, not seen), and Excel for Windows has no single-line ribbon to
   measure (section 3.4). Section 11 lists every gap.
-- **S** Tokens. ~~Replace the fields of `Theme` with Fluent 2's tokens:
+- **S** ~~Tokens. Replace the fields of `Theme` with Fluent 2's tokens:
   neutral and brand colour ramps (the brand ramp built on Excel's green,
   `#107C41`), the type ramp, the spacing scale, corner radii (4 px for
-  controls, 8 px for surfaces), stroke widths and shadows.~~ Every view
-  reads tokens; no view holds a colour or size of its own.
-  Specification done 2026-12-14: `docs/design.md` section 2 names each
+  controls, 8 px for surfaces), stroke widths and shadows. Every view
+  reads tokens; no view holds a colour or size of its own.~~
+  Done 2026-12-14. Specification: `docs/design.md` section 2 names each
   token with its light and dark value and says where Excel's measured
   value replaces Fluent's; section 4 gives the tokens of each surface
-  and section 8 maps every field of today's `Theme` to its token.
-  Left: the code. `workbook/theme.rs` is unchanged, and the views still
-  hold sizes and some colours of their own.
+  and section 8 maps every field of the old `Theme` to its token. Code:
+  `zcel/src/workbook/tokens.rs` holds the ramps, the type ramp, spacing,
+  radii, strokes, shadows, motion and the interface font's stacks;
+  `workbook/theme.rs` holds the colour tokens of section 2.3 in a light
+  and a dark `Theme`, chosen as before; the old colour names are gone,
+  and every view of `workbook/` reads the tokens surface by surface
+  (section 8.1 of the document says what each surface got). Tests in
+  the two modules hold both ramps, the type ramp, spacing, radii,
+  shadows and motion to the document, read the table of section 2.3 out
+  of `docs/design.md` and compare every token with it, check the
+  contrast of text tokens on their backgrounds (4.5 to 1 for body text),
+  and fail when a view makes an interface colour, a type size, a radius
+  or a shadow of its own
+  (`no_view_holds_a_colour_or_type_size_of_its_own`).
+  Left: the layout of each surface is as it was, so the heights of the
+  bars and of menu items, the widths of dialogs and of their label
+  columns, and the grid's metrics are still constants of their views,
+  not Excel's measured values; they change with the surfaces in F1 to
+  F3. Borders are one logical pixel, not hairlines of one device pixel.
+  Motion tokens exist and nothing uses them yet (F4). The dark danger
+  red is 4.16 to 1 on the dark `bg1`, under 4.5 (`docs/design.md` 2.3).
 - **S** ~~Fonts. Segoe UI Variable for the interface on Windows; decide
   the nearest system font on macOS and Linux. Aptos Narrow, the default
   cell font of new Excel files, is used when installed and never

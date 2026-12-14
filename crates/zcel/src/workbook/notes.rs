@@ -16,6 +16,7 @@ use super::{
     CONTEXT, Cancel, Confirm, FillSelection, LINE_H, MoveDown, MoveUp, SelectDown, SelectUp,
     TabNext, TabPrev, Workbook, colors,
 };
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
     zcel,
@@ -414,9 +415,9 @@ impl Workbook {
                     .w(px(MARK))
                     .h(px(MARK))
                     .bg(match (note.threaded, note.done) {
-                        (true, true) => colors::muted(),
+                        (true, true) => colors::fg3(),
                         (true, false) => colors::thread_mark(),
-                        (false, _) => colors::error(),
+                        (false, _) => colors::danger_fg(),
                     }),
             );
             let shown = note.shape.is_some_and(|b| b.visible) && !note.threaded;
@@ -439,10 +440,10 @@ impl Workbook {
                         .p_2()
                         .bg(colors::note_bg())
                         .border_1()
-                        .border_color(colors::header_border())
-                        .shadow_md()
-                        .text_xs()
-                        .text_color(colors::text())
+                        .border_color(colors::stroke1())
+                        .elevation(tokens::SHADOW8)
+                        .type_body()
+                        .text_color(colors::fg1())
                         .child(note_body(note, editing.filter(|_| card == Some(cell)))),
                 );
             }
@@ -511,9 +512,9 @@ impl Workbook {
             div()
                 .flex()
                 .flex_col()
-                .bg(colors::header_bg())
+                .bg(colors::bg4())
                 .border_b_1()
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .child(row),
         )
     }
@@ -587,12 +588,13 @@ impl Workbook {
                         .py_1()
                         .flex()
                         .flex_col()
-                        .bg(colors::surface())
+                        .bg(colors::bg1())
                         .border_1()
-                        .border_color(colors::header_border())
-                        .rounded_md()
-                        .shadow_lg()
-                        .text_sm()
+                        .border_color(colors::stroke_accessible())
+                        .radius_medium()
+                        .elevation(tokens::SHADOW16)
+                        .text_color(colors::fg1())
+                        .type_body()
                         .children(rows),
                 ),
             )),
@@ -606,7 +608,7 @@ impl Workbook {
         let content = if focused {
             self.text_view(Surface::Field(TextTarget::Note), LINE_H, window, cx)
         } else if buffer.text().is_empty() {
-            div().text_color(colors::muted()).child(format!(
+            div().text_color(colors::fg3()).child(format!(
                 "{} ({SAVE_KEYS} to save)",
                 self.notes.mode.placeholder()
             ))
@@ -632,12 +634,12 @@ impl Workbook {
             .when(self.notes.extra_lines() == 0, |d| d.items_center())
             .when(self.notes.extra_lines() > 0, |d| d.items_start().pt_1())
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if focused {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -699,13 +701,13 @@ fn note_body(note: &Note, editing: Option<usize>) -> Div {
     if note.threaded && note.done {
         body = body.child(
             div()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child(SharedString::from("Resolved")),
         );
     }
     let mark = |el: Div, i: usize| {
         el.when(editing == Some(i), |d| {
-            d.pl_1().border_l_2().border_color(colors::accent())
+            d.pl_1().border_l_2().border_color(colors::brand_stroke())
         })
     };
     body = body.child(mark(
@@ -717,7 +719,7 @@ fn note_body(note: &Note, editing: Option<usize>) -> Div {
             div()
                 .pt_1()
                 .border_t_1()
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .child(mark(
                     entry(reply.author.as_deref(), reply.date.as_deref(), &reply.text),
                     i + 1,
@@ -743,11 +745,7 @@ fn entry(author: Option<&str>, date: Option<&str>, text: &str) -> Div {
     let mut el = div().flex().flex_col();
     let heading = heading(author, date);
     if let Some(heading) = heading {
-        el = el.child(
-            div()
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(SharedString::from(heading)),
-        );
+        el = el.child(div().semibold().child(SharedString::from(heading)));
     }
     for line in text.lines() {
         el = el.child(div().child(SharedString::from(line.to_owned())));

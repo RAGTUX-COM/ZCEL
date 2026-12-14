@@ -20,6 +20,7 @@ use super::{
     Workbook, colors, conditional, edit_ranges, filter, find, links, rich, styling,
 };
 use crate::state::GridState;
+use crate::workbook::tokens;
 
 /// A piece of text the user can type into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -559,6 +560,9 @@ impl Workbook {
             Surface::Field(_) => Vec::new(),
         };
         let runs = self.drawn_runs(surface);
+        // An entry in the cell is on the sheet, which keeps its own
+        // colours in both themes.
+        let on_sheet = surface == Surface::Cell;
         let marked = self.marked.clone().filter(|m| {
             focused
                 && m.end <= text.len()
@@ -594,7 +598,7 @@ impl Workbook {
             for pair in cuts.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 if cursor == Some(a) {
-                    row = row.child(caret(line_h));
+                    row = row.child(caret(line_h, on_sheet));
                 }
                 let selected = selection
                     .as_ref()
@@ -610,7 +614,13 @@ impl Workbook {
                     None => div(),
                 };
                 let span = span
-                    .when(selected, |d| d.bg(colors::text_selection()))
+                    .when(selected, |d| {
+                        d.bg(if on_sheet {
+                            colors::cell_text_selection()
+                        } else {
+                            colors::text_selection()
+                        })
+                    })
                     .when(composing, |d| d.text_decoration_1())
                     .when_some(color, |d, c| d.text_color(c))
                     .child(SharedString::from(
@@ -626,7 +636,7 @@ impl Workbook {
                 row = row.child(span);
             }
             if cursor == Some(end) {
-                row = row.child(caret(line_h));
+                row = row.child(caret(line_h, on_sheet));
             }
             lines = lines.child(row);
             start = end + 1;
@@ -813,12 +823,16 @@ fn shape(window: &Window, layout: &TextLayout, line: &str) -> gpui::ShapedLine {
 }
 
 /// The caret: a thin bar as tall as a line of text.
-fn caret(line_h: f32) -> Div {
+fn caret(line_h: f32, on_sheet: bool) -> Div {
     div()
         .flex_none()
-        .w(px(1.))
+        .w(px(tokens::STROKE_THIN))
         .h(px(line_h - 4.))
-        .bg(colors::text())
+        .bg(if on_sheet {
+            colors::cell_text()
+        } else {
+            colors::fg1()
+        })
 }
 
 impl EntityInputHandler for Workbook {

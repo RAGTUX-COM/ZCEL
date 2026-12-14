@@ -8,6 +8,7 @@ use gpui::{
 use zcel_core::{CellRange, Color, SheetId, SortKey};
 
 use super::{Cancel, Confirm, Workbook, colors, dialog};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SortDialog]);
 
@@ -197,13 +198,13 @@ impl Workbook {
                 on = on.child(
                     div()
                         .size(px(18.))
-                        .rounded_sm()
+                        .radius_medium()
                         .bg(super::styling::color(color))
                         .border_2()
                         .border_color(if chosen {
-                            colors::accent()
+                            colors::stroke_focus()
                         } else {
-                            colors::header_border()
+                            colors::stroke_control()
                         })
                         .cursor_pointer()
                         .on_mouse_down(
@@ -226,8 +227,8 @@ impl Workbook {
                     .id(("sort-level", i))
                     .p_2()
                     .border_1()
-                    .border_color(colors::header_border())
-                    .rounded_md()
+                    .border_color(colors::stroke_control())
+                    .radius_medium()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -236,7 +237,7 @@ impl Workbook {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(div().text_color(colors::muted()).child(if i == 0 {
+                            .child(div().text_color(colors::fg3()).child(if i == 0 {
                                 "Sort by"
                             } else {
                                 "Then by"
@@ -250,7 +251,7 @@ impl Workbook {
                             .items_center()
                             .gap_3()
                             .child(dialog::group("Order", order))
-                            .child(div().text_color(colors::muted()).child("Sort on"))
+                            .child(div().text_color(colors::fg3()).child("Sort on"))
                             .child(on),
                     ),
             );
@@ -297,7 +298,7 @@ impl Workbook {
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!("Sorting {range}"))),
             )
             .child(div().mt_2().child(levels))
@@ -305,7 +306,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)

@@ -24,6 +24,7 @@ use super::document::Notice;
 use super::styling::{color, styled_text};
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors};
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
     zcel,
@@ -840,13 +841,13 @@ impl Workbook {
             .items_center()
             .gap_1()
             .px_2()
-            .bg(colors::header_bg())
+            .bg(colors::bg4())
             .border_b_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .child(
                 div()
                     .pr_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .whitespace_nowrap()
                     .child(pending.label()),
             );
@@ -855,7 +856,7 @@ impl Workbook {
         }
         if pending.fields() > 1 {
             row = row
-                .child(div().px_1().text_color(colors::muted()).child("and"))
+                .child(div().px_1().text_color(colors::fg3()).child("and"))
                 .child(self.render_rule_field(Field::Second, FIELD_W, window, cx));
         }
         if pending == Pending::Dates {
@@ -871,18 +872,18 @@ impl Workbook {
         format.apply(&mut sample);
         let swatch = styled_text(div(), &sample)
             .px_2()
-            .py(px(2.))
-            .rounded_sm()
+            .py_0p5()
+            .radius_medium()
             .border_1()
             .border_color(
                 sample
                     .borders
                     .top
                     .and_then(|b| b.color)
-                    .map_or(colors::header_border(), color),
+                    .map_or(colors::stroke_control(), color),
             )
-            .bg(sample.fill.map_or(colors::surface(), color))
-            .text_xs()
+            .bg(sample.fill.map_or(colors::bg1(), color))
+            .type_body()
             .whitespace_nowrap()
             .child(if custom {
                 "Custom format"
@@ -902,7 +903,7 @@ impl Workbook {
             );
         let stop = self.conditional.stop_if_true;
         Some(
-            row.child(div().px_1().text_color(colors::muted()).child("with"))
+            row.child(div().px_1().text_color(colors::fg3()).child("with"))
                 .child(swatch)
                 .child(
                     self.bar_button("Stop if true", cx, |this, _, cx| {
@@ -910,9 +911,9 @@ impl Workbook {
                         cx.notify();
                     })
                     .when(stop, |d| {
-                        d.bg(colors::header_active_bg())
-                            .border_color(colors::accent())
-                            .text_color(colors::accent())
+                        d.bg(colors::bg1_selected())
+                            .border_color(colors::stroke_accessible())
+                            .text_color(colors::brand_fg())
                     }),
                 )
                 .child(self.bar_button("Format\u{2026}", cx, Self::choose_rule_format))
@@ -939,16 +940,16 @@ impl Workbook {
     ) -> Div {
         div()
             .px_2()
-            .py(px(2.))
-            .rounded_sm()
+            .py_0p5()
+            .radius_medium()
             .border_1()
-            .border_color(colors::header_border())
-            .bg(colors::surface())
+            .border_color(colors::stroke_control())
+            .bg(colors::bg1())
             .whitespace_nowrap()
-            .text_xs()
+            .type_body()
             .child(label.into())
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -989,12 +990,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if focused {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -1061,8 +1062,8 @@ impl Workbook {
             .items_center()
             .justify_center()
             .border_1()
-            .border_color(colors::header_border())
-            .text_xs();
+            .border_color(colors::stroke1())
+            .type_body();
         match &rule.rule {
             Rule::ColorScale(points) => swatch.children(
                 points
@@ -1073,7 +1074,7 @@ impl Workbook {
                 div()
                     .w(px(60.))
                     .h(px(12.))
-                    .ml(px(2.))
+                    .ml_0p5()
                     .bg(color(bar.color))
                     .opacity(0.8),
             ),
@@ -1107,15 +1108,14 @@ impl Workbook {
         let small = |label: &'static str, enabled: bool| {
             div()
                 .px_1()
-                .rounded_sm()
+                .radius_medium()
                 .border_1()
-                .border_color(colors::header_border())
-                .text_xs()
+                .border_color(colors::stroke_control())
+                .type_body()
                 .child(label)
-                .when(!enabled, |d| d.opacity(0.4))
+                .when(!enabled, |d| d.text_color(colors::fg_disabled()))
                 .when(enabled, |d| {
-                    d.cursor_pointer()
-                        .hover(|d| d.bg(colors::header_active_bg()))
+                    d.cursor_pointer().hover(|d| d.bg(colors::bg1_hover()))
                 })
         };
         let mut list = Vec::with_capacity(count);
@@ -1137,7 +1137,7 @@ impl Workbook {
                         .w(px(110.))
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_color(colors::muted())
+                        .text_color(colors::fg3())
                         .child(SharedString::from(rule.ranges_text())),
                 )
                 .child(Self::rule_swatch(rule))
@@ -1164,7 +1164,7 @@ impl Workbook {
                         if stop { "Stop \u{2713}" } else { "Stop" },
                         rule.rule.has_format(),
                     )
-                    .when(stop, |d| d.text_color(colors::accent()))
+                    .when(stop, |d| d.text_color(colors::brand_fg()))
                     .when(rule.rule.has_format(), |d| {
                         d.on_mouse_down(
                             MouseButton::Left,
@@ -1199,7 +1199,7 @@ impl Workbook {
         let empty = (count == 0).then(|| {
             div()
                 .p_3()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child("This sheet has no conditional formatting rules.")
         });
         let close = |this: &mut Self, cx: &mut Context<Self>| {
@@ -1209,12 +1209,12 @@ impl Workbook {
         let footer_button = |label: &'static str| {
             div()
                 .px_3()
-                .py(px(2.))
-                .rounded_sm()
+                .py_0p5()
+                .radius_medium()
                 .border_1()
-                .border_color(colors::header_border())
+                .border_color(colors::stroke_control())
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(label)
         };
         let panel = div()
@@ -1224,11 +1224,13 @@ impl Workbook {
             .w(px(PANEL_W))
             .flex()
             .flex_col()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
-            .border_color(colors::header_border())
-            .rounded_md()
-            .shadow_lg()
+            .border_color(colors::stroke_accessible())
+            .radius_medium()
+            .elevation(tokens::SHADOW16)
+            .type_body()
+            .text_color(colors::fg1())
             .occlude()
             .child(
                 div()
@@ -1236,9 +1238,9 @@ impl Workbook {
                     .py_1()
                     .flex()
                     .justify_between()
-                    .bg(colors::header_bg())
+                    .bg(colors::bg4())
                     .border_b_1()
-                    .border_color(colors::header_border())
+                    .border_color(colors::stroke1())
                     .child(SharedString::from(format!(
                         "Conditional formatting rules for {sheet} (first rule first)"
                     ))),
