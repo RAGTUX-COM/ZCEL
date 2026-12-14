@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 490 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 500 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (55)
 - [Date & Time](#date--time) (25)
@@ -10,7 +10,7 @@ zcel evaluates the 490 worksheet functions below, grouped by category as Excel's
 - [Statistical](#statistical) (107)
 - [Lookup & Reference](#lookup--reference) (39)
 - [Database](#database) (12)
-- [Text](#text) (36)
+- [Text](#text) (46)
 - [Logical](#logical) (19)
 - [Information](#information) (21)
 - [Engineering](#engineering) (54)
@@ -371,28 +371,38 @@ zcel evaluates the 490 worksheet functions below, grouped by category as Excel's
 | Function | Arguments | Description |
 | --- | --- | --- |
 | `ARRAYTOTEXT` | array, [format] | An array turned into one piece of text. |
+| `ASC` | text | Text as it is; Excel narrows full-width characters only in a double-byte language. |
 | `CHAR` | number | The character with a given code number. |
 | `CLEAN` | text | Text with its non-printing characters removed. |
 | `CODE` | text | The code number of the first character of text. |
 | `CONCAT` | text1, [text2], … | Joins the text of values and ranges. |
 | `CONCATENATE` | text1, [text2], … | Joins text items into one. |
+| `DBCS` | text | Text as it is; Excel widens half-width characters only in a double-byte language. |
 | `DOLLAR` | number, [decimals] | A number formatted as currency text. |
 | `EXACT` | text1, text2 | TRUE when two texts are the same, case included. |
 | `FIND` | find\_text, within\_text, [start\_num] | Where one text starts inside another, case-sensitive. |
+| `FINDB` | find\_text, within\_text, [start\_num] | Position of one text within another, case-sensitive, counted in bytes. |
 | `FIXED` | number, [decimals], [no\_commas] | A number formatted as text with a fixed number of decimals. |
 | `LEFT` | text, [num\_chars] | The first characters of text. |
+| `LEFTB` | text, [num\_bytes] | First characters of text; a character is one byte outside double-byte languages. |
 | `LEN` | text | The number of characters in text. |
+| `LENB` | text | Number of bytes in text; a character is one outside double-byte languages. |
 | `LOWER` | text | Text in lower case. |
 | `MID` | text, start\_num, num\_chars | Characters from the middle of text. |
+| `MIDB` | text, start\_num, num\_bytes | Characters from the middle of text, by byte position and count. |
 | `NUMBERVALUE` | text, [decimal\_separator], [group\_separator] | Converts text to a number, with the given separators. |
+| `PHONETIC` | reference | Furigana of a cell's text; #N/A where the cell has none. |
 | `PROPER` | text | Text with the first letter of each word in capitals. |
 | `REGEXEXTRACT` | text, pattern, [return\_mode], [case\_sensitivity] | The text that matches a regular expression. |
 | `REGEXREPLACE` | text, pattern, replacement, [occurrence], [case\_sensitivity] | Text with the matches of a regular expression replaced. |
 | `REGEXTEST` | text, pattern, [case\_sensitivity] | TRUE when text matches a regular expression. |
 | `REPLACE` | old\_text, start\_num, num\_chars, new\_text | Text with characters at a position replaced. |
+| `REPLACEB` | old\_text, start\_num, num\_bytes, new\_text | Replaces part of text, by byte position and count, with other text. |
 | `REPT` | text, number\_times | Text repeated a number of times. |
 | `RIGHT` | text, [num\_chars] | The last characters of text. |
+| `RIGHTB` | text, [num\_bytes] | Last characters of text; a character is one byte outside double-byte languages. |
 | `SEARCH` | find\_text, within\_text, [start\_num] | Where one text starts inside another, ignoring case and allowing wildcards. |
+| `SEARCHB` | find\_text, within\_text, [start\_num] | Position of one text within another, ignoring case, counted in bytes. |
 | `SUBSTITUTE` | text, old\_text, new\_text, [instance\_num] | Text with occurrences of one text replaced by another. |
 | `T` | value | The value when it is text, otherwise empty text. |
 | `TEXT` | value, format\_text | A value formatted as text with a format code. |

@@ -220,6 +220,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "An array turned into one piece of text.",
     ),
     f(
+        "ASC",
+        Text,
+        "text",
+        "Text as it is; Excel narrows full-width characters only in a double-byte language.",
+    ),
+    f(
         "ASIN",
         MathTrig,
         "number",
@@ -784,6 +790,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Depreciation for a period by the fixed-declining-balance method.",
     ),
     f(
+        "DBCS",
+        Text,
+        "text",
+        "Text as it is; Excel widens half-width characters only in a double-byte language.",
+    ),
+    f(
         "DCOUNT",
         Database,
         "database, field, criteria",
@@ -1074,6 +1086,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Text,
         "find_text, within_text, [start_num]",
         "Where one text starts inside another, case-sensitive.",
+    ),
+    f(
+        "FINDB",
+        Text,
+        "find_text, within_text, [start_num]",
+        "Position of one text within another, case-sensitive, counted in bytes.",
     ),
     f(
         "FINV",
@@ -1620,7 +1638,19 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "text, [num_chars]",
         "The first characters of text.",
     ),
+    f(
+        "LEFTB",
+        Text,
+        "text, [num_bytes]",
+        "First characters of text; a character is one byte outside double-byte languages.",
+    ),
     f("LEN", Text, "text", "The number of characters in text."),
+    f(
+        "LENB",
+        Text,
+        "text",
+        "Number of bytes in text; a character is one outside double-byte languages.",
+    ),
     f(
         "LET",
         Logical,
@@ -1747,6 +1777,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Text,
         "text, start_num, num_chars",
         "Characters from the middle of text.",
+    ),
+    f(
+        "MIDB",
+        Text,
+        "text, start_num, num_bytes",
+        "Characters from the middle of text, by byte position and count.",
     ),
     f(
         "MIN",
@@ -2075,6 +2111,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "x",
         "The density of the standard normal distribution.",
     ),
+    f(
+        "PHONETIC",
+        Text,
+        "reference",
+        "Furigana of a cell's text; #N/A where the cell has none.",
+    ),
     f("PI", MathTrig, "", "The value of pi."),
     f(
         "PIVOTBY",
@@ -2253,6 +2295,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Text with characters at a position replaced.",
     ),
     f(
+        "REPLACEB",
+        Text,
+        "old_text, start_num, num_bytes, new_text",
+        "Replaces part of text, by byte position and count, with other text.",
+    ),
+    f(
         "REPT",
         Text,
         "text, number_times",
@@ -2263,6 +2311,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Text,
         "text, [num_chars]",
         "The last characters of text.",
+    ),
+    f(
+        "RIGHTB",
+        Text,
+        "text, [num_bytes]",
+        "Last characters of text; a character is one byte outside double-byte languages.",
     ),
     f(
         "ROMAN",
@@ -2323,6 +2377,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         Text,
         "find_text, within_text, [start_num]",
         "Where one text starts inside another, ignoring case and allowing wildcards.",
+    ),
+    f(
+        "SEARCHB",
+        Text,
+        "find_text, within_text, [start_num]",
+        "Position of one text within another, ignoring case, counted in bytes.",
     ),
     f(
         "SEC",

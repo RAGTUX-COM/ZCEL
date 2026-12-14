@@ -5011,11 +5011,31 @@ need has its API in `zcel_core`, tested without a window.
   numbers. The engine part (the text) comes first. Done when every
   formula of the corpus written in R1C1 is what Excel's `FormulaR1C1`
   gives, and reads back to the same formula.
-- **M** Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
+- **M** ~~Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
   RIGHTB, FINDB, SEARCHB and REPLACEB, with the byte rule following the
   default editing language as Excel's does. Done when Excel's results in
   English match, and the double-byte results are checked on an Excel
-  with a Japanese editing language or recorded as unchecked.
+  with a Japanese editing language or recorded as unchecked.~~ Done
+  2026-12-14 for Excel in English: ten functions
+  (`formula/eval/dbcs.rs`), agreeing with 857 of the 859 cases Excel
+  computed (`function-cases/double-byte.txt`,
+  `double_byte_text_functions_agree_with_excel`). What Excel in English
+  does: ASC and DBCS return their text unchanged, full-width and
+  half-width alike; PHONETIC is `#N/A` for every reference; JIS is not
+  a function (`#NAME?`), so zcel has none; LEFTB and RIGHTB count whole
+  characters, and LENB, MIDB, REPLACEB, FINDB and SEARCHB count UTF-16
+  code units, so a character outside the Basic Multilingual Plane is
+  two in them (LENB of an emoji is 2 where LEN is 1) and MIDB can cut
+  one in half, which shows as U+FFFD. FINDB finds empty text just past
+  the end and SEARCHB does not; a position or count of 2,147,483,648
+  or more is `#VALUE!` in MIDB and REPLACEB. The two cases that differ:
+  Excel refuses to enter PHONETIC with a constant instead of a
+  reference, and zcel enters it and shows `#N/A`. Left: the
+  double-byte behaviour (two bytes for a full-width character, width
+  conversion in ASC, DBCS and JIS, furigana from PHONETIC) is not
+  built and not checked: it needs an Excel whose default language is
+  Japanese, Chinese or Korean, which this machine's is not, and zcel
+  has no such setting yet.
 - **M** BAHTTEXT, the ten Thai functions (THAIDIGIT, THAIYEAR,
   ROUNDBAHTUP and the others) and USDOLLAR. Done when they match the
   values Excel gives.

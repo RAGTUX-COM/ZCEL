@@ -368,6 +368,9 @@ ordinary code changes meet the optimised build before a tag.
 - BESSELJ, BESSELY, BESSELI and BESSELK, by the approximations Excel
   uses, so that they give Excel's digits (about eight of them are
   right in both).
+- The double-byte text functions ASC, DBCS, PHONETIC, LENB, LEFTB,
+  RIGHTB, MIDB, REPLACEB, FINDB and SEARCHB, as Excel computes them
+  where no double-byte language is the default.
 - The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
   ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
   for the code points Unicode sets aside as noncharacters, as Excel

@@ -127,6 +127,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   previous calculation left in memory. The Bessel functions are
   computed the way Excel computes them and share its accuracy: about
   eight digits, five for BESSELJ of order 1 between 8 and 30.
+- **Double-byte text functions.** LENB, LEFTB, RIGHTB, MIDB, REPLACEB,
+  FINDB and SEARCHB count a character as one byte, ASC and DBCS return
+  their text unchanged and PHONETIC is `#N/A`, as in an Excel whose
+  default language is not Japanese, Chinese or Korean. A workbook made
+  where one of those is the default counts two bytes for a full-width
+  character, converts widths, and reads furigana; zcel does not, and
+  has no JIS function. PHONETIC given a constant is entered and shows
+  `#N/A`, where Excel refuses the formula.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,

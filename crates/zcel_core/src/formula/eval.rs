@@ -18,6 +18,7 @@ mod bessel;
 mod criteria;
 mod database;
 mod dates;
+mod dbcs;
 mod distributions;
 mod dynamic;
 mod engineering;
@@ -1323,6 +1324,10 @@ impl Eval<'_> {
             | "PERMUTATIONA" | "ROMAN" | "ARABIC" | "BASE" | "DECIMAL" => {
                 return self.math(name, args);
             }
+            "ASC" | "DBCS" | "PHONETIC" | "LENB" | "LEFTB" | "RIGHTB" | "MIDB" | "REPLACEB"
+            | "FINDB" | "SEARCHB" => {
+                return self.double_byte(name, args);
+            }
             "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
             | "ENCODEURL" | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT"
             | "ARRAYTOTEXT" => {
@@ -1870,6 +1875,8 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
         | "ODDLPRICE" | "ODDLYIELD" => true,
         "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" => true,
+        "ASC" | "DBCS" | "LENB" | "LEFTB" | "RIGHTB" | "MIDB" | "REPLACEB" | "FINDB"
+        | "SEARCHB" => true,
         "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,
         "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
         | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"

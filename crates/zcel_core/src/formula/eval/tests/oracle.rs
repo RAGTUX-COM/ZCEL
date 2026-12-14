@@ -179,3 +179,11 @@ fn bessel_functions_agree_with_excel() {
     let n = run(include_str!("oracle/bessel-zeros.txt"), Close::USUAL, &[]);
     assert!(n >= 500, "{n} cases");
 }
+
+#[test]
+fn double_byte_text_functions_agree_with_excel() {
+    let reason = "Excel refuses a formula whose PHONETIC is not given a reference";
+    let known = [("PHONETIC(\"abc\")", reason), ("PHONETIC(1)", reason)];
+    let n = run(include_str!("oracle/double-byte.txt"), Close::USUAL, &known);
+    assert!(n >= 850, "{n} cases");
+}

@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 391 of 490 functions have a localised name.
+/// de: 398 of 500 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -160,6 +160,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("FALSE", "FALSCH"),
     ("FDIST", "FVERT"),
     ("FIND", "FINDEN"),
+    ("FINDB", "FINDENB"),
     ("FIXED", "FEST"),
     ("FLOOR", "UNTERGRENZE"),
     ("FLOOR.MATH", "UNTERGRENZE.MATHEMATIK"),
@@ -225,7 +226,9 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("LARGE", "KGRÖSSTE"),
     ("LCM", "KGV"),
     ("LEFT", "LINKS"),
+    ("LEFTB", "LINKSB"),
     ("LEN", "LÄNGE"),
+    ("LENB", "LÄNGEB"),
     ("LINEST", "RGP"),
     ("LOGEST", "RKP"),
     ("LOGNORM.DIST", "LOGNORM.VERT"),
@@ -238,6 +241,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("MDETERM", "MDET"),
     ("MDURATION", "MLAUFZEIT"),
     ("MID", "TEIL"),
+    ("MIDB", "TEILB"),
     ("MINIFS", "MINWENNS"),
     ("MINVERSE", "MINV"),
     ("MIRR", "QIKV"),
@@ -307,8 +311,10 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("RECEIVED", "AUSZAHLUNG"),
     ("REDUCE", "REDUZIEREN"),
     ("REPLACE", "ERSETZEN"),
+    ("REPLACEB", "ERSETZENB"),
     ("REPT", "WIEDERHOLEN"),
     ("RIGHT", "RECHTS"),
+    ("RIGHTB", "RECHTSB"),
     ("ROMAN", "RÖMISCH"),
     ("ROUND", "RUNDEN"),
     ("ROUNDDOWN", "ABRUNDEN"),
@@ -318,6 +324,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("RRI", "ZGZ"),
     ("RSQ", "BESTIMMTHEITSMASS"),
     ("SEARCH", "SUCHEN"),
+    ("SEARCHB", "SUCHENB"),
     ("SECH", "SECHYP"),
     ("SECOND", "SEKUNDE"),
     ("SEQUENCE", "SEQUENZ"),
@@ -412,7 +419,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 378 of 490 functions have a localised name.
+/// fr: 385 of 500 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -527,6 +534,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("FDIST", "LOIF"),
     ("FILTER", "FILTRE"),
     ("FIND", "TROUVE"),
+    ("FINDB", "TROUVEB"),
     ("FINV", "INVERSELOIF"),
     ("FISHERINV", "FISHER.INVERSE"),
     ("FIXED", "CTXT"),
@@ -612,7 +620,9 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("LARGE", "GRANDE.VALEUR"),
     ("LCM", "PPCM"),
     ("LEFT", "GAUCHE"),
+    ("LEFTB", "GAUCHEB"),
     ("LEN", "NBCAR"),
+    ("LENB", "NBCARB"),
     ("LINEST", "DROITEREG"),
     ("LOGEST", "LOGREG"),
     ("LOGINV", "LOI.LOGNORMALE.INVERSE"),
@@ -628,6 +638,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("MDURATION", "DUREE.MODIFIEE"),
     ("MEDIAN", "MEDIANE"),
     ("MID", "STXT"),
+    ("MIDB", "STXTB"),
     ("MINIFS", "MIN.SI.ENS"),
     ("MINVERSE", "INVERSEMAT"),
     ("MIRR", "TRIM"),
@@ -697,7 +708,9 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("RECEIVED", "VALEUR.NOMINALE"),
     ("REDUCE", "REDUIRE"),
     ("REPLACE", "REMPLACER"),
+    ("REPLACEB", "REMPLACERB"),
     ("RIGHT", "DROITE"),
+    ("RIGHTB", "DROITEB"),
     ("ROMAN", "ROMAIN"),
     ("ROUND", "ARRONDI"),
     ("ROUNDDOWN", "ARRONDI.INF"),
@@ -707,6 +720,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("RRI", "RENTINVEST"),
     ("RSQ", "COEFFICIENT.DETERMINATION"),
     ("SEARCH", "CHERCHE"),
+    ("SEARCHB", "CHERCHEB"),
     ("SECOND", "SECONDE"),
     ("SERIESSUM", "SOMME.SERIES"),
     ("SHEET", "FEUILLE"),
@@ -794,7 +808,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 403 of 490 functions have a localised name.
+/// es: 410 of 500 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
@@ -924,6 +938,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("FDIST", "DISTR.F"),
     ("FILTER", "FILTRAR"),
     ("FIND", "ENCONTRAR"),
+    ("FINDB", "ENCONTRARB"),
     ("FINV", "DISTR.F.INV"),
     ("FISHERINV", "PRUEBA.FISHER.INV"),
     ("FIXED", "FIJO"),
@@ -1011,7 +1026,9 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("LARGE", "K.ESIMO.MAYOR"),
     ("LCM", "M.C.M"),
     ("LEFT", "IZQUIERDA"),
+    ("LEFTB", "IZQUIERDAB"),
     ("LEN", "LARGO"),
+    ("LENB", "LARGOB"),
     ("LINEST", "ESTIMACION.LINEAL"),
     ("LOGEST", "ESTIMACION.LOGARITMICA"),
     ("LOGINV", "INV.LOG"),
@@ -1025,6 +1042,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("MDURATION", "DURACION.MODIF"),
     ("MEDIAN", "MEDIANA"),
     ("MID", "EXTRAE"),
+    ("MIDB", "EXTRAEB"),
     ("MINIFS", "MIN.SI.CONJUNTO"),
     ("MINUTE", "MINUTO"),
     ("MINVERSE", "MINVERSA"),
@@ -1097,8 +1115,10 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("RATE", "TASA"),
     ("RECEIVED", "CANTIDAD.RECIBIDA"),
     ("REPLACE", "REEMPLAZAR"),
+    ("REPLACEB", "REEMPLAZARB"),
     ("REPT", "REPETIR"),
     ("RIGHT", "DERECHA"),
+    ("RIGHTB", "DERECHAB"),
     ("ROMAN", "ROMANO"),
     ("ROUND", "REDONDEAR"),
     ("ROUNDDOWN", "REDONDEAR.MENOS"),
@@ -1108,6 +1128,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("RRI", "INT.RENDIMIENTO"),
     ("RSQ", "COEFICIENTE.R2"),
     ("SEARCH", "HALLAR"),
+    ("SEARCHB", "HALLARB"),
     ("SECOND", "SEGUNDO"),
     ("SEQUENCE", "SECUENCIA"),
     ("SERIESSUM", "SUMA.SERIES"),
@@ -1201,7 +1222,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 433 of 490 functions have a localised name.
+/// it: 440 of 500 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1351,6 +1372,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("FDIST", "DISTRIBF"),
     ("FILTER", "FILTRO"),
     ("FIND", "TROVA"),
+    ("FINDB", "TROVA.B"),
     ("FINV", "INVF"),
     ("FISHERINV", "INV.FISHER"),
     ("FIXED", "FISSO"),
@@ -1437,7 +1459,9 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("LARGE", "GRANDE"),
     ("LCM", "MCM"),
     ("LEFT", "SINISTRA"),
+    ("LEFTB", "SINISTRA.B"),
     ("LEN", "LUNGHEZZA"),
+    ("LENB", "LUNGH.B"),
     ("LINEST", "REGR.LIN"),
     ("LOGEST", "REGR.LOG"),
     ("LOGINV", "INV.LOGNORM"),
@@ -1453,6 +1477,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("MDURATION", "DURATA.M"),
     ("MEDIAN", "MEDIANA"),
     ("MID", "STRINGA.ESTRAI"),
+    ("MIDB", "STRINGA.ESTRAI.B"),
     ("MINA", "MIN.VALORI"),
     ("MINIFS", "MIN.PIÙ.SE"),
     ("MINUTE", "MINUTO"),
@@ -1531,8 +1556,10 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("RATE", "TASSO"),
     ("RECEIVED", "RICEV.SCAD"),
     ("REPLACE", "RIMPIAZZA"),
+    ("REPLACEB", "SOSTITUISCI.B"),
     ("REPT", "RIPETI"),
     ("RIGHT", "DESTRA"),
+    ("RIGHTB", "DESTRA.B"),
     ("ROMAN", "ROMANO"),
     ("ROUND", "ARROTONDA"),
     ("ROUNDDOWN", "ARROTONDA.PER.DIF"),
@@ -1542,6 +1569,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("RRI", "INT.RENDIMENTO"),
     ("RSQ", "RQ"),
     ("SEARCH", "RICERCA"),
+    ("SEARCHB", "CERCA.B"),
     ("SECOND", "SECONDO"),
     ("SEQUENCE", "SEQUENZA"),
     ("SERIESSUM", "SOMMA.SERIE"),
@@ -1638,7 +1666,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 392 of 490 functions have a localised name.
+/// nl: 399 of 500 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -1777,6 +1805,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("FALSE", "ONWAAR"),
     ("FDIST", "F.VERDELING"),
     ("FIND", "VIND.ALLES"),
+    ("FINDB", "VIND.ALLES.B"),
     ("FINV", "F.INVERSE"),
     ("FISHERINV", "FISHER.INV"),
     ("FIXED", "VAST"),
@@ -1861,7 +1890,9 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("LARGE", "GROOTSTE"),
     ("LCM", "KGV"),
     ("LEFT", "LINKS"),
+    ("LEFTB", "LINKSB"),
     ("LEN", "LENGTE"),
+    ("LENB", "LENGTEB"),
     ("LINEST", "LIJNSCH"),
     ("LOGEST", "LOGSCH"),
     ("LOGINV", "LOG.NORM.INV"),
@@ -1875,6 +1906,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("MDURATION", "AANG.DUUR"),
     ("MEDIAN", "MEDIAAN"),
     ("MID", "DEEL"),
+    ("MIDB", "DEELB"),
     ("MINIFS", "MIN.ALS.VOORWAARDEN"),
     ("MINUTE", "MINUUT"),
     ("MINVERSE", "INVERSEMAT"),
@@ -1947,8 +1979,10 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("RATE", "RENTE"),
     ("RECEIVED", "OPBRENGST"),
     ("REPLACE", "VERVANGEN"),
+    ("REPLACEB", "VERVANGENB"),
     ("REPT", "HERHALING"),
     ("RIGHT", "RECHTS"),
+    ("RIGHTB", "RECHTSB"),
     ("ROMAN", "ROMEINS"),
     ("ROUND", "AFRONDEN"),
     ("ROUNDDOWN", "AFRONDEN.NAAR.BENEDEN"),
@@ -1957,6 +1991,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ROWS", "RIJEN"),
     ("RSQ", "R.KWADRAAT"),
     ("SEARCH", "VIND.SPEC"),
+    ("SEARCHB", "VIND.SPEC.B"),
     ("SECOND", "SECONDE"),
     ("SEQUENCE", "REEKS"),
     ("SERIESSUM", "SOM.MACHTREEKS"),
@@ -2034,7 +2069,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 371 of 490 functions have a localised name.
+/// pt: 378 of 500 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2160,6 +2195,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("FALSE", "FALSO"),
     ("FDIST", "DISTF"),
     ("FIND", "LOCALIZAR"),
+    ("FINDB", "LOCALIZARB"),
     ("FINV", "INVF"),
     ("FIXED", "FIXA"),
     ("FLOOR", "ARRED.DEFEITO"),
@@ -2231,7 +2267,9 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("LARGE", "MAIOR"),
     ("LCM", "MMC"),
     ("LEFT", "ESQUERDA"),
+    ("LEFTB", "ESQUERDAB"),
     ("LEN", "NÚM.CARACT"),
+    ("LENB", "NÚM.CARACTB"),
     ("LINEST", "PROJ.LIN"),
     ("LOGEST", "PROJ.LOG"),
     ("LOGINV", "INVLOG"),
@@ -2248,6 +2286,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("MDURATION", "MDURAÇÃO"),
     ("MEDIAN", "MED"),
     ("MID", "EXT.TEXTO"),
+    ("MIDB", "EXT.TEXTOB"),
     ("MIN", "MÍNIMO"),
     ("MINA", "MÍNIMOA"),
     ("MINIFS", "MÍNIMO.SE.S"),
@@ -2322,7 +2361,9 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("RATE", "TAXA"),
     ("RECEIVED", "RECEBER"),
     ("REPLACE", "SUBSTITUIR"),
+    ("REPLACEB", "SUBSTITUIRB"),
     ("RIGHT", "DIREITA"),
+    ("RIGHTB", "DIREITAB"),
     ("ROMAN", "ROMANO"),
     ("ROUND", "ARRED"),
     ("ROUNDDOWN", "ARRED.PARA.BAIXO"),
@@ -2331,6 +2372,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ROWS", "LINS"),
     ("RSQ", "RQUAD"),
     ("SEARCH", "PROCURAR"),
+    ("SEARCHB", "PROCURARB"),
     ("SECOND", "SEGUNDO"),
     ("SERIESSUM", "SOMASÉRIE"),
     ("SHEET", "FOL"),
@@ -2409,7 +2451,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 402 of 490 functions have a localised name.
+/// pt-BR: 409 of 500 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2543,6 +2585,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("FDIST", "DISTF"),
     ("FILTER", "FILTRO"),
     ("FIND", "PROCURAR"),
+    ("FINDB", "PROCURARB"),
     ("FINV", "INVF"),
     ("FIXED", "DEF.NÚM.DEC"),
     ("FLOOR", "ARREDMULTB"),
@@ -2617,7 +2660,9 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("LARGE", "MAIOR"),
     ("LCM", "MMC"),
     ("LEFT", "ESQUERDA"),
+    ("LEFTB", "ESQUERDAB"),
     ("LEN", "NÚM.CARACT"),
+    ("LENB", "NÚM.CARACTB"),
     ("LINEST", "PROJ.LIN"),
     ("LOGEST", "PROJ.LOG"),
     ("LOGINV", "INVLOG"),
@@ -2636,6 +2681,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("MDURATION", "MDURAÇÃO"),
     ("MEDIAN", "MED"),
     ("MID", "EXT.TEXTO"),
+    ("MIDB", "EXT.TEXTOB"),
     ("MIN", "MÍNIMO"),
     ("MINA", "MÍNIMOA"),
     ("MINIFS", "MÍNIMOSES"),
@@ -2711,7 +2757,9 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("RECEIVED", "RECEBER"),
     ("REDUCE", "REDUZIR"),
     ("REPLACE", "MUDAR"),
+    ("REPLACEB", "SUBSTITUIRB"),
     ("RIGHT", "DIREITA"),
+    ("RIGHTB", "DIREITAB"),
     ("ROMAN", "ROMANO"),
     ("ROUND", "ARRED"),
     ("ROUNDDOWN", "ARREDONDAR.PARA.BAIXO"),
@@ -2722,6 +2770,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("RSQ", "RQUAD"),
     ("SCAN", "ESCANEAR"),
     ("SEARCH", "LOCALIZAR"),
+    ("SEARCHB", "LOCALIZARB"),
     ("SECOND", "SEGUNDO"),
     ("SEQUENCE", "SEQUÊNCIA"),
     ("SERIESSUM", "SOMASEQUÊNCIA"),
@@ -2815,7 +2864,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 361 of 490 functions have a localised name.
+/// sv: 365 of 500 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -3003,7 +3052,9 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("LARGE", "STÖRSTA"),
     ("LCM", "MGM"),
     ("LEFT", "VÄNSTER"),
+    ("LEFTB", "VÄNSTERB"),
     ("LEN", "LÄNGD"),
+    ("LENB", "LÄNGDB"),
     ("LINEST", "REGR"),
     ("LOGEST", "EXPREGR"),
     ("LOGNORM.DIST", "LOGNORM.FÖRD"),
@@ -3013,6 +3064,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("MATCH", "PASSA"),
     ("MDURATION", "MLÖPTID"),
     ("MID", "EXTEXT"),
+    ("MIDB", "EXTEXTB"),
     ("MINUTE", "MINUT"),
     ("MINVERSE", "MINVERT"),
     ("MIRR", "MODIR"),
@@ -3083,6 +3135,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("REPLACE", "ERSÄTT"),
     ("REPT", "REP"),
     ("RIGHT", "HÖGER"),
+    ("RIGHTB", "HÖGERB"),
     ("ROMAN", "ROMERSK"),
     ("ROUND", "AVRUNDA"),
     ("ROUNDDOWN", "AVRUNDA.NEDÅT"),
@@ -3180,7 +3233,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 392 of 490 functions have a localised name.
+/// da: 398 of 500 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3390,7 +3443,9 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("LARGE", "STØRSTE"),
     ("LCM", "MINDSTE.FÆLLES.MULTIPLUM"),
     ("LEFT", "VENSTRE"),
+    ("LEFTB", "VENSTREB"),
     ("LEN", "LÆNGDE"),
+    ("LENB", "LÆNGDEB"),
     ("LINEST", "LINREGR"),
     ("LOGEST", "LOGREGR"),
     ("LOGNORM.DIST", "LOGNORM.FORDELING"),
@@ -3405,6 +3460,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("MAXIFS", "MAKS.HVISER"),
     ("MDURATION", "MVARIGHED"),
     ("MID", "MIDT"),
+    ("MIDB", "MIDTB"),
     ("MINA", "MINV"),
     ("MINIFS", "MINHVISER"),
     ("MINUTE", "MINUT"),
@@ -3480,8 +3536,10 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("RECEIVED", "MODTAGET.VED.UDLØB"),
     ("REDUCE", "REDUCER"),
     ("REPLACE", "ERSTAT"),
+    ("REPLACEB", "ERSTATB"),
     ("REPT", "GENTAG"),
     ("RIGHT", "HØJRE"),
+    ("RIGHTB", "HØJREB"),
     ("ROMAN", "ROMERTAL"),
     ("ROUND", "AFRUND"),
     ("ROUNDDOWN", "RUND.NED"),
@@ -3490,6 +3548,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("ROWS", "RÆKKER"),
     ("RSQ", "FORKLARINGSGRAD"),
     ("SEARCH", "SØG"),
+    ("SEARCHB", "SØGB"),
     ("SECOND", "SEKUND"),
     ("SEQUENCE", "SEKVENS"),
     ("SERIESSUM", "SERIESUM"),
@@ -3576,7 +3635,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 373 of 490 functions have a localised name.
+/// nb: 381 of 500 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -3585,6 +3644,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("AND", "OG"),
     ("ARABIC", "ARABISK"),
     ("AREAS", "OMRÅDER"),
+    ("ASC", "STIGENDE"),
     ("ASIN", "ARCSIN"),
     ("ATAN2", "ARCTAN2"),
     ("AVEDEV", "GJENNOMSNITTSAVVIK"),
@@ -3705,6 +3765,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("FALSE", "USANN"),
     ("FDIST", "FFORDELING"),
     ("FIND", "FINN"),
+    ("FINDB", "FINNB"),
     ("FINV", "FFORDELING.INVERS"),
     ("FIXED", "FASTSATT"),
     ("FLOOR", "AVRUND.GJELDENDE.MULTIPLUM.NED"),
@@ -3772,7 +3833,9 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("LARGE", "N.STØRST"),
     ("LCM", "MFM"),
     ("LEFT", "VENSTRE"),
+    ("LEFTB", "VENSTREB"),
     ("LEN", "LENGDE"),
+    ("LENB", "LENGDEB"),
     ("LINEST", "RETTLINJE"),
     ("LOGEST", "KURVE"),
     ("LOGNORM.DIST", "LOGNORM.FORDELING"),
@@ -3784,6 +3847,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("MAXA", "MAKSA"),
     ("MDURATION", "MPERIODER"),
     ("MID", "DELTEKST"),
+    ("MIDB", "DELTEKSTB"),
     ("MINUTE", "MINUTT"),
     ("MINVERSE", "MINVERS"),
     ("MIRR", "MODIR"),
@@ -3853,8 +3917,10 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("RECEIVED", "MOTTATT.AVKAST"),
     ("REDUCE", "REDUSER"),
     ("REPLACE", "ERSTATT"),
+    ("REPLACEB", "ERSTATTB"),
     ("REPT", "GJENTA"),
     ("RIGHT", "HØYRE"),
+    ("RIGHTB", "HØYREB"),
     ("ROMAN", "ROMERTALL"),
     ("ROUND", "AVRUND"),
     ("ROUNDDOWN", "AVRUND.NED"),
@@ -3865,6 +3931,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("RSQ", "RKVADRAT"),
     ("SCAN", "SKANN"),
     ("SEARCH", "SØK"),
+    ("SEARCHB", "SØKB"),
     ("SECOND", "SEKUND"),
     ("SEQUENCE", "SEKVENS"),
     ("SERIESSUM", "SUMMER.REKKE"),
@@ -3953,7 +4020,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 410 of 490 functions have a localised name.
+/// fi: 417 of 500 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4094,6 +4161,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("FDIST", "FJAKAUMA"),
     ("FILTER", "SUODATA"),
     ("FIND", "ETSI"),
+    ("FINDB", "ETSIB"),
     ("FINV", "FJAKAUMA.KÄÄNT"),
     ("FISHERINV", "FISHER.KÄÄNT"),
     ("FIXED", "KIINTEÄ"),
@@ -4176,7 +4244,9 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("LARGE", "SUURI"),
     ("LCM", "PIENIN.YHT.JAETTAVA"),
     ("LEFT", "VASEN"),
+    ("LEFTB", "VASENB"),
     ("LEN", "PITUUS"),
+    ("LENB", "PITUUSB"),
     ("LET", "OLKOON"),
     ("LINEST", "LINREGR"),
     ("LN", "LUONNLOG"),
@@ -4193,6 +4263,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("MDURATION", "KESTO.MUUNN"),
     ("MEDIAN", "MEDIAANI"),
     ("MID", "POIMI.TEKSTI"),
+    ("MIDB", "POIMI.TEKSTIB"),
     ("MINIFS", "MIN.JOS"),
     ("MINUTE", "MINUUTIT"),
     ("MINVERSE", "MKÄÄNTEINEN"),
@@ -4268,8 +4339,10 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("RATE", "KORKO"),
     ("RECEIVED", "SAATU.HINTA"),
     ("REPLACE", "KORVAA"),
+    ("REPLACEB", "KORVAAB"),
     ("REPT", "TOISTA"),
     ("RIGHT", "OIKEA"),
+    ("RIGHTB", "OIKEAB"),
     ("ROUND", "PYÖRISTÄ"),
     ("ROUNDDOWN", "PYÖRISTÄ.DES.ALAS"),
     ("ROUNDUP", "PYÖRISTÄ.DES.YLÖS"),
@@ -4277,6 +4350,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ROWS", "RIVIT"),
     ("RSQ", "PEARSON.NELIÖ"),
     ("SEARCH", "KÄY.LÄPI"),
+    ("SEARCHB", "KÄY.LÄPIB"),
     ("SECOND", "SEKUNNIT"),
     ("SEQUENCE", "JONO"),
     ("SERIESSUM", "SARJA.SUMMA"),
@@ -4367,7 +4441,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 423 of 490 functions have a localised name.
+/// pl: 430 of 500 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
@@ -4508,6 +4582,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("FDIST", "ROZKŁAD.F"),
     ("FILTER", "FILTRUJ"),
     ("FIND", "ZNAJDŹ"),
+    ("FINDB", "ZNAJDŹB"),
     ("FINV", "ROZKŁAD.F.ODW"),
     ("FISHER", "ROZKŁAD.FISHER"),
     ("FISHERINV", "ROZKŁAD.FISHER.ODW"),
@@ -4594,7 +4669,9 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("LARGE", "MAX.K"),
     ("LCM", "NAJMN.WSP.WIEL"),
     ("LEFT", "LEWY"),
+    ("LEFTB", "LEWY.B"),
     ("LEN", "DŁ"),
+    ("LENB", "DŁ.B"),
     ("LET", "ZEZWALAJ"),
     ("LINEST", "REGLINP"),
     ("LOGEST", "REGEXPP"),
@@ -4613,6 +4690,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("MDURATION", "ROCZ.PRZYCH.M"),
     ("MEDIAN", "MEDIANA"),
     ("MID", "FRAGMENT.TEKSTU"),
+    ("MIDB", "FRAGMENT.TEKSTU.B"),
     ("MINA", "MIN.A"),
     ("MINIFS", "MIN.WARUNKÓW"),
     ("MINUTE", "MINUTA"),
@@ -4689,8 +4767,10 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("RECEIVED", "KWOTA.WYKUP"),
     ("REGEXREPLACE", "REGEXZASTĄP"),
     ("REPLACE", "ZASTĄP"),
+    ("REPLACEB", "ZASTĄP.B"),
     ("REPT", "POWT"),
     ("RIGHT", "PRAWY"),
+    ("RIGHTB", "PRAWY.B"),
     ("ROMAN", "RZYMSKIE"),
     ("ROUND", "ZAOKR"),
     ("ROUNDDOWN", "ZAOKR.DÓŁ"),
@@ -4700,6 +4780,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("RRI", "RÓWNOW.STOPA.PROC"),
     ("RSQ", "R.KWADRAT"),
     ("SEARCH", "SZUKAJ.TEKST"),
+    ("SEARCHB", "SZUKAJ.TEKST.B"),
     ("SECOND", "SEKUNDA"),
     ("SEQUENCE", "SEKWENCJA"),
     ("SERIESSUM", "SUMA.SZER.POT"),
@@ -4794,7 +4875,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 452 of 490 functions have a localised name.
+/// ru: 459 of 500 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
@@ -4937,6 +5018,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("FDIST", "FРАСП"),
     ("FILTER", "ФИЛЬТР"),
     ("FIND", "НАЙТИ"),
+    ("FINDB", "НАЙТИБ"),
     ("FINV", "FРАСПОБР"),
     ("FISHER", "ФИШЕР"),
     ("FISHERINV", "ФИШЕРОБР"),
@@ -5031,7 +5113,9 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("LARGE", "НАИБОЛЬШИЙ"),
     ("LCM", "НОК"),
     ("LEFT", "ЛЕВСИМВ"),
+    ("LEFTB", "ЛЕВБ"),
     ("LEN", "ДЛСТР"),
+    ("LENB", "ДЛИНБ"),
     ("LINEST", "ЛИНЕЙН"),
     ("LOGEST", "ЛГРФПРИБЛ"),
     ("LOGINV", "ЛОГНОРМОБР"),
@@ -5048,6 +5132,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("MDURATION", "МДЛИТ"),
     ("MEDIAN", "МЕДИАНА"),
     ("MID", "ПСТР"),
+    ("MIDB", "ПСТРБ"),
     ("MIN", "МИН"),
     ("MINA", "МИНА"),
     ("MINIFS", "МИНЕСЛИ"),
@@ -5136,8 +5221,10 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("REGEXREPLACE", "РЕГЗАМЕНИТЬ"),
     ("REGEXTEST", "РЕГТЕСТ"),
     ("REPLACE", "ЗАМЕНИТЬ"),
+    ("REPLACEB", "ЗАМЕНИТЬБ"),
     ("REPT", "ПОВТОР"),
     ("RIGHT", "ПРАВСИМВ"),
+    ("RIGHTB", "ПРАВБ"),
     ("ROMAN", "РИМСКОЕ"),
     ("ROUND", "ОКРУГЛ"),
     ("ROUNDDOWN", "ОКРУГЛВНИЗ"),
@@ -5147,6 +5234,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("RRI", "ЭКВ.СТАВКА"),
     ("RSQ", "КВПИРСОН"),
     ("SEARCH", "ПОИСК"),
+    ("SEARCHB", "ПОИСКБ"),
     ("SECOND", "СЕКУНДЫ"),
     ("SEQUENCE", "ПОСЛЕДОВ"),
     ("SERIESSUM", "РЯД.СУММ"),
@@ -5250,7 +5338,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ZTEST", "ZТЕСТ"),
 ];
 
-/// cs: 146 of 490 functions have a localised name.
+/// cs: 146 of 500 functions have a localised name.
 pub(super) const CS: &[(&str, &str)] = &[
     ("ACOS", "ARCCOS"),
     ("ACOSH", "ARCCOSH"),
@@ -5400,7 +5488,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 427 of 490 functions have a localised name.
+/// hu: 434 of 500 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5541,6 +5629,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("FDIST", "F.ELOSZLÁS"),
     ("FILTER", "SZŰRŐ"),
     ("FIND", "SZÖVEG.TALÁL"),
+    ("FINDB", "SZÖVEG.TALÁL2"),
     ("FINV", "INVERZ.F"),
     ("FISHERINV", "INVERZ.FISHER"),
     ("FIXED", "FIX"),
@@ -5626,7 +5715,9 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("LARGE", "NAGY"),
     ("LCM", "LKT"),
     ("LEFT", "BAL"),
+    ("LEFTB", "BAL2"),
     ("LEN", "HOSSZ"),
+    ("LENB", "HOSSZ2"),
     ("LINEST", "LIN.ILL"),
     ("LOGEST", "LOG.ILL"),
     ("LOGINV", "INVERZ.LOG.ELOSZLÁS"),
@@ -5641,6 +5732,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("MDURATION", "MKAMATÉRZ"),
     ("MEDIAN", "MEDIÁN"),
     ("MID", "KÖZÉP"),
+    ("MIDB", "KÖZÉP2"),
     ("MINA", "MIN2"),
     ("MINIFS", "MINHA"),
     ("MINUTE", "PERCEK"),
@@ -5724,8 +5816,10 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("REGEXREPLACE", "REGKIFCSERE"),
     ("REGEXTEST", "REGKIFPRÓBA"),
     ("REPLACE", "CSERE"),
+    ("REPLACEB", "CSERE2"),
     ("REPT", "SOKSZOR"),
     ("RIGHT", "JOBB"),
+    ("RIGHTB", "JOBB2"),
     ("ROMAN", "RÓMAI"),
     ("ROUND", "KEREKÍTÉS"),
     ("ROUNDDOWN", "KEREK.LE"),
@@ -5735,6 +5829,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("RRI", "MR"),
     ("RSQ", "RNÉGYZET"),
     ("SEARCH", "SZÖVEG.KERES"),
+    ("SEARCHB", "SZÖVEG.KERES2"),
     ("SECOND", "MPERC"),
     ("SEQUENCE", "SORSZÁMLISTA"),
     ("SERIESSUM", "SORÖSSZEG"),
@@ -5831,7 +5926,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 413 of 490 functions have a localised name.
+/// tr: 420 of 500 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),
@@ -5963,6 +6058,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("FDIST", "FDAĞ"),
     ("FILTER", "FİLTRE"),
     ("FIND", "BUL"),
+    ("FINDB", "BULB"),
     ("FINV", "FTERS"),
     ("FISHERINV", "FISHERTERS"),
     ("FIXED", "SAYIDÜZENLE"),
@@ -6048,7 +6144,9 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("LARGE", "BÜYÜK"),
     ("LCM", "OKEK"),
     ("LEFT", "SOLDAN"),
+    ("LEFTB", "SOLB"),
     ("LEN", "UZUNLUK"),
+    ("LENB", "UZUNLUKB"),
     ("LINEST", "DOT"),
     ("LOGEST", "LOT"),
     ("LOGINV", "LOGTERS"),
@@ -6065,6 +6163,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("MDURATION", "MSÜRE"),
     ("MEDIAN", "ORTANCA"),
     ("MID", "PARÇAAL"),
+    ("MIDB", "ORTAB"),
     ("MIN", "MİN"),
     ("MINA", "MİNA"),
     ("MINIFS", "ÇOKEĞERMİN"),
@@ -6143,8 +6242,10 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("RECEIVED", "GETİRİ"),
     ("REGEXTEST", "NORMİFADETEST"),
     ("REPLACE", "DEĞİŞTİR"),
+    ("REPLACEB", "DEĞİŞTİRB"),
     ("REPT", "YİNELE"),
     ("RIGHT", "SAĞDAN"),
+    ("RIGHTB", "SAĞB"),
     ("ROMAN", "ROMEN"),
     ("ROUND", "YUVARLA"),
     ("ROUNDDOWN", "AŞAĞIYUVARLA"),
@@ -6154,6 +6255,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("RRI", "GERÇEKLEŞENYATIRIMGETİRİSİ"),
     ("RSQ", "RKARE"),
     ("SEARCH", "MBUL"),
+    ("SEARCHB", "BAYTARA"),
     ("SECOND", "SANİYE"),
     ("SEQUENCE", "SIRALI"),
     ("SERIESSUM", "SERİTOPLA"),
