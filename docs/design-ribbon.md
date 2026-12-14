@@ -664,7 +664,9 @@ bar; Alt there stays Option.
   width (on the band or in a folded group's popup); the stages at each
   width follow the measured step order; and, as a regression of the
   measurements, at each width of the tables below the same groups are
-  folded as in Excel, within 30 px.
+  folded as in Excel, within 30 px. That test lays out each tab with
+  every group Excel has, the left-out ones given the widths measured
+  for them, so that zcel's thresholds and Excel's can be compared.
 - `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; F then P
   runs nothing (Format Painter is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
