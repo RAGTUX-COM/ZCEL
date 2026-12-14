@@ -66,6 +66,7 @@ use notes::NoteStep;
 pub use notes::{complete_mention, mention_query};
 pub use pivots::PivotDesign;
 use pivots::PivotStep;
+pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
 mod clipboard;

@@ -1,0 +1,11 @@
+The SVG files in this folder are Fluent UI System Icons, from
+https://github.com/microsoft/fluentui-system-icons at commit
+e4d15eae757a9b04c9b22186c0b1806f7a7134cc of 2026-12-10, Copyright (c)
+2020 Microsoft Corporation, under the MIT licence in LICENSE beside this
+file (that repository's LICENSE, unchanged).
+
+Each file is copied unchanged, under its own name, from the
+assets/<Name>/SVG/ folder of that repository. To add a file or to move
+the set to a newer commit, run tools/icons/fetch.sh, which fetches by
+name and edits nothing, then name the commit here and run
+tools/icons/table.sh.

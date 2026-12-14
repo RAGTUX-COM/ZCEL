@@ -122,22 +122,27 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   conditional formatting, data validation (list items too) and Find and
   Replace translate formulas. Function names are
   localised for German, French, Spanish, Italian, Dutch, Portuguese,
-  Swedish, Danish, Norwegian, Finnish, Polish, Russian, Czech and
-  Hungarian (Japanese, Chinese and Korean keep the English names, as
-  Excel does), and error values too, in formulas and in what cells
-  show. Czech has only the 115
-  names Microsoft's reference gave before its site stopped answering, so
-  common functions such as VLOOKUP may still be English there. Argument names in hints,
-  structured-reference specifiers (`#Headers`), `#SPILL!`, `#CALC!` and
-  `#GETTING_DATA` in the first six languages (and where Microsoft gives
-  them in English or not clearly), and TRUE/FALSE in cells stay
-  English; error values and TRUE/FALSE typed as plain constants,
-  copied as text or printed are English too. Plain numbers typed into cells
-  still need a decimal point. None of this has been checked against a
-  localised Excel: the names come from LibreOffice's translations and the
-  headings of Microsoft's function reference, the error values from
-  Microsoft's ERROR.TYPE article and its articles on each error, and a
-  name or separator may differ from what Excel accepts in that language.
+  Swedish, Danish, Norwegian, Finnish, Polish, Russian, Czech,
+  Hungarian and Turkish (Japanese, Chinese and Korean keep the English
+  names, as Excel does), and error values too, in formulas and in what
+  cells show. The names of German, French, Spanish, Italian, Dutch and
+  Portuguese are LibreOffice's, not checked against Microsoft's
+  reference, and those of Swedish, Danish, Norwegian and Finnish only in
+  part (`tools/formula_names/disagreements.tsv` says how far each was).
+  Argument names in hints, structured-reference specifiers
+  (`#Headers`), `#CALC!` where Microsoft gives it in English or not
+  clearly, and TRUE/FALSE in cells stay English; error values and
+  TRUE/FALSE typed as plain constants, copied as text or printed are
+  English too. Plain numbers typed into cells still need a decimal
+  point. Array constants split columns by `;` and rows by `\` in
+  Turkish, as two of Microsoft's Turkish articles write them; Microsoft's
+  articles in Russian, Italian and Norwegian show other separators than
+  zcel uses there (`{1;2:3;4}`, `{1\2.3\4}`), which were left as they
+  were. None of this has been checked against a localised Excel: the
+  names come from LibreOffice's translations and the headings of
+  Microsoft's function reference, the error values from Microsoft's
+  ERROR.TYPE article and its articles on each error, and a name or
+  separator may differ from what Excel accepts in that language.
   `tools/oracle/windows/formula-local.ps1` makes the comparison on a
   machine with a localised Excel.
 - **Locale.** Number separators in formats stay en-US. Localised month and day names
@@ -274,11 +279,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the order they are drawn, which is not always Excel's (Cancel can come
   before OK). A dialog opens with the focus on its first text field, or
   on no control when it has none, where Excel starts on the first
-  control; Tab does not select a field's text on entering it; there are
-  no access keys (Alt and a letter) in dialogs. The colour and style
-  swatches and the style galleries are reached with the mouse only, and
-  a focused control outside the visible part of Edit Chart is not
-  scrolled into view. The Find, Link, Note and rule bars keep their own
+  control; there are no access keys (Alt and a letter) in dialogs. The
+  colour and style swatches and the style galleries are reached with
+  the mouse only. The Find, Link, Note and rule bars keep their own
   keys. Questions such as the save prompt are drawn in the window on
   Windows and Linux, so they cannot be moved out of it.
 - **Screen readers.** The window, its menus, dialogs and the cells on

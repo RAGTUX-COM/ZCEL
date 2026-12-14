@@ -1,0 +1,393 @@
+//! The Insert tab. Left out: Controls, Filters and Symbols (zcel has
+//! none of their commands), Forms, Icons, 3D Models and Maps (online
+//! services).
+
+use super::*;
+
+pub const INSERT: Tab = Tab {
+    id: "insert",
+    label: "Insert",
+    keytip: "N",
+    context: None,
+    steps: steps::INSERT,
+    groups: &[
+        Group {
+            id: "insert.tables",
+            label: "Tables",
+            keytip: "ZB",
+            icon: fluent("table"),
+            controls: &[
+                split(
+                    "insert.tables.pivottable",
+                    "PivotTable",
+                    "V",
+                    zcel("pivot_table"),
+                    act!(ra::InsertPivotTable),
+                    |_| {
+                        vec![
+                            MenuItem::action("From Table/Range", ra::InsertPivotTable),
+                            ra::missing_item("From External Data Source"),
+                            ra::missing_item("From Data Model"),
+                        ]
+                    },
+                )
+                .says("Summarise the data around the active cell in a PivotTable."),
+                button(
+                    "insert.tables.recommended_pivottables",
+                    "Recommended PivotTables",
+                    "SP",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "insert.tables.table",
+                    "Table",
+                    "T",
+                    fluent("table"),
+                    act!(ra::InsertTable),
+                )
+                .says("Make the range a table, with headers, filters and a style."),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("pivottable"),
+                Large("recommended_pivottables"),
+                Large("table"),
+            ])],
+        },
+        Group {
+            id: "insert.illustrations",
+            label: "Illustrations",
+            keytip: "ZI",
+            icon: fluent("image"),
+            controls: &[
+                dropdown(
+                    "insert.illustrations.pictures",
+                    "Pictures",
+                    "P",
+                    fluent("image"),
+                    |_| vec![MenuItem::action("This Device\u{2026}", ra::InsertPicture)],
+                )
+                .says("Put a picture from a file on the sheet."),
+                dropdown(
+                    "insert.illustrations.shapes",
+                    "Shapes",
+                    "SH",
+                    fluent("shapes"),
+                    no_menu,
+                )
+                .missing(),
+                button(
+                    "insert.illustrations.smartart",
+                    "SmartArt...",
+                    "M1",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    "insert.illustrations.screenshot",
+                    "Screenshot",
+                    "SC",
+                    Icon::None,
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("pictures"),
+                    Large("shapes"),
+                    Stack(3, &[Lab("smartart"), Lab("screenshot")]),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Lab("pictures"),
+                        Lab("shapes"),
+                        Lab("smartart"),
+                        Lab("screenshot"),
+                    ],
+                )]),
+            ],
+        },
+        Group {
+            id: "insert.charts",
+            label: "Charts",
+            keytip: "ZC",
+            icon: fluent("data_bar_vertical"),
+            controls: &[
+                button(
+                    "insert.charts.recommended_charts",
+                    "Recommended Charts",
+                    "R",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    "insert.charts.column",
+                    "Insert Column or Bar Chart",
+                    "C1",
+                    fluent("data_bar_vertical"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Column", ra::InsertColumnChart),
+                            MenuItem::action("Bar", ra::InsertBarChart),
+                        ]
+                    },
+                )
+                .says("Chart the selection as columns or bars."),
+                dropdown(
+                    "insert.charts.line",
+                    "Insert Line or Area Chart",
+                    "N1",
+                    fluent("data_line"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Line", ra::InsertLineChart),
+                            MenuItem::action("Area", ra::InsertAreaChart),
+                        ]
+                    },
+                )
+                .says("Chart the selection as lines or areas."),
+                dropdown(
+                    "insert.charts.pie",
+                    "Insert Pie or Doughnut Chart",
+                    "Q",
+                    fluent("data_pie"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Pie", ra::InsertPieChart),
+                            ra::missing_item("Doughnut"),
+                        ]
+                    },
+                )
+                .says("Chart the selection as the slices of a pie."),
+                dropdown(
+                    "insert.charts.hierarchy",
+                    "Insert Hierarchy Chart",
+                    "HI",
+                    fluent("data_treemap"),
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    "insert.charts.statistic",
+                    "Insert Statistic Chart",
+                    "SA",
+                    fluent("data_histogram"),
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    "insert.charts.scatter",
+                    "Insert Scatter (X, Y) or Bubble Chart",
+                    "D",
+                    fluent("data_scatter"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Scatter", ra::InsertScatterChart),
+                            ra::missing_item("Bubble"),
+                        ]
+                    },
+                )
+                .says("Chart pairs of numbers as points."),
+                dropdown(
+                    "insert.charts.waterfall",
+                    "Insert Waterfall, Funnel, Stock, Surface, or Radar Chart",
+                    "I1",
+                    fluent("data_waterfall"),
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    "insert.charts.combo",
+                    "Insert Combo Chart",
+                    "SD",
+                    Icon::None,
+                    no_menu,
+                )
+                .missing(),
+                split(
+                    "insert.charts.pivotchart",
+                    "PivotChart",
+                    "SZ",
+                    Icon::None,
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: Some(
+                launcher(
+                    "insert.charts.launcher",
+                    "Recommended Charts",
+                    "K",
+                    Run::Missing,
+                )
+                .missing(),
+            ),
+            templates: &[Template(&[
+                Large("recommended_charts"),
+                Stack(
+                    3,
+                    &[
+                        Ico("column"),
+                        Ico("line"),
+                        Ico("pie"),
+                        Ico("hierarchy"),
+                        Ico("statistic"),
+                        Ico("scatter"),
+                        Ico("waterfall"),
+                        Ico("combo"),
+                    ],
+                ),
+                Large("pivotchart"),
+            ])],
+        },
+        Group {
+            id: "insert.sparklines",
+            label: "Sparklines",
+            keytip: "ZK",
+            icon: fluent("data_line"),
+            controls: &[
+                button(
+                    "insert.sparklines.line",
+                    "Line",
+                    "SL",
+                    zcel("sparkline_line"),
+                    act!(ra::LineSparklines),
+                )
+                .says("Draw a small line chart in a cell for each row of the selection."),
+                button(
+                    "insert.sparklines.column",
+                    "Column",
+                    "SO",
+                    zcel("sparkline_column"),
+                    act!(ra::ColumnSparklines),
+                )
+                .says("Draw a small column chart in a cell for each row of the selection."),
+                button(
+                    "insert.sparklines.win_loss",
+                    "Win/Loss",
+                    "SW",
+                    zcel("sparkline_win_loss"),
+                    act!(ra::WinLossSparklines),
+                )
+                .says("Draw a bar up for each gain and down for each loss, in a cell."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("line"), Large("column"), Large("win_loss")]),
+                Template(&[Stack(3, &[Lab("line"), Lab("column"), Lab("win_loss")])]),
+            ],
+        },
+        Group {
+            id: "insert.links",
+            label: "Links",
+            keytip: "ZL",
+            icon: fluent("link"),
+            controls: &[split(
+                "insert.links.link",
+                "Link",
+                "I2",
+                fluent("link"),
+                act!(ra::InsertHyperlink),
+                |_| vec![MenuItem::action("Insert Link\u{2026}", ra::InsertHyperlink)],
+            )
+            .says("Make the cell a link to a page, a file or a place in the workbook.")],
+            launcher: None,
+            templates: &[Template(&[Large("link")])],
+        },
+        Group {
+            id: "insert.comments",
+            label: "Comments",
+            keytip: "Z2",
+            icon: fluent("comment_add"),
+            controls: &[button(
+                "insert.comments.comment",
+                "Comment",
+                "CM",
+                fluent("comment_add"),
+                act!(ra::NewComment),
+            )
+            .says("Start a comment thread on the cell.")],
+            launcher: None,
+            templates: &[Template(&[Large("comment")])],
+        },
+        Group {
+            id: "insert.text",
+            label: "Text",
+            keytip: "ZT",
+            icon: fluent("textbox"),
+            controls: &[
+                toggle(
+                    "insert.text.text_box",
+                    "Text Box",
+                    "X",
+                    fluent("textbox"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "insert.text.header_footer",
+                    "Header & Footer...",
+                    "H1",
+                    fluent("document_header_footer"),
+                    act!(ra::PageSetupOn {
+                        page: ra::PageSetupPage::HeaderFooter
+                    }),
+                )
+                .says("Set what is printed at the top and the bottom of each page."),
+                dropdown(
+                    "insert.text.wordart",
+                    "WordArt",
+                    "W",
+                    fluent("text_effects"),
+                    no_menu,
+                )
+                .missing(),
+                split(
+                    "insert.text.signature_line",
+                    "Signature Line",
+                    "G",
+                    Icon::None,
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+                button(
+                    "insert.text.object",
+                    "Object...",
+                    "J",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("text_box"),
+                    Large("header_footer"),
+                    Large("wordart"),
+                    Large("signature_line"),
+                    Large("object"),
+                ]),
+                Template(&[
+                    Large("text_box"),
+                    Large("header_footer"),
+                    Stack(3, &[Lab("wordart"), Lab("signature_line"), Lab("object")]),
+                ]),
+                Template(&[
+                    Large("text_box"),
+                    Large("header_footer"),
+                    Stack(3, &[Ico("wordart"), Ico("signature_line"), Ico("object")]),
+                ]),
+            ],
+        },
+    ],
+};

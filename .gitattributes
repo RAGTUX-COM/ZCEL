@@ -11,3 +11,6 @@
 *.png  binary
 *.ico  binary
 *.pdf  binary
+
+# Fluent's icons are kept byte for byte as their repository has them.
+assets/icons/fluent/** -text

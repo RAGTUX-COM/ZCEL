@@ -99,9 +99,11 @@ ordinary code changes meet the optimised build before a tag.
   once; the arrow keys move the choice within a set and the selection
   in a list; Space presses the focused button, ticks a checkbox or
   chooses a radio button; Enter presses a focused button and otherwise
-  the dialog's default; Escape cancels. The focused control shows a
-  ring, and a screen reader is told it has the focus. Before, Tab moved
-  only between text fields.
+  the dialog's default; Escape cancels. Tab into a text field selects
+  its text, as in Excel, so typing replaces it, and a control Tab
+  reaches in a body that scrolls (Edit Chart's) is scrolled into view.
+  The focused control shows a ring, and a screen reader is told it has
+  the focus. Before, Tab moved only between text fields.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
   Value Field Settings shows a value field as any of Excel's fifteen "Show
@@ -170,6 +172,20 @@ ordinary code changes meet the optimised build before a tag.
   language, `#SPILL!`, `#CALC!` and `#GETTING_DATA` among them where
   those give them. Cells now show error values in the formula language
   in every language that has them (`#NV` in German), as Excel does.
+- Formulas in Turkish: Formulas > Formula Language lists Turkish, and a
+  Turkish system picks it. Function names (`EĞER`, `DÜŞEYARA`,
+  `BAĞ_DEĞ_SAY`), `DOĞRU`/`YANLIŞ`, error values (`#DEĞER!`, `#YOK`,
+  `#TAŞMA!`), decimal commas, `;` between arguments, and array constants
+  with `;` between columns and `\` between rows, as Microsoft's Turkish
+  reference writes them. Names typed with either Turkish i are taken:
+  `indis` is `İNDİS`, in typing and in completion.
+- `#SPILL!` and `#GETTING_DATA` are written in German, French, Spanish,
+  Italian, Dutch and Portuguese as Microsoft's reference in each language
+  gives them (`#ÜBERLAUF!`, `#PROPAGATION!`, `#DESBORDAMIENTO!`, …), and
+  `#CALC!` in Dutch; Brazilian Portuguese has its own `#DESPEJAR!`.
+- Czech function names come from all of Microsoft's Czech function
+  reference, not only the part read before: 146 functions have a Czech
+  name instead of 115 (`ZLEVA`, `NEBO`, `SOUČIN`, …).
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.

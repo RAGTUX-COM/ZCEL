@@ -239,6 +239,7 @@ mod prompt;
 mod protection;
 mod recent;
 mod recovery;
+pub(crate) mod ribbon_actions;
 mod rich;
 mod settings;
 #[cfg(test)]
@@ -2911,6 +2912,11 @@ impl Render for Workbook {
             .on_action(
                 cx.listener(|this, _: &format_cells::FormatCells, window, cx| {
                     this.open_format_cells(window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, on: &format_cells::FormatCellsOn, window, cx| {
+                    this.open_format_cells_on(on.page, window, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &names::NameManager, window, cx| {
