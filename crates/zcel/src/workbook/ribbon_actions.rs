@@ -24,6 +24,7 @@ pub use super::drawings::{
 };
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
+pub use super::format_painter::FormatPainter;
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;

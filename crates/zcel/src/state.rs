@@ -5,6 +5,8 @@
 
 mod autosum;
 mod fill;
+mod format_painter;
+pub use format_painter::Painter;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -422,6 +424,8 @@ pub struct GridState {
     undo: shared::History,
     redo: shared::History,
     clip: Option<Clip>,
+    /// Formats picked up by the Format Painter (see `format_painter.rs`).
+    painter: Option<Painter>,
     /// Bumped by every change to the sheet, so views can tell when the
     /// document differs from what was last saved.
     revision: u64,
@@ -541,6 +545,7 @@ impl GridState {
             undo: shared::History::default(),
             redo: shared::History::default(),
             clip: None,
+            painter: None,
             revision: 0,
             resizes: 0,
             origin: start.origin,
@@ -2566,6 +2571,7 @@ impl GridState {
         self.go_home_to_edit();
         if self.editor.is_none() {
             self.clip = None;
+            self.painter = None;
         }
         self.editor = None;
         self.error = None;

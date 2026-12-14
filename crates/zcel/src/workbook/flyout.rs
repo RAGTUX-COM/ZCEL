@@ -430,6 +430,7 @@ impl Workbook {
     ) -> impl IntoElement + use<> {
         let active = self.state.active();
         let style = self.state.style_at(active);
+        let painting = self.state.format_painter().is_some();
         let font = self.state.book.default_font();
         let family = style.font_family.unwrap_or(font.family).name().to_owned();
         let size = format!("{}", font.points_of(style.font_size));
@@ -480,9 +481,9 @@ impl Workbook {
             ))
             .child(self.mini_button(
                 "Format Painter",
-                face("paint_brush", "\u{1f58c}", false, false),
-                None,
-                None,
+                face("paint_brush", "\u{1f58c}", painting, true),
+                Some(painting),
+                act(&super::format_painter::FormatPainter),
                 cx,
             ));
         let bottom = div()
@@ -651,7 +652,8 @@ mod tests {
         assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
         assert_eq!(find(Role::Button, "Italic").toggled, Some(Toggled::False));
         assert!(!find(Role::Button, "Percent Style").disabled);
-        for missing in ["Accounting Number Format", "Comma Style", "Format Painter"] {
+        assert!(!find(Role::Button, "Format Painter").disabled);
+        for missing in ["Accounting Number Format", "Comma Style"] {
             assert!(find(Role::Button, missing).disabled, "{missing}");
         }
         for split in ["Fill Color", "Font Color", "Borders"] {

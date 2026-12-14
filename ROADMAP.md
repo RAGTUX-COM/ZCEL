@@ -5428,10 +5428,32 @@ Names groups runs; none is shown disabled.
   (`=SUM(Table1[@[N]:[M]])`) where zcel writes `=SUM(B2:C2)`; whole
   rows and columns selected were not compared (Excel then reads a
   million cells; zcel stops at the last one in use).
-- **M** Format Painter: one paste of the copied formats (styles,
+- **M** ~~Format Painter: one paste of the copied formats (styles,
   conditional formats, merges, validation as Excel carries them), or
   many after a double-click until Esc, with Excel's cursor. Done when
-  painting over a set of ranges gives the cells Excel's painter gives.
+  painting over a set of ranges gives the cells Excel's painter gives.~~
+  Done 2026-12-14: Home > Format Painter and the mini toolbar's pick up
+  the selection's formats (a marquee marks them, the button shows
+  pressed), and the next cells selected with the mouse are painted on
+  release; a double-click of the button keeps painting until Escape.
+  What is painted was read from Excel over COM
+  (`PasteSpecial(xlPasteFormats)`): one cell takes a block of the
+  source's size, more cells take the formats repeated and cut off at
+  their edge, merged cells and conditional formats come along (rule
+  formulas rewritten), plain formats unmerge, values stay, whole
+  columns bring widths and whole rows heights. Engine in
+  `zcel_core/src/paint.rs` (`Book::paint_formats`,
+  `Book::copy_conditional_rules`), state in
+  `zcel/src/state/format_painter.rs`, window in
+  `zcel/src/workbook/format_painter.rs`; their tests hold it, and
+  `ribbon/facts.rs` the pressed button.
+  Left: the cursor is the system's crosshair, not Excel's brush (GPUI
+  offers no custom cursors); cells selected with the keyboard are not
+  painted (Excel paints on Shift+arrows then Enter); whether Excel's
+  painter carries data validation was not established (zcel carries
+  none); Paste Special's Formats still pastes by the older rules of
+  `state/clipboard.rs` and should move to `Book::paint_formats` with
+  the rest of Paste Special.
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
   (Top, Middle and Bottom Align, Orientation, indents, Accounting and

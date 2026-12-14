@@ -68,6 +68,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Format Painter. Home > Format Painter (and the mini toolbar's) picks
+  up the selection's formats and paints them on the cells selected
+  next with the mouse; a double-click keeps painting until Escape.
+  Styles, number formats, merged cells and conditional formats are
+  painted as Excel paints them, with column widths from whole columns
+  and row heights from whole rows, as one undo step.
 - AutoSum. Alt+= (Cmd+Shift+T on macOS) or Home > AutoSum proposes a
   sum of the numbers above the cell, or else to its left, with the
   range selected so that the arrows, the mouse or typing change it and

@@ -232,6 +232,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
+- **Format Painter.** The pointer over the sheet is a crosshair, not
+  Excel's brush. Only cells selected with the mouse are painted; Excel
+  also paints a selection made with the keyboard. Data validation is
+  not painted.
 - **AutoSum.** Beside a table Excel proposes a structured reference
   (`=SUM(Table1[@[Q1]:[Q2]])`); zcel proposes the same cells as
   `=SUM(B2:C2)`. On a cell inside a table zcel proposes a formula as on
@@ -634,8 +638,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (see the roadmap for the time it takes).
 - The mini toolbar appears with the cell's context menu only, not after
   a selection with the mouse, and closes with the menu once a tool is
-  used. Accounting Number Format, Comma Style and Format Painter are
-  shown on it disabled.
+  used. Accounting Number Format and Comma Style are shown on it
+  disabled.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
 

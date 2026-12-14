@@ -745,8 +745,8 @@ bar; Alt there stays Option.
   test folds each tab with every group Excel has, those zcel leaves out
   or holds in part given the widths measured for them, so that zcel's
   thresholds and Excel's can be compared.
-- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; F then P
-  runs nothing (Format Painter is missing) and stays; Z L opens the
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; F then O
+  runs nothing (the Office Clipboard is missing) and stays; Z L opens the
   Clipboard popup when folded; Escape walks back; a disabled control's
   key is ignored. Like `menu.rs`'s tests.
 - `ribbon_view.rs` (headless window, `TestAppContext`, as
@@ -1371,7 +1371,7 @@ KeyTip H.
 | 1 | Clipboard | Paste | split | large | H, V | `Paste`; menu `clipboard::menu_items()` (Paste Special, Values, Formats, Transposed) | yes | `clipboard_paste` 32/16 |
 | 2 |  | Cut | button | small | H, X | `Cut` | yes | `cut` 16 |
 | 3 |  | Copy | split | small | H, C | `Copy`; menu item Copy as Picture missing | yes | `copy` 16 |
-| 4 |  | Format Painter | toggle | small | H, F P | missing | disabled | `paint_brush` 16, filled |
+| 4 |  | Format Painter | toggle | small | H, F P | `FormatPainter`; pressed while formats are held | yes | `paint_brush` 16, filled |
 | 5 |  | Office Clipboard... | launcher | small | H, F O | missing | disabled | `launcher` (ours, 16) |
 | 6 | Font | Font | combo | small | H, F F | menu `Font` of `styling::menu_items()`; value: the font shown | yes | none (field) |
 | 7 |  | Font Size | combo | small | H, F S | menu `Font Size` of `styling::menu_items()`; value: the size | yes | none (field) |

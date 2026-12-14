@@ -54,9 +54,10 @@ pub const HOME: Tab = Tab {
                     "Format Painter",
                     "FP",
                     fluent("paint_brush"),
-                    Run::Missing,
+                    act!(ra::FormatPainter),
                 )
-                .missing(),
+                .with(st::painter)
+                .says("Copy the selection's formats to the cells selected next; double-click to keep painting."),
             ],
             launcher: Some(
                 launcher(

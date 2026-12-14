@@ -412,6 +412,63 @@ impl Book {
         changed
     }
 
+    /// Copies the conditional formats of `source` on sheet `from` to
+    /// `dest` on sheet `to`, repeated over it as painted formats are
+    /// (see [`crate::paint::images`]), in place of those `dest` had. Each
+    /// rule with cells in `source` gives one over their images, its
+    /// formulas rewritten for where it lands; a pivot table's rules stay
+    /// its own. Returns whether anything changed.
+    pub fn copy_conditional_rules(
+        &mut self,
+        from: SheetId,
+        source: CellRange,
+        to: SheetId,
+        dest: CellRange,
+    ) -> bool {
+        let mut copies = Vec::new();
+        for rule in self.conditional_rules(from) {
+            if rule.pivot.is_some() {
+                continue;
+            }
+            let parts: Vec<CellRange> = rule
+                .ranges
+                .iter()
+                .filter_map(|r| r.intersection(&source))
+                .collect();
+            if parts.is_empty() {
+                continue;
+            }
+            let ranges: Vec<CellRange> = parts
+                .iter()
+                .flat_map(|part| crate::paint::images(source, dest, *part))
+                .collect();
+            if ranges.is_empty() {
+                continue;
+            }
+            let mut copy = rule.clone();
+            let anchor = anchor_of(&ranges);
+            rebase(&mut copy, rule.anchor(), anchor_of(&parts));
+            // The first image of the parts' corner is the copy's corner.
+            let corner = anchor_of(&parts);
+            let landed = CellRef::new(
+                dest.start.row + (corner.row - source.start.row),
+                dest.start.col + (corner.col - source.start.col),
+            );
+            rebase(&mut copy, corner, landed);
+            rebase(&mut copy, landed, anchor);
+            copy.ranges = ranges;
+            copies.push(copy);
+        }
+        let cleared = self.clear_conditional_rules(to, Some(dest));
+        let Some(grid) = self.grid_mut(to) else {
+            return cleared;
+        };
+        let changed = cleared || !copies.is_empty();
+        // Ahead of the sheet's other rules, in their own order.
+        grid.conditional.splice(0..0, copies);
+        changed
+    }
+
     /// Starts working out the conditional formats of `sheet` for the book
     /// as it is now.
     pub fn conditional_eval(&self, sheet: SheetId) -> ConditionalEval {

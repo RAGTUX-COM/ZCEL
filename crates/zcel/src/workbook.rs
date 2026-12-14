@@ -264,6 +264,7 @@ mod filter;
 mod find;
 mod flyout;
 mod format_cells;
+mod format_painter;
 mod formula_aids;
 mod formula_bar;
 mod frames;
@@ -552,6 +553,9 @@ pub struct Workbook {
     drag: Drag,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
+    /// When the Format Painter's button was last pressed, to tell a
+    /// double-click (see `format_painter.rs`).
+    painter_pressed: Option<std::time::Instant>,
     /// The file this workbook was opened from or last saved to.
     path: Option<PathBuf>,
     /// `state.revision()` when last saved or loaded.
@@ -711,6 +715,7 @@ impl Workbook {
             focus: cx.focus_handle(),
             drag: Drag::None,
             scroll_remainder: (0., 0.),
+            painter_pressed: None,
             path,
             saved_revision: 0,
             loading: None,
@@ -1121,6 +1126,9 @@ impl Workbook {
     fn end_drag(&mut self, (control, alt): (bool, bool), cx: &mut Context<Self>) {
         self.scroll_repeat = None;
         match std::mem::replace(&mut self.drag, Drag::None) {
+            // Cells selected while the Format Painter holds formats are
+            // painted.
+            Drag::Cells | Drag::Lines => self.paint_selection(cx),
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
                 self.refusable(cx, |s| s.try_fill_to_with(target, series));
@@ -2091,6 +2099,10 @@ impl Workbook {
                 (colors::grid_selection(), panes::Outline::Dashed),
             ),
             (
+                self.state.painter_range(),
+                (colors::grid_selection(), panes::Outline::Dashed),
+            ),
+            (
                 self.state.point_range(),
                 (colors::point(), panes::Outline::Dashed),
             ),
@@ -2804,6 +2816,10 @@ impl Render for Workbook {
                     this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
                 }),
             )
+            // The Format Painter's cursor: the system has no brush.
+            .when(self.state.format_painter().is_some(), |d| {
+                d.cursor(CursorStyle::Crosshair)
+            })
             .when(matches!(self.drag, Drag::Fill { .. }), |d| {
                 d.cursor(CursorStyle::Crosshair)
             })
@@ -3073,6 +3089,7 @@ impl Render for Workbook {
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
+        let root = Self::on_format_painter_actions(root, cx);
 
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);

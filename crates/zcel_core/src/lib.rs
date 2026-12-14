@@ -14,6 +14,7 @@ pub mod fill;
 pub mod format;
 pub mod formula;
 mod lines;
+pub mod paint;
 mod panes;
 pub mod print;
 mod range;
