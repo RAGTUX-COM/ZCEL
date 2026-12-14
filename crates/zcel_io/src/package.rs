@@ -1004,6 +1004,7 @@ fn merge_sheet_views(orig: Option<&Child>, built: Option<&Child>) -> Vec<String>
     for k in [
         "showGridLines",
         "showFormulas",
+        "showOutlineSymbols",
         "tabSelected",
         "topLeftCell",
     ] {

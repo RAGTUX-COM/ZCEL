@@ -242,6 +242,34 @@ fn groups_survive_a_load_and_save() {
     }
 }
 
+#[test]
+fn hiding_the_outline_symbols_survives_a_save() {
+    let source = fixtures().join("outline-src.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let src = book.sheet_by_name("Src").unwrap();
+    assert!(book.show_outline_symbols(src), "Excel's file shows them");
+    book.set_show_outline_symbols(src, false);
+    let dir = tempfile::tempdir().unwrap();
+    let merged = save_into(&book, &source, dir.path(), "merged.xlsx");
+    let fresh = dir.path().join("fresh.xlsx");
+    zcel_io::save(&book, src, &fresh).unwrap();
+    for path in [&merged, &fresh] {
+        let again = zcel_io::load(path).unwrap().book;
+        let shown: Vec<bool> = ["Src", "Above"]
+            .iter()
+            .map(|name| again.show_outline_symbols(again.sheet_by_name(name).unwrap()))
+            .collect();
+        assert_eq!(shown, [false, true], "{}", path.display());
+    }
+    // Shown again, the file that said to hide them stops saying so.
+    let mut hidden = zcel_io::load(&merged).unwrap().book;
+    let src = hidden.sheet_by_name("Src").unwrap();
+    hidden.set_show_outline_symbols(src, true);
+    let shown = save_into(&hidden, &merged, dir.path(), "shown.xlsx");
+    let again = zcel_io::load(&shown).unwrap().book;
+    assert!(again.show_outline_symbols(again.sheet_by_name("Src").unwrap()));
+}
+
 /// What undoes one command of [`run`].
 enum Undo {
     Outline(zcel_core::OutlineUndo),

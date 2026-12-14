@@ -66,6 +66,8 @@ pub struct SheetLayout {
     pub gridlines_hidden: bool,
     /// The first view shows formulas in place of values.
     pub show_formulas: bool,
+    /// The first view hides the outline bar (`showOutlineSymbols="0"`).
+    pub outline_symbols_hidden: bool,
     /// Styles of cells that have one other than the default.
     pub styles: Vec<(CellRef, CellStyle)>,
     /// Styles whole columns and rows have (`<col style>`, `<row s>`).
@@ -372,6 +374,7 @@ fn sheet_layout(
                         };
                         layout.gridlines_hidden = !flag("showGridLines", true);
                         layout.show_formulas = flag("showFormulas", false);
+                        layout.outline_symbols_hidden = !flag("showOutlineSymbols", true);
                     }
                 }
                 "pane" => {

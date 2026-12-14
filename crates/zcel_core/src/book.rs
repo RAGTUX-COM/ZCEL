@@ -82,7 +82,7 @@ pub use notes::{
     BoxCorner, CommentMeta, Mention, NO_PROVIDER, Note, NoteBox, NoteSnapshot, Person, Reply,
     comment_time_now, comment_time_shown, new_comment_id,
 };
-pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
+pub use outline::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use pivot_formats::{
     PivotArea, PivotAreaKind, PivotAxis, PivotFormat, PivotFormatKind, PivotReference,
 };

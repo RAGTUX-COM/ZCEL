@@ -61,7 +61,7 @@ pub use book::{
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{DataTable, DataTableError, DataTableInput};
-pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
+pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,

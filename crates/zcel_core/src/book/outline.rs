@@ -41,6 +41,8 @@ pub(super) struct AxisOutline {
 pub(super) struct Outline {
     rows: AxisOutline,
     cols: AxisOutline,
+    /// The outline bar is not shown (`showOutlineSymbols="0"`, Ctrl+8).
+    symbols_hidden: bool,
 }
 
 impl Outline {
@@ -126,6 +128,24 @@ pub struct OutlineGroup {
     pub summary: Option<u32>,
     /// Every line of it is hidden, so its button shows a plus.
     pub collapsed: bool,
+}
+
+/// What the outline bar draws beside one row or column on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutlineMark {
+    pub line: u32,
+    /// How many groups the line is in: a bracket passes it at each of
+    /// those levels, and a dot stands at the next unless a button does.
+    pub level: u8,
+    /// Bit `d - 1` is set when the bracket of the line's group at depth
+    /// `d` ends here, at the end away from the summary line: the first
+    /// line of the group on screen, or the last when summaries come
+    /// before.
+    pub ends: u8,
+    /// The line summarises a group, so a button stands at the level after
+    /// its own: `Some(true)` a plus (the group is all hidden),
+    /// `Some(false)` a minus.
+    pub button: Option<bool>,
 }
 
 /// One axis of a sheet's outline with the lines hidden along it, which
@@ -555,6 +575,89 @@ impl Book {
         groups
     }
 
+    /// What the outline bar draws beside each of `lines`, the rows or
+    /// columns on screen (none of them hidden). The work is in proportion
+    /// to the lines given and the hidden ones beside them, not to the
+    /// sheet's groups.
+    pub fn outline_marks(&self, sheet: SheetId, axis: Axis, lines: &[u32]) -> Vec<OutlineMark> {
+        let Some(grid) = self.grid(sheet) else {
+            return Vec::new();
+        };
+        let outline = grid.outline.axis(axis);
+        let hidden = match axis {
+            Axis::Rows => &grid.hidden_rows,
+            Axis::Cols => &grid.hidden_cols,
+        };
+        let size = axis.size();
+        // The shallowest level among the lines strictly between two lines.
+        let between = |a: u32, b: u32| -> u8 {
+            if b <= a + 1 {
+                return MAX_OUTLINE_LEVEL;
+            }
+            let span = b - a - 1;
+            let mut count = 0;
+            let mut least = MAX_OUTLINE_LEVEL;
+            for (_, &level) in outline.levels.range(a + 1..b) {
+                count += 1;
+                least = least.min(level);
+            }
+            if count < span { 0 } else { least }
+        };
+        // The nearest line that shows, at the end away from the summary:
+        // on the sheet, not on screen, so a group scrolled half out of
+        // view does not end at the edge.
+        let outer_of = |line: u32| -> Option<u32> {
+            let mut at = line;
+            loop {
+                at = if outline.summary_before {
+                    Some(at + 1).filter(|l| *l < size)?
+                } else {
+                    at.checked_sub(1)?
+                };
+                if !hidden.contains(&at) {
+                    return Some(at);
+                }
+            }
+        };
+        lines
+            .iter()
+            .map(|&line| {
+                let level = outline.level(line);
+                let outer = if level > 0 { outer_of(line) } else { None };
+                let mut ends = 0;
+                for depth in 1..=level {
+                    let joined = outer.is_some_and(|o| {
+                        outline.level(o) >= depth && between(o.min(line), o.max(line)) >= depth
+                    });
+                    if !joined {
+                        ends |= 1 << (depth - 1);
+                    }
+                }
+                let button = outline.own_group(line, size).map(|(first, last)| {
+                    hidden.range(first..=last).count() as u64 == u64::from(last - first) + 1
+                });
+                OutlineMark {
+                    line,
+                    level,
+                    ends,
+                    button,
+                }
+            })
+            .collect()
+    }
+
+    /// Whether the sheet shows its outline bar beside the headers when it
+    /// has groups (`showOutlineSymbols`). Sheets do unless told not to.
+    pub fn show_outline_symbols(&self, sheet: SheetId) -> bool {
+        self.grid(sheet).is_none_or(|g| !g.outline.symbols_hidden)
+    }
+
+    pub fn set_show_outline_symbols(&mut self, sheet: SheetId, show: bool) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.outline.symbols_hidden = !show;
+        }
+    }
+
     /// Puts a file's groups on a sheet as the file has them, replacing any
     /// the axis had: each grouped line's level, the lines marked
     /// collapsed, and the side the summary lines are on. Nothing is
@@ -741,12 +844,15 @@ impl Book {
             };
         };
         let rows_changed = grid.hidden_rows != hidden_rows;
+        // Whether the bar shows is the view's, and no command's to undo.
+        let symbols_hidden = grid.outline.symbols_hidden;
         let redo = OutlineUndo {
             sheet,
             outline: std::mem::replace(&mut grid.outline, outline),
             hidden_rows: std::mem::replace(&mut grid.hidden_rows, hidden_rows),
             hidden_cols: std::mem::replace(&mut grid.hidden_cols, hidden_cols),
         };
+        grid.outline.symbols_hidden = symbols_hidden;
         if rows_changed {
             self.hidden_rows_changed();
         }
@@ -894,7 +1000,9 @@ impl SortedLines {
     }
 
     pub(super) fn restore(self, grid: &mut Grid) {
+        let symbols_hidden = grid.outline.symbols_hidden;
         grid.outline = self.outline;
+        grid.outline.symbols_hidden = symbols_hidden;
         grid.hidden_rows = self.hidden_rows;
     }
 }
@@ -1118,6 +1226,64 @@ mod tests {
             ]
         );
         assert!(book.outline_groups(S, Axis::Cols).is_empty());
+    }
+
+    #[test]
+    fn each_line_on_screen_gets_its_marks_for_the_outline_bar() {
+        let mut book = nested();
+        let marks = |book: &Book, lines: &[u32]| -> String {
+            book.outline_marks(S, Axis::Rows, lines)
+                .iter()
+                .map(|m| {
+                    let button = match m.button {
+                        Some(true) => "+",
+                        Some(false) => "-",
+                        None => "",
+                    };
+                    format!("{}:{}e{}{button}", m.line + 1, m.level, m.ends)
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let all: Vec<u32> = (0..11).collect();
+        // Rows 2:9 with 3:5 inside: each bracket ends on its first row,
+        // row 6 has the inner group's button and row 10 the outer one's.
+        assert_eq!(
+            marks(&book, &all),
+            "1:0e0 2:1e1 3:2e2 4:2e0 5:2e0 6:1e0- 7:1e0 8:1e0 9:1e0 10:0e0- 11:0e0"
+        );
+        // Scrolled into a group, the first row on screen ends no bracket:
+        // they run on past the edge.
+        assert_eq!(marks(&book, &[3, 4, 5]), "4:2e0 5:2e0 6:1e0-");
+        // Collapsed, the inner group leaves a plus; the rows around it
+        // are still one group at level 1.
+        book.hide_detail(S, Axis::Rows, 5).unwrap();
+        assert_eq!(
+            marks(&book, &[0, 1, 5, 6, 7, 8, 9]),
+            "1:0e0 2:1e1 6:1e0+ 7:1e0 8:1e0 9:1e0 10:0e0-"
+        );
+        book.show_detail(S, Axis::Rows, 5).unwrap();
+        // A row hidden by hand at the start of a group: the bracket ends
+        // on the first row that shows.
+        book.set_row_hidden(S, 1, true);
+        assert_eq!(marks(&book, &[0, 2, 3]), "1:0e0 3:2e3 4:2e0");
+        book.set_row_hidden(S, 1, false);
+        // Summaries above: brackets end on their last rows.
+        book.set_outline_summary_before(S, Axis::Rows, true)
+            .unwrap();
+        assert_eq!(
+            marks(&book, &all),
+            "1:0e0- 2:1e0- 3:2e0 4:2e0 5:2e2 6:1e0 7:1e0 8:1e0 9:1e1 10:0e0 11:0e0"
+        );
+        // Two groups side by side at one level are two brackets.
+        let mut book = Book::new();
+        book.group_lines(S, Axis::Rows, 0..=1).unwrap();
+        book.group_lines(S, Axis::Rows, 3..=4).unwrap();
+        book.set_row_hidden(S, 2, true);
+        assert_eq!(marks(&book, &[0, 1, 3, 4]), "1:1e1 2:1e0 4:1e1 5:1e0");
+        assert!(book.show_outline_symbols(S));
+        book.set_show_outline_symbols(S, false);
+        assert!(!book.show_outline_symbols(S));
     }
 
     #[test]
