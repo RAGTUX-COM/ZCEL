@@ -55,6 +55,7 @@ pub(super) enum Glyph {
     ChevronDown,
     ChevronUp,
     ChevronRight,
+    ChevronLeft,
     Close,
 }
 
@@ -66,6 +67,7 @@ impl Glyph {
             Self::ChevronDown => &[&[(0.24, 0.38), (0.5, 0.64), (0.76, 0.38)]],
             Self::ChevronUp => &[&[(0.24, 0.62), (0.5, 0.36), (0.76, 0.62)]],
             Self::ChevronRight => &[&[(0.38, 0.24), (0.64, 0.5), (0.38, 0.76)]],
+            Self::ChevronLeft => &[&[(0.62, 0.24), (0.36, 0.5), (0.62, 0.76)]],
             Self::Close => &[&[(0.22, 0.22), (0.78, 0.78)], &[(0.78, 0.22), (0.22, 0.78)]],
         }
     }
@@ -740,6 +742,7 @@ mod tests {
             Glyph::ChevronDown,
             Glyph::ChevronUp,
             Glyph::ChevronRight,
+            Glyph::ChevronLeft,
             Glyph::Close,
         ] {
             let strokes = glyph.strokes();

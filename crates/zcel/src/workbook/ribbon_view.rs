@@ -99,6 +99,8 @@ const SMALL_BADGE_DOWN: f32 = 4.;
 const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
+/// An arrow that scrolls the groups, at an end of the band.
+const SCROLL_ARROW_W: f32 = 16.;
 /// The boxes that can be typed in.
 const FONT_BOX: &str = "home.font.font";
 const SIZE_BOX: &str = "home.font.font_size";
@@ -149,6 +151,9 @@ pub(super) struct RibbonUi {
     tips: Option<KeyTips>,
     /// A key sequence of Excel 2003's menus in progress (Alt+E, S).
     legacy: Option<Legacy>,
+    /// How far the groups are scrolled to the left, where even folded
+    /// they do not fit the window.
+    scroll: f32,
     /// The box being typed in, by its control's id, and its text.
     typing: Option<(&'static str, TextBuffer)>,
     /// Has the keyboard while a box is typed in.
@@ -205,6 +210,7 @@ impl RibbonUi {
             tab,
             forced,
             last: Vec::new(),
+            scroll: 0.,
             typing: None,
             type_focus: cx.focus_handle(),
             fonts: Vec::new(),
@@ -268,6 +274,8 @@ pub(super) struct Frame {
     /// The ribbon's top-left corner in the window.
     origin: (f32, f32),
     viewport_w: f32,
+    /// How far the groups are scrolled to the left.
+    scroll: f32,
 }
 
 impl Frame {
@@ -276,10 +284,20 @@ impl Frame {
         (self.viewport_w - 2. * CARD_X).max(0.)
     }
 
+    /// The room the groups have on the card.
+    fn room(&self) -> f32 {
+        (self.card_w() - OPTIONS_ROOM).max(0.)
+    }
+
+    /// How far the groups can be scrolled: what of them does not fit.
+    fn overflow(&self) -> f32 {
+        (self.layout.width - self.room()).max(0.)
+    }
+
     /// The top-left corner of the groups in the window.
     fn groups_origin(&self) -> (f32, f32) {
         (
-            self.origin.0 + CARD_X,
+            self.origin.0 + CARD_X - self.scroll,
             self.origin.1 + TAB_STRIP_H + BODY_PAD,
         )
     }
@@ -465,6 +483,25 @@ fn badge_place(form: Form, r: Rect) -> (f32, f32) {
             r.x + SMALL_BADGE_X.min(r.w / 2.),
             r.y + r.h - BADGE_H + SMALL_BADGE_DOWN,
         ),
+    }
+}
+
+/// How far one press of a scroll arrow moves the groups in a band with
+/// `room` for them: most of what is in view, so a part of it stays.
+fn scroll_step(room: f32) -> f32 {
+    (room - 2. * SCROLL_ARROW_W).max(SCROLL_ARROW_W) * 0.8
+}
+
+/// The scroll that brings the span from `x`, `w` wide, into a view
+/// `room` wide scrolled by `scroll`, clear of arrows `edge` wide at its
+/// ends; unchanged if the span is in view already.
+fn reveal(scroll: f32, x: f32, w: f32, room: f32, edge: f32) -> f32 {
+    if x - edge < scroll {
+        x - edge
+    } else if x + w + edge > scroll + room {
+        x + w + edge - room
+    } else {
+        scroll
     }
 }
 
@@ -830,7 +867,7 @@ impl Workbook {
             x += w + TAB_GAP;
         }
         let origin = self.ribbon.origin.get();
-        Frame {
+        let mut frame = Frame {
             facts,
             tabs,
             tab,
@@ -839,7 +876,10 @@ impl Workbook {
             strip,
             origin: (f32::from(origin.x), f32::from(origin.y)),
             viewport_w,
-        }
+            scroll: 0.,
+        };
+        frame.scroll = self.ribbon.scroll.clamp(0., frame.overflow());
+        frame
     }
 
     /// Where the popup of the folded group `index` goes in the window,
@@ -861,6 +901,7 @@ impl Workbook {
         let (gx, gy) = frame.groups_origin();
         let room = frame.viewport_w - layout.width - CARD_X;
         let x = (gx + frame.layout.groups[index].x).min(room).max(CARD_X);
+        let _ = gy;
         let y = gy + frame.metrics.group_h + BODY_PAD + tokens::SPACE_2;
         (x, y, layout)
     }
@@ -1365,6 +1406,7 @@ impl Workbook {
                 self.select_tab(id);
             }
             self.ribbon.keys = Some(to);
+            self.reveal_ribbon_keys(window, cx);
             cx.notify();
         }
         Some(true)
@@ -2340,6 +2382,95 @@ impl Workbook {
             .children(tabs)
     }
 
+    /// An arrow at an end of the band that scrolls the groups, where
+    /// even folded they do not fit and more of them lie that way.
+    fn ribbon_scroll_arrow(
+        &self,
+        frame: &Frame,
+        forward: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let more = if forward {
+            frame.scroll < frame.overflow() - 0.5
+        } else {
+            frame.scroll > 0.5
+        };
+        if !more {
+            return None;
+        }
+        let (name, glyph) = if forward {
+            ("Scroll Right", Glyph::ChevronRight)
+        } else {
+            ("Scroll Left", Glyph::ChevronLeft)
+        };
+        let step = scroll_step(frame.room());
+        let press: Press = Rc::new(move |this, _, cx| {
+            let by = if forward { step } else { -step };
+            this.ribbon.scroll = (this.ribbon.scroll + by).max(0.);
+            this.ribbon.folded = None;
+            cx.notify();
+        });
+        let el = self
+            .wired(
+                name,
+                Access::new(Role::Button, name),
+                Look {
+                    enabled: true,
+                    on: false,
+                    current: false,
+                    boxed: false,
+                },
+                None,
+                None,
+                press,
+                cx,
+            )
+            .absolute()
+            .top_0()
+            .h_full()
+            .w(px(SCROLL_ARROW_W))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(colors::bg1())
+            .border_color(colors::stroke1())
+            .text_color(colors::fg2())
+            .cursor_pointer()
+            .hover(|d| d.bg(colors::bg1_hover()))
+            .child(controls::glyph(glyph, CHEVRON));
+        Some(if forward {
+            el.right_0().border_l_1()
+        } else {
+            el.left_0().border_r_1()
+        })
+    }
+
+    /// Scrolls the groups so that the part with the keyboard is in view.
+    fn reveal_ribbon_keys(&mut self, window: &Window, cx: &App) {
+        let Some(at) = self.ribbon.keys else {
+            return;
+        };
+        let frame = self.ribbon_frame(window, cx);
+        if frame.overflow() <= 0. {
+            self.ribbon.scroll = 0.;
+            return;
+        }
+        // Where the part is among the groups, unscrolled.
+        let span = match at {
+            Item::Folded(id) => frame
+                .group(id)
+                .map(|(i, _)| (frame.layout.groups[i].x, frame.layout.groups[i].width)),
+            Item::Control(_) | Item::Launcher(_) if self.open_popup(&frame).is_none() => self
+                .find_control(&frame, at, window, cx)
+                .map(|f| (f.rect.x - frame.groups_origin().0, f.rect.w)),
+            _ => None,
+        };
+        if let Some((x, w)) = span {
+            self.ribbon.scroll = reveal(frame.scroll, x, w, frame.room(), SCROLL_ARROW_W)
+                .clamp(0., frame.overflow());
+        }
+    }
+
     /// The band: the card with the selected tab's groups.
     fn band_el(&self, frame: &Frame, window: &Window, cx: &mut Context<Self>) -> Div {
         let last = frame.tab.groups.len().saturating_sub(1);
@@ -2422,11 +2553,20 @@ impl Workbook {
                     .absolute()
                     .left_0()
                     .top(px(BODY_PAD))
-                    .w(px((frame.card_w() - OPTIONS_ROOM).max(0.)))
+                    .w(px(frame.room()))
                     .h(px(frame.metrics.group_h))
                     .overflow_hidden()
-                    .flex()
-                    .children(groups),
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(-frame.scroll))
+                            .top_0()
+                            .h_full()
+                            .flex()
+                            .children(groups),
+                    )
+                    .children(self.ribbon_scroll_arrow(frame, false, cx))
+                    .children(self.ribbon_scroll_arrow(frame, true, cx)),
             )
             .child(options)
             // A press on the card's own ground does not reach the grid.
@@ -2459,6 +2599,7 @@ impl Workbook {
         {
             window.toggle_fullscreen();
         }
+        self.ribbon.scroll = self.ribbon_frame(window, cx).scroll;
         // A box loses what was typed with the keyboard.
         if self.ribbon.typing.is_some() && !self.ribbon.type_focus.is_focused(window) {
             self.ribbon.typing = None;

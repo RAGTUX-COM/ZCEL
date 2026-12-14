@@ -601,6 +601,39 @@ fn the_font_box_completes_a_name_as_it_is_typed(cx: &mut TestAppContext) {
     assert_eq!(family, Some(FontFamily::named("Cambria")));
 }
 
+#[gpui::test]
+fn a_band_too_narrow_for_its_folded_groups_scrolls_under_two_arrows(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 300.);
+    let scrolled = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.update_in(vcx, |wb, window, cx| {
+            let frame = wb.ribbon_frame(window, cx);
+            (frame.scroll, frame.overflow())
+        })
+    };
+    let (at, overflow) = scrolled(&wb, vcx);
+    assert!(at == 0. && overflow > 0., "{overflow}");
+    // At the start only the arrow to the right is there.
+    assert!(try_find(Role::Button, "Scroll Left").is_none());
+    assert!(try_find(Role::Button, "Scroll Right").is_some());
+    // The keyboard brings what it goes to into view: End is the last
+    // group, and then both arrows are there or only the left one.
+    vcx.simulate_keystrokes("f10 down end left");
+    let (at, _) = scrolled(&wb, vcx);
+    assert!(at > 0., "{at}");
+    assert!(try_find(Role::Button, "Scroll Left").is_some());
+    vcx.simulate_keystrokes("escape");
+    // A wide window has none, and nothing stays scrolled.
+    vcx.simulate_resize(size(px(1900.), px(800.)));
+    vcx.run_until_parked();
+    assert_eq!(scrolled(&wb, vcx), (0., 0.));
+    assert!(try_find(Role::Button, "Scroll Right").is_none());
+
+    assert_eq!(reveal(0., 300., 50., 200., 16.), 166.);
+    assert_eq!(reveal(166., 100., 50., 200., 16.), 84.);
+    assert_eq!(reveal(84., 150., 50., 200., 16.), 84.);
+    assert!(scroll_step(200.) < 200.);
+}
+
 /// The keys of the KeyTip badges drawn.
 fn badges(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<&'static str> {
     wb.update_in(vcx, |wb, window, cx| {
