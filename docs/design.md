@@ -169,10 +169,13 @@ for states that were not captured.
 Status colours are Fluent's and were not measured in Excel: danger
 foreground `#B10E1C` light and `#DC626D` dark, warning foreground
 `#BC4B09` and `#FAA06B`, success foreground `#0E700E` and `#54B054`.
-The dark danger foreground is 4.16 to 1 on the dark `bg1`, under the
-4.5 to 1 of body text; every other text token reaches 4.5 on the
-backgrounds it is drawn on (`workbook/theme.rs` tests this). It is kept
-as Fluent has it until someone picks a lighter red.
+Fluent's dark danger foreground is 4.16 to 1 on the dark `bg1`, under
+the 4.5 to 1 of body text. Decided 2026-12-14 (F4): there is no Excel
+value to follow, since no danger text was measured in Excel's Black
+theme, so zcel lightens Fluent's red toward white by the least that
+reaches 4.5 on `bg1`: 7%, `#DE6D77`, 4.54 to 1 (5.1 on `bg2`, 5.5 on
+`bg_pane`). The hue stays Fluent's. Every text token now reaches 4.5 on
+the backgrounds it is drawn on (`workbook/theme.rs` tests this).
 
 The cells are not chrome. A cell with no fill is white and its text
 black in both themes, as the file says; Excel's Black theme leaves the
@@ -909,7 +912,7 @@ old field maps as follows.
 | `point` | `#1E8E3E`, `#4CC26E` | `point` (kept) | unchanged | formula point mode; not measured |
 | `spill` | `#7DA7EA`, `#5F87C9` | `spill` (kept) | unchanged | not measured |
 | `point_bg` | `#EAF6EC`, `#243B2C` | `point_bg` (kept) | unchanged | |
-| `error` | `#C62828`, `#F07070` | `danger_fg` | `#B10E1C`, `#DC626D` | Fluent |
+| `error` | `#C62828`, `#F07070` | `danger_fg` | `#B10E1C`, `#DE6D77` | Fluent; the dark one lightened (2.3) |
 | `warning` | `#9A6700`, `#E0B443` | `warning_fg` | `#BC4B09`, `#FAA06B` | Fluent |
 | `text_selection` | `#B4D5FE`, `#3B5F99` | `text_selection` (kept) | `#CDEAD7`, `#0C5E31` | `BRAND_150`, `BRAND_60`; not measured |
 | `note_bg` | `#FFFFE1`, `#4A4830` | `note_bg` (kept) | unchanged | not measured |

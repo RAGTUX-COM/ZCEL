@@ -250,6 +250,7 @@ mod sparkline_edit;
 mod split;
 mod status;
 mod styling;
+mod system;
 mod tables;
 mod tabs;
 mod text_import;
@@ -2634,6 +2635,9 @@ impl Render for Workbook {
                     settings::set_formula_language(action.tag, cx);
                 }),
             )
+            .on_action(cx.listener(|_, action: &settings::SetOfficeTheme, _, cx| {
+                settings::set_office_theme(action.theme, cx);
+            }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 this.save(false, window, cx).detach();
@@ -2990,6 +2994,7 @@ pub fn menus() -> Vec<gpui::Menu> {
             ]
             .into_iter()
             .chain(print::menu_items())
+            .chain([MenuItem::separator(), settings::office_theme_menu()])
             .collect(),
         },
         Menu {
