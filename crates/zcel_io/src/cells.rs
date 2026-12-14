@@ -241,17 +241,16 @@ fn run_font_part(
         "i" => font.italic = on(),
         "strike" => font.strikethrough = on(),
         "u" => {
-            let kind = a.get("val").map(String::as_str);
-            font.underline = match kind {
-                None | Some("single" | "singleAccounting") => zcel_core::Underline::Single,
-                Some("double" | "doubleAccounting") => zcel_core::Underline::Double,
+            // The accounting kinds are the run's underline, not something
+            // kept as written: an underline changed here must not come
+            // back as the file's.
+            font.underline = match a.get("val").map(String::as_str) {
+                None | Some("single") => zcel_core::Underline::Single,
+                Some("double") => zcel_core::Underline::Double,
+                Some("singleAccounting") => zcel_core::Underline::SingleAccounting,
+                Some("doubleAccounting") => zcel_core::Underline::DoubleAccounting,
                 _ => zcel_core::Underline::None,
             };
-            // The accounting kinds draw as the plain ones and are written
-            // back as they were.
-            if matches!(kind, Some("singleAccounting" | "doubleAccounting")) {
-                push_raw(font, e);
-            }
         }
         "vertAlign" => {
             font.vert_align = a
@@ -452,7 +451,7 @@ impl CellRecord<'_> {
 }
 
 /// A `<row>` with something the layout keeps: whether it is hidden, its
-/// style and its height.
+/// style, its height and its place in the outline.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct RowRecord {
     /// One-based, as the file numbers rows.
@@ -462,6 +461,10 @@ pub(crate) struct RowRecord {
     pub style: Option<usize>,
     pub height: Option<f32>,
     pub custom_height: bool,
+    /// How many groups the row is in (`outlineLevel`).
+    pub outline_level: u8,
+    /// The row is marked collapsed (`collapsed`).
+    pub collapsed: bool,
 }
 
 impl RowRecord {
@@ -480,11 +483,18 @@ impl RowRecord {
                 "s" => row.style = value.parse().ok(),
                 "ht" => row.height = value.parse::<f32>().ok().filter(|h| *h >= 0.),
                 "customHeight" => row.custom_height = on(value),
+                "outlineLevel" => row.outline_level = value.parse().unwrap_or(0),
+                "collapsed" => row.collapsed = on(value),
                 _ => {}
             }
         }
         row.row = number.filter(|r| *r >= 1)?;
-        (row.hidden || row.custom_format || row.height.is_some()).then_some(row)
+        (row.hidden
+            || row.custom_format
+            || row.height.is_some()
+            || row.outline_level > 0
+            || row.collapsed)
+            .then_some(row)
     }
 }
 
@@ -496,6 +506,8 @@ pub(crate) struct SheetRead {
     pub rows: Vec<RowRecord>,
     /// The style of each cell that names one.
     pub styles: Vec<(CellRef, usize)>,
+    /// The data tables declared on cells (`<f t="dataTable">`).
+    pub data_tables: Vec<zcel_core::DataTable>,
 }
 
 /// A shared formula's master: its text and the top left of its range,
@@ -588,6 +600,7 @@ fn read_data<R: BufRead, E>(
                 if record.value.is_some() || record.formula.is_some() || record.array.is_some() {
                     visit(&record)?;
                 }
+                out.data_tables.append(&mut cell.data_tables);
             }
             _ => {}
         }
@@ -641,6 +654,8 @@ enum Read {
 #[derive(Default)]
 struct CellReader {
     masters: HashMap<usize, Master>,
+    /// The data tables met so far.
+    data_tables: Vec<zcel_core::DataTable>,
     value: String,
     buf: Vec<u8>,
     inner: Vec<u8>,
@@ -812,6 +827,19 @@ impl CellReader {
             Some("array") => {
                 *array = range.as_deref().and_then(array_range);
                 Some(text)
+            }
+            // A data table's results are values; the table is the sheet's.
+            Some("dataTable") => {
+                let attributes: Vec<(String, String)> = f
+                    .attributes()
+                    .with_checks(false)
+                    .flatten()
+                    .map(|a| (a.key.as_ref().to_owned(), a.value.into_owned()))
+                    .collect();
+                self.data_tables.extend(crate::data_tables::from_attributes(
+                    attributes.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                ));
+                None
             }
             _ => Some(text),
         }
@@ -1098,17 +1126,43 @@ mod tests {
         let rich = strings.rich(1).unwrap();
         let font = rich.runs[0].font.as_ref().unwrap();
         assert!(font.bold && !font.italic && font.strikethrough);
-        assert_eq!(font.underline, zcel_core::Underline::Double);
+        assert_eq!(font.underline, zcel_core::Underline::DoubleAccounting);
         assert_eq!(font.vert_align, VertAlign::Superscript);
         assert_eq!(font.size.map(|s| s.points()), Some(14.));
         assert_eq!(font.color.map(|c| c.to_rgb()), Some(0xFF0000));
         assert_eq!(font.family.map(|f| f.name()), Some("Arial"));
         assert_eq!(
             font.file_extras,
-            r#"<u val="doubleAccounting"/><family val="2"/><scheme val="minor"/>"#
+            r#"<family val="2"/><scheme val="minor"/>"#
         );
         assert_eq!(rich.runs[1].font, None);
         assert_eq!(rich.text(), "x 2");
+    }
+
+    #[test]
+    fn a_runs_underline_is_read_in_each_of_its_kinds() {
+        let kinds = [
+            ("<u/>", zcel_core::Underline::Single),
+            (r#"<u val="single"/>"#, zcel_core::Underline::Single),
+            (r#"<u val="double"/>"#, zcel_core::Underline::Double),
+            (
+                r#"<u val="singleAccounting"/>"#,
+                zcel_core::Underline::SingleAccounting,
+            ),
+            (
+                r#"<u val="doubleAccounting"/>"#,
+                zcel_core::Underline::DoubleAccounting,
+            ),
+            (r#"<u val="none"/>"#, zcel_core::Underline::None),
+        ];
+        for (u, underline) in kinds {
+            let xml =
+                format!("<sst><si><r><rPr>{u}<b/></rPr><t>x</t></r><r><t>y</t></r></si></sst>");
+            let strings = strings_of(&xml);
+            let font = strings.rich(0).unwrap().runs[0].font.clone().unwrap();
+            assert_eq!(font.underline, underline, "{u}");
+            assert_eq!(font.file_extras, "", "{u}: nothing kept as written");
+        }
     }
 
     #[test]

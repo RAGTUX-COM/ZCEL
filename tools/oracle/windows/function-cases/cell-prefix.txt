@@ -1,0 +1,186 @@
+# CELL("prefix") for each horizontal alignment and kind of value.
+=== cell prefix
+C	A1	text
+H	A1	general
+C	B1	12
+H	B1	general
+H	C1	general
+C	D1	TRUE
+H	D1	general
+C	E1	="made"&""
+H	E1	general
+C	F1	'12
+H	F1	general
+C	G1	=1/0
+H	G1	general
+C	H1	=""
+H	H1	general
+C	A2	text
+H	A2	left
+C	B2	12
+H	B2	left
+H	C2	left
+C	D2	TRUE
+H	D2	left
+C	E2	="made"&""
+H	E2	left
+C	F2	'12
+H	F2	left
+C	G2	=1/0
+H	G2	left
+C	H2	=""
+H	H2	left
+C	A3	text
+H	A3	center
+C	B3	12
+H	B3	center
+H	C3	center
+C	D3	TRUE
+H	D3	center
+C	E3	="made"&""
+H	E3	center
+C	F3	'12
+H	F3	center
+C	G3	=1/0
+H	G3	center
+C	H3	=""
+H	H3	center
+C	A4	text
+H	A4	right
+C	B4	12
+H	B4	right
+H	C4	right
+C	D4	TRUE
+H	D4	right
+C	E4	="made"&""
+H	E4	right
+C	F4	'12
+H	F4	right
+C	G4	=1/0
+H	G4	right
+C	H4	=""
+H	H4	right
+C	A5	text
+H	A5	fill
+C	B5	12
+H	B5	fill
+H	C5	fill
+C	D5	TRUE
+H	D5	fill
+C	E5	="made"&""
+H	E5	fill
+C	F5	'12
+H	F5	fill
+C	G5	=1/0
+H	G5	fill
+C	H5	=""
+H	H5	fill
+C	A6	text
+H	A6	justify
+C	B6	12
+H	B6	justify
+H	C6	justify
+C	D6	TRUE
+H	D6	justify
+C	E6	="made"&""
+H	E6	justify
+C	F6	'12
+H	F6	justify
+C	G6	=1/0
+H	G6	justify
+C	H6	=""
+H	H6	justify
+C	A7	text
+H	A7	centerContinuous
+C	B7	12
+H	B7	centerContinuous
+H	C7	centerContinuous
+C	D7	TRUE
+H	D7	centerContinuous
+C	E7	="made"&""
+H	E7	centerContinuous
+C	F7	'12
+H	F7	centerContinuous
+C	G7	=1/0
+H	G7	centerContinuous
+C	H7	=""
+H	H7	centerContinuous
+C	A8	text
+H	A8	distributed
+C	B8	12
+H	B8	distributed
+H	C8	distributed
+C	D8	TRUE
+H	D8	distributed
+C	E8	="made"&""
+H	E8	distributed
+C	F8	'12
+H	F8	distributed
+C	G8	=1/0
+H	G8	distributed
+C	H8	=""
+H	H8	distributed
+F	CELL("prefix",A1)
+F	CELL("prefix",B1)
+F	CELL("prefix",C1)
+F	CELL("prefix",D1)
+F	CELL("prefix",E1)
+F	CELL("prefix",F1)
+F	CELL("prefix",G1)
+F	CELL("prefix",H1)
+F	CELL("prefix",A2)
+F	CELL("prefix",B2)
+F	CELL("prefix",C2)
+F	CELL("prefix",D2)
+F	CELL("prefix",E2)
+F	CELL("prefix",F2)
+F	CELL("prefix",G2)
+F	CELL("prefix",H2)
+F	CELL("prefix",A3)
+F	CELL("prefix",B3)
+F	CELL("prefix",C3)
+F	CELL("prefix",D3)
+F	CELL("prefix",E3)
+F	CELL("prefix",F3)
+F	CELL("prefix",G3)
+F	CELL("prefix",H3)
+F	CELL("prefix",A4)
+F	CELL("prefix",B4)
+F	CELL("prefix",C4)
+F	CELL("prefix",D4)
+F	CELL("prefix",E4)
+F	CELL("prefix",F4)
+F	CELL("prefix",G4)
+F	CELL("prefix",H4)
+F	CELL("prefix",A5)
+F	CELL("prefix",B5)
+F	CELL("prefix",C5)
+F	CELL("prefix",D5)
+F	CELL("prefix",E5)
+F	CELL("prefix",F5)
+F	CELL("prefix",G5)
+F	CELL("prefix",H5)
+F	CELL("prefix",A6)
+F	CELL("prefix",B6)
+F	CELL("prefix",C6)
+F	CELL("prefix",D6)
+F	CELL("prefix",E6)
+F	CELL("prefix",F6)
+F	CELL("prefix",G6)
+F	CELL("prefix",H6)
+F	CELL("prefix",A7)
+F	CELL("prefix",B7)
+F	CELL("prefix",C7)
+F	CELL("prefix",D7)
+F	CELL("prefix",E7)
+F	CELL("prefix",F7)
+F	CELL("prefix",G7)
+F	CELL("prefix",H7)
+F	CELL("prefix",A8)
+F	CELL("prefix",B8)
+F	CELL("prefix",C8)
+F	CELL("prefix",D8)
+F	CELL("prefix",E8)
+F	CELL("prefix",F8)
+F	CELL("prefix",G8)
+F	CELL("prefix",H8)

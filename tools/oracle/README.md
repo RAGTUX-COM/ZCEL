@@ -112,11 +112,16 @@ pwsh tools/oracle/windows/open-check.ps1 a.xlsx b.xlsx  # CLEAN, FAILED (needs r
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
+pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
+pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel
+pwsh tools/oracle/windows/check-data-table.ps1 saved.xlsx  # are zcel's saved data tables still tables, and recalculated?
+pwsh tools/oracle/windows/make-advanced-filter.ps1 [-Check saved.xlsx]  # an advanced filter; can Excel clear it in zcel's save?
 pwsh tools/oracle/windows/make-dialogs.ps1              # Excel makes dialogs.xlsx: colour, icon and custom filters, sizes, editable ranges
 pwsh tools/oracle/windows/make-default-fonts.ps1        # Excel makes books in Arial 10, Aptos Narrow and Meiryo
 pwsh tools/oracle/windows/make-insert-cells.ps1         # Excel's Insert and Delete Cells, insert-cells-*.xlsx
@@ -151,6 +156,14 @@ into Excel's file and has Excel save it again). **make-bonds** writes `bonds.xls
 ODDLPRICE and ODDLYIELD over a grid of dates on every frequency and
 basis (the `Bonds` sheet) and the formulas in `bond-cases.txt` (the
 `Edges` sheet), which `tests/excel_oracle.rs` compares with zcel.
+**make-function-cases** has Excel compute each formula of
+`function-cases/<family>.txt` (blocks of cells and formulas; the format
+is at the top of the script) and writes the file again with Excel's
+results into `crates/zcel_core/src/formula/eval/tests/oracle/`, where
+the tests of `eval/tests/oracle.rs` compare zcel with them: numbers as
+the doubles Excel holds, not as cells show them, and spilled results
+cell by cell. A formula Excel refuses is recorded as refused, and zcel
+must refuse it too.
 **formula-local** needs an Excel whose UI language is the one to check
 (and Windows' regional format of the same country, for the separators);
 it writes every function zcel knows and the cases in

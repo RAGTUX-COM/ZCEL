@@ -68,6 +68,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Data tables are kept. A What-If data table used to come back from a
+  save as plain numbers; it is now read and written back, with its
+  input cells following inserted and moved cells, and Excel
+  recalculates it as before. zcel shows the values the file had and, as
+  Excel does, refuses changes to part of a table ("Can't change part of
+  a data table."). The "automatic except for data tables" calculation
+  mode is kept too.
+- An advanced filter is kept. A list filtered in place by Excel's
+  Advanced Filter came back with its rows hidden and no way to clear the
+  filter in Excel; the filtered list and the sheet's filter mode are now
+  written back.
+- Row and column groups are kept. A workbook's groups (Data > Group in
+  Excel) used to lose their levels and collapsed marks on a save; they
+  are now read, moved with inserted, deleted and sorted rows and
+  columns as Excel moves them, and written back, with summary rows
+  above or below. The engine can group, ungroup, show and hide detail,
+  show levels and clear the outline; the outline bar and the Group
+  commands come later.
 - The grid draws five cell formats it showed plain: Center Across
   Selection (text centred over the cell and the empty cells after it
   that have the alignment), Fill alignment (the text repeated across
@@ -433,6 +451,51 @@ ordinary code changes meet the optimised build before a tag.
   in one font leave plain text in that font, as Excel stores it; the
   edit is one undo step. A number keeps no runs. A formula's entry still
   formats the whole cell.
+- AMORDEGRC and AMORLINC, the French depreciation functions, computed
+  as Excel computes them on every basis.
+- BESSELJ, BESSELY, BESSELI and BESSELK, by the approximations Excel
+  uses, so that they give Excel's digits (about eight of them are
+  right in both).
+- The double-byte text functions ASC, DBCS, PHONETIC, LENB, LEFTB,
+  RIGHTB, MIDB, REPLACEB, FINDB and SEARCHB, as Excel computes them
+  where no double-byte language is the default.
+- BAHTTEXT, which writes an amount in Thai words, and USDOLLAR. The ten
+  Thai functions (THAIDIGIT, THAIYEAR, ROUNDBAHTUP and the others) are
+  known and give `#VALUE!`, as they do in Excel 365.
+- GETPIVOTDATA, in both forms of its arguments: the value a PivotTable
+  shows for a value field and items of its fields, `#REF!` where the
+  table does not show it, following a refresh. The engine can also write
+  the formula for a value of a PivotTable, for picking one while typing.
+- FILTERXML, with all of XPath 1.0: the nodes an expression selects from
+  XML text, spilled down a column, each read as Excel reads it.
+- The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
+  ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
+  for the code points Unicode sets aside as noncharacters, as Excel
+  does.
+
+- Find and Replace is Excel's dialog. Ctrl+F and Ctrl+H open a dialog
+  with the Find and Replace tabs in place of the bar under the formula
+  bar, with Excel's labels and access keys, Options (Within, Search,
+  Look in, Match case, Match entire cell contents) and a new Find All,
+  which lists every match and goes to the one chosen. It stays open
+  while the sheet is worked on.
+- A Go To dialog on F5 and Ctrl+G, with the names that stand for cells
+  and a Reference box. The name box is reached with Alt+F3, as in Excel.
+- An Insert Chart dialog, Excel's All Charts page: the chart types zcel
+  draws, the subtype of each, and a preview of the chart the selection
+  would make. No ribbon control opens it yet.
+- The AutoFilter menu is Excel's flyout: the sort items, Filter by Color
+  and Text, Number or Date Filters as submenus, the search box, the
+  checked list and OK and Cancel, worked from the keyboard (Tab, the
+  arrows, Space, the access keys) and read by a screen reader. Custom
+  AutoFilter and Top 10 AutoFilter are dialogs with Excel's labels.
+- Insert Hyperlink (Ctrl+K) is a dialog with Text to display and
+  Address, and Remove Link on a cell that has a link.
+- Value Field Settings has Excel's two tabs, Summarize Values By and
+  Show Values As, with lists and a combo box in place of rows of
+  choices.
+- The questions zcel asks in its window are drawn as Excel's message
+  box on the dialogs' frame.
 
 ### Fixed
 
@@ -459,6 +522,23 @@ ordinary code changes meet the optimised build before a tag.
   `foo..xlsx`, and refuses a path longer than Excel saves to (255
   characters) rather than writing it. Ctrl+S in the backstage view
   saves and closes the view, as Excel does.
+- Calculation Options keeps Maximum Iterations and Maximum Change
+  enabled while iteration is off, as Excel does.
+- Protect Sheet's list of allowances scrolls to the checkbox the
+  keyboard reaches.
+- Edit Chart's Monochromatic palettes stand in the rows that Up and Down
+  move by.
+- Sparkline Options scrolls where the window is too short for it, so OK
+  and Cancel stay in reach.
+- `CELL("prefix")` gives `\` for Fill-aligned text only, `^` for text
+  centred across a selection too, `'` for justified and distributed
+  text, and nothing for text a formula made, as Excel does.
+- DOLLAR and FIXED write zeros past a number's fifteenth digit, as
+  Excel does, and give `#VALUE!` for a result longer than 255
+  characters. `DOLLAR(n,)` has no decimals, and a negative amount that
+  rounds to zero is still in parentheses.
+- YEARFRAC on basis 0 counts from the end of a February to a 31st as
+  Excel does (31 days from 28 February to 31 March, not 30).
 - A `settings.txt` edited by hand keeps its settings: a byte that is no
   UTF-8 (a comment saved in the system's code page) made zcel read the
   file as empty, and the next setting chosen wrote it again with that
@@ -478,6 +558,14 @@ ordinary code changes meet the optimised build before a tag.
   Back and Escape wait while Page Setup, opened from the Print page, is
   over the view. Debug builds stopped on some of these ("active
   descendant claimed by multiple nodes").
+- A run of characters with an accounting underline keeps it as the
+  run's own underline: it was read as a plain single or double one with
+  the file's kind held aside, so taking the underline off, or changing
+  it, did not last through a save.
+- A named cell style with a number format of its own keeps that format
+  when the workbook is saved into its file, whichever numbers the file
+  and the save give their formats (found by the format's code where the
+  styles are carried over, not repaired afterwards).
 - A cell keeps its named style (Good, Heading 1, one of your own)
   through a load and save, with the formatting changed over it; it was
   saved in the Normal style with the look as direct formatting, so

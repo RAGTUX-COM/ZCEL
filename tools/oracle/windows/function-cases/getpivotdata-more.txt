@@ -1,0 +1,1990 @@
+# GETPIVOTDATA: the older form, names worked out, filters, dates and numbers as items.
+=== pivot rows and columns
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Product	Quarter	Sum:Amount	-
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot filtered to one item
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region	-	Sum:Amount	page:Quarter=Q1
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot filter left open
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region	-	Sum:Amount	page:Quarter
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot days down the rows
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Day	-	Sum:Amount	-
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot numbers down the rows
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Units	-	Sum:Amount	-
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot region and numbers
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Units	-	Sum:Amount	tabular
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot products with a number
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Product	-	Sum:Amount	-
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot two values
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region	-	Sum:Amount,Sum:Units	-
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Apple")
+F	GETPIVOTDATA(H3,"Sum of Amount")
+F	GETPIVOTDATA(H3,"East Q1")
+F	GETPIVOTDATA(H3,"Q1")
+F	GETPIVOTDATA(H3,"East Apple Q1")
+F	GETPIVOTDATA(H3,"Nope")
+F	GETPIVOTDATA(H3,"Amount")
+F	GETPIVOTDATA(X3&"",H3)
+F	GETPIVOTDATA(T(X3),H3)
+F	GETPIVOTDATA(IF(TRUE,"Amount"),H3)
+F	GETPIVOTDATA("Amo"&"unt",H3)
+F	GETPIVOTDATA("Amount",H3,"Reg"&"ion",X2&"")
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H1,"Region","East")
+F	GETPIVOTDATA("Amount",I1)
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,15))
+F	GETPIVOTDATA("Amount",H3,"Day",45306)
+F	GETPIVOTDATA("Amount",H3,"Day","1/15/2024")
+F	GETPIVOTDATA("Amount",H3,"Day","2024-01-15")
+F	GETPIVOTDATA("Amount",H3,"Day",DATE(2024,1,16))
+F	GETPIVOTDATA("Amount",H3,"Units",3)
+F	GETPIVOTDATA("Amount",H3,"Units","3")
+F	GETPIVOTDATA("Amount",H3,"Units",3.0)
+F	GETPIVOTDATA("Amount",H3,"Units","3.0")
+F	GETPIVOTDATA("Amount",H3,"Units",TRUE)
+F	GETPIVOTDATA("Amount",H3,"Units",9)
+F	GETPIVOTDATA("Amount",H3,"Units","03")
+F	GETPIVOTDATA("Amount",H3,"Units"," 3")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Units",3)
+F	GETPIVOTDATA("Amount",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Product","Apple")
+F	GETPIVOTDATA("Amount",H3,"Product","1E1")
+=== pivot two fields and values down the rows
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Product	-	Sum:Amount,Sum:Units	datarows
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Units",H3)
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Units",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Product","Apple")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Units",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Sum of Units")
+F	GETPIVOTDATA(H3,"Sum of Units East")
+F	GETPIVOTDATA(H3,"East Units")
+F	GETPIVOTDATA(H3,"East Pear Sum of Amount")
+F	GETPIVOTDATA(H3,"Sum of Units")
+F	GETPIVOTDATA(H3,"East West")
+F	GETPIVOTDATA(H3,"Sum of Units Sum of Amount")
+F	GETPIVOTDATA(H3,"")
+F	GETPIVOTDATA(H3,"  East   Sum of Units ")
+F	GETPIVOTDATA(H3,"east sum of units")
+F	GETPIVOTDATA(H3,5)
+F	GETPIVOTDATA(H3,X1)
+=== pivot two fields and values down the rows, tabular
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Product	Quarter	Sum:Amount,Sum:Units	datarows,tabular
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Units",H3)
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Units",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Product","Apple")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Units",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Sum of Units")
+F	GETPIVOTDATA(H3,"Sum of Units East")
+F	GETPIVOTDATA(H3,"East Units")
+F	GETPIVOTDATA(H3,"East Pear Sum of Amount")
+F	GETPIVOTDATA(H3,"Sum of Units")
+F	GETPIVOTDATA(H3,"East West")
+F	GETPIVOTDATA(H3,"Sum of Units Sum of Amount")
+F	GETPIVOTDATA(H3,"")
+F	GETPIVOTDATA(H3,"  East   Sum of Units ")
+F	GETPIVOTDATA(H3,"east sum of units")
+F	GETPIVOTDATA(H3,5)
+F	GETPIVOTDATA(H3,X1)
+=== pivot values across under columns
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Product	Quarter	Sum:Amount,Sum:Units	-
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Units",H3)
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Units",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Product","Apple")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Units",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Sum of Units")
+F	GETPIVOTDATA(H3,"Sum of Units East")
+F	GETPIVOTDATA(H3,"East Units")
+F	GETPIVOTDATA(H3,"East Pear Sum of Amount")
+F	GETPIVOTDATA(H3,"Sum of Units")
+F	GETPIVOTDATA(H3,"East West")
+F	GETPIVOTDATA(H3,"Sum of Units Sum of Amount")
+F	GETPIVOTDATA(H3,"")
+F	GETPIVOTDATA(H3,"  East   Sum of Units ")
+F	GETPIVOTDATA(H3,"east sum of units")
+F	GETPIVOTDATA(H3,5)
+F	GETPIVOTDATA(H3,X1)
+=== pivot values across, outline
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Product	Quarter	Sum:Amount,Sum:Units	outline
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Units",H3)
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Units",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Product","Apple")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Units",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Sum of Units")
+F	GETPIVOTDATA(H3,"Sum of Units East")
+F	GETPIVOTDATA(H3,"East Units")
+F	GETPIVOTDATA(H3,"East Pear Sum of Amount")
+F	GETPIVOTDATA(H3,"Sum of Units")
+F	GETPIVOTDATA(H3,"East West")
+F	GETPIVOTDATA(H3,"Sum of Units Sum of Amount")
+F	GETPIVOTDATA(H3,"")
+F	GETPIVOTDATA(H3,"  East   Sum of Units ")
+F	GETPIVOTDATA(H3,"east sum of units")
+F	GETPIVOTDATA(H3,5)
+F	GETPIVOTDATA(H3,X1)
+=== pivot one value
+C	A1	Region
+C	B1	Product
+C	C1	Quarter
+C	D1	Amount
+C	E1	Units
+C	F1	Day
+C	A2	East
+C	B2	Apple
+C	C2	Q1
+C	D2	108
+C	E2	2
+C	F2	2024-02-20
+C	A3	East
+C	B3	Apple
+C	C3	Q2
+C	D3	116
+C	E3	3
+C	F3	2024-03-05
+C	A4	East
+C	B4	Pear
+C	C4	Q1
+C	D4	124
+C	E4	4
+C	F4	2024-01-15
+C	A5	East
+C	B5	Pear
+C	C5	Q2
+C	D5	132
+C	E5	5
+C	F5	2024-02-20
+C	A6	East
+C	B6	Fig
+C	C6	Q1
+C	D6	140
+C	E6	1
+C	F6	2024-03-05
+C	A7	East
+C	B7	Fig
+C	C7	Q2
+C	D7	148
+C	E7	2
+C	F7	2024-01-15
+C	A8	West
+C	B8	Apple
+C	C8	Q1
+C	D8	156
+C	E8	3
+C	F8	2024-02-20
+C	A9	West
+C	B9	Apple
+C	C9	Q2
+C	D9	111
+C	E9	4
+C	F9	2024-03-05
+C	A10	West
+C	B10	Pear
+C	C10	Q1
+C	D10	119
+C	E10	5
+C	F10	2024-01-15
+C	A11	West
+C	B11	Pear
+C	C11	Q2
+C	D11	127
+C	E11	1
+C	F11	2024-02-20
+C	A12	West
+C	B12	Fig
+C	C12	Q1
+C	D12	135
+C	E12	2
+C	F12	2024-03-05
+C	A13	West
+C	B13	Fig
+C	C13	Q2
+C	D13	143
+C	E13	3
+C	F13	2024-01-15
+C	A14	North
+C	B14	Apple
+C	C14	Q1
+C	D14	151
+C	E14	4
+C	F14	2024-02-20
+C	A15	North
+C	B15	Apple
+C	C15	Q2
+C	D15	159
+C	E15	5
+C	F15	2024-03-05
+C	A16	North
+C	B16	Pear
+C	C16	Q1
+C	D16	167
+C	E16	1
+C	F16	2024-01-15
+C	A17	North
+C	B17	Pear
+C	C17	Q2
+C	D17	122
+C	E17	2
+C	F17	2024-02-20
+C	A18	West
+C	B18	Pear
+C	C18	Q1
+C	D18	12.5
+C	E18	3
+C	F18	2024-01-15
+C	A19	East
+C	B19	10
+C	C19	Q2
+C	D19	40
+C	E19	2
+C	F19	2024-02-20
+C	X1	Region
+C	X2	East
+C	X3	Sum of Amount
+C	X4	10
+P	H3	A1:F19	Region,Product	Quarter	Sum:Units	-
+F	GETPIVOTDATA("Amount",H3)
+F	GETPIVOTDATA("Units",H3)
+F	GETPIVOTDATA("Amount",H3,"Region","East")
+F	GETPIVOTDATA("Units",H3,"Region","East")
+F	GETPIVOTDATA("Amount",H3,"Region","East","Product","Apple")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product","Pear")
+F	GETPIVOTDATA("Units",H3,"Product",10)
+F	GETPIVOTDATA("Amount",H3,"Region","East","Quarter","Q1")
+F	GETPIVOTDATA("Units",H3,"Quarter","Q2")
+F	GETPIVOTDATA("Units",H3,"Region","West","Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA("Amount",H3,"Product","Pear","Quarter","Q2")
+F	GETPIVOTDATA(H3,"East")
+F	GETPIVOTDATA(H3,"East Sum of Units")
+F	GETPIVOTDATA(H3,"Sum of Units East")
+F	GETPIVOTDATA(H3,"East Units")
+F	GETPIVOTDATA(H3,"East Pear Sum of Amount")
+F	GETPIVOTDATA(H3,"Sum of Units")
+F	GETPIVOTDATA(H3,"East West")
+F	GETPIVOTDATA(H3,"Sum of Units Sum of Amount")
+F	GETPIVOTDATA(H3,"")
+F	GETPIVOTDATA(H3,"  East   Sum of Units ")
+F	GETPIVOTDATA(H3,"east sum of units")
+F	GETPIVOTDATA(H3,5)
+F	GETPIVOTDATA(H3,X1)

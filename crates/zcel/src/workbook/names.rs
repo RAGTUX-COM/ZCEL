@@ -764,4 +764,26 @@ mod tests {
         let scoped = wb.read_with(vcx, |wb, _| wb.state.name_list()[0].scope.is_some());
         assert!(scoped);
     }
+    #[gpui::test]
+    fn escape_leaves_new_name_for_the_manager_and_then_closes_it(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(NameManager);
+        vcx.run_until_parked();
+        let shown = |name: &str| {
+            seen::last_frame()
+                .iter()
+                .any(|a| a.role == Role::Dialog && a.label == name)
+        };
+        keys(vcx, "alt-n");
+        assert!(shown("New Name"));
+        keys(vcx, "escape");
+        assert!(shown("Name Manager") && !shown("New Name"));
+        keys(vcx, "escape");
+        assert!(wb.read_with(vcx, |wb, _| wb.names.dialog.is_none()));
+    }
 }

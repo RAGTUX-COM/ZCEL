@@ -1504,6 +1504,17 @@ Decisions taken while building, for whoever would take them otherwise:
   Its tools and their order are from memory of Excel's and want checking
   against Excel.
 
+The AutoFilter flyout (`filter.rs`) is a menu and a form in one
+surface, so it keeps a keyboard of its own instead of the dialog's
+stops: a place (a menu row, the search box, a row of the checked list,
+OK or Cancel) that Tab moves between the parts and the arrows move
+within, as read from Excel's. Typing reaches the search box only while
+the place is there; elsewhere a letter is a row's access key. Find and
+Replace and the AutoFilter's two dialogs are not modal: while one has
+the keyboard, Alt and a letter is its access key and the ribbon's
+KeyTips wait. The message box (`prompt.rs`) is a view of its own and
+draws the dialog's frame from the same tokens and the shared button.
+
 ## 9. Other scales
 
 Only 175% was measured. What follows is derived and marked so.
