@@ -196,6 +196,13 @@ fn the_other_european_languages() {
         "KDYŽ(PRAVDA;SUMA(1,5);NEPRAVDA)",
     );
     check(HuHu, "IF(TRUE,SUM(1.5))", "HA(IGAZ;SZUM(1,5))");
+    // Czech from all of Microsoft's Czech reference; SUMIF and INDEX keep
+    // their English names there.
+    check(
+        CsCz,
+        "OR(LEFT(A1)=\"a\",SUMIF(A:A,1)>INDEX(B:B,2))",
+        "NEBO(ZLEVA(A1)=\"a\";SUMIF(A:A;1)>INDEX(B:B;2))",
+    );
     // Microsoft's reference over LibreOffice's names where they differ.
     check(
         PlPl,

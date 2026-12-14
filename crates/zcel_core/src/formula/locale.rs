@@ -84,9 +84,9 @@ const COMMA_BACKSLASH: Seps = Seps {
 };
 
 /// Turkish splits array columns by `;` and rows by `\`, as the examples
-/// of Microsoft's Turkish articles on array constants and FVSCHEDULE
-/// write them (`{1;2;3;4\5;6;7;8}`, `{0,09;0,11;0,1}`;
-/// `tools/formula_names/microsoft/arrays.tsv`).
+/// of Microsoft's Turkish articles on array constants
+/// (`{1;2;3;4\5;6;7;8\9;10;11;12}`) and FVSCHEDULE (`{0,09;0,11;0,1}`)
+/// write them. Not checked against a Turkish Excel.
 const COMMA_SEMICOLON: Seps = Seps {
     decimal: ',',
     list: ';',

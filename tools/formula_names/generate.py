@@ -378,6 +378,30 @@ def main():
     write_record(record)
 
 
+def coverage(lang):
+    """How much of Microsoft's function reference in `lang` was read, from
+    the header microsoft.py wrote in its <lang>.tsv."""
+    path = os.path.join(HERE, "microsoft", MICROSOFT[lang] + ".tsv")
+    head = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    if not head:
+        return "not checked against Microsoft's reference; LibreOffice's names alone"
+    if "--errors" in head:
+        return (
+            "function names not checked against Microsoft's reference (LibreOffice's,"
+            " with OVERRIDES); its error values were read"
+        )
+    m = re.search(r"Incomplete: (\d+) of (\d+) articles", head)
+    if m:
+        missing, total = int(m.group(1)), int(m.group(2))
+        return (
+            f"{total - missing} of {total} of Microsoft's articles read; the names of"
+            " the rest are LibreOffice's alone, not checked against Microsoft's reference"
+        )
+    if lang == "cs":
+        return "all of Microsoft's articles read; Czech names are Microsoft's alone"
+    return "all of Microsoft's articles read"
+
+
 def write_record(record):
     """Writes disagreements.tsv: each function whose name the sources
     disagree on in a language, and which name was taken."""
@@ -388,6 +412,10 @@ def write_record(record):
         f.write("# locale_names.rs has; written by tools/formula_names/generate.py.\n")
         f.write("# An empty column: that source gives no name. Microsoft's is taken over\n")
         f.write("# LibreOffice's, since Excel is the oracle, except where it is a slip.\n")
+        f.write("#\n")
+        f.write("# How far each language's names were checked against Microsoft's reference:\n")
+        for lang, _ in LANGUAGES:
+            f.write(f"#   {lang}: {coverage(lang)}\n")
         f.write("language\tfunction\tLibreOffice\tMicrosoft\ttaken\twhy\n")
         for row in sorted(record, key=lambda r: (r[0], r[1], r[5])):
             f.write("\t".join(row) + "\n")
