@@ -3737,3 +3737,68 @@ mod split_click_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod header_edge_tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, point};
+
+    #[gpui::test]
+    fn a_press_just_past_a_column_edge_resizes_and_selects_nothing(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        let (left_of_c, y) = wb.read_with(vcx, |wb, _| {
+            let (header_w, header_h) = wb.header_size();
+            (header_w + wb.col_x(2), wb.grid_top() + header_h / 2.)
+        });
+        // A pixel into C's header, on B's right edge: B is resized.
+        vcx.simulate_mouse_down(
+            point(px(left_of_c + 1.), px(y)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        let (drag, selection) = wb.read_with(vcx, |wb, _| (wb.drag, wb.state.selection()));
+        assert!(
+            matches!(
+                drag,
+                Drag::Resize {
+                    line: Line::Column(1),
+                    ..
+                }
+            ),
+            "{drag:?}"
+        );
+        assert_eq!(selection.to_string(), "A1", "C is not selected");
+        vcx.simulate_mouse_up(
+            point(px(left_of_c + 1.), px(y)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        // Further in, the press selects C.
+        vcx.simulate_click(point(px(left_of_c + 10.), px(y)), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.state.selection().to_string()),
+            "C:C"
+        );
+        // A pixel before the edge, B is resized too.
+        vcx.simulate_mouse_down(
+            point(px(left_of_c - 1.), px(y)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        let drag = wb.read_with(vcx, |wb, _| wb.drag);
+        assert!(
+            matches!(
+                drag,
+                Drag::Resize {
+                    line: Line::Column(1),
+                    ..
+                }
+            ),
+            "{drag:?}"
+        );
+    }
+}
