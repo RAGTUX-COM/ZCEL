@@ -750,7 +750,14 @@ impl Workbook {
         let functions: Vec<Stateful<Div>> = Aggregate::ALL
             .into_iter()
             .map(|a| {
-                dialog::choice(a.label(), d.function == a, cx, move |this, _, cx| {
+                // Excel's name for it here; "Count" twice would be two
+                // controls of one name, and one accessibility node.
+                let label = if a == Aggregate::CountNumbers {
+                    "Count Numbers"
+                } else {
+                    a.label()
+                };
+                dialog::choice(label, d.function == a, cx, move |this, _, cx| {
                     this.edit_value(cx, |d| d.function = a);
                 })
             })

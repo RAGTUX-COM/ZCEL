@@ -857,8 +857,15 @@ impl Workbook {
     }
 
     /// A range field with the button that picks its range on the grid.
-    fn chart_range_field(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn chart_range_field(
+        &self,
+        index: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // An id of its own: every range has a Pick button, made alike.
         div()
+            .id(("chart-range", index))
             .flex_1()
             .flex()
             .gap_1()

@@ -784,6 +784,23 @@ impl Workbook {
                 })
             })
             .collect();
+        // Made in the order they are drawn, which is the order Tab takes
+        // them in.
+        let style = div()
+            .flex()
+            .gap_3()
+            .child(Self::fc_check("Bold", d.style.bold, cx, |d| {
+                d.style.bold ^= true
+            }))
+            .child(Self::fc_check("Italic", d.style.italic, cx, |d| {
+                d.style.italic ^= true
+            }))
+            .child(Self::fc_check(
+                "Strikethrough",
+                d.style.strikethrough,
+                cx,
+                |d| d.style.strikethrough ^= true,
+            ));
         let underline = [
             ("None", Underline::None),
             ("Single", Underline::Single),
@@ -796,25 +813,7 @@ impl Workbook {
             .gap_2()
             .child(Self::fc_row("Font").child(dialog::group("Font", family_choices).flex_wrap()))
             .child(Self::fc_row("Size").child(dialog::group("Size", size_choices).flex_wrap()))
-            .child(
-                Self::fc_row("Style").child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .child(Self::fc_check("Bold", d.style.bold, cx, |d| {
-                            d.style.bold ^= true
-                        }))
-                        .child(Self::fc_check("Italic", d.style.italic, cx, |d| {
-                            d.style.italic ^= true
-                        }))
-                        .child(Self::fc_check(
-                            "Strikethrough",
-                            d.style.strikethrough,
-                            cx,
-                            |d| d.style.strikethrough ^= true,
-                        )),
-                ),
-            )
+            .child(Self::fc_row("Style").child(style))
             .child(Self::fc_row("Underline").child(dialog::group("Underline", underline)))
             .child(Self::fc_row("Color").child(self.fc_palette(d, "Automatic", window, cx)))
             .when(d.purpose == Purpose::Characters, |tab| {

@@ -64,6 +64,12 @@ impl Keys {
         matches!(self.focus, Some((_, false)))
     }
 
+    /// Gives the focus back to the dialog's current text field: for a
+    /// button that opens a form to type in, as New… of the Name Manager.
+    pub(super) fn to_field(&mut self) {
+        self.focus = None;
+    }
+
     /// The dialog and place of the control with the focus.
     fn focused(&self) -> Option<(usize, usize)> {
         let (id, _) = self.focus.as_ref()?;
@@ -897,5 +903,24 @@ mod tests {
         // selected row.
         assert_eq!(after(vcx, "tab"), "New\u{2026}");
         assert!(after(vcx, "shift-tab").starts_with("Beta"));
+    }
+
+    #[gpui::test]
+    fn a_button_that_opens_a_form_gives_the_focus_to_its_first_field(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(NameManager);
+        vcx.run_until_parked();
+        // With no names the first stop is New…; Space opens the form, and
+        // what is typed next is the name.
+        assert_eq!(after(vcx, "tab"), "New\u{2026}");
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        assert!(!wb.read_with(vcx, |wb, _| wb.dialog_keys.on_control()));
+        vcx.simulate_input("Total");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| {
+            wb.state.book.names().iter().any(|n| n.name() == "Total")
+        }));
     }
 }
