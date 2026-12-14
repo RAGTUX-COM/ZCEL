@@ -2862,7 +2862,7 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
     press of the mouse gives the focus back to the dialog's current text
     field rather than moving the ring; while a control that is not a
     field has the focus, typing and the field's editing keys do nothing;
-    a button that opens a form to type in calls `Keys::to_field`. The
+    a button that opens a form to type in calls `Keys::enter_field`. The
     dialogs' own Tab handlers and field cycles are gone.
   - Checked over UI Automation on the debug build, keys posted to its
     own window: Tab walked round and came back to its start, every stop

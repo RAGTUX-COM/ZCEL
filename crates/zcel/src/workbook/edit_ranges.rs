@@ -145,7 +145,7 @@ impl Workbook {
 
     /// Opens the form for a new range (`index` `None`) or to modify one.
     fn open_range_form(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
-        self.dialog_keys.to_field();
+        self.dialog_keys.enter_field();
         let ranges = self.state.edit_ranges();
         let (title, cells) = match index.and_then(|i| ranges.get(i)) {
             Some(r) => (r.title.clone(), r.refers_to.clone()),

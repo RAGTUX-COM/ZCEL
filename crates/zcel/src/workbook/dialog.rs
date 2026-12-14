@@ -66,7 +66,7 @@ impl Keys {
 
     /// Gives the focus back to the dialog's current text field: for a
     /// button that opens a form to type in, as New… of the Name Manager.
-    pub(super) fn to_field(&mut self) {
+    pub(super) fn enter_field(&mut self) {
         self.focus = None;
     }
 

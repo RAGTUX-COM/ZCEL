@@ -123,7 +123,7 @@ impl Workbook {
     /// Opens the form for a new name (defined as the selection) or for
     /// the selected name.
     fn start_name_form(&mut self, edit: bool, cx: &mut Context<Self>) {
-        self.dialog_keys.to_field();
+        self.dialog_keys.enter_field();
         let locale = self.state.formula_locale();
         let definition = locale
             .localize(&self.state.selection_definition())
