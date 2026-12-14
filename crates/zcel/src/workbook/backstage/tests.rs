@@ -432,6 +432,48 @@ fn info_says_whether_the_sheet_is_protected(cx: &mut TestAppContext) {
     assert_eq!(find(Role::Button, "Unprotect Sheet…").role, Role::Button);
 }
 
+#[test]
+fn a_file_is_the_same_whatever_its_path_looks_like() {
+    let dir = std::env::temp_dir().join(format!("zcel-same-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Book.xlsx");
+    std::fs::write(&file, b"x").unwrap();
+    let canonical = std::fs::canonicalize(&file).unwrap();
+    assert!(same_file(&file, &canonical));
+    assert!(same_file(&file, &dir.join(".").join("Book.xlsx")));
+    if cfg!(windows) {
+        assert!(same_file(&file, &dir.join("BOOK.XLSX")));
+    }
+    assert!(!same_file(&file, &dir.join("Other.xlsx")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn a_recent_file_open_in_another_window_is_not_opened_again(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("zcel-recent-open-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Open.xlsx");
+    std::fs::write(&file, b"x").unwrap();
+    let (wb, vcx) = open(cx);
+    // Another window has the file.
+    let other = vcx.update(|_, cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| Workbook::new(Book::new(), Some(file.clone()), None, cx))
+        })
+        .unwrap()
+    });
+    vcx.run_until_parked();
+    let windows = vcx.update(|_, cx| cx.windows().len());
+    let canonical = std::fs::canonicalize(&file).unwrap();
+    wb.update_in(vcx, |wb, window, cx| wb.open_recent(canonical, window, cx));
+    vcx.run_until_parked();
+    assert_eq!(vcx.update(|_, cx| cx.windows().len()), windows);
+    // This window did not start reading it either.
+    assert!(wb.read_with(vcx, |wb, _| wb.loading.is_none() && wb.path.is_none()));
+    let _ = other;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[gpui::test]
 fn the_view_keeps_the_keyboard_from_the_grid_behind_it(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx);
