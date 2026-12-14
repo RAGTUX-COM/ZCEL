@@ -353,4 +353,87 @@ mod tests {
         assert_eq!(from_r1c1("=R1C1:R2C2", at("B2")), "=$A$1:$B$2");
         assert_eq!(from_r1c1("=SUM(C:C[1],R2)", at("B2")), "=SUM(B:C,$2:$2)");
     }
+
+    /// Text thrown together from pieces converts without a panic, and what
+    /// the parser takes comes back from R1C1 with the same meaning.
+    #[test]
+    fn any_text_converts() {
+        const PIECES: &[&str] = &[
+            "R",
+            "C",
+            "r",
+            "c",
+            "R1",
+            "C1",
+            "R[1]",
+            "C[-1]",
+            "R[",
+            "]",
+            "[",
+            "-1",
+            "99999999999",
+            "R0",
+            "C16385",
+            "A1",
+            "$A$1",
+            "B:C",
+            "$2:3",
+            "XFD1048576",
+            "'",
+            "\"",
+            "''",
+            "\"\"",
+            "!",
+            "é",
+            "日本",
+            "#",
+            "#REF!",
+            "(",
+            ")",
+            ",",
+            ":",
+            " ",
+            "+",
+            ".",
+            "_",
+            "\\",
+            "T[[#This Row],[C]]",
+            "Sheet2!",
+            "'R1 é'!",
+            "SUM(",
+            "{1,2}",
+            "=",
+        ];
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let cells = [at("A1"), at("C3"), at("XFD1048576")];
+        let sheets = |_: &str| Some(crate::SheetId(0));
+        let mut same = 0;
+        for _ in 0..200_000 {
+            let text: String = (0..1 + random(8))
+                .map(|_| PIECES[random(PIECES.len())])
+                .collect();
+            let cell = cells[random(cells.len())];
+            from_r1c1(&text, cell);
+            let r1c1 = to_r1c1(&text, cell);
+            let back = from_r1c1(&r1c1, cell);
+            // `R` and `C` alone are names in A1 and lines in R1C1.
+            let lettered = text.to_ascii_uppercase().replace("XFD", "");
+            // Nor can a table be called A1, as `A1[x]` would have it.
+            if lettered.contains(['R', 'C', '[']) {
+                continue;
+            }
+            if let Ok(before) = super::super::parse_with(&text, &sheets) {
+                let after = super::super::parse_with(&back, &sheets);
+                assert_eq!(after.as_ref().ok(), Some(&before), "{text} {r1c1} {back}");
+                same += 1;
+            }
+        }
+        assert!(same > 1000, "{same}");
+    }
 }

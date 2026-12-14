@@ -72,7 +72,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   until the next recalculation. Excel recomputes every data table at
   every recalculation; zcel recomputes one when something it reads has
   changed, which shows only with volatile functions inside a table. A
-  table whose input cell was deleted keeps the results it had. As in
+  table whose formula reads the table's own results reads them all as
+  they stood before, where Excel reads the ones already worked out. As in
   Excel, a table's results change
   only all at once: typing into one, clearing, pasting over or sorting
   some of them, and inserting or deleting rows, columns or cells through
@@ -174,7 +175,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Precision as displayed** is in the engine only: no option turns
   it on and a file's setting is not read. A number already in a cell
   is not rounded again when the cell's format changes, until it is
-  typed or calculated again. A formula typed into a General cell
+  typed or calculated again; Excel rounds it at once and for good. A formula typed into a General cell
   takes its format from the cells it reads by zcel's rules, which are
   not all of Excel's, so its rounding can differ from Excel's there.
 - **R1C1 reference style** is in the engine only: no option turns it

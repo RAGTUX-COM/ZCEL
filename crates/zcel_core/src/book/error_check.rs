@@ -361,15 +361,15 @@ impl Book {
                 })
             )
         };
-        if !cells_of(&range).all(typed_number) {
-            return false;
-        }
         let before = neighbour(range.start, -step.0, -step.1);
         let after = neighbour(range.end, step.0, step.1);
+        // The two cells beside it first: they settle most formulas, and
+        // the range can be long.
         [before, after]
             .into_iter()
             .flatten()
             .any(|at| at != addr.at && typed_number(at))
+            && cells_of(&range).all(typed_number)
     }
 
     fn reads_empty_cells(&self, addr: Addr) -> bool {

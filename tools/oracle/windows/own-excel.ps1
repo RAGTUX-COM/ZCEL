@@ -26,8 +26,8 @@ function Start-OwnExcel([int] $Seconds = 0) {
     [void] [ZcelOracle.Win32]::GetWindowThreadProcessId([IntPtr] $x.Hwnd, [ref] $processId)
     if ($processId -eq 0) { throw 'could not find the process of the Excel just started' }
     $script:OwnExcelPid = [int] $processId
+    $script:OwnExcelStarted = $started = (Get-Process -Id $processId).StartTime.Ticks
     if ($Seconds -gt 0) {
-        $started = (Get-Process -Id $processId).StartTime.Ticks
         $watch = "Start-Sleep $Seconds; `$p = Get-Process -Id $processId -ErrorAction SilentlyContinue; " +
             "if (`$p -and `$p.ProcessName -eq 'EXCEL' -and `$p.StartTime.Ticks -eq $started) { Stop-Process -Id $processId -Force -Confirm:`$false }"
         $script:OwnExcelWatchdog = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-Command', $watch
@@ -52,7 +52,8 @@ function Stop-OwnExcel($x) {
     }
     if ($processId) {
         $p = Get-Process -Id $processId -ErrorAction SilentlyContinue
-        if ($p -and $p.ProcessName -eq 'EXCEL') {
+        # Its id may belong to another Excel by now, if the watchdog ended it.
+        if ($p -and $p.ProcessName -eq 'EXCEL' -and $p.StartTime.Ticks -eq $script:OwnExcelStarted) {
             if (-not $p.WaitForExit(5000)) { Stop-Process -Id $processId -Force -Confirm:$false }
         }
     }

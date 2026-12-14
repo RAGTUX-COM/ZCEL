@@ -33,7 +33,7 @@
 use std::fmt;
 
 use super::{Addr, Book, Cell, CellInput, Content};
-use crate::{CellRef, CellValue, SheetId};
+use crate::{CellRef, CellValue, NumberFormat, SheetId};
 
 /// The fewest evaluations Excel's Goal Seek allows itself, whatever the
 /// maximum iterations option says.
@@ -346,7 +346,7 @@ impl Book {
         scratch.settings.automatic = true;
         scratch.settings.tables_on_request = false;
         let mut f = |x: f64| {
-            scratch.store_number(changing, x);
+            scratch.store_number(changing, x, None);
             scratch.recalculate(&[changing]);
             match scratch.get(set.sheet, set.at) {
                 Some(CellValue::Number(n)) => Some(*n),
@@ -363,8 +363,9 @@ impl Book {
     }
 
     /// Stores a number in a cell exactly, where typing it would keep
-    /// fifteen digits: what Goal Seek leaves in its changing cell.
-    /// Recalculates, and returns what the cell held, for
+    /// fifteen digits: what Goal Seek leaves in its changing cell. The
+    /// cell shows it in the format it had, also one its input implied
+    /// (`5%`). Recalculates, and returns what the cell held, for
     /// [`Book::apply_inputs`] to put back.
     pub fn set_number(
         &mut self,
@@ -379,16 +380,18 @@ impl Book {
         let old = self
             .cell(addr)
             .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
-        self.store_number(addr, value);
-        self.recalculate(&[addr]);
+        let format = self.cell(addr).and_then(|c| c.implicit.clone());
+        self.store_number(addr, value, format);
+        self.recalculate_written(&[addr]);
         vec![(sheet, at, old)]
     }
 
-    /// Replaces a cell with a number, without recalculating.
-    fn store_number(&mut self, addr: Addr, value: f64) {
+    /// Replaces a cell with a number and the format its input implies,
+    /// without recalculating.
+    pub(super) fn store_number(&mut self, addr: Addr, value: f64, format: Option<NumberFormat>) {
         let value = CellValue::number(value);
         let text = value.to_string();
-        self.write(addr, &text, Some((Content::Value(value), None)));
+        self.write(addr, &text, Some((Content::Value(value), format)));
     }
 }
 

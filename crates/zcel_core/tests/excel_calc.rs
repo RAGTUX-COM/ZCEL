@@ -247,6 +247,7 @@ fn goal_seek_matches_excel() {
     let text = oracle("goal-seek.txt");
     let at = |s: &str| s.parse::<CellRef>().unwrap();
     let (mut cases, mut found, mut failed, mut refused, mut other_path) = (0, 0, 0, 0, 0);
+    let mut other_value = 0;
     let mut wrong = Vec::new();
     for line in text
         .lines()
@@ -298,6 +299,9 @@ fn goal_seek_matches_excel() {
             // Another path to the same end: a solution is a solution
             // within the maximum change, and none found is none found.
             other_path += 1;
+            other_value += usize::from(
+                sought.found != excel_found || !close(sought.value, excel_value, tolerance),
+            );
             let max_change: f64 = fields[4].parse().unwrap();
             let solved = sought
                 .result
@@ -330,6 +334,7 @@ fn goal_seek_matches_excel() {
         found >= 700 && failed >= 150 && refused >= 100 && other_path <= 160,
         "{found} {failed} {refused} {other_path}"
     );
+    assert_eq!(other_value, 120, "runs that end on another value");
 }
 
 /// `Sheet1!A1:B2`, `Sheet1!E:E` or `Sheet1!20:20` as a sheet and a range.

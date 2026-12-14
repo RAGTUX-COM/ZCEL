@@ -236,6 +236,13 @@ pub enum CellInput {
     },
     /// Text in formatting runs.
     Rich(crate::RichText),
+    /// A number that its text would not give back: one with more digits
+    /// than typing keeps, or with a format the text does not imply (what
+    /// Goal Seek leaves in a cell typed as `5%`).
+    Number {
+        value: f64,
+        format: Option<NumberFormat>,
+    },
 }
 
 impl From<String> for CellInput {
@@ -305,6 +312,20 @@ impl Cell {
         }
     }
 
+    /// Whether typing the cell's text gives its number `n` and format.
+    fn text_gives_back(&self, n: f64) -> bool {
+        // Most numbers are as short as they were typed, and are told
+        // from those that lost digits without a full reading.
+        if self.implicit.is_none() && self.text.len() < 16 && self.text.parse() == Ok(n) {
+            return true;
+        }
+        match crate::value::parse_number(&self.text) {
+            // Plain digits imply no format.
+            Some(typed) => typed == n && self.implicit.is_none(),
+            None => true,
+        }
+    }
+
     /// The input that puts this cell back.
     fn to_input(&self) -> CellInput {
         match &self.content {
@@ -318,6 +339,12 @@ impl Cell {
                 }
             }
             Content::Rich(r) => CellInput::Rich(r.text.clone()),
+            Content::Value(CellValue::Number(n)) if !self.text_gives_back(*n) => {
+                CellInput::Number {
+                    value: *n,
+                    format: self.implicit.clone(),
+                }
+            }
             Content::Formula(_) | Content::Copy(_) | Content::Value(_) => {
                 CellInput::Typed(self.input().into_owned())
             }
@@ -1269,7 +1296,7 @@ impl Book {
         self.write(addr, input, content);
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
-        self.recalculate(&changed);
+        self.recalculate_written(&changed);
         Ok(())
     }
 
@@ -1316,7 +1343,7 @@ impl Book {
         }
         // Header cells name their table's columns.
         changed.extend(self.follow_table_headers(&changed));
-        self.recalculate(&changed);
+        self.recalculate_written(&changed);
         // Undo must restore in reverse so repeated cells end at their oldest value.
         previous.reverse();
         previous
@@ -1371,7 +1398,7 @@ impl Book {
         for addr in &cleared {
             self.remove(*addr);
         }
-        self.recalculate(&cleared);
+        self.recalculate_written(&cleared);
     }
 
     /// Where a data-edge jump (Ctrl/Cmd + arrow) from `from` lands.
@@ -1454,6 +1481,9 @@ impl Book {
             CellInput::Rich(rich) => {
                 let (input, content) = rich_content(rich);
                 self.write(addr, &input, Some((content, None)));
+            }
+            CellInput::Number { value, format } => {
+                self.store_number(addr, *value, format.clone());
             }
             CellInput::Array {
                 formula,
@@ -1876,6 +1906,7 @@ impl Book {
         self.edit_lines_in_pivots(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         touched.extend(self.name_table_headers(sheet, headers));
+        touched.extend(self.data_tables_without_input(sheet));
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
             touched.extend(self.relink_name_users());
@@ -1917,6 +1948,9 @@ impl Book {
         self.tables = tables;
         self.restore_validations(validations);
         let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
+        // A data table that comes back different, its input cell there
+        // again, is computed again.
+        touched.extend(self.data_tables_not_yet(sheet, &layout.data_tables));
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = layout.formats;
             grid.cell_formats = layout.cell_formats;

@@ -93,6 +93,16 @@ impl Book {
         self.recalculate_now(changed);
     }
 
+    /// [`Book::recalculate`] after cells were written. A data table one of
+    /// whose results was written is left alone this once: whoever wrote
+    /// there either ends the table or puts the cells back, and finds what
+    /// was written still there.
+    pub(super) fn recalculate_written(&mut self, changed: &[Addr]) {
+        self.calc.tables_written = self.data_tables_holding(changed);
+        self.recalculate(changed);
+        self.calc.tables_written.clear();
+    }
+
     /// Manual mode: computes the changed cells themselves and puts off
     /// what depends on them.
     fn recalculate_manually(&mut self, changed: &[Addr]) {
@@ -112,9 +122,10 @@ impl Book {
     }
 
     /// Computes everything that waited while calculation was manual, and
-    /// every volatile formula.
+    /// every volatile formula and data table, as Excel's F9 does.
     pub fn calculate_now(&mut self) {
-        let pending: Vec<Addr> = std::mem::take(&mut self.calc.pending).into_iter().collect();
+        let mut pending: Vec<Addr> = std::mem::take(&mut self.calc.pending).into_iter().collect();
+        pending.extend(self.data_table_anchors());
         self.recalculate_on_request(&pending);
     }
 
@@ -129,10 +140,13 @@ impl Book {
 
     /// Like [`Book::calculate_now`], for the formulas on one sheet only.
     pub fn calculate_sheet(&mut self, sheet: SheetId) {
-        let (on_sheet, elsewhere): (Vec<Addr>, Vec<Addr>) = std::mem::take(&mut self.calc.pending)
-            .into_iter()
-            .partition(|a| a.sheet == sheet);
+        let (mut on_sheet, elsewhere): (Vec<Addr>, Vec<Addr>) =
+            std::mem::take(&mut self.calc.pending)
+                .into_iter()
+                .partition(|a| a.sheet == sheet);
         self.calc.pending.extend(elsewhere);
+        let tables = self.data_table_anchors();
+        on_sheet.extend(tables.into_iter().filter(|a| a.sheet == sheet));
         self.recalculate_on_request(&on_sheet);
     }
 
@@ -223,7 +237,12 @@ impl Book {
             .grid(cell.sheet)
             .is_some_and(|g| !g.data_tables.is_empty())
         {
-            self.data_tables_reading(cell, &mut out);
+            // What the cell shows in: itself, all the results of the
+            // table it stands for, all it spills into.
+            let mut areas = vec![CellRange::single(cell.at)];
+            areas.extend(self.data_table_standing(cell).map(|t| t.range));
+            areas.extend(self.calc.spills.active_area(cell));
+            self.data_tables_reading(cell.sheet, &areas, &mut out);
             for at in self.data_table_cells(cell) {
                 out.extend(self.dependents_of(Addr {
                     sheet: cell.sheet,
@@ -358,15 +377,14 @@ impl Book {
                             }
                         }
                     } else if self.is_data_table_anchor(cell) {
-                        if self.settings.tables_on_request && !self.calc.tables_now {
-                            self.calc.pending.insert(cell);
-                        } else {
-                            self.compute_data_table(cell);
-                        }
+                        self.compute_data_table_when_due(cell);
                     }
                     done.insert(cell);
                     for f in edges.remove(&cell).unwrap_or_default() {
-                        let n = waiting.get_mut(&f).expect("every edge target is counted");
+                        // Data tables taken off a cycle wait for nothing.
+                        let Some(n) = waiting.get_mut(&f) else {
+                            continue;
+                        };
                         *n -= 1;
                         if *n == 0 {
                             waiting.remove(&f);
@@ -381,23 +399,30 @@ impl Book {
             // What still waits sits on a reference cycle, or downstream of one.
             // Settle the cycles nothing else feeds, then carry on from them.
             let cycles = source_cycles(&waiting, &edges);
-            for cycle in cycles {
-                if self.settings.iterative {
+            for mut cycle in cycles {
+                // A data table whose formulas read its own results is not
+                // a circular reference: as in Excel it is worked out from
+                // the results as they stand, and the formulas then read
+                // the new ones. Without the table the rest is no cycle,
+                // or is settled as one in its turn.
+                let tables: Vec<Addr> = cycle
+                    .iter()
+                    .filter(|c| self.is_data_table_anchor(**c))
+                    .filter(|c| self.cell(**c).is_none_or(|c| c.formula().is_none()))
+                    .copied()
+                    .collect();
+                if !tables.is_empty() {
+                    for &cell in &tables {
+                        self.compute_data_table_when_due(cell);
+                    }
+                    cycle = tables;
+                } else if self.settings.iterative {
                     self.iterate_cycle(&cycle);
                 } else {
                     for &cell in &cycle {
                         self.calc.spills.clear(cell);
                         self.set_result(cell, CellValue::Number(0.));
                         self.calc.circular.insert(cell);
-                    }
-                }
-                // A data table on a cycle (its formula reads its own
-                // results) is worked out once from what is there.
-                for &cell in &cycle {
-                    if self.is_data_table_anchor(cell)
-                        && (!self.settings.tables_on_request || self.calc.tables_now)
-                    {
-                        self.compute_data_table(cell);
                     }
                 }
                 // Every member settles before any reader is released, so no
@@ -418,6 +443,16 @@ impl Book {
                     }
                 }
             }
+        }
+    }
+
+    /// [`Book::compute_data_table`], or puts it off until a calculation is
+    /// asked for when data tables wait for that.
+    fn compute_data_table_when_due(&mut self, anchor: Addr) {
+        if self.settings.tables_on_request && !self.calc.tables_now {
+            self.calc.pending.insert(anchor);
+        } else {
+            self.compute_data_table(anchor);
         }
     }
 
@@ -667,6 +702,9 @@ pub(super) struct Calc {
     /// A calculation somebody asked for is running, which computes data
     /// tables whatever the settings' `tables_on_request` says.
     pub tables_now: bool,
+    /// The data tables, by first result cell, whose results the change
+    /// being recalculated wrote over (see [`Book::recalculate_written`]).
+    pub tables_written: Vec<Addr>,
 }
 
 impl Calc {

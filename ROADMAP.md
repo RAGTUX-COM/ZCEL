@@ -5152,9 +5152,15 @@ need has its API in `zcel_core`, tested without a window.
   loan payments, nested lookups, a table reading another, another
   sheet between, automatic except for data tables, what Excel refuses,
   lines inserted and deleted), and by the unit tests of
-  `data_table_calc.rs`. Left: the What-If dialog (0.4-F); a table
-  whose input cell was deleted is not computed (what Excel shows then
-  is unchecked). Decided: a table that reads another table is computed
+  `data_table_calc.rs`, which also hold what a second reading asked
+  Excel about: a deleted input cell gives `#REF!` in every result, the
+  corner of a table of one variable is no part of it, a formula that
+  reads its own table's results is no circular reference, and a table
+  follows values an array spills or another table computes. Left: the
+  What-If dialog (0.4-F). Decided: what a change writes over a table's
+  results stands until that change has been checked
+  (`Book::recalculate_written`), so that the grid can refuse it or end
+  the table; a table that reads another table is computed
   after it, where Excel computes tables in an order of its own and can
   show the earlier table's previous values until the next
   recalculation; zcel shows what Excel shows after F9.
@@ -5167,7 +5173,8 @@ need has its API in `zcel_core`, tested without a window.
   as a pure function (`goal_seek(f, start, target, max_iterations,
   max_change)`) and `Book::goal_seek(set, target, changing)`, which
   runs it on a copy and returns the value to put in the changing cell
-  with `Book::set_number` as one undo step. The search was worked out
+  with `Book::set_number` as one undo step, the cell keeping the
+  format it shows (`5%`). The search was worked out
   from Excel's results: steps of a hundredth of the start, a capped
   secant, halving and doubling a step that does not come closer, at
   least 100 evaluations whatever the iteration limit, and success when
@@ -5175,8 +5182,9 @@ need has its API in `zcel_core`, tested without a window.
   fails the cell is left at the last value tried. Held by
   `goal_seek_matches_excel` (`tests/excel_calc.rs`) over 1,200 runs of
   `Range.GoalSeek` (60 formulas, starts and targets under 20 pairs of
-  limits, `tools/oracle/windows/make-goal-seek.ps1`): 1,100 agree to
-  13 digits including what Excel refuses, and for the eight searches
+  limits, `tools/oracle/windows/make-goal-seek.ps1`): 1,080 agree,
+  what Excel refuses included (solutions to 13 digits, the value a
+  failed search leaves to nine), and for the eight searches
   named in the test zcel takes another path to an answer within the
   maximum change (or to none, as Excel). Left: the dialog and its
   status box (0.4-F); those eight paths.
@@ -5194,7 +5202,7 @@ need has its API in `zcel_core`, tested without a window.
   array's formula), intersections, and only the written references of
   OFFSET, INDEX and INDIRECT, as Excel. Held by
   `precedents_and_dependents_match_excel` (`tests/excel_calc.rs`): for
-  each of 103 cells of a workbook of three sheets, Excel's
+  each of 102 cells of a workbook of three sheets, Excel's
   `DirectPrecedents`, `Precedents`, `DirectDependents` and
   `Dependents`, with the other sheets' cells read from the arrows
   (`ShowPrecedents`, `NavigateArrow`), by
@@ -5381,7 +5389,8 @@ need has its API in `zcel_core`, tested without a window.
   saved already holds rounded values); the option and its warning
   (interface). Not done: changing a cell's format while the setting is
   on does not round the number already in it until it is typed or
-  calculated again; what Excel does then is unchecked.
+  calculated again; Excel rounds it at once, and a wider format does
+  not bring its digits back.
 - **M** ~~R1C1 reference style: formulas written and read in R1C1 form
   (`R[-1]C`, `R2C3`, `C[1]`), the option, and the column headers drawn as
   numbers. The engine part (the text) comes first. Done when every

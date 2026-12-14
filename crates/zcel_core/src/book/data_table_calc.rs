@@ -25,12 +25,12 @@
 //! whatever reads a result cell reads it. A table loaded from a file
 //! keeps the file's values until something it reads changes or a
 //! calculation is asked for. A table one of whose input cells was
-//! deleted is not computed: its results stay as they were.
+//! deleted shows `#REF!` in every result.
 
 use std::fmt;
 
 use super::{Addr, Book, Cell, CellInput, Content, DataTable, DataTableInput, cells_of};
-use crate::{CellRange, CellRef, CellValue, SheetId, column_name};
+use crate::{CellError, CellRange, CellRef, CellValue, SheetId, column_name};
 
 /// Why a data table cannot be made, in Excel's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,17 +104,25 @@ fn formula_cell(table: &DataTable, at: CellRef) -> CellRef {
 }
 
 /// The row above the results and the column to their left: what the
-/// results are worked out from, besides what the formulas read.
+/// results are worked out from, besides what the formulas read. The
+/// corner they share holds the formula of a table of two variables and
+/// nothing of a table of one, where a formula may sum up the results.
 fn frame(table: &DataTable) -> [CellRange; 2] {
-    let outer = table.extent();
+    let (corner, results) = (table.extent().start, table.range);
+    let two_variables = table.row_input.is_some() && table.col_input.is_some();
+    let first_row = if two_variables {
+        corner.row
+    } else {
+        results.start.row
+    };
     [
         CellRange::new(
-            outer.start,
-            CellRef::new(outer.start.row, table.range.end.col),
+            CellRef::new(corner.row, results.start.col),
+            CellRef::new(corner.row, results.end.col),
         ),
         CellRange::new(
-            outer.start,
-            CellRef::new(table.range.end.row, outer.start.col),
+            CellRef::new(first_row, corner.col),
+            CellRef::new(results.end.row, corner.col),
         ),
     ]
 }
@@ -308,33 +316,87 @@ impl Book {
     /// Whether `cell` stands for a data table in recalculation: the first
     /// of its result cells.
     pub(super) fn is_data_table_anchor(&self, cell: Addr) -> bool {
-        self.grid(cell.sheet)
-            .is_some_and(|g| g.data_tables.iter().any(|t| t.range.start == cell.at))
+        self.data_table_standing(cell).is_some()
     }
 
-    /// Adds the tables that are worked out from `cell`, each as its first
-    /// result cell: those with `cell` in the row above or the column left
-    /// of their results.
-    pub(super) fn data_tables_reading(&self, cell: Addr, out: &mut Vec<Addr>) {
-        let Some(grid) = self.grid(cell.sheet) else {
-            return;
-        };
-        for table in &grid.data_tables {
-            if frame(table).iter().any(|r| r.contains(cell.at)) {
+    /// The data table `cell` stands for in recalculation.
+    pub(super) fn data_table_standing(&self, cell: Addr) -> Option<&DataTable> {
+        self.data_tables(cell.sheet)
+            .iter()
+            .find(|t| t.range.start == cell.at)
+    }
+
+    /// Adds the tables that are worked out from the cells of `areas`, each
+    /// as its first result cell: those with one of the cells in the row
+    /// above or the column left of their results.
+    pub(super) fn data_tables_reading(
+        &self,
+        sheet: SheetId,
+        areas: &[CellRange],
+        out: &mut Vec<Addr>,
+    ) {
+        for table in self.data_tables(sheet) {
+            let frame = frame(table);
+            let reads = |area: &CellRange| frame.iter().any(|r| r.intersection(area).is_some());
+            if areas.iter().any(reads) {
                 out.push(Addr {
-                    sheet: cell.sheet,
+                    sheet,
                     at: table.range.start,
                 });
             }
         }
     }
 
+    /// The tables with one of `cells` among their results, each as its
+    /// first result cell.
+    pub(super) fn data_tables_holding(&self, cells: &[Addr]) -> Vec<Addr> {
+        let mut out = self.data_table_anchors();
+        out.retain(|anchor| {
+            self.data_table_standing(*anchor).is_some_and(|t| {
+                cells
+                    .iter()
+                    .any(|c| c.sheet == anchor.sheet && t.range.contains(c.at))
+            })
+        });
+        out
+    }
+
+    /// The sheet's tables an input cell of which was deleted, each as its
+    /// first result cell.
+    pub(super) fn data_tables_without_input(&self, sheet: SheetId) -> Vec<Addr> {
+        self.data_tables(sheet)
+            .iter()
+            .filter(|t| {
+                [t.row_input, t.col_input]
+                    .iter()
+                    .flatten()
+                    .any(|i| i.deleted)
+            })
+            .map(|t| Addr {
+                sheet,
+                at: t.range.start,
+            })
+            .collect()
+    }
+
+    /// Those of `tables` the sheet does not have just so, each as its
+    /// first result cell.
+    pub(super) fn data_tables_not_yet(&self, sheet: SheetId, tables: &[DataTable]) -> Vec<Addr> {
+        let now = self.data_tables(sheet);
+        tables
+            .iter()
+            .filter(|t| !now.contains(t))
+            .map(|t| Addr {
+                sheet,
+                at: t.range.start,
+            })
+            .collect()
+    }
+
     /// The result cells of the table `anchor` stands for, but for the
     /// anchor itself.
     pub(super) fn data_table_cells(&self, anchor: Addr) -> Vec<CellRef> {
-        self.data_tables(anchor.sheet)
-            .iter()
-            .find(|t| t.range.start == anchor.at)
+        self.data_table_standing(anchor)
             .map(|t| cells_of(&t.range).filter(|at| *at != anchor.at).collect())
             .unwrap_or_default()
     }
@@ -354,22 +416,23 @@ impl Book {
 
     /// Works out the table `anchor` stands for and stores its results.
     pub(super) fn compute_data_table(&mut self, anchor: Addr) {
-        let Some(table) = self
-            .data_tables(anchor.sheet)
-            .iter()
-            .find(|t| t.range.start == anchor.at)
-            .copied()
-        else {
+        let Some(table) = self.data_table_standing(anchor).copied() else {
             return;
         };
+        if self.calc.tables_written.contains(&anchor) {
+            return;
+        }
+        let sheet = anchor.sheet;
         if [table.row_input, table.col_input]
             .iter()
             .flatten()
             .any(|i| i.deleted)
         {
+            for at in cells_of(&table.range) {
+                self.set_data_table_result(Addr { sheet, at }, CellValue::Error(CellError::Ref));
+            }
             return;
         }
-        let sheet = anchor.sheet;
         // The copy the values are tried in: every formula computed as it
         // is asked for, and no data tables, so the others' results stand
         // as they are.
@@ -420,7 +483,11 @@ impl Book {
         match value {
             Some(value) => {
                 let text = value_as_input(&value);
+                // Tried as it is, also where precision as displayed rounds
+                // what is stored in the cell.
+                let rounds = std::mem::replace(&mut self.precision_as_displayed, false);
                 self.write(addr, &text, Some((Content::Value(value), None)));
+                self.precision_as_displayed = rounds;
             }
             None => self.remove(addr),
         }
@@ -464,8 +531,8 @@ fn value_as_input(value: &CellValue) -> String {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Axis, Book, CalcSettings, CellRange, CellRef, CellValue, DataTableInput, LineEdit,
-        LinesError, MakeDataTableError,
+        Axis, Book, CalcSettings, CellError, CellInput, CellRange, CellRef, CellValue,
+        DataTableInput, LineEdit, LinesError, MakeDataTableError, NumberFormat,
     };
 
     fn at(s: &str) -> CellRef {
@@ -590,5 +657,207 @@ mod tests {
         book.undo_lines(undo);
         assert_eq!(book.data_tables(s)[0].range, range("D2", "D4"));
         assert_eq!(number(&book, "D3"), Some(6.));
+    }
+
+    #[test]
+    fn tables_follow_frames_that_are_computed() {
+        // What Excel shows in each case (build 20625).
+        let mut book = book();
+        let s = book.first_sheet();
+        // The corner of a table of one variable is no part of it: a sum of
+        // the results there is no circular reference.
+        book.make_data_table(s, range("C1", "D4"), None, Some(at("A1")))
+            .unwrap();
+        book.set_input(s, at("C1"), "=SUM(D2:D4)").unwrap();
+        assert_eq!(number(&book, "C1"), Some(18.));
+        assert!(book.circular_references().is_empty());
+        book.set_input(s, at("C4"), "10").unwrap();
+        assert_eq!(number(&book, "C1"), Some(32.));
+        // Values that are another table's results, its first not among them.
+        let mut book = Book::new();
+        for (cell, input) in [
+            ("A1", "5"),
+            ("D1", "=A1*2"),
+            ("E1", "=A1*3"),
+            ("F1", "=A1+100"),
+            ("C2", "1"),
+            ("C3", "2"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        book.make_data_table(s, range("C1", "E3"), None, Some(at("A1")))
+            .unwrap();
+        book.make_data_table(s, range("E1", "F3"), None, Some(at("A1")))
+            .unwrap();
+        assert_eq!(number(&book, "F3"), Some(106.));
+        book.set_input(s, at("C3"), "7").unwrap();
+        assert_eq!(number(&book, "E3"), Some(21.));
+        assert_eq!(number(&book, "F3"), Some(121.));
+        // Values an array spills from outside the table.
+        let mut book = Book::new();
+        for (cell, input) in [
+            ("A1", "5"),
+            ("G1", "0"),
+            ("D1", "=A1*2"),
+            ("B2", "=SEQUENCE(2,2)+G1"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        book.make_data_table(s, range("C1", "D3"), None, Some(at("A1")))
+            .unwrap();
+        assert_eq!(number(&book, "D3"), Some(8.));
+        book.set_input(s, at("G1"), "10").unwrap();
+        assert_eq!(number(&book, "D3"), Some(28.));
+    }
+
+    #[test]
+    fn a_formula_may_read_its_own_table() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (cell, input) in [("A1", "5"), ("D1", "=A1+N(D3)"), ("C2", "1"), ("C3", "2")] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        book.make_data_table(s, range("C1", "D3"), None, Some(at("A1")))
+            .unwrap();
+        assert_eq!(number(&book, "D2"), Some(1.));
+        assert_eq!(number(&book, "D3"), Some(2.));
+        assert_eq!(number(&book, "D1"), Some(7.));
+        assert!(book.circular_references().is_empty());
+    }
+
+    #[test]
+    fn a_table_without_its_input_shows_ref() {
+        let mut book = book();
+        let s = book.first_sheet();
+        book.set_input(s, at("A6"), "0").unwrap();
+        book.set_input(s, at("A7"), "0").unwrap();
+        // No formula reads the input, so only the table can notice.
+        book.make_data_table(s, range("C1", "D4"), None, Some(at("A7")))
+            .unwrap();
+        assert_eq!(number(&book, "D2"), Some(12.));
+        let undo = book
+            .edit_lines(s, LineEdit::delete(Axis::Rows, 6, 1))
+            .unwrap();
+        for cell in ["D2", "D3", "D4"] {
+            let value = book.get(s, at(cell));
+            assert_eq!(value, Some(&CellValue::Error(CellError::Ref)), "{cell}");
+        }
+        book.undo_lines(undo);
+        assert_eq!(number(&book, "D2"), Some(12.));
+        let tables = book.data_tables(s).to_vec();
+        book.delete_data_table_inputs(s, range("A7", "A7"));
+        assert_eq!(number(&book, "D2"), None);
+        book.set_data_tables(s, tables);
+        assert_eq!(number(&book, "D2"), Some(12.));
+    }
+
+    /// What is written over results stands until the step that wrote it
+    /// has been looked at, and the table goes on afterwards.
+    #[test]
+    fn results_written_over_stand_for_that_step_only() {
+        let mut book = book();
+        let s = book.first_sheet();
+        book.make_data_table(s, range("C1", "D4"), None, Some(at("A1")))
+            .unwrap();
+        // Pasted over a value and part of the results, then put back.
+        let before = book.apply(&[
+            (s, at("C2"), "50".to_owned()),
+            (s, at("D2"), "pasted".to_owned()),
+        ]);
+        let pasted = CellValue::Text("pasted".to_owned());
+        assert_eq!(book.get(s, at("D2")), Some(&pasted));
+        book.apply_inputs(&before);
+        assert_eq!(number(&book, "D2"), Some(4.));
+        book.set_input(s, at("C2"), "5").unwrap();
+        assert_eq!(number(&book, "D2"), Some(12.), "computed as before");
+        // Cut to another place, tables first as the grid does it.
+        assert!(book.move_data_tables(s, range("C1", "D4"), at("G1")));
+        let mut edits = Vec::new();
+        for row in 0..4 {
+            for col in 2..4 {
+                let from = CellRef::new(row, col);
+                let input = book.input(s, from).map(|i| i.into_owned());
+                edits.push((s, CellRef::new(row, col + 4), input.unwrap_or_default()));
+                edits.push((s, from, String::new()));
+            }
+        }
+        book.apply(&edits);
+        assert_eq!(number(&book, "H2"), Some(12.));
+        book.set_input(s, at("G2"), "6").unwrap();
+        assert_eq!(number(&book, "H2"), Some(14.));
+        // A copy of the sheet, and the sheet taken away and put back.
+        let copy = book.duplicate_sheet(s).unwrap();
+        book.set_input(copy, at("G2"), "7").unwrap();
+        assert_eq!(book.get(copy, at("H2")), Some(&CellValue::Number(16.)));
+        assert_eq!(number(&book, "H2"), Some(14.));
+        let removed = book.take_sheet(copy).unwrap();
+        book.restore_sheet(removed);
+        book.set_input(copy, at("G2"), "8").unwrap();
+        assert_eq!(book.get(copy, at("H2")), Some(&CellValue::Number(18.)));
+    }
+
+    #[test]
+    fn a_table_that_waits_is_found_after_it_moved() {
+        let mut book = book();
+        let s = book.first_sheet();
+        book.make_data_table(s, range("C1", "D4"), None, Some(at("A1")))
+            .unwrap();
+        book.set_calc_settings(CalcSettings {
+            tables_on_request: true,
+            ..book.calc_settings()
+        });
+        book.set_input(s, at("C2"), "9").unwrap();
+        book.edit_lines(s, LineEdit::insert(Axis::Rows, 0, 2))
+            .unwrap();
+        assert_eq!(number(&book, "D4"), Some(4.));
+        book.calculate_now();
+        assert_eq!(number(&book, "D4"), Some(20.));
+    }
+
+    /// Excel tries 2.34 in an input cell formatted `0.0` as 2.34, not as
+    /// the 2.3 it would store there.
+    #[test]
+    fn precision_as_displayed_leaves_the_values_tried_alone() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (cell, input) in [
+            ("A1", "5"),
+            ("D1", "=A1*2.5"),
+            ("C2", "1.26"),
+            ("C3", "2.34"),
+        ] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        book.set_format(s, range("A1", "A1"), NumberFormat::new("0.0"));
+        book.set_format(s, range("D2", "D2"), NumberFormat::new("0"));
+        book.set_precision_as_displayed(true);
+        book.make_data_table(s, range("C1", "D3"), None, Some(at("A1")))
+            .unwrap();
+        assert_eq!(number(&book, "D2"), Some(3.));
+        assert_eq!(number(&book, "D3"), Some(5.85));
+    }
+
+    #[test]
+    fn a_number_text_cannot_give_back_is_undone_exactly() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "5%").unwrap();
+        let undo = book.set_number(s, at("A1"), 0.1 + 0.2);
+        assert_eq!(book.display(s, at("A1")).as_deref(), Some("30%"));
+        let typed = book.apply(&[(s, at("A1"), "7".to_owned())]);
+        assert!(matches!(typed[0].2, CellInput::Number { .. }));
+        book.apply_inputs(&typed);
+        assert_eq!(number(&book, "A1"), Some(0.1 + 0.2));
+        assert_eq!(book.display(s, at("A1")).as_deref(), Some("30%"));
+        book.apply_inputs(&undo);
+        assert_eq!(book.input(s, at("A1")).as_deref(), Some("5%"));
+        // Precision as displayed rounds it for good, and its undo is exact.
+        book.set_number(s, at("B1"), 0.1 + 0.2);
+        let before = book.set_precision_as_displayed(true);
+        assert_eq!(number(&book, "B1"), Some(0.3));
+        book.set_precision_as_displayed(false);
+        assert_eq!(number(&book, "B1"), Some(0.3));
+        book.apply_inputs(&before);
+        assert_eq!(number(&book, "B1"), Some(0.1 + 0.2));
     }
 }

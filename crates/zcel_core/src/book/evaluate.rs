@@ -570,13 +570,16 @@ impl Frame {
             Expr::Call(name, _) => Some(name.as_str().to_ascii_uppercase()),
             _ => None,
         };
-        let children_of = |parent: usize| -> Vec<usize> {
-            let mut kids: Vec<usize> = (0..parent)
-                .filter(|i| nodes[*i].parent == Some(parent))
-                .collect();
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        for (i, node) in nodes.iter().enumerate() {
+            if let Some(parent) = node.parent {
+                children[parent].push(i);
+            }
+        }
+        for kids in &mut children {
             kids.sort_by_key(|i| nodes[*i].position);
-            kids
-        };
+        }
+        let children_of = |parent: usize| -> &[usize] { &children[parent] };
         let node_text = |i: usize| &text[nodes[i].span.clone()];
         // Whether a function leaves this argument alone for now.
         let skipped = |child: usize| -> bool {
@@ -654,10 +657,15 @@ impl Frame {
             }
         };
         for i in 0..nodes.len() {
-            if left_out(i) {
+            let node = &nodes[i];
+            // An array is a value whole, however many elements it has.
+            if node
+                .parent
+                .is_some_and(|p| matches!(nodes[p].expr, Expr::Array(_)))
+                || left_out(i)
+            {
                 continue;
             }
-            let node = &nodes[i];
             let span = self.with_space_before(&text, node.span.clone());
             if settled[i] {
                 let own = &text[node.span.clone()];
@@ -848,21 +856,21 @@ impl Frame {
     /// What changes beside the part worked out: a branch IF skipped to
     /// the left of the one taken reads `#N/A`, and references already
     /// passed in the functions the part is inside are shown absolute.
-    fn passed(
+    fn passed<'e>(
         &self,
         text: &str,
         nodes: &[Node<'_>],
         part: usize,
         settled: &[bool],
         function: &dyn Fn(usize) -> Option<String>,
-        children_of: &dyn Fn(usize) -> Vec<usize>,
+        children_of: &dyn Fn(usize) -> &'e [usize],
     ) -> Vec<(Range<usize>, Piece)> {
         let mut others = Vec::new();
         let mut at = part;
         while let Some(parent) = nodes[at].parent {
             if let Some(name) = function(parent) {
                 let position = nodes[at].position;
-                for sibling in children_of(parent) {
+                for &sibling in children_of(parent) {
                     let k = nodes[sibling].position;
                     if k >= position {
                         continue;
@@ -1046,6 +1054,9 @@ fn result_text(value: Option<&CellValue>) -> String {
             let whole = digits.find('.').unwrap_or(digits.len());
             let decimals = 10usize.saturating_sub(whole);
             let rounded = format!("{n:.decimals$}");
+            if !rounded.contains('.') {
+                return rounded;
+            }
             let trimmed = rounded.trim_end_matches('0').trim_end_matches('.');
             trimmed.to_owned()
         }
@@ -1134,5 +1145,133 @@ mod tests {
         assert!(steps.evaluate(&book));
         assert_eq!(steps.text(), "11!");
         assert!(!steps.evaluate(&book));
+    }
+
+    #[test]
+    fn a_long_result_keeps_its_zeros() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (input, shown) in [
+            ("=12345678900.4+0", "12345678900"),
+            ("=1234567890.4+0", "1234567890"),
+            ("=1/3", "0.333333333"),
+        ] {
+            book.set_input(s, at("A1"), input).unwrap();
+            let mut steps = book.formula_steps(s, at("A1")).unwrap();
+            while steps.evaluate(&book) {}
+            assert_eq!(steps.text(), shown, "{input}");
+        }
+    }
+
+    /// Formulas thrown together from pieces, right and wrong: every one
+    /// ends, and what is underlined is always a part of the text.
+    #[test]
+    fn any_formula_comes_to_an_end() {
+        const PIECES: &[&str] = &[
+            "A1",
+            "A2",
+            "B1",
+            "A1:A2",
+            "Sheet1!A1",
+            "Z9",
+            "A1#",
+            "Name",
+            "Loop",
+            "é",
+            "\"aé\"\"b\"",
+            "1",
+            "2.5",
+            "1E+300",
+            "TRUE",
+            "#N/A",
+            "{1,2;3,4}",
+            "{\"x\",#REF!}",
+            "+",
+            "-",
+            "*",
+            "/",
+            "^",
+            "&",
+            "=",
+            "<>",
+            "%",
+            " ",
+            ",",
+            "(",
+            ")",
+            "SUM(",
+            "IF(",
+            "IFS(",
+            "IFERROR(",
+            "CHOOSE(",
+            "INDEX(",
+            "LET(x,",
+            "LAMBDA(x,",
+            "OFFSET(",
+            "SEQUENCE(",
+            "NOPE(",
+            "A1:A2*2",
+            "(A1,A2)",
+            "@A1:A2",
+        ];
+        let mut book = book();
+        let s = book.first_sheet();
+        book.define_name("Name", None, "Sheet1!$A$1:$A$2").unwrap();
+        book.define_name("Loop", None, "Loop+1").unwrap();
+        book.set_input(s, at("A2"), "'é\"x").unwrap();
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let mut stepped = 0;
+        for _ in 0..20_000 {
+            let mut text = String::from("=");
+            let mut open = 0;
+            for _ in 0..1 + random(9) {
+                let piece = PIECES[random(PIECES.len())];
+                open += piece.matches('(').count() as i32 - piece.matches(')').count() as i32;
+                text.push_str(piece);
+            }
+            for _ in 0..open {
+                text.push(')');
+            }
+            if book.set_input(s, at("D1"), &text).is_err() {
+                continue;
+            }
+            let Some(mut steps) = book.formula_steps(s, at("D1")) else {
+                continue;
+            };
+            stepped += 1;
+            for n in 0.. {
+                assert!(n < 200, "{text} never ends: {}", steps.text());
+                if let Some(part) = steps.underlined(&book) {
+                    assert!(steps.text().get(part).is_some(), "{text}");
+                }
+                if random(4) == 0 && steps.boxes().len() < 4 {
+                    steps.step_in(&book);
+                }
+                if !steps.evaluate(&book) && !steps.step_out(&book) {
+                    break;
+                }
+            }
+        }
+        assert!(stepped > 1000, "{stepped}");
+    }
+
+    /// An array of many elements is one value to walk past, not one each.
+    #[test]
+    fn a_long_array_is_stepped_past_quickly() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "=SUM(IF(1,SEQUENCE(30000)*2))")
+            .unwrap();
+        let mut steps = book.formula_steps(s, at("A1")).unwrap();
+        let started = std::time::Instant::now();
+        while steps.evaluate(&book) {}
+        assert_eq!(steps.text(), "900030000");
+        assert!(started.elapsed().as_secs() < 20);
     }
 }
