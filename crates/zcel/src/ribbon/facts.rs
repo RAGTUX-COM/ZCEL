@@ -1,0 +1,668 @@
+//! What the ribbon's controls show: the facts of a frame, read from
+//! `GridState` once, and the functions that turn them into the state of
+//! a control. Nothing here knows about a window.
+
+use gpui::SharedString;
+use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
+
+use super::model::{Context, ControlState};
+use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
+
+/// The facts of a frame.
+#[derive(Debug, Clone, Default)]
+pub struct Facts {
+    /// An entry is in progress, in the cell or the formula bar.
+    pub editing: bool,
+    /// The entry is text, whose characters take fonts of their own.
+    pub editing_text: bool,
+    /// The font the active cell shows, or the characters being typed:
+    /// its family ("Default" for the workbook's) and its size in points.
+    pub font: SharedString,
+    pub font_size: SharedString,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    pub align: HAlign,
+    pub wrap: bool,
+    /// The active cell is part of a merged cell.
+    pub merged: bool,
+    /// What the number format box calls the active cell's format.
+    pub number_format: &'static str,
+    /// The contextual tabs' contexts the selection brings.
+    pub contexts: Vec<Context>,
+    /// A picture, a chart or another drawing is selected.
+    pub drawing: bool,
+    /// The table the active cell is in.
+    pub table: Option<TableFacts>,
+    /// The layout choices that hold for the PivotTable the active cell
+    /// is in (empty outside one).
+    pub pivot_design: Vec<PivotDesign>,
+    /// The sparkline group of the selection.
+    pub sparkline: Option<SparklineFacts>,
+    /// The active cell is in a range with filter buttons.
+    pub filtered: bool,
+    pub frozen: bool,
+    pub split: bool,
+    pub gridlines: bool,
+    /// Formulas are shown in place of their values.
+    pub formulas: bool,
+    pub sheet_protected: bool,
+    pub workbook_protected: bool,
+    /// The PivotTable Fields pane is open. The workbook's view sets it:
+    /// `GridState` does not know.
+    pub field_list_open: bool,
+    /// A dialog has the window, so no command of the ribbon runs. Set by
+    /// the view too.
+    pub modal: bool,
+}
+
+/// A table's name and the options of its Table Style Options group.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TableFacts {
+    pub name: SharedString,
+    pub header_row: bool,
+    pub total_row: bool,
+    pub banded_rows: bool,
+    pub banded_columns: bool,
+    pub first_column: bool,
+    pub last_column: bool,
+    pub filter_buttons: bool,
+}
+
+/// A sparkline group's kind and the points it picks out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SparklineFacts {
+    pub kind: SparklineKind,
+    pub high: bool,
+    pub low: bool,
+    pub negative: bool,
+    pub first: bool,
+    pub last: bool,
+    pub markers: bool,
+}
+
+/// Every layout choice of the PivotTable Design tab's menus.
+const PIVOT_DESIGNS: [PivotDesign; 14] = {
+    use PivotDesign::{BlankRows, GrandTotals, Layout, RepeatLabels, Subtotals};
+    use zcel_core::{PivotLayout, PivotSubtotals};
+    [
+        Layout(PivotLayout::Compact),
+        Layout(PivotLayout::Outline),
+        Layout(PivotLayout::Tabular),
+        RepeatLabels(true),
+        RepeatLabels(false),
+        BlankRows(true),
+        BlankRows(false),
+        Subtotals(PivotSubtotals::Hidden),
+        Subtotals(PivotSubtotals::Bottom),
+        Subtotals(PivotSubtotals::Top),
+        GrandTotals {
+            rows: false,
+            cols: false,
+        },
+        GrandTotals {
+            rows: true,
+            cols: true,
+        },
+        GrandTotals {
+            rows: true,
+            cols: false,
+        },
+        GrandTotals {
+            rows: false,
+            cols: true,
+        },
+    ]
+};
+
+/// What the number format box calls `format`.
+pub fn format_label(format: Option<&NumberFormat>) -> &'static str {
+    let Some(format) = format else {
+        return "General";
+    };
+    match format.code() {
+        "" | "General" => "General",
+        "#,##0.00" | "0.00" | "#,##0" | "0" => "Number",
+        "$#,##0.00" => "Currency",
+        "0%" | "0.00%" => "Percent",
+        "0.00E+00" => "Scientific",
+        "yyyy-mm-dd" => "Date",
+        "h:mm:ss" | "h:mm" | "h:mm AM/PM" => "Time",
+        _ if format.is_date() => "Date",
+        _ => "Custom",
+    }
+}
+
+impl Facts {
+    /// The facts of `state` as it is now.
+    pub fn read(state: &GridState) -> Self {
+        let active = state.active();
+        let mut style = state.style_at(active);
+        let entry_font = state.entry_font();
+        // While text is edited the font controls show the characters' font.
+        if let Some(font) = &entry_font {
+            let cell = style;
+            style = font.over(&cell);
+            if cell.font_family.is_none()
+                && style.font_family == Some(state.book.default_font().family)
+            {
+                style.font_family = None;
+            }
+        }
+        let font = style.font_family.map_or("Default", |f| f.name());
+        let size = state.book.default_font().points_of(style.font_size);
+
+        let drawing = state.selected_drawing().map(|d| &d.kind);
+        let table = state.active_table().map(|t| {
+            let on = |option| state.table_option(option) == Some(true);
+            TableFacts {
+                name: t.name.clone().into(),
+                header_row: on(TableOption::HeaderRow),
+                total_row: on(TableOption::TotalRow),
+                banded_rows: on(TableOption::BandedRows),
+                banded_columns: on(TableOption::BandedColumns),
+                first_column: on(TableOption::FirstColumn),
+                last_column: on(TableOption::LastColumn),
+                filter_buttons: on(TableOption::FilterButtons),
+            }
+        });
+        let pivot = state.active_pivot().is_some();
+        let sparkline = state.selected_sparkline_group().map(|g| SparklineFacts {
+            kind: g.kind,
+            high: SparklinePoint::High.is_shown(&g),
+            low: SparklinePoint::Low.is_shown(&g),
+            negative: SparklinePoint::Negative.is_shown(&g),
+            first: SparklinePoint::First.is_shown(&g),
+            last: SparklinePoint::Last.is_shown(&g),
+            markers: SparklinePoint::Markers.is_shown(&g),
+        });
+
+        // A selected drawing takes the place of the cell under it: its
+        // tabs show, and the table's or PivotTable's do not.
+        let mut contexts = Vec::new();
+        match drawing {
+            Some(DrawingKind::Chart(_)) => contexts.push(Context::Chart),
+            Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
+            Some(DrawingKind::Other(_)) => {}
+            None => {
+                if table.is_some() {
+                    contexts.push(Context::Table);
+                }
+                if pivot {
+                    contexts.push(Context::PivotTable);
+                }
+                if sparkline.is_some() {
+                    contexts.push(Context::Sparkline);
+                }
+            }
+        }
+
+        let frozen = state.frozen();
+        Self {
+            editing: state.editor().is_some(),
+            editing_text: entry_font.is_some(),
+            font: font.into(),
+            font_size: format!("{size}").into(),
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline != Underline::None,
+            strikethrough: style.strikethrough,
+            align: style.h_align,
+            wrap: style.wrap,
+            merged: state.merge_at(active).is_some(),
+            number_format: format_label(state.format_at(active)),
+            contexts,
+            drawing: drawing.is_some(),
+            table,
+            pivot_design: PIVOT_DESIGNS
+                .into_iter()
+                .filter(|d| state.pivot_design_is(*d) == Some(true))
+                .collect(),
+            sparkline,
+            filtered: state.filter_at(active).is_some(),
+            frozen: frozen.rows > 0 || frozen.cols > 0,
+            split: state.split().is_some(),
+            gridlines: state.show_gridlines(),
+            formulas: state.show_formulas(),
+            sheet_protected: state.sheet_protection().is_some(),
+            workbook_protected: state.workbook_protected(),
+            field_list_open: false,
+            modal: false,
+        }
+    }
+
+    /// The contexts of the selection: the contextual tabs to show.
+    pub fn contexts(&self) -> &[Context] {
+        &self.contexts
+    }
+
+    pub fn has(&self, context: Context) -> bool {
+        self.contexts.contains(&context)
+    }
+
+    /// Whether a command on cells can run: no dialog has the window and
+    /// no entry is in progress. Excel greys out most of its ribbon while
+    /// a cell is edited.
+    fn idle(&self) -> bool {
+        !self.modal && !self.editing
+    }
+
+    /// Whether a font command can run: on cells, and on the characters
+    /// of text being typed (not on a formula's).
+    fn fonts(&self) -> bool {
+        !self.modal && (!self.editing || self.editing_text)
+    }
+}
+
+// The state functions `content.rs` names. Each reads the facts and says
+// whether its control is enabled, toggled, and what it shows.
+
+/// A command on cells.
+pub fn idle(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle())
+}
+
+/// A command that runs while a cell is edited too: the clipboard's.
+pub fn always(f: &Facts) -> ControlState {
+    ControlState::enabled(!f.modal)
+}
+
+/// A command zcel lacks.
+pub fn missing(_: &Facts) -> ControlState {
+    ControlState::enabled(false)
+}
+
+/// A font command with nothing to show.
+pub fn fonts(f: &Facts) -> ControlState {
+    ControlState::enabled(f.fonts())
+}
+
+pub fn font(f: &Facts) -> ControlState {
+    fonts(f).value(f.font.clone())
+}
+
+pub fn font_size(f: &Facts) -> ControlState {
+    fonts(f).value(f.font_size.clone())
+}
+
+pub fn bold(f: &Facts) -> ControlState {
+    fonts(f).toggled(f.bold)
+}
+
+pub fn italic(f: &Facts) -> ControlState {
+    fonts(f).toggled(f.italic)
+}
+
+pub fn underline(f: &Facts) -> ControlState {
+    fonts(f).toggled(f.underline)
+}
+
+pub fn align_left(f: &Facts) -> ControlState {
+    idle(f).toggled(f.align == HAlign::Left)
+}
+
+pub fn align_center(f: &Facts) -> ControlState {
+    idle(f).toggled(f.align == HAlign::Center)
+}
+
+pub fn align_right(f: &Facts) -> ControlState {
+    idle(f).toggled(f.align == HAlign::Right)
+}
+
+pub fn wrap(f: &Facts) -> ControlState {
+    idle(f).toggled(f.wrap)
+}
+
+pub fn merged(f: &Facts) -> ControlState {
+    idle(f).toggled(f.merged)
+}
+
+pub fn number_format(f: &Facts) -> ControlState {
+    idle(f).value(f.number_format)
+}
+
+pub fn gridlines(f: &Facts) -> ControlState {
+    idle(f).toggled(f.gridlines)
+}
+
+pub fn formulas(f: &Facts) -> ControlState {
+    idle(f).toggled(f.formulas)
+}
+
+pub fn filter(f: &Facts) -> ControlState {
+    idle(f).toggled(f.filtered)
+}
+
+pub fn split(f: &Facts) -> ControlState {
+    idle(f).toggled(f.split)
+}
+
+/// Protect Sheet, which reads Unprotect Sheet on a protected one.
+pub fn protect_sheet(f: &Facts) -> ControlState {
+    let state = idle(f);
+    if f.sheet_protected {
+        state.label("Unprotect Sheet")
+    } else {
+        state
+    }
+}
+
+pub fn protect_workbook(f: &Facts) -> ControlState {
+    idle(f).toggled(f.workbook_protected)
+}
+
+/// A command on the selected picture, chart or other drawing.
+pub fn drawing(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.drawing)
+}
+
+/// A command on the table of the active cell.
+pub fn table(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.table.is_some())
+}
+
+pub fn table_name(f: &Facts) -> ControlState {
+    let name = f.table.as_ref().map(|t| t.name.clone());
+    table(f).value(name.unwrap_or_default())
+}
+
+fn table_option(f: &Facts, on: fn(&TableFacts) -> bool) -> ControlState {
+    table(f).toggled(f.table.as_ref().is_some_and(on))
+}
+
+pub fn header_row(f: &Facts) -> ControlState {
+    table_option(f, |t| t.header_row)
+}
+
+pub fn total_row(f: &Facts) -> ControlState {
+    table_option(f, |t| t.total_row)
+}
+
+pub fn banded_rows(f: &Facts) -> ControlState {
+    table_option(f, |t| t.banded_rows)
+}
+
+pub fn banded_columns(f: &Facts) -> ControlState {
+    table_option(f, |t| t.banded_columns)
+}
+
+pub fn first_column(f: &Facts) -> ControlState {
+    table_option(f, |t| t.first_column)
+}
+
+pub fn last_column(f: &Facts) -> ControlState {
+    table_option(f, |t| t.last_column)
+}
+
+pub fn filter_buttons(f: &Facts) -> ControlState {
+    table_option(f, |t| t.filter_buttons)
+}
+
+/// A command on the PivotTable of the active cell.
+pub fn pivot(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::PivotTable))
+}
+
+pub fn field_list(f: &Facts) -> ControlState {
+    pivot(f).toggled(f.field_list_open)
+}
+
+/// A command on the selected chart.
+pub fn chart(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::Chart))
+}
+
+/// A command on the sparkline group of the selection.
+pub fn sparkline(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.sparkline.is_some())
+}
+
+fn sparkline_is(f: &Facts, on: fn(&SparklineFacts) -> bool) -> ControlState {
+    sparkline(f).toggled(f.sparkline.as_ref().is_some_and(on))
+}
+
+pub fn sparkline_line(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.kind == SparklineKind::Line)
+}
+
+pub fn sparkline_column(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.kind == SparklineKind::Column)
+}
+
+pub fn sparkline_win_loss(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.kind == SparklineKind::WinLoss)
+}
+
+pub fn high_point(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.high)
+}
+
+pub fn low_point(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.low)
+}
+
+pub fn negative_points(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.negative)
+}
+
+pub fn first_point(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.first)
+}
+
+pub fn last_point(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.last)
+}
+
+pub fn markers(f: &Facts) -> ControlState {
+    sparkline_is(f, |s| s.markers)
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::chart::ChartType;
+    use zcel_core::{Book, CellRange, CellRef, SheetProtection, StylePatch};
+
+    use super::*;
+    use crate::ribbon::content;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    /// A sheet with a heading row and two rows of data in B2:C4.
+    fn state() -> GridState {
+        let mut state = GridState::new(Book::new());
+        for (cell, text) in [
+            ("B2", "Month"),
+            ("C2", "Amount"),
+            ("B3", "Jan"),
+            ("C3", "5"),
+            ("B4", "Feb"),
+            ("C4", "7"),
+        ] {
+            state.set_cell(at(cell), text).unwrap();
+        }
+        state
+    }
+
+    /// The state the control `id` shows with `facts`.
+    fn shown(id: &str, facts: &Facts) -> ControlState {
+        content::control(id)
+            .unwrap_or_else(|| panic!("no control {id}"))
+            .state_in(facts)
+    }
+
+    #[test]
+    fn a_plain_cell_brings_no_contextual_tab() {
+        let facts = Facts::read(&state());
+        assert!(facts.contexts().is_empty());
+        assert!(!facts.editing);
+        assert_eq!(facts.font, "Default");
+        assert_eq!(facts.number_format, "General");
+        assert!(facts.gridlines);
+    }
+
+    #[test]
+    fn a_cell_of_a_table_brings_table_design_with_the_tables_options() {
+        let mut state = state();
+        state
+            .insert_table(CellRange::new(at("B2"), at("C4")), true)
+            .unwrap();
+        state.select(at("B3"), false);
+        let facts = Facts::read(&state);
+        assert_eq!(facts.contexts(), [Context::Table]);
+        let table = facts.table.as_ref().unwrap();
+        assert!(table.header_row && !table.total_row);
+        assert_eq!(
+            shown("table_design.table_style_options.header_row", &facts).toggled,
+            Some(true)
+        );
+        assert_eq!(
+            shown("table_design.properties.table_name", &facts).value,
+            Some(table.name.clone())
+        );
+
+        state.select(at("E9"), false);
+        let outside = Facts::read(&state);
+        assert!(outside.contexts().is_empty());
+        assert!(!shown("table_design.table_style_options.header_row", &outside).enabled);
+    }
+
+    #[test]
+    fn a_cell_of_a_pivot_table_brings_its_two_tabs_context() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        let facts = Facts::read(&state);
+        assert_eq!(facts.contexts(), [Context::PivotTable]);
+        assert!(
+            !facts.pivot_design.is_empty(),
+            "the layout choices that hold are known, for the menus' ticks"
+        );
+        assert!(shown("pivot_analyze.data.refresh", &facts).enabled);
+    }
+
+    #[test]
+    fn a_selected_chart_brings_chart_and_not_the_table_under_it() {
+        let mut state = state();
+        state
+            .insert_table(CellRange::new(at("B2"), at("C4")), true)
+            .unwrap();
+        state.select(at("C3"), false);
+        state.insert_chart(ChartType::Line).unwrap();
+        assert!(state.selected_chart().is_some());
+        let facts = Facts::read(&state);
+        assert_eq!(facts.contexts(), [Context::Chart]);
+        assert!(facts.drawing);
+        assert!(shown("chart_design.type.change_chart_type", &facts).enabled);
+        assert!(shown("chart_format.arrange.bring_forward", &facts).enabled);
+
+        state.select_drawing(None);
+        assert_eq!(Facts::read(&state).contexts(), [Context::Table]);
+    }
+
+    #[test]
+    fn a_cell_with_a_sparkline_brings_sparkline_with_its_kind_and_points() {
+        let mut state = state();
+        for (cell, text) in [("F2", "1"), ("G2", "3"), ("F3", "4"), ("G3", "2")] {
+            state.set_cell(at(cell), text).unwrap();
+        }
+        state.select(at("F2"), false);
+        state.select(at("G3"), true);
+        state.insert_sparklines(SparklineKind::Column).unwrap();
+        // One for each row, in the column to the right of the data.
+        state.select(at("H2"), false);
+        let facts = Facts::read(&state);
+        assert_eq!(facts.contexts(), [Context::Sparkline]);
+        assert_eq!(shown("sparkline.type.column", &facts).toggled, Some(true));
+        assert_eq!(shown("sparkline.type.line", &facts).toggled, Some(false));
+        assert_eq!(
+            shown("sparkline.show.high_point", &facts).toggled,
+            Some(false)
+        );
+
+        assert!(state.toggle_sparkline_point(SparklinePoint::High));
+        let facts = Facts::read(&state);
+        assert_eq!(
+            shown("sparkline.show.high_point", &facts).toggled,
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn bold_text_toggles_bold_and_the_font_boxes_show_the_cells_font() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        let plain = Facts::read(&state);
+        assert_eq!(shown("home.font.bold", &plain).toggled, Some(false));
+        state.set_style(StylePatch {
+            bold: Some(true),
+            ..StylePatch::default()
+        });
+        let facts = Facts::read(&state);
+        assert!(facts.bold);
+        let bold = shown("home.font.bold", &facts);
+        assert!(bold.enabled);
+        assert_eq!(bold.toggled, Some(true));
+        assert_eq!(shown("home.font.italic", &facts).toggled, Some(false));
+        assert_eq!(
+            shown("home.font.font_size", &facts).value,
+            Some(facts.font_size.clone())
+        );
+    }
+
+    #[test]
+    fn a_protected_sheet_relabels_protect_sheet() {
+        let mut state = state();
+        let open = Facts::read(&state);
+        assert_eq!(shown("review.protect.protect_sheet", &open).label, None);
+        state.protect_sheet(SheetProtection::default(), "");
+        let facts = Facts::read(&state);
+        assert!(facts.sheet_protected);
+        assert_eq!(
+            shown("review.protect.protect_sheet", &facts).label,
+            Some("Unprotect Sheet")
+        );
+    }
+
+    #[test]
+    fn while_a_cell_is_edited_only_the_clipboard_and_the_fonts_stay() {
+        let mut state = state();
+        state.select(at("E5"), false);
+        state.type_text("abc");
+        let text = Facts::read(&state);
+        assert!(text.editing && text.editing_text);
+        assert!(shown("home.clipboard.cut", &text).enabled);
+        assert!(shown("home.font.bold", &text).enabled);
+        assert!(!shown("home.alignment.wrap_text", &text).enabled);
+        assert!(!shown("insert.tables.table", &text).enabled);
+
+        state.cancel();
+        state.type_text("=1+");
+        let formula = Facts::read(&state);
+        assert!(formula.editing && !formula.editing_text);
+        assert!(!shown("home.font.bold", &formula).enabled);
+        assert!(shown("home.clipboard.paste", &formula).enabled);
+    }
+
+    #[test]
+    fn a_command_zcel_lacks_is_never_enabled() {
+        let facts = Facts::read(&state());
+        let painter = shown("home.clipboard.format_painter", &facts);
+        assert!(!painter.enabled);
+    }
+
+    #[test]
+    fn a_dialog_over_the_window_disables_everything() {
+        let mut facts = Facts::read(&state());
+        facts.modal = true;
+        for tab in content::TABS {
+            for group in tab.groups {
+                for control in group.controls {
+                    assert!(!control.state_in(&facts).enabled, "{}", control.id);
+                }
+            }
+        }
+    }
+}
