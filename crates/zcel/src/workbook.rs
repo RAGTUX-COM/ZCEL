@@ -1384,6 +1384,8 @@ impl Workbook {
             .h(px(height))
             .flex_none()
             .relative()
+            // A label longer than a narrow column is cut at its edges.
+            .overflow_hidden()
             .flex()
             .items_center()
             .justify_center()
@@ -1488,31 +1490,54 @@ impl Workbook {
             .on_mouse_move(
                 cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
             );
-        let handle = div().absolute().on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event, window, cx| {
-                this.resize_mouse_down(line, event, window, cx)
-            }),
-        );
-        let handle = match line {
-            Line::Column(_) => handle
-                .top_0()
-                .right(px(-RESIZE_HANDLE_W / 2.))
-                .w(px(RESIZE_HANDLE_W))
-                .h_full()
-                .cursor(CursorStyle::ResizeColumn),
-            Line::Row(_) => handle
-                .left_0()
-                .bottom(px(-RESIZE_HANDLE_W / 2.))
-                .h(px(RESIZE_HANDLE_W))
-                .w_full()
-                .cursor(CursorStyle::ResizeRow),
+        // The handle on an edge is half in each header: the half over
+        // this header's far edge, and over its near edge the half that
+        // resizes the line drawn before it. Each is this header's child,
+        // so it takes the press before the header under it does.
+        let handle = |line: Line, leading: bool| {
+            let handle = div().absolute().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    this.resize_mouse_down(line, event, window, cx)
+                }),
+            );
+            let half = px(RESIZE_HANDLE_W / 2.);
+            match line {
+                Line::Column(_) => {
+                    let handle = if leading {
+                        handle.left_0()
+                    } else {
+                        handle.right_0()
+                    };
+                    handle
+                        .top_0()
+                        .w(half)
+                        .h_full()
+                        .cursor(CursorStyle::ResizeColumn)
+                }
+                Line::Row(_) => {
+                    let handle = if leading {
+                        handle.top_0()
+                    } else {
+                        handle.bottom_0()
+                    };
+                    handle
+                        .left_0()
+                        .h(half)
+                        .w_full()
+                        .cursor(CursorStyle::ResizeRow)
+                }
+            }
         };
-        // The handle hangs over the next header, so clipping is off.
+        let before = self.state.drawn_before(axis, index).map(|l| match line {
+            Line::Column(_) => Line::Column(l),
+            Line::Row(_) => Line::Row(l),
+        });
         header
             .children(hidden_before.then(|| mark(true)))
             .children(hidden_after.then(|| mark(false)))
-            .child(handle)
+            .child(handle(line, false))
+            .children(before.map(|before| handle(before, true)))
     }
 
     fn render_cell(
