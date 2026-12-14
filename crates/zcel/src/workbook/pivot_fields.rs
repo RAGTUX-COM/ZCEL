@@ -34,6 +34,7 @@ use super::task_pane::PaneId;
 use super::text_input::TextTarget;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Confirm, Workbook, colors, dialog};
+use crate::ribbon::letters::CHIP_MENU;
 use crate::state::pivot_fields::{
     self as fields, ChipMove, Dragged, FieldArea, FieldChip, chip_name, chips,
 };
@@ -178,7 +179,6 @@ enum Anchor {
 }
 
 const TOOLS_MENU: &str = "pivot-fields-tools";
-const CHIP_MENU: &str = "pivot-fields-chip";
 
 impl FieldsPane {
     pub(super) fn new(cx: &gpui::App) -> Self {
@@ -221,8 +221,11 @@ struct Ghost {
 }
 
 impl Render for Ghost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Drawn outside the window's root, whose text style it needs.
         chip_box(div())
+            .font_family(tokens::interface_font(cx))
+            .type_body()
             .w(px(150.))
             .opacity(0.9)
             .child(div().truncate().child(self.name.clone()))
