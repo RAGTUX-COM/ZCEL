@@ -220,6 +220,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod backstage;
 mod breaks;
 mod calc;
 mod charts;
@@ -248,6 +249,7 @@ mod motion;
 mod name_box;
 mod names;
 mod notes;
+mod options;
 mod panes;
 mod pivot_dialogs;
 mod pivots;
@@ -575,6 +577,9 @@ pub struct Workbook {
     calc_ui: calc::CalcUi,
     /// Page Setup, the print preview and printing.
     print_ui: print::PrintUi,
+    /// The backstage view File opens, and the Options dialog.
+    backstage: backstage::BackstageUi,
+    options: options::OptionsUi,
     /// View > Page Breaks, and the breaks it shows (see `breaks.rs`).
     page_breaks: breaks::PageBreaks,
     /// The other windows on this book, when there are any (see
@@ -716,6 +721,8 @@ impl Workbook {
             pivots: pivots::PivotUi::new(cx),
             calc_ui: calc::CalcUi::new(cx),
             print_ui: print::PrintUi::new(cx),
+            backstage: backstage::BackstageUi::new(cx),
+            options: options::OptionsUi::new(cx),
             page_breaks: Default::default(),
             siblings: None,
             synced: (0, 0, 0, false),
@@ -773,6 +780,8 @@ impl Workbook {
             || self.text_files.dialog.is_some()
             || self.size_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
+            || self.backstage_open()
+            || self.options.dialog.is_some()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -2985,6 +2994,8 @@ impl Render for Workbook {
         let root = self.note_actions(root, cx);
         let root = self.conditional_actions(root, cx);
         let root = self.print_actions(root, cx);
+        let root = self.backstage_actions(root, cx);
+        let root = self.options_actions(root, cx);
         self.print_start_up(window, cx);
         let root = self.table_actions(root, cx);
         let root = self.protection_actions(root, cx);
@@ -3007,7 +3018,7 @@ impl Render for Workbook {
         let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
         let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
         let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
-        let preview = self.render_preview(window, cx);
+        let backstage = dialog::scope(|| self.render_backstage(window, cx));
         let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
         let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
         let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
@@ -3020,6 +3031,7 @@ impl Render for Workbook {
         let text_import = dialog::scope(|| self.render_text_import(window, cx));
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
+        let options_dialog = dialog::scope(|| self.render_options(window, cx));
         let menu_bar = self.render_menu_bar(cx);
         let ribbon = self.render_ribbon(window, cx);
         let ribbon_popups = self.render_ribbon_popups(window, cx);
@@ -3072,7 +3084,7 @@ impl Render for Workbook {
                 pivot_fields.map(|o| motion::enter(o, "motion: pivot_fields", motion::DIALOG)),
             )
             .children(calc_dialog.map(|o| motion::enter(o, "motion: calc_dialog", motion::DIALOG)))
-            .children(preview)
+            .children(backstage)
             .children(page_setup.map(|o| motion::enter(o, "motion: page_setup", motion::DIALOG)))
             .children(
                 table_popups.map(|o| motion::enter(o, "motion: table_popups", motion::DIALOG)),
@@ -3096,6 +3108,9 @@ impl Render for Workbook {
             .children(
                 edit_ranges_dialog
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
+            )
+            .children(
+                options_dialog.map(|o| motion::enter(o, "motion: options_dialog", motion::DIALOG)),
             )
             .children(ribbon_popups)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
@@ -3303,7 +3318,10 @@ pub fn menus() -> Vec<gpui::Menu> {
             ]
             .into_iter()
             .chain(print::menu_items())
-            .chain([MenuItem::separator(), settings::office_theme_menu()])
+            .chain([
+                MenuItem::separator(),
+                MenuItem::action("Options…", options::OpenOptions),
+            ])
             .collect(),
         },
         Menu {

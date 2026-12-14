@@ -20,7 +20,7 @@ use gpui::{
 
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::controls::{self, Button, Glyph};
-use super::{Quit, Workbook, breaks, colors, menu, settings};
+use super::{Workbook, colors, menu, settings};
 use crate::icons;
 use crate::ribbon::content;
 use crate::ribbon::display::{Display, Mode};
@@ -76,7 +76,6 @@ const LARGE_TOP: f32 = 41.;
 /// What a folded group's popup adds around the group.
 const POPUP_PAD: f32 = tokens::SPACE_4;
 /// The menus this file opens say who opened them by these names.
-const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
 
@@ -314,23 +313,10 @@ fn shortcut_of(action: &dyn Action, window: &Window, cx: &App) -> Option<SharedS
     (!keys.is_empty() && keys != action.name()).then(|| menu::shortcut_label(&keys).into())
 }
 
-/// The File tab's menu until the backstage view exists: the File menu
-/// the menu bar had, what Excel keeps in its Options, and Exit.
+/// The File tab's commands, for the title bar's search box: the
+/// backstage view's (`backstage.rs`), which File opens.
 pub(super) fn file_menu() -> Vec<MenuItem> {
-    let mut items: Vec<MenuItem> = super::menus()
-        .into_iter()
-        .find(|m| m.name == "File")
-        .map(|m| m.items)
-        .unwrap_or_default();
-    items.push(MenuItem::separator());
-    items.push(MenuItem::submenu(Menu {
-        disabled: false,
-        name: "Options".into(),
-        items: vec![breaks::menu_item(), settings::formula_language_menu()],
-    }));
-    items.push(MenuItem::separator());
-    items.push(MenuItem::action("Exit", Quit));
-    items
+    super::backstage::command_menu()
 }
 
 /// Ribbon Display Options, as Excel for Windows lists them, the mode in
@@ -379,7 +365,6 @@ impl Workbook {
         self.ribbon.keys.is_some()
     }
 
-    #[cfg(test)]
     pub(super) fn ribbon_mode(&self) -> Mode {
         self.ribbon.display.mode()
     }
@@ -407,7 +392,12 @@ impl Workbook {
 
     /// Chooses a display mode: here, in the settings, and in the other
     /// windows.
-    fn set_ribbon_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_ribbon_mode(
+        &mut self,
+        mode: Mode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.adopt_ribbon_mode(mode, window, cx);
         settings::save_ribbon_mode(mode);
         let me = window.window_handle();
@@ -856,16 +846,7 @@ impl Workbook {
         let frame = self.ribbon_frame(window, cx);
         let (ox, oy) = frame.origin;
         match item {
-            Item::File => {
-                let x = frame.strip.first().map_or(TABS_X, |s| s.1);
-                self.ribbon_menu(
-                    FILE_MENU,
-                    file_menu(),
-                    (ox + x, oy + TAB_STRIP_H),
-                    window,
-                    cx,
-                );
-            }
+            Item::File => self.toggle_backstage(window, cx),
             Item::Tab(id) => {
                 let keys = self.ribbon.keys;
                 self.close_menu(cx);
@@ -1638,7 +1619,7 @@ impl Workbook {
                     (tab.label, selected, access)
                 }
                 _ => {
-                    let open = self.menu_from(FILE_MENU);
+                    let open = self.backstage_open();
                     let access = Access::new(Role::Button, "File Tab")
                         .popup(HasPopup::Menu)
                         .expanded(open)
@@ -1649,7 +1630,7 @@ impl Workbook {
             let press = presser(item, Half::Main);
             let el = access.current(current).apply(div().id(("ribbon-tab", i)));
             let el = match item {
-                Item::File => on_expand(el, self.menu_from(FILE_MENU), cx, press.clone()),
+                Item::File => on_expand(el, self.backstage_open(), cx, press.clone()),
                 _ => on_press(el, cx, press.clone()),
             };
             el.absolute()

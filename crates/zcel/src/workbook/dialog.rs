@@ -962,6 +962,19 @@ pub(super) fn panel(
         .child(title_row(name, moved, room, dragged, cx))
 }
 
+/// A surface that is no floating panel yet shares the dialogs' keyboard:
+/// the backstage view and a task pane. Drawn inside a [`scope`], the
+/// controls made in it are its own, and Tab, the arrows, Space, Enter and
+/// Alt with an access key move among them as in a [`panel`]; how it looks
+/// and where it lies is the caller's.
+pub(super) fn surface(id: impl Into<ElementId>, cx: &mut Context<Workbook>) -> Stateful<Div> {
+    let el = div().id(id.into());
+    match FRAME.with(|f| f.borrow().open.last().copied()) {
+        Some(dialog) => keyed(el, dialog, cx),
+        None => el,
+    }
+}
+
 /// The title row of a dialog: its name in `type_body_strong` and a close
 /// button, which cancels the dialog as Escape does. A press on the row
 /// starts dragging the dialog.
