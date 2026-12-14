@@ -151,7 +151,10 @@ impl Workbook {
         let el = dialog::field(el, name, text, false, active, cx, move |this, w, cx| {
             enter(this, w, cx)
         });
-        controls::text_field(el, active, false).h(px(height))
+        controls::text_field(el, active, false)
+            .h(px(height))
+            .items_start()
+            .pt_0p5()
     }
 
     /// A spin box of the dialog that holds `target` (see
@@ -279,4 +282,25 @@ pub(super) fn glyph_button(
             .child(mark),
         name,
     )
+}
+
+/// The heading of a part of a dialog's page, with a line to the page's
+/// edge, as Excel's group headings have.
+pub(super) fn heading(text: &'static str) -> Div {
+    div().flex().items_center().gap_2().child(text).child(
+        div()
+            .flex_1()
+            .h(px(super::tokens::STROKE_THIN))
+            .bg(colors::stroke1()),
+    )
+}
+
+/// Things one under another: a label over its control.
+pub(super) fn column() -> Div {
+    div().flex().flex_col().gap_0p5()
+}
+
+/// A label beside its control.
+pub(super) fn row() -> Div {
+    div().flex().items_center().gap_2()
 }

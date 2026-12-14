@@ -226,7 +226,7 @@ impl Workbook {
                 .filter(|m| m.field_is(field))
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
-            TextTarget::PageSetup => self.print_ui.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::PageSetup => self.print_ui.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
             TextTarget::Chart => self.charts.buffer_ref(),
@@ -288,8 +288,8 @@ impl Workbook {
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
             TextTarget::PageSetup => {
-                if let Some(d) = &mut self.print_ui.dialog {
-                    f(d.buffer());
+                if let Some(b) = self.print_ui.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
                 }
             }
             TextTarget::Table => {

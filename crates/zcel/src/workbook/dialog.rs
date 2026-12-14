@@ -63,6 +63,9 @@ pub(super) struct Stop {
     home: bool,
     /// The letter Alt reaches it with, lower case.
     access: Option<char>,
+    /// Whether the letter is in its own label, not that of a label made
+    /// before it: a radio button's own key chooses it.
+    own_access: bool,
     /// What an arrow that steps its value runs: a combo box, a spin box,
     /// a slider.
     adjust: Option<Adjust>,
@@ -476,6 +479,7 @@ pub(super) fn stop_with(
             kind,
             press,
             home,
+            own_access: extra.access.is_some(),
             access: extra.access.or(pending),
             adjust: extra.adjust,
         });
@@ -759,16 +763,18 @@ impl Workbook {
     ) -> bool {
         let found = self.dialog_keys.dialogs.get(dialog).and_then(|stops| {
             let at = stops.iter().position(|s| s.access == Some(c))?;
-            Some((at, stops[at].kind))
+            Some((at, stops[at].kind, stops[at].own_access))
         });
-        let Some((at, kind)) = found else {
+        let Some((at, kind, own)) = found else {
             return false;
         };
         self.focus_stop(dialog, at, window, cx);
-        // A button, a box or a radio button of its own is pressed; the
-        // chosen one of a set, a field or a list only takes the focus.
+        // A button, a box, a radio button of its own or one reached by
+        // the key in its own label is pressed; the chosen one of a set a
+        // label names, a field or a list only takes the focus.
         let lone = matches!(kind, Kind::Radio { group: None, .. });
-        if matches!(kind, Kind::Button | Kind::Check) || lone {
+        let keyed = own && matches!(kind, Kind::Radio { .. });
+        if matches!(kind, Kind::Button | Kind::Check) || lone || keyed {
             self.press_stop(dialog, at, window, cx);
         }
         true
