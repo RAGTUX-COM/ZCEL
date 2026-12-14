@@ -1195,6 +1195,61 @@ fn parse_section(code: &str) -> Section {
     section
 }
 
+/// `code` in one spelling of the several that show alike, so that two
+/// codes can be compared: language tags by their ids as Excel stores
+/// them (`[$€-de-DE]` is `[$€-407]`), and a backslash before a character
+/// that means nothing in a code dropped, as a file writes
+/// `#,##0.00\ [$€-407]` for `#,##0.00 [$€-407]`.
+pub fn canonical(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len());
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '"' => {
+                let end = chars[i + 1..]
+                    .iter()
+                    .position(|c| *c == '"')
+                    .map_or(chars.len(), |p| i + 2 + p);
+                out.extend(&chars[i..end]);
+                i = end;
+            }
+            '\\' if chars
+                .get(i + 1)
+                .is_some_and(|c| " -/():$+".contains(*c) || !c.is_ascii()) =>
+            {
+                out.push(chars[i + 1]);
+                i += 2;
+            }
+            '\\' | '_' | '*' => {
+                // The character after is taken as it is.
+                out.extend(&chars[i..(i + 2).min(chars.len())]);
+                i += 2;
+            }
+            '[' if chars.get(i + 1) == Some(&'$') => {
+                let end = chars[i..]
+                    .iter()
+                    .position(|c| *c == ']')
+                    .map_or(chars.len(), |p| i + p);
+                let inner: String = chars[i + 2..end].iter().collect();
+                match inner
+                    .split_once('-')
+                    .and_then(|(s, tag)| Some((s, locale_id(tag)?)))
+                {
+                    Some((symbol, lcid)) => out.push_str(&format!("[${symbol}-{lcid:X}]")),
+                    None => out.push_str(&format!("[${inner}]")),
+                }
+                i = end + 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 /// The language tags of the system's long date and time.
 const SYSTEM_LONG_DATE: u32 = 0xF800;
 const SYSTEM_LONG_TIME: u32 = 0xF400;
@@ -2482,6 +2537,18 @@ mod tests {
     /// shows numbers in them (its `Range.Text`, read over COM): the
     /// language tags as Excel stores them and as its dialog names them,
     /// the system's long date and time, and the phone number's condition.
+    #[test]
+    fn canonical_codes_spell_tags_by_id_and_drop_needless_backslashes() {
+        assert_eq!(canonical("#,##0.00\\ [$€-de-DE]"), "#,##0.00 [$€-407]");
+        assert_eq!(canonical("[$-en-US]d\\-mmm\\-yy;@"), "[$-409]d-mmm-yy;@");
+        assert_eq!(canonical("[$-x-sysdate]dddd"), "[$-F800]dddd");
+        assert_eq!(canonical("[$€-x-euro2] 0"), "[$€-2] 0");
+        assert_eq!(canonical("[$-40c]0"), "[$-40C]0");
+        // What a backslash, a quote, `_` or `*` takes stays as it is.
+        assert_eq!(canonical(r#"0\0"\ "_\*\"#), r#"0\0"\ "_\*\"#);
+        assert_eq!(canonical("[$₿] 0"), "[$₿] 0");
+    }
+
     #[test]
     fn the_codes_of_excels_format_cells_show_as_in_excel() {
         let cases = [

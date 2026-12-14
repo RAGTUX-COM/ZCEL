@@ -50,6 +50,21 @@ fn opposite(side: Side) -> Side {
     }
 }
 
+/// What a merge says: the values it discarded, or why it could not
+/// merge; nothing when it merged without loss.
+pub(super) fn merge_notice(result: Result<usize, zcel_core::MergeError>) -> Option<Notice> {
+    match result {
+        Ok(0) => None,
+        Ok(n) => Some(Notice::info(format!(
+            "Merged cells keep only the upper-left value: {n} other {} discarded \
+             (Undo brings {} back)",
+            if n == 1 { "value was" } else { "values were" },
+            if n == 1 { "it" } else { "them" },
+        ))),
+        Err(e) => Some(Notice::error(e.to_string())),
+    }
+}
+
 /// Where a pane draws: whether its lines scroll, and the part of the cell
 /// area it covers, in pixels.
 #[derive(Debug, Clone, Copy)]
@@ -65,16 +80,7 @@ impl Workbook {
     fn merge(&mut self, kind: MergeKind, cx: &mut Context<Self>) {
         let mut result = Ok(0);
         self.update(cx, |s| result = s.merge_cells(kind));
-        self.notice = match result {
-            Ok(0) => None,
-            Ok(n) => Some(Notice::info(format!(
-                "Merged cells keep only the upper-left value: {n} other {} discarded \
-                 (Undo brings {} back)",
-                if n == 1 { "value was" } else { "values were" },
-                if n == 1 { "it" } else { "them" },
-            ))),
-            Err(e) => Some(Notice::error(e.to_string())),
-        };
+        self.notice = merge_notice(result);
     }
 
     /// Runs a command that merged cells can refuse, saying why they did.

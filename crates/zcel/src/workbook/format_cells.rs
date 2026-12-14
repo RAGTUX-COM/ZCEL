@@ -14,7 +14,7 @@ use gpui::{
 use zcel_core::{
     Border, BorderStyle, CellRange, CellStyle, CellValue, Color, Diagonal, FillPattern, FontFamily,
     FontSize, HAlign, NumberFormat, Rotation, SheetId, Side, StylePatch, TextBuffer, Underline,
-    VAlign, VertAlign,
+    VAlign, VertAlign, canonical_format,
 };
 
 use super::text_input::{Surface, TextTarget};
@@ -199,35 +199,41 @@ impl Category {
     }
 
     /// The formats of the category's Type list: the name shown, or none
-    /// where the list shows a date in the format, and the code.
+    /// where the list shows a date in the format, and the code, as Excel
+    /// writes it to the cell and the file (its dialog shows the language
+    /// by name, `[$-en-US]` for `[$-409]`).
     fn types(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Date => &[
                 ("", "m/d/yyyy"),
-                ("", "dddd, mmmm d, yyyy"),
-                ("", "yyyy-mm-dd"),
-                ("", "m/d"),
-                ("", "m/d/yy"),
-                ("", "mm/dd/yy"),
-                ("", "d-mmm"),
-                ("", "d-mmm-yy"),
-                ("", "dd-mmm-yy"),
-                ("", "mmm-yy"),
-                ("", "mmmm-yy"),
-                ("", "mmmm d, yyyy"),
-                ("", "m/d/yy h:mm AM/PM"),
-                ("", "m/d/yy h:mm"),
-                ("", "mmmmm"),
-                ("", "mmmmm-yy"),
-                ("", "d-mmm-yyyy"),
+                ("", "[$-F800]dddd, mmmm dd, yyyy"),
+                ("", "yyyy-mm-dd;@"),
+                ("", "m/d;@"),
+                ("", "m/d/yy;@"),
+                ("", "mm/dd/yy;@"),
+                ("", "[$-409]d-mmm;@"),
+                ("", "[$-409]d-mmm-yy;@"),
+                ("", "[$-409]dd-mmm-yy;@"),
+                ("", "[$-409]mmm-yy;@"),
+                ("", "[$-409]mmmm-yy;@"),
+                ("", "[$-409]mmmm d, yyyy;@"),
+                ("", "[$-409]m/d/yy h:mm AM/PM;@"),
+                ("", "m/d/yy h:mm;@"),
+                ("", "[$-409]mmmmm;@"),
+                ("", "[$-409]mmmmm-yy;@"),
+                ("", "m/d/yyyy;@"),
+                ("", "[$-409]d-mmm-yyyy;@"),
             ],
             Self::Time => &[
-                ("", "h:mm:ss AM/PM"),
-                ("", "h:mm"),
-                ("", "h:mm AM/PM"),
-                ("", "h:mm:ss"),
-                ("", "mm:ss.0"),
-                ("", "[h]:mm:ss"),
+                ("", "[$-F400]h:mm:ss AM/PM"),
+                ("", "h:mm;@"),
+                ("", "[$-409]h:mm AM/PM;@"),
+                ("", "h:mm:ss;@"),
+                ("", "[$-409]h:mm:ss AM/PM;@"),
+                ("", "mm:ss.0;@"),
+                ("", "[h]:mm:ss;@"),
+                ("", "[$-409]m/d/yy h:mm AM/PM;@"),
+                ("", "m/d/yy h:mm;@"),
             ],
             Self::Fraction => &[
                 ("Up to one digit (1/4)", "# ?/?"),
@@ -251,14 +257,84 @@ impl Category {
     }
 }
 
-/// The currency symbols of the Symbol box: the name shown and what the
-/// format code has for it.
-const SYMBOLS: [(&str, &str); 5] = [
-    ("None", ""),
-    ("$", "$"),
-    ("\u{20ac}", "\"\u{20ac}\""),
-    ("\u{a3}", "\"\u{a3}\""),
-    ("\u{a5}", "\"\u{a5}\""),
+/// How a currency symbol sits in its formats, as Excel's Format Cells
+/// lays out each: before the number or after it, and negatives in
+/// parentheses (as in the United States) or with a minus sign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// `$1,234.10`, `($1,234.10)`.
+    Before,
+    /// `1,234.10 €`, `(1,234.10 €)`.
+    After,
+    /// `£1,234.10`, `-£1,234.10`.
+    BeforeMinus,
+    /// `1.234,10 €`, `-1.234,10 €`.
+    AfterMinus,
+    /// `¥1,234.10`, `¥-1,234.10`: the minus after the symbol.
+    BeforeInnerMinus,
+}
+
+/// A currency symbol of the Symbol box: the name shown, what the format
+/// code has for it (a language-tagged `[$€-407]` as Excel writes it) and
+/// how it sits. Excel lists some 300; these are the common ones, in its
+/// order.
+struct Symbol {
+    name: &'static str,
+    code: &'static str,
+    layout: Layout,
+}
+
+const SYMBOLS: [Symbol; 10] = [
+    Symbol {
+        name: "None",
+        code: "",
+        layout: Layout::Before,
+    },
+    Symbol {
+        name: "$",
+        code: "$",
+        layout: Layout::Before,
+    },
+    Symbol {
+        name: "$ English (United States)",
+        code: "[$$-409]",
+        layout: Layout::Before,
+    },
+    Symbol {
+        name: "\u{a3} English (United Kingdom)",
+        code: "[$\u{a3}-809]",
+        layout: Layout::BeforeMinus,
+    },
+    Symbol {
+        name: "\u{a5} Chinese (Simplified, Mainland China)",
+        code: "[$\u{a5}-804]",
+        layout: Layout::BeforeInnerMinus,
+    },
+    Symbol {
+        name: "\u{a5} Japanese",
+        code: "[$\u{a5}-411]",
+        layout: Layout::BeforeMinus,
+    },
+    Symbol {
+        name: "\u{20ac} Euro (\u{20ac} 123)",
+        code: "[$\u{20ac}-2] ",
+        layout: Layout::Before,
+    },
+    Symbol {
+        name: "\u{20ac} Euro (123 \u{20ac})",
+        code: "[$\u{20ac}-1]",
+        layout: Layout::After,
+    },
+    Symbol {
+        name: "\u{20ac} French (France)",
+        code: "[$\u{20ac}-40C]",
+        layout: Layout::AfterMinus,
+    },
+    Symbol {
+        name: "\u{20ac} German (Germany)",
+        code: "[$\u{20ac}-407]",
+        layout: Layout::AfterMinus,
+    },
 ];
 
 /// The most decimal places a format has, as in Excel.
@@ -344,26 +420,54 @@ impl NumberChoice {
             0 => String::new(),
             n => format!(".{}", "0".repeat(usize::from(n))),
         };
-        let symbol = SYMBOLS[self.symbol.min(SYMBOLS.len() - 1)].1;
-        let negative = |base: String| match self.negative {
-            1 => format!("{base};[Red]{base}"),
-            2 => format!("{base}_);({base})"),
-            3 => format!("{base}_);[Red]({base})"),
-            _ => base,
+        let symbol = &SYMBOLS[self.symbol.min(SYMBOLS.len() - 1)];
+        let (s, layout) = (symbol.code, symbol.layout);
+        // The negative forms, from the positive `p` and, for a minus
+        // sign, the negative `m`.
+        let negative = |p: String, m: String| match self.negative {
+            1 => format!("{p};[Red]{p}"),
+            2 if m.is_empty() => format!("{p}_);({p})"),
+            3 if m.is_empty() => format!("{p}_);[Red]({p})"),
+            2 => format!("{p};{m}"),
+            3 => format!("{p};[Red]{m}"),
+            _ => p,
         };
+        let number = format!("#,##0{places}");
         Some(match self.category {
             Category::General => String::new(),
             Category::Number => {
                 let digits = if self.thousands { "#,##0" } else { "0" };
-                negative(format!("{digits}{places}"))
+                negative(format!("{digits}{places}"), String::new())
             }
-            Category::Currency => negative(format!("{symbol}#,##0{places}")),
+            Category::Currency => match layout {
+                Layout::Before => negative(format!("{s}{number}"), String::new()),
+                Layout::After => negative(format!("{number} {s}"), String::new()),
+                Layout::BeforeMinus => negative(format!("{s}{number}"), format!("-{s}{number}")),
+                Layout::AfterMinus => negative(format!("{number} {s}"), format!("-{number} {s}")),
+                Layout::BeforeInnerMinus => {
+                    negative(format!("{s}{number}"), format!("{s}-{number}"))
+                }
+            },
             Category::Accounting => {
-                let dash = "?".repeat(usize::from(self.decimals));
-                format!(
-                    "_({symbol}* #,##0{places}_);_({symbol}* (#,##0{places});\
-                     _({symbol}* \"-\"{dash}_);_(@_)"
-                )
+                let n = number;
+                let d = "?".repeat(usize::from(self.decimals));
+                match layout {
+                    Layout::Before => {
+                        format!("_({s}* {n}_);_({s}* ({n});_({s}* \"-\"{d}_);_(@_)")
+                    }
+                    Layout::After => {
+                        format!("_ * {n}_) {s}_ ;_ * ({n}) {s}_ ;_ * \"-\"{d}_) {s}_ ;_ @_ ")
+                    }
+                    Layout::BeforeMinus => {
+                        format!("_-{s}* {n}_-;-{s}* {n}_-;_-{s}* \"-\"{d}_-;_-@_-")
+                    }
+                    Layout::AfterMinus => {
+                        format!("_-* {n} {s}_-;-* {n} {s}_-;_-* \"-\"{d} {s}_-;_-@_-")
+                    }
+                    Layout::BeforeInnerMinus => {
+                        format!("_ {s}* {n}_ ;_ {s}* -{n}_ ;_ {s}* \"-\"{d}_ ;_ @_ ")
+                    }
+                }
             }
             Category::Percentage => format!("0{places}%"),
             Category::Scientific => format!("0{places}E+00"),
@@ -376,9 +480,13 @@ impl NumberChoice {
         })
     }
 
-    /// The choice that makes `code`, or Custom when no category does.
+    /// The choice that makes `code`, or Custom when no category does. A
+    /// code read from a file, `#,##0.00\ [$€-407]`, or with its language
+    /// named as Excel's dialog names it, `[$€-de-DE]`, is the code the
+    /// choice makes.
     fn of(code: &str) -> Self {
-        let code = code.trim();
+        let code = canonical_format(code);
+        let code = code.as_str();
         let start = Self::default();
         if code.is_empty() || code.eq_ignore_ascii_case("general") {
             return start;
@@ -389,18 +497,32 @@ impl NumberChoice {
                 ..start
             };
         }
-        for category in [
-            Category::Date,
-            Category::Time,
-            Category::Fraction,
-            Category::Special,
-        ] {
-            if let Some(kind) = category.types().iter().position(|(_, c)| *c == code) {
-                return Self {
-                    category,
-                    kind,
-                    ..start
+        // A type's code as it is, and then without its language and text
+        // section, as the built-in `d-mmm-yy` is the Date type
+        // `[$-409]d-mmm-yy;@` shows alike.
+        let bare = |c: &'static str| {
+            let c = c.strip_prefix("[$-409]").unwrap_or(c);
+            c.strip_suffix(";@").unwrap_or(c)
+        };
+        for pass in [false, true] {
+            for category in [
+                Category::Date,
+                Category::Time,
+                Category::Fraction,
+                Category::Special,
+            ] {
+                let types = category.types().iter();
+                let at = match pass {
+                    false => types.clone().position(|(_, c)| *c == code),
+                    true => types.clone().position(|(_, c)| bare(c) == code),
                 };
+                if let Some(kind) = at {
+                    return Self {
+                        category,
+                        kind,
+                        ..start
+                    };
+                }
             }
         }
         // What a category makes of its boxes is tried until one is the
@@ -461,6 +583,14 @@ impl NumberChoice {
             category: Category::Custom,
             ..start
         }
+    }
+}
+
+/// The format a code of the Number page makes; none typed is General.
+fn code_format(code: &str) -> NumberFormat {
+    match code.trim() {
+        "" => NumberFormat::general(),
+        _ => NumberFormat::new(code.to_owned()),
     }
 }
 
@@ -1029,23 +1159,28 @@ impl Workbook {
             self.take_conditional_format(patch, window, cx);
             return;
         }
-        let code = d.code.text().trim().to_owned();
+        // The code is taken as it is: a trailing space can be part of it,
+        // as in Excel's euro accounting format, which ends `_ `.
+        let code = d.code.text().to_owned();
         let format = if code != d.original_code {
-            Some(if code.is_empty() || code.eq_ignore_ascii_case("general") {
-                NumberFormat::general()
-            } else {
-                NumberFormat::new(code)
-            })
+            Some(
+                if code.trim().is_empty() || code.eq_ignore_ascii_case("general") {
+                    NumberFormat::general()
+                } else {
+                    NumberFormat::new(code)
+                },
+            )
         } else {
             None
         };
         let merge = (d.merged != d.original_merged).then_some(d.merged);
         self.close_format_cells(window, cx);
+        let mut merged = Ok(0);
         self.update(cx, |s| {
             let undo_len = s.undo_len();
             match merge {
                 // A selection that cannot be merged stays as it is.
-                Some(true) => drop(s.merge_cells(MergeKind::Merge)),
+                Some(true) => merged = s.merge_cells(MergeKind::Merge),
                 Some(false) => s.unmerge_cells(),
                 None => {}
             }
@@ -1057,6 +1192,23 @@ impl Workbook {
             }
             s.merge_changes_since(undo_len);
         });
+        // What the merge discarded, or why it could not merge, is said as
+        // the ribbon's Merge says it.
+        if merge == Some(true) {
+            self.notice = super::merges::merge_notice(merged);
+        }
+    }
+
+    /// The Number page's Sample: the active cell's value as `code` shows
+    /// it; an empty cell shows nothing, as in Excel.
+    fn number_sample(&self, code: &str) -> String {
+        match self.state.value(self.state.active()) {
+            Some(CellValue::Number(n)) => {
+                code_format(code).format_in(*n, self.state.book.date_system())
+            }
+            Some(CellValue::Text(t)) => t.clone(),
+            _ => String::new(),
+        }
     }
 
     fn edit_format_cells(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut FormatDialog)) {
@@ -1304,17 +1456,10 @@ impl Workbook {
                     d.recode();
                 },
             ));
-        let code = d.code.text().trim().to_owned();
-        let format = |code: &str| match code {
-            "" => NumberFormat::general(),
-            code => NumberFormat::new(code.to_owned()),
-        };
+        let code = d.code.text().to_owned();
+        let format = code_format;
         let system = self.state.book.date_system();
-        let sample = match self.state.value(self.state.active()) {
-            Some(CellValue::Number(n)) => format(&code).format_in(*n, system),
-            Some(CellValue::Text(t)) => t.clone(),
-            _ => format(&code).format_in(1234.5, system),
-        };
+        let sample = self.number_sample(&code);
         let mut page = stack()
             .flex_1()
             .min_w_0()
@@ -1347,7 +1492,7 @@ impl Workbook {
             ));
         }
         if matches!(category, Category::Currency | Category::Accounting) {
-            let symbols = SYMBOLS.map(|(name, _)| name);
+            let symbols = SYMBOLS.map(|s| s.name);
             page = page.child(row().child(dialog::label("&Symbol:")).child(Self::fc_combo(
                 "Symbol",
                 &symbols,
@@ -2522,9 +2667,16 @@ mod tests {
                 });
             }
         }
+        // The two Time formats with a date in them are Date's too, and
+        // Excel opens them as dates.
+        let date = |c: &str| Category::Date.types().iter().any(|(_, d)| *d == c);
         for c in all.into_iter().filter(|c| c.category != Category::Custom) {
             let found = NumberChoice::of(&code(c));
-            assert_eq!((found.category, code(found)), (c.category, code(c)));
+            let category = match c.category {
+                Category::Time if date(&code(c)) => Category::Date,
+                category => category,
+            };
+            assert_eq!((found.category, code(found)), (category, code(c)));
         }
         // The codes of Excel's own formats are the categories' too, and
         // what no category makes is Custom.
@@ -2537,6 +2689,193 @@ mod tests {
                 .format_in(1234.5, zcel_core::DateSystem::default());
             assert!(!shown.is_empty(), "{code}");
         }
+    }
+
+    /// The codes Excel 365's Format Cells writes for each symbol, read
+    /// back from the cell over COM (the dialog names the languages,
+    /// `[$€-de-DE]`; the cell and the file have their ids).
+    #[test]
+    fn the_number_pages_codes_are_the_ones_excel_writes() {
+        let symbol = |name: &str| SYMBOLS.iter().position(|s| s.name == name).unwrap();
+        let currency = |name: &str, negative| NumberChoice {
+            category: Category::Currency,
+            symbol: symbol(name),
+            negative,
+            ..NumberChoice::default()
+        };
+        let accounting = |name: &str, decimals| NumberChoice {
+            category: Category::Accounting,
+            symbol: symbol(name),
+            decimals,
+            ..NumberChoice::default()
+        };
+        let cases = [
+            (currency("None", 2), "#,##0.00_);(#,##0.00)"),
+            (currency("$", 3), "$#,##0.00_);[Red]($#,##0.00)"),
+            (
+                currency("$ English (United States)", 1),
+                "[$$-409]#,##0.00;[Red][$$-409]#,##0.00",
+            ),
+            (
+                currency("€ Euro (€ 123)", 2),
+                "[$€-2] #,##0.00_);([$€-2] #,##0.00)",
+            ),
+            (currency("€ Euro (123 €)", 0), "#,##0.00 [$€-1]"),
+            (
+                currency("€ German (Germany)", 3),
+                "#,##0.00 [$€-407];[Red]-#,##0.00 [$€-407]",
+            ),
+            (
+                currency("€ French (France)", 2),
+                "#,##0.00 [$€-40C];-#,##0.00 [$€-40C]",
+            ),
+            (
+                currency("£ English (United Kingdom)", 2),
+                "[$£-809]#,##0.00;-[$£-809]#,##0.00",
+            ),
+            (
+                currency("¥ Japanese", 1),
+                "[$¥-411]#,##0.00;[Red][$¥-411]#,##0.00",
+            ),
+            (
+                currency("¥ Chinese (Simplified, Mainland China)", 3),
+                "[$¥-804]#,##0.00;[Red][$¥-804]-#,##0.00",
+            ),
+            (
+                accounting("None", 2),
+                r#"_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)"#,
+            ),
+            (
+                accounting("$ English (United States)", 0),
+                r#"_([$$-409]* #,##0_);_([$$-409]* (#,##0);_([$$-409]* "-"_);_(@_)"#,
+            ),
+            (
+                accounting("€ Euro (€ 123)", 2),
+                r#"_([$€-2] * #,##0.00_);_([$€-2] * (#,##0.00);_([$€-2] * "-"??_);_(@_)"#,
+            ),
+            (
+                accounting("€ Euro (123 €)", 2),
+                r#"_ * #,##0.00_) [$€-1]_ ;_ * (#,##0.00) [$€-1]_ ;_ * "-"??_) [$€-1]_ ;_ @_ "#,
+            ),
+            (
+                accounting("€ German (Germany)", 0),
+                r#"_-* #,##0 [$€-407]_-;-* #,##0 [$€-407]_-;_-* "-" [$€-407]_-;_-@_-"#,
+            ),
+            (
+                accounting("£ English (United Kingdom)", 2),
+                r#"_-[$£-809]* #,##0.00_-;-[$£-809]* #,##0.00_-;_-[$£-809]* "-"??_-;_-@_-"#,
+            ),
+            (
+                accounting("¥ Chinese (Simplified, Mainland China)", 2),
+                r#"_ [$¥-804]* #,##0.00_ ;_ [$¥-804]* -#,##0.00_ ;_ [$¥-804]* "-"??_ ;_ @_ "#,
+            ),
+        ];
+        for (choice, code) in cases {
+            assert_eq!(choice.code().as_deref(), Some(code));
+            // The code finds its boxes again, also as a file writes it and
+            // as Excel's dialog names its language.
+            let file = match choice.category {
+                Category::Currency => code.replace(" [$", "\\ [$").replace("] #", "]\\ #"),
+                _ => code.to_owned(),
+            };
+            let named = code.replace("-407]", "-de-DE]").replace("-2]", "-x-euro2]");
+            for spelt in [code, &file, &named] {
+                let found = NumberChoice::of(spelt);
+                assert_eq!(found.code().as_deref(), Some(code), "{spelt}");
+            }
+        }
+        // The Date and Time lists are Excel's, with its system formats.
+        let date = Category::Date.types();
+        assert_eq!(date.len(), 18);
+        assert_eq!(date[1].1, "[$-F800]dddd, mmmm dd, yyyy");
+        assert_eq!(date[7].1, "[$-409]d-mmm-yy;@");
+        let time = Category::Time.types();
+        assert_eq!(time.len(), 9);
+        assert_eq!(time[0].1, "[$-F400]h:mm:ss AM/PM");
+        // A built-in code opens as the type that shows alike.
+        assert_eq!(
+            (
+                NumberChoice::of("d-mmm-yy").category,
+                NumberChoice::of("d-mmm-yy").kind
+            ),
+            (Category::Date, 7)
+        );
+        assert_eq!(NumberChoice::of("h:mm AM/PM").category, Category::Time);
+        assert_eq!(
+            NumberChoice::of("[$-en-US]d\\-mmm\\-yy;@"),
+            NumberChoice {
+                category: Category::Date,
+                kind: 7,
+                ..NumberChoice::default()
+            }
+        );
+    }
+
+    /// A workbook whose A1 holds `value` in the format `code`, with
+    /// Format Cells open on it.
+    fn open_on<'a>(
+        cx: &'a mut TestAppContext,
+        value: Option<&str>,
+        code: &str,
+    ) -> (Entity<Workbook>, &'a mut VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let a1: zcel_core::CellRef = "A1".parse().unwrap();
+        if let Some(value) = value {
+            book.set_input(sheet, a1, value).unwrap();
+        }
+        book.set_format(
+            sheet,
+            CellRange::new(a1, a1),
+            NumberFormat::new(code.to_owned()),
+        );
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(FormatCells);
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    #[gpui::test]
+    fn ok_with_nothing_changed_changes_nothing_on_a_code_from_a_file(cx: &mut TestAppContext) {
+        // Excel's euro accounting format ends in a space; a file escapes
+        // the spaces of a currency code.
+        for code in [
+            r#"_ * #,##0.00_) [$€-1]_ ;_ * (#,##0.00) [$€-1]_ ;_ * "-"??_) [$€-1]_ ;_ @_ "#,
+            "#,##0.00\\ [$€-407]",
+        ] {
+            let (wb, vcx) = open_on(cx, Some("1234.5"), code);
+            let category = dialog(&wb, vcx, |d| d.number.category);
+            assert_ne!(category, Category::Custom, "{code}");
+            let undo = vcx.update(|_, cx| wb.read(cx).state.undo_len());
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+            vcx.update(|_, cx| {
+                let wb = wb.read(cx);
+                assert!(wb.format_cells.dialog.is_none());
+                assert_eq!(wb.state.undo_len(), undo, "{code}");
+                let a1 = "A1".parse().unwrap();
+                assert_eq!(
+                    wb.state
+                        .format_at(a1)
+                        .map(|f| f.code().to_owned())
+                        .as_deref(),
+                    Some(code)
+                );
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn the_sample_of_an_empty_cell_is_empty_as_in_excel(cx: &mut TestAppContext) {
+        let (wb, vcx) = open_on(cx, None, "0.00");
+        vcx.update(|_, cx| assert_eq!(wb.read(cx).number_sample("0.00"), ""));
+        let (wb, vcx) = open_on(cx, Some("2"), "0.00");
+        vcx.update(|_, cx| assert_eq!(wb.read(cx).number_sample("0.00"), "2.00"));
     }
 
     #[gpui::test]
