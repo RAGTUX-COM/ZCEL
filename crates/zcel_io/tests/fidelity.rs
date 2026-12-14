@@ -652,3 +652,62 @@ fn let_parameters_carry_their_file_prefix() {
     );
     assert_eq!(again.get(s, at("B1")), Some(&CellValue::Number(12.)));
 }
+
+#[test]
+fn a_sheets_default_column_width_is_read_and_kept() {
+    use zcel_core::DefaultColWidth;
+    let dir = tempfile::tempdir().unwrap();
+    // Excel for Mac wrote the fixture's sheets with a base of ten digits;
+    // the first is given a width as well, as Excel writes once someone
+    // sets the Standard Width.
+    let path = patched(dir.path(), "widths.xlsx", &[], |name, xml| {
+        if name == "xl/worksheets/sheet1.xml" {
+            *xml = xml.replace(
+                "baseColWidth=\"10\"",
+                "baseColWidth=\"12\" defaultColWidth=\"8.83203125\"",
+            );
+        }
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let s = book.first_sheet();
+    let read = book.default_col_width(s);
+    assert_eq!(
+        read,
+        DefaultColWidth {
+            base: Some(12),
+            width: Some(8.832_031)
+        }
+    );
+    let other = book.sheet_ids()[1];
+    let base = DefaultColWidth {
+        base: Some(10),
+        width: None,
+    };
+    assert_eq!(book.default_col_width(other), base);
+
+    let saved = dir.path().join("widths-again.xlsx");
+    zcel_io::save(&book, s, &saved).unwrap();
+    let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
+    assert!(
+        sheet.contains("<sheetFormatPr baseColWidth=\"12\" defaultColWidth=\"8.83203125\" "),
+        "{sheet}"
+    );
+    let second = xml(&saved, "xl/worksheets/sheet2.xml");
+    assert!(
+        second.contains("<sheetFormatPr baseColWidth=\"10\" "),
+        "{second}"
+    );
+    assert!(!second.contains("defaultColWidth"), "{second}");
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(again.default_col_width(s), read);
+    assert_eq!(again.default_col_width(other), base);
+
+    // Neither, as a new sheet: the writer's element, untouched.
+    let mut book = again;
+    book.set_default_col_width(s, DefaultColWidth::default());
+    zcel_io::save(&book, s, &saved).unwrap();
+    let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
+    assert!(!sheet.contains("ColWidth"), "{sheet}");
+    let again = zcel_io::load(&saved).unwrap().book;
+    assert_eq!(again.default_col_width(s), DefaultColWidth::default());
+}

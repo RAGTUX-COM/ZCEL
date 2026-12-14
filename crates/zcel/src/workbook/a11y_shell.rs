@@ -1,6 +1,7 @@
 //! Roles, names and states for the window around the grid (0.2-E): the
 //! formula bar and name box, the menu bar and menus, the dialogs and the
-//! widgets they are built from, the toolbar and the sheet tabs.
+//! widgets they are built from and the sheet tabs. (The ribbon's are in
+//! `ribbon_view.rs`.)
 //!
 //! The widgets are divs drawn with plain text, which GPUI leaves out of
 //! the accessibility tree, so each says what it is with an [`Access`]:
@@ -38,6 +39,9 @@ pub(super) struct Access {
     pub modal: bool,
     pub popup: Option<HasPopup>,
     pub shortcut: Option<SharedString>,
+    /// The keys that reach it from anywhere, as Excel words a KeyTip:
+    /// "Alt, H, 1".
+    pub access_key: Option<SharedString>,
     /// Its place among its siblings and how many there are, from 1.
     pub place: Option<(usize, usize)>,
     /// Whether it is the current part of the container that has the
@@ -59,6 +63,7 @@ impl Access {
             modal: false,
             popup: None,
             shortcut: None,
+            access_key: None,
             place: None,
             current: false,
         }
@@ -109,6 +114,11 @@ impl Access {
         self
     }
 
+    pub fn access_key(mut self, keys: Option<impl Into<SharedString>>) -> Self {
+        self.access_key = keys.map(Into::into);
+        self
+    }
+
     pub fn place(mut self, index: usize, count: usize) -> Self {
         self.place = Some((index + 1, count));
         self
@@ -152,6 +162,9 @@ impl Access {
         if let Some(shortcut) = &self.shortcut {
             node.set_keyboard_shortcut(shortcut.to_string());
         }
+        if let Some(keys) = &self.access_key {
+            node.set_access_key(keys.to_string());
+        }
         if let Some((index, count)) = self.place {
             node.set_position_in_set(index);
             node.set_size_of_set(count);
@@ -190,6 +203,8 @@ pub(super) enum RootFocus {
     Entry,
     /// The highlighted title of the menu bar, after Alt or F10.
     MenuBar,
+    /// The part of the ribbon the keyboard is on, after F6, F10 or Alt.
+    Ribbon,
     /// A control of the title bar or of the status bar, after F6 (see
     /// `shell_keys.rs`).
     Shell,
@@ -199,6 +214,8 @@ impl Workbook {
     pub(super) fn root_focus(&self) -> RootFocus {
         if self.menu_bar_has_keyboard() {
             RootFocus::MenuBar
+        } else if self.ribbon_has_keyboard() {
+            RootFocus::Ribbon
         } else if self.shell_has_keyboard() {
             RootFocus::Shell
         } else if self.state.editor().is_some() {
@@ -496,6 +513,8 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[gpui::test]
     fn the_menu_bar_hands_the_focus_along_its_titles_and_into_a_menu(cx: &mut TestAppContext) {
+        // The menu bar is drawn only when asked for, since the ribbon.
+        crate::workbook::menu::shown_in_tests::set(true);
         let (wb, vcx) = open(cx);
         assert_eq!(of_role(Role::MenuBar).len(), 1);
         let titles = of_role(Role::MenuItem);
@@ -563,79 +582,24 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_toolbar_dropdown_reads_as_collapsed_or_expanded_while_its_menu_is_open(
-        cx: &mut TestAppContext,
-    ) {
-        let (wb, vcx) = open(cx);
-        for name in [
-            "Font",
-            "Font Size",
-            "Number Format",
-            "Font Color",
-            "Fill Color",
-            "Borders",
-            "Merge",
-            "Insert Chart",
-        ] {
-            let d = find(name);
-            assert_eq!(
-                (d.popup, d.expanded),
-                (Some(HasPopup::Menu), Some(false)),
-                "{name}"
-            );
-        }
-        wb.update(vcx, |wb, cx| {
-            let items = vec![MenuItem::action("Bold", ToggleBold)];
-            wb.open_menu_from("Fill Color", items, point(px(40.), px(40.)), cx);
-        });
-        vcx.run_until_parked();
-        assert_eq!(find("Fill Color").expanded, Some(true));
-        assert_eq!(find("Font Color").expanded, Some(false));
-        // A menu opened from elsewhere expands no dropdown.
-        wb.update(vcx, |wb, cx| {
-            let items = vec![MenuItem::action("Bold", ToggleBold)];
-            wb.open_menu(items, point(px(40.), px(40.)), cx);
-        });
-        vcx.run_until_parked();
-        assert_eq!(find("Fill Color").expanded, Some(false));
-        wb.update(vcx, |wb, cx| wb.close_menu(cx));
-        vcx.run_until_parked();
-        assert!(of_role(Role::Toolbar)[0].expanded.is_none());
-        assert_eq!(find("Fill Color").expanded, Some(false));
-    }
-
-    #[gpui::test]
-    fn the_toolbar_tells_bold_on_or_off_and_the_tabs_which_sheet_is_current(
-        cx: &mut TestAppContext,
-    ) {
+    fn the_sheet_tabs_tell_which_sheet_is_current(cx: &mut TestAppContext) {
         let (_wb, vcx) = open(cx);
-        assert_eq!(of_role(Role::Toolbar)[0].label, "Formatting");
-        let bold = find("Bold");
-        assert_eq!(
-            (bold.role, bold.toggled),
-            (Role::Button, Some(Toggled::False))
-        );
-        assert_eq!(find("Increase Decimal").toggled, None);
-        let font = find("Font");
-        assert_eq!(
-            (font.role, font.popup),
-            (Role::ComboBox, Some(HasPopup::Menu))
-        );
-        // A cell in the workbook's own font reads its name, not "Default".
-        assert_eq!(font.value.as_deref(), Some("Calibri"));
-        assert_eq!(find("Font Size").value.as_deref(), Some("11"));
-        vcx.dispatch_action(ToggleBold);
-        assert_eq!(find("Bold").toggled, Some(Toggled::True));
-
-        assert_eq!(of_role(Role::TabList)[0].label, "Sheets");
-        let tabs = of_role(Role::Tab);
+        // The ribbon's tabs are tabs too: the sheets' are in their list.
+        let sheets = || -> Vec<Access> {
+            of_role(Role::Tab)
+                .into_iter()
+                .filter(|a| a.label.starts_with("Sheet"))
+                .collect()
+        };
+        assert!(of_role(Role::TabList).iter().any(|l| l.label == "Sheets"));
+        let tabs = sheets();
         assert_eq!(tabs.len(), 1);
         assert_eq!(
             (tabs[0].label.as_ref(), tabs[0].selected),
             ("Sheet1", Some(true))
         );
         vcx.simulate_keystrokes("shift-f11");
-        let shown: Vec<_> = of_role(Role::Tab)
+        let shown: Vec<_> = sheets()
             .iter()
             .map(|t| (t.label.to_string(), t.selected, t.place))
             .collect();

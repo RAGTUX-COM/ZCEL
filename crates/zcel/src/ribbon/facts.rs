@@ -16,13 +16,13 @@ pub struct Facts {
     /// The entry is text, whose characters take fonts of their own.
     pub editing_text: bool,
     /// The font the active cell shows, or the characters being typed:
-    /// its family ("Default" for the workbook's) and its size in points.
+    /// its family (the workbook's when it has none of its own) and its
+    /// size in points.
     pub font: SharedString,
     pub font_size: SharedString,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
-    pub strikethrough: bool,
     pub align: HAlign,
     pub wrap: bool,
     /// The active cell is part of a merged cell.
@@ -150,7 +150,12 @@ impl Facts {
                 style.font_family = None;
             }
         }
-        let font = style.font_family.map_or("Default", |f| f.name());
+        // A cell with no font of its own is in the workbook's, which the
+        // box names as Excel's does.
+        let font = style
+            .font_family
+            .unwrap_or(state.book.default_font().family)
+            .name();
         let size = state.book.default_font().points_of(style.font_size);
 
         let drawing = state.selected_drawing().map(|d| &d.kind);
@@ -207,7 +212,6 @@ impl Facts {
             bold: style.bold,
             italic: style.italic,
             underline: style.underline != Underline::None,
-            strikethrough: style.strikethrough,
             align: style.h_align,
             wrap: style.wrap,
             merged: state.merge_at(active).is_some(),
@@ -498,7 +502,7 @@ mod tests {
         let facts = Facts::read(&state());
         assert!(facts.contexts().is_empty());
         assert!(!facts.editing);
-        assert_eq!(facts.font, "Default");
+        assert_eq!(facts.font, "Calibri");
         assert_eq!(facts.number_format, "General");
         assert!(facts.gridlines);
     }

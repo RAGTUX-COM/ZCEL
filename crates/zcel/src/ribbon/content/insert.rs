@@ -296,7 +296,13 @@ pub const INSERT: Tab = Tab {
                 "I2",
                 fluent("link"),
                 act!(ra::InsertHyperlink),
-                |_| vec![MenuItem::action("Insert Link\u{2026}", ra::InsertHyperlink)],
+                |_| {
+                    vec![
+                        MenuItem::action("Insert Link\u{2026}", ra::InsertHyperlink),
+                        MenuItem::action("Open Link", ra::OpenHyperlink),
+                        MenuItem::action("Remove Link", ra::RemoveHyperlink),
+                    ]
+                },
             )
             .says("Make the cell a link to a page, a file or a place in the workbook.")],
             launcher: None,

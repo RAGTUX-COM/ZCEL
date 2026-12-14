@@ -38,7 +38,7 @@ pub(super) const MENU_BAR_H: f32 = 26.;
 /// A menu that is open: its items, where its top-left corner is, the
 /// chain of submenus open under it (by item index at each level), the
 /// item highlighted in the deepest level open, which title of the menu
-/// bar it hangs from, if any, and which toolbar dropdown opened it, if
+/// bar it hangs from, if any, and which ribbon control opened it, if
 /// one did, so that dropdown reads as expanded.
 pub(super) struct OpenMenu {
     items: Vec<OwnedMenuItem>,
@@ -569,15 +569,38 @@ fn label(name: &str, key: Option<usize>, cues: bool) -> StyledText {
     }
 }
 
-/// Whether to draw a menu bar in the window: always off macOS, which
-/// has the system's, or when `ZCEL_MENU_BAR` is set (to see it there).
+/// Whether to draw a menu bar in the window: only when `ZCEL_MENU_BAR`
+/// is set, to compare it with the ribbon, which has taken its place.
+/// (macOS keeps the system's menu bar either way.)
 pub(super) fn wants_menu_bar() -> bool {
-    cfg!(not(target_os = "macos")) || std::env::var_os("ZCEL_MENU_BAR").is_some()
+    #[cfg(test)]
+    if shown_in_tests::get() {
+        return true;
+    }
+    std::env::var_os("ZCEL_MENU_BAR").is_some()
+}
+
+/// Lets a test have the menu bar drawn, as `ZCEL_MENU_BAR` does.
+#[cfg(test)]
+pub(super) mod shown_in_tests {
+    use std::cell::Cell;
+
+    thread_local! {
+        static SHOWN: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn get() -> bool {
+        SHOWN.with(Cell::get)
+    }
+
+    pub fn set(shown: bool) {
+        SHOWN.with(|s| s.set(shown));
+    }
 }
 
 /// A key binding as a menu shows it: `⌘⇧V` on macOS, `Ctrl+Shift+V`
 /// elsewhere.
-fn shortcut_label(keystrokes: &str) -> String {
+pub(super) fn shortcut_label(keystrokes: &str) -> String {
     let mac = cfg!(target_os = "macos");
     let mut out = String::new();
     for (i, stroke) in keystrokes.split(' ').enumerate() {
@@ -699,7 +722,7 @@ impl Workbook {
         self.menu.open.as_ref().is_some_and(|m| m.mini.is_some())
     }
 
-    /// Opens `items` as a menu at `position` for the toolbar dropdown
+    /// Opens `items` as a menu at `position` for the ribbon control
     /// named `owner`, which reads as expanded while it is open.
     pub(super) fn open_menu_from(
         &mut self,
@@ -714,7 +737,7 @@ impl Workbook {
         }
     }
 
-    /// Whether the menu open is the one the toolbar dropdown `owner`
+    /// Whether the menu open is the one the ribbon control `owner`
     /// opened.
     pub(super) fn menu_from(&self, owner: &str) -> bool {
         self.menu.open.as_ref().and_then(|m| m.owner) == Some(owner)
@@ -733,6 +756,9 @@ impl Workbook {
     pub(super) fn close_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.active() {
             self.menu.close_all();
+            // A menu of the ribbon's that goes takes with it what the
+            // ribbon showed over the grid, and its hold on the keyboard.
+            self.ribbon_ran(cx);
             cx.notify();
         }
     }
@@ -814,6 +840,13 @@ impl Workbook {
             self.close_menu(cx);
             return false;
         }
+        // The ribbon has the keyboard after F6, F10 or Alt, until a menu
+        // of its own opens.
+        if !self.menu.active()
+            && let Some(taken) = self.ribbon_keystroke(keystroke, window, cx)
+        {
+            return taken;
+        }
         let Some(key) = NavKey::of(keystroke) else {
             // A shortcut closes the menus and runs.
             self.close_menu(cx);
@@ -830,6 +863,13 @@ impl Workbook {
             && !self.is_modal()
         {
             self.menu.alt_letter(c, &self.menu_bar, &mut enabled)
+        } else if let NavKey::Char(c) = key
+            && keystroke.modifiers.alt
+            && !keystroke.modifiers.shift
+            && !wants_menu_bar()
+        {
+            // Alt with a tab's KeyTip goes to that tab of the ribbon.
+            return self.ribbon_alt_letter(c, window, cx);
         } else {
             Outcome::Ignored
         };
@@ -865,6 +905,7 @@ impl Workbook {
                 true
             }
             Outcome::Run(action) => {
+                self.ribbon_ran(cx);
                 window.focus(&self.focus, cx);
                 cx.notify();
                 window.dispatch_action(action, cx);
@@ -875,6 +916,7 @@ impl Workbook {
 
     /// A click anywhere lets the bar's hold on the keyboard go.
     pub(super) fn release_menu_bar(&mut self, cx: &mut Context<Self>) {
+        self.release_ribbon(cx);
         if self.menu.bar_focus.is_some() {
             self.menu.close_all();
             cx.notify();

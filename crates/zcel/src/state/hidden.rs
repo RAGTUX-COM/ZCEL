@@ -51,6 +51,29 @@ impl GridState {
         )
     }
 
+    /// The line drawn just before `line` along `axis`, whose far edge is
+    /// `line`'s near one: the visible line before it, or at the first
+    /// scrolling line the last frozen one; `None` at the start of the
+    /// headers. A press on that edge resizes it.
+    pub fn drawn_before(&self, axis: Axis, line: u32) -> Option<u32> {
+        let frozen = self.frozen();
+        let (origin, frozen) = match axis {
+            Axis::Rows => (self.origin.row, frozen.rows),
+            Axis::Cols => (self.origin.col, frozen.cols),
+        };
+        let visible = |l: u32| !self.book.is_line_hidden(self.sheet, axis, l);
+        let back = |from: u32, floor: u32| {
+            let before = self.book.step_visible(self.sheet, axis, from, -1);
+            (before < from && before >= floor && visible(before)).then_some(before)
+        };
+        if line < frozen {
+            back(line, 0)
+        } else {
+            let scrolling = (line > origin).then(|| back(line, origin)).flatten();
+            scrolling.or_else(|| (frozen > 0).then(|| back(frozen, 0)).flatten())
+        }
+    }
+
     /// The scrolling columns drawn from the origin rightwards, hidden
     /// ones skipped: as many as fill `width` pixels, the last one partly,
     /// fewer at the end of the sheet.
@@ -172,6 +195,32 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_line_drawn_before_skips_hidden_and_scrolled_off_lines() {
+        let mut s = state();
+        let sheet = s.sheet();
+        assert_eq!(s.drawn_before(Axis::Cols, 0), None);
+        assert_eq!(s.drawn_before(Axis::Cols, 3), Some(2));
+        s.book.set_col_hidden(sheet, 2, true);
+        assert_eq!(s.drawn_before(Axis::Cols, 3), Some(1), "C is hidden");
+        // Frozen A and B, scrolled to G: what is drawn before G is B,
+        // and before H, G.
+        s.book
+            .set_frozen(sheet, zcel_core::Frozen { rows: 1, cols: 2 });
+        s.scroll_by(0, 5);
+        assert_eq!(s.origin().col, 6);
+        assert_eq!(s.drawn_before(Axis::Cols, 6), Some(1));
+        assert_eq!(s.drawn_before(Axis::Cols, 7), Some(6));
+        assert_eq!(s.drawn_before(Axis::Cols, 1), Some(0));
+        assert_eq!(
+            s.drawn_before(Axis::Rows, 1),
+            Some(0),
+            "under the frozen row"
+        );
+        s.scroll_by(3, 0);
+        assert_eq!(s.drawn_before(Axis::Rows, s.origin().row), Some(0));
     }
 
     #[test]

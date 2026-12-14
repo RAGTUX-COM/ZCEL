@@ -33,7 +33,7 @@ and their files can rely on.
     Linux AppImage script. Variables meant for
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
-    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`,
+    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -67,6 +67,40 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The ribbon. Under the title bar the window has Excel's tabs (File,
+  Home, Insert, Page Layout, Formulas, Data, Review and View, and the
+  tabs of a table, PivotTable, chart, picture or sparkline while one is
+  selected) and under them the selected tab's groups: large and small
+  buttons, split buttons, dropdowns, check boxes, the Font, Font Size
+  and Number Format boxes and the dialog launchers, with Fluent icons,
+  each running the command the menus ran and showing the selection's
+  state (Bold on, the cell's font and number format, Gridlines ticked).
+  Commands Excel has and zcel has not are there, disabled, and say so.
+  A tooltip names the command, its shortcut and what it does.
+- The ribbon's groups fold as the window narrows, in the order and at
+  the widths measured from Excel: large buttons become small ones,
+  labels go, and at last a group is one button that opens its controls
+  in a popup.
+- Ribbon Display Options (the arrow at the ribbon's right end), as in
+  Excel for Windows: Always show Ribbon, Show tabs only and Full-screen
+  mode. Ctrl+F1 or a double-click on a tab switches between the whole
+  ribbon and its tabs; with only the tabs, a tab shows its commands
+  over the grid until one is run. The choice is kept in the settings
+  (`ribbon = always`, `tabs-only` or `full-screen`).
+- The ribbon from the keyboard: F10 or Alt puts the keyboard on the
+  selected tab, and F6 reaches it after the status bar and the title
+  bar; Left and Right change tabs, Down goes into the
+  commands, Tab, Shift+Tab and the arrows move along them, Home and End
+  go to the ends, Enter or Space presses, Down opens a menu and Escape
+  goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
+  Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+  Screen readers get every tab, group and control with its role, name,
+  state, shortcut and access keys.
+- Clear Validation is in Data > Data Validation's menu, Open Link and
+  Remove Link in Insert > Link's, the four Insert Cells and Delete Cells
+  shifts in Home > Insert's and Delete's, Duplicate Sheet in Home >
+  Format's, and a PivotTable's cell menu has Convert to Values.
+
 - zcel draws its own title bar, as Excel does: its icon, Save, Undo and
   Redo, the file name with whether it is saved, a search box, and the
   Minimize, Maximize and Close buttons. On Windows the window still
@@ -75,13 +109,14 @@ ordinary code changes meet the optimised build before a tag.
   the traffic lights and the menu bar stay the system's; on Linux zcel
   draws the buttons where the desktop puts them, or keeps the system's
   title bar where the compositor insists on it. `ZCEL_SYSTEM_TITLE_BAR`
-  in the environment gives the system's title bar back.
+  in the environment gives the system's title bar back, with the search
+  box at the right end of the ribbon's tabs.
 - Search (Alt+Q, on macOS Cmd+Ctrl+U) finds a command by its name:
   type a few letters in the title bar's box, choose among the matches
-  with the arrow keys, and Enter runs it. Each match shows the menu it
-  is in.
+  with the arrow keys, and Enter runs it. Each match shows the ribbon
+  tab and group it is in.
 - F6 and Shift+F6 move the keyboard between the grid, the status bar,
-  the title bar and the menu bar. Tab and the arrow keys move among a
+  the title bar and the ribbon. Tab and the arrow keys move among a
   bar's controls, Enter or Space presses one, Up and Down move the zoom
   slider, Escape returns to the grid.
 - The status bar has Excel's three view buttons (Normal is the view
@@ -136,8 +171,10 @@ ordinary code changes meet the optimised build before a tag.
   the cell menu, or Alt+Shift+Right, puts the items selected into
   "Group1" in a new field above theirs ("City2"), more groups into the
   same field ("Group2"), and groups into a field above that ("City3");
-  on one label of a field of dates or numbers it opens the Grouping
-  dialog (starting at, ending at, by). Ungroup, or Alt+Shift+Left, takes
+  three fields deep, the group goes where Excel puts it. On one label of
+  a field of dates or numbers, or of one grouping them ("Jan"), it opens
+  the Grouping dialog (starting at, ending at, by) showing how they are
+  grouped. Ungroup, or Alt+Shift+Left, takes
   the groups selected apart, and the field goes with its last group. A
   name typed over an item's label is what the table shows for it from
   then on (a group "Group1" as "Coast"). Each is one undo step, and all
@@ -329,6 +366,36 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A click in a pane right of a split selects the cell under the pointer;
+  it selected one a few columns to the right.
+- Pressing just right of a column header's edge (or just below a row
+  header's) resizes the line before it without also selecting the next
+  one, and a column too narrow for its letters no longer shows them
+  spilling over its neighbours.
+- The row headers widen in time for a four-digit row number that comes
+  into view below hidden rows, and no longer widen a row early below
+  frozen rows.
+- The Comment bar's label reads "Comment" on one line.
+- A screen reader's Restore on the title bar restores a maximized
+  window on Windows; it did nothing.
+- Save on the title bar is greyed while a cell is being edited, as in
+  Excel; it saved the workbook without the entry being typed.
+- Ctrl+Z and Ctrl+Y in the search box or the name box no longer undo
+  or redo the last change to the sheet.
+- With the system's title bar (`ZCEL_SYSTEM_TITLE_BAR`, or Linux where
+  the compositor draws it), the search box can no longer be clicked
+  through an open dialog.
+- A workbook of hundreds of sheets no longer measures every sheet's tab
+  each time the window is drawn.
+- Two pivot tables reading the same data (one pivot cache) stay
+  together: a group made, dates or numbers grouped or ungrouped, or a
+  calculated field or item added in one is put in the other as well, as
+  Excel does, in the same undo step. Saved, such a file opened in Excel
+  only after repair, or not at all.
+- A pivot table's format on a field (a bold group label) stays on it
+  when fields before it are taken away, ungrouping dates for one; it
+  was dropped, or saved naming the wrong field so that Excel would not
+  open the file.
 - A pick from Formulas > Formula Language is marked in the menu of the
   window it was made in at once; it was marked only in the other
   windows until something rebuilt the menus.
@@ -543,6 +610,19 @@ ordinary code changes meet the optimised build before a tag.
 - Sorting on a cell colour is chosen in the Sort dialog (Sort On, Cell
   Color), and a level can be copied or moved.
 - Page Setup's first page number shows Auto when none is set.
+- The ribbon replaces the toolbar on every platform and the in-window
+  menu bar on Windows and Linux; macOS keeps its menu bar. Every command
+  of the menus is on a tab, in a control's menu, in the File menu, on a
+  context menu or a shortcut. Alt with a letter no longer opens a menu
+  of the menu bar. Setting `ZCEL_MENU_BAR` still draws the menu bar,
+  with its keys, above the ribbon.
+
+### Removed
+
+- The toolbar and View > Toolbar. View > Collapse the Ribbon (Ctrl+F1)
+  is in its place in the menu bar.
+
+### Changed
 
 - The formula bar, the sheet tabs and the status bar are drawn to
   Excel's sizes: the formula bar as three rounded boxes (the name box,
@@ -573,7 +653,23 @@ ordinary code changes meet the optimised build before a tag.
   pixel on any screen, and what was copied is outlined in dashes.
 - Scroll bars are 17 pixels wide beside the cells, no longer over them,
   with a track, a rounded thumb and an arrow button at each end that
-  scrolls one row or column.
+  scrolls one row or column, and again and again while held, as in
+  Excel; holding the track pages until the thumb reaches the pointer.
+  The horizontal bar is in the sheet-tab bar, right of the tabs, as in
+  Excel, and the cells have its room back; a grip between the tabs and
+  the bar drags to give either more room. Panes side by side each have
+  their own bar there.
+- Filter buttons and the dropdown of a validation list are drawn as
+  Excel draws them, a light square with a grey arrow (a funnel when the
+  column is filtered), in the dark theme too, and a screen reader names
+  them as buttons. A note's mark is Excel's red corner triangle and a
+  comment's its purple flag; a note stays yellow with black text in the
+  dark theme. A spilled array has Excel's thin blue border with a soft
+  shadow, and the ranges of a formula being edited take Excel's seven
+  colours, tinted, with small squares on their corners.
+- A sheet whose file sets its own default column width (Excel for Mac
+  always does, Excel for Windows once Standard Width is set) shows its
+  columns at that width, and keeps it on save.
 - The window has a new look, drawn from the Fluent design tokens of
   `docs/design.md`. The accent is Excel's green in place of the blue:
   the selection's border and the fill handle are `#217346`, selected

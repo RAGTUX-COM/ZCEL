@@ -131,6 +131,66 @@ fn typed_number(text: &str, dates: bool) -> Result<Option<f64>, String> {
     }
 }
 
+/// The Grouping dialog for field `field` of pivot table `index`: what
+/// it groups the field by, and for a field already grouped by dates or
+/// in ranges, how, to change it, as Excel's shows it.
+fn group_dialog(book: &zcel_core::Book, index: usize, field: usize) -> GroupDialog {
+    let pivot = &book.pivot_tables()[index];
+    let kind = book.pivot_field_kind(index, field);
+    let items = pivot.fields[field].items.clone();
+    let (mut by, mut units) = match kind {
+        FieldKind::Dates => (
+            "1".to_owned(),
+            [false, false, false, false, true, true, true],
+        ),
+        _ => ("10".to_owned(), [false; 7]),
+    };
+    let (mut start, mut end) = (String::new(), String::new());
+    let typed = |n: Option<f64>| {
+        n.map(|n| match zcel_core::format::serial_to_datetime(n) {
+            Some(d) if kind == FieldKind::Dates => format!("{}/{}/{}", d.month, d.day, d.year),
+            _ => zcel_core::format_general(n),
+        })
+        .unwrap_or_default()
+    };
+    match book.pivot_field_grouping(index, field) {
+        Some(Grouping::Dates {
+            units: on,
+            start: s,
+            end: e,
+            days,
+        }) => {
+            units = DateUnit::ALL.map(|u| on.contains(&u));
+            by = zcel_core::format_general(days);
+            (start, end) = (typed(s), typed(e));
+        }
+        Some(Grouping::Numbers {
+            start: s,
+            end: e,
+            by: b,
+        }) => {
+            by = zcel_core::format_general(b);
+            (start, end) = (typed(s), typed(e));
+        }
+        _ => {}
+    }
+    GroupDialog {
+        index,
+        name: pivot.name.clone(),
+        field,
+        kind,
+        texts: [
+            TextBuffer::new(start),
+            TextBuffer::new(end),
+            TextBuffer::new(by),
+        ],
+        current: 2,
+        units,
+        picked: items.into_iter().map(|i| (i, false)).collect(),
+        error: None,
+    }
+}
+
 /// What the Grouping dialog asks for, as the core takes it.
 fn grouping_of(d: &GroupDialog) -> Result<Grouping, String> {
     let dates = d.kind == FieldKind::Dates;
@@ -240,8 +300,10 @@ impl Workbook {
 
     /// Group (Alt+Shift+Right), Excel's Group Selection: the items whose
     /// labels are selected go into a group. One label of a field of dates
-    /// or numbers opens the Grouping dialog instead, as in Excel; one of
-    /// any other field opens it listing the field's items to tick, where
+    /// or numbers, or of a field grouping them ("Jan"), opens the Grouping
+    /// dialog on them instead, showing how they are grouped, as in Excel;
+    /// one of any other field opens it listing the field's items to tick,
+    /// where
     /// Excel says it cannot group the selection, since zcel selects one
     /// range at a time and items apart could not be picked otherwise.
     fn group_pivot_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -277,29 +339,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let book = &self.state.book;
-        let pivot = &book.pivot_tables()[index];
-        let kind = book.pivot_field_kind(index, field);
-        let items = pivot.fields[field].items.clone();
-        let (by, units) = match kind {
-            FieldKind::Dates => ("1", [false, false, false, false, true, true, true]),
-            _ => ("10", [false; 7]),
-        };
-        self.pivots.fields.group = Some(GroupDialog {
-            index,
-            name: pivot.name.clone(),
-            field,
-            kind,
-            texts: [
-                TextBuffer::new(""),
-                TextBuffer::new(""),
-                TextBuffer::new(by),
-            ],
-            current: 2,
-            units,
-            picked: items.into_iter().map(|i| (i, false)).collect(),
-            error: None,
-        });
+        self.pivots.fields.group = Some(group_dialog(&self.state.book, index, field));
         window.focus(&self.pivots.focus, cx);
         cx.notify();
     }
@@ -1087,6 +1127,67 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[gpui::test]
+    fn group_on_a_month_opens_the_grouping_of_the_dates(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(super::super::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        let by = Grouping::Dates {
+            units: vec![DateUnit::Months, DateUnit::Years],
+            start: Some(zcel_core::format::date_serial(2024, 2, 1)),
+            end: None,
+            days: 1.,
+        };
+        vcx.update(|window, cx| {
+            wb.update(cx, |wb, cx| {
+                let rows = [
+                    ["Region", "Amount", "Date"],
+                    ["North", "10", "1/15/2024"],
+                    ["North", "20", "2/20/2024"],
+                    ["South", "5", "1/9/2025"],
+                ];
+                let state = &mut wb.state;
+                for (r, line) in rows.iter().enumerate() {
+                    for (c, text) in line.iter().enumerate() {
+                        state.select(CellRef::new(r as u32, c as u32), false);
+                        state.type_text(text);
+                        state.commit();
+                    }
+                }
+                state.select(CellRef::new(1, 0), false);
+                state.insert_pivot_table().unwrap();
+                state.arrange_pivot(0, |p| p.rows = vec![2]).unwrap();
+                state.group_pivot_field(0, 2, &by).unwrap();
+                let focus = wb.focus.clone();
+                window.focus(&focus, cx);
+            });
+        });
+        vcx.run_until_parked();
+        // The label "Feb" of "Months (Date)" selected.
+        let feb = vcx.update(|_, cx| {
+            let book = &wb.read(cx).state.book;
+            (3..12)
+                .map(|row| CellRef::new(row, 0))
+                .find(|at| book.pivot_label_at(0, *at) == Some((3, "Feb".to_owned())))
+        });
+        let feb = feb.expect("a label Feb");
+        wb.update(vcx, |wb, _| wb.state.select(feb, false));
+        vcx.simulate_keystrokes("alt-shift-right");
+        let dialog = vcx.update(|_, cx| {
+            wb.read(cx).pivots.fields.group.as_ref().map(|d| {
+                (
+                    d.field,
+                    d.kind,
+                    d.texts[0].text().to_owned(),
+                    grouping_of(d),
+                )
+            })
+        });
+        assert_eq!(
+            dialog,
+            Some((2, FieldKind::Dates, "2/1/2024".to_owned(), Ok(by)))
+        );
     }
 
     #[gpui::test]

@@ -4,7 +4,7 @@
 //! them, dragged to move the split (and off an edge to take a bar away).
 //! The scrolling itself is `state/split.rs`.
 
-use super::{Drag, H_SCROLL_UNDER_CELLS, SCROLL_BAR, Workbook, colors};
+use super::{Drag, SCROLL_BAR, Workbook, colors};
 use crate::state::{SPLIT_BAR, Split};
 use gpui::{
     Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window,
@@ -61,14 +61,10 @@ impl Workbook {
             let b = self.state.pane_bounds(pane);
             let area = self.render_grid_area(Some(pane), window, cx);
             // A pane past a bar drops its own headers off its left or top.
-            // The panes at the right and at the bottom have the scroll
-            // bars beside their cells.
+            // The panes at the right have the vertical scroll bar beside
+            // their cells; the horizontal ones are in the sheet-tab bar.
             let bar_w = if pane.is_right() { SCROLL_BAR } else { 0. };
-            let bar_h = if pane.is_bottom() {
-                H_SCROLL_UNDER_CELLS
-            } else {
-                0.
-            };
+            let bar_h = 0.;
             let (left, width, shift_x) = if b.left > 0. {
                 (header_w + b.left, b.width + bar_w, -header_w)
             } else {

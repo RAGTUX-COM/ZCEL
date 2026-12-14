@@ -219,15 +219,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   come out a pixel or two taller or shorter (Arial above 32 points,
   Aptos Narrow above 22, Times New Roman, Courier New, Segoe UI,
   Verdana, Georgia), and Excel gives a row whose tallest font is not the
-  book's default a pixel or two more than zcel does. A sheet's own
-  default column width in a file is not read: its columns without a
-  width take the font's default. The selection's border, the fill
+  book's default a pixel or two more than zcel does. A Calibri 8 row
+  at 100% is 15 pixels where Excel's is 14 (Excel draws the smallest
+  sizes, 7 to 11 pixels to the em, a pixel off its own rule). The
+  selection's border, the fill
   handle, gridlines and header lines are counted in device pixels as
   measured at 175%; whether Excel thickens them at 200% is not known.
   The outline of copied cells does not move.
-- **Scroll bars.** The horizontal scroll bar lies under the cells, not
-  in the sheet-tab bar as in Excel. An arrow button scrolls one line a
-  click and does not repeat while held.
+- **Scroll bars.** The share of the sheet-tab bar the tabs take (Excel's
+  tab ratio) is not read from a file or saved; every window starts at
+  60%. A held arrow button or track goes on scrolling while the pointer
+  is off it, where Excel pauses until the pointer comes back.
+- **Marks on the sheet.** The filter and validation dropdown buttons do
+  not change on hover or press as Excel's do; the funnel of a filtered
+  column and the grey of a resolved thread's mark were drawn by eye, not
+  measured. The soft shadow round a spilled array runs along its sides
+  and not round its corners.
 - **Conditional formatting.** Colours for scales and bars are picked from a
   fixed palette (no hex or "More Colors"). A bar's shortest and longest
   lengths are kept but not editable (Excel's dialog lacks them too). Bars
@@ -272,20 +279,31 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.
-- **Title bar.** zcel draws its own. On Windows a screen reader's press
-  on Restore does not restore the window (a click does; GPUI can only
-  maximize), and the snap layouts over Maximize rest on the hit test
-  Windows asks, which is answered, though the flyout itself was not
-  watched appearing. The macOS and Linux title bars were written from
+- **Title bar.** zcel draws its own. On Windows the snap layouts over
+  Maximize rest on the hit test Windows asks, which is answered, though
+  the flyout itself was not watched appearing. The window's top edge
+  resizes it within a few pixels of the top, across the caption buttons
+  too, but its top corners only at the window's very corner pixel (GPUI's
+  hit test); the side edges, outside the window, take their corners as
+  Windows does. A window opened with New Window opens where the first
+  one is, not cascaded below it. While a dialog or a question is open
+  the title bar does not drag the window or act on its buttons, as
+  Excel's does not; a click on it closes a dialog that closes on a click
+  outside it. The macOS and Linux title bars were written from
   GPUI's source and have not been run: on Linux the window has no
   shadow or rounded corners, and where the compositor keeps its own
-  title bar the search box sits at the right end of the menu bar.
+  title bar the search box sits at the right end of the ribbon's tabs,
+  and is left out when the tabs leave it no room or only the ribbon's
+  line shows (Full-screen mode).
   `ZCEL_SYSTEM_TITLE_BAR` in the environment gives the system's title
   bar back. There are no Undo and Redo history lists, no AutoSave
   switch and no account control.
 - **Search.** The search box finds commands by name, among those the
-  menus hold; it does not search the sheet (that is Find), the help or
+  ribbon's tabs shown, File's menu and Ribbon Display Options hold (a
+  contextual tab's only while it shows); it does not search the sheet (that is Find), the help or
   recent files, and it has no suggestions before something is typed.
+  Ctrl+Z and Ctrl+Y do nothing in it or in the name box: the fields
+  keep no history of their own, and the sheet's is not theirs.
 - **Views.** Page Layout and Page Break Preview are not built; their
   status bar buttons are shown disabled. Zoom goes from 25% to 400%
   (Excel: 10% to 400%). The status bar has no Accessibility item and no
@@ -293,16 +311,36 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Formula bar.** Insert Function starts a formula with "=" and opens
   no dialog. The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
-- **Sheet tabs.** The horizontal scroll bar lies under the cells, not
-  in the tab bar, so nothing divides the two. The tab scroll buttons
-  move one tab; Ctrl+click and right-click on them do nothing.
+- **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
+  right-click on them do nothing.
 - **Panes by keyboard.** F6 goes round the grid, the status bar, the
-  title bar and the menu bar; the order was not checked against
-  Excel's, and the toolbar, the formula bar and the sheet tabs are not
-  stops. Split panes are not stops either.
-- **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
-  access letters, arrows) is tested on its state, not by keys pressed in
-  a window.
+  title bar and the ribbon; the order was not checked against
+  Excel's, and the formula bar and the sheet tabs are not stops. Split panes are not stops either.
+- **The ribbon.** File opens a menu (the old File menu with Options
+  and Exit), not Excel's backstage. There are no KeyTips: Alt with a
+  letter goes to the tab with that letter, and from there the arrows
+  and Tab reach the commands, but Alt, H, 1 does not run Bold. The
+  contextual tabs appear with the selection and go with it, falling
+  back to Home; Excel's rules for which tab comes back, and its switch
+  to the new tab after a table or chart is inserted, are not built.
+  The Font, Font Size and Number Format boxes open their lists and
+  take no typing. Galleries (Cell Styles, the table, PivotTable, chart
+  and sparkline styles) are a button that opens the dialog or menu
+  zcel has, without previews in the ribbon. Font Color and Fill Color
+  apply one fixed colour from the button (red, yellow) where Excel
+  applies the last one chosen. A command without an icon of its own
+  shows its label alone, or its first two letters where Excel shows
+  only an icon. When the window is too narrow even for every group
+  folded, the groups are cut off at the right; Excel shows scroll
+  arrows. Full-screen mode hides the ribbon and makes the window full
+  screen; the status bar and formula bar stay, and the three dots
+  Excel shows at the top are a thin line (F6, F10 or Alt shows the
+  ribbon). Hide Quick Access Toolbar is not in Ribbon Display Options,
+  zcel having no such toolbar. Not checked: Narrator, NVDA and Orca on
+  the ribbon, and the ribbon on macOS and Linux.
+- **Menus.** The in-window menu bar is drawn only when `ZCEL_MENU_BAR`
+  is set. Its keyboard handling (Alt, F10, access letters, arrows) is
+  tested on its state, not by keys pressed in a window.
 - **Dialogs and the keyboard.** Tab goes through a dialog's controls in
   the order they are made, which follows Excel's where the dialog was
   rebuilt (see below). A dialog opens with the focus on its first text
@@ -376,8 +414,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Themes.** Office Theme offers Excel's Use system setting, White and
   Black; Colorful and Dark Gray are not offered, and the dark-cells
   option of Excel's Black theme is not there, so the sheet stays white.
-  A note's box is dark in the Black theme, where Excel keeps notes the
-  pale yellow of a drawing on the sheet.
 - **Contrast themes.** Only Windows' contrast themes are followed, read
   from the registry; nobody has turned one on to compare zcel with
   Excel (the mapping is `docs/design.md` section 7, and
@@ -500,8 +536,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   filters set to an item or to several from the PivotTable Fields dialog,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
-  and calculated items; 88 tables Excel for Windows made are compared
-  cell for cell. The classic layout and external sources are shown and
+  and calculated items; the tables of 102 files Excel for Windows made
+  are compared cell for cell. The classic layout and external sources are shown and
   kept but refused a refresh. The dialog offers a field's first 40
   items. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
@@ -514,10 +550,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Two or more labels of a field that is already grouped by dates or in
   ranges are not grouped by hand on top of it, nor those of a field with
   calculated items, which Excel groups (each calculated item a group of
-  its own). Where items are grouped by hand three fields deep and the
-  labels selected would split a group of a field between the labels'
-  field and the topmost, Excel groups them in that field between and
-  zcel says "Cannot group that selection."
+  its own). Where two tables read one cache, a field added to it or
+  taken from it in one is put in the other as Excel does, but Change
+  Data Source on one changes the source of both (Excel gives that table
+  a cache of its own), and Refresh refreshes only the table it is on.
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming
@@ -567,10 +603,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   release builds are not Developer ID signed or notarised, so Gatekeeper
   warns when opening a downloaded copy. The icon is a placeholder.
 - **Windows.** The installer and `zcel.exe` are unsigned, so SmartScreen
-  warns on first run. Every file opens its own zcel process (no
-  single-instance hand-off), so the rich clipboard between those windows
-  carries text only. There is no arm64 build and no MSI for managed
-  deployment.
+  warns on first run. Files opened from Explorer go to the zcel already
+  running for the user, so their windows share one process; a zcel run as
+  administrator is a process of its own beside a normal one, as is one
+  started with `ZCEL_SINGLE_INSTANCE=0`, and the rich clipboard between
+  two processes carries text only. There is no arm64 build and no MSI for
+  managed deployment.
 - **Linux.** Builds are x86_64 only and need a glibc at least as new as
   Ubuntu 22.04's. zcel needs xkbcommon's X11 library and a Vulkan driver
   (`libxkbcommon-x11-0`, `libvulkan1`, `mesa-vulkan-drivers` on

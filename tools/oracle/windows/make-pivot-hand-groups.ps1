@@ -16,6 +16,12 @@
 #   pivot-hand-cols.xlsx       items grouped across the top, under a row
 #                              field
 #   pivot-hand-inner.xlsx      items of an inner row field grouped
+#   pivot-hand-levels.xlsx     Lyon and Nice grouped, then Group1 and Kiel
+#                              in "City3"
+#   pivot-hand-levels-apart.xlsx    then Lyon and Oslo: a group of City2,
+#                              City3 left as it was
+#   pivot-hand-levels-singles.xlsx  Kiel and Oslo of City2 instead, each a
+#                              city on its own: a group of City2
 #   pivot-hand-dates.xlsx      dates by months from a start to an end typed
 #                              in the dialog (Starting at, Ending at)
 #   pivot-hand-numbers.xlsx    numbers from 0 by 5, the end the data's own
@@ -28,7 +34,10 @@
 # found the same way and is recorded in the tests of
 # crates/zcel_core/src/book/pivot_hand.rs: one label is "Cannot group
 # that selection."; a group label and an item beside it make a group in
-# a field above; Ungroup on an item that is in a group takes every group
+# a field above; under three fields the group goes into the field above
+# the labels', the fields higher up left as they were, and labels of
+# several fields where the highest is an item on its own cannot be
+# grouped; Ungroup on an item that is in a group takes every group
 # of the field, on one that is in none it does nothing.
 #
 # The files carry the name of the account that ran Excel: scrub them with
@@ -108,11 +117,14 @@ function Book($rows, $cols) {
     Busy { $pt.AddDataField($pt.PivotFields('Amount'), 'Sum of Amount', -4157) } | Out-Null
     return $wb, $pt
 }
-# The label cells of `field` showing one of `items`, as one selection.
+# The label cells of `field` showing one of `items`, as one selection. In
+# the compact form a field's DataRange is the whole column of labels, an
+# item left on its own showing its name at every level above: only the
+# field's own cells are taken.
 function Labels($pt, [string] $field, [string[]] $items) {
     $range = $null
     foreach ($c in (Busy { $pt.PivotFields($field).DataRange }).Cells) {
-        if ($items -contains $c.Text) {
+        if ($items -contains $c.Text -and $c.PivotCell.PivotField.Name -eq $field) {
             # Assigned outright: an `if` used as a value would hand the
             # range back cell by cell.
             if ($range) { $range = $x.Union($range, $c) } else { $range = $c }
@@ -162,6 +174,24 @@ try {
     Busy { (Labels $pt 'City' 'Oslo', 'Bern').Group() } | Out-Null
     Busy { (Labels $pt 'City2' 'Group1', 'Group2').Group() } | Out-Null
     Keep $wb $pt 'again'
+    Done $wb
+
+    # Under three fields: City2 with Group1 (Lyon, Nice), City3 with
+    # Group2 (Group1, Kiel). Then cities go into a group of City2, the
+    # group one was in coming apart, City3 left as it was; labels of City2
+    # that are each a city on its own go into a group of City2 too.
+    $wb, $pt = Book @('City') @()
+    Busy { (Labels $pt 'City' 'Lyon', 'Nice').Group() } | Out-Null
+    Busy { (Labels $pt 'City2' 'Group1', 'Kiel').Group() } | Out-Null
+    Keep $wb $pt 'levels'
+    Busy { (Labels $pt 'City' 'Lyon', 'Oslo').Group() } | Out-Null
+    Keep $wb $pt 'levels-apart'
+    Done $wb
+    $wb, $pt = Book @('City') @()
+    Busy { (Labels $pt 'City' 'Lyon', 'Nice').Group() } | Out-Null
+    Busy { (Labels $pt 'City2' 'Group1', 'Kiel').Group() } | Out-Null
+    Busy { (Labels $pt 'City2' 'Kiel', 'Oslo').Group() } | Out-Null
+    Keep $wb $pt 'levels-singles'
     Done $wb
 
     # Across the top, under a row field.

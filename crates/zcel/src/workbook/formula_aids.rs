@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use gpui::{
     Context, Div, KeyBinding, MouseButton, MouseDownEvent, Rgba, SharedString, actions, div,
-    prelude::*, px, rgb,
+    prelude::*, px,
 };
 
 use super::{CONTEXT, Workbook, colors};
@@ -15,18 +15,9 @@ use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [ToggleAbsolute]);
 
-/// Colours for the references of a formula, in turn, as other
-/// spreadsheets colour them.
-const REF_COLORS: [u32; 6] = [0x1e6fd9, 0xd3382a, 0x7b3fb5, 0x1e8e3e, 0xc27500, 0x0e8a8a];
-
 const LIST_ITEM_H: f32 = 22.;
 const LIST_MAX_ITEMS: usize = 8;
 const LIST_W: f32 = 200.;
-
-/// The colour of the `index`th reference.
-pub(super) fn ref_color(index: usize) -> Rgba {
-    rgb(REF_COLORS[index % REF_COLORS.len()])
-}
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new("f4", ToggleAbsolute, Some(CONTEXT))]
@@ -46,7 +37,7 @@ impl Workbook {
         self.state
             .reference_highlights()
             .into_iter()
-            .map(|r| (r.span, ref_color(r.index)))
+            .map(|r| (r.span, super::sheet_look::ref_color(r.index)))
             .collect()
     }
 

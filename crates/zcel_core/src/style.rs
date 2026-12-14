@@ -75,6 +75,17 @@ pub struct DefaultFont {
     pub row_points: f32,
 }
 
+/// How wide a sheet's columns without a width of their own are, as a file
+/// says it (`sheetFormatPr`). `width` (`defaultColWidth`) is in characters
+/// as a column's own width is stored, padding included, and wins; else
+/// `base` (`baseColWidth`) is a number of digits, padded and rounded up to
+/// a multiple of eight pixels; with neither, eight digits.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DefaultColWidth {
+    pub base: Option<u32>,
+    pub width: Option<f32>,
+}
+
 impl DefaultFont {
     /// New books' font, Calibri 11, whose rows are 15 points.
     pub fn calibri() -> Self {
