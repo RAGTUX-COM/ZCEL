@@ -5,7 +5,8 @@
 //! functions; each test here enters a file's formulas in a book and
 //! compares what they give.
 
-use crate::{Book, CellRef, CellValue, SheetId};
+use crate::style::{HAlign, StylePatch};
+use crate::{Book, CellRange, CellRef, CellValue, SheetId};
 
 /// How far a number may be from Excel's, relative to the larger of the
 /// two: the tolerance `zcel_io`'s comparison with Excel's saved values
@@ -109,6 +110,24 @@ pub(super) fn run(file: &str, close: Close, known: &[(&str, &str)]) -> usize {
                 ["C", cell, input] => {
                     book.set_input(s, at(cell), input)
                         .unwrap_or_else(|e| panic!("{name}: {cell} {input:?}: {e}"));
+                }
+                ["H", cell, alignment] => {
+                    let h_align = match alignment {
+                        "general" => HAlign::General,
+                        "left" => HAlign::Left,
+                        "center" => HAlign::Center,
+                        "right" => HAlign::Right,
+                        "fill" => HAlign::Fill,
+                        "justify" => HAlign::Justify,
+                        "centerContinuous" => HAlign::CenterAcross,
+                        "distributed" => HAlign::Distributed,
+                        other => panic!("{name}: alignment {other:?}"),
+                    };
+                    let patch = StylePatch {
+                        h_align: Some(h_align),
+                        ..StylePatch::default()
+                    };
+                    book.set_style(s, CellRange::single(at(cell)), patch);
                 }
                 ["F", formula, ref want @ ..] => {
                     count += 1;
@@ -249,4 +268,10 @@ fn filterxml_agrees_with_excel() {
         &known,
     );
     assert!(n >= 920, "{n} cases");
+}
+
+#[test]
+fn cell_prefix_agrees_with_excel() {
+    let n = run(include_str!("oracle/cell-prefix.txt"), Close::USUAL, &[]);
+    assert!(n >= 64, "{n} cases");
 }

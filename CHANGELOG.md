@@ -453,6 +453,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- `CELL("prefix")` gives `\` for Fill-aligned text only, `^` for text
+  centred across a selection too, `'` for justified and distributed
+  text, and nothing for text a formula made, as Excel does.
 - DOLLAR and FIXED write zeros past a number's fifteenth digit, as
   Excel does, and give `#VALUE!` for a result longer than 255
   characters. `DOLLAR(n,)` has no decimals, and a negative amount that

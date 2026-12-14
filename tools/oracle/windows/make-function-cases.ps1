@@ -6,8 +6,9 @@
 #
 # The cases are tools/oracle/windows/function-cases/<family>.txt. A block
 # starts with three `=` and its name; a `C` line puts an input in a cell
-# of the block's sheet as if typed (columns A to X); an `F` line is a
-# formula without its `=`. The results go to
+# of the block's sheet as if typed (columns A to X); an `H` line gives a
+# cell a horizontal alignment by its name in the file format (`fill`,
+# `centerContinuous`); an `F` line is a formula without its `=`. The results go to
 # crates/zcel_core/src/formula/eval/tests/oracle/<family>.txt: the same
 # lines, each `F` line followed by what Excel gave, which the test
 # `functions_agree_with_excel` compares with zcel.
@@ -85,6 +86,14 @@ try {
             if ($parts[0] -eq 'C' -and $parts.Count -ge 3) {
                 # Formula, not Value2: it reads the text as typing does.
                 $ws.Range($parts[1]).Formula = $parts[2]
+                $result.Add($line)
+            } elseif ($parts[0] -eq 'H' -and $parts.Count -ge 3) {
+                # A cell's horizontal alignment, by its name in the file format.
+                $alignments = @{
+                    general = 1; left = -4131; center = -4108; right = -4152; fill = 5
+                    justify = -4130; centerContinuous = 7; distributed = -4117
+                }
+                $ws.Range($parts[1]).HorizontalAlignment = $alignments[$parts[2]]
                 $result.Add($line)
             } elseif ($parts[0] -eq 'F' -and $parts.Count -ge 2) {
                 $cell = $ws.Range('Z1')
