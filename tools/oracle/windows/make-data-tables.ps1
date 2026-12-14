@@ -113,6 +113,28 @@ $scenarios = [ordered]@{
         'set Sheet1!B1 =A1', 'set Sheet1!A2 =A1+1', 'set Sheet1!A3 =A2+1', 'set Sheet1!A4 =A3*2',
         'table Sheet1!A1:B4 - A1', 'check'
     )
+    'a corner that sums up the results' = @(
+        'set Sheet1!A1 5', 'set Sheet1!D1 =A1*2', 'set Sheet1!C2 1', 'set Sheet1!C3 2',
+        'set Sheet1!C1 =SUM(D2:D3)', 'set Sheet1!B1 =C1+1',
+        'table Sheet1!C1:D3 - A1', 'check',
+        'set Sheet1!C3 10', 'calc', 'check'
+    )
+    'values another table computes' = @(
+        'set Sheet1!A1 5', 'set Sheet1!D1 =A1*2', 'set Sheet1!E1 =A1*3', 'set Sheet1!F1 =A1+100',
+        'set Sheet1!C2 1', 'set Sheet1!C3 2',
+        'table Sheet1!C1:E3 - A1', 'table Sheet1!E1:F3 - A1', 'calc', 'check',
+        'set Sheet1!C3 7', 'calc', 'check'
+    )
+    'a formula reading its own table' = @(
+        'set Sheet1!A1 5', 'set Sheet1!D1 =A1+N(D3)', 'set Sheet1!C2 1', 'set Sheet1!C3 2',
+        'table Sheet1!C1:D3 - A1', 'check'
+    )
+    'the input cell deleted' = @(
+        'set Sheet1!A2 5', 'set Sheet1!D4 =A2*2', 'set Sheet1!C5 1', 'set Sheet1!C6 2',
+        'table Sheet1!C4:D6 - A2', 'check',
+        'delete Sheet1 rows 2 1', 'check',
+        'set Sheet1!D3 =7', 'set Sheet1!C4 9', 'check'
+    )
     'another sheet between' = @(
         'sheet Other',
         'set Sheet1!A1 5',

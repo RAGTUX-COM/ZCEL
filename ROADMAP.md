@@ -5195,7 +5195,7 @@ need has its API in `zcel_core`, tested without a window.
   undo step, refusing what Excel refuses (`MakeDataTableError`), and
   `data_table_formula` gives the `=TABLE(A1,B1)` a result cell shows.
   Held by `data_tables_match_excel` (`tests/excel_calc.rs`), which
-  replays twelve workbooks Excel built over COM
+  replays sixteen workbooks Excel built over COM
   (`tools/oracle/windows/make-data-tables.ps1`: one and two variables,
   loan payments, nested lookups, a table reading another, another
   sheet between, automatic except for data tables, what Excel refuses,

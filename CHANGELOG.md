@@ -98,7 +98,7 @@ ordinary code changes meet the optimised build before a tag.
   values, its formulas or anything they read change, can wait for a
   request ("Automatic except for data tables"), and refuses what Excel
   refuses: changing part of it, an input cell inside it, lines
-  inserted through it. Checked against twelve workbooks built by
+  inserted through it. Checked against sixteen workbooks built by
   Excel. No command makes one yet.
 - Data tables are kept. A What-If data table used to come back from a
   save as plain numbers; it is now read and written back, with its

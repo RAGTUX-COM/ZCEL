@@ -805,6 +805,137 @@ tableformula	Sheet1!B3	=TABLE(,A1)
 expect	Sheet1!A4	14
 expect	Sheet1!B4	20
 tableformula	Sheet1!B4	=TABLE(,A1)
+book	a corner that sums up the results
+set	Sheet1!A1	5
+set	Sheet1!D1	=A1*2
+set	Sheet1!C2	1
+set	Sheet1!C3	2
+set	Sheet1!C1	=SUM(D2:D3)
+set	Sheet1!B1	=C1+1
+table	Sheet1!C1:D3	-	A1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!B1	7
+expect	Sheet1!C1	6
+expect	Sheet1!D1	10
+expect	Sheet1!C2	1
+expect	Sheet1!D2	2
+tableformula	Sheet1!D2	=TABLE(,A1)
+expect	Sheet1!C3	2
+expect	Sheet1!D3	4
+tableformula	Sheet1!D3	=TABLE(,A1)
+set	Sheet1!C3	10
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!B1	23
+expect	Sheet1!C1	22
+expect	Sheet1!D1	10
+expect	Sheet1!C2	1
+expect	Sheet1!D2	2
+tableformula	Sheet1!D2	=TABLE(,A1)
+expect	Sheet1!C3	10
+expect	Sheet1!D3	20
+tableformula	Sheet1!D3	=TABLE(,A1)
+book	values another table computes
+set	Sheet1!A1	5
+set	Sheet1!D1	=A1*2
+set	Sheet1!E1	=A1*3
+set	Sheet1!F1	=A1+100
+set	Sheet1!C2	1
+set	Sheet1!C3	2
+table	Sheet1!C1:E3	-	A1
+table	Sheet1!E1:F3	-	A1
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!D1	10
+expect	Sheet1!E1	15
+expect	Sheet1!F1	105
+expect	Sheet1!C2	1
+expect	Sheet1!D2	2
+tableformula	Sheet1!D2	=TABLE(,A1)
+expect	Sheet1!E2	3
+tableformula	Sheet1!E2	=TABLE(,A1)
+expect	Sheet1!F2	103
+tableformula	Sheet1!F2	=TABLE(,A1)
+expect	Sheet1!C3	2
+expect	Sheet1!D3	4
+tableformula	Sheet1!D3	=TABLE(,A1)
+expect	Sheet1!E3	6
+tableformula	Sheet1!E3	=TABLE(,A1)
+expect	Sheet1!F3	106
+tableformula	Sheet1!F3	=TABLE(,A1)
+set	Sheet1!C3	7
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!D1	10
+expect	Sheet1!E1	15
+expect	Sheet1!F1	105
+expect	Sheet1!C2	1
+expect	Sheet1!D2	2
+tableformula	Sheet1!D2	=TABLE(,A1)
+expect	Sheet1!E2	3
+tableformula	Sheet1!E2	=TABLE(,A1)
+expect	Sheet1!F2	103
+tableformula	Sheet1!F2	=TABLE(,A1)
+expect	Sheet1!C3	7
+expect	Sheet1!D3	14
+tableformula	Sheet1!D3	=TABLE(,A1)
+expect	Sheet1!E3	21
+tableformula	Sheet1!E3	=TABLE(,A1)
+expect	Sheet1!F3	121
+tableformula	Sheet1!F3	=TABLE(,A1)
+book	a formula reading its own table
+set	Sheet1!A1	5
+set	Sheet1!D1	=A1+N(D3)
+set	Sheet1!C2	1
+set	Sheet1!C3	2
+table	Sheet1!C1:D3	-	A1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!D1	7
+expect	Sheet1!C2	1
+expect	Sheet1!D2	1
+tableformula	Sheet1!D2	=TABLE(,A1)
+expect	Sheet1!C3	2
+expect	Sheet1!D3	2
+tableformula	Sheet1!D3	=TABLE(,A1)
+book	the input cell deleted
+set	Sheet1!A2	5
+set	Sheet1!D4	=A2*2
+set	Sheet1!C5	1
+set	Sheet1!C6	2
+table	Sheet1!C4:D6	-	A2
+check
+expect	Sheet1!A2	5
+expect	Sheet1!D4	10
+expect	Sheet1!C5	1
+expect	Sheet1!D5	2
+tableformula	Sheet1!D5	=TABLE(,A2)
+expect	Sheet1!C6	2
+expect	Sheet1!D6	4
+tableformula	Sheet1!D6	=TABLE(,A2)
+delete	Sheet1	rows	2	1
+check
+expect	Sheet1!D3	#REF!
+expect	Sheet1!C4	1
+expect	Sheet1!D4	#REF!
+tableformula	Sheet1!D4	=TABLE(,#REF!)
+expect	Sheet1!C5	2
+expect	Sheet1!D5	#REF!
+tableformula	Sheet1!D5	=TABLE(,#REF!)
+set	Sheet1!D3	=7
+set	Sheet1!C4	9
+check
+expect	Sheet1!D3	7
+expect	Sheet1!C4	9
+expect	Sheet1!D4	#REF!
+tableformula	Sheet1!D4	=TABLE(,#REF!)
+expect	Sheet1!C5	2
+expect	Sheet1!D5	#REF!
+tableformula	Sheet1!D5	=TABLE(,#REF!)
 book	another sheet between
 sheet	Other
 set	Sheet1!A1	5
