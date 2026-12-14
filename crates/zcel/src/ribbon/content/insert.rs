@@ -15,7 +15,7 @@ pub const INSERT: Tab = Tab {
             id: "insert.tables",
             label: "Tables",
             keytip: "ZB",
-            icon: fluent("table_simple"),
+            icon: fluent("table"),
             controls: &[
                 split(
                     "insert.tables.pivottable",
@@ -117,7 +117,7 @@ pub const INSERT: Tab = Tab {
             id: "insert.charts",
             label: "Charts",
             keytip: "ZC",
-            icon: fluent("data_pie"),
+            icon: fluent("data_bar_vertical"),
             controls: &[
                 button(
                     "insert.charts.recommended_charts",
@@ -252,7 +252,7 @@ pub const INSERT: Tab = Tab {
             id: "insert.sparklines",
             label: "Sparklines",
             keytip: "ZK",
-            icon: zcel("sparkline_line"),
+            icon: fluent("data_line"),
             controls: &[
                 button(
                     "insert.sparklines.line",

@@ -86,7 +86,7 @@ pub const DATA: Tab = Tab {
             id: "data.sort_filter",
             label: "Sort & Filter",
             keytip: "ZS",
-            icon: fluent("filter"),
+            icon: fluent("arrow_sort"),
             controls: &[
                 button(
                     "data.sort_filter.sort_a_to_z",
@@ -168,7 +168,7 @@ pub const DATA: Tab = Tab {
             id: "data.data_tools",
             label: "Data Tools",
             keytip: "ZD",
-            icon: zcel("data_validation"),
+            icon: fluent("table_settings"),
             controls: &[
                 button(
                     "data.data_tools.text_to_columns",

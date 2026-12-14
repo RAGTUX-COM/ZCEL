@@ -572,7 +572,7 @@ pub const HOME: Tab = Tab {
             id: "home.cells",
             label: "Cells",
             keytip: "ZC",
-            icon: fluent("grid"),
+            icon: fluent("table_cell_add"),
             controls: &[
                 split(
                     "home.cells.insert",

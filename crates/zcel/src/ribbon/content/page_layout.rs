@@ -13,7 +13,7 @@ pub const PAGE_LAYOUT: Tab = Tab {
             id: "page_layout.page_setup",
             label: "Page Setup",
             keytip: "ZS",
-            icon: fluent("document_one_page"),
+            icon: fluent("document_margins"),
             controls: &[
                 dropdown(
                     "page_layout.page_setup.margins",

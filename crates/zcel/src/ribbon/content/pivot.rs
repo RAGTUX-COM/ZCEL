@@ -17,7 +17,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
             id: "pivot_analyze.active_field",
             label: "Active Field",
             keytip: "ZA",
-            icon: zcel("pivot_field_settings"),
+            icon: fluent("table_settings"),
             controls: &[
                 new(
                     "pivot_analyze.active_field.pivotfield_name",
@@ -202,7 +202,7 @@ pub const PIVOT_ANALYZE: Tab = Tab {
             id: "pivot_analyze.show",
             label: "Show",
             keytip: "ZW",
-            icon: fluent("panel_right"),
+            icon: fluent("eye"),
             controls: &[
                 toggle(
                     "pivot_analyze.show.field_list",
@@ -256,7 +256,7 @@ pub const PIVOT_DESIGN: Tab = Tab {
         id: "pivot_design.layout",
         label: "Layout",
         keytip: "ZA",
-        icon: zcel("pivot_report_layout"),
+        icon: fluent("table_simple"),
         controls: &[
             dropdown(
                 "pivot_design.layout.subtotals",

@@ -21,7 +21,7 @@ pub const CHART_DESIGN: Tab = Tab {
             id: "chart_design.chart_layouts",
             label: "Chart Layouts",
             keytip: "ZL",
-            icon: zcel("chart_element_add"),
+            icon: fluent("data_bar_vertical"),
             controls: &[
                 dropdown(
                     "chart_design.chart_layouts.add_chart_element",
@@ -92,7 +92,7 @@ pub const CHART_DESIGN: Tab = Tab {
             id: "chart_design.data",
             label: "Data",
             keytip: "ZD",
-            icon: zcel("select_data"),
+            icon: fluent("table"),
             controls: &[
                 button(
                     "chart_design.data.switch_row_column",
@@ -122,7 +122,7 @@ pub const CHART_DESIGN: Tab = Tab {
             id: "chart_design.type",
             label: "Type",
             keytip: "ZT",
-            icon: zcel("change_chart_type"),
+            icon: fluent("data_pie"),
             controls: &[button(
                 "chart_design.type.change_chart_type",
                 "Change Chart Type...",

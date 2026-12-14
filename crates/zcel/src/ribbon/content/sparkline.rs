@@ -25,7 +25,7 @@ pub const SPARKLINE: Tab = Tab {
             id: "sparkline.sparkline",
             label: "Sparkline",
             keytip: "ZS",
-            icon: zcel("sparkline_edit_data"),
+            icon: fluent("data_line"),
             controls: &[split(
                 "sparkline.sparkline.edit_data",
                 "Edit Data",
@@ -56,7 +56,7 @@ pub const SPARKLINE: Tab = Tab {
             id: "sparkline.type",
             label: "Type",
             keytip: "ZT",
-            icon: zcel("sparkline_line"),
+            icon: fluent("data_bar_vertical"),
             controls: &[
                 toggle(
                     "sparkline.type.line",
@@ -182,7 +182,7 @@ pub const SPARKLINE: Tab = Tab {
             id: "sparkline.style",
             label: "Style",
             keytip: "ZY",
-            icon: fluent("color_line"),
+            icon: fluent("paint_brush"),
             controls: &[
                 new(
                     "sparkline.style.sparkline_style",

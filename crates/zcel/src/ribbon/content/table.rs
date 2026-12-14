@@ -181,7 +181,7 @@ pub const TABLE_DESIGN: Tab = Tab {
             id: "table_design.table_styles",
             label: "Table Styles",
             keytip: "ZS",
-            icon: fluent("table"),
+            icon: fluent("paint_brush"),
             controls: &[new(
                 "table_design.table_styles.quick_styles",
                 "Quick Styles",

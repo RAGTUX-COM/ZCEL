@@ -67,7 +67,7 @@ pub const FORMULAS: Tab = Tab {
             id: "formulas.formula_auditing",
             label: "Formula Auditing",
             keytip: "ZF",
-            icon: zcel("fx"),
+            icon: fluent("math_formula"),
             controls: &[
                 button(
                     "formulas.formula_auditing.trace_precedents",
