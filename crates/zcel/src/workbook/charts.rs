@@ -20,6 +20,7 @@ use zcel_core::{CellRange, DrawingId, TextBuffer};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
+use crate::workbook::tokens;
 
 actions!(
     zcel,
@@ -73,6 +74,13 @@ const AXIS_FIELDS: [(AxisPart, AxisField); 15] = [
 
 /// How many of a palette's colours its swatch shows.
 const PALETTE_SWATCHES: u32 = 5;
+/// The width of a tone of a palette's strip, and of the cell that holds
+/// the strip inside its border.
+const PALETTE_TONE_W: f32 = 7.;
+const PALETTE_CELL_W: f32 = PALETTE_SWATCHES as f32 * PALETTE_TONE_W + 2. * tokens::STROKE_THIN;
+/// How many of the Monochromatic palettes stand in a row: the thirteen
+/// are two rows, where one row would be wider than the dialog.
+const MONO_COLUMNS: usize = 7;
 
 /// What a row of colour swatches colours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -962,32 +970,38 @@ impl Workbook {
                 .children((0..PALETTE_SWATCHES).map(|i| {
                     let tone = palette::tone(id, i, i, PALETTE_SWATCHES);
                     div()
-                        .w(px(7.))
+                        .w(px(PALETTE_TONE_W))
                         .h(px(SWATCH))
                         .bg(rgb(tone.rgb(&d.chart.accents)))
                 }))
         };
-        let mut gallery = |label: &'static str, ids: &'static [u32]| {
+        // A gallery is as wide as its row of cells, so that it wraps where
+        // the keys think it does: Up and Down move by a row of `columns`.
+        let mut gallery = |label: &'static str, ids: &'static [u32], columns: usize| {
             let strips: Vec<(u32, Div)> = ids.iter().map(|id| (*id, strip(*id))).collect();
-            div().id(label).child(widgets::gallery(label, || {
-                strips
-                    .into_iter()
-                    .map(|(id, strip)| {
-                        widgets::gallery_cell(
-                            palette::name(id),
-                            d.chart.palette == id,
-                            ids.len(),
-                            strip,
-                            cx,
-                            move |this, _, cx| this.chart_dialog_mut(cx, |d| d.set_palette(id)),
-                        )
-                        .into_any_element()
-                    })
-                    .collect()
-            }))
+            let row_w = columns as f32 * (PALETTE_CELL_W + tokens::SPACE_4) - tokens::SPACE_4 + 1.;
+            div()
+                .id(label)
+                .w(px(row_w))
+                .child(widgets::gallery(label, || {
+                    strips
+                        .into_iter()
+                        .map(|(id, strip)| {
+                            widgets::gallery_cell(
+                                palette::name(id),
+                                d.chart.palette == id,
+                                columns,
+                                strip,
+                                cx,
+                                move |this, _, cx| this.chart_dialog_mut(cx, |d| d.set_palette(id)),
+                            )
+                            .into_any_element()
+                        })
+                        .collect()
+                }))
         };
-        let colorful = gallery("Colorful", &palette::PALETTES[..4]);
-        let mono = gallery("Monochromatic", &palette::PALETTES[4..]);
+        let colorful = gallery("Colorful", &palette::PALETTES[..4], 4);
+        let mono = gallery("Monochromatic", &palette::PALETTES[4..], MONO_COLUMNS);
         div()
             .flex()
             .flex_col()
@@ -1436,6 +1450,41 @@ mod tests {
     fn type_in(d: &mut ChartDialog, field: Field, text: &str) {
         d.focus_field(at(d, field));
         d.buffer = TextBuffer::new(text.to_owned());
+    }
+
+    #[gpui::test]
+    fn the_monochromatic_palettes_stand_in_the_rows_the_arrows_move_by(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::workbook::dialog_keys::Kind;
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| s.insert_chart(ChartType::Column).unwrap());
+        });
+        vcx.dispatch_action(EditChart);
+        vcx.run_until_parked();
+        let (kinds, _) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
+        // Thirteen palettes in rows of seven, which is also how wide the
+        // gallery is drawn: Down from the first goes to the eighth.
+        let mono: Vec<usize> = (0..kinds.len())
+            .filter(|i| matches!(kinds[*i], Kind::Cell { columns, .. } if columns == MONO_COLUMNS))
+            .collect();
+        assert_eq!(mono.len(), palette::PALETTES.len() - 4);
+        assert_eq!(mono.len(), 13);
+        let down = crate::workbook::dialog_keys::press(
+            &kinds,
+            Some(mono[0]),
+            crate::workbook::dialog_keys::Key::Down,
+        );
+        assert_eq!(
+            down,
+            crate::workbook::dialog_keys::Outcome::Focus(mono[MONO_COLUMNS])
+        );
     }
 
     #[gpui::test]
