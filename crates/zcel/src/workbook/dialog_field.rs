@@ -16,6 +16,7 @@ use gpui::{
 };
 
 use super::a11y_shell::Press;
+use super::dialog_keys::Kind;
 use super::text_input::{Surface, TextTarget};
 use super::{LINE_H, Workbook, colors, controls, dialog, widgets};
 use crate::workbook::tokens::TokenStyle;
@@ -68,7 +69,19 @@ impl Workbook {
             } else {
                 text.to_owned()
             };
-            div().whitespace_nowrap().child(SharedString::from(shown))
+            let el = div().whitespace_nowrap();
+            if tall {
+                // Line by line, where the lines stand with the caret.
+                el.children(shown.split('\n').map(|line| {
+                    div()
+                        .h(px(LINE_H))
+                        .flex()
+                        .items_center()
+                        .child(SharedString::from(line.to_owned()))
+                }))
+            } else {
+                el.child(SharedString::from(shown))
+            }
         };
         let focus = self.focus_of(target).clone();
         div()
@@ -155,6 +168,51 @@ impl Workbook {
             .h(px(height))
             .items_start()
             .pt_0p5()
+    }
+
+    /// The text box of several lines of the editing dialog open
+    /// (`forms.rs`), `height` high: Enter breaks the line and Up and Down
+    /// go from line to line while it is the current field
+    /// ([`super::forms::FormsUi::lines_active`]). It scrolls to the line
+    /// with the caret.
+    #[track_caller]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn form_lines(
+        &self,
+        name: &str,
+        buffer: &zcel_core::TextBuffer,
+        current: bool,
+        height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+        enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+    ) -> Stateful<Div> {
+        let target = TextTarget::Form;
+        let enter: Press = Rc::new(enter);
+        let active = current && self.focus_of(target).is_focused(window);
+        let text = buffer.text();
+        let lines = text.split('\n').count();
+        let content = self
+            .dialog_field_text(target, text, false, active, true, window, cx, enter.clone())
+            .min_h(px(lines as f32 * LINE_H));
+        let line = text[..buffer.cursor()].matches('\n').count();
+        self.forms.show_line(line, (height / LINE_H) as usize);
+        let el = dialog::field_of(
+            Kind::Lines,
+            div().child(content),
+            name,
+            text,
+            false,
+            active,
+            cx,
+            move |this, w, cx| enter(this, w, cx),
+        );
+        controls::text_field(el, active, false)
+            .h(px(height))
+            .items_start()
+            .pt_0p5()
+            .overflow_y_scroll()
+            .track_scroll(&self.forms.scroll)
     }
 
     /// A spin box of the dialog that holds `target` (see

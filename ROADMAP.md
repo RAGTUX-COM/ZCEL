@@ -4583,7 +4583,29 @@ within a pixel at 100%, in light and dark.
   drawn icons in place of the 25 stand-ins and for the commands zcel
   lacks, the last colours kept between runs, hover and pressed states
   compared with Excel by eye, 100% scale, macOS and Linux looked at,
-  and the File tab, which is F2's backstage.
+  and the File tab, which is F2's backstage. Reviewed 2026-12-14
+  (branch `f1/ribbon-review`): every enabled control of the seven tabs
+  pressed over UI Automation and its effect read back, and every
+  command and menu item of all 14 tabs run in a test
+  (`every_command_of_every_tab_runs_without_a_panic`, 268 in all): no
+  panic. Wrong and fixed: Borders' command half was enabled and did
+  nothing (it now runs the border last chosen, and reads disabled
+  before). The first frame drew within 160 KB of the end of the main
+  thread's 1 MB stack in a debug build; `Workbook::render` and the
+  ribbon's drawing were split into small functions (start 864 KB to
+  312 KB) and `build.rs` reserves 8 MB on Windows, as macOS and Linux
+  give; a test draws every tab, a dialog, the backstage, a task pane
+  and a folded popup on a 512 KB thread. The tab is fitted once per
+  tab and width and drawn from one frame (a debug frame at 2400 px from
+  about 25 ms to 15 ms). During an entry Clear, Find & Select, Format
+  and Switch Windows are enabled, as in Excel, with their menus
+  narrowed to what Excel keeps. Recommended Charts, the Charts
+  launcher and Change Chart Type open the Insert Chart dialog; Field
+  Settings on a value cell opens Value Field Settings. Left: Excel's
+  Bottom Border as Borders' first command; AutoSum, the Formulas
+  function library and Arrange All, which Excel also leaves enabled
+  during an entry; a Create Sparklines dialog for Sparklines with one
+  cell selected (zcel says what to select in the status bar).
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
@@ -4627,7 +4649,10 @@ within a pixel at 100%, in light and dark.
   `contextual_tabs_come_with_the_selection_and_leave_home_selected`.
   Left: inserting a picture through Excel's file dialog was not tried,
   so Picture Format after it is assumed; Excel's Shape Format tab
-  (zcel has no shapes).
+  (zcel has no shapes). Changed 2026-12-14: what Paste, Undo or Redo
+  brings back (a chart pasted, a cut chart's Undo, a table pasted)
+  no longer selects its tab, as Excel stays where it was; nor does
+  another sheet with more charts or sparklines.
 - **M** ~~KeyTips: Alt shows the access keys of tabs and then of commands,
   as `menu.rs` does for menus now.~~ Done 2026-12-14: Alt or F10 shows
   badges on File, the tabs and the title bar's Save, Undo and Redo (1,
@@ -4647,9 +4672,15 @@ within a pixel at 100%, in light and dark.
   free of the window. Looked at in a debug build at 175% on each of
   the 14 tabs in light and on Home in dark, and driven with real Alt
   presses (Alt, N; Alt+H, 1; Alt, H, F, F and a font's name).
-  Tests: `ribbon::keytips` and seven in `ribbon_view/tests.rs`. Left:
-  Excel's badges on the items of a menu opened by a KeyTip (zcel
-  underlines the menus' own letters, which are not Excel's keys);
+  Tests: `ribbon::keytips` and seven in `ribbon_view/tests.rs`.
+  Reviewed 2026-12-14: the badges go when another window takes the
+  keyboard (Alt+Tab, a click elsewhere) and when a dialog opens over
+  them, which before left them over it swallowing its letters; Alt
+  stays with Find and Replace while it has the keyboard; Alt+Enter,
+  Alt+Down and Alt+= keep their own meaning; the Home tab's menus
+  opened by a KeyTip carry Excel's letters, read from Excel over UI
+  Automation (`ribbon/letters.rs`; Alt, H, E, A is Clear All). Left:
+  Excel's letters for the other tabs' menus;
   the title bar's other badges (the search box, the file name);
   Excel's dark-theme badge was not looked at; most of what Excel
   leaves enabled during an entry beyond the clipboard and the fonts;
@@ -4877,8 +4908,25 @@ colour, radius or font size of its own.
   without asking and running while busy, `settings.txt` lost when not
   UTF-8, one more AutoRecover copy after turning it off, and F12. Left
   for others: the File tab still says `popup: Menu` (ribbon), and
-  Browse or Explorer opening a file a window has open still opens it
-  twice (`document.rs`).
+  ~~Browse or Explorer opening a file a window has open still opens it
+  twice (`document.rs`).~~ Done 2026-12-14: see below.
+  Update 2026-12-14 (branch `f2/focus-invariant`): one authority on the
+  keyboard (`workbook/keyboard.rs`), run once per frame before anything
+  is drawn, decides which part owns the keyboard and grants the screen
+  reader's focus to that part's first claim alone, so that two claims
+  in a frame cannot happen; `sync_backstage`, the focus half of
+  `sync_dock`, `settle_search` and `sync_menu_focus` are folded into it
+  (`docs/design.md` 10, 40). A model-based test
+  (`keyboard/tests.rs`, seed `0x5EED_F2F2_2026_1214`) drives random
+  clicks, SetFocus, Invoke, keys and sheet tabs and checks the owner
+  after each frame. A panic writes the unsaved changes to the recovery
+  copies (`recovery.rs`, 43). Every open of a file goes through
+  `document.rs` `open_file`, which brings forward the window that has
+  it (41). Save As: `foo.` is `foo.xlsx`, a path over 255 characters is
+  refused, and Ctrl+S in the view saves and closes it (42). Left: the
+  claim on a focused node is still possible in GPUI's terms where a
+  part's own focused element is current (not seen; a headless test
+  cannot build GPUI's tree), and nobody has listened with Narrator.
 
 ### F3. The grid
 
@@ -5106,12 +5154,28 @@ alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
 each checked against Excel; every calculation feature the later groups
 need has its API in `zcel_core`, tested without a window.
 
-- **M** GETPIVOTDATA: the value a PivotTable shows for a data field and
+- **M** ~~GETPIVOTDATA: the value a PivotTable shows for a data field and
   pairs of field and item, from the table's laid-out lines
   (`book/pivots.rs`), `#REF!` where the table does not show it, and
   recalculated when the table is refreshed or rearranged. Done when
   Excel's results for a corpus of tables (every layout, subtotals, grand
-  totals, grouped and calculated items, dates) match.
+  totals, grouped and calculated items, dates) match.~~ Done 2026-12-14:
+  both forms of the arguments (field and item pairs, and the older
+  `GETPIVOTDATA(table, "East Apple")`), over 1,032 cases Excel computed
+  on sixteen tables: compact, outline and tabular, subtotals and grand
+  totals on and off, one and two value fields across and down, a filter
+  set to one item and left open, numbers and dates as items. All agree.
+  The function is volatile, which is how it follows a refresh without a
+  dependency on the table; that is one recalculation of each such
+  formula for every change, and a dependency in `deps.rs` would be
+  better (decision of the functions lane, which leaves `deps.rs` to the
+  calculation lane). `formula::pivot_data_formula` writes the formula
+  for a value picked while typing, for 0.4-E; Excel's own text for it
+  cannot be read over COM, so it is checked only by finding the value
+  again. Left: tables with fields only across the top or with no field,
+  which zcel does not refresh, so their cases (134) could not be run;
+  grouped fields, calculated items, hidden items, values shown as a
+  share and fields with a caption were not compared with Excel.
 - **M** Data tables computed: a `TABLE(row_input, col_input)` block of
   one or two variables is filled by putting each input into its cell and
   recalculating its dependents, without changing the sheet; "Automatic
@@ -5139,14 +5203,79 @@ need has its API in `zcel_core`, tested without a window.
   Step In to a referenced cell's formula and Step Out, as Evaluate
   Formula shows them. Done when the steps for a set of formulas (nested
   IFs, lookups, arrays, names, errors) match those Excel's dialog shows.
-- **S** AMORDEGRC and AMORLINC. Done when Excel's values over every
-  basis, period and the coefficient bands match.
-- **S** BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
+- **S** ~~AMORDEGRC and AMORLINC. Done when Excel's values over every
+  basis, period and the coefficient bands match.~~ Done 2026-12-14: both
+  functions (`formula/eval/atp.rs`), matching all 5,671 cases Excel
+  computed (`function-cases/amor.txt`,
+  `amordegrc_and_amorlinc_agree_with_excel`): every basis, each period
+  of lives from two to ten years and past them, salvage values on each
+  side of every boundary, first periods of no days to several years, and
+  every error. Microsoft documents neither function's arithmetic, and
+  the published reimplementations (LibreOffice's, which says it differs)
+  do not match Excel, so the rules were found from Excel's results and
+  are written out in `amortization`: the coefficient goes by the life
+  rounded up to whole years (1.5 up to four, 2 for five and six, 2.5
+  beyond) and a life of two years or less is `#NUM!`; only the first
+  period's amount is rounded before it comes off the value; the last
+  two periods of the life take half each of what is left; an asset
+  bought on the last day of its first period depreciates a whole period
+  at once and its schedule ends a period sooner; salvage stops the
+  schedule at the first period that starts below it. The first period
+  is YEARFRAC's on the 30/360 bases; on bases 1 and 3 Excel counts 29
+  February as the 28th and divides by the length of the year of
+  purchase or by 365. Basis 2 is `#NUM!`. For a period between 0 and 1
+  Excel's AMORDEGRC returns whatever its previous call left in memory
+  (the last result, or a denormal number); zcel gives the first
+  period's amount, and those cases are not in the file. Found on the
+  way and fixed: YEARFRAC on basis 0 was a day short from the end of a
+  February to a 31st (30/360 where Excel has 31/360); 1,100 YEARFRAC
+  cases now agree (`function-cases/yearfrac.txt`).
+- **S** ~~BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
   Excel's values across orders 0 to 20 and arguments to 100, to the
-  digits Excel gets right.
-- **S** FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and ENCODEURL.
+  digits Excel gets right.~~ Done 2026-12-14: the four functions
+  (`formula/eval/bessel.rs`), agreeing with Excel to nine digits of the
+  result itself in all 7,748 cases Excel computed
+  (`function-cases/bessel.txt`, `bessel_functions_agree_with_excel`):
+  orders 0 to 20 at arguments from 1E-300 to 1E+300, orders up to ten
+  million, negative arguments, and every error and form of argument;
+  504 more cases at zeros of the functions agree to nine decimal
+  places (`bessel-zeros.txt`). Excel's own values are right to about
+  eight digits only (BESSELJ(0, 0) is 1.00000000283141), because it
+  uses the polynomial approximations of Abramowitz and Stegun with
+  recurrence over the order, so zcel uses the same method and
+  constants rather than a more accurate one: matching all of Excel's
+  digits, wrong ones included, is what keeps a workbook's comparisons
+  and rounded results the same. Three of Excel's coefficients differ
+  from the published ones and were found by fitting its results (one
+  repeated in BESSELJ of order 1 for arguments of 8 and more, which
+  leaves it right to about five digits there; one digit pair swapped
+  in BESSELJ of order 0; one digit in BESSELY of order 0). The limits
+  are Excel's too: an order below 0 or past 10,000,000 is `#NUM!`, the
+  order is cut to a whole number, BESSELJ and BESSELY are `#NUM!` from
+  an argument of about 134,217,728 (where Excel's SIN stops), BESSELI
+  from 710, a result that overflows on the way is `#NUM!` and one that
+  underflows is 0. Logical values are `#VALUE!`, a range of several
+  cells is `#VALUE!`, an array constant gives an array.
+- **S** ~~FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and ENCODEURL.
   Done when each matches Excel on its edge cases (negative numbers,
-  non-integers, empty and Unicode text).
+  non-integers, empty and Unicode text).~~ Done 2026-12-14: the five
+  functions (`formula/eval/atp.rs`, `math.rs`, `text.rs`), in the catalog
+  under Math & Trig and a new Web category, with their names in the
+  sixteen formula languages. Excel computed 309 cases
+  (`tools/oracle/windows/make-function-cases.ps1` over
+  `function-cases/math-small.txt`), and
+  `small_math_and_text_agree_with_excel` compares zcel with them. What
+  Excel does that its documentation does not say: FACTDOUBLE and
+  MULTINOMIAL refuse logical values and FACTDOUBLE a range of several
+  cells, as the Analysis ToolPak's functions do; FACTDOUBLE takes -1 as
+  0; MULTINOMIAL stops at a sum of 170; ECMA.CEILING is CEILING and
+  ISO.CEILING is CEILING.PRECISE; ENCODEURL encodes `~` and gives
+  `#VALUE!` past 32,766 characters. Excel's MULTINOMIAL is off in the
+  last digits (1259.999999999999 for 2, 3 and 4); zcel gives the whole
+  number. One case differs: ENCODEURL of a very small number, because
+  zcel turns a number into text as a cell shows it (`1.5E-10`) where
+  Excel writes `0.00000000015`, which is the same for `&` and every
+  text function and is outside this item.
 - **L** FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
   FORECAST.ETS.STAT: additive triple exponential smoothing with Excel's
   seasonality detection, aggregation of repeated dates and completion of
@@ -5155,6 +5284,35 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
+  Not done 2026-12-14; studied, and nothing shipped, because a forecast
+  that differs from Excel's is worse than `#NAME?`. What Excel was found
+  to do (cases in `tools/oracle/windows/function-cases/forecast-ets.txt`):
+  the seasonality argument 1 means detect and 0 none. Without
+  seasonality the level starts at the first value and the trend at the
+  least-squares slope of the values over their positions (for seven
+  points or more; a shorter series starts from another slope, which for
+  six points is that of the series with a seventh point put on the line
+  from the first value, and for four and five was not worked out). From
+  the second point, with e = y - (level + trend): level becomes level +
+  trend + alpha e, trend becomes trend + beta e. The forecast h steps
+  on is level + h trend; a target inside the history lies on that same
+  line run backwards, one between two steps is interpolated, one before
+  the first date is `#NUM!`. RMSE is the root of the squared errors over
+  the count of points (the first, with no error, counted), MAE the same
+  of the absolute errors, MASE that over the mean absolute step of the
+  values. With these, forecasts and both errors agree to all digits for
+  the short series tried once Excel's alpha and beta are given. Left:
+  how Excel chooses alpha, beta and gamma. They are not a minimum over a
+  fine grid: the values it reports are few (0.002, 0.1, 0.126, 0.25,
+  0.251, 0.5, 0.501, 0.751, 0.9, 0.998 for alpha; 0.001 and 0.099 for
+  beta; 0.001, 0.099, 0.125 for gamma, and 2.2E-16 without
+  seasonality), which looks like a few halvings between bounds from
+  fixed starts, and the search has to be reproduced step for step for
+  any digit to agree. Also left: the seasonal recursion and its start,
+  the detection of the season, the interval, SMAPE, the errors Excel
+  reported for a twenty-point series under detection (they did not
+  agree with the above though the trend did), and the handling of
+  dates, repeats and gaps.
 - **S** Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
@@ -5164,17 +5322,84 @@ need has its API in `zcel_core`, tested without a window.
   numbers. The engine part (the text) comes first. Done when every
   formula of the corpus written in R1C1 is what Excel's `FormulaR1C1`
   gives, and reads back to the same formula.
-- **M** Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
+- **M** ~~Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
   RIGHTB, FINDB, SEARCHB and REPLACEB, with the byte rule following the
   default editing language as Excel's does. Done when Excel's results in
   English match, and the double-byte results are checked on an Excel
-  with a Japanese editing language or recorded as unchecked.
-- **M** BAHTTEXT, the ten Thai functions (THAIDIGIT, THAIYEAR,
+  with a Japanese editing language or recorded as unchecked.~~ Done
+  2026-12-14 for Excel in English: ten functions
+  (`formula/eval/dbcs.rs`), agreeing with 857 of the 859 cases Excel
+  computed (`function-cases/double-byte.txt`,
+  `double_byte_text_functions_agree_with_excel`). What Excel in English
+  does: ASC and DBCS return their text unchanged, full-width and
+  half-width alike; PHONETIC is `#N/A` for every reference; JIS is not
+  a function (`#NAME?`), so zcel has none; LEFTB and RIGHTB count whole
+  characters, and LENB, MIDB, REPLACEB, FINDB and SEARCHB count UTF-16
+  code units, so a character outside the Basic Multilingual Plane is
+  two in them (LENB of an emoji is 2 where LEN is 1) and MIDB can cut
+  one in half, which shows as U+FFFD. FINDB finds empty text just past
+  the end and SEARCHB does not; a position or count of 2,147,483,648
+  or more is `#VALUE!` in MIDB and REPLACEB. The two cases that differ:
+  Excel refuses to enter PHONETIC with a constant instead of a
+  reference, and zcel enters it and shows `#N/A`. Left: the
+  double-byte behaviour (two bytes for a full-width character, width
+  conversion in ASC, DBCS and JIS, furigana from PHONETIC) is not
+  built and not checked: it needs an Excel whose default language is
+  Japanese, Chinese or Korean, which this machine's is not, and zcel
+  has no such setting yet.
+- **M** ~~BAHTTEXT, the ten Thai functions (THAIDIGIT, THAIYEAR,
   ROUNDBAHTUP and the others) and USDOLLAR. Done when they match the
-  values Excel gives.
-- **M** FILTERXML: an XPath 1.0 subset (paths, predicates, attributes,
+  values Excel gives.~~ Done 2026-12-14 (`formula/eval/thai.rs`,
+  `text.rs`), agreeing with all 835 cases Excel computed
+  (`function-cases/thai.txt`,
+  `baht_text_and_us_dollar_agree_with_excel`). BAHTTEXT: 503 cases,
+  every number to 130, each power of ten and the numbers around it up
+  to 1E+300, random amounts, and the halves of a satang; Excel reads
+  the number from its 15 significant digits, rounds halves of a satang
+  up, says "million" once for every six digits, and writes the last
+  1 of any number that has something before it as "et", across the
+  millions too. USDOLLAR is DOLLAR. The ten Thai functions
+  (THAIDAYOFWEEK, THAIDIGIT, THAIMONTHOFYEAR, THAINUMSOUND,
+  THAINUMSTRING, THAISTRINGLENGTH, THAIYEAR, ISTHAIDIGIT, ROUNDBAHTDOWN,
+  ROUNDBAHTUP) take one argument and are `#VALUE!` in Excel 365 for
+  every argument tried (an error in the argument comes through, and
+  ranges and arrays give one `#VALUE!` each); zcel does the same, on
+  the ground that a workbook should show what Excel shows. Whether an
+  Excel set up for Thai computes them was not checked: this machine's
+  is not. Found on the way and fixed in DOLLAR and FIXED: digits past
+  the fifteenth are zeros, as Excel writes them, where zcel wrote the
+  binary value's (`DOLLAR(1E+22)`); a result past 255 characters is
+  `#VALUE!`; DOLLAR with its second argument left empty has no
+  decimals; and a negative amount that rounds to zero keeps its
+  parentheses.
+- **M** ~~FILTERXML: an XPath 1.0 subset (paths, predicates, attributes,
   text) over XML text, spilling its results. Done when the queries of
-  Microsoft's examples and a set of others match Excel's results.
+  Microsoft's examples and a set of others match Excel's results.~~ Done
+  2026-12-14, and not as a subset: all of XPath 1.0 (every axis, node
+  test, operator and the 27 functions of the core library) over an XML
+  reader of zcel's own (`formula/eval/xml.rs`, `xpath.rs`; no crate
+  was added). Excel computed 1,256 cases
+  (`function-cases/filterxml.txt`, `filterxml-more.txt`,
+  `filterxml_agrees_with_excel`): queries of every kind over five
+  documents, 87 documents well formed and not, and the reading of some
+  130 node texts; zcel agrees on all but 30, which are all one thing (below). What was
+  learned of Excel, which uses MSXML: a node gives its own text, not
+  its descendants', each piece with its ends trimmed, and `#VALUE!`
+  where that is empty or the node is text, a comment or an
+  instruction; the text is then read as if typed into a cell (numbers,
+  dates, percentages, TRUE), except formulas and errors, which stay
+  text; a result that is not a node-set, an empty one, text that is
+  not XML and a document type declaration are `#VALUE!`; a name test
+  compares the name as written, so `/b` finds `<b xmlns="u">`; white
+  space between markup is no node but counts in string values;
+  `number('- 5')` is -5; `6div3` is an error. Left: the 30 cases are
+  texts Excel reads as a number, date or time and zcel's reading of
+  typed text (`CellValue::parse_input_in`, outside this lane) does
+  not: fractions (`3 1/2`), times past 24 hours or with one part
+  (`25:00:00`, `3:`, `12 PM`), negatives in parentheses, `%5`, `- 5`,
+  `1,0000`, the euro sign, dates with month names or year first with
+  slashes, `2/29/1900`, the `T` form, and Arabic-Indic digits. They
+  are listed in the test, which fails when one starts to agree.
 
 ### 0.4-B. Stop the data loss the survey found
 
@@ -5465,12 +5690,24 @@ Names groups runs; none is shown disabled.
   Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
-- **M** Fill Up, Left, Across Worksheets, Series and Justify, and custom
-  lists: the Series dialog (rows or columns, linear, growth, dates by
-  day, weekday, month or year, trend, step and stop value), Justify
-  joining and splitting text over a column's width, and the custom lists
-  edited and kept in the settings. Done when Excel's fills of the same
+- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series~~ and Justify, ~~and
+  custom lists: the Series dialog (rows or columns, linear, growth, dates
+  by day, weekday, month or year, trend, step and stop value)~~, Justify
+  joining and splitting text over a column's width, ~~and the custom lists
+  edited and kept in the settings~~. Done when Excel's fills of the same
   sources, from `Range.DataSeries` and `FillUp` and the rest, match.
+  Done 2026-12-14, but for Across Worksheets and Justify: Fill Up and
+  Fill Left; the Series dialog (`workbook/series_dialog.rs`) over
+  `zcel_core::series`, whose values are Excel's for the cases of
+  `tools/oracle/windows/series-cases.txt`
+  (`crates/zcel_core/tests/series_oracle.rs`); and the Custom Lists
+  dialog (Options > Advanced > Edit Custom Lists,
+  `workbook/custom_lists.rs`), its lists kept as `custom-lists` in
+  `settings.txt` and followed by the fill handle and AutoFill in every
+  window. Import takes typed text only, a list to each column or row, and
+  asks which when the cells are several of both, as Excel does.
+  Left: Across Worksheets needs several sheets selected, which zcel has
+  not; Justify needs text measured by the grid and split by words.
 - **M** Insert Function and Function Arguments: the dialog listing
   functions by category with search, and the arguments dialog showing
   each argument's value and the result as it is typed; the Function

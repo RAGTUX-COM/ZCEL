@@ -134,6 +134,15 @@ pub fn series_values(
         _ => step < 0.,
     };
     let mut out = vec![start];
+    // A series that stays where it is never comes to its stop value: one
+    // cell is not continued to the sheet's edge, as Excel does not.
+    let still = match choices.kind {
+        SeriesKind::Growth => step.abs() == 1. || start == 0.,
+        _ => step == 0.,
+    };
+    if cells.len() == 1 && still {
+        return Some(out);
+    }
     for n in 1..len {
         let Some(v) = value(n as f64) else { break };
         if !v.is_finite() {
@@ -253,5 +262,28 @@ pub fn series_opening(book: &Book, sheet: SheetId, selection: CellRange) -> Seri
         rows,
         kind: SeriesKind::Date(unit),
         step,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_series_that_does_not_move_stays_in_its_cell() {
+        // Range.DataSeries on one cell with a stop value: Excel fills
+        // nothing for a growth step of 1 and refuses a linear step of 0.
+        let one = |kind, step| {
+            let choices = SeriesChoices {
+                kind,
+                step,
+                stop: Some(5.),
+                trend: false,
+            };
+            series_values(&[Some(1.)], &choices, 1_048_576, DateSystem::From1900)
+        };
+        assert_eq!(one(SeriesKind::Linear, 0.), Some(vec![1.]));
+        assert_eq!(one(SeriesKind::Growth, 1.), Some(vec![1.]));
+        assert_eq!(one(SeriesKind::Linear, 1.), Some(vec![1., 2., 3., 4., 5.]));
     }
 }

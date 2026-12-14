@@ -1,13 +1,16 @@
 //! The dialogs of everyday editing (Series and the ones that follow it)
 //! share one place in the window: one of them is open at a time, they
 //! have one focus handle and one text target, and each draws its own
-//! panel from its own file.
+//! panel from its own file. One can open over another dialog, as Custom
+//! Lists does over Options and Sort, and gives that the keyboard back.
 
-use gpui::{Context, Div, FocusHandle, Stateful, Window, div, prelude::*};
+use std::cell::Cell;
+
+use gpui::{Context, Div, FocusHandle, ScrollHandle, Stateful, Window, div, point, prelude::*, px};
 use zcel_core::TextBuffer;
 
 use super::text_input::TextTarget;
-use super::{Workbook, custom_lists, dialog, series_dialog};
+use super::{Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, series_dialog};
 
 /// The dialog that is open.
 pub(super) enum Form {
@@ -18,6 +21,12 @@ pub(super) enum Form {
 pub(super) struct FormsUi {
     pub(super) dialog: Option<Form>,
     pub(super) focus: FocusHandle,
+    /// What had the keyboard before, when the dialog opened over another.
+    under: Option<FocusHandle>,
+    /// How far the dialog's text box of several lines is scrolled, and
+    /// the line its caret was on when it last moved.
+    pub(super) scroll: ScrollHandle,
+    caret_line: Cell<usize>,
 }
 
 impl FormsUi {
@@ -25,6 +34,9 @@ impl FormsUi {
         Self {
             dialog: None,
             focus: cx.focus_handle(),
+            under: None,
+            scroll: ScrollHandle::new(),
+            caret_line: Cell::new(0),
         }
     }
 
@@ -42,6 +54,28 @@ impl FormsUi {
             Form::CustomLists(d) => d.buffer_ref(),
         }
     }
+
+    /// Whether the field typing goes to holds several lines.
+    pub(super) fn lines_active(&self) -> bool {
+        match &self.dialog {
+            Some(Form::CustomLists(d)) => d.in_lines(),
+            _ => false,
+        }
+    }
+
+    /// Scrolls the text box of several lines, `shown` of which fit, to
+    /// `line`, when the caret has come to it since the last frame.
+    pub(super) fn show_line(&self, line: usize, shown: usize) {
+        if self.caret_line.replace(line) == line {
+            return;
+        }
+        let top = (-f32::from(self.scroll.offset().y) / LINE_H).ceil() as usize;
+        let first = top.clamp((line + 1).saturating_sub(shown), line);
+        if first != top {
+            self.scroll
+                .set_offset(point(px(0.), px(-(first as f32) * LINE_H)));
+        }
+    }
 }
 
 impl Workbook {
@@ -52,18 +86,46 @@ impl Workbook {
             cx.notify();
             return;
         }
+        self.show_form(form, None, window, cx);
+    }
+
+    /// Opens `form` over the dialog that has the keyboard, which has it
+    /// back when the form closes.
+    pub(super) fn open_form_over(
+        &mut self,
+        form: Form,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let under = window.focused(cx);
+        self.show_form(form, under, window, cx);
+    }
+
+    fn show_form(
+        &mut self,
+        form: Form,
+        under: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.forms.dialog = Some(form);
+        self.forms.under = under;
+        self.dialog_keys.enter_field();
         window.focus(&self.forms.focus, cx);
         cx.notify();
     }
 
     pub(super) fn close_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.forms.dialog = None;
-        window.focus(&self.focus, cx);
+        self.dialog_keys.enter_field();
+        let under = self.forms.under.take();
+        window.focus(under.as_ref().unwrap_or(&self.focus), cx);
         cx.notify();
     }
 
     /// The frame of a form: the shared dialog panel with the forms' focus.
+    /// In a text box of several lines Enter breaks the line and Up and
+    /// Down go from line to line, before the form's own keys.
     pub(super) fn form_panel(
         &self,
         title: &'static str,
@@ -71,9 +133,33 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        fn in_lines(
+            this: &mut Workbook,
+            cx: &mut Context<Workbook>,
+            f: impl FnOnce(&mut TextBuffer),
+        ) {
+            if this.forms.lines_active() && !this.dialog_keys.on_control() {
+                this.edit_text_of(TextTarget::Form, cx, f);
+            } else {
+                cx.propagate();
+            }
+        }
         dialog::panel(title, width, self.bar_height() + 24., window, cx)
             .key_context("FormDialog")
             .track_focus(&self.forms.focus)
+            .on_action(
+                cx.listener(|this, _: &Confirm, _, cx| in_lines(this, cx, |b| b.insert("\n"))),
+            )
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                in_lines(this, cx, |b| {
+                    b.move_line(true, false);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                in_lines(this, cx, |b| {
+                    b.move_line(false, false);
+                });
+            }))
     }
 
     pub(super) fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {

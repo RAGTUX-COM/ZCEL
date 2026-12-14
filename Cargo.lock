@@ -7122,6 +7122,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "raw-window-handle",
+ "same-file",
  "sys-locale",
  "windows-registry",
  "windows-sys 0.61.2",

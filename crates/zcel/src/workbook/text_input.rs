@@ -843,6 +843,9 @@ impl Workbook {
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
                 TextTarget::Note => text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"),
+                TextTarget::Form if this.forms.lines_active() => {
+                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+                }
                 _ => text.lines().next().unwrap_or_default().to_owned(),
             };
             this.edit_text_of(target, cx, |b| b.insert(&text));
@@ -850,7 +853,8 @@ impl Workbook {
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if target == TextTarget::Note {
+            if target == TextTarget::Note || target == TextTarget::Form && this.forms.lines_active()
+            {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))

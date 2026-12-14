@@ -23,7 +23,8 @@ and their files can rely on.
   - settings and environment overrides: the settings kept in
     `settings.txt` in the configuration directory, `formula-language`
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
-    `dark`: File > Office Theme's Use system setting, White and Black);
+    `dark`: File > Office Theme's Use system setting, White and Black) and
+    `custom-lists` (the lists of the Custom Lists dialog) among them;
     `ZCEL_APPEARANCE` (`system`, `light`, `dark`, or `contrast` for
     Windows' Night sky contrast palette), `ZCEL_REDUCE_MOTION` (`1` or
     `0`), `ZCEL_AUTOSAVE_SECS`, `ZCEL_CALC_THREADS`, `ZCEL_CONFIG_DIR`,
@@ -68,6 +69,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Custom lists: Options > Advanced > Edit Custom Lists has Excel's dialog,
+  with the built-in days and months, your own lists typed a line to an
+  entry, and Import from cells. Fills step through them; they are kept in
+  zcel's settings (`custom-lists`).
 - Fill Up, Fill Left and Fill > Series. The Series dialog is Excel's:
   series in rows or columns; linear, growth, date (by day, weekday,
   month or year) or AutoFill; a step and a stop value; Trend, which
@@ -471,6 +476,27 @@ ordinary code changes meet the optimised build before a tag.
   in one font leave plain text in that font, as Excel stores it; the
   edit is one undo step. A number keeps no runs. A formula's entry still
   formats the whole cell.
+- AMORDEGRC and AMORLINC, the French depreciation functions, computed
+  as Excel computes them on every basis.
+- BESSELJ, BESSELY, BESSELI and BESSELK, by the approximations Excel
+  uses, so that they give Excel's digits (about eight of them are
+  right in both).
+- The double-byte text functions ASC, DBCS, PHONETIC, LENB, LEFTB,
+  RIGHTB, MIDB, REPLACEB, FINDB and SEARCHB, as Excel computes them
+  where no double-byte language is the default.
+- BAHTTEXT, which writes an amount in Thai words, and USDOLLAR. The ten
+  Thai functions (THAIDIGIT, THAIYEAR, ROUNDBAHTUP and the others) are
+  known and give `#VALUE!`, as they do in Excel 365.
+- GETPIVOTDATA, in both forms of its arguments: the value a PivotTable
+  shows for a value field and items of its fields, `#REF!` where the
+  table does not show it, following a refresh. The engine can also write
+  the formula for a value of a PivotTable, for picking one while typing.
+- FILTERXML, with all of XPath 1.0: the nodes an expression selects from
+  XML text, spilled down a column, each read as Excel reads it.
+- The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
+  ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
+  for the code points Unicode sets aside as noncharacters, as Excel
+  does.
 
 - Find and Replace is Excel's dialog. Ctrl+F and Ctrl+H open a dialog
   with the Find and Replace tabs in place of the bar under the formula
@@ -495,9 +521,54 @@ ordinary code changes meet the optimised build before a tag.
   choices.
 - The questions zcel asks in its window are drawn as Excel's message
   box on the dialogs' frame.
+- The ribbon's Recommended Charts and the Charts group's launcher open
+  the Insert Chart dialog, and Chart Design's Change Chart Type opens it
+  as Change Chart Type, changing the selected chart. Field Settings on a
+  PivotTable's value opens Value Field Settings.
+- The Home tab's menus opened by a KeyTip use Excel's letters (Alt, H,
+  E, A is Clear All).
+- During a cell entry, Clear, Find & Select, Format and Switch Windows
+  stay enabled, as in Excel, with their menus narrowed to what Excel
+  keeps (Find, Replace, Format Cells on its Font page).
 
 ### Fixed
 
+- A screen reader is told of one focus at a time: one part of the
+  window (the question box, a dialog, the backstage view, a menu, a
+  task pane, the search box, the Name Box, the ribbon, the title bar,
+  the formula bar or the grid) owns the keyboard in each frame, and
+  only it may claim the reader's focus. Debug builds no longer panic
+  with two claims after a title-bar button under the backstage view, a
+  click on the grid behind PivotTable Fields, a pane's ring after a
+  click on a cell or a sheet tab, a SetFocus on a pane's control while
+  the grid had the keys, a SetFocus on the window under a dialog, or a
+  menu closing over the backstage view. A press of a control behind a
+  dialog now waits, as one behind the backstage view did.
+- A crash no longer loses unsaved work: each window's changes, as last
+  drawn, are written to its recovery copy before the process ends
+  (with AutoRecover on), and the next launch opens them.
+- A file a window has open is not opened a second time through Browse,
+  the Open dialog, the command line, Explorer or a drop, however its
+  path is spelt (case, `.` and `..`, a mapped drive or its UNC path, a
+  symbolic link): the window comes forward, and asks, as Excel does,
+  before reading the file again over unsaved changes.
+- Save As names a file `foo.xlsx` for `foo.`, where it wrote
+  `foo..xlsx`, and refuses a path longer than Excel saves to (255
+  characters) rather than writing it. Ctrl+S in the backstage view
+  saves and closes the view, as Excel does.
+- zcel no longer comes close to running out of stack while drawing its
+  first frame on Windows (a debug build used 864 KB of 1 MB); the main
+  thread now has 8 MB, as on macOS and Linux.
+- The ribbon is laid out once per tab and width rather than four times a
+  frame.
+- Something pasted, or brought back by Undo or Redo, no longer selects
+  its contextual tab; Excel stays on the tab it was on.
+- The KeyTips go away when another window takes the keyboard or a dialog
+  opens over them; before, they stayed and swallowed the dialog's keys.
+  Alt in Find and Replace no longer shows them.
+- Borders' button did nothing until a border was chosen from its menu,
+  and then still nothing; it now applies the border last chosen and is
+  disabled before.
 - Calculation Options keeps Maximum Iterations and Maximum Change
   enabled while iteration is off, as Excel does.
 - Protect Sheet's list of allowances scrolls to the checkbox the
@@ -506,6 +577,15 @@ ordinary code changes meet the optimised build before a tag.
   move by.
 - Sparkline Options scrolls where the window is too short for it, so OK
   and Cancel stay in reach.
+- `CELL("prefix")` gives `\` for Fill-aligned text only, `^` for text
+  centred across a selection too, `'` for justified and distributed
+  text, and nothing for text a formula made, as Excel does.
+- DOLLAR and FIXED write zeros past a number's fifteenth digit, as
+  Excel does, and give `#VALUE!` for a result longer than 255
+  characters. `DOLLAR(n,)` has no decimals, and a negative amount that
+  rounds to zero is still in parentheses.
+- YEARFRAC on basis 0 counts from the end of a February to a 31st as
+  Excel does (31 days from 28 February to 31 March, not 30).
 - A `settings.txt` edited by hand keeps its settings: a byte that is no
   UTF-8 (a comment saved in the system's code page) made zcel read the
   file as empty, and the next setting chosen wrote it again with that

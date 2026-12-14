@@ -1100,3 +1100,453 @@ fn keytips_work_while_a_cell_is_edited_and_leave_the_entry_going(cx: &mut TestAp
     assert_eq!(all(Role::TabPanel)[0].label, "Insert");
     assert!(editing(&wb, vcx));
 }
+
+/// The stack the window is drawn on in `the_window_draws_on_a_small_stack`:
+/// half of the 1 MB Windows gave zcel's main thread before `build.rs` set
+/// it to 8 MB. An unoptimised first frame used 860 KB of that 1 MB until
+/// `Workbook::render` and the ribbon's `control_el` were split into
+/// functions of their own (about 310 KB after); the test is there so
+/// that such growth fails here, not at a user's start-up. Test threads
+/// have 2 MB, which hid it before.
+const SMALL_STACK: usize = 512 * 1024;
+
+/// Draws every tab of the ribbon, the contextual ones too, a folded
+/// group's popup, the KeyTips, the backstage view, a dialog and a task
+/// pane, on a thread with `SMALL_STACK`. Overflowing it aborts the test
+/// binary, which fails the run as surely as an assertion.
+#[test]
+fn the_window_draws_on_a_small_stack() {
+    let drawn = std::thread::Builder::new()
+        .name("small stack".into())
+        .stack_size(SMALL_STACK)
+        .spawn(|| {
+            let mut cx = TestAppContext::single();
+            draw_everything(&mut cx);
+            cx.quit();
+        })
+        .unwrap()
+        .join();
+    assert!(drawn.is_ok(), "drawing on a small stack panicked");
+}
+
+fn draw_everything(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let tabs: Vec<(&'static str, &'static str)> =
+        content::TABS.iter().map(|t| (t.id, t.label)).collect();
+    wb.update(vcx, |wb, cx| {
+        use crate::ribbon::model::Context as C;
+        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    for (id, label) in tabs {
+        wb.update(vcx, |wb, cx| {
+            wb.ribbon.tabs.select(id);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(find(Role::TabPanel, label).label, label, "{id} was drawn");
+    }
+    // The KeyTips of Home's commands.
+    wb.update(vcx, |wb, cx| {
+        wb.ribbon.tabs.select("home");
+        wb.ribbon.keys = Some(Item::Tab("home"));
+        wb.ribbon.tips = Some(KeyTips::at(Level::Commands));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // A folded group's popup, in a narrow window.
+    vcx.simulate_resize(size(px(640.), px(800.)));
+    vcx.run_until_parked();
+    wb.update(vcx, |wb, cx| {
+        wb.ribbon.keys = None;
+        wb.ribbon.tips = None;
+        cx.notify();
+    });
+    let folded = wb.update_in(vcx, |wb, window, cx| {
+        let frame = wb.ribbon_frame(window, cx);
+        frame
+            .tab
+            .groups
+            .iter()
+            .zip(&frame.layout.groups)
+            .find(|(_, l)| l.stage == Stage::Folded)
+            .map(|(g, _)| g.id)
+            .expect("a group folds at 640 px")
+    });
+    press(&wb, vcx, Item::Folded(folded), Half::Main);
+    assert!(wb.read_with(vcx, |wb, _| wb.ribbon.folded == Some(folded)));
+    vcx.simulate_resize(size(px(1900.), px(800.)));
+    vcx.run_until_parked();
+    // A task pane, the backstage view, then a dialog over the ribbon.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.open_task_pane(super::super::task_pane::PaneId::Comments, window, cx);
+    });
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, window, cx| wb.toggle_backstage(window, cx));
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage_open()));
+    wb.update_in(vcx, |wb, window, cx| wb.toggle_backstage(window, cx));
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, window, cx| wb.open_format_cells(window, cx));
+    vcx.run_until_parked();
+    assert!(
+        wb.read_with(vcx, |wb, _| wb.is_modal()),
+        "Format Cells is open"
+    );
+}
+
+/// The fold of the selected tab, as fitted for the last frame.
+fn fitted(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Rc<Layout> {
+    wb.read_with(vcx, |wb, _| wb.ribbon.fitted.borrow().clone().unwrap().2)
+}
+
+#[gpui::test]
+fn the_tab_is_fitted_once_until_the_tab_or_the_width_changes(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let first = fitted(&wb, vcx);
+    // Another frame, the selection moved: the same fold.
+    wb.update(vcx, |wb, cx| {
+        wb.state.arrow(zcel_core::Direction::Down, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(Rc::ptr_eq(&first, &fitted(&wb, vcx)));
+    // The popups and the badges drew from the frame the ribbon drew.
+    let drawn = wb.read_with(vcx, |wb, _| wb.ribbon.drawn.clone().unwrap());
+    assert!(Rc::ptr_eq(&first, &drawn.layout));
+    // A narrower window, or another tab, is fitted again.
+    vcx.simulate_resize(size(px(900.), px(800.)));
+    vcx.run_until_parked();
+    let narrow = fitted(&wb, vcx);
+    assert!(!Rc::ptr_eq(&first, &narrow));
+    assert!(narrow.width < first.width);
+    press(&wb, vcx, Item::Tab("insert"), Half::Main);
+    assert!(!Rc::ptr_eq(&narrow, &fitted(&wb, vcx)));
+}
+
+#[gpui::test]
+fn a_table_brought_back_by_undo_or_redo_is_offered_not_selected(cx: &mut TestAppContext) {
+    use zcel_core::{CellRange, CellRef};
+    let (wb, vcx) = open(cx, 2400.);
+    let selected = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        all(Role::TabPanel)[0].label.to_string()
+    };
+    wb.update(vcx, |wb, cx| {
+        let range = CellRange::new(CellRef::new(0, 0), CellRef::new(3, 2));
+        wb.state.insert_table(range, true).unwrap();
+        cx.notify();
+    });
+    assert_eq!(selected(vcx), "Table Design");
+    press(&wb, vcx, Item::Tab("home"), Half::Main);
+    // Undo takes the table away, Redo brings it back: Home stays, as
+    // Excel stays where it was when Undo brings back a chart it cut.
+    vcx.dispatch_action(super::super::Undo);
+    assert_eq!(selected(vcx), "Home");
+    vcx.dispatch_action(super::super::Redo);
+    assert_eq!(selected(vcx), "Home");
+    assert_eq!(find(Role::Tab, "Table Design").selected, Some(false));
+}
+
+#[gpui::test]
+fn a_dialog_or_another_window_takes_the_keyboard_and_the_badges(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let held = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            wb.ribbon.keys.is_some() || wb.ribbon.tips.is_some()
+        })
+    };
+    vcx.simulate_keystrokes("f10");
+    assert!(held(&wb, vcx), "F10 shows the badges");
+    // A dialog opens while they show, as a notice does: its keys are its own.
+    wb.update_in(vcx, |wb, window, cx| wb.open_format_cells(window, cx));
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.is_modal()));
+    assert!(!held(&wb, vcx));
+    assert!(badges(&wb, vcx).is_empty());
+}
+
+#[gpui::test]
+fn the_badges_go_when_the_window_loses_the_keyboard(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("f10 h");
+    assert!(!badges(&wb, vcx).is_empty(), "Home's badges show");
+    vcx.deactivate_window();
+    vcx.run_until_parked();
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
+}
+
+#[gpui::test]
+fn a_menu_a_keytip_opens_takes_excels_letters(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
+    assert!(bold(&wb, vcx));
+    // Alt, H, E opens Clear; A is Clear All there, as in Excel (the
+    // menu's own choice gave A to Clear Comments and Notes).
+    vcx.simulate_keystrokes("alt-h e");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.editing.clear")));
+    vcx.simulate_keystrokes("a");
+    vcx.run_until_parked();
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert!(!bold(&wb, vcx), "Clear All took the bold away");
+}
+
+#[gpui::test]
+fn alt_with_enter_or_down_keeps_its_own_meaning(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let text = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            wb.state.editor().map(|e| e.buffer.text().to_string())
+        })
+    };
+    vcx.simulate_input("a");
+    vcx.run_until_parked();
+    // Alt+Enter breaks the line of the entry; no badge shows.
+    vcx.simulate_keystrokes("alt-enter");
+    vcx.simulate_input("b");
+    vcx.run_until_parked();
+    assert_eq!(text(&wb, vcx), Some("a\nb".to_string()));
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
+    vcx.simulate_keystrokes("enter");
+    // Alt+Down and Alt+= leave the ribbon alone too.
+    for keys in ["alt-down", "alt-="] {
+        vcx.simulate_keystrokes(keys);
+        vcx.run_until_parked();
+        assert!(badges(&wb, vcx).is_empty(), "{keys}");
+        assert!(
+            !wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()),
+            "{keys}"
+        );
+        vcx.simulate_keystrokes("escape");
+    }
+}
+
+#[gpui::test]
+fn borders_runs_the_border_last_chosen_and_nothing_before(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 2400.);
+    // Nothing chosen yet: the command half reads as disabled, as it does
+    // nothing, and its arrow opens.
+    let main = || {
+        all(Role::Button)
+            .into_iter()
+            .find(|n| n.label == "Borders")
+            .expect("the Borders button")
+    };
+    vcx.run_until_parked();
+    assert!(main().disabled, "nothing to run yet");
+    press(&wb, vcx, Item::Control("home.font.borders"), Half::Arrow);
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.borders")));
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.close_menu(cx);
+        wb.ribbon_chose(
+            Some("home.font.borders"),
+            &crate::workbook::styling::AllBorders,
+        );
+        window.refresh();
+    });
+    vcx.run_until_parked();
+    assert!(!main().disabled);
+    press(&wb, vcx, Item::Control("home.font.borders"), Half::Main);
+    let top = wb.read_with(vcx, |wb, _| {
+        wb.state.style_at(wb.state.active()).borders.top
+    });
+    assert!(top.is_some(), "All Borders ran");
+}
+
+/// Read from Excel 365: with A1 bold and A2 not, A1:A2 selected shows
+/// Bold on with A1 active and off with A2 active; the font, size, number
+/// format and alignment likewise follow the active cell, none blank.
+#[gpui::test]
+fn the_ribbon_follows_the_active_cell_the_selection_and_undo(cx: &mut TestAppContext) {
+    use zcel_core::CellRef;
+    let (wb, vcx) = open(cx, 2400.);
+    let bold_shown = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        find(Role::Button, "Bold").toggled == Some(Toggled::True)
+    };
+    press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
+    assert!(bold_shown(vcx));
+    // A1:A2 with A1 active, then with A2 active.
+    wb.update(vcx, |wb, cx| {
+        wb.state.select(CellRef::new(1, 0), true);
+        cx.notify();
+    });
+    assert!(bold_shown(vcx), "A1 active");
+    wb.update(vcx, |wb, cx| {
+        wb.state.select(CellRef::new(1, 0), false);
+        wb.state.select(CellRef::new(0, 0), true);
+        cx.notify();
+    });
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb.state.active()),
+        CellRef::new(1, 0)
+    );
+    assert!(!bold_shown(vcx), "A2 active");
+    // Undo takes the bold off A1, and the button follows.
+    wb.update(vcx, |wb, cx| {
+        wb.state.select(CellRef::new(0, 0), false);
+        cx.notify();
+    });
+    assert!(bold_shown(vcx));
+    vcx.dispatch_action(crate::workbook::Undo);
+    assert!(!bold_shown(vcx), "after Undo");
+}
+
+/// The actions of `items` that can be chosen, submenus included.
+fn menu_actions(items: Vec<gpui::MenuItem>, out: &mut Vec<Box<dyn gpui::Action>>) {
+    for item in items {
+        match item {
+            gpui::MenuItem::Action {
+                action, disabled, ..
+            } if !disabled => out.push(action),
+            gpui::MenuItem::Submenu(menu) if !menu.disabled => menu_actions(menu.items, out),
+            _ => {}
+        }
+    }
+}
+
+/// Puts away whatever a command opened: menus, dialogs, panes. Whether
+/// a dialog stayed.
+fn put_away(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> bool {
+    for _ in 0..4 {
+        vcx.simulate_keystrokes("escape");
+    }
+    wb.update(vcx, |wb, cx| wb.close_menu(cx));
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| wb.is_modal())
+}
+
+/// Every enabled command of every tab, and every item of every menu the
+/// ribbon opens, run on a sheet with data, a table, a chart and
+/// sparklines, the contextual tabs shown: none panics. Found by walking
+/// zcel over UI Automation, kept here so it stays so.
+#[gpui::test]
+fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
+    use zcel_core::chart::ChartType;
+    use zcel_core::{CellRef, SparklineKind};
+    let (wb, vcx) = open(cx, 2400.);
+    wb.update(vcx, |wb, cx| {
+        let s = &mut wb.state;
+        for (r, row) in [
+            ["Region", "Q1", "Q2"],
+            ["North", "3", "4"],
+            ["South", "5", "1"],
+            ["East", "2", "6"],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for (c, v) in row.iter().enumerate() {
+                s.set_cell(CellRef::new(r as u32, c as u32), v).unwrap();
+            }
+        }
+        s.select(CellRef::new(0, 0), false);
+        s.select(CellRef::new(3, 2), true);
+        s.insert_chart(ChartType::Column).unwrap();
+        s.select(CellRef::new(1, 1), false);
+        s.select(CellRef::new(3, 2), true);
+        let _ = s.insert_sparklines(SparklineKind::Line);
+        s.select(CellRef::new(1, 1), false);
+        use crate::ribbon::model::Context as C;
+        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // Commands that leave the window or the app, or ask the system.
+    let skipped = |name: &str| {
+        [
+            "Quit",
+            "CloseWindow",
+            "NewWindow",
+            "Open",
+            "SaveAs",
+            "Save",
+            "Print",
+            "Share",
+            "Export",
+        ]
+        .iter()
+        .any(|s| name.ends_with(&format!("::{s}")))
+    };
+    let mut ran = 0;
+    let mut stayed: Vec<String> = Vec::new();
+    for tab in content::TABS {
+        for group in tab.groups {
+            for control in group.controls.iter().chain(group.launcher.as_ref()) {
+                let facts = wb.read_with(vcx, |wb, _| wb.ribbon_facts());
+                let state = control.state_in(&facts);
+                wb.update(vcx, |wb, cx| {
+                    wb.ribbon.tabs.select(tab.id);
+                    cx.notify();
+                });
+                vcx.run_until_parked();
+                if let Run::Action(action) = control.run
+                    && state.enabled
+                    && !skipped(action(&facts).name())
+                {
+                    let item = if group.launcher.as_ref().is_some_and(|l| l.id == control.id) {
+                        Item::Launcher(group.id)
+                    } else {
+                        Item::Control(control.id)
+                    };
+                    press(&wb, vcx, item, Half::Main);
+                    ran += 1;
+                    if put_away(&wb, vcx) {
+                        stayed.push(control.id.to_string());
+                    }
+                }
+                let menu = match control.kind {
+                    Kind::Split { menu } | Kind::Dropdown { menu } | Kind::Combo { menu, .. } => {
+                        menu
+                    }
+                    _ => continue,
+                };
+                let mut actions = Vec::new();
+                menu_actions(menu(&facts), &mut actions);
+                for action in actions {
+                    if skipped(action.name()) {
+                        continue;
+                    }
+                    let name = action.name().to_string();
+                    wb.update_in(vcx, |wb, window, cx| {
+                        window.focus(&wb.focus, cx);
+                        window.dispatch_action(action, cx);
+                    });
+                    vcx.run_until_parked();
+                    ran += 1;
+                    if put_away(&wb, vcx) {
+                        stayed.push(name);
+                    }
+                }
+            }
+        }
+    }
+    assert!(ran > 250, "{ran} commands ran");
+    assert!(
+        stayed.is_empty(),
+        "Escape left a dialog open after {stayed:?}"
+    );
+}
+
+/// Find and Replace is a window of its own in Excel: Alt there shows its
+/// access keys, never the ribbon's KeyTips. In zcel it floats over the
+/// grid, and keeps Alt and Alt with a letter while it has the keyboard.
+#[gpui::test]
+fn alt_in_find_and_replace_stays_with_the_dialog(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    wb.update_in(vcx, |wb, window, cx| wb.open_find(false, window, cx));
+    vcx.run_until_parked();
+    assert!(wb.update_in(vcx, |wb, window, _| wb.dialog_has_keyboard(window)));
+    vcx.dispatch_action(FocusRibbon);
+    vcx.run_until_parked();
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
+    vcx.simulate_keystrokes("alt-h");
+    assert!(badges(&wb, vcx).is_empty(), "Alt+H is the dialog's");
+    assert!(wb.update_in(vcx, |wb, window, _| wb.dialog_has_keyboard(window)));
+}

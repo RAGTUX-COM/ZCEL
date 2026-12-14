@@ -90,19 +90,57 @@ impl GridState {
         Ok(())
     }
 
-    /// What the cells `text` names show, row by row, blank cells left
-    /// out; `None` when it names no cells (Custom Lists > Import).
-    pub fn cells_named(&self, text: &str) -> Option<Vec<String>> {
+    /// How many rows and columns the cells `text` names are, or `None`
+    /// when it names no cells: Custom Lists > Import asks which of them
+    /// are the lists when they are several of both.
+    pub fn named_size(&self, text: &str) -> Option<(u32, u32)> {
+        let (_, range) = self.reference_target(text.trim()).1?;
+        Some((range.rows(), range.cols()))
+    }
+
+    /// The lists in the cells `text` names, a list to each column, or
+    /// with `by_row` to each row, and whether a cell was passed over:
+    /// as Excel's Import takes them, only text that was typed counts, not
+    /// numbers and not what formulas give.
+    pub fn lists_in_cells(&self, text: &str, by_row: bool) -> Option<(Vec<Vec<String>>, bool)> {
         let (sheet, range) = self.reference_target(text.trim()).1?;
-        let range = self.book.used_range(sheet)?.intersection(&range)?;
-        let mut texts = Vec::new();
-        for row in range.start.row..=range.end.row {
+        let (mut lists, mut ignored) = (Vec::new(), false);
+        let Some(range) = self
+            .book
+            .used_range(sheet)
+            .and_then(|used| used.intersection(&range))
+        else {
+            return Some((lists, ignored));
+        };
+        let mut take = |list: &mut Vec<String>, at: CellRef| match self.book.get(sheet, at) {
+            None => {}
+            Some(CellValue::Text(t)) if !self.book.is_formula(sheet, at) => {
+                list.push(t.trim().to_owned());
+            }
+            Some(_) => ignored = true,
+        };
+        if by_row {
+            for row in range.start.row..=range.end.row {
+                let mut list = Vec::new();
+                for col in range.start.col..=range.end.col {
+                    take(&mut list, CellRef::new(row, col));
+                }
+                lists.push(list);
+            }
+        } else {
             for col in range.start.col..=range.end.col {
-                let shown = self.book.display(sheet, CellRef::new(row, col));
-                texts.extend(shown.filter(|t| !t.trim().is_empty()));
+                let mut list = Vec::new();
+                for row in range.start.row..=range.end.row {
+                    take(&mut list, CellRef::new(row, col));
+                }
+                lists.push(list);
             }
         }
-        Some(texts)
+        for list in &mut lists {
+            list.retain(|e| !e.is_empty());
+        }
+        lists.retain(|list| !list.is_empty());
+        Some((lists, ignored))
     }
 
     /// The fill handle's fill inside the selection: the lines it starts
@@ -332,6 +370,32 @@ mod tests {
         assert_eq!(
             (opening.kind, opening.step),
             (SeriesKind::Date(DateUnit::Month), 2.)
+        );
+    }
+
+    #[test]
+    fn lists_are_read_from_typed_text_by_column_or_row() {
+        // Excel 365, Custom Lists > Import of A1:B4 (by columns).
+        let cells = [
+            ("A1", "p"),
+            ("B1", "q"),
+            ("A2", "r"),
+            ("A3", "5"),
+            ("A4", "=A1&1"),
+            ("B3", "s"),
+        ];
+        let s = state(&cells, "A1");
+        assert_eq!(s.named_size("A1:B4"), Some((4, 2)));
+        assert_eq!(s.named_size("$A$1:$A$4"), Some((4, 1)));
+        assert_eq!(s.named_size("nowhere"), None);
+        let list = |entries: &[&str]| entries.iter().map(|e| (*e).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            s.lists_in_cells("A1:B4", false),
+            Some((vec![list(&["p", "r"]), list(&["q", "s"])], true))
+        );
+        assert_eq!(
+            s.lists_in_cells("A1:B2", true),
+            Some((vec![list(&["p", "q"]), list(&["r"])], false))
         );
     }
 

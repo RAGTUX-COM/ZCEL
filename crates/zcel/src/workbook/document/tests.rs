@@ -1,0 +1,192 @@
+use std::path::{Path, PathBuf};
+
+use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+use zcel_core::Book;
+
+use super::*;
+use crate::workbook::key_bindings;
+
+/// A folder of its own for a test, with a file `name` in it.
+fn file_in(test: &str, name: &str) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("zcel-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(name);
+    std::fs::write(&file, b"x").unwrap();
+    (dir, file)
+}
+
+#[test]
+fn a_file_is_the_same_whatever_its_path_looks_like() {
+    let (dir, file) = file_in("same-file", "Book.xlsx");
+    let canonical = std::fs::canonicalize(&file).unwrap();
+    assert!(same_file(&file, &canonical));
+    assert!(same_file(&file, &dir.join(".").join("Book.xlsx")));
+    let parent = dir.file_name().unwrap();
+    assert!(same_file(
+        &file,
+        &dir.join("..").join(parent).join("Book.xlsx")
+    ));
+    if cfg!(windows) {
+        assert!(same_file(&file, &dir.join("BOOK.XLSX")));
+        // Windows takes either slash.
+        let slashed = PathBuf::from(file.display().to_string().replace('\\', "/"));
+        assert!(same_file(&file, &slashed));
+    }
+    assert!(!same_file(&file, &dir.join("Other.xlsx")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The UNC path of a file on a local drive, through the drive's
+/// administrative share (`\\localhost\C$\…`), when the share is there.
+#[cfg(windows)]
+fn unc_of(path: &Path) -> Option<PathBuf> {
+    let text = path.display().to_string();
+    let (drive, rest) = text.split_once(":\\")?;
+    let unc = PathBuf::from(format!(r"\\localhost\{drive}$\{rest}"));
+    unc.exists().then_some(unc)
+}
+
+#[cfg(windows)]
+#[test]
+fn a_drive_and_its_unc_path_reach_one_file() {
+    let (dir, file) = file_in("unc", "Book.xlsx");
+    match unc_of(&file) {
+        Some(unc) => assert!(same_file(&file, &unc), "{unc:?}"),
+        None => eprintln!("no administrative share here: the UNC case was not run"),
+    }
+    // A mapped network drive and its share, where the machine has one:
+    // `ZCEL_TEST_SAME_FILE=Z:\a\b.txt|\\server\share\a\b.txt`.
+    if let Ok(pair) = std::env::var("ZCEL_TEST_SAME_FILE")
+        && let Some((a, b)) = pair.split_once('|')
+    {
+        assert!(same_file(Path::new(a), Path::new(b)), "{pair}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_symbolic_link_and_its_file_are_one_file() {
+    let (dir, file) = file_in("link", "Book.xlsx");
+    let link = dir.join("Link.xlsx");
+    // Making a link needs Developer Mode or an administrator.
+    match std::os::windows::fs::symlink_file(&file, &link) {
+        Ok(()) => {
+            assert!(same_file(&file, &link));
+            assert!(same_file(&link, &file));
+        }
+        Err(e) => eprintln!("no symbolic link could be made ({e}): the case was not run"),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn open(cx: &mut TestAppContext) -> (WindowHandle<Workbook>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        super::super::draw_prompts(cx);
+    });
+    let window = cx.add_window(|_, cx| Workbook::new(Book::new(), None, None, cx));
+    let vcx = VisualTestContext::from_window(*window, cx).into_mut();
+    vcx.run_until_parked();
+    (window, vcx)
+}
+
+/// The test's windows are drawn as the app's are, outside any window's
+/// turn: [`window_with_file`] reads every window.
+/// A window on `path`, as if read from it, with `edited` changes.
+fn window_on(vcx: &mut VisualTestContext, path: &Path, edited: bool) -> WindowHandle<Workbook> {
+    let path = path.to_path_buf();
+    let handle = vcx.update(|_, cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| Workbook::new(Book::new(), Some(path), None, cx))
+        })
+        .unwrap()
+    });
+    if edited {
+        let _ = handle.update(vcx, |wb, _, cx| {
+            wb.apply(cx, |s| {
+                s.type_text("x");
+                s.commit();
+            });
+        });
+    }
+    vcx.run_until_parked();
+    handle
+}
+
+fn windows(vcx: &mut VisualTestContext) -> usize {
+    vcx.update(|_, cx| cx.windows().len())
+}
+
+#[gpui::test]
+fn a_file_open_in_a_window_is_not_opened_again_however_it_is_reached(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("open-twice", "Open.xlsx");
+    let (first, vcx) = open(cx);
+    let _other = window_on(vcx, &file, false);
+    let count = windows(vcx);
+    let spellings = [
+        file.clone(),
+        std::fs::canonicalize(&file).unwrap(),
+        dir.join(".").join("OPEN.XLSX"),
+    ];
+    for path in spellings {
+        // Browse, the recent list and a drop, from a window.
+        let _ = first.update(vcx, |wb, window, cx| wb.open_path(path.clone(), window, cx));
+        vcx.run_until_parked();
+        assert_eq!(windows(vcx), count, "{path:?}");
+        // The command line.
+        let again = path.clone();
+        vcx.update(|_, cx| cx.defer(move |cx| open_path_in_new_window(cx, again)));
+        vcx.run_until_parked();
+        assert_eq!(windows(vcx), count, "{path:?}");
+    }
+    // The window asked to open it did not start reading it either.
+    let idle = first
+        .read_with(vcx, |wb, _| wb.loading.is_none() && wb.path.is_none())
+        .unwrap();
+    assert!(idle);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn a_launch_from_explorer_brings_the_window_with_the_file_forward(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("handed-off", "Handed.xlsx");
+    let other = dir.join("Other.xlsx");
+    let book = Book::new();
+    zcel_io::save_as(&book, book.first_visible_sheet(), &other, None).unwrap();
+    let (first, vcx) = open(cx);
+    let _has = window_on(vcx, &file, false);
+    let count = windows(vcx);
+    // A second launch hands its files to this one (`single_instance.rs`):
+    // the open one is not read again, the other goes to the untouched
+    // window.
+    let paths = vec![file.clone(), other.clone()];
+    vcx.update(|_, cx| cx.defer(move |cx| open_handed_off(cx, paths)));
+    vcx.run_until_parked();
+    assert_eq!(windows(vcx), count);
+    let has = first.read_with(vcx, |wb, _| wb.path.clone()).unwrap();
+    assert_eq!(has.as_deref(), Some(other.as_path()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn a_file_open_with_changes_asks_before_it_is_read_again(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("reopen", "Edited.xlsx");
+    let (_first, vcx) = open(cx);
+    let edited = window_on(vcx, &file, true);
+    let count = windows(vcx);
+    let again = file.clone();
+    vcx.update(|_, cx| cx.defer(move |cx| open_path_in_new_window(cx, again)));
+    vcx.run_until_parked();
+    assert_eq!(windows(vcx), count);
+    // Excel's question, in the window that has the file; its changes stay
+    // until it is answered.
+    let asked = edited
+        .update(vcx, |wb, window, _| {
+            window.has_active_prompt() && wb.is_dirty()
+        })
+        .unwrap();
+    assert!(asked);
+    let _ = std::fs::remove_dir_all(&dir);
+}

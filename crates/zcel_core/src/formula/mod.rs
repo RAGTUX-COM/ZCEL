@@ -24,7 +24,8 @@ pub use structured::{map_structured, rename_in_structured, structured_to_file};
 
 pub(crate) use eval::wildcard_span;
 pub use eval::{
-    CellSource, Evaluation, LookupCache, Spilled, evaluate, evaluate_cell, evaluate_copy,
+    CellSource, Evaluation, LookupCache, PivotBody, Spilled, evaluate, evaluate_cell,
+    evaluate_copy, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
 pub(crate) use parse::looks_like_reference;
 pub use parse::{

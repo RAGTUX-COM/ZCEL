@@ -42,6 +42,9 @@ pub struct Facts {
     /// The layout choices that hold for the PivotTable the active cell
     /// is in (empty outside one).
     pub pivot_design: Vec<PivotDesign>,
+    /// The active cell is in a PivotTable's values, not on a field's
+    /// label: Field Settings is then Value Field Settings, as in Excel.
+    pub pivot_value: bool,
     /// The sparkline group of the selection.
     pub sparkline: Option<SparklineFacts>,
     /// The active cell is in a range with filter buttons.
@@ -220,6 +223,7 @@ impl Facts {
             }
         }
         let objects = Objects {
+            sheet: state.book.sheet_index(state.sheet()).unwrap_or_default(),
             tables: state.book.tables().len(),
             pivots: state.book.pivot_tables().len(),
             charts,
@@ -250,6 +254,13 @@ impl Facts {
                 .into_iter()
                 .filter(|d| state.pivot_design_is(*d) == Some(true))
                 .collect(),
+            pivot_value: state.active_pivot().is_some_and(|i| {
+                let table = &state.book.pivot_tables()[i];
+                let start = table.range.start;
+                !table.data.is_empty()
+                    && active.row >= start.row + table.header_rows
+                    && active.col >= start.col + table.label_cols
+            }),
             sparkline,
             filtered: state.filter_at(active).is_some(),
             frozen: frozen.rows > 0 || frozen.cols > 0,
@@ -583,6 +594,28 @@ mod tests {
             "the layout choices that hold are known, for the menus' ticks"
         );
         assert!(shown("pivot_analyze.data.refresh", &facts).enabled);
+    }
+
+    #[test]
+    fn a_pivot_tables_value_cell_is_told_from_a_fields_label() {
+        let mut state = state();
+        state.select(at("B2"), false);
+        state.insert_pivot_table().unwrap();
+        // Somewhere in the table is a field's label, and somewhere a value.
+        let (mut labels, mut values) = (0, 0);
+        for row in 0..40 {
+            for col in 0..12 {
+                state.select(zcel_core::CellRef::new(row, col), false);
+                if state.active_pivot().is_none() {
+                    continue;
+                }
+                match Facts::read(&state).pivot_value {
+                    true => values += 1,
+                    false => labels += 1,
+                }
+            }
+        }
+        assert!(labels > 0 && values > 0, "{labels} labels, {values} values");
     }
 
     #[test]
