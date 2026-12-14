@@ -30,6 +30,37 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: saving an `.xlsm` as `.xlsx`.** The VBA project is
   dropped, as in Excel. Saving a workbook that has no macros as `.xlsm` is
   refused.
+- **Data-loss risk: row and column groups.** The outline of a sheet
+  (`outlineLevel` and `collapsed` on its rows and columns, the levels on
+  `sheetFormatPr`) is not read, so a save drops the groups: rows and
+  columns a collapsed group hid stay hidden, with no group to expand
+  them by.
+- **Data-loss risk: data tables.** A What-If data table
+  (`<f t="dataTable">` with its input cells) is saved as its values
+  alone, so Excel no longer recalculates it, and "Automatic except for
+  data tables" (`calcMode="autoNoTable"`) is saved as automatic.
+- **Data-loss risk: named cell styles.** A cell in a style such as Good,
+  Heading 1 or one of your own keeps its look as direct formatting and
+  is saved in the Normal style (`xfId="0"`). The styles themselves stay
+  in the file, but Excel's Cell Styles list no longer shows the cells as
+  theirs, and changing a style no longer changes them.
+- **Data-loss risk: cell formats zcel has no field for.** Center Across
+  Selection is saved as Center and Fill alignment as General; a
+  right-to-left or left-to-right reading order is dropped; a single or
+  double accounting underline is saved as a single or double underline;
+  a superscript or subscript set on a whole cell is dropped; and a
+  gradient fill is saved as no fill.
+- **Data-loss risk: `[DBNum1]` to `[DBNum4]` number formats.** A number
+  format with one of these codes (East Asian numerals, such as
+  `[DBNum1][$-411]General`) is dropped on save: the cell becomes General.
+- **Data-loss risk: cell checkboxes.** A cell made a checkbox by Insert >
+  Checkbox (the `xfComplement` extension of its cell format) is saved as
+  a plain TRUE or FALSE.
+- **Data-loss risk: an advanced filter.** A sheet filtered in place by
+  Data > Advanced is saved without the filter's state (the hidden
+  `_xlnm._FilterDatabase` name and the sheet's `filterMode`): the rows
+  stay hidden and the criteria range's name stays, but Excel's Clear no
+  longer shows them again.
 - **A workbook not loaded from an xlsx file is written from scratch.** Only
   what zcel models is saved; there is no original package to carry other
   content over from.
