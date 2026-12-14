@@ -292,22 +292,37 @@ pub fn leak(keys: String) -> &'static str {
 
 /// Width of the name box beside the formula bar, past the row headers.
 const NAME_BOX_W: f32 = 96.;
-/// Horizontal padding inside a cell (`px_1`).
-const CELL_PAD: f32 = 4.;
+/// What the name box is wide beyond [`NAME_BOX_W`]: the width the row
+/// headers had when it stood over them. They now follow the digits of
+/// the rows on screen, and the box keeps its width.
+const NAME_BOX_LEAD: f32 = 52.;
+/// Padding between a cell's text and its left edge, and between the
+/// text and the gridline on its right: Excel's two pixels.
+const CELL_PAD: f32 = 2.;
 /// Width of the grab area for resizing a column or row, centred on its
 /// right or bottom edge.
 const RESIZE_HANDLE_W: f32 = 6.;
-/// Side of the fill handle at the selection's bottom-right corner.
+/// Side of the fill handle at the selection's bottom-right corner, in
+/// device pixels, as Excel draws it.
 const FILL_HANDLE: f32 = 7.;
+/// Side of the square around the selection's corner in which a press
+/// takes hold of the fill handle, in pixels. The handle itself is too
+/// small a target on a dense screen, where seven device pixels are four.
+const FILL_HANDLE_HIT: f32 = 9.;
+/// Width of the selection's border, in device pixels.
+const SELECTION_BORDER: f32 = 2.;
+/// The size of the row and column headers' text, in pixels at 100 %:
+/// Excel's 10 points.
+const HEADER_FONT: f32 = 10. * 96. / 72.;
+/// Side of the triangle in the select-all corner, in pixels.
+const CORNER_MARK: f32 = 7.;
 /// Thickness of the bar drawn on a header beside hidden rows or columns.
 const HIDDEN_MARK_W: f32 = 3.;
 /// How far inside the selection's border a press picks it up to move.
 const MOVE_EDGE: f32 = 5.;
-/// Height of the column headers: that of a default row.
-const HEADER_H: f32 = crate::state::DEFAULT_ROW_H;
-/// Height of a line of text in the grid's font (`text_sm`).
+/// Height of a line of text in the window's own font (`text_sm`), which
+/// the formula bar and the fields of dialogs are in.
 const LINE_H: f32 = 20.;
-const HEADER_W: f32 = 52.;
 /// Thickness of a scrollbar's lane, which lies over the cells.
 const SCROLLBAR_W: f32 = 11.;
 /// The thumb's inset from the lane's edges.
@@ -941,11 +956,12 @@ impl Workbook {
         }
         let (dx, dy) = self.pane_shift();
         let (x, y) = (f32::from(position.x) - dx, f32::from(position.y) - dy);
-        let left = HEADER_W + self.col_x(s.start.col);
-        let right = HEADER_W + self.col_x(s.end.col) + self.state.col_width(s.end.col);
-        let top = self.grid_top() + HEADER_H + self.row_y(s.start.row);
+        let (header_w, header_h) = self.header_size();
+        let left = header_w + self.col_x(s.start.col);
+        let right = header_w + self.col_x(s.end.col) + self.state.col_width(s.end.col);
+        let top = self.grid_top() + header_h + self.row_y(s.start.row);
         let bottom =
-            self.grid_top() + HEADER_H + self.row_y(s.end.row) + self.state.row_height(s.end.row);
+            self.grid_top() + header_h + self.row_y(s.end.row) + self.state.row_height(s.end.row);
         let inside =
             (left - 1.0..=right + 1.0).contains(&x) && (top - 1.0..=bottom + 1.0).contains(&y);
         let near_edge = x - left < MOVE_EDGE
@@ -1157,7 +1173,7 @@ impl Workbook {
         self.state
             .values_in(column)
             .filter_map(|(at, _)| self.state.display(at))
-            .map(|text| text_width(window, &text) + 2. * CELL_PAD + 2.)
+            .map(|text| text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
             .fold(None, |max: Option<f32>, w| {
                 Some(max.map_or(w, |m| m.max(w)))
             })
@@ -1223,6 +1239,11 @@ impl Workbook {
     /// Height of the formula bar, which grows with a multi-line entry.
     fn bar_height(&self) -> f32 {
         BAR_H + (self.bar_lines() as f32 - 1.) * LINE_H
+    }
+
+    /// The row headers' width and the column headers' height, in pixels.
+    pub(crate) fn header_size(&self) -> (f32, f32) {
+        (self.state.header_width(), self.state.header_height())
     }
 
     /// Where the column headers start, from the top of the window: below
@@ -1334,11 +1355,45 @@ impl Workbook {
             )
     }
 
-    fn header(label: impl Into<SharedString>, (width, height): (f32, f32), active: bool) -> Div {
+    /// A header of the grid, `width` by `height`: its label in the
+    /// middle, a line one device pixel thick between it and the next
+    /// header, and one along its edge towards the cells, which is two
+    /// device pixels of the selection's colour when the header's row or
+    /// column has selected cells (`docs/design.md`, 3.6). `across` says
+    /// the header is a column's, whose cells lie below it.
+    fn header(
+        label: impl Into<SharedString>,
+        (width, height): (f32, f32),
+        active: bool,
+        across: bool,
+    ) -> Div {
+        let hairline = styling::hairline();
+        let between = div().absolute().bg(colors::header_border());
+        let between = if across {
+            between.top_0().right_0().w(px(hairline)).h_full()
+        } else {
+            between.left_0().bottom_0().h(px(hairline)).w_full()
+        };
+        let edge = div().absolute().bg(if active {
+            colors::accent()
+        } else {
+            colors::header_border()
+        });
+        let thickness = if active {
+            SELECTION_BORDER * hairline
+        } else {
+            hairline
+        };
+        let edge = if across {
+            edge.left_0().bottom_0().h(px(thickness)).w_full()
+        } else {
+            edge.top_0().right_0().w(px(thickness)).h_full()
+        };
         div()
             .w(px(width))
             .h(px(height))
             .flex_none()
+            .relative()
             .flex()
             .items_center()
             .justify_center()
@@ -1347,31 +1402,70 @@ impl Workbook {
             } else {
                 colors::header_bg()
             })
-            .border_r_1()
-            .border_b_1()
-            .border_color(colors::header_border())
             .text_color(if active {
                 colors::accent()
             } else {
                 colors::muted()
             })
             .child(label.into())
+            .child(between)
+            .child(edge)
+    }
+
+    /// The corner where the headers meet, which selects the whole sheet:
+    /// a right triangle in its bottom-right corner, as in Excel.
+    fn corner_header(&self) -> Div {
+        let (width, height) = self.header_size();
+        let side = (CORNER_MARK * self.state.zoom())
+            .min(width - 4.)
+            .min(height - 4.);
+        let color = colors::header_border();
+        let mark = gpui::canvas(
+            |_, _, _| (),
+            move |b, _, window, _| {
+                let (right, bottom) = (b.origin.x + b.size.width, b.origin.y + b.size.height);
+                let mut path = gpui::PathBuilder::fill();
+                path.move_to(gpui::point(right, b.origin.y));
+                path.line_to(gpui::point(right, bottom));
+                path.line_to(gpui::point(b.origin.x, bottom));
+                path.close();
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+            },
+        )
+        .absolute()
+        .right(px(3.))
+        .bottom(px(3.))
+        .size(px(side.max(0.)));
+        Self::header("", (width, height), false, true)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .w(px(styling::hairline()))
+                    .h_full()
+                    .bg(colors::header_border()),
+            )
+            .child(mark)
     }
 
     /// A row or column header that selects its line when clicked, with a
     /// grab area on its far edge for resizing the line and a bar on the
     /// edges beside hidden lines.
     fn line_header(&self, line: Line, active: bool, cx: &mut Context<Self>) -> Div {
+        let (header_w, header_h) = self.header_size();
         let (label, size, axis, index) = match line {
             Line::Column(col) => (
                 column_name(col),
-                (self.state.col_width(col), HEADER_H),
+                (self.state.col_width(col), header_h),
                 Axis::Cols,
                 col,
             ),
             Line::Row(row) => (
                 (row + 1).to_string(),
-                (HEADER_W, self.state.row_height(row)),
+                (header_w, self.state.row_height(row)),
                 Axis::Rows,
                 row,
             ),
@@ -1386,8 +1480,7 @@ impl Workbook {
                 (Line::Row(_), false) => mark.left_0().bottom_0().h(px(HIDDEN_MARK_W)).w_full(),
             }
         };
-        let header = Self::header(label, size, active)
-            .overflow_hidden()
+        let header = Self::header(label, size, active, matches!(line, Line::Column(_)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event, window, cx| {
@@ -1425,7 +1518,6 @@ impl Workbook {
         };
         // The handle hangs over the next header, so clipping is off.
         header
-            .relative()
             .children(hidden_before.then(|| mark(true)))
             .children(hidden_after.then(|| mark(false)))
             .child(handle)
@@ -1438,10 +1530,8 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let selection = self.state.selection();
         let at = cell;
         let is_active = cell == self.state.active();
-        let selected = selection.contains(cell) && !selection.is_single();
         let linked = self.state.link_target(cell).is_some();
         let style = links::link_look(self.state.style_at(cell), linked);
         // A merged cell is drawn over its cells (see `merge_layer`); they
@@ -1455,25 +1545,15 @@ impl Workbook {
         };
 
         let row_h = self.state.row_height(cell.row);
+        // The cell's fill, gridlines and shading are painted under it by
+        // the canvas (see `plain.rs`), so its text is placed in the whole
+        // cell, as the canvas places a plain cell's.
         let base = div()
             .w(px(self.state.col_width(cell.col)))
             .h(px(row_h))
             .flex_none()
             .flex()
-            .border_b_1()
-            .border_color(self.gridline_color())
-            // A fill covers the cell's gridlines.
-            .when_some(style.shown_fill().map(styling::color), |d, fill| {
-                d.bg(fill).border_color(fill)
-            })
-            .when(!layout.covered, |d| d.border_r_1())
-            .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
-            .when(is_active, |d| d.border_2().border_color(colors::accent()))
             .when(linked, |d| d.cursor_pointer())
-            .when(
-                self.state.point_range().is_some_and(|r| r.contains(cell)),
-                |d| d.bg(colors::point_bg()),
-            )
             .relative()
             .children(extras)
             .on_mouse_down(
@@ -1498,7 +1578,7 @@ impl Workbook {
         // The entry itself is drawn over the cell (see `editor_overlay`),
         // so it can grow past the cell's edges.
         if editing {
-            return base.bg(colors::cell_bg());
+            return base;
         }
 
         let Some(value) = self.shown_value(cell).filter(|_| !hide_value) else {
@@ -1509,7 +1589,7 @@ impl Workbook {
             // Drawn by the row on top of its neighbours; see `render_grid`.
             return base;
         }
-        let room = self.state.col_width(cell.col) - 2. * CELL_PAD;
+        let room = self.state.col_width(cell.col) - crate::state::CELL_CHROME;
         let system = self.state.book.date_system();
         // What the number format adds beyond the text: a `*x` fill and a
         // `[Red]`-style colour.
@@ -1609,16 +1689,6 @@ impl Workbook {
         }
     }
 
-    /// The colour of the lines between cells: the sheet's gridlines, or
-    /// nothing when it hides them.
-    pub(crate) fn gridline_color(&self) -> gpui::Hsla {
-        if self.state.show_gridlines() {
-            colors::grid_line().into()
-        } else {
-            gpui::transparent_black()
-        }
-    }
-
     /// How each visible cell of `row` draws: long text spills across the
     /// empty cells beside it (the way its alignment points), which then
     /// hide their gridlines. A cell spilled over from the left is taken,
@@ -1640,7 +1710,7 @@ impl Workbook {
                 continue;
             }
             let text_width = styling::styled_text_width(window, text, &style);
-            let needed = text_width + 2. * CELL_PAD + styling::indent_px(&style);
+            let needed = text_width + crate::state::CELL_CHROME + styling::indent_px(&style);
             let free = |j: usize| {
                 let at = CellRef::new(row, cols[j]);
                 !taken[j] && !self.state.is_occupied(at) && editing != Some(at) && !merged(at)
@@ -1668,22 +1738,28 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        // The digit width is measured at 100%: the state scales it.
-        self.state
-            .set_digit_width(text_width(window, "0") / self.state.zoom());
+        // Columns are counted in the widest digit of the book's default
+        // font and rows are as tall as a line of it, as it is drawn here.
+        self.state.set_font_metrics(styling::book_font_metrics());
         let viewport = window.viewport_size();
-        let grid_w = f32::from(viewport.width) - HEADER_W;
         let grid_h = f32::from(viewport.height)
             - self.menu_bar_height()
             - self.toolbar_height()
             - self.bar_height()
             - STATUS_H
-            - HEADER_H
+            - self.state.header_height()
             - tabs::TAB_BAR_H
             - self.find.height()
             - self.links.height()
             - self.notes.height()
             - self.conditional.height();
+        // The row headers are as wide as the last row on screen needs,
+        // which the cell area's height decides, and take their width off
+        // the cells'.
+        let grid_w = f32::from(viewport.width) - self.state.header_width();
+        self.state.set_viewport(grid_h, grid_w);
+        self.state.fit_row_header();
+        let grid_w = f32::from(viewport.width) - self.state.header_width();
         self.state.set_viewport(grid_h, grid_w);
         // Rows whose text wraps take the height that text needs.
         let formulas = self.state.show_formulas();
@@ -1748,8 +1824,10 @@ impl Workbook {
         let a11y_ids = a11y::CellIds::default();
         let a11y_actions = self.a11y_actions(a11y_ids.clone(), pane, cx);
         let selection = self.state.selection();
+        let (header_w, header_h) = self.header_size();
+        let shading = self.shading();
 
-        let corner = Self::header("", (HEADER_W, HEADER_H), false).on_mouse_down(
+        let corner = self.corner_header().on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
                 window.focus(&this.focus, cx);
@@ -1760,12 +1838,20 @@ impl Workbook {
             .iter()
             .map(|&col| self.line_header(Line::Column(col), selection.contains_col(col), cx))
             .collect();
-        let column_headers = div().flex().child(corner).children(column_headers);
+        // The headers' text is Excel's 10 points, in the window's font.
+        let header_font = px(HEADER_FONT * self.state.zoom());
+        let column_headers = div()
+            .flex()
+            .text_size(header_font)
+            .child(corner)
+            .children(column_headers);
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
         for row in rows {
-            let header = self.line_header(Line::Row(row), selection.contains_row(row), cx);
+            let header = self
+                .line_header(Line::Row(row), selection.contains_row(row), cx)
+                .text_size(header_font);
             let layout: Vec<_> = col_runs
                 .iter()
                 .flat_map(|run| self.row_layout(row, run, window))
@@ -1804,7 +1890,7 @@ impl Workbook {
                     div()
                         .absolute()
                         .top_0()
-                        .left(px(HEADER_W + self.state.col_offset(spill.from)))
+                        .left(px(header_w + self.state.col_offset(spill.from)))
                         .w(px(spill.width))
                         .h(px(self.state.row_height(row)))
                         .overflow_hidden()
@@ -1820,9 +1906,9 @@ impl Workbook {
             let mut run = plain::Run::new();
             for (col, layout) in cols.iter().copied().zip(layout) {
                 let cell = CellRef::new(row, col);
-                match self.plain_cell(cell, &layout, window) {
+                match self.plain_cell(cell, &layout, &shading, window) {
                     Some(plain) => {
-                        let (left, right) = plain.span();
+                        let (left, right) = plain.span(header_w);
                         run.push((col, left, right));
                         painted.push(plain);
                     }
@@ -1831,6 +1917,7 @@ impl Workbook {
                             let run = std::mem::take(&mut run);
                             cells.push(self.plain_run(row, run, cx).into_any_element());
                         }
+                        painted.push(self.cell_ground(cell, &layout, &shading));
                         cells.push(
                             self.render_cell(cell, layout, window, cx)
                                 .into_any_element(),
@@ -1869,18 +1956,36 @@ impl Workbook {
             .reference_highlights()
             .into_iter()
             .filter(|r| r.sheet == Some(sheet))
-            .map(|r| (Some(r.range), (formula_aids::ref_color(r.index), false)));
+            .map(|r| {
+                let look = (formula_aids::ref_color(r.index), panes::Outline::Thin);
+                (Some(r.range), look)
+            });
+        // The selection's border lies under the outlines that move over
+        // it; while a cell is edited the entry's own border stands for it.
+        let frame =
+            (self.state.editor().is_none() || self.state.editing_away()).then_some(selection);
         let outlines = [
-            (self.state.spill_range(), (colors::spill(), false)),
-            (self.state.clip_range(), (colors::accent(), true)),
-            (self.state.point_range(), (colors::point(), true)),
-            (fill_target, (colors::muted(), true)),
+            (frame, (colors::accent(), panes::Outline::Frame)),
+            (
+                self.state.spill_range(),
+                (colors::spill(), panes::Outline::Thin),
+            ),
+            (
+                self.state.clip_range(),
+                (colors::accent(), panes::Outline::Dashed),
+            ),
+            (
+                self.state.point_range(),
+                (colors::point(), panes::Outline::Dashed),
+            ),
+            (fill_target, (colors::muted(), panes::Outline::Dashed)),
         ]
         .into_iter()
         .chain(references)
         .filter_map(|(range, look)| Some(self.outlines(range?, look, (grid_w, grid_h))))
         .flatten();
         let fill_handle = self.fill_handle(selection, (grid_w, grid_h), cx);
+        let outline_over = SELECTION_BORDER * styling::hairline();
 
         div()
             // The grid in the accessibility tree, its cells pushed as
@@ -1911,23 +2016,41 @@ impl Workbook {
                 None => this.on_scroll(event, window, cx),
             }))
             .child(a11y_actions)
-            .child(plain::plain_layer(painted))
+            .child(plain::plain_layer(painted, (header_w, header_h)))
             .child(column_headers)
             .children(body)
             .children(self.merge_layer((grid_w, grid_h), window))
             .children(self.split_lines((grid_w, grid_h)))
+            // The outlines lie over the cell area and the headers' edge
+            // towards it, where the border of a selection in the first
+            // row or column is drawn.
             .child(
                 div()
                     .absolute()
-                    .top(px(HEADER_H))
-                    .left(px(HEADER_W))
+                    .top(px(header_h - outline_over))
+                    .left(px(header_w - outline_over))
+                    .size_full()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(outline_over))
+                            .left(px(outline_over))
+                            .size_full()
+                            .children(outlines),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(header_h))
+                    .left(px(header_w))
                     .size_full()
                     .overflow_hidden()
                     .when(active, |d| d.child(self.text_layer(Surface::Grid, cx)))
                     .children(sparkline_layer)
                     .children(drawing_layer)
                     .children(break_lines)
-                    .children(outlines)
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
                     .children(self.note_marks((grid_w, grid_h)))
@@ -1939,10 +2062,10 @@ impl Workbook {
             // side by side share the right one's bar, panes one above the
             // other the bottom one's.
             .when(pane.is_none_or(|p| p.is_right()), |d| {
-                d.child(self.scrollbar(Axis::Rows, (top + HEADER_H, grid_h), cx))
+                d.child(self.scrollbar(Axis::Rows, (top + header_h, grid_h), cx))
             })
             .when(pane.is_none_or(|p| p.is_bottom()), |d| {
-                d.child(self.scrollbar(Axis::Cols, (HEADER_W + bounds.left, grid_w), cx))
+                d.child(self.scrollbar(Axis::Cols, (header_w + bounds.left, grid_w), cx))
             })
     }
 
@@ -2016,12 +2139,12 @@ impl Workbook {
             .child(thumb);
         match axis {
             Axis::Rows => lane
-                .top(px(HEADER_H))
+                .top(px(self.state.header_height()))
                 .right_0()
                 .w(px(SCROLLBAR_W))
                 .h(px(track.1)),
             Axis::Cols => lane
-                .left(px(HEADER_W))
+                .left(px(self.state.header_width()))
                 .bottom_0()
                 .h(px(SCROLLBAR_W))
                 .w(px(track.1)),
@@ -2048,16 +2171,37 @@ impl Workbook {
         {
             return None;
         }
+        // Seven device pixels square, centred on the corner where the
+        // selection's border turns, with one device pixel of the sheet's
+        // colour along its top and left (`docs/design.md`, 3.7). It sits
+        // in the middle of a larger square that takes the press.
+        let hairline = styling::hairline();
+        let side = FILL_HANDLE * hairline;
+        let hit = FILL_HANDLE_HIT.max(side);
+        let inset = styling::snap((hit - side) / 2.);
         Some(
             div()
                 .absolute()
-                .left(px(x - FILL_HANDLE / 2. - 1.))
-                .top(px(y - FILL_HANDLE / 2. - 1.))
-                .size(px(FILL_HANDLE))
-                .bg(colors::accent())
-                .border_1()
-                .border_color(colors::surface())
+                .left(px(x - (FILL_HANDLE + 1.) / 2. * hairline - inset))
+                .top(px(y - (FILL_HANDLE + 1.) / 2. * hairline - inset))
+                .size(px(hit))
                 .cursor(CursorStyle::Crosshair)
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(inset))
+                        .top(px(inset))
+                        .size(px(side))
+                        .bg(colors::cell_bg())
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(hairline))
+                                .top(px(hairline))
+                                .size(px(side - hairline))
+                                .bg(colors::accent()),
+                        ),
+                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, event, window, cx| {
@@ -2121,19 +2265,25 @@ impl Workbook {
                 &style,
             ),
         };
+        // The entry's border lies where the selection's does: on the
+        // gridlines around the cell and a device pixel outside them.
+        let border = SELECTION_BORDER * styling::hairline();
+        let pad = (CELL_PAD - border / 2.).max(0.);
+        // The border takes the gridline's pixel off the bottom of the
+        // entry's room; the text is moved down by it, to where the cell
+        // draws its own.
+        let text = div().relative().top(px(styling::hairline())).child(text);
         Some(
-            div()
+            panes::bordered(styling::v_aligned(div().flex(), &style), border)
                 .absolute()
-                .left(px(self.col_x(active.col) - 1.))
-                .top(px(self.row_y(active.row) - 1.))
-                .min_w(px(w + 1.))
-                .min_h(px(h + 1.))
-                .px_1()
-                .flex()
-                .items_center()
+                .left(px(self.col_x(active.col) - border))
+                .top(px(self.row_y(active.row) - border))
+                .min_w(px(w + 1.5 * border))
+                .min_h(px(h + 1.5 * border))
+                .pl(px(CELL_PAD))
+                .pr(px(pad))
                 .whitespace_nowrap()
                 .bg(colors::cell_bg())
-                .border_2()
                 .border_color(colors::accent())
                 .cursor_text()
                 .child(text)
@@ -2351,8 +2501,12 @@ impl Render for Workbook {
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
-        styling::set_zoom(self.state.zoom());
-        styling::set_book_font(self.state.book.default_font());
+        styling::set_frame(
+            self.state.zoom(),
+            self.state.book.default_font(),
+            window,
+            cx,
+        );
         let title = self.window_title();
         if title != self.title {
             window.set_window_title(&title);

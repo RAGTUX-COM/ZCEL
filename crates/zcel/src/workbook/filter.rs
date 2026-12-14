@@ -17,7 +17,7 @@ use zcel_core::{
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, HEADER_H, HEADER_W, LINE_H, Workbook, colors};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors};
 use crate::state::FilterKind;
 
 const BUTTON_W: f32 = 16.;
@@ -509,7 +509,7 @@ impl Workbook {
         div()
             .absolute()
             .top(px((row_h - BUTTON_W) / 2.))
-            .left(px(HEADER_W + right - BUTTON_W - 3.))
+            .left(px(self.state.header_width() + right - BUTTON_W - 3.))
             .size(px(BUTTON_W))
             .flex()
             .items_center()
@@ -845,7 +845,7 @@ impl Workbook {
         let left = if custom {
             ((f32::from(viewport.width) - width) / 2.).max(0.)
         } else {
-            (HEADER_W + self.state.col_offset(col))
+            (self.state.header_width() + self.state.col_offset(col))
                 .clamp(0., (f32::from(viewport.width) - MENU_W).max(0.))
         };
         // Below the bars above the grid, the column headers, and the
@@ -853,7 +853,7 @@ impl Workbook {
         let top = if custom {
             self.bar_height() + 24.
         } else {
-            self.grid_top() + HEADER_H + self.row_y(header + 1)
+            self.grid_top() + self.state.header_height() + self.row_y(header + 1)
         };
 
         let separator = || div().my_1().h(px(1.)).bg(colors::header_border());

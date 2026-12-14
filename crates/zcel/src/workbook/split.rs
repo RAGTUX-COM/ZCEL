@@ -4,7 +4,7 @@
 //! them, dragged to move the split (and off an edge to take a bar away).
 //! The scrolling itself is `state/split.rs`.
 
-use super::{Drag, HEADER_H, HEADER_W, Workbook, colors};
+use super::{Drag, Workbook, colors};
 use crate::state::{SPLIT_BAR, Split};
 use gpui::{
     Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window,
@@ -54,6 +54,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let active = self.state.active_pane();
+        let (header_w, header_h) = self.header_size();
         let mut panes = Vec::new();
         for pane in split.panes() {
             self.state.enter_pane(pane);
@@ -61,14 +62,14 @@ impl Workbook {
             let area = self.render_grid_area(Some(pane), window, cx);
             // A pane past a bar drops its own headers off its left or top.
             let (left, width, shift_x) = if b.left > 0. {
-                (HEADER_W + b.left, b.width, -HEADER_W)
+                (header_w + b.left, b.width, -header_w)
             } else {
-                (0., HEADER_W + b.width, 0.)
+                (0., header_w + b.width, 0.)
             };
             let (top, height, shift_y) = if b.top > 0. {
-                (HEADER_H + b.top, b.height, -HEADER_H)
+                (header_h + b.top, b.height, -header_h)
             } else {
-                (0., HEADER_H + b.height, 0.)
+                (0., header_h + b.height, 0.)
             };
             panes.push(
                 div()
@@ -87,8 +88,8 @@ impl Workbook {
                         area.absolute()
                             .left(px(shift_x))
                             .top(px(shift_y))
-                            .w(px(HEADER_W + b.width))
-                            .h(px(HEADER_H + b.height)),
+                            .w(px(header_w + b.width))
+                            .h(px(header_h + b.height)),
                     ),
             );
         }
@@ -137,7 +138,7 @@ impl Workbook {
                 );
             bars.push(if down {
                 bar.top_0()
-                    .left(px(HEADER_W + at as f32))
+                    .left(px(self.state.header_width() + at as f32))
                     .w(px(SPLIT_BAR))
                     .h_full()
                     .border_l_1()
@@ -145,7 +146,7 @@ impl Workbook {
                     .cursor(CursorStyle::ResizeLeftRight)
             } else {
                 bar.left_0()
-                    .top(px(HEADER_H + at as f32))
+                    .top(px(self.state.header_height() + at as f32))
                     .h(px(SPLIT_BAR))
                     .w_full()
                     .border_t_1()
@@ -171,8 +172,9 @@ impl Workbook {
             self.drag = Drag::None;
             return true;
         }
-        let x = f32::from(event.position.x) - HEADER_W - SPLIT_BAR / 2.;
-        let y = f32::from(event.position.y) - self.grid_top() - HEADER_H - SPLIT_BAR / 2.;
+        let (header_w, header_h) = self.header_size();
+        let x = f32::from(event.position.x) - header_w - SPLIT_BAR / 2.;
+        let y = f32::from(event.position.y) - self.grid_top() - header_h - SPLIT_BAR / 2.;
         if down {
             self.state.move_split(Some(x), None);
         } else {

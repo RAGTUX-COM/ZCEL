@@ -2,21 +2,73 @@
 //! and Show Formulas toggles), the divider drawn at the split, and
 //! outlines of ranges that cross it.
 
-use gpui::{Context, Div, Rgba, div, prelude::*, px};
+use gpui::{Context, Div, Rgba, Styled, div, prelude::*, px};
 use zcel_core::{CellRange, MAX_COLS, MAX_ROWS};
 
 use super::document::Notice;
 use super::{
-    FreezeFirstColumn, FreezePanes, FreezeTopRow, HEADER_H, HEADER_W, ToggleFormulas,
-    ToggleGridlines, UnfreezePanes, Workbook,
+    FreezeFirstColumn, FreezePanes, FreezeTopRow, SELECTION_BORDER, ToggleFormulas,
+    ToggleGridlines, UnfreezePanes, Workbook, styling,
 };
 use crate::state::{FreezeError, GridState};
 
-/// Thickness of the line between frozen and scrolling cells.
-const SPLIT_W: f32 = 2.;
-
 fn split_color() -> Rgba {
     super::colors::split_line()
+}
+
+/// How a rectangle around a range of cells is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outline {
+    /// A line one pixel thick on the gridlines around the range.
+    Thin,
+    /// The selection's border: two device pixels, on the gridlines that
+    /// bound the range and one device pixel outside them on every side
+    /// (`docs/design.md`, 3.7).
+    Frame,
+    /// A dashed line where the selection's border would lie: the outline
+    /// of what was copied, of a reference being pointed at, and of where
+    /// a drag would fill or drop.
+    Dashed,
+}
+
+/// `el` with a border `width` pixels thick on every side. The selection's
+/// border is counted in device pixels, which the fixed border widths of
+/// an element are not.
+pub(super) fn bordered<E: Styled>(mut el: E, width: f32) -> E {
+    let width = Some(gpui::AbsoluteLength::from(px(width)));
+    let widths = &mut el.style().border_widths;
+    (widths.top, widths.right, widths.bottom, widths.left) = (width, width, width, width);
+    el
+}
+
+/// Where the border `outline` of cells spanning `x0..x1` and `y0..y1`
+/// lies, as its left, top, width and height, the border drawn inside
+/// them, and how thick it is, when a device pixel is `hairline` wide.
+pub(super) fn outline_box(
+    outline: Outline,
+    (x0, x1): (f32, f32),
+    (y0, y1): (f32, f32),
+    hairline: f32,
+) -> ([f32; 4], f32) {
+    match outline {
+        // On the gridline before the range and on its own last one.
+        Outline::Thin => ([x0 - 1., y0 - 1., x1 - x0 + 1., y1 - y0 + 1.], 1.),
+        // The gridline before the range is the device pixel before its
+        // edge and the one after it its own last pixel; the border takes
+        // those and one more outside each.
+        Outline::Frame | Outline::Dashed => {
+            let border = SELECTION_BORDER * hairline;
+            (
+                [
+                    x0 - border,
+                    y0 - border,
+                    x1 - x0 + border + hairline,
+                    y1 - y0 + border + hairline,
+                ],
+                border,
+            )
+        }
+    }
 }
 
 /// The View menu.
@@ -115,7 +167,11 @@ impl Workbook {
     /// Lines between the frozen rows and columns and the rest, across the
     /// headers too, for a grid whose cell area is `w` by `h`.
     pub(super) fn split_lines(&self, (w, h): (f32, f32)) -> Vec<Div> {
+        // One device pixel in place of the gridline that ends the frozen
+        // rows or columns, as Excel draws it.
         let frozen = self.state.frozen();
+        let (header_w, header_h) = self.header_size();
+        let hairline = styling::hairline();
         let mut lines = Vec::new();
         let x = self.state.frozen_width();
         if frozen.cols > 0 && x < w {
@@ -123,9 +179,9 @@ impl Workbook {
                 div()
                     .absolute()
                     .top_0()
-                    .left(px(HEADER_W + x - SPLIT_W / 2.))
-                    .w(px(SPLIT_W))
-                    .h(px(HEADER_H + h))
+                    .left(px(header_w + x - hairline))
+                    .w(px(hairline))
+                    .h(px(header_h + h))
                     .bg(split_color()),
             );
         }
@@ -135,24 +191,30 @@ impl Workbook {
                 div()
                     .absolute()
                     .left_0()
-                    .top(px(HEADER_H + y - SPLIT_W / 2.))
-                    .h(px(SPLIT_W))
-                    .w(px(HEADER_W + w))
+                    .top(px(header_h + y - hairline))
+                    .h(px(hairline))
+                    .w(px(header_w + w))
                     .bg(split_color()),
             );
         }
         lines
     }
 
-    /// Rectangles around `range` in a cell area `w` by `h`, dashed or thin:
-    /// one per pane it shows in, clipped to that pane, with no edge along
-    /// the split.
+    /// Rectangles around `range` in a cell area `w` by `h`, drawn as
+    /// `outline` says: one per pane it shows in, clipped to that pane,
+    /// with no edge along the split. A border lies partly outside its
+    /// range, so each pane lets it out by its thickness: over the edge of
+    /// the headers, as the selection's border is in Excel, and over the
+    /// line of a freeze. An edge the range does not have in a pane is
+    /// further out than that (see `pane_part`) and stays clipped.
     pub(super) fn outlines(
         &self,
         range: CellRange,
-        (color, dashed): (Rgba, bool),
+        (color, outline): (Rgba, Outline),
         (w, h): (f32, f32),
     ) -> Vec<Div> {
+        let hairline = styling::hairline();
+        let over = SELECTION_BORDER * hairline;
         let frozen = self.state.frozen();
         let (fw, fh) = (
             self.state.frozen_width().min(w),
@@ -187,23 +249,24 @@ impl Workbook {
                 ) else {
                     continue;
                 };
+                let ([x, y, width, height], border) =
+                    outline_box(outline, (x0, x1), (y0, y1), hairline);
                 out.push(
                     div()
                         .absolute()
-                        .left(px(left))
-                        .top(px(top))
-                        .w(px(right - left))
-                        .h(px(bottom - top))
+                        .left(px(left - over))
+                        .top(px(top - over))
+                        .w(px(right - left + over + hairline))
+                        .h(px(bottom - top + over + hairline))
                         .overflow_hidden()
                         .child(
-                            div()
+                            bordered(div(), border)
                                 .absolute()
-                                .left(px(x0 - 1.))
-                                .top(px(y0 - 1.))
-                                .w(px(x1 - x0 + 1.))
-                                .h(px(y1 - y0 + 1.))
-                                .when(dashed, |d| d.border_2().border_dashed())
-                                .when(!dashed, |d| d.border_1())
+                                .left(px(x + over))
+                                .top(px(y + over))
+                                .w(px(width))
+                                .h(px(height))
+                                .when(outline == Outline::Dashed, |d| d.border_dashed())
                                 .border_color(color),
                         ),
                 );
@@ -215,7 +278,35 @@ impl Workbook {
 
 #[cfg(test)]
 mod tests {
-    use super::pane_part;
+    use super::{Outline, outline_box, pane_part};
+
+    #[test]
+    fn the_selections_border_lies_on_and_outside_the_bounding_gridlines() {
+        // B2:C3 of 64 by 20 pixel cells at 175 %, where a device pixel
+        // is four sevenths of a pixel.
+        let d = 1. / 1.75;
+        let ([x, y, w, h], border) = outline_box(Outline::Frame, (64., 192.), (20., 60.), d);
+        assert_eq!(border, 2. * d, "two device pixels");
+        // Left and top: the gridline before the range and one pixel
+        // more. Right and bottom: the range's own last pixel, which is
+        // its gridline, and one pixel past it.
+        assert_eq!((x, y), (64. - 2. * d, 20. - 2. * d));
+        assert!((x + w - (192. + d)).abs() < 1e-4);
+        assert!((y + h - (60. + d)).abs() < 1e-4);
+        // What was copied is outlined in the same place, dashed.
+        assert_eq!(
+            outline_box(Outline::Dashed, (64., 192.), (20., 60.), d),
+            ([x, y, w, h], border)
+        );
+        // At 100 % the border is two pixels and the range's contents
+        // lose one at the right and bottom.
+        let (at_100, border) = outline_box(Outline::Frame, (64., 192.), (20., 60.), 1.);
+        assert_eq!((at_100, border), ([62., 18., 131., 43.], 2.));
+        assert_eq!(
+            outline_box(Outline::Thin, (64., 192.), (20., 60.), d).0,
+            [63., 19., 129., 41.]
+        );
+    }
 
     #[test]
     fn outlines_split_into_panes_without_edges_at_the_split() {

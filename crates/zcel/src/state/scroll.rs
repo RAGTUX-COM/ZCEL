@@ -109,7 +109,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CELL_CHROME, DEFAULT_COL_CHARS, DEFAULT_ROW_H, STORED_PADDING_CHARS};
+    use super::super::DEFAULT_ROW_H;
     use super::*;
     use zcel_core::Book;
 
@@ -120,7 +120,7 @@ mod tests {
     /// Ten rows by five 96px columns.
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_digit_width((96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS));
+        s.set_digit_width(11.);
         s.set_viewport(10. * DEFAULT_ROW_H, 5. * 96.);
         s
     }

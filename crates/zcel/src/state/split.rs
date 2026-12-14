@@ -477,7 +477,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CELL_CHROME, DEFAULT_COL_CHARS, DEFAULT_ROW_H, STORED_PADDING_CHARS};
+    use super::super::DEFAULT_ROW_H;
     use super::*;
     use zcel_core::{Book, Direction, Frozen};
 
@@ -488,7 +488,7 @@ mod tests {
     /// Twenty rows by ten 96px columns.
     fn state() -> GridState {
         let mut s = GridState::new(Book::new());
-        s.set_digit_width((96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS));
+        s.set_digit_width(11.);
         s.set_viewport(20. * DEFAULT_ROW_H, 10. * 96.);
         s
     }
@@ -499,12 +499,12 @@ mod tests {
         s.select(at("C5"), false);
         s.split_view();
         let split = s.split().unwrap();
-        assert_eq!((split.x, split.y), (192, 96));
+        assert_eq!((split.x, split.y), (192, 80));
         assert_eq!(split.panes().len(), 4);
         assert_eq!(s.active_pane(), PaneId::BottomRight);
         assert_eq!(s.origin(), at("C5"));
         let br = s.pane_bounds(PaneId::BottomRight);
-        assert_eq!((br.left, br.top), (192. + SPLIT_BAR, 96. + SPLIT_BAR));
+        assert_eq!((br.left, br.top), (192. + SPLIT_BAR, 80. + SPLIT_BAR));
         s.remove_split();
         assert!(s.split().is_none());
         assert_eq!(s.visible_cols(), 10);
@@ -623,7 +623,7 @@ mod tests {
         s.store_views();
         assert_eq!(s.book.sheet_split(sheet), Some(file));
         let mut again = GridState::new(s.book.clone());
-        again.set_digit_width((96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS));
+        again.set_digit_width(11.);
         again.set_viewport(20. * DEFAULT_ROW_H, 10. * 96.);
         assert!(again.split().is_some());
     }

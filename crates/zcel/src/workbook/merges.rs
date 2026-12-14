@@ -10,7 +10,7 @@ use gpui::{Context, Div, MenuItem, Window, actions, div, prelude::*, px};
 use zcel_core::{Border, CellRange, CellRef, CellValue, Side};
 
 use super::document::Notice;
-use super::{CELL_PAD, FillDown, FillRight, HEADER_H, HEADER_W, Workbook, colors, fit_number};
+use super::{FillDown, FillRight, Workbook, colors, fit_number, styling};
 use crate::state::MergeKind;
 
 actions!(
@@ -222,8 +222,8 @@ impl Workbook {
         Some(
             div()
                 .absolute()
-                .top(px(HEADER_H))
-                .left(px(HEADER_W))
+                .top(px(self.state.header_height()))
+                .left(px(self.state.header_width()))
                 .size_full()
                 .overflow_hidden()
                 .children(panes),
@@ -256,10 +256,7 @@ impl Workbook {
         let anchor = m.start;
         let style = self.state.style_at(anchor);
         let is_active = m.contains(self.state.active());
-        let selection = self.state.selection();
-        let selected = !self.state.selection_is_cell()
-            && selection.contains(m.start)
-            && selection.contains(m.end);
+        let hairline = styling::hairline();
         let pointed = self
             .state
             .point_range()
@@ -273,14 +270,29 @@ impl Workbook {
             .h(px(h))
             .flex()
             .bg(colors::cell_bg())
-            .border_r_1()
-            .border_b_1()
-            .border_color(self.gridline_color())
             .when_some(style.shown_fill().map(super::styling::color), |d, fill| {
-                d.bg(fill).border_color(fill)
+                d.bg(fill)
             })
-            .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
             .when(pointed, |d| d.bg(colors::point_bg()));
+        // Its gridlines, one device pixel on its right and bottom edge
+        // as for single cells, which a fill covers.
+        let gridlines = (style.shown_fill().is_none() && self.state.show_gridlines()).then(|| {
+            let line = || div().absolute().bg(colors::grid_line());
+            [
+                line().top_0().right_0().w(px(hairline)).h_full(),
+                line().left_0().bottom_0().h(px(hairline)).w_full(),
+            ]
+        });
+        // The shading of a selected range, as on single cells.
+        let shade = self.shading().insets(m).map(|[left, top, right, bottom]| {
+            div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .right(px(right))
+                .bottom(px(bottom))
+                .bg(colors::selection_bg())
+        });
 
         let lines: Vec<Div> = Side::ALL
             .into_iter()
@@ -308,22 +320,12 @@ impl Workbook {
                 )
             })
             .collect();
-        let outline = is_active.then(|| {
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .border_2()
-                .border_color(colors::accent())
-        });
-
         let shown = self.shown_value(anchor);
         let content = match (self.state.editor(), shown.as_deref()) {
             // The entry is drawn over the cell (see `editor_overlay`).
             (Some(_), _) if is_active => Some(div().size_full().bg(colors::cell_bg())),
             (_, Some(value)) => {
-                let room = w - 2. * CELL_PAD;
+                let room = w - crate::state::CELL_CHROME;
                 let system = self.state.book.date_system();
                 let text = match value {
                     CellValue::Number(n) if !style.shrink => fit_number(
@@ -358,6 +360,9 @@ impl Workbook {
 
             _ => None,
         };
-        cell.children(content).children(lines).children(outline)
+        cell.children(shade)
+            .children(gridlines.into_iter().flatten())
+            .children(content)
+            .children(lines)
     }
 }
