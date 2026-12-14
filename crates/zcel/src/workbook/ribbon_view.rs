@@ -13,14 +13,15 @@ use std::rc::Rc;
 
 use gpui::accesskit::{HasPopup, Role};
 use gpui::{
-    Action, AnyElement, App, Context, Div, ElementId, Keystroke, Menu, MenuItem, MouseButton,
-    MouseDownEvent, Pixels, Point, Rgba, SharedString, Stateful, Window, actions, canvas, div,
-    point, prelude::*, px, svg,
+    Action, AnyElement, App, Context, Div, ElementId, FocusHandle, Keystroke, Menu, MenuItem,
+    MouseButton, MouseDownEvent, Pixels, Point, Rgba, SharedString, Stateful, Window, actions,
+    canvas, div, point, prelude::*, px, svg,
 };
 
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::controls::{self, Button, Glyph};
-use super::{Quit, Workbook, breaks, colors, menu, settings};
+use super::text_input::{Surface, TextTarget};
+use super::{Cancel, Confirm, MoveDown, Quit, TabNext, Workbook, breaks, colors, menu, settings};
 use crate::icons;
 use crate::ribbon::content;
 use crate::ribbon::display::{Display, Mode};
@@ -28,7 +29,9 @@ use crate::ribbon::facts::Facts;
 use crate::ribbon::fold::{self, GroupLayout, Layout, Measure, Metrics, Placed, Rect, Stage};
 use crate::ribbon::keytips::{self, KeyTips, Legacy, LegacyOutcome, Level};
 use crate::ribbon::model::{Control, ControlState, Form, Group, Icon, Kind, Run, Tab};
+use crate::ribbon::typing;
 use crate::workbook::tokens::{self, TokenStyle, TypeStyle};
+use zcel_core::{FontFamily, FontSize, NumberFormat, TextBuffer};
 
 actions!(
     zcel,
@@ -96,6 +99,12 @@ const SMALL_BADGE_DOWN: f32 = 4.;
 const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
+/// The boxes that can be typed in.
+const FONT_BOX: &str = "home.font.font";
+const SIZE_BOX: &str = "home.font.font_size";
+const FORMAT_BOX: &str = "home.number.number_format";
+const TYPED: [&str; 3] = [FONT_BOX, SIZE_BOX, FORMAT_BOX];
+const FIELD_CONTEXT: &str = "RibbonField";
 /// The split buttons whose main half repeats what was last chosen from
 /// their menu: the two colours, then Borders.
 const REMEMBERS: [&str; 3] = [
@@ -140,6 +149,12 @@ pub(super) struct RibbonUi {
     tips: Option<KeyTips>,
     /// A key sequence of Excel 2003's menus in progress (Alt+E, S).
     legacy: Option<Legacy>,
+    /// The box being typed in, by its control's id, and its text.
+    typing: Option<(&'static str, TextBuffer)>,
+    /// Has the keyboard while a box is typed in.
+    type_focus: FocusHandle,
+    /// The fonts the Font box completes from, read when first typed in.
+    fonts: Vec<String>,
     /// What was last chosen from the menu of a split button that keeps
     /// it: its main half then does the same again.
     last: Vec<(&'static str, Box<dyn Action>)>,
@@ -153,7 +168,7 @@ pub(super) struct RibbonUi {
 }
 
 impl RibbonUi {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(cx: &mut App) -> Self {
         // `ZCEL_RIBBON_TAB=insert` starts on another tab, for pictures
         // of the window taken without touching it.
         let tab = std::env::var("ZCEL_RIBBON_TAB")
@@ -190,6 +205,9 @@ impl RibbonUi {
             tab,
             forced,
             last: Vec::new(),
+            typing: None,
+            type_focus: cx.focus_handle(),
+            fonts: Vec::new(),
             display: Display::new(settings::ribbon_mode()),
             folded: None,
             keys: tips.is_some().then_some(Item::Tab(tab)),
@@ -556,6 +574,131 @@ impl Workbook {
             .iter()
             .find(|(owner, _)| *owner == id)
             .map(|(_, action)| action.as_ref())
+    }
+
+    /// The focus of the box being typed in.
+    pub(super) fn ribbon_text_focus(&self) -> &FocusHandle {
+        &self.ribbon.type_focus
+    }
+
+    /// The text of the box being typed in.
+    pub(super) fn ribbon_text(&self) -> Option<&TextBuffer> {
+        self.ribbon.typing.as_ref().map(|(_, text)| text)
+    }
+
+    /// Edits the text of the box being typed in. Letters added at the
+    /// end of the Font box's text are completed to the first font that
+    /// begins with them, the completion selected so that typing on
+    /// replaces it, as in Excel.
+    pub(super) fn edit_ribbon_text(&mut self, f: impl FnOnce(&mut TextBuffer)) {
+        let Some((id, text)) = &mut self.ribbon.typing else {
+            return;
+        };
+        // What the edit keeps of the old text, at most.
+        let before = text.text().len() - text.selected_text().len();
+        f(text);
+        let typed = text.text().len();
+        if *id == FONT_BOX
+            && typed > before
+            && text.selection().is_none()
+            && text.cursor() == typed
+            && let Some(full) = typing::complete(text.text(), &self.ribbon.fonts)
+        {
+            let full = full.to_owned();
+            text.select_all();
+            text.insert(&full);
+            text.select(typed.min(full.len())..full.len());
+        }
+    }
+
+    /// Starts typing in the box of the control `id`: its text selected,
+    /// the keyboard in it.
+    fn ribbon_type(
+        &mut self,
+        id: &'static str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ribbon.fonts.is_empty() {
+            let mut fonts = cx.text_system().all_font_names();
+            fonts.retain(|name| !name.starts_with(['.', '@']));
+            fonts.sort_by_key(|name| name.to_lowercase());
+            fonts.dedup();
+            self.ribbon.fonts = fonts;
+        }
+        self.close_menu(cx);
+        let mut text = TextBuffer::new(value);
+        text.select_all();
+        self.ribbon.typing = Some((id, text));
+        self.ribbon.keys = None;
+        self.ribbon.tips = None;
+        window.focus(&self.ribbon.type_focus, cx);
+        cx.notify();
+    }
+
+    /// Whether the box of the control `id` is being typed in.
+    fn typing_in(&self, id: &str) -> bool {
+        self.ribbon.typing.as_ref().is_some_and(|(at, _)| *at == id)
+    }
+
+    /// Escape in a box, or the keyboard gone elsewhere: what was typed
+    /// is dropped.
+    fn ribbon_type_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ribbon.typing.take().is_some() {
+            if self.ribbon.type_focus.is_focused(window) {
+                window.focus(&self.focus, cx);
+            }
+            self.ribbon_ran(cx);
+            cx.notify();
+        }
+    }
+
+    /// Enter in a box: what was typed is applied to the selection, and
+    /// the grid has the keyboard again.
+    fn ribbon_type_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, text)) = self.ribbon.typing.take() else {
+            return;
+        };
+        window.focus(&self.focus, cx);
+        self.ribbon_ran(cx);
+        cx.notify();
+        let typed = text.text().trim();
+        if typed.is_empty() {
+            return;
+        }
+        match id {
+            FONT_BOX => {
+                let name = typing::font_named(typed, &self.ribbon.fonts).to_owned();
+                self.update(cx, |s| s.set_font_family(Some(FontFamily::named(&name))));
+            }
+            SIZE_BOX => {
+                // A size Excel refuses changes nothing.
+                if let Some(points) = typing::font_size(typed) {
+                    self.update(cx, |s| s.set_font_size(Some(FontSize::from_points(points))));
+                }
+            }
+            _ => {
+                // A format of the list by its name, else a format code.
+                let listed = super::ribbon_actions::number_format_menu()
+                    .into_iter()
+                    .find_map(|item| match item {
+                        MenuItem::Action { name, action, .. }
+                            if name.eq_ignore_ascii_case(typed) && !name.contains('\u{2026}') =>
+                        {
+                            Some(action)
+                        }
+                        _ => None,
+                    });
+                match listed {
+                    Some(action) => window.dispatch_action(action, cx),
+                    None => {
+                        let code = typed.to_owned();
+                        self.update(cx, |s| s.set_number_format(NumberFormat::new(&code)));
+                    }
+                }
+            }
+        }
     }
 
     /// A press anywhere takes the keyboard off the ribbon.
@@ -1314,6 +1457,20 @@ impl Workbook {
                 let control = found.control;
                 let state = control.state_in(&frame.facts);
                 let under = (found.rect.x, found.rect.y + found.rect.h);
+                // The text of a box is typed in; its arrow opens the list.
+                if matches!(control.kind, Kind::Combo { .. })
+                    && half == Half::Main
+                    && TYPED.contains(&control.id)
+                {
+                    if state.enabled && !frame.facts.modal {
+                        let value = state.value.clone().unwrap_or_default();
+                        self.ribbon_type(control.id, &value, window, cx);
+                    }
+                    return;
+                }
+                if self.ribbon.typing.take().is_some() {
+                    cx.notify();
+                }
                 let menu = match (control.kind, half) {
                     (Kind::Split { menu }, Half::Arrow) => Some(menu),
                     (Kind::Split { .. }, Half::Main) => None,
@@ -1696,18 +1853,60 @@ impl Workbook {
                     (None, false) => "".into(),
                 };
                 let disabled = !state.enabled;
+                let typed = TYPED.contains(&control.id);
+                let typing = self.typing_in(control.id);
+                // While it is typed in, the box reads what is typed.
+                let role = match self.ribbon_text().filter(|_| typing) {
+                    Some(text) => role.value(text.text().to_owned()),
+                    None => role,
+                };
                 let field = |this: &Self, cx: &mut Context<Self>| {
-                    this.wired(
+                    // A box that is typed in is pressed to type; its list
+                    // opens from its arrow, for a screen reader too.
+                    let el = this.wired(
                         control.id,
                         role.clone(),
                         look,
-                        popup.map(|_| menu_open),
+                        popup.filter(|_| !typed).map(|_| menu_open),
                         Some(tip.clone()),
                         presser(item, Half::Main),
                         cx,
-                    )
+                    );
+                    if typed {
+                        on_expand(el, menu_open, cx, presser(item, Half::Arrow))
+                    } else {
+                        el
+                    }
                 };
                 let field = match control.kind {
+                    Kind::Combo { .. } if typing => {
+                        let value = self
+                            .text_view(
+                                Surface::Field(TextTarget::Ribbon),
+                                tokens::TYPE_BODY.line,
+                                window,
+                                cx,
+                            )
+                            .text_color(fg);
+                        let el = field(self, cx)
+                            .key_context(FIELD_CONTEXT)
+                            .track_focus(&self.ribbon.type_focus)
+                            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                                this.ribbon_type_commit(window, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &TabNext, window, cx| {
+                                this.ribbon_type_commit(window, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                                this.ribbon_type_cancel(window, cx);
+                            }))
+                            .on_action(cx.listener(move |this, _: &MoveDown, window, cx| {
+                                this.ribbon_press(item, Half::Arrow, window, cx);
+                            }));
+                        let el = self.text_field(el, TextTarget::Ribbon, cx);
+                        controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW)
+                            .cursor_text()
+                    }
                     Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
                         field(self, cx),
                         text(shown),
@@ -1715,7 +1914,8 @@ impl Workbook {
                         menu_open,
                         disabled,
                         COMBO_ARROW,
-                    ),
+                    )
+                    .when(typed && !disabled, |d| d.cursor_text()),
                     Kind::TextField { .. } => controls::focus_ring(
                         controls::text_field(field(self, cx), false, disabled).child(text(shown)),
                         current,
@@ -1752,7 +1952,24 @@ impl Workbook {
                         .child(field.w(px(width)).h_full())
                         .into_any_element();
                 }
-                at(field).into_any_element()
+                // The arrow of a box that is typed in opens its list.
+                let arrow = (typed && !disabled).then(|| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .h_full()
+                        .w(px(COMBO_ARROW + 1.))
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.ribbon_press(item, Half::Arrow, window, cx);
+                            }),
+                        )
+                });
+                at(field).children(arrow).into_any_element()
             }
             (Form::Labeled, Kind::CheckBox) => {
                 let row = self.wired(
@@ -2241,6 +2458,10 @@ impl Workbook {
             && !window.is_fullscreen()
         {
             window.toggle_fullscreen();
+        }
+        // A box loses what was typed with the keyboard.
+        if self.ribbon.typing.is_some() && !self.ribbon.type_focus.is_focused(window) {
+            self.ribbon.typing = None;
         }
         // A tab that is gone leaves the selection on Home.
         let frame = self.ribbon_frame(window, cx);

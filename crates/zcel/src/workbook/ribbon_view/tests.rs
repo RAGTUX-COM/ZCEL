@@ -171,13 +171,14 @@ fn a_press_runs_the_command_or_opens_the_menu(cx: &mut TestAppContext) {
     press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
     assert!(bold(&wb, vcx));
 
-    // A combo box opens its list, and reads as expanded while it is open.
-    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    // A combo box's arrow opens its list, and it reads as expanded
+    // while the list is open.
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Arrow);
     assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.font")));
     assert_eq!(find(Role::ComboBox, "Font").expanded, Some(true));
     assert_eq!(find(Role::ComboBox, "Font Size").expanded, Some(false));
     // Pressed again it closes.
-    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Arrow);
     assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
 
     // A split button's arrow opens its menu; its main half runs.
@@ -477,6 +478,127 @@ fn the_colour_buttons_apply_the_colour_last_chosen_from_their_menus(cx: &mut Tes
     assert_eq!(fill(&wb, vcx), None);
     press(&wb, vcx, button, Half::Main);
     assert_eq!(fill(&wb, vcx), blue);
+}
+
+#[gpui::test]
+fn the_font_size_and_number_format_boxes_are_typed_in(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let style = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.state.style_at(wb.state.active()))
+    };
+    // A press on the Size box selects its text; what is typed replaces
+    // it, and Enter applies it and gives the grid the keyboard.
+    press(&wb, vcx, Item::Control("home.font.font_size"), Half::Main);
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb
+            .ribbon_text()
+            .map(|t| t.selected_text().to_owned())),
+        Some("11".to_owned())
+    );
+    vcx.simulate_input("10.5");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("10.5")
+    );
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    assert!(vcx.update(|window, cx| wb.read(cx).focus.is_focused(window)));
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("10.5")
+    );
+    vcx.simulate_keystrokes("ctrl-z");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    // A size Excel refuses changes nothing; Escape drops what was typed.
+    press(&wb, vcx, Item::Control("home.font.font_size"), Half::Main);
+    vcx.simulate_input("500");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    press(&wb, vcx, Item::Control("home.font.font_size"), Half::Main);
+    vcx.simulate_input("20");
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(
+        find(Role::ComboBox, "Font Size").value.as_deref(),
+        Some("11")
+    );
+    assert!(wb.read_with(vcx, |wb, _| wb.ribbon_text().is_none()));
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+
+    // The Font box takes a name, in the list's spelling if it is there.
+    vcx.simulate_keystrokes("alt-h f f");
+    assert!(wb.read_with(vcx, |wb, _| wb.ribbon_text().is_some()));
+    vcx.simulate_input("Some Font");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        style(&wb, vcx).font_family,
+        Some(FontFamily::named("Some Font"))
+    );
+    // The Number Format box takes a format's name or a format code.
+    press(
+        &wb,
+        vcx,
+        Item::Control("home.number.number_format"),
+        Half::Main,
+    );
+    vcx.simulate_input("percent");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        find(Role::ComboBox, "Number Format").value.as_deref(),
+        Some("Percent")
+    );
+    press(
+        &wb,
+        vcx,
+        Item::Control("home.number.number_format"),
+        Half::Main,
+    );
+    vcx.simulate_input("0.000");
+    vcx.simulate_keystrokes("enter");
+    let code = wb.read_with(vcx, |wb, _| {
+        wb.state
+            .format_at(wb.state.active())
+            .map(|f| f.code().to_owned())
+    });
+    assert_eq!(code.as_deref(), Some("0.000"));
+    // Down in a box opens its list.
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    vcx.simulate_keystrokes("down");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.font")));
+}
+
+#[gpui::test]
+fn the_font_box_completes_a_name_as_it_is_typed(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    press(&wb, vcx, Item::Control("home.font.font"), Half::Main);
+    let fonts = ["Arial", "Arial Narrow", "Calibri", "Cambria"].map(String::from);
+    wb.update(vcx, |wb, _| wb.ribbon.fonts = fonts.to_vec());
+    let shown = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            let text = wb.ribbon_text().unwrap();
+            (text.text().to_owned(), text.selected_text().to_owned())
+        })
+    };
+    vcx.simulate_input("c");
+    assert_eq!(shown(&wb, vcx), ("Calibri".to_owned(), "alibri".to_owned()));
+    vcx.simulate_input("a");
+    vcx.simulate_input("m");
+    assert_eq!(shown(&wb, vcx), ("Cambria".to_owned(), "bria".to_owned()));
+    // Backspace takes the completion away and does not bring it back.
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(shown(&wb, vcx), ("Cam".to_owned(), String::new()));
+    vcx.simulate_input("b");
+    vcx.simulate_keystrokes("enter");
+    let family = wb.read_with(vcx, |wb, _| {
+        wb.state.style_at(wb.state.active()).font_family
+    });
+    assert_eq!(family, Some(FontFamily::named("Cambria")));
 }
 
 /// The keys of the KeyTip badges drawn.

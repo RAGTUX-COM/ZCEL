@@ -684,7 +684,7 @@ impl Workbook {
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
-            ribbon: ribbon_view::RibbonUi::new(),
+            ribbon: ribbon_view::RibbonUi::new(cx),
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
