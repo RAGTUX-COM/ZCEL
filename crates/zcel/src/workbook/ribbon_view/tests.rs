@@ -132,6 +132,11 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     vcx.dispatch_action(crate::workbook::ribbon_actions::ToggleBold);
     assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
     assert_eq!(find(Role::Button, "Increase Decimal").toggled, None);
+    // A toggle zcel lacks still reads as one, off.
+    assert_eq!(
+        find(Role::Button, "Format Painter").toggled,
+        Some(Toggled::False)
+    );
 
     // A command zcel lacks is there, disabled, and says why.
     let painter = find(Role::Button, "Format Painter");
@@ -678,7 +683,10 @@ fn the_table_styles_gallery_shows_styles_and_a_press_applies_one(cx: &mut TestAp
     assert_eq!(style(&wb, vcx).as_deref(), Some(wanted.as_str()));
     assert_eq!(find(Role::ListBoxOption, &wanted).selected, Some(true));
     // More opens the whole gallery.
-    assert!(all(Role::Button).iter().any(|b| b.label == "More"));
+    assert_eq!(
+        find(Role::Button, "Quick Styles").popup,
+        Some(HasPopup::Dialog)
+    );
 }
 
 #[gpui::test]

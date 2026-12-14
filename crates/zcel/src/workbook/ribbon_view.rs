@@ -1746,7 +1746,10 @@ impl Workbook {
             if !description.is_empty() {
                 access = access.description(description);
             }
-            if let Some(on) = state.toggled {
+            // A toggle says on or off though zcel lacks its command, so
+            // that it reads as the toggle it is in Excel.
+            let toggle = matches!(control.kind, Kind::Toggle).then_some(false);
+            if let Some(on) = state.toggled.or(toggle) {
                 access = access.toggled(on);
             }
             if let Some(value) = &state.value {
@@ -1947,7 +1950,9 @@ impl Workbook {
                         let rest = self
                             .part(
                                 (control.id, 1usize),
-                                Access::new(Role::Button, "More").popup(HasPopup::Dialog),
+                                // Excel names the button that opens a
+                                // gallery after the gallery.
+                                Access::new(Role::Button, name.clone()).popup(HasPopup::Dialog),
                                 look,
                                 Some(false),
                                 Some(tip),
