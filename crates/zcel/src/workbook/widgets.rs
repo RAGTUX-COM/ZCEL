@@ -11,7 +11,7 @@
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
-use gpui::accesskit::{HasPopup, Role};
+use gpui::accesskit::{HasPopup, Role, Toggled};
 use gpui::{
     AnyElement, Bounds, Context, Div, ElementId, MouseButton, MouseDownEvent, Pixels, Rgba,
     SharedString, Stateful, Window, anchored, canvas, deferred, div, prelude::*, px,
@@ -123,6 +123,7 @@ fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Co
         Rc::new(move |this, forward, window, cx| {
             let plain = ComboList {
                 stride: 0,
+                count: list.count - usize::from(list.more),
                 ..list.clone()
             };
             let key = if forward { Key::Down } else { Key::Up };
@@ -243,6 +244,7 @@ pub(super) fn combo(
             count: options.len(),
             skip: Rc::from(unavailable),
             stride: 0,
+            more: false,
         },
         width,
     };
@@ -281,7 +283,8 @@ pub(super) type Swatch = (SharedString, Rgba);
 /// Color") and under it `colors`, `columns` to a row. `selected` is the
 /// place of the current colour, 0 for `automatic` and from 1 on for
 /// `colors`; one that is not in the palette (`None`) is shown as `other`.
-/// `pick` runs with the place chosen.
+/// With `more` the last item is "More Colors…", at the place after the
+/// colours'. `pick` runs with the place chosen.
 #[track_caller]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn color_combo(
@@ -291,6 +294,7 @@ pub(super) fn color_combo(
     selected: Option<usize>,
     other: Option<Swatch>,
     columns: usize,
+    more: bool,
     width: f32,
     cx: &mut Context<Workbook>,
     pick: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + 'static,
@@ -321,9 +325,10 @@ pub(super) fn color_combo(
         value,
         selected,
         list: ComboList {
-            count: colors.len() + 1,
+            count: colors.len() + 1 + usize::from(more),
             skip: Rc::from([]),
             stride: columns,
+            more,
         },
         width,
     };
@@ -331,13 +336,18 @@ pub(super) fn color_combo(
     let Some(lit) = lit else {
         return el;
     };
-    let first = Access::new(Role::ListBoxOption, automatic)
-        .selected(selected == Some(0))
-        .current(lit == 0)
-        .apply(div().id(0usize));
-    let first = controls::list_row(chosen_by_press(first, 0, &pick, cx), lit == 0, false)
-        .h(px(tokens::CONTROL_H))
-        .child(automatic);
+    // A word of the list, a row of its own over or under the colours.
+    let word = |text: &'static str, at: usize, cx: &mut Context<Workbook>| {
+        let row = Access::new(Role::ListBoxOption, text)
+            .selected(selected == Some(at))
+            .current(lit == at)
+            .apply(div().id(at));
+        controls::list_row(chosen_by_press(row, at, &pick, cx), lit == at, false)
+            .h(px(tokens::CONTROL_H))
+            .child(text)
+    };
+    let first = word(automatic, 0, cx);
+    let last = more.then(|| word("More Colors\u{2026}", colors.len() + 1, cx));
     let cells = colors.iter().enumerate().map(|(i, (label, color))| {
         let at = i + 1;
         let cell = Access::new(Role::ListBoxOption, label.clone())
@@ -352,15 +362,17 @@ pub(super) fn color_combo(
     });
     let grid_w = columns as f32 * (controls::SWATCH + controls::SWATCH_GAP) - controls::SWATCH_GAP;
     let list = Access::new(Role::ListBox, name).apply(div().id("list"));
-    let list = controls::dropdown_list(list).child(first).child(
-        div()
-            .m_1()
-            .w(px(grid_w))
-            .flex()
-            .flex_wrap()
-            .gap(px(controls::SWATCH_GAP))
-            .children(cells),
-    );
+    let grid = div()
+        .m_1()
+        .w(px(grid_w))
+        .flex()
+        .flex_wrap()
+        .gap(px(controls::SWATCH_GAP))
+        .children(cells);
+    let list = controls::dropdown_list(list)
+        .child(first)
+        .child(grid)
+        .children(last);
     dropped(el, list)
 }
 
@@ -404,6 +416,20 @@ pub(super) fn toggle(
     cx: &mut Context<Workbook>,
     press: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
 ) -> Stateful<Div> {
+    tri_toggle(label, Some(on), content, cx, press)
+}
+
+/// A [`toggle`] that may be neither on nor off (`None`): of what it
+/// stands for the selection has some.
+#[track_caller]
+pub(super) fn tri_toggle(
+    label: &str,
+    state: Option<bool>,
+    content: impl IntoElement,
+    cx: &mut Context<Workbook>,
+    press: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let on = state == Some(true);
     let (text, key) = controls::access_label(label);
     let access = controls::access_key(&text, key);
     let press: Press = Rc::new(press);
@@ -413,11 +439,14 @@ pub(super) fn toggle(
         adjust: None,
     };
     let (focused, stop_id) = stop_with(&id, Kind::Check, false, press.clone(), extra);
-    let el = Access::new(Role::CheckBox, text.clone())
+    let mut says = Access::new(Role::CheckBox, text.clone())
         .toggled(on)
         .shortcut(access_shortcut(access))
-        .current(focused)
-        .apply(div().id(id));
+        .current(focused);
+    if state.is_none() {
+        says.toggled = Some(Toggled::Mixed);
+    }
+    let el = says.apply(div().id(id));
     let el = revealed(pressed(el, &stop_id, cx, press), focused);
     let look = controls::Button::Subtle { on };
     controls::tooltip(controls::button(el, look, focused, false), text)
@@ -515,6 +544,58 @@ pub(super) fn spin(
         .child(arrows)
 }
 
+/// The box over a list of a dialog, named as the list: a text field whose
+/// Up and Down go through the list, which follows it ([`shown_row`]s).
+/// The rest is as in [`spin`].
+#[track_caller]
+pub(super) fn list_field(
+    label: &str,
+    text: &str,
+    content: impl IntoElement,
+    current: bool,
+    cx: &mut Context<Workbook>,
+    enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+    step: impl Fn(&mut Workbook, bool, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let label = field_name(label);
+    let id = widget_id(std::panic::Location::caller(), label.clone());
+    let access = pending_access();
+    let extra = Extra {
+        access: None,
+        adjust: Some(Rc::new(step)),
+    };
+    let (focused, key) = stop_with(&id, Kind::Spin, current, Rc::new(enter), extra);
+    let el = Access::new(Role::EditableComboBox, label)
+        .value(text.to_owned())
+        .shortcut(access_shortcut(access))
+        .current(current && !focus_on_control())
+        .apply(div().id(id));
+    controls::text_field(revealed(focusable(el, &key, cx), focused), current, false).child(content)
+}
+
+/// The `index`th row of the list under a [`list_field`], which has the
+/// keyboard: a press chooses it.
+pub(super) fn shown_row(
+    index: usize,
+    name: SharedString,
+    selected: bool,
+    cx: &mut Context<Workbook>,
+    choose: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let choose: Press = Rc::new(choose);
+    let el = Access::new(Role::ListBoxOption, name.clone())
+        .selected(selected)
+        .apply(div().id(index));
+    let el = on_press(el, cx, choose.clone()).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            choose(this, window, cx);
+        }),
+    );
+    controls::list_row(el, selected, false).child(name)
+}
+
 /// A spin box that cannot be changed now, showing `text`.
 #[track_caller]
 pub(super) fn disabled_spin(
@@ -544,7 +625,7 @@ pub(super) fn disabled_spin(
 /// pointer; `set` runs with the new value.
 ///
 /// No dialog has one yet: the zoom slider of the status bar is the
-/// shell's, and Excel's dialogs that have sliders (Fill Effects) are not
+/// shell's, and Excel's dialogs that have sliders are not
 /// built.
 #[allow(dead_code, clippy::too_many_arguments)]
 #[track_caller]

@@ -13,7 +13,7 @@
 use zcel_core::{Axis, CellRange, CellRef, PasswordHash, SheetProtection, WorkbookProtection};
 
 use super::data::DataStep;
-use super::{Change, FormatStep, GridState, LinesStep, SizeStep};
+use super::{Change, GridState, LinesStep, SizeStep};
 
 pub const LOCKED: &str = "The cell you're trying to change is on a protected sheet. Unprotect \
                           the sheet (Sheet > Unprotect Sheet) to change it.";
@@ -91,7 +91,7 @@ impl GridState {
             return Some(DATA_TOOL);
         }
         if let Some(step) = &change.formats {
-            if let FormatStep::Layers(layers) = step {
+            if let Some(layers) = step.layers() {
                 if layers.merges() != self.book.merges(sheet) {
                     return Some(MERGE);
                 }

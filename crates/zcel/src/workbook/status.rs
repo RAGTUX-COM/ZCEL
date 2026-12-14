@@ -554,7 +554,7 @@ mod tests {
     }
 
     fn find(name: &str) -> Access {
-        seen::last_frame()
+        seen::last_frame_but_previews()
             .into_iter()
             .find(|a| a.label == name)
             .unwrap_or_else(|| panic!("nothing named {name:?}"))

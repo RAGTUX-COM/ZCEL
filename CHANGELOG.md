@@ -141,6 +141,28 @@ ordinary code changes meet the optimised build before a tag.
   the subtotals of a column when the nearest number is one, writes
   SUBTOTAL in a filtered list, and under a table turns on the table's
   totals row. The ranges are the ones Excel chooses.
+- Format Cells has the controls it showed disabled: Fill and Center
+  Across Selection, the text direction, the accounting underlines,
+  Superscript and Subscript for a whole cell, the orientation dial,
+  boxes to type a font and a size in, the Inside preset and inner
+  borders of a selection of several cells (a line its cells do not agree
+  on is shown grey and left alone), diagonal borders, gradients under
+  Fill Effects, Excel's Colors dialog under More Colors, and Delete for
+  a custom number format, which the Custom list now shows after Excel's
+  own.
+- Cell Styles on the Home tab: Excel's 47 built-in styles and the
+  workbook's own, each drawn in its look. A style can be applied, made
+  from the active cell, modified, duplicated and deleted, and the styles
+  of another open workbook merged in; changing a style changes the cells
+  in it. A styled cell keeps its style when it is pasted into another
+  workbook or saved into a new file, where it was written as Normal.
+- Dashed, dotted and double borders are drawn as such in the grid, a
+  plain double underline as two lines, and justified and distributed
+  text spread to both edges of its cell.
+- Printing does what the grid does: text centred across a selection,
+  Fill alignment, accounting underlines, superscript and subscript
+  cells, gradient fills and justified text. Printed borders are as thick
+  as Excel's.
 - Data tables are kept. A What-If data table used to come back from a
   save as plain numbers; it is now read and written back, with its
   input cells following inserted and moved cells, and Excel

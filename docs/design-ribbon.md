@@ -1405,7 +1405,7 @@ KeyTip H.
 | 35 |  | Format Cell Number | launcher | small | H, F M | `format_cells::FormatCells` | yes | `launcher` (ours, 16) |
 | 36 | Styles | Conditional Formatting | dropdown | large | H, L | menu `Conditional Formatting` of `conditional::menu_items()` | yes | compose: table + data_bar_horizontal |
 | 37 |  | Format as Table | dropdown | large | H, T | `tables::InsertTable` (gallery of `tables.rs` table styles) | yes | `table` 32/16 |
-| 38 |  | Cell Styles | gallery | inline | H, J | missing | disabled | none (gallery of previews) |
+| 38 |  | Cell Styles | gallery | inline | H, J | `cell_styles::CellStyles` | yes | `color` 32/16, when folded to a button |
 | 39 | Cells | Insert | split | large | H, I | `InsertLines`; menu: Insert Cells (`InsertLines`), Insert Sheet Rows (`InsertRows`), Insert Sheet Columns (`InsertColumns`), Insert Sheet (`InsertSheet`) | yes | `table_cell_add` 24→32/16 |
 | 40 |  | Delete | split | large | H, D | `DeleteLines`; menu: Delete Cells (`DeleteLines`), Delete Sheet Rows (`DeleteRows`), Delete Sheet Columns (`DeleteColumns`), Delete Sheet (`DeleteSheet`) | yes | `table_cell_cross` 24→32/16 |
 | 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Format Cells (`FormatCells`); AutoFit, Default Width, Move or Copy, Lock Cell missing | yes | `table_settings` 28→32/16 |
@@ -2075,7 +2075,8 @@ until Escape. After a command the grid has the keyboard again (tests:
   Style show the row of styles that holds the one in use, drawn by the
   functions their dialogs draw with (`table_style_swatch`,
   `sparkline_style_bars`); a press applies one, and the arrow opens the
-  whole gallery. Cell Styles and the chart styles stay a
+  whole gallery. Cell Styles shows two rows, as Excel's (`gallery_rows`),
+  and a right-click on a style opens its menu. The chart styles stay a
   button: zcel has no gallery of those to draw from.
 - **Sizes.** `controls.rs` has `split_button_sized`,
   `check_mark_sized` and `combo_box_sized` beside the functions the

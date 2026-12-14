@@ -536,10 +536,10 @@ pub const HOME: Tab = Tab {
                         columns: &[3, 2],
                         item: 740. / 7.,
                     },
-                    Icon::None,
-                    Run::Missing,
+                    fluent("color"),
+                    act!(ra::CellStyles),
                 )
-                .missing(),
+                .says("Choose a look with a name, which its cells follow when it changes."),
             ],
             launcher: None,
             templates: &[

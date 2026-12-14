@@ -319,30 +319,11 @@ impl Workbook {
                 .bg(colors::grid_selection_fill())
         });
 
-        let lines: Vec<Div> = Side::ALL
+        let lines: Vec<gpui::AnyElement> = Side::ALL
             .into_iter()
             .filter_map(|side| {
                 let border = self.merged_border(m, side)?;
-                let t = border.style.width();
-                // As for single cells: the left and top lines sit on the
-                // neighbours' gridlines, and thick lines grow inward.
-                let (left, top, width, height) = match side {
-                    Side::Left => (-1., -1., t, h + 1.),
-                    Side::Right => (w - t, -1., t, h + 1.),
-                    Side::Top => (-1., -1., w + 1., t),
-                    Side::Bottom => (-1., h - t, w + 1., t),
-                };
-                Some(
-                    div()
-                        .absolute()
-                        .left(px(left))
-                        .top(px(top))
-                        .w(px(width))
-                        .h(px(height))
-                        .bg(border
-                            .color
-                            .map_or(colors::auto_border(), super::styling::color)),
-                )
+                Some(super::border_lines::side_line(border, side, 0., (w, h)))
             })
             .collect();
         let shown = self.shown_value(anchor);

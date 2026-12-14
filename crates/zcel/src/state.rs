@@ -24,6 +24,7 @@ use zcel_core::{
 
 mod find;
 
+pub use cell_styles::NORMAL;
 pub use find::Replaced;
 
 mod data;
@@ -80,6 +81,7 @@ use pivots::PivotStep;
 pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
+mod cell_styles;
 mod clipboard;
 mod formula_aids;
 mod print;
@@ -96,7 +98,7 @@ pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
 
 use styling::FormatLayers;
-pub use styling::{DEFAULT_FONT_POINTS, FontToggle};
+pub use styling::{DEFAULT_FONT_POINTS, Edges, FontToggle, Line, Zone};
 
 /// Width of a column nobody has resized, in characters as files store
 /// them when a digit of the default font is 7 pixels wide: Excel's 8.43
@@ -197,6 +199,69 @@ impl Change {
 enum FormatStep {
     Layers(FormatLayers),
     Style(StyleStep),
+    /// The number formats of any sheets, to put back.
+    Numbers(Vec<zcel_core::SheetFormats>),
+    /// The book's named styles, and the sheets a change of them touched.
+    Names(zcel_core::StylesSnapshot),
+    /// The steps of a command made of several, the first to be reversed
+    /// first.
+    Several(Vec<FormatStep>),
+}
+
+impl FormatStep {
+    /// The step that reverses `self` and, before it, the `later` one.
+    fn then(self, later: Self) -> Self {
+        match self {
+            // All the layers as they were: what came after goes with them,
+            // but for another sheet's.
+            Self::Layers(_) if !later.beyond_the_sheet() => self,
+            Self::Several(mut steps) => {
+                steps.insert(0, later);
+                Self::Several(steps)
+            }
+            first => Self::Several(vec![later, first]),
+        }
+    }
+
+    fn beyond_the_sheet(&self) -> bool {
+        match self {
+            Self::Numbers(_) | Self::Names(_) => true,
+            Self::Several(steps) => steps.iter().any(Self::beyond_the_sheet),
+            _ => false,
+        }
+    }
+
+    /// The layers the step puts back, if it puts any.
+    fn layers(&self) -> Option<&FormatLayers> {
+        match self {
+            Self::Layers(layers) => Some(layers),
+            Self::Several(steps) => steps.iter().rev().find_map(Self::layers),
+            _ => None,
+        }
+    }
+
+    /// Reverses the step on `sheet`; returns the step that does it again.
+    fn restore(self, book: &mut Book, sheet: SheetId) -> Self {
+        match self {
+            Self::Layers(layers) => Self::Layers(layers.restore(book, sheet)),
+            Self::Style(StyleStep::Undo(edit)) => {
+                let (range, patch) = (edit.range(), edit.patch());
+                book.undo_style(edit);
+                Self::Style(StyleStep::Redo(range, patch))
+            }
+            Self::Style(StyleStep::Redo(range, patch)) => {
+                Self::Style(StyleStep::Undo(book.set_style(sheet, range, patch)))
+            }
+            Self::Numbers(formats) => Self::Numbers(book.swap_sheet_formats(formats)),
+            Self::Names(was) => Self::Names(book.swap_named_styles(was)),
+            Self::Several(steps) => {
+                let restored = steps.into_iter().map(|s| s.restore(book, sheet));
+                let mut back: Vec<Self> = restored.collect();
+                back.reverse();
+                Self::Several(back)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2807,17 +2872,9 @@ impl GridState {
             .map(|step| self.revert_name(step))
             .collect();
         let edits = self.book.apply_inputs(&change.edits);
-        let formats = change.formats.map(|step| match step {
-            FormatStep::Layers(layers) => FormatStep::Layers(layers.restore(&mut self.book, sheet)),
-            FormatStep::Style(StyleStep::Undo(edit)) => {
-                let (range, patch) = (edit.range(), edit.patch());
-                self.book.undo_style(edit);
-                FormatStep::Style(StyleStep::Redo(range, patch))
-            }
-            FormatStep::Style(StyleStep::Redo(range, patch)) => {
-                FormatStep::Style(StyleStep::Undo(self.book.set_style(sheet, range, patch)))
-            }
-        });
+        let formats = change
+            .formats
+            .map(|step| step.restore(&mut self.book, sheet));
         let validation = change.validation.map(|step| step.restore(&mut self.book));
         let links = change.links.map(|step| step.restore(&mut self.book));
         let notes = change.notes.map(|step| step.restore(&mut self.book));

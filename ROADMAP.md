@@ -6255,19 +6255,33 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
 Exit: Format Cells has no disabled control, and the Cell Styles and
 Themes galleries apply what Excel's do.
 
-- **L** Cell Styles: the gallery with Excel's built-in styles (their
+- **L** ~~Cell Styles: the gallery with Excel's built-in styles (their
   formats as measured), New Cell Style, Modify, Merge Styles, Delete,
   and the Style dialog, through which the Normal style (the book's
   default font, `docs/limitations.md`) changes. Needs 0.4-B's styles.
   Done when applying each built-in style writes what Excel writes, and
-  modifying a style restyles the cells that use it as Excel does.
-- **M** The rest of Format Cells, drawn: Center Across Selection, Fill,
+  modifying a style restyles the cells that use it as Excel does.~~ Done
+  2026-12-14: the 46 built-in styles come from a workbook Excel wrote
+  (`tools/oracle/windows/make-cell-styles.ps1`, then
+  `tools/cell_styles/generate.py`), and a book of them all saved by zcel
+  has Excel's style records and is read by Excel as in those styles.
+  What applying, changing, deleting and merging do to the cells was
+  measured over COM; the gallery and the dialogs' words were read from
+  Excel's. Left: changing the Normal style, the preview while pointing,
+  remembering in the file that a built-in style was deleted.
+- **M** ~~The rest of Format Cells, drawn: Center Across Selection, Fill,
   Justify Distributed, text direction, accounting underlines, sub- and
   superscript cells, fill effects (gradients), pattern fills, diagonal
   and inner borders, a date's locale, deleting a custom format; justified
   and distributed text spread and a double underline drawn as two
   lines. Needs 0.4-B. Done when each is written as Excel writes it and
-  drawn within a pixel of Excel's cell (`Range.CopyPicture`).
+  drawn within a pixel of Excel's cell (`Range.CopyPicture`).~~ Done
+  2026-12-14, on screen and on paper, compared by eye beside Excel's PDF
+  of the same workbook, not to the pixel. Left: Justify Distributed, a
+  date's locale, the reading order drawn, vertical Justify and
+  Distributed, pattern fills drawn as patterns, rotated text in the
+  grid; More Colors is in the dialogs and not yet under the ribbon's
+  colour menus.
 - **M** New Formatting Rule: one dialog making every rule kind, as
   Excel's, and a colour picker by value (More Colors) for the rule bar
   and Format Cells. Done when each kind it makes is what Excel's dialog

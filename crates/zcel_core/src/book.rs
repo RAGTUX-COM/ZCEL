@@ -36,6 +36,8 @@ mod arguments;
 mod auto_outline;
 mod batch;
 mod calc;
+mod cell_style_presets;
+mod cell_styles;
 mod cells;
 mod conditional;
 mod copies;
@@ -83,6 +85,9 @@ pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
 pub use arguments::ArgumentValue;
 pub use batch::{BatchError, BatchUndo, SheetEdit};
 pub use calc::CalcSettings;
+pub use cell_styles::{
+    MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
+};
 pub(crate) use conditional::transposed_rule;
 pub use conditional::{ConditionalEval, RuleError};
 pub use data_table_calc::{DataTableEdit, MakeDataTableError};
@@ -457,6 +462,14 @@ struct SheetData {
     view: Option<SheetView>,
 }
 
+/// The number formats of a sheet's cells, kept to give them back.
+#[derive(Debug, Clone)]
+pub struct SheetFormats {
+    sheet: SheetId,
+    layers: Vec<(CellRange, NumberFormat)>,
+    cells: HashMap<CellRef, NumberFormat>,
+}
+
 /// A sheet taken out of a book by [`Book::take_sheet`], with everything
 /// [`Book::restore_sheet`] needs to put it back.
 #[derive(Debug, Clone)]
@@ -642,6 +655,10 @@ pub struct Book {
     has_kept: bool,
     /// The Normal style's font, and the height rows take in it.
     default_font: crate::DefaultFont,
+    /// The named cell styles but Normal, and the built-in ones deleted
+    /// from the book, by their numbers (see `cell_styles.rs`).
+    named_styles: Vec<cell_styles::NamedStyle>,
+    deleted_styles: BTreeSet<u32>,
 }
 
 impl Default for Book {
@@ -686,6 +703,8 @@ impl Book {
             chart_accents: crate::chart::OFFICE_ACCENTS,
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
+            named_styles: Vec::new(),
+            deleted_styles: BTreeSet::new(),
         }
     }
 
@@ -1716,6 +1735,79 @@ impl Book {
         }
     }
 
+    /// The codes of the number formats the book's cells have been given,
+    /// each once, in the order of the sheets.
+    pub fn used_format_codes(&self) -> Vec<String> {
+        let mut codes = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for sheet in self.sheet_ids() {
+            let Some(grid) = self.grid(sheet) else {
+                continue;
+            };
+            let mut cells: Vec<_> = grid.cell_formats.iter().collect();
+            cells.sort_unstable_by_key(|(at, _)| **at);
+            let layers = grid.formats.as_slice().iter().map(|(_, f)| f);
+            for format in layers.chain(cells.into_iter().map(|(_, f)| f)) {
+                if !format.is_plain_general() && seen.insert(format.code().to_owned()) {
+                    codes.push(format.code().to_owned());
+                }
+            }
+        }
+        codes
+    }
+
+    /// Takes the number formats with these `codes` out of the book: the
+    /// cells that have one are General, as Excel leaves them when a
+    /// custom format is deleted. Returns the formats of the sheets that
+    /// changed as they were, for [`Book::swap_sheet_formats`].
+    pub fn delete_formats(&mut self, codes: &[String]) -> Vec<SheetFormats> {
+        let gone = |f: &NumberFormat| codes.iter().any(|c| c == f.code());
+        let mut changed = Vec::new();
+        for sheet in self.sheet_ids() {
+            let Some(grid) = self.grid_mut(sheet) else {
+                continue;
+            };
+            let layers = grid.formats.as_slice();
+            if !layers.iter().any(|(_, f)| gone(f)) && !grid.cell_formats.values().any(gone) {
+                continue;
+            }
+            let was = SheetFormats {
+                sheet,
+                layers: layers.to_vec(),
+                cells: grid.cell_formats.clone(),
+            };
+            let mut layers = was.layers.clone();
+            let layers_formats = layers.iter_mut().map(|(_, f)| f);
+            for format in layers_formats.chain(grid.cell_formats.values_mut()) {
+                if gone(format) {
+                    *format = NumberFormat::general();
+                }
+            }
+            grid.formats = layers.into();
+            changed.push(was);
+        }
+        self.appearance_changed();
+        changed
+    }
+
+    /// Gives sheets the number formats they had; returns those they have
+    /// now, to change them back.
+    pub fn swap_sheet_formats(&mut self, formats: Vec<SheetFormats>) -> Vec<SheetFormats> {
+        let mut now = Vec::with_capacity(formats.len());
+        for was in formats {
+            if let Some(grid) = self.grid_mut(was.sheet) {
+                now.push(SheetFormats {
+                    sheet: was.sheet,
+                    layers: grid.formats.as_slice().to_vec(),
+                    cells: std::mem::replace(&mut grid.cell_formats, was.cells),
+                });
+                grid.formats = was.layers.into();
+            }
+        }
+        self.appearance_changed();
+        now
+    }
+
     /// A column's width, if one was set, in the unit spreadsheet files use:
     /// the number of digit widths of the default font, padding included.
     /// Views turn it into pixels with their own font's digit width.
@@ -2649,6 +2741,27 @@ mod tests {
         assert_eq!(Book::new().used_range(S), None);
         let book = book(&[("C2", "x"), ("B5", "y")]);
         assert_eq!(book.used_range(S).unwrap().to_string(), "A1:C5");
+    }
+
+    #[test]
+    fn a_deleted_format_leaves_its_cells_general_on_every_sheet() {
+        let mut book = Book::new();
+        let one = book.first_sheet();
+        let two = book.add_sheet(None, None).unwrap();
+        let (a1, b2) = (CellRef::new(0, 0), CellRef::new(1, 1));
+        let (kg, cm) = (NumberFormat::new("0 \"kg\""), NumberFormat::new("0 \"cm\""));
+        book.set_format(one, CellRange::new(a1, b2), kg.clone());
+        book.set_format(two, CellRange::new(b2, b2), cm.clone());
+        book.set_cell_format(two, a1, Some(kg.clone()));
+        let (kg, cm) = (kg.code().to_owned(), cm.code().to_owned());
+        assert_eq!(book.used_format_codes(), [kg.clone(), cm.clone()]);
+        let was = book.delete_formats(std::slice::from_ref(&kg));
+        assert_eq!(book.used_format_codes(), std::slice::from_ref(&cm));
+        assert!(book.format_at(one, a1).is_none() && book.format_at(two, a1).is_none());
+        let now = book.swap_sheet_formats(was);
+        assert_eq!(book.used_format_codes(), [kg, cm.clone()]);
+        book.swap_sheet_formats(now);
+        assert_eq!(book.used_format_codes(), [cm]);
     }
 
     #[test]

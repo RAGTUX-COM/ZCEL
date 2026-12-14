@@ -14,7 +14,7 @@
 
 use crate::{
     Book, CellRange, CellRef, CellStyle, ConditionalRule, MAX_COLS, MAX_ROWS, MergeError,
-    NumberFormat, SheetId, StylePatch,
+    NamedStyle, NumberFormat, SheetId, StylePatch,
 };
 
 /// The most cells of a source read one by one, and the most pieces one
@@ -105,6 +105,8 @@ pub fn line_sources(source: (u32, u32), dest: (u32, u32)) -> impl Iterator<Item 
 pub struct CopiedFormats {
     source: CellRange,
     blocks: Vec<Block>,
+    /// The named styles those cells are in, for a book without them.
+    named: Vec<NamedStyle>,
     merges: Vec<CellRange>,
     rules: Vec<ConditionalRule>,
 }
@@ -113,6 +115,11 @@ impl CopiedFormats {
     /// Whether any of the cells had conditional formats.
     pub fn has_conditional(&self) -> bool {
         !self.rules.is_empty()
+    }
+
+    /// The named styles the cells are in.
+    pub fn named_styles(&self) -> &[NamedStyle] {
+        &self.named
     }
 
     /// The same with rows and columns changed over.
@@ -129,6 +136,7 @@ impl CopiedFormats {
                     ..b.clone()
                 })
                 .collect(),
+            named: self.named.clone(),
             merges: self.merges.iter().copied().map(flipped).collect(),
             rules: self
                 .rules
@@ -286,9 +294,17 @@ impl Book {
     pub fn copied_formats(&self, sheet: SheetId, source: CellRange) -> CopiedFormats {
         let merges = self.merges(sheet).iter();
         let rules = self.conditional_rules(sheet).iter();
+        let blocks = self.format_blocks(sheet, source);
+        let mut named: Vec<NamedStyle> = Vec::new();
+        for name in blocks.iter().filter_map(|b| b.style.named_style) {
+            if !named.iter().any(|n| n.name == name) {
+                named.extend(self.named_style(name.name()));
+            }
+        }
         CopiedFormats {
             source,
-            blocks: self.format_blocks(sheet, source),
+            blocks,
+            named,
             merges: merges
                 .filter(|m| source.intersection(m) == Some(**m))
                 .copied()

@@ -33,8 +33,9 @@ pub use book::{
     DefinedName, DynamicKind, ExternalBook, ExternalSheet, FilterBounds, FilterOp, FilterSnapshot,
     Hyperlink, KeptFormula, LinesUndo, LinkSnapshot, LinkTarget, MAX_MERGE_CELLS, Mention,
     MergeError, NameError, Note, NoteBox, NoteSnapshot, RemovedSheet, Reply, RowHeight, SheetError,
-    SheetView, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit, Table,
-    TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, compare_values,
+    SheetFormats, SheetView, SheetVisibility, SortError, SortKey, SortState, SortUndo, StyleEdit,
+    Table, TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot,
+    compare_values,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
@@ -73,6 +74,7 @@ pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot};
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{

@@ -2,16 +2,15 @@
 //! keys and menu items, and how styled cells draw.
 
 use gpui::{
-    AnyElement, Bounds, Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem,
-    PathBuilder, Pixels, Rgba, SharedString, Styled, UnderlineStyle, Window, actions, canvas, div,
-    point, prelude::*, px, rgb,
+    Bounds, Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem, Pixels, Rgba,
+    SharedString, Styled, UnderlineStyle, Window, actions, div, point, prelude::*, px, rgb,
 };
 use zcel_core::{
-    Border, CellRef, CellStyle, CellValue, Color, DefaultFont, FontFamily, FontSize, HAlign, Side,
-    Underline, VAlign,
+    Border, CellStyle, CellValue, Color, DefaultFont, FontFamily, FontSize, HAlign, Underline,
+    VAlign,
 };
 
-use super::{CELL_PAD, CONTEXT, Workbook, colors, primary, tokens};
+use super::{CELL_PAD, CONTEXT, Workbook, primary, rich, tokens};
 use crate::state::metrics::{self, FontMetrics};
 use crate::state::{DEFAULT_FONT_POINTS, FontToggle};
 
@@ -183,7 +182,7 @@ pub(super) fn default_points() -> f32 {
 }
 
 /// The family a cell's style names, or the book's default.
-fn named_family(style: &CellStyle) -> FontFamily {
+pub(super) fn named_family(style: &CellStyle) -> FontFamily {
     style.font_family.unwrap_or_else(|| book_font().0)
 }
 
@@ -527,7 +526,8 @@ pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
         // for a cell the canvas paints (see `plain.rs`); here it is the
         // plain line.
         Underline::Single | Underline::SingleAccounting => el = el.underline(),
-        // Drawn as one thick line: the text system draws no double lines.
+        // Drawn as one thick line, but where the canvas paints the cell:
+        // the text system draws no double lines.
         Underline::Double | Underline::DoubleAccounting => {
             el.text_style().underline = Some(UnderlineStyle {
                 thickness: px(2.),
@@ -600,12 +600,8 @@ pub(super) fn paint_text_style(window: &Window, style: &CellStyle) -> gpui::Text
             thickness: px(1.),
             ..Default::default()
         }),
-        Underline::Double => Some(UnderlineStyle {
-            thickness: px(2.),
-            ..Default::default()
-        }),
         // Painted by the canvas, under the text's own line.
-        Underline::SingleAccounting | Underline::DoubleAccounting => None,
+        Underline::Double | Underline::SingleAccounting | Underline::DoubleAccounting => None,
     };
     if style.strikethrough {
         text_style.strikethrough = Some(gpui::StrikethroughStyle {
@@ -638,6 +634,10 @@ pub(super) fn styled_text_width(window: &Window, text: &str, style: &CellStyle) 
 /// Height that `text` takes wrapped in a cell `width` pixels wide, in
 /// pixels: its lines.
 pub(super) fn wrapped_height(window: &Window, text: &str, style: &CellStyle, width: f32) -> f32 {
+    if rich::spreads(style) {
+        let text = rich::plain_text(text);
+        return rich::rich_height(&text, style, Some(width), &mut rich::WindowMeasure(window));
+    }
     let text_style = text_style(window, style);
     let run = text_style.to_run(text.len());
     let lines = window
@@ -785,6 +785,15 @@ pub(super) fn accounting_lines(double: bool, font_px: f32, scale: f32) -> Vec<(f
     }
 }
 
+/// The two lines of a plain double underline, as [`accounting_lines`] has
+/// its own: the first where a single underline is, the other a line's
+/// thickness under it.
+pub(super) fn double_lines(font_px: f32, scale: f32) -> Vec<(f32, f32)> {
+    let device = |css: f32| (css * scale).round().max(1.) / scale;
+    let (top, thin) = (device(font_px * 0.1), device(font_px * 0.04));
+    vec![(top, thin), (top + 2. * thin, thin)]
+}
+
 /// Paints `gradient` over `bounds`.
 pub(super) fn paint_gradient(
     gradient: &zcel_core::Gradient,
@@ -818,84 +827,6 @@ pub(super) fn paint_gradient(
             )
         };
         window.paint_quad(gpui::fill(Bounds::from_corners(at, end), background));
-    }
-}
-
-impl Workbook {
-    /// The border lines of the visible cells of `row`, drawn over the row
-    /// (like spilled text) so they can sit on the gridlines they replace,
-    /// and the diagonals across cells.
-    pub(super) fn border_lines(&self, row: u32, cols: &[u32]) -> Vec<AnyElement> {
-        let mut lines = Vec::new();
-        let row_h = self.state.row_height(row);
-        for &col in cols {
-            let borders = self.state.style_at(CellRef::new(row, col)).borders;
-            if borders.is_empty() {
-                continue;
-            }
-            let x = self.state.header_width() + self.state.col_offset(col);
-            let w = self.state.col_width(col);
-            if let Some(d) = borders.diagonal {
-                let (t, line) = (
-                    d.border.style.width(),
-                    d.border.color.map_or_else(colors::auto_border, color),
-                );
-                let (up, down) = (d.up, d.down);
-                lines.push(
-                    canvas(
-                        |_, _, _| (),
-                        move |b, _, window, _| {
-                            let (o, s) = (b.origin, b.size);
-                            let mut path = PathBuilder::stroke(px(t));
-                            if down {
-                                path.move_to(o);
-                                path.line_to(point(o.x + s.width, o.y + s.height));
-                            }
-                            if up {
-                                path.move_to(point(o.x, o.y + s.height));
-                                path.line_to(point(o.x + s.width, o.y));
-                            }
-                            if let Ok(path) = path.build() {
-                                window.paint_path(path, line);
-                            }
-                        },
-                    )
-                    .absolute()
-                    .left(px(x))
-                    .top(px(0.))
-                    .w(px(w))
-                    .h(px(row_h))
-                    .into_any_element(),
-                );
-            }
-            for side in Side::ALL {
-                let Some(border) = borders.get(side) else {
-                    continue;
-                };
-                let t = border.style.width();
-                // A cell draws its gridlines on its right and bottom edges, so
-                // its left and top lines sit on its neighbours'. Thicker lines
-                // grow into the cell.
-                let (left, top, width, height) = match side {
-                    Side::Left => (x - 1., -1., t, row_h + 1.),
-                    Side::Right => (x + w - t, -1., t, row_h + 1.),
-                    Side::Top => (x - 1., -1., w + 1., t),
-                    Side::Bottom => (x - 1., row_h - t, w + 1., t),
-                };
-
-                lines.push(
-                    div()
-                        .absolute()
-                        .left(px(left))
-                        .top(px(top))
-                        .w(px(width))
-                        .h(px(height))
-                        .bg(border.color.map_or(super::colors::auto_border(), color))
-                        .into_any_element(),
-                );
-            }
-        }
-        lines
     }
 }
 
@@ -941,6 +872,8 @@ mod tests {
         // At 100% each line is a pixel, the double one a pixel apart.
         assert_eq!(accounting_lines(false, font, 1.), [(4., 1.)]);
         assert_eq!(accounting_lines(true, font, 1.), [(4., 1.), (6., 1.)]);
+        // A plain double one lies higher, its lines apart too.
+        assert_eq!(double_lines(font, 1.), [(1., 1.), (3., 1.)]);
     }
 
     #[test]

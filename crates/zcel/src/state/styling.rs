@@ -2,8 +2,8 @@
 //! each one undoable step.
 
 use zcel_core::{
-    Book, Border, CellRange, CellRef, CellStyle, Color, ConditionalRule, FontFamily, FontSize,
-    HAlign, NumberFormat, SheetId, Side, StylePatch,
+    Book, Border, Borders, CellRange, CellRef, CellStyle, Color, ConditionalRule, Diagonal,
+    FontFamily, FontSize, HAlign, NumberFormat, SheetId, Side, StylePatch,
 };
 
 /// The size of text in the default font, in points.
@@ -69,6 +69,254 @@ pub enum FontToggle {
     Italic,
     Underline,
     Strikethrough,
+}
+
+/// How many cells of a selection are read for what its borders are.
+const EDGES_READ: u32 = 20_000;
+
+/// A place of a selection that has lines of its own: its four edges, and
+/// the lines between its rows and between its columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Zone {
+    Top,
+    Horizontal,
+    Bottom,
+    Left,
+    Vertical,
+    Right,
+}
+
+impl Zone {
+    pub const ALL: [Self; 6] = [
+        Self::Top,
+        Self::Horizontal,
+        Self::Bottom,
+        Self::Left,
+        Self::Vertical,
+        Self::Right,
+    ];
+}
+
+/// What the lines at one place of a selection are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Line<T = Border> {
+    /// Not read yet, or a place the selection has not.
+    #[default]
+    Unseen,
+    /// Every cell has this there, or every cell nothing.
+    Same(Option<T>),
+    /// The cells differ.
+    Mixed,
+}
+
+impl<T: Copy + PartialEq> Line<T> {
+    fn see(&mut self, line: Option<T>) {
+        *self = match *self {
+            Self::Unseen => Self::Same(line),
+            Self::Same(had) if had == line => return,
+            _ => Self::Mixed,
+        };
+    }
+
+    /// The line every cell has there, if there is one.
+    pub fn line(self) -> Option<T> {
+        match self {
+            Self::Same(line) => line,
+            _ => None,
+        }
+    }
+}
+
+/// The lines of a selection, by place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Edges {
+    zones: [Line; 6],
+    pub diagonal: Line<Diagonal>,
+}
+
+impl Edges {
+    /// The lines of one cell that has `borders`.
+    pub fn of(borders: &Borders) -> Self {
+        let mut edges = Self::default();
+        edges.see(Zone::Top, borders.top);
+        edges.see(Zone::Bottom, borders.bottom);
+        edges.see(Zone::Left, borders.left);
+        edges.see(Zone::Right, borders.right);
+        edges.see_diagonal(borders.diagonal);
+        edges
+    }
+
+    /// The lines without those between cells: what one merged cell has.
+    pub fn outer(mut self) -> Self {
+        self.zones[Zone::Horizontal as usize] = Line::Unseen;
+        self.zones[Zone::Vertical as usize] = Line::Unseen;
+        self
+    }
+
+    pub fn get(&self, zone: Zone) -> Line {
+        self.zones[zone as usize]
+    }
+
+    pub fn set(&mut self, zone: Zone, line: Option<Border>) {
+        self.zones[zone as usize] = Line::Same(line);
+    }
+
+    fn see(&mut self, zone: Zone, line: Option<Border>) {
+        self.zones[zone as usize].see(line);
+    }
+
+    fn see_diagonal(&mut self, line: Option<Diagonal>) {
+        self.diagonal.see(line);
+    }
+
+    /// The change that makes lines that were `self` be `to`.
+    pub fn edits(&self, to: &Self) -> EdgeEdits {
+        let change = |zone: Zone| match to.get(zone) {
+            Line::Same(line) if to.get(zone) != self.get(zone) => Some(line),
+            _ => None,
+        };
+        EdgeEdits {
+            top: change(Zone::Top),
+            horizontal: change(Zone::Horizontal),
+            bottom: change(Zone::Bottom),
+            left: change(Zone::Left),
+            vertical: change(Zone::Vertical),
+            right: change(Zone::Right),
+            diagonal: match to.diagonal {
+                Line::Same(line) if to.diagonal != self.diagonal => Some(line),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// A change to a selection's lines: each `Some` place gets that line, or
+/// loses the one it has; the others stay as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EdgeEdits {
+    pub top: Option<Option<Border>>,
+    /// The lines between the selection's rows.
+    pub horizontal: Option<Option<Border>>,
+    pub bottom: Option<Option<Border>>,
+    pub left: Option<Option<Border>>,
+    /// The lines between the selection's columns.
+    pub vertical: Option<Option<Border>>,
+    pub right: Option<Option<Border>>,
+    pub diagonal: Option<Option<Diagonal>>,
+}
+
+impl EdgeEdits {
+    /// `border` around the outside of the selection.
+    pub fn outline(border: Option<Border>) -> Self {
+        Self {
+            top: Some(border),
+            bottom: Some(border),
+            left: Some(border),
+            right: Some(border),
+            ..Self::default()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Puts the change to one cell alone in `patch`: what a conditional
+    /// format or a named style is given.
+    pub fn put_in(&self, patch: &mut StylePatch) {
+        patch.top = self.top;
+        patch.bottom = self.bottom;
+        patch.left = self.left;
+        patch.right = self.right;
+        patch.diagonal = self.diagonal;
+    }
+
+    fn apply(&self, book: &mut Book, sheet: SheetId, r: CellRange) {
+        let (top, bottom) = (r.start.row, r.end.row);
+        let (left, right) = (r.start.col, r.end.col);
+        let area = |r0: u32, c0: u32, r1: u32, c1: u32| {
+            CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1))
+        };
+        let mut put = |side: Side, at: CellRange, line: Option<Border>| {
+            book.set_style(sheet, at, StylePatch::default().with_border(&[side], line));
+        };
+        // Between the rows and the columns: on both cells of each line.
+        if let Some(line) = self.horizontal
+            && top < bottom
+        {
+            put(Side::Bottom, area(top, left, bottom - 1, right), line);
+            put(Side::Top, area(top + 1, left, bottom, right), line);
+        }
+        if let Some(line) = self.vertical
+            && left < right
+        {
+            put(Side::Right, area(top, left, bottom, right - 1), line);
+            put(Side::Left, area(top, left + 1, bottom, right), line);
+        }
+        // At the edges: on the selection's own cells.
+        if let Some(line) = self.top {
+            put(Side::Top, area(top, left, top, right), line);
+        }
+        if let Some(line) = self.bottom {
+            put(Side::Bottom, area(bottom, left, bottom, right), line);
+        }
+        if let Some(line) = self.left {
+            put(Side::Left, area(top, left, bottom, left), line);
+        }
+        if let Some(line) = self.right {
+            put(Side::Right, area(top, right, bottom, right), line);
+        }
+        if let Some(diagonal) = self.diagonal {
+            book.set_style(
+                sheet,
+                r,
+                StylePatch {
+                    diagonal: Some(diagonal),
+                    ..StylePatch::default()
+                },
+            );
+        }
+        self.clear_across(book, sheet, r);
+    }
+
+    /// Takes away the lines the cells across the changed edges had on
+    /// the side that faces the selection: the edge has one line, the one
+    /// just set.
+    fn clear_across(&self, book: &mut Book, sheet: SheetId, r: CellRange) {
+        let mut across = Vec::new();
+        if self.top.is_some() && r.start.row > 0 {
+            let row = r.start.row - 1;
+            across.push((Side::Bottom, row..=row, r.start.col..=r.end.col));
+        }
+        if self.bottom.is_some() && r.end.row + 1 < zcel_core::MAX_ROWS {
+            let row = r.end.row + 1;
+            across.push((Side::Top, row..=row, r.start.col..=r.end.col));
+        }
+        if self.left.is_some() && r.start.col > 0 {
+            let col = r.start.col - 1;
+            across.push((Side::Right, r.start.row..=r.end.row, col..=col));
+        }
+        if self.right.is_some() && r.end.col + 1 < zcel_core::MAX_COLS {
+            let col = r.end.col + 1;
+            across.push((Side::Left, r.start.row..=r.end.row, col..=col));
+        }
+        for (side, rows, cols) in across {
+            let has_line = {
+                let (rows, cols) = (rows.clone(), cols.clone());
+                rows.take(EDGES_READ as usize)
+                    .flat_map(|row| cols.clone().map(move |col| CellRef::new(row, col)))
+                    .any(|at| book.style_at(sheet, at).borders.get(side).is_some())
+            };
+            if has_line {
+                let at = CellRange::new(
+                    CellRef::new(*rows.start(), *cols.start()),
+                    CellRef::new(*rows.end(), *cols.end()),
+                );
+                let patch = StylePatch::default().with_border(&[side], None);
+                book.set_style(sheet, at, patch);
+            }
+        }
+    }
 }
 
 impl GridState {
@@ -137,6 +385,24 @@ impl GridState {
         self.revision += 1;
         self.push_change(Change {
             formats: Some(super::FormatStep::Style(super::StyleStep::Undo(edit))),
+            ..Change::at(view)
+        });
+    }
+
+    /// Takes number formats out of the book by their codes, as one
+    /// undoable step: the cells that had them, on every sheet, are General.
+    pub fn delete_number_formats(&mut self, codes: &[String]) {
+        if codes.is_empty() || !self.commit() {
+            return;
+        }
+        let view = self.view();
+        let were = self.book.delete_formats(codes);
+        if were.is_empty() {
+            return;
+        }
+        self.revision += 1;
+        self.push_change(Change {
+            formats: Some(super::FormatStep::Numbers(were)),
             ..Change::at(view)
         });
     }
@@ -284,35 +550,82 @@ impl GridState {
     /// Puts `border` on every side of every selected cell; `None` removes
     /// the selection's borders.
     pub fn set_all_borders(&mut self, border: Option<Border>) {
-        self.set_style(StylePatch::borders(border));
+        let diagonal = border.is_none().then_some(None);
+        self.set_edges(&EdgeEdits {
+            diagonal,
+            top: Some(border),
+            bottom: Some(border),
+            left: Some(border),
+            right: Some(border),
+            horizontal: Some(border),
+            vertical: Some(border),
+        });
     }
 
     /// Puts `border` around the outside of the selection.
     pub fn set_outside_borders(&mut self, border: Border) {
-        self.restyle(|book, sheet, r| {
-            let edges = [
-                (
-                    Side::Top,
-                    CellRange::new(r.start, CellRef::new(r.start.row, r.end.col)),
-                ),
-                (
-                    Side::Bottom,
-                    CellRange::new(CellRef::new(r.end.row, r.start.col), r.end),
-                ),
-                (
-                    Side::Left,
-                    CellRange::new(r.start, CellRef::new(r.end.row, r.start.col)),
-                ),
-                (
-                    Side::Right,
-                    CellRange::new(CellRef::new(r.start.row, r.end.col), r.end),
-                ),
-            ];
-            for (side, edge) in edges {
-                let patch = StylePatch::default().with_border(&[side], Some(border));
-                book.set_style(sheet, edge, patch);
+        self.set_edges(&EdgeEdits::outline(Some(border)));
+    }
+
+    /// Changes lines of the selection, as one undoable step. As in
+    /// Excel, a line between two selected cells is written on both, and
+    /// a line at the selection's edge takes the place of the one the
+    /// cell across it had there.
+    pub fn set_edges(&mut self, edits: &EdgeEdits) {
+        if edits.is_empty() {
+            return;
+        }
+        let edits = *edits;
+        self.restyle(|book, sheet, r| edits.apply(book, sheet, r));
+    }
+
+    /// The selection's lines, as the Border page of Format Cells shows
+    /// them: each place's line when every cell has the same there, or
+    /// none for a mixture. Of a large selection the first
+    /// [`EDGES_READ`] cells are read.
+    pub fn edges(&self) -> Edges {
+        let r = self.selection();
+        let columns = r.end.col - r.start.col + 1;
+        let cols = r.start.col..=r.start.col + columns.min(256) - 1;
+        let rows_read = (EDGES_READ / columns.min(256)).max(1);
+        let rows = r.start.row..=r.end.row.min(r.start.row.saturating_add(rows_read - 1));
+        // A line between two cells may be written on either.
+        let side = |row: Option<u32>, col: Option<u32>, side: Side| {
+            let at = CellRef::new(row?, col?);
+            self.own_style(at).borders.get(side)
+        };
+        let mut seen = Edges::default();
+        for row in rows {
+            for col in cols.clone() {
+                let b = self.own_style(CellRef::new(row, col)).borders;
+                let over = || side(row.checked_sub(1), Some(col), Side::Bottom);
+                let before = || side(Some(row), col.checked_sub(1), Side::Right);
+                let first_row = row == r.start.row;
+                let zone = if first_row {
+                    Zone::Top
+                } else {
+                    Zone::Horizontal
+                };
+                seen.see(zone, b.top.or_else(over));
+                let first_col = col == r.start.col;
+                let zone = if first_col {
+                    Zone::Left
+                } else {
+                    Zone::Vertical
+                };
+                seen.see(zone, b.left.or_else(before));
+                if row == r.end.row {
+                    let under = || side(Some(row + 1), Some(col), Side::Top);
+                    seen.see(Zone::Bottom, b.bottom.or_else(under));
+                }
+                if col == r.end.col {
+                    let after = || side(Some(row), Some(col + 1), Side::Left);
+                    seen.see(Zone::Right, b.right.or_else(after));
+                }
+                seen.see_diagonal(b.diagonal);
             }
-        });
+        }
+        seen
     }
 
     /// Removes all formatting from the selection, number formats, merged
@@ -474,6 +787,85 @@ mod tests {
         assert_eq!(runs.runs[1].text, " you");
         assert!(runs.runs[1].font.as_ref().unwrap().bold);
         assert_eq!(s.style_at(at("B1")).h_align, HAlign::Center);
+    }
+
+    #[test]
+    fn a_command_of_several_format_changes_undoes_and_redoes_whole() {
+        let mut s = state();
+        let looks = |s: &GridState| {
+            let code = s.format_at(at("A1")).map(|f| f.code().to_owned());
+            let style = s.style_at(at("A1"));
+            (style.bold, code, style.borders.left.is_some())
+        };
+        s.select(at("B2"), true);
+        s.set_number_format(NumberFormat::new("0 \"kg\""));
+        let before = looks(&s);
+        let undo_len = s.undo_len();
+        s.set_style(StylePatch {
+            bold: Some(true),
+            ..StylePatch::default()
+        });
+        s.set_edges(&EdgeEdits::outline(Some(Border::thin())));
+        s.set_number_format(NumberFormat::new("0.00"));
+        s.delete_number_formats(&["0.00".to_owned()]);
+        s.merge_changes_since(undo_len);
+        let after = looks(&s);
+        assert_eq!(after, (true, None, true));
+        for _ in 0..2 {
+            s.undo();
+            assert_eq!(looks(&s), before);
+            s.redo();
+            assert_eq!(looks(&s), after);
+        }
+    }
+
+    /// What Excel writes for `Borders(xlInsideVertical)`, for an edge
+    /// between two cells and for one taken away, read from its files.
+    #[test]
+    fn lines_go_on_the_cells_excel_writes_them_on() {
+        let mut s = state();
+        let thin = Some(Border::thin());
+        let has = |s: &GridState, cell: &str| {
+            let b = s.book.style_at(s.sheet, at(cell)).borders;
+            [b.left, b.right, b.top, b.bottom].map(|l| l.is_some())
+        };
+        s.select(at("B2"), false);
+        s.select(at("C3"), true);
+        s.set_edges(&EdgeEdits {
+            left: Some(thin),
+            vertical: Some(thin),
+            ..EdgeEdits::default()
+        });
+        assert_eq!(has(&s, "B2"), [true, true, false, false]);
+        assert_eq!(has(&s, "C3"), [true, false, false, false]);
+        assert_eq!(has(&s, "A2"), [false; 4]);
+        let e = s.edges();
+        assert_eq!(e.get(Zone::Vertical), Line::Same(thin));
+        assert_eq!(e.get(Zone::Horizontal), Line::Same(None));
+        // Taken from one side, the line between two cells goes from the
+        // other cell too; a new line takes the old one's place.
+        s.select(at("C2"), false);
+        assert_eq!(s.edges().get(Zone::Left), Line::Same(thin));
+        s.set_edges(&EdgeEdits {
+            left: Some(None),
+            ..EdgeEdits::default()
+        });
+        assert_eq!(has(&s, "B2"), [true, false, false, false]);
+        assert_eq!(has(&s, "B3"), [true, true, false, false]);
+        s.select(at("C3"), true);
+        assert_eq!(s.edges().get(Zone::Left), Line::Mixed);
+        s.undo();
+        assert_eq!(has(&s, "B2"), [true, true, false, false]);
+        // A line only one of its cells has is the line for both.
+        s.select(at("A2"), false);
+        assert_eq!(s.edges().get(Zone::Right), Line::Same(thin));
+        // The difference of two looks is what is written.
+        let was = s.edges();
+        let mut to = was;
+        assert!(was.edits(&to).is_empty());
+        to.set(Zone::Right, None);
+        assert_eq!(was.edits(&to).right, Some(None));
+        assert_eq!(was.edits(&to).left, None);
     }
 
     #[test]

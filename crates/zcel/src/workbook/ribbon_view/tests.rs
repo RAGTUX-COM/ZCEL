@@ -8,6 +8,7 @@ use super::*;
 use crate::ribbon::facts::SparklineFacts;
 use crate::ribbon::model::Context as Selection;
 use crate::workbook::a11y_shell::{RootFocus, seen};
+use crate::workbook::format_cells::Tab;
 use crate::workbook::key_bindings;
 
 /// A workbook in a headless window `width` wide, its grid with the
@@ -1194,6 +1195,46 @@ fn draw_everything(cx: &mut TestAppContext) {
         wb.read_with(vcx, |wb, _| wb.is_modal()),
         "Format Cells is open"
     );
+    // Each page of it, with the lines between cells a range has, and the
+    // dialogs that open over it.
+    vcx.simulate_keystrokes("escape");
+    let end = zcel_core::CellRef::new(2, 2);
+    wb.update(vcx, |wb, cx| wb.update(cx, |s| s.select(end, true)));
+    for page in Tab::ALL {
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.open_format_cells_on(page, window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(find(Role::Tab, page.label()).selected, Some(true));
+    }
+    for (keys, title) in [("alt-m", "Colors"), ("alt-i", "Fill Effects")] {
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.open_format_cells_on(Tab::Fill, window, cx)
+        });
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes(keys);
+        vcx.run_until_parked();
+        find(Role::Dialog, title);
+        vcx.simulate_keystrokes("escape");
+    }
+    // The Cell Styles gallery, and Format Cells over the Style dialog.
+    vcx.simulate_keystrokes("escape");
+    vcx.dispatch_action(super::super::ribbon_actions::CellStyles);
+    vcx.run_until_parked();
+    find(Role::ListBox, "Themed Cell Styles");
+    vcx.simulate_keystrokes("alt-n alt-o");
+    vcx.run_until_parked();
+    find(Role::Dialog, "Style");
+    find(Role::Dialog, "Format Cells");
+    vcx.simulate_keystrokes("escape escape");
+    // The Colors dialog's other page, which a colour off the honeycomb
+    // opens it on.
+    wb.update_in(vcx, |wb, window, cx| {
+        let odd = Some(zcel_core::Color::rgb(0x1F75FE));
+        wb.open_more_colors(odd, |_, _, _, _| {}, window, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(find(Role::Tab, "Custom").selected, Some(true));
 }
 
 /// The fold of the selected tab, as fitted for the last frame.

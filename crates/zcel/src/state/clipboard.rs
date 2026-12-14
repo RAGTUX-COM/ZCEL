@@ -542,7 +542,10 @@ impl GridState {
                     first.edits = edits;
                     first.names.extend(step.names);
                     first.data = first.data.or(step.data);
-                    first.formats = first.formats.or(step.formats);
+                    first.formats = match (first.formats, step.formats) {
+                        (Some(was), Some(later)) => Some(was.then(later)),
+                        (was, later) => was.or(later),
+                    };
                     first.validation = first.validation.or(step.validation);
                     first.links = first.links.or(step.links);
                     first.notes = first.notes.or(step.notes);
@@ -718,6 +721,9 @@ impl GridState {
         }
         if let Some((formats, options)) = paints {
             self.book.paint_copied(formats, sheet, dest, options)?;
+            if options.styles {
+                self.bring_named_styles(&clip);
+            }
         }
         let refusals = self.refusal_count();
         if cut_from == Some(sheet) {
@@ -1101,6 +1107,7 @@ impl GridState {
         let previous = FormatLayers::capture(&self.book, sheet);
         self.book
             .paint_copied(formats, sheet, dest, PaintOptions::ALL)?;
+        self.bring_named_styles(clip);
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),
@@ -1108,6 +1115,19 @@ impl GridState {
         });
         self.select_pasted(dest);
         Ok(())
+    }
+
+    /// Cells of another book bring their named styles with them. Where
+    /// this one has a style of the name, it stays as it is and the cells
+    /// keep the look they had, as in Excel.
+    fn bring_named_styles(&mut self, clip: &Clip) {
+        if clip.sheet.is_none()
+            && let Some(formats) = &clip.formats
+        {
+            for style in formats.named_styles() {
+                self.book.add_named_style(style);
+            }
+        }
     }
 
     /// Selects the cells a paste filled.
@@ -1628,6 +1648,35 @@ mod tests {
         assert_eq!(links(&s), ["B9:C9->bc9", "C2->c2", "C7->a"]);
         s.shift_cells(false, Axis::Cols).unwrap();
         assert_eq!(links(&s), ["B7->a", "B9:C9->bc9", "C2->c2"]);
+    }
+
+    #[test]
+    fn cells_bring_their_styles_to_another_book() {
+        use zcel_core::{Book, CellStyle, Color, NamedStyle};
+        let mut from = GridState::new(Book::new());
+        let look = CellStyle {
+            fill: Some(Color::rgb(0x112233)),
+            ..CellStyle::default()
+        };
+        let mine = NamedStyle::new("Mine", look, NumberFormat::general());
+        from.change_cell_style(None, mine.clone());
+        from.apply_cell_style(Some(&mine));
+        from.copy(false);
+        let clip = from.clip().unwrap().clone().foreign();
+        let mut to = GridState::new(Book::new());
+        let special = PasteSpecial::default();
+        to.try_paste_from(Some(clip.clone()), None, &special)
+            .unwrap();
+        assert_eq!(to.active_cell_style(), Some(mine.name));
+        assert_eq!(to.book.named_style("mine"), Some(mine.clone()));
+        // A style of that name is left, and the cells keep their look.
+        let other = NamedStyle::new("Mine", CellStyle::default(), NumberFormat::general());
+        let mut to = GridState::new(Book::new());
+        to.change_cell_style(None, other.clone());
+        to.try_paste_from(Some(clip), None, &special).unwrap();
+        assert_eq!(to.book.named_style("Mine"), Some(other));
+        let is = to.book.style_at(to.sheet(), to.active());
+        assert_eq!(is.fill, look.fill);
     }
 
     #[test]

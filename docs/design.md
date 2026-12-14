@@ -1517,9 +1517,24 @@ Decisions taken while building, for whoever would take them otherwise:
   14: the text is 12 px, not 9 pt Segoe at Excel's 14.
 - Format Cells opens with the focus on its tab strip, as Excel's does,
   and Tab goes through each page in Excel's order. Its colour buttons
-  are combo boxes that drop the palette; a hex field stands where Excel
-  opens More Colors, which zcel has not. The presets of the Border page
-  are text buttons, not pictures.
+  are combo boxes that drop the palette with More Colors under it, which
+  opens Excel's Colors dialog (`more_colors.rs`) over the one that asked.
+  The presets of the Border page are text buttons, not pictures.
+- A dialog over a dialog (Fill Effects, Colors) has a `dialog::scope` of
+  its own and takes the focus handle and the keys of the one under it,
+  which is drawn without them until the upper one closes.
+- Format Cells puts on the cells only what was changed in it. Borders are
+  compared line by line, as the selection's lines by place, so a line its
+  cells do not agree on stays as each has it. OK is one undo step,
+  whatever pages it touched.
+- Cell Styles is a panel like Table Style, not a list hung from the
+  ribbon: six styles to a row, each 100 by 22 in its own look, in
+  Excel's groups and order, with New Cell Style and Merge Styles under
+  them. A style the cell follows is not stored apart from the cell's
+  look: each of the six parts that equals the style's is the style's
+  (`book/cell_styles.rs`). The Style dialog stays open under Format
+  Cells, and ticks a part that was changed there. Excel's message for a
+  name that is taken is in the dialog's error line, not a box.
 - The focus ring of a menu is on the item the keyboard chose; an item
   the pointer is over is lit without a ring, and moving the pointer
   takes the ring away.
