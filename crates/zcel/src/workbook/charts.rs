@@ -1,4 +1,4 @@
-//! Charts in the window: Insert > Chart and the toolbar's Chart dropdown,
+//! Charts in the window: Insert > Chart and the ribbon's chart buttons,
 //! which make a chart of the selection, and the Edit Chart dialog, which
 //! changes a chart's kind, title, legend and palette (Excel's Change
 //! Colors), adds and removes series and sets the ranges they read (typed,

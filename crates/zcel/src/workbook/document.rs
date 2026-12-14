@@ -109,9 +109,9 @@ pub(super) fn open_window_with(
 ) {
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
-            // Redraw in the other colours when the system switches modes.
-            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                .detach();
+            // Redraw in the other colours when the system switches modes
+            // or contrast themes, and move as it asks.
+            super::system::follow_system(window, cx);
             make(cx)
         });
         window.focus(&view.focus_handle(cx), cx);
@@ -139,8 +139,7 @@ pub(super) fn open_recovered(cx: &mut App, recovered: super::recovery::Recovered
     let super::recovery::Recovered { copy, original } = recovered;
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
-            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                .detach();
+            super::system::follow_system(window, cx);
             Workbook::new(Book::new(), None, None, cx)
         });
         window.focus(&view.focus_handle(cx), cx);
@@ -211,8 +210,7 @@ fn open_path_window(cx: &mut App, path: PathBuf) -> Option<WindowHandle<Workbook
     let notice = Notice::info(format!("Opening {}\u{2026}", file_name(&path)));
     let opened = cx.open_window(window_options(cx), |window, cx| {
         let view = cx.new(|cx| {
-            cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                .detach();
+            super::system::follow_system(window, cx);
             Workbook::new(Book::new(), None, Some(notice), cx)
         });
         window.focus(&view.focus_handle(cx), cx);

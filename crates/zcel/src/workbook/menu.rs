@@ -41,7 +41,7 @@ const MENU_PAD_Y: f32 = 4.;
 /// A menu that is open: its items, where its top-left corner is, the
 /// chain of submenus open under it (by item index at each level), the
 /// item highlighted in the deepest level open, which title of the menu
-/// bar it hangs from, if any, and which toolbar dropdown opened it, if
+/// bar it hangs from, if any, and which ribbon control opened it, if
 /// one did, so that dropdown reads as expanded.
 pub(super) struct OpenMenu {
     items: Vec<OwnedMenuItem>,
@@ -687,7 +687,7 @@ impl Workbook {
         cx.notify();
     }
 
-    /// Opens `items` as a menu at `position` for the toolbar dropdown
+    /// Opens `items` as a menu at `position` for the ribbon control
     /// named `owner`, which reads as expanded while it is open.
     pub(super) fn open_menu_from(
         &mut self,
@@ -702,7 +702,7 @@ impl Workbook {
         }
     }
 
-    /// Whether the menu open is the one the toolbar dropdown `owner`
+    /// Whether the menu open is the one the ribbon control `owner`
     /// opened.
     pub(super) fn menu_from(&self, owner: &str) -> bool {
         self.menu.open.as_ref().and_then(|m| m.owner) == Some(owner)
