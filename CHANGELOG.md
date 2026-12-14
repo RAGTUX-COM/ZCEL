@@ -364,6 +364,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A screen reader's Restore on the title bar restores a maximized
+  window on Windows; it did nothing.
+- Save on the title bar is greyed while a cell is being edited, as in
+  Excel; it saved the workbook without the entry being typed.
+- Ctrl+Z and Ctrl+Y in the search box or the name box no longer undo
+  or redo the last change to the sheet.
+- With the system's title bar (`ZCEL_SYSTEM_TITLE_BAR`, or Linux where
+  the compositor draws it), the search box can no longer be clicked
+  through an open dialog.
+- A workbook of hundreds of sheets no longer measures every sheet's tab
+  each time the window is drawn.
 - A pick from Formulas > Formula Language is marked in the menu of the
   window it was made in at once; it was marked only in the other
   windows until something rebuilt the menus.
