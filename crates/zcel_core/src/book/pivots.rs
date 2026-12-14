@@ -644,6 +644,9 @@ pub struct PivotTable {
     pub row_grand_totals: bool,
     /// A total of every column at the bottom.
     pub col_grand_totals: bool,
+    /// The table's columns are fitted to what they show each time it is
+    /// worked out (`useAutoFormatting`).
+    pub autofit: bool,
     /// The form new fields get (`compact`, `outline`), and whether the
     /// value fields' labels follow the compact and outline forms
     /// (`compactData`, `outlineData`): kept to write back. The layout
@@ -718,6 +721,7 @@ impl PivotTable {
             },
             row_grand_totals: true,
             col_grand_totals: true,
+            autofit: true,
             compact: true,
             outline: true,
             compact_data: true,
@@ -927,6 +931,20 @@ impl PivotTable {
             .collect()
     }
 
+    /// The cells where Excel puts a button beside a field's heading: over
+    /// the row labels (one for each column of them) and over the first
+    /// column labels.
+    pub fn heading_cells(&self) -> Vec<CellRef> {
+        let start = self.range.start;
+        let last_header = start.row + self.header_rows.saturating_sub(1);
+        let rows = (0..self.label_cols)
+            .filter(|_| !self.rows.is_empty())
+            .map(|i| CellRef::new(last_header, start.col + i));
+        let cols =
+            (!self.cols.is_empty()).then(|| CellRef::new(start.row, start.col + self.label_cols));
+        rows.chain(cols).collect()
+    }
+
     /// Whether the filter on `field` keeps any item out.
     pub fn filters_out(&self, field: usize) -> bool {
         self.filters
@@ -946,6 +964,7 @@ impl PivotTable {
         out.outline_data = other.outline_data;
         out.row_grand_totals = other.row_grand_totals;
         out.col_grand_totals = other.col_grand_totals;
+        out.autofit = other.autofit;
         // Which item a filter lets through is the filter's own setting.
         for ((field, item), (other_field, other_item)) in out.filters.iter_mut().zip(&other.filters)
         {

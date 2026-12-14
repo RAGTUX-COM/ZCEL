@@ -1482,8 +1482,7 @@ The one item left open is the accessibility tree, which waits on GPUI.
   kept but refused a refresh with the reason; a filter is set to an
   item only in the file (the dialog places filter fields, it does not
   pick their item); no sorting or filtering of items from the table,
-  no drill-down, no slicers or pivot charts; columns are not widened
-  to fit after a refresh; a rearranged table's definition loses what
+  no drill-down, no slicers or pivot charts; a rearranged table's definition loses what
   zcel does not model in it (number formats per field, custom
   captions) until Excel rebuilds it; refreshing does not happen on its
   own when the data changes. Any step that writes into a pivot table's

@@ -51,7 +51,7 @@ pub enum SheetEdit {
 #[derive(Debug, Clone)]
 enum Step {
     LinesUndo(Box<LinesUndo>),
-    LinesRedo(LineEdit),
+    LinesRedo(Vec<LineEdit>),
     Inputs(Vec<(SheetId, CellRef, CellInput)>),
     StyleUndo(Box<StyleEdit>),
     StyleRedo(CellRange, StylePatch),
@@ -104,9 +104,22 @@ impl Book {
         edits: Vec<SheetEdit>,
     ) -> Result<BatchUndo, BatchError> {
         let mut steps = Vec::with_capacity(edits.len());
-        for edit in edits {
-            match self.apply_edit(sheet, edit) {
-                Ok(step) => steps.push(step),
+        let mut edits = edits.into_iter().peekable();
+        while let Some(edit) = edits.next() {
+            let made = match edit {
+                SheetEdit::Lines(first) => {
+                    let mut lines = vec![first];
+                    while let Some(SheetEdit::Lines(next)) =
+                        edits.next_if(|e| matches!(e, SheetEdit::Lines(_)))
+                    {
+                        lines.push(next);
+                    }
+                    self.apply_lines(sheet, lines, &mut steps)
+                }
+                edit => self.apply_edit(sheet, edit).map(|step| steps.push(step)),
+            };
+            match made {
+                Ok(()) => {}
                 Err(e) => {
                     steps.reverse();
                     self.undo_batch(BatchUndo { sheet, steps });
@@ -115,6 +128,7 @@ impl Book {
             }
         }
         steps.reverse();
+        self.styles_laid(&steps);
         Ok(BatchUndo { sheet, steps })
     }
 
@@ -128,7 +142,36 @@ impl Book {
             .filter_map(|step| self.revert_step(sheet, step))
             .collect();
         steps.reverse();
+        self.styles_laid(&steps);
         BatchUndo { sheet, steps }
+    }
+
+    /// Works out the formulas that read how cells look, once for all the
+    /// styles a batch laid or took away.
+    fn styles_laid(&mut self, steps: &[Step]) {
+        let styled = |s: &Step| matches!(s, Step::StyleUndo(_) | Step::StyleRedo(..));
+        if steps.iter().any(styled) {
+            self.appearance_changed();
+        }
+    }
+
+    /// Edits of lines one after another, in one pass over the sheet when
+    /// the book takes them so. Those made are in `steps`, refused or not.
+    fn apply_lines(
+        &mut self,
+        sheet: SheetId,
+        edits: Vec<LineEdit>,
+        steps: &mut Vec<Step>,
+    ) -> Result<(), BatchError> {
+        let passes = match self.takes_runs(sheet, &edits) {
+            true => vec![edits],
+            false => edits.into_iter().map(|e| vec![e]).collect(),
+        };
+        for pass in passes {
+            let undo = self.edit_runs(sheet, pass).map_err(BatchError::Lines)?;
+            steps.push(Step::LinesUndo(Box::new(undo)));
+        }
+        Ok(())
     }
 
     fn apply_edit(&mut self, sheet: SheetId, edit: SheetEdit) -> Result<Step, BatchError> {
@@ -144,7 +187,7 @@ impl Book {
                 Step::Inputs(self.apply(&cells))
             }
             SheetEdit::Style(range, patch) => {
-                Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
+                Step::StyleUndo(Box::new(self.lay_style(sheet, range, patch)))
             }
             SheetEdit::Format(range, format) => {
                 let before = self.format_layers(sheet).to_vec();
@@ -188,10 +231,10 @@ impl Book {
     fn revert_step(&mut self, sheet: SheetId, step: Step) -> Option<Step> {
         Some(match step {
             Step::LinesUndo(undo) => {
-                let (_, edit) = self.undo_lines(*undo);
-                Step::LinesRedo(edit)
+                let (_, edits) = self.undo_runs(*undo);
+                Step::LinesRedo(edits)
             }
-            Step::LinesRedo(edit) => Step::LinesUndo(Box::new(self.edit_lines(sheet, edit).ok()?)),
+            Step::LinesRedo(edits) => Step::LinesUndo(Box::new(self.edit_runs(sheet, edits).ok()?)),
             Step::Inputs(cells) => Step::Inputs(self.apply_inputs(&cells)),
             Step::StyleUndo(edit) => {
                 let (range, patch) = (edit.range(), edit.patch());
@@ -199,7 +242,7 @@ impl Book {
                 Step::StyleRedo(range, patch)
             }
             Step::StyleRedo(range, patch) => {
-                Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
+                Step::StyleUndo(Box::new(self.lay_style(sheet, range, patch)))
             }
             Step::Formats(layers) => {
                 let now = self.format_layers(sheet).to_vec();
@@ -309,5 +352,75 @@ mod tests {
         );
         assert_eq!(book.input(S, at("B1")), None);
         assert_eq!(book.input(S, last).as_deref(), Some("end"));
+    }
+
+    /// Runs of rows put in or taken out in one pass leave the book as the
+    /// same edits made one at a time do, and so does undoing them.
+    #[test]
+    fn rows_edited_in_one_pass_end_up_as_in_turn() {
+        let mut book = Book::new();
+        let other = book.add_sheet(None, None).unwrap();
+        for row in 1..=30 {
+            let typed = [
+                (S, format!("A{row}"), format!("{row}")),
+                (S, format!("B{row}"), format!("=A{row}*2")),
+                (S, format!("C{row}"), format!("=SUM(A$1:A{row})")),
+                (other, format!("A{row}"), format!("=Sheet1!B{row}+1")),
+            ];
+            for (sheet, cell, input) in typed {
+                book.set_input(sheet, at(&cell), &input).unwrap();
+            }
+        }
+        book.set_input(S, at("E5"), "=SUM(A:A)+SUM(A8:A12)")
+            .unwrap();
+        book.set_input(S, at("E20"), "=ROW(A9:A11)").unwrap();
+        let range = |s: &str| crate::print::parse_range(s).unwrap();
+        let bold = StylePatch {
+            bold: Some(true),
+            ..StylePatch::default()
+        };
+        book.set_style(S, range("A4:B9"), bold);
+        book.set_style(S, range("A12"), bold);
+        book.set_format(S, range("A7:A20"), NumberFormat::new("0.00"));
+        book.merge(S, range("G8:H12")).unwrap();
+        book.set_outline(S, Axis::Rows, None, &[(5, 1), (6, 1), (7, 2)], None)
+            .unwrap();
+        book.hide_lines(S, Axis::Rows, 14..=15, true).unwrap();
+        let look = |book: &Book| {
+            let mut out = String::new();
+            for row in 0..50 {
+                for col in 0..8 {
+                    let c = CellRef::new(row, col);
+                    out += &format!("{:?} {:?} ", book.input(S, c), book.display(S, c));
+                    out += &format!("{:?} {:?} ", book.style_at(S, c).bold, book.format_at(S, c));
+                }
+                let c = CellRef::new(row, 0);
+                out += &format!("{:?} {:?} ", book.input(other, c), book.display(other, c));
+                out += &format!("{} ", book.outline_level(S, Axis::Rows, row));
+                out += &format!("{}\n", book.is_line_hidden(S, Axis::Rows, row));
+            }
+            out + &format!("{:?}", book.merges(S))
+        };
+        let insert = |start, count| LineEdit::insert(Axis::Rows, start, count);
+        let delete = |start, count| LineEdit::delete(Axis::Rows, start, count);
+        for edits in [
+            vec![insert(0, 1), insert(6, 2), insert(10, 1), insert(16, 3)],
+            vec![delete(25, 2), delete(14, 1), delete(8, 3), delete(0, 1)],
+            // Another order is made in turn.
+            vec![insert(9, 1), insert(4, 1), delete(2, 1)],
+        ] {
+            let mut turns = book.clone();
+            for edit in &edits {
+                turns.edit_lines(S, *edit).unwrap();
+            }
+            let mut once = book.clone();
+            let batch = edits.iter().copied().map(SheetEdit::Lines).collect();
+            let undo = once.apply_batch(S, batch).unwrap();
+            assert_eq!(look(&once), look(&turns), "{edits:?}");
+            let redo = once.undo_batch(undo);
+            assert_eq!(look(&once), look(&book), "{edits:?}");
+            once.undo_batch(redo);
+            assert_eq!(look(&once), look(&turns), "{edits:?}");
+        }
     }
 }

@@ -75,12 +75,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   final sigma); other letters Windows takes for one another, and accents
   written as separate characters, count as different here.
 - **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
-  outline, but puts its rows in one at a time, each a pass over the
-  sheet, so its time grows with the rows times the groups: on a list of
-  five columns, 5,000 rows in 500 groups took 0.6 seconds and 20,000
-  rows in 2,000 groups 19 seconds (release build, 2026-12-14), and the
-  window waits meanwhile. Undo takes as long. Where subtotals by a
-  second column are added above their rows and the two sets of groups
+  outline. On a list of five columns, one of them formulas, 20,000 rows
+  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 4
+  (release build, 2026-12-14). Replacing or removing the subtotals of a
+  list that has them moves its groups once for each subtotal row: 1.5
+  and 0.7 seconds for the smaller list, but 150 and 65 for the larger,
+  and the window waits meanwhile. Where subtotals by a second column are added above their rows and the two sets of groups
   cross, Excel puts some rows a level deeper and zcel does not.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
@@ -702,8 +702,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     does not do is shown disabled in them: adding the data to the Data
     Model (PivotTable from table or range); Custom subtotals, new items
     in a manual filter and page breaks (Field Settings); and in
-    PivotTable Options everything but the name and the two grand
-    totals, so a column is not widened when its table changes. A range
+    PivotTable Options everything but the name, the two grand totals
+    and Autofit column widths on update. A range
     is typed; cells cannot be pointed at while the dialog is open. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and

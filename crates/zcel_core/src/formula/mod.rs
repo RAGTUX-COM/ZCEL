@@ -30,7 +30,6 @@ pub use eval::{
     CellSource, Evaluation, LookupCache, PivotBody, Spilled, evaluate, evaluate_cell,
     evaluate_copy, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
-pub(crate) use parse::looks_like_reference;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
     formula_error, has_relative_references, implicit_from_file, implicit_to_file,
@@ -39,6 +38,7 @@ pub use parse::{
     rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
     shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
+pub(crate) use parse::{follow_lines, looks_like_reference};
 pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
 
 use crate::{CellError, CellRange, CellRef, SheetId};

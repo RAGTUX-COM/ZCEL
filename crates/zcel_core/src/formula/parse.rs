@@ -11,7 +11,9 @@ use std::ops::Range;
 use super::{BinaryOp, Expr, StructuredRef, UnaryOp, functions};
 use crate::address::parse_column_name;
 use crate::value::parse_number;
-use crate::{CellError, CellRange, CellRef, LineEdit, MAX_COLS, MAX_ROWS, SheetId, column_name};
+use crate::{
+    CellError, CellRange, CellRef, LineEdit, LinesMap, MAX_COLS, MAX_ROWS, SheetId, column_name,
+};
 
 /// Why a formula could not be parsed. `at` is a byte offset into the formula
 /// text after the leading `=`.
@@ -747,8 +749,8 @@ impl RangeText {
     /// The reference after rows or columns were inserted or deleted;
     /// `None` when its cells are gone. Whole lines across the edited axis
     /// are untouched.
-    fn adjusted(self, edit: &LineEdit) -> Option<Self> {
-        let axis = edit.axis;
+    fn adjusted(self, edit: &impl LinesMap) -> Option<Self> {
+        let axis = edit.axis();
         let coord = |e: EndText| match (e, axis) {
             (EndText::Cell(r), _) => Some(axis.of(r.at)),
             (EndText::Col { col, .. }, crate::Axis::Cols) => Some(col),
@@ -764,7 +766,7 @@ impl RangeText {
             EndText::Row { abs, .. } => EndText::Row { row: line, abs },
         };
         let Some(second) = self.second else {
-            let line = edit.map_line(coord(self.first)?)?;
+            let line = edit.line(coord(self.first)?)?;
             return Some(Self {
                 first: with(self.first, line),
                 second: None,
@@ -773,7 +775,7 @@ impl RangeText {
         let (Some(a), Some(b)) = (coord(self.first), coord(second)) else {
             return Some(self);
         };
-        let (lo, hi) = edit.map_span(a.min(b), a.max(b))?;
+        let (lo, hi) = edit.span(a.min(b), a.max(b))?;
         let (a, b) = if a <= b { (lo, hi) } else { (hi, lo) };
         Some(Self {
             first: with(self.first, a),
@@ -1505,7 +1507,16 @@ pub fn adjust_references(
     edit: &LineEdit,
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
 ) -> String {
-    adjust_references_where(src, edit, on_edited_sheet, &|_| true, false)
+    follow_lines(src, edit, on_edited_sheet)
+}
+
+/// [`adjust_references`] for any movement of lines.
+pub(crate) fn follow_lines(
+    src: &str,
+    moves: &impl LinesMap,
+    on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
+) -> String {
+    adjust_references_where(src, moves, on_edited_sheet, &|_| true, false)
 }
 
 /// Rewrites formula text (without its `=`) for cells inserted or deleted
@@ -1631,7 +1642,7 @@ pub fn adjust_series_references(
 /// `keep_prefix`, a reference that is gone keeps its sheet prefix.
 fn adjust_references_where(
     src: &str,
-    edit: &LineEdit,
+    edit: &impl LinesMap,
     on_edited_sheet: &dyn Fn(Option<&str>) -> bool,
     keep: &dyn Fn(CellRange) -> bool,
     keep_prefix: bool,

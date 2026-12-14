@@ -7,7 +7,7 @@
 
 use super::{Addr, Book, Cell, Content, KeptFormula};
 use crate::{
-    CellError, CellInput, CellRange, CellRef, CellValue, LineEdit, MAX_COLS, MAX_ROWS, SheetId,
+    CellError, CellInput, CellRange, CellRef, CellValue, LinesMap, MAX_COLS, MAX_ROWS, SheetId,
     formula,
 };
 
@@ -121,7 +121,7 @@ impl Book {
     pub(super) fn kept_after_lines(
         &self,
         sheet: SheetId,
-        edit: &LineEdit,
+        edit: &impl LinesMap,
     ) -> Vec<(Addr, KeptFormula)> {
         let mut out = Vec::new();
         for addr in self.kept_cells() {
@@ -132,9 +132,9 @@ impl Book {
                 None => addr.sheet == sheet,
                 Some(name) => self.sheet_by_name(name) == Some(sheet),
             };
-            let text = formula::adjust_references(&kept.formula, edit, &on_edited_sheet);
+            let text = formula::follow_lines(&kept.formula, edit, &on_edited_sheet);
             let array = match kept.array {
-                Some(block) if addr.sheet == sheet => edit.map_range(block),
+                Some(block) if addr.sheet == sheet => edit.range(block),
                 other => other,
             };
             if text != kept.formula || array != kept.array {

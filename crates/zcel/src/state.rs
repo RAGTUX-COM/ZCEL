@@ -535,6 +535,9 @@ pub struct GridState {
     /// Rows fitted to wrapped text, per sheet (see
     /// [`GridState::fit_rows`]).
     fitted: HashMap<SheetId, Fitted>,
+    /// Pivot tables worked out whose columns are still to be fitted, by
+    /// index (see [`GridState::fit_pivots`]).
+    pivots_to_fit: Vec<usize>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
     /// How much larger than their natural size the cells are drawn.
@@ -648,6 +651,7 @@ impl GridState {
             viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
             fitted: HashMap::new(),
+            pivots_to_fit: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
             digit_width: 7.,

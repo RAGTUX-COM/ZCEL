@@ -1950,6 +1950,13 @@ impl Workbook {
             - tabs::TAB_BAR_H
             - self.notes.height()
             - self.conditional.height();
+        // Pivot tables just worked out have their columns fitted.
+        if self
+            .state
+            .fit_pivots(|text, style| styling::styled_text_width(window, text, style))
+        {
+            self.sync_siblings(cx);
+        }
         // The outline bars, where the sheet has groups, lie outside the
         // grid: left of the row headers and above the column headers.
         let (bar_w, bar_h) = self.outline_gutter();
