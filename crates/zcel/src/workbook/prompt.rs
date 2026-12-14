@@ -334,6 +334,36 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_menus_wait_while_a_question_is_asked(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // A menu open as the question comes is closed, and does not take
+        // the keyboard back from it.
+        vcx.simulate_keystrokes("f10 down");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.menu_open()));
+        let mut answer = vcx.update(|window, cx| {
+            window.prompt(
+                PromptLevel::Warning,
+                "Do you want to save the changes?",
+                None,
+                &["Save", "Don't Save", "Cancel"],
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+        // Alt and a letter do not open a menu under the question.
+        vcx.simulate_keystrokes("alt-f");
+        vcx.run_until_parked();
+        assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+        // The keys are still the question's: Tab, then Enter answers
+        // Don't Save.
+        vcx.simulate_keystrokes("tab enter");
+        vcx.run_until_parked();
+        assert_eq!(answer.try_recv().ok().flatten(), Some(1));
+    }
+
+    #[gpui::test]
     fn tab_then_space_answers_the_next_button_and_escape_cancels(cx: &mut TestAppContext) {
         let (_wb, vcx) = open(cx);
         let ask = |vcx: &mut VisualTestContext| {

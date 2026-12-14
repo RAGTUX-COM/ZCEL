@@ -737,6 +737,13 @@ impl Workbook {
     /// menus close, so a screen reader follows the menus. Run as the
     /// window is drawn, which is after whatever opened or closed them.
     pub(super) fn sync_menu_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A question asked in the window (`prompt.rs`) has the keyboard
+        // until it is answered, and gives it back where it was: a menu
+        // open under it closes rather than take it.
+        if window.has_active_prompt() {
+            self.menu.close_all();
+            return;
+        }
         let focus = self
             .menu
             .focus
@@ -766,6 +773,11 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // The keys are the question's while one is asked in the window.
+        if window.has_active_prompt() {
+            self.close_menu(cx);
+            return false;
+        }
         let Some(key) = NavKey::of(keystroke) else {
             // A shortcut closes the menus and runs.
             self.close_menu(cx);
