@@ -9,6 +9,11 @@
 //! its buttons are buttons to a screen reader. macOS keeps its own alert,
 //! which VoiceOver reads well.
 //!
+//! It is drawn as Excel's message box on the frame of zcel's dialogs: a
+//! title row with the application's name, a mark at the left of the
+//! message, and the answers as buttons at the lower right, the one Enter
+//! presses in the brand colour.
+//!
 //! The keys are a dialog's (`dialog_keys.rs`): Tab, Shift+Tab and the
 //! arrows move between the buttons, Space and Enter press the one with
 //! the focus, and Escape answers Cancel where there is one.
@@ -22,12 +27,19 @@ use gpui::{
 
 use super::a11y_shell::Access;
 use super::colors;
-use super::dialog::focus_ring;
+use super::controls;
 use super::dialog_keys::{self, Kind};
 use crate::workbook::tokens::{self, TokenStyle};
 
-/// How wide the box is, in pixels.
-const WIDTH: f32 = 380.;
+/// Excel's message box is 361 wide, its text 264 wide from 66 and its
+/// buttons at least 64 wide, 8 apart.
+const WIDTH: f32 = 361.;
+const TEXT_X: f32 = 66.;
+const BUTTON_MIN_W: f32 = 64.;
+/// The mark at the left of the message, as large as Excel's icon.
+const MARK: f32 = 32.;
+/// What the title row says: Excel's says "Microsoft Excel".
+const TITLE: &str = "zcel";
 
 /// Has zcel draw the questions it asks, where the system's box is not
 /// one a screen reader can work.
@@ -136,6 +148,25 @@ impl Question {
         }
     }
 
+    /// The mark at the left of the message: "i" for something to know,
+    /// "!" for a warning or an error, on a disc of the brand colour.
+    fn mark(&self) -> Div {
+        div()
+            .size(px(MARK))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(colors::brand_bg())
+            .text_color(colors::fg_on_brand())
+            .type_body_strong()
+            .child(match self.level {
+                PromptLevel::Info => "i",
+                PromptLevel::Warning | PromptLevel::Critical => "!",
+            })
+    }
+
     fn button(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let label = self.buttons[index].label().clone();
         let focused = self.at == index;
@@ -147,18 +178,14 @@ impl Question {
             this.at = index;
             cx.notify();
         });
-        focus_ring(el, focused)
-            .h(px(tokens::CONTROL_H))
-            .px_3()
-            .flex()
-            .items_center()
-            .radius_medium()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(colors::stroke_control())
-            .cursor_pointer()
-            .hover(|d| d.bg(colors::bg1_hover()))
-            .active(|d| d.bg(colors::bg1_pressed()))
+        // The first answer is the one Enter presses as the box opens.
+        let look = if index == 0 {
+            controls::Button::Brand
+        } else {
+            controls::Button::Standard
+        };
+        controls::button(el, look, focused, false)
+            .min_w(px(BUTTON_MIN_W))
             .child(label)
             .on_a11y_action(A11yAction::Click, move |_, window, cx: &mut App| {
                 press(&(), window, cx)
@@ -204,19 +231,50 @@ impl Render for Question {
             .left(px(left))
             .top(px(top))
             .w(px(WIDTH))
-            .p_3()
+            .px_3()
+            .pb_3()
             .flex()
             .flex_col()
-            .gap_2()
             .bg(colors::bg1())
             .border_1()
             .border_color(colors::stroke1())
             .radius_xlarge()
             .elevation(tokens::SHADOW64)
             .occlude()
-            .child(div().type_body_strong().child(self.message.clone()))
-            .children(self.detail.clone().map(|detail| div().child(detail)))
-            .child(div().mt_1().flex().justify_end().gap_2().children(buttons));
+            .child(
+                div()
+                    .h(px(controls::TITLE_H))
+                    .flex()
+                    .items_center()
+                    .type_body_strong()
+                    .child(TITLE),
+            )
+            .child(
+                div()
+                    .py_2()
+                    .flex()
+                    .items_start()
+                    .child(
+                        div()
+                            .w(px(TEXT_X - tokens::SPACE_12))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .child(self.mark()),
+                    )
+                    .child(
+                        // A long message wraps inside the box.
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().child(self.message.clone()))
+                            .children(self.detail.clone().map(|detail| div().child(detail))),
+                    ),
+            )
+            .child(div().mt_2().flex().justify_end().gap_2().children(buttons));
         // A layer over the whole window, so the pointer reaches nothing
         // under the question.
         div()
