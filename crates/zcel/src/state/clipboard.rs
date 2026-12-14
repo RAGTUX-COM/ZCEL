@@ -950,9 +950,13 @@ impl GridState {
     /// left as it was.
     fn combined(&self, at: CellRef, pasted: &str, op: Operation) -> String {
         let Some(CellValue::Number(b)) = CellValue::parse_input(pasted) else {
-            return self.input(at).unwrap_or_default().into_owned();
+            return self
+                .book
+                .input(self.sheet, at)
+                .unwrap_or_default()
+                .into_owned();
         };
-        let here = self.input(at).unwrap_or_default();
+        let here = self.book.input(self.sheet, at).unwrap_or_default();
         if let Some(body) = here.strip_prefix('=') {
             return format!(
                 "=({body}){}{}",

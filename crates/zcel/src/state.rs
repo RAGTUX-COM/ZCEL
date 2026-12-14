@@ -624,8 +624,9 @@ impl GridState {
         self.book.get(self.sheet, at)
     }
 
+    /// What the formula bar shows of a cell and editing it starts from.
     pub fn input(&self, at: CellRef) -> Option<std::borrow::Cow<'_, str>> {
-        self.book.input(self.sheet, at)
+        self.book.edit_text(self.sheet, at)
     }
 
     /// The formula a file stored in a cell that zcel cannot calculate, which
