@@ -265,6 +265,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod evaluate;
 mod filter;
 mod find;
 mod flyout;
@@ -3281,6 +3282,7 @@ impl Workbook {
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_what_if_actions(root, cx);
+        let root = Self::on_evaluate_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);

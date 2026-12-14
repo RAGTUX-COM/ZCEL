@@ -6111,9 +6111,9 @@ Exit: the Formula Auditing group runs in full.
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
   Excel writes and Excel's ignored errors stay ignored.
-- **M** Evaluate Formula: the dialog over 0.4-A's step evaluation, with
+- **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
-  0.4-A's tests hold.
+  0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.
 - **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
   value, formula) updated as they change, `cellWatches` read and
   written. After F2's panes. Done when Excel's watches round-trip.

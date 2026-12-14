@@ -274,9 +274,9 @@ pub const FORMULAS: Tab = Tab {
                     "Evaluate Formula",
                     "V",
                     fluent("math_formula"),
-                    Run::Missing,
+                    act!(ra::EvaluateFormula),
                 )
-                .missing(),
+                .says("Work out the cell's formula one part at a time."),
                 toggle(
                     "formulas.formula_auditing.watch_window",
                     "Watch Window",

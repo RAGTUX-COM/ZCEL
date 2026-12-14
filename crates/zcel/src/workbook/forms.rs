@@ -25,6 +25,7 @@ pub(super) enum Form {
     GoalSeek(what_if::GoalSeekDialog),
     GoalStatus(what_if::GoalStatus),
     DataTable(what_if::DataTableDialog),
+    Evaluate(Box<zcel_core::FormulaSteps>),
 }
 
 pub(super) struct FormsUi {
@@ -61,7 +62,7 @@ impl FormsUi {
             Form::Arguments(d) => d.buffer(),
             Form::GoalSeek(d) => Some(d.buffer()),
             Form::DataTable(d) => Some(d.buffer()),
-            Form::Special(_) | Form::GoalStatus(_) => None,
+            Form::Special(_) | Form::GoalStatus(_) | Form::Evaluate(_) => None,
         }
     }
 
@@ -73,7 +74,7 @@ impl FormsUi {
             Form::Arguments(d) => d.buffer_ref(),
             Form::GoalSeek(d) => Some(d.buffer_ref()),
             Form::DataTable(d) => Some(d.buffer_ref()),
-            Form::Special(_) | Form::GoalStatus(_) => None,
+            Form::Special(_) | Form::GoalStatus(_) | Form::Evaluate(_) => None,
         }
     }
 
@@ -194,6 +195,7 @@ impl Workbook {
             Form::GoalSeek(d) => self.goal_seek_panel(d, window, cx),
             Form::GoalStatus(d) => self.goal_status_panel(d, window, cx),
             Form::DataTable(d) => self.data_table_panel(d, window, cx),
+            Form::Evaluate(steps) => self.evaluate_panel(steps, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
         // Function Arguments and the What-If dialogs leave the grid in

@@ -186,7 +186,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
-- **Evaluate Formula** is in the engine only: there is no dialog yet.
+- **Evaluate Formula** does not show the newest result in italics.
   Its steps follow what Excel's dialog showed for 86 formulas. A LET
   is worked out in one step, where Excel shows the steps of its
   calculation; and for functions outside those tried, whether a cell
