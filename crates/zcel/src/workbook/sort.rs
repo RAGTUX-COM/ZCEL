@@ -145,6 +145,17 @@ impl Workbook {
 
         let mut levels = div().flex().flex_col().gap_2();
         for (i, level) in d.levels.iter().enumerate() {
+            // The controls are made in the order they are drawn, which is
+            // the order Tab takes them in.
+            let remove = (d.levels.len() > 1).then(|| {
+                dialog::button("\u{d7}", cx, move |this, _, cx| {
+                    this.edit_sort_dialog(cx, |d| {
+                        if d.levels.len() > 1 {
+                            d.levels.remove(i);
+                        }
+                    });
+                })
+            });
             let column_choices: Vec<Stateful<Div>> = columns
                 .iter()
                 .map(|(col, label)| {
@@ -208,17 +219,11 @@ impl Workbook {
                         ),
                 );
             }
-            let remove = (d.levels.len() > 1).then(|| {
-                dialog::button("\u{d7}", cx, move |this, _, cx| {
-                    this.edit_sort_dialog(cx, |d| {
-                        if d.levels.len() > 1 {
-                            d.levels.remove(i);
-                        }
-                    });
-                })
-            });
             levels = levels.child(
+                // An id of its own, so that the levels' controls, made
+                // alike, are told apart.
                 div()
+                    .id(("sort-level", i))
                     .p_2()
                     .border_1()
                     .border_color(colors::header_border())
@@ -238,30 +243,18 @@ impl Workbook {
                             }))
                             .children(remove),
                     )
-                    .child(div().flex().flex_wrap().gap_1().children(column_choices))
+                    .child(dialog::group("Column", column_choices).flex_wrap())
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(div().flex().gap_1().children(order))
+                            .child(dialog::group("Order", order))
                             .child(div().text_color(colors::muted()).child("Sort on"))
                             .child(on),
                     ),
             );
         }
-        let add = (d.levels.len() < MAX_KEYS).then(|| {
-            let next_col = range.start.col;
-            dialog::button("Add Level", cx, move |this, _, cx| {
-                this.edit_sort_dialog(cx, |d| {
-                    d.levels.push(Level {
-                        col: next_col,
-                        descending: false,
-                        color: None,
-                    });
-                });
-            })
-        });
         let options = div()
             .mt_2()
             .flex()
@@ -278,6 +271,18 @@ impl Workbook {
                 cx,
                 |this, _, cx| this.edit_sort_dialog(cx, |d| d.case_sensitive ^= true),
             ));
+        let add = (d.levels.len() < MAX_KEYS).then(|| {
+            let next_col = range.start.col;
+            dialog::button("Add Level", cx, move |this, _, cx| {
+                this.edit_sort_dialog(cx, |d| {
+                    d.levels.push(Level {
+                        col: next_col,
+                        descending: false,
+                        color: None,
+                    });
+                });
+            })
+        });
         let buttons = div().mt_3().flex().justify_between().children(add).child(
             div()
                 .flex()
@@ -285,7 +290,7 @@ impl Workbook {
                 .child(dialog::button("Cancel", cx, Self::close_sort_dialog))
                 .child(dialog::button("OK", cx, Self::apply_sort_dialog)),
         );
-        let panel = dialog::panel("Sort", DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel("Sort", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sort_ui.focus)
             .child(dialog::title("Sort"))

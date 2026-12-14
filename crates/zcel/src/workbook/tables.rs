@@ -572,6 +572,9 @@ impl Workbook {
             &d.map(|d| d.text.text().to_owned()).unwrap_or_default(),
             false,
             active,
+            cx,
+            // The dialog's one field.
+            |_, _, _| {},
         )
     }
 
@@ -610,6 +613,8 @@ impl Workbook {
             DialogKind::Resize => ("Resize Table", "Select the new data range for your table:"),
             DialogKind::Rename => ("Rename Table", "Table name:"),
         };
+        // Made first, as it is drawn first and Tab starts from it.
+        let field = self.table_field(label, window, cx);
         let headers = (d.kind == DialogKind::Create).then(|| {
             div().mt_2().child(dialog::checkbox(
                 "My table has headers",
@@ -632,17 +637,12 @@ impl Workbook {
             dialog::button("Cancel", cx, Self::close_table_popups),
             dialog::button("OK", cx, Self::confirm_table_dialog),
         ]);
-        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.tables.focus)
             .child(dialog::title(title))
             .child(div().mt_2().child(label))
-            .child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .child(self.table_field(label, window, cx)),
-            )
+            .child(div().mt_1().flex().child(field))
             .children(headers)
             .children(hint)
             .children(d.error.clone().map(|e| {
@@ -756,10 +756,16 @@ impl Workbook {
                     }),
                 )
         };
-        let mut panel = dialog::panel("Table Style", GALLERY_W, self.bar_height() + 24., window)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.tables.focus)
-            .child(dialog::title("Table Style"));
+        let mut panel = dialog::panel(
+            "Table Style",
+            GALLERY_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.tables.focus)
+        .child(dialog::title("Table Style"));
         for (group, names) in groups {
             panel = panel.child(dialog::section(group));
             let mut rows: Vec<Div> = Vec::new();

@@ -10,7 +10,7 @@ use zcel_core::{SPARKLINE_STYLES, SparklineColors, TextBuffer};
 
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
 
 actions!(
     zcel,
@@ -256,6 +256,8 @@ impl Workbook {
             d.text(field),
             false,
             active,
+            cx,
+            move |this, _, cx| this.sparkline_edit_mut(cx, |d| d.focus_field(field)),
         )
     }
 
@@ -275,6 +277,10 @@ impl Workbook {
                 .child(div().w(px(LABEL_W)).flex_none().child(label))
                 .child(self.sparkline_edit_field(field, window, cx))
         };
+        // Made in the order they are drawn, which is the order Tab takes
+        // them in.
+        let data = row("Data Range", 0, cx);
+        let location = (!d.single).then(|| row("Location Range", 1, cx));
         let buttons = div().mt_3().flex().justify_end().gap_2().children([
             dialog::button("Cancel", cx, Self::close_sparkline_edit),
             dialog::button("OK", cx, Self::confirm_sparkline_edit),
@@ -284,18 +290,18 @@ impl Workbook {
         } else {
             "Edit Sparklines"
         };
-        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window)
+        let mut panel = dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sparkline_ui.focus)
             .child(dialog::title(title))
             .child(dialog::section("Choose the data that you want"))
-            .child(row("Data Range", 0, cx));
-        if !d.single {
+            .child(data);
+        if let Some(location) = location {
             panel = panel
                 .child(dialog::section(
                     "Choose where you want the sparklines to be placed",
                 ))
-                .child(row("Location Range", 1, cx))
+                .child(location)
                 .child(div().mt_1().text_color(colors::muted()).child(
                     "One row or column of cells; the data needs a row, or else a column, for each.",
                 ));
@@ -313,12 +319,6 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_sparkline_edit(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.sparkline_edit_mut(cx, |d| d.focus_field(1 - d.current));
-            }))
-            .on_action(cx.listener(|this, _: &TabPrev, _, cx| {
-                this.sparkline_edit_mut(cx, |d| d.focus_field(1 - d.current));
             }));
         Some(
             div()
@@ -435,6 +435,7 @@ impl Workbook {
             GALLERY_W,
             self.bar_height() + 24.,
             window,
+            cx,
         )
         .key_context(DIALOG_CONTEXT)
         .track_focus(&self.sparkline_ui.focus)

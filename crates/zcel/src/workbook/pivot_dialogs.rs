@@ -557,16 +557,28 @@ impl Workbook {
         cx: &mut Context<Self>,
         pick: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        let field = dialog::field(div(), label, text, false, current)
-            .flex_1()
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::surface())
-            .border_1()
-            .cursor_text();
+        let pick = std::rc::Rc::new(pick);
+        let enter = pick.clone();
+        let field = dialog::field(
+            div(),
+            label,
+            text,
+            false,
+            current,
+            cx,
+            move |this, w, cx| {
+                enter(this, w, cx);
+            },
+        )
+        .flex_1()
+        .h(px(LINE_H + 2.))
+        .px_1()
+        .flex()
+        .items_center()
+        .overflow_hidden()
+        .bg(colors::surface())
+        .border_1()
+        .cursor_text();
         if current {
             field.border_color(colors::accent()).child(self.text_view(
                 Surface::Field(TextTarget::Pivot),
@@ -676,7 +688,7 @@ impl Workbook {
             .children(named.then(|| dialog::button("Delete", cx, Self::delete_calculated)))
             .child(dialog::button("Cancel", cx, Self::close_field_dialogs))
             .child(dialog::button(if named { "Modify" } else { "OK" }, cx, ok));
-        let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window)
+        let panel = dialog::panel(title.clone(), DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.pivots.focus)
             .child(dialog::title(title))
@@ -719,7 +731,7 @@ impl Workbook {
                 .items_center()
                 .gap_1()
                 .child(line(label))
-                .children(items)
+                .child(dialog::group(label, items).flex_1().flex_wrap())
         };
         let values: Vec<Stateful<Div>> = pivot
             .data
@@ -845,7 +857,7 @@ impl Workbook {
                     .items_center()
                     .gap_1()
                     .child(line("Group"))
-                    .children(kinds),
+                    .child(dialog::group("Group", kinds)),
             );
         if d.kind == FieldKind::Items {
             let items: Vec<Stateful<Div>> = d
@@ -982,7 +994,7 @@ impl Workbook {
                     .items_center()
                     .gap_1()
                     .child(line(label))
-                    .children(existing),
+                    .child(dialog::group(label, existing).flex_1().flex_wrap()),
             );
         }
         // A field clicked goes into the formula where it is being typed.

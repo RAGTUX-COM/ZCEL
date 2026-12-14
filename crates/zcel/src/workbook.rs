@@ -214,6 +214,7 @@ mod charts;
 mod clipboard;
 mod conditional;
 mod dialog;
+mod dialog_keys;
 mod document;
 mod drawings;
 mod edit_ranges;
@@ -537,6 +538,8 @@ pub struct Workbook {
     text_files: text_import::TextFiles,
     /// The Row Height and Column Width dialogs.
     size_ui: sizes::SizeUi,
+    /// The keyboard's place among the controls of the open dialog.
+    dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
     edit_ranges: edit_ranges::EditRangesUi,
     /// The window title last set, to avoid resetting it every frame.
@@ -638,6 +641,7 @@ impl Workbook {
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
             size_ui: sizes::SizeUi::new(cx),
+            dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
     }
@@ -2348,6 +2352,7 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
+        dialog::begin_frame(&self.dialog_keys);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -2682,30 +2687,32 @@ impl Render for Workbook {
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let filter_presets = self.render_filter_presets(cx);
-        let validation_popups = self.render_validation_popups(window, cx);
+        let validation_popups = dialog::scope(|| self.render_validation_popups(window, cx));
         let formula_popups = self.render_formula_popups(cx);
-        let paste_special = self.render_paste_special(window, cx);
-        let format_cells = self.render_format_cells(window, cx);
+        let paste_special = dialog::scope(|| self.render_paste_special(window, cx));
+        let format_cells = dialog::scope(|| self.render_format_cells(window, cx));
         let name_dropdown = self.render_name_dropdown(cx);
-        let name_manager = self.render_name_manager(window, cx);
-        let sort_dialog = self.render_sort_dialog(window, cx);
-        let pivot_fields = self.render_pivot_fields(window, cx);
-        let calc_dialog = self.render_calc_dialog(window, cx);
+        let name_manager = dialog::scope(|| self.render_name_manager(window, cx));
+        let sort_dialog = dialog::scope(|| self.render_sort_dialog(window, cx));
+        let pivot_fields = dialog::scope(|| self.render_pivot_fields(window, cx));
+        let calc_dialog = dialog::scope(|| self.render_calc_dialog(window, cx));
         let preview = self.render_preview(window, cx);
-        let page_setup = self.render_page_setup(window, cx);
-        let table_popups = self.render_table_popups(window, cx);
-        let chart_dialog = self.render_chart_dialog(window, cx);
-        let sparkline_dialog = self.render_sparkline_dialog(window, cx);
-        let sparkline_edit = self
-            .render_sparkline_edit(window, cx)
-            .or_else(|| self.render_sparkline_styles(window, cx));
-        let protection_dialog = self.render_protection_dialog(window, cx);
-        let text_import = self.render_text_import(window, cx);
-        let size_dialog = self.render_size_dialog(window, cx);
-        let edit_ranges_dialog = self.render_edit_ranges_dialog(window, cx);
+        let page_setup = dialog::scope(|| self.render_page_setup(window, cx));
+        let table_popups = dialog::scope(|| self.render_table_popups(window, cx));
+        let chart_dialog = dialog::scope(|| self.render_chart_dialog(window, cx));
+        let sparkline_dialog = dialog::scope(|| self.render_sparkline_dialog(window, cx));
+        let sparkline_edit = dialog::scope(|| {
+            self.render_sparkline_edit(window, cx)
+                .or_else(|| self.render_sparkline_styles(window, cx))
+        });
+        let protection_dialog = dialog::scope(|| self.render_protection_dialog(window, cx));
+        let text_import = dialog::scope(|| self.render_text_import(window, cx));
+        let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
+        let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let menu_bar = self.render_menu_bar(cx);
         let toolbar = self.render_toolbar(cx);
         let popup_menu = self.render_menu(window, cx);
+        self.end_dialog_frame(window, cx);
         root
             // The focus is here while the grid has the keyboard; with an id
             // and a role it is in the accessibility tree, so the grid can
