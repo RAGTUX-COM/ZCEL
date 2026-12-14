@@ -272,9 +272,31 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Split panes and windows.** Freeze Panes on a split view freezes from
   the sheet's first row and column. With two windows on one book, reloading
   after an outside change replaces the book in both.
-- **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
-  access letters, arrows) is tested on its state, not by keys pressed in
-  a window.
+- **The ribbon.** File opens a menu (the old File menu with Options
+  and Exit), not Excel's backstage. There are no KeyTips: Alt with a
+  letter goes to the tab with that letter, and from there the arrows
+  and Tab reach the commands, but Alt, H, 1 does not run Bold. The
+  contextual tabs appear with the selection and go with it, falling
+  back to Home; Excel's rules for which tab comes back, and its switch
+  to the new tab after a table or chart is inserted, are not built.
+  The Font, Font Size and Number Format boxes open their lists and
+  take no typing. Galleries (Cell Styles, the table, PivotTable, chart
+  and sparkline styles) are a button that opens the dialog or menu
+  zcel has, without previews in the ribbon. Font Color and Fill Color
+  apply one fixed colour from the button (red, yellow) where Excel
+  applies the last one chosen. A command without an icon of its own
+  shows its label alone, or its first two letters where Excel shows
+  only an icon. When the window is too narrow even for every group
+  folded, the groups are cut off at the right; Excel shows scroll
+  arrows. Full-screen mode hides the ribbon and makes the window full
+  screen; the status bar and formula bar stay, and the three dots
+  Excel shows at the top are a thin line (F6, F10 or Alt shows the
+  ribbon). Hide Quick Access Toolbar is not in Ribbon Display Options,
+  zcel having no such toolbar. Not checked: Narrator, NVDA and Orca on
+  the ribbon, and the ribbon on macOS and Linux.
+- **Menus.** The in-window menu bar is drawn only when `ZCEL_MENU_BAR`
+  is set. Its keyboard handling (Alt, F10, access letters, arrows) is
+  tested on its state, not by keys pressed in a window.
 - **Dialogs and the keyboard.** Tab goes through a dialog's controls in
   the order they are drawn, which is not always Excel's (Cancel can come
   before OK). A dialog opens with the focus on its first text field, or

@@ -1800,6 +1800,69 @@ those allowances away; `workbook/toolbar.rs` has a copy of the number
 format list and label that `ribbon/facts.rs` and `ribbon_actions.rs`
 now hold, and goes with the toolbar.
 
+R5 and R8 are done (2026-12-14), R8 before R6 and R7. As built, where
+it differs from or adds to the above:
+
+- **Files.** `workbook/ribbon_view.rs` draws the strip, the band and
+  the folded group's popup and holds the ribbon's keys;
+  `ribbon/display.rs` holds the display modes, free of GPUI. The edit
+  to the window's layout in `workbook.rs` is two lines
+  (`render_ribbon`, `render_ribbon_popups`). The ribbon records where
+  it is drawn, so what is drawn above it (the title bar) needs no
+  change here.
+- **One press path.** Every part is an `Item` (`File`, `Tab(id)`,
+  `Control(id)`, `Launcher(group)`, `Folded(group)`, `Options`), and
+  the mouse, the keyboard and a screen reader's action all go through
+  `Workbook::ribbon_press(item, half)`. `ribbon_frame` gives a frame's
+  facts, tabs, `fit` layout and tab positions; `find_control` gives a
+  part's rectangle in the window. KeyTip badges (R7) can be placed from
+  those.
+- **Shared controls.** The parts are `workbook/controls.rs`'s button,
+  split button, combo box, check mark and tooltip. Their sizes are the
+  dialogs', which differ from the ribbon's measured ones in places: a
+  split button's arrow half is 12 px (15 in the ribbon, 24 when it is
+  alone in its column), a combo box's arrow part 16 (13), the check box
+  14 (13). The tooltip is plain text: the name with its shortcut, then
+  what the command does.
+- **Keys until R7 and R9.** F6 (and F10 and Alt alone, where there is
+  no menu bar) run `FocusRibbon`; Alt with a tab's one-letter KeyTip
+  goes to that tab (`ribbon_alt_letter`), Alt+F opens File. The stops
+  are File, the tabs, the selected tab's controls in the order of the
+  model (a split button is one stop: Enter runs it, Down opens its
+  menu), launchers after their group's controls, and Ribbon Display
+  Options. A shortcut with Ctrl takes the keyboard back to the grid and
+  runs. `RootFocus::Ribbon` tells a screen reader the part with the
+  keyboard. R7 replaces `ribbon_alt_letter` and the Alt binding with
+  the KeyTip state machine; `Access::access_key` is already set on
+  every part.
+- **The menu bar.** `wants_menu_bar()` is true only with `ZCEL_MENU_BAR`
+  (tests set `menu::shown_in_tests`). `menu.rs` keeps its dropdown code
+  and keys. A test (`every_command_of_the_menu_bar_is_still_within_reach`)
+  walks the menu bar's actions; five stay off the ribbon by its list
+  `ELSEWHERE`: Reply to, Edit and Resolve a comment (the cell menu) and
+  a PivotTable's Convert to Values and Value Field Settings (its cell
+  menu). To pass it, Clear Validation, Open Link, Remove Link, the four
+  shifts of Insert Cells and Delete Cells and Duplicate Sheet went into
+  the menus of Data Validation, Link, Insert, Delete and Format.
+- **Contextual tabs.** They are drawn when `content::tabs_for` yields
+  them, and the selection falls back to Home when the selected one
+  goes. R6's rules (`ribbon/tabs.rs`) are not built; the selected tab
+  is `RibbonUi::tab`.
+- **Display modes.** The mode is each window's, saved under `ribbon` in
+  the settings and adopted by the other open windows. Full-screen mode
+  also makes the window full screen. With the band over the grid, a
+  command run, Escape, a press on the selected tab or a press on the
+  grid puts it away.
+- **Tests.** The headless window's font is not Segoe UI, so the fold
+  test checks that the window follows `fit` and that what is drawn fits
+  the card, not the 700 px of the exit test above; the widths are
+  `fold`'s tests'. In a real window at 175% Home folds Clipboard between
+  641 and 645 px of window frame, that is between 595 and 599 px of
+  room for the groups (the frame less the card's margins, the options
+  button and the slack), where `fold`'s tests put it at about 593.
+- **For pictures.** `ZCEL_RIBBON_TAB=<tab id>` starts on a tab
+  (debugging only, like `ZCEL_PAGE_SETUP`).
+
 R1 and R2 are independent of each other and of everything else. R3 and
 R2 do not share files. R6 and R7 share only `ribbon_view.rs`, in
 different functions; if run together, R7 rebases on R6.

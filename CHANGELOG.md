@@ -28,7 +28,7 @@ and their files can rely on.
     Linux AppImage script. Variables meant for
     debugging and tests (`ZCEL_FRAME_STATS`, `ZCEL_PRINT_PREVIEW`,
     `ZCEL_EXPORT_PDF`, `ZCEL_PRINT_WHAT`, `ZCEL_PAGE_BREAKS`,
-    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`,
+    `ZCEL_PAGE_SETUP`, `ZCEL_NEW_WINDOW`, `ZCEL_PERF_SLACK`, `ZCEL_RIBBON_TAB`,
     `ZCEL_PIVOT_FILE`) may change at any time.
 - **Not covered:** the Rust crates (`zcel`, `zcel_core`, `zcel_io`) are
   `publish = false`, so their APIs are internal and change freely.
@@ -61,6 +61,39 @@ ordinary code changes meet the optimised build before a tag.
 ## [Unreleased]
 
 ### Added
+
+- The ribbon. Under the title bar the window has Excel's tabs (File,
+  Home, Insert, Page Layout, Formulas, Data, Review and View, and the
+  tabs of a table, PivotTable, chart, picture or sparkline while one is
+  selected) and under them the selected tab's groups: large and small
+  buttons, split buttons, dropdowns, check boxes, the Font, Font Size
+  and Number Format boxes and the dialog launchers, with Fluent icons,
+  each running the command the menus ran and showing the selection's
+  state (Bold on, the cell's font and number format, Gridlines ticked).
+  Commands Excel has and zcel has not are there, disabled, and say so.
+  A tooltip names the command, its shortcut and what it does.
+- The ribbon's groups fold as the window narrows, in the order and at
+  the widths measured from Excel: large buttons become small ones,
+  labels go, and at last a group is one button that opens its controls
+  in a popup.
+- Ribbon Display Options (the arrow at the ribbon's right end), as in
+  Excel for Windows: Always show Ribbon, Show tabs only and Full-screen
+  mode. Ctrl+F1 or a double-click on a tab switches between the whole
+  ribbon and its tabs; with only the tabs, a tab shows its commands
+  over the grid until one is run. The choice is kept in the settings
+  (`ribbon = always`, `tabs-only` or `full-screen`).
+- The ribbon from the keyboard: F6, F10 or Alt puts the keyboard on the
+  selected tab; Left and Right change tabs, Down goes into the
+  commands, Tab, Shift+Tab and the arrows move along them, Home and End
+  go to the ends, Enter or Space presses, Down opens a menu and Escape
+  goes back to the grid. Alt with a tab's letter (Alt+H, Alt+N, Alt+P,
+  Alt+M, Alt+A, Alt+R, Alt+W) goes to that tab and Alt+F opens File.
+  Screen readers get every tab, group and control with its role, name,
+  state, shortcut and access keys.
+- Clear Validation is in Data > Data Validation's menu, Open Link and
+  Remove Link in Insert > Link's, the four Insert Cells and Delete Cells
+  shifts in Home > Insert's and Delete's, Duplicate Sheet in Home >
+  Format's, and a PivotTable's cell menu has Convert to Values.
 
 - Pivot table items are grouped by hand from the labels selected, as
   Excel's Group Selection groups them: Group in the PivotTable menu and
@@ -447,6 +480,20 @@ ordinary code changes meet the optimised build before a tag.
   (the rules lost their link to the table). A table's own captions for
   its grand totals and its "Row Labels" and "Column Labels" headings are
   shown in place of Excel's defaults.
+
+### Changed
+
+- The ribbon replaces the toolbar on every platform and the in-window
+  menu bar on Windows and Linux; macOS keeps its menu bar. Every command
+  of the menus is on a tab, in a control's menu, in the File menu, on a
+  context menu or a shortcut. Alt with a letter no longer opens a menu
+  of the menu bar. Setting `ZCEL_MENU_BAR` still draws the menu bar,
+  with its keys, above the ribbon.
+
+### Removed
+
+- The toolbar and View > Toolbar. View > Collapse the Ribbon (Ctrl+F1)
+  is in its place in the menu bar.
 
 ### Changed
 
