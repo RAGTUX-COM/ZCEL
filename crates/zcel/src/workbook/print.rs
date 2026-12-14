@@ -27,6 +27,7 @@ use super::text_input::{Surface, TextTarget};
 use super::{
     CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog, primary,
 };
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(
     zcel,
@@ -45,7 +46,7 @@ actions!(
 
 const DIALOG_W: f32 = 600.;
 const DIALOG_CONTEXT: &str = "PageSetup";
-const FIELD_H: f32 = 24.;
+const FIELD_H: f32 = tokens::CONTROL_H;
 /// The papers offered first; the sheet's own joins them when it is
 /// another.
 const OFFERED_PAPERS: [u32; 9] = [1, 5, 3, 7, 8, 9, 11, 12, 13];
@@ -762,7 +763,7 @@ impl Workbook {
                 div()
                     .w(px(130.))
                     .flex_none()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(label),
             )
     }
@@ -791,12 +792,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -896,7 +897,7 @@ impl Workbook {
             .child(dialog::section("Scaling"))
             .child(adjust)
             .child(fit)
-            .child(div().text_color(colors::muted()).child(
+            .child(div().text_color(colors::fg3()).child(
                 "Fit to: 0 for as many pages as it takes. Manual page breaks count only that way.",
             ))
             .child(dialog::section("Paper"))
@@ -904,7 +905,7 @@ impl Workbook {
             .child(
                 Self::ps_row("First page number")
                     .child(self.ps_field(Field::FirstPage, Some(64.), d, window, cx))
-                    .child(div().text_color(colors::muted()).child("blank for 1")),
+                    .child(div().text_color(colors::fg3()).child("blank for 1")),
             )
     }
 
@@ -924,7 +925,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().text_color(colors::muted()).child("In inches."))
+            .child(div().text_color(colors::fg3()).child("In inches."))
             .child(pair(
                 ("Top", Field::MarginTop),
                 ("Bottom", Field::MarginBottom),
@@ -989,7 +990,7 @@ impl Workbook {
         let labels = || {
             div().flex().gap_2().children(
                 ["Left", "Center", "Right"]
-                    .map(|l| div().flex_1().text_color(colors::muted()).child(l)),
+                    .map(|l| div().flex_1().text_color(colors::fg3()).child(l)),
             )
         };
         // Which pages the fields edit, when the first or even pages have
@@ -1065,12 +1066,12 @@ impl Workbook {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(div().text_color(colors::muted()).child("Insert"))
+                    .child(div().text_color(colors::fg3()).child("Insert"))
                     .children(codes),
             )
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child("&P is the page number, &N the number of pages, &A the sheet's name; &B and &I switch bold and italic."),
             )
             .child(
@@ -1230,8 +1231,8 @@ impl Workbook {
                 .track_focus(&self.print_ui.focus)
                 .child(
                     div()
-                        .text_sm()
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .type_body()
+                        .semibold()
                         .child(SharedString::from(title)),
                 )
                 .child(div().mt_2().flex().gap_1().children(tabs))
@@ -1239,7 +1240,7 @@ impl Workbook {
                 .children(d.error.clone().map(|e| {
                     div()
                         .mt_1()
-                        .text_color(colors::error())
+                        .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
                 .child(buttons)

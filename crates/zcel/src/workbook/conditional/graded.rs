@@ -18,6 +18,7 @@ use super::{Field, ROW_H, Workbook, icon_glyph};
 use crate::workbook::document::Notice;
 use crate::workbook::format_cells::{BASES, STANDARD};
 use crate::workbook::styling::color;
+use crate::workbook::tokens::TokenStyle;
 use crate::workbook::{colors, dialog};
 
 /// How many threshold values the bar can ask for: an icon set's five.
@@ -570,14 +571,14 @@ impl Workbook {
         let muted = |text: &'static str| {
             div()
                 .px_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .whitespace_nowrap()
                 .child(text)
         };
         let mut head = row().child(
             div()
                 .pr_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .whitespace_nowrap()
                 .child(graded.label()),
         );
@@ -590,7 +591,7 @@ impl Workbook {
                         dialog::choice(label, n == size, cx, move |this, _, cx| {
                             this.graded_mut(cx, |g| g.set_points(size));
                         })
-                        .text_xs(),
+                        .type_body(),
                     );
                 }
                 for i in 0..n {
@@ -601,7 +602,7 @@ impl Workbook {
                     };
                     body.push(
                         row()
-                            .child(div().w(px(70.)).text_color(colors::muted()).child(name))
+                            .child(div().w(px(70.)).text_color(colors::fg3()).child(name))
                             .child(self.kind_button(&graded, i, cx))
                             .child(self.value_field(&graded, i, window, cx))
                             .child(muted("Color"))
@@ -769,10 +770,10 @@ impl Workbook {
             div()
                 .flex()
                 .flex_col()
-                .bg(colors::header_bg())
+                .bg(colors::bg4())
                 .border_b_1()
-                .border_color(colors::header_border())
-                .text_xs()
+                .border_color(colors::stroke1())
+                .type_body()
                 .child(head)
                 .children(body)
                 .children(picker),
@@ -853,13 +854,13 @@ impl Workbook {
         div()
             .size(px(SWATCH))
             .flex_none()
-            .rounded_sm()
+            .radius_medium()
             .bg(color(c))
             .border_2()
             .border_color(if open {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_pointer()
             .on_mouse_down(
@@ -887,21 +888,21 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .radius_medium()
             .border_1()
             .border_color(if open {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .cursor_pointer()
             .child(match icon {
                 Some((style, i)) => {
                     let (glyph, c) = icon_glyph(style, i);
                     div().text_color(rgb(c)).child(glyph)
                 }
-                None => div().text_color(colors::muted()).child("\u{2205}"),
+                None => div().text_color(colors::fg3()).child("\u{2205}"),
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -931,13 +932,13 @@ impl Workbook {
                 div()
                     .size(px(SWATCH))
                     .flex_none()
-                    .rounded_sm()
+                    .radius_medium()
                     .bg(rgb(c))
                     .border_2()
                     .border_color(if current == Some(c) {
-                        colors::accent()
+                        colors::stroke_focus()
                     } else {
-                        colors::header_border()
+                        colors::stroke_control()
                     })
                     .cursor_pointer()
                     .on_mouse_down(
@@ -957,9 +958,9 @@ impl Workbook {
                 .w(px(20.))
                 .flex()
                 .justify_center()
-                .rounded_sm()
+                .radius_medium()
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(label)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -976,7 +977,7 @@ impl Workbook {
             .items_center()
             .gap_1()
             .child(pick(
-                div().text_color(colors::muted()).child("\u{2205}"),
+                div().text_color(colors::fg3()).child("\u{2205}"),
                 None,
                 cx,
             ));

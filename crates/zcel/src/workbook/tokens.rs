@@ -629,4 +629,104 @@ mod tests {
         #[cfg(target_os = "windows")]
         assert_eq!(INTERFACE_FONTS, ["Segoe UI"]);
     }
+
+    /// The view files: everything under `workbook/` and `workbook.rs`
+    /// but the two token modules.
+    fn view_files() -> Vec<(String, String)> {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![src.join("workbook")];
+        let mut files = vec![src.join("workbook.rs")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        files
+            .into_iter()
+            .filter(|p| !p.ends_with("workbook/tokens.rs") && !p.ends_with("workbook/theme.rs"))
+            .map(|p| {
+                let text = std::fs::read_to_string(&p).unwrap();
+                (p.file_name().unwrap().to_string_lossy().into_owned(), text)
+            })
+            .collect()
+    }
+
+    /// Whether `needle` is in `line` where `ok_before` does not come
+    /// right before it.
+    fn has(line: &str, needle: &str, ok_before: &[&str]) -> bool {
+        line.match_indices(needle)
+            .any(|(at, _)| !ok_before.iter().any(|b| line[..at].ends_with(b)))
+    }
+
+    /// No view makes an interface colour, a type size, a radius or a
+    /// shadow of its own: they come from `theme::colors` and from here.
+    /// The colours of documents (cell colours, palettes, presets), which
+    /// are `zcel_core`'s `Color` or plain numbers, are not the
+    /// interface's and are let be; so is the text of cells, whose size
+    /// is the cell's.
+    #[test]
+    fn no_view_holds_a_colour_or_type_size_of_its_own() {
+        // What GPUI makes a colour from a literal with, and its named
+        // sizes, radii and shadows.
+        let literal_colour = [
+            "rgb(0",
+            "rgba(0",
+            "gpui::hsla(",
+            "gpui::black()",
+            "gpui::white()",
+            "gpui::red()",
+            "gpui::green()",
+            "gpui::blue()",
+            "gpui::yellow()",
+        ];
+        let own_style = [
+            ".text_xs()",
+            ".text_sm()",
+            ".text_base()",
+            ".text_lg()",
+            ".text_xl()",
+            ".rounded_",
+            ".shadow_",
+            ".text_size(px(1",
+            ".text_size(px(2",
+            ".rounded(px(",
+        ];
+        let mut found = Vec::new();
+        for (file, text) in view_files() {
+            for (number, line) in text.lines().enumerate() {
+                let code = line.split("//").next().unwrap();
+                let colour = literal_colour.iter().any(|c| {
+                    // A document's colour: `Color::rgb(0x…)`.
+                    has(code, c, &["Color::", "_"])
+                });
+                // `rounded_full` is the circular radius under GPUI's name.
+                let style = own_style
+                    .iter()
+                    .any(|s| code.contains(s) && !code.contains(".rounded_full()"));
+                if colour || style {
+                    found.push(format!("{file}:{}: {}", number + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "not from the tokens:\n{}",
+            found.join("\n")
+        );
+    }
+
+    /// The check above finds what it looks for.
+    #[test]
+    fn the_check_knows_a_colour_literal() {
+        let ok = ["Color::", "_"];
+        assert!(has(".bg(gpui::rgb(0x1f1f1f))", "rgb(0", &ok));
+        assert!(has(".bg(rgb(0xffffff))", "rgb(0", &ok));
+        assert!(!has("Some(Color::rgb(0xFF0000))", "rgb(0", &ok));
+        assert!(!has("tint_rgb(0, 1)", "rgb(0", &ok));
+    }
 }

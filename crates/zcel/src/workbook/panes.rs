@@ -16,7 +16,7 @@ use crate::state::{FreezeError, GridState};
 const SPLIT_W: f32 = 2.;
 
 fn split_color() -> Rgba {
-    super::colors::split_line()
+    super::colors::grid_freeze_line()
 }
 
 /// The View menu.

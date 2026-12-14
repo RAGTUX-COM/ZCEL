@@ -14,6 +14,7 @@ use super::a11y_shell::{Access, Press, on_expand};
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
 use crate::state::NameInfo;
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [NameManager]);
 
@@ -242,9 +243,9 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_center()
-            .text_color(colors::muted())
+            .text_color(colors::fg3())
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.bg(colors::bg1_hover()))
             .child("\u{25be}")
             .on_mouse_down(
                 MouseButton::Left,
@@ -268,7 +269,7 @@ impl Workbook {
                     .h(px(ROW_H))
                     .flex()
                     .items_center()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child("No names defined"),
             ]
         } else {
@@ -284,11 +285,11 @@ impl Workbook {
                         .justify_between()
                         .gap_2()
                         .cursor_pointer()
-                        .hover(|d| d.bg(colors::header_active_bg()))
+                        .hover(|d| d.bg(colors::bg1_hover()))
                         .child(SharedString::from(n.name.clone()))
                         .child(
                             div()
-                                .text_color(colors::muted())
+                                .text_color(colors::fg3())
                                 .child(SharedString::from(n.scope_label.clone())),
                         )
                         .on_mouse_down(
@@ -321,19 +322,20 @@ impl Workbook {
                         .py_1()
                         .flex()
                         .flex_col()
-                        .bg(colors::surface())
+                        .bg(colors::bg1())
                         .border_1()
-                        .border_color(colors::header_border())
-                        .rounded_md()
-                        .shadow_lg()
-                        .text_sm()
+                        .border_color(colors::stroke_accessible())
+                        .radius_medium()
+                        .elevation(tokens::SHADOW16)
+                        .text_color(colors::fg1())
+                        .type_body()
                         .children(rows)
                         .child(
                             div()
                                 .mt_1()
                                 .pt_1()
                                 .border_t_1()
-                                .border_color(colors::header_border())
+                                .border_color(colors::stroke1())
                                 .child(
                                     div()
                                         .h(px(ROW_H))
@@ -341,7 +343,7 @@ impl Workbook {
                                         .flex()
                                         .items_center()
                                         .cursor_pointer()
-                                        .hover(|d| d.bg(colors::header_active_bg()))
+                                        .hover(|d| d.bg(colors::bg1_hover()))
                                         .child("Name Manager…")
                                         .on_mouse_down(
                                             MouseButton::Left,
@@ -382,12 +384,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -437,9 +439,9 @@ impl Workbook {
             .px_2()
             .h(px(ROW_H))
             .items_center()
-            .text_color(colors::muted())
+            .text_color(colors::fg3())
             .border_b_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .child(div().w(px(160.)).child("Name"))
             .child(div().flex_1().child("Refers to"))
             .child(div().w(px(100.)).child("Scope"));
@@ -457,10 +459,8 @@ impl Workbook {
                     .h(px(ROW_H))
                     .items_center()
                     .cursor_pointer()
-                    .when(d.selected == Some(i), |el| {
-                        el.bg(colors::header_active_bg())
-                    })
-                    .hover(|el| el.bg(colors::header_active_bg()))
+                    .when(d.selected == Some(i), |el| el.bg(colors::bg1_selected()))
+                    .hover(|el| el.bg(colors::bg1_hover()))
                     .child(
                         div()
                             .w(px(160.))
@@ -473,7 +473,7 @@ impl Workbook {
                             .flex_1()
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .text_color(colors::muted())
+                            .text_color(colors::fg3())
                             .child(SharedString::from(formula)),
                     )
                     .child(
@@ -503,14 +503,14 @@ impl Workbook {
             .flex_col()
             .overflow_hidden()
             .border_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .child(header)
             .children(rows)
             .when(d.names.is_empty(), |el| {
                 el.child(
                     div()
                         .p_2()
-                        .text_color(colors::muted())
+                        .text_color(colors::fg3())
                         .child("No names yet. New defines one for the selection."),
                 )
             });
@@ -561,7 +561,7 @@ impl Workbook {
                 .mt_3()
                 .pt_2()
                 .border_t_1()
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .flex()
                 .flex_col()
                 .gap_2()
@@ -575,7 +575,7 @@ impl Workbook {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().w(px(80.)).text_color(colors::muted()).child("Name"))
+                        .child(div().w(px(80.)).text_color(colors::fg3()).child("Name"))
                         .child(self.nm_field(Field::Name, form, window, cx)),
                 )
                 .child(
@@ -586,7 +586,7 @@ impl Workbook {
                         .child(
                             div()
                                 .w(px(80.))
-                                .text_color(colors::muted())
+                                .text_color(colors::fg3())
                                 .child("Refers to"),
                         )
                         .child(self.nm_field(Field::RefersTo, form, window, cx)),
@@ -596,7 +596,7 @@ impl Workbook {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().w(px(80.)).text_color(colors::muted()).child("Scope"))
+                        .child(div().w(px(80.)).text_color(colors::fg3()).child("Scope"))
                         .child(div().flex().flex_wrap().gap_1().children(scopes)),
                 )
                 .child(
@@ -627,7 +627,7 @@ impl Workbook {
                 .children(d.error.clone().map(|e| {
                     div()
                         .mt_1()
-                        .text_color(colors::error())
+                        .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
                 .on_action(cx.listener(|this, _: &Confirm, window, cx| {

@@ -12,6 +12,7 @@ use gpui::{
 
 use super::a11y_shell::{Access, Press, on_press, widget_id};
 use super::{Workbook, colors};
+use crate::workbook::tokens::{self, TokenStyle};
 
 /// A full-window layer that swallows clicks, running `on_click`.
 pub(super) fn backdrop(
@@ -56,21 +57,19 @@ pub(super) fn panel(
         .p_3()
         .flex()
         .flex_col()
-        .bg(colors::surface())
+        .bg(colors::bg1())
         .border_1()
-        .border_color(colors::header_border())
-        .rounded_md()
-        .shadow_lg()
+        .border_color(colors::stroke1())
+        .radius_xlarge()
+        .elevation(tokens::SHADOW64)
         .occlude()
-        .text_xs()
+        .type_body()
+        .text_color(colors::fg1())
 }
 
 /// A dialog's title line.
 pub(super) fn title(text: impl Into<SharedString>) -> Div {
-    div()
-        .text_sm()
-        .font_weight(gpui::FontWeight::BOLD)
-        .child(text.into())
+    div().type_body_strong().child(text.into())
 }
 
 /// A section heading inside a dialog.
@@ -79,8 +78,8 @@ pub(super) fn section(text: &'static str) -> Div {
         .mt_2()
         .pb_1()
         .border_b_1()
-        .border_color(colors::header_border())
-        .font_weight(gpui::FontWeight::BOLD)
+        .border_color(colors::stroke1())
+        .semibold()
         .child(text)
 }
 
@@ -95,13 +94,17 @@ pub(super) fn button(
     let el = div().id(widget_id(std::panic::Location::caller(), label.clone()));
     let el = Access::new(Role::Button, label.clone()).apply(el);
     pressed(el, cx, press)
+        .h(px(tokens::CONTROL_H))
         .px_3()
-        .py(px(2.))
-        .rounded_sm()
+        .flex()
+        .items_center()
+        .radius_medium()
+        .bg(colors::bg1())
         .border_1()
-        .border_color(colors::header_border())
+        .border_color(colors::stroke_control())
         .cursor_pointer()
-        .hover(|d| d.bg(colors::header_active_bg()))
+        .hover(|d| d.bg(colors::bg1_hover()))
+        .active(|d| d.bg(colors::bg1_pressed()))
         .child(label)
 }
 
@@ -131,22 +134,21 @@ pub(super) fn choice(
         .toggled(chosen)
         .apply(el);
     pressed(el, cx, Rc::new(pick))
+        .h(px(tokens::CONTROL_H))
         .px_2()
-        .py(px(2.))
-        .rounded_sm()
+        .flex()
+        .items_center()
+        .radius_medium()
         .border_1()
         .border_color(if chosen {
-            colors::accent()
+            colors::stroke_accessible()
         } else {
-            colors::header_border()
+            colors::stroke_control()
         })
-        .when(chosen, |d| {
-            d.bg(colors::header_active_bg())
-                .text_color(colors::accent())
-        })
+        .when(chosen, |d| d.bg(colors::bg1_selected()))
         .whitespace_nowrap()
         .cursor_pointer()
-        .hover(|d| d.bg(colors::header_active_bg()))
+        .hover(|d| d.bg(colors::bg1_hover()))
         .child(label)
 }
 
@@ -161,21 +163,21 @@ pub(super) fn checkbox(
     let label: SharedString = label.into();
     let at = std::panic::Location::caller();
     let tick = div()
-        .size(px(12.))
+        .size(px(tokens::SPACE_12))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .radius_small()
         .border_1()
         .border_color(if checked {
-            colors::accent()
+            colors::brand_bg()
         } else {
-            colors::muted()
+            colors::stroke_accessible()
         })
         .when(checked, |d| {
-            d.bg(colors::accent())
-                .text_color(colors::on_accent())
+            d.bg(colors::brand_bg())
+                .text_color(colors::fg_on_brand())
                 .child("\u{2713}")
         });
     let el = div().id(widget_id(at, label.clone()));

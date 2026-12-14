@@ -229,7 +229,7 @@ impl Workbook {
                             .px_1()
                             .border_r_1()
                             .border_b_1()
-                            .border_color(colors::header_border())
+                            .border_color(colors::stroke1())
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .child(SharedString::from(c.clone()))
@@ -242,8 +242,8 @@ impl Workbook {
             .flex_col()
             .border_l_1()
             .border_t_1()
-            .border_color(colors::header_border())
-            .bg(colors::header_bg())
+            .border_color(colors::stroke1())
+            .bg(colors::bg4())
             .overflow_hidden()
             .children(preview_rows);
         let buttons = div().mt_3().flex().justify_end().gap_2().children([
@@ -262,7 +262,7 @@ impl Workbook {
             .child(dialog::title("Text Import"))
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!("Opening {name}"))),
             )
             .child(row("File origin", origins))

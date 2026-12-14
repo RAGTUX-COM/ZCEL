@@ -793,7 +793,7 @@ impl Workbook {
         .child(
             div()
                 .mt_1()
-                .text_color(colors::muted())
+                .text_color(colors::fg3())
                 .child(SharedString::from(format!(
                     "Where each column of the data goes in {}",
                     d.name
@@ -805,7 +805,7 @@ impl Workbook {
         .children(d.error.clone().map(|e| {
             div()
                 .mt_1()
-                .text_color(colors::error())
+                .text_color(colors::danger_fg())
                 .child(SharedString::from(e))
         }))
         .child(buttons)
@@ -953,7 +953,7 @@ impl Workbook {
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!(
                         "How {} lays out {}",
                         d.name, pivot.fields[d.field].name
@@ -963,7 +963,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)

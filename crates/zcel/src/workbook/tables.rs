@@ -17,6 +17,7 @@ use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, styling};
 use crate::state::{GridState, TableOption};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(
     zcel,
@@ -455,7 +456,7 @@ impl Workbook {
                 .size(px(TABLE_HANDLE))
                 .border_r_2()
                 .border_b_2()
-                .border_color(colors::accent())
+                .border_color(colors::grid_selection())
                 .cursor(CursorStyle::ResizeUpLeftDownRight)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -492,12 +493,12 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .radius_medium()
                 .border_1()
-                .border_color(colors::header_border())
-                .bg(colors::header_bg())
-                .text_xs()
-                .text_color(colors::muted())
+                .border_color(colors::stroke_control())
+                .bg(colors::bg4())
+                .type_body()
+                .text_color(colors::fg3())
                 .cursor_pointer()
                 .child("\u{25be}")
                 .on_mouse_down(
@@ -549,12 +550,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -624,7 +625,7 @@ impl Workbook {
             ))
         });
         let hint = (d.kind == DialogKind::Resize).then(|| {
-            div().mt_1().text_color(colors::muted()).child(
+            div().mt_1().text_color(colors::fg3()).child(
                 "The headers must stay in the same row, and the new range must overlap the table.",
             )
         });
@@ -648,7 +649,7 @@ impl Workbook {
             .children(d.error.clone().map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)
@@ -712,26 +713,26 @@ impl Workbook {
                             .w(px(SWATCH_CELL.0))
                             .h(px(SWATCH_CELL.1))
                             .bg(fill.map_or(colors::cell_bg(), styling::color))
-                            .when(line, |d| d.border_b_1().border_color(colors::muted()))
+                            .when(line, |d| d.border_b_1().border_color(colors::fg3()))
                     }))
                 }));
             let empty = name.is_empty();
             let hover_name = name.clone();
             div()
                 .p(px(3.))
-                .rounded_sm()
+                .radius_medium()
                 .border_2()
                 .border_color(if chosen {
-                    colors::accent()
+                    colors::stroke_focus()
                 } else {
-                    colors::surface()
+                    colors::bg1()
                 })
                 .cursor_pointer()
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(
                     div()
                         .border_1()
-                        .border_color(colors::header_border())
+                        .border_color(colors::stroke1())
                         .when(empty, |d| {
                             d.w(px(SWATCH_CELL.0 * SWATCH_COLS as f32))
                                 .h(px(SWATCH_CELL.1 * SWATCH_ROWS as f32))
@@ -793,7 +794,7 @@ impl Workbook {
                         .items_center()
                         .child(
                             div()
-                                .text_color(colors::muted())
+                                .text_color(colors::fg3())
                                 .child(SharedString::from(shown)),
                         )
                         .child(dialog::button("Close", cx, Self::close_table_popups)),

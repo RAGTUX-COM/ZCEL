@@ -14,6 +14,7 @@ use zcel_core::TextBuffer;
 use super::text_input::{Surface, TextTarget};
 use super::{Cancel, Confirm, LINE_H, TabNext, TabPrev, Workbook, colors, dialog};
 use crate::state::{EditRange, NewPassword};
+use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [AllowEditRanges]);
 
@@ -321,12 +322,12 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .border_color(if active {
-                colors::accent()
+                colors::stroke_focus()
             } else {
-                colors::header_border()
+                colors::stroke_control()
             })
             .cursor_text()
             .child(content)
@@ -379,7 +380,7 @@ impl Workbook {
         let header = div()
             .flex()
             .px_1()
-            .font_weight(gpui::FontWeight::BOLD)
+            .semibold()
             .child(cell(130., "Title".into()))
             .child(cell(200., "Refers to cells".into()))
             .child(cell(100., "Password".into()));
@@ -393,10 +394,9 @@ impl Workbook {
                 .items_center()
                 .cursor_pointer()
                 .when(selected == Some(i), |d| {
-                    d.bg(colors::header_active_bg())
-                        .text_color(colors::accent())
+                    d.bg(colors::bg1_selected()).text_color(colors::brand_fg())
                 })
-                .hover(|d| d.bg(colors::header_active_bg()))
+                .hover(|d| d.bg(colors::bg1_hover()))
                 .child(cell(130., r.title.clone().into()))
                 .child(cell(200., r.refers_to.clone().into()))
                 .child(cell(100., r.access.label().into()))
@@ -416,7 +416,7 @@ impl Workbook {
             .flex()
             .flex_col()
             .border_1()
-            .border_color(colors::header_border())
+            .border_color(colors::stroke1())
             .min_h(px(5. * (LINE_H + 2.)))
             .child(header)
             .children(rows)
@@ -488,7 +488,7 @@ impl Workbook {
                 .children(d.error.clone().map(|e| {
                     div()
                         .mt_1()
-                        .text_color(colors::error())
+                        .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
                 .child(div().mt_3().flex().justify_end().gap_2().children([
@@ -517,7 +517,7 @@ impl Workbook {
                 .child(
                     div()
                         .mt_1()
-                        .text_color(colors::muted())
+                        .text_color(colors::fg3())
                         .child(SharedString::from(if !protected {
                             "Ranges with no password can be edited by anyone once the sheet is \
                          protected."
@@ -535,7 +535,7 @@ impl Workbook {
                 .children(d.error.clone().map(|e| {
                     div()
                         .mt_1()
-                        .text_color(colors::error())
+                        .text_color(colors::danger_fg())
                         .child(SharedString::from(e))
                 }))
                 .child(

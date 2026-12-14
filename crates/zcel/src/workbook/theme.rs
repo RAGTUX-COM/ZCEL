@@ -99,6 +99,9 @@ pub struct Theme {
     pub cell_bg: u32,
     /// Cell text with no colour of its own, on no fill.
     pub cell_text: u32,
+    /// The text of the active sheet tab, which is `cell_bg` in both
+    /// themes (section 3.8).
+    pub sheet_tab_active_text: u32,
     /// A cell border with no colour of its own ("automatic").
     pub auto_border: u32,
     /// A page in the print preview, which shows what prints.
@@ -170,6 +173,7 @@ impl Theme {
         success_fg: opaque(0x0E700E),
         cell_bg: GREY_100,
         cell_text: GREY_0,
+        sheet_tab_active_text: GREY_14,
         auto_border: GREY_0,
         paper: GREY_100,
         point: opaque(0x1E8E3E),
@@ -234,6 +238,7 @@ impl Theme {
         success_fg: opaque(0x54B054),
         cell_bg: GREY_100,
         cell_text: GREY_0,
+        sheet_tab_active_text: GREY_14,
         auto_border: GREY_0,
         paper: GREY_100,
         point: opaque(0x4CC26E),
@@ -345,6 +350,7 @@ pub mod colors {
         success_fg,
         cell_bg,
         cell_text,
+        sheet_tab_active_text,
         auto_border,
         paper,
         point,
@@ -368,36 +374,11 @@ pub mod colors {
         }
     }
 
-    /// A selected cell with no fill of its own.
-    pub fn selection_bg() -> Rgba {
-        selected_over(cell_bg())
+    /// A selected cell: the selection's fill over the cell's own fill,
+    /// or over the sheet's colour when it has none.
+    pub fn selected(fill: Option<Rgba>) -> Rgba {
+        selected_over(fill.unwrap_or_else(cell_bg))
     }
-
-    /// The names the colours had before the tokens, each reading the
-    /// token that took its place (`docs/design.md` section 8).
-    macro_rules! renamed {
-        ($($old:ident => $new:ident),* $(,)?) => {
-            $(pub fn $old() -> Rgba { $new() })*
-        };
-    }
-
-    renamed!(
-        surface => bg1,
-        thumb => scroll_thumb,
-        thumb_hover => fg3,
-        header_bg => bg4,
-        header_active_bg => bg1_selected,
-        header_border => stroke1,
-        hidden_mark => fg4,
-        accent => brand_bg,
-        on_accent => fg_on_brand,
-        text => fg1,
-        muted => fg3,
-        error => danger_fg,
-        warning => warning_fg,
-        tooltip_bg => bg1,
-        split_line => grid_freeze_line,
-    );
 }
 
 #[cfg(test)]
@@ -461,6 +442,7 @@ mod tests {
             ("success_fg", 0x0E700E, 0x54B054),
             ("cell_bg", 0xFFFFFF, 0xFFFFFF),
             ("cell_text", 0x000000, 0x000000),
+            ("sheet_tab_active_text", 0x242424, 0x242424),
             ("auto_border", 0x000000, 0x000000),
             ("paper", 0xFFFFFF, 0xFFFFFF),
             ("point", 0x1E8E3E, 0x4CC26E),
@@ -602,6 +584,7 @@ mod tests {
         // A cell with no fill and automatic text is black on white in
         // both themes.
         assert_contrast(&["auto_border", "cell_text"], &["cell_bg", "paper"], 21.);
+        assert_contrast(&["sheet_tab_active_text"], &["cell_bg"], 4.5);
     }
 
     /// The fill of a selected range is black at 22%, which Excel shows
@@ -611,7 +594,7 @@ mod tests {
         for theme in [Theme::LIGHT, Theme::DARK] {
             set_current(theme);
             let bytes = |c: gpui::Rgba| [c.r, c.g, c.b, c.a].map(|v| (v * 255.).round() as u8);
-            assert_eq!(bytes(colors::selection_bg()), [0xC7, 0xC7, 0xC7, 0xFF]);
+            assert_eq!(bytes(colors::selected(None)), [0xC7, 0xC7, 0xC7, 0xFF]);
             assert_eq!(
                 bytes(colors::selected_over(gpui::rgb(0x000000))),
                 [0, 0, 0, 0xFF]
@@ -621,21 +604,5 @@ mod tests {
                 [0xC7, 0xC7, 0, 0xFF]
             );
         }
-    }
-
-    /// The names of before read the tokens section 8 gives them.
-    #[test]
-    fn old_names_read_their_tokens() {
-        for theme in [Theme::LIGHT, Theme::DARK] {
-            set_current(theme);
-            assert_eq!(colors::surface(), colors::bg1());
-            assert_eq!(colors::accent(), colors::brand_bg());
-            assert_eq!(colors::text(), colors::fg1());
-            assert_eq!(colors::error(), colors::danger_fg());
-            assert_eq!(colors::thumb(), colors::scroll_thumb());
-            assert_eq!(colors::split_line(), colors::grid_freeze_line());
-        }
-        set_current(Theme::LIGHT);
-        assert_eq!(colors::accent(), gpui::rgb(0x107C41), "Excel's green");
     }
 }

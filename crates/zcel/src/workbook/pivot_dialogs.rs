@@ -564,19 +564,16 @@ impl Workbook {
             .flex()
             .items_center()
             .overflow_hidden()
-            .bg(colors::surface())
+            .bg(colors::bg1())
             .border_1()
             .cursor_text();
         if current {
-            field.border_color(colors::accent()).child(self.text_view(
-                Surface::Field(TextTarget::Pivot),
-                LINE_H,
-                window,
-                cx,
-            ))
+            field
+                .border_color(colors::stroke_focus())
+                .child(self.text_view(Surface::Field(TextTarget::Pivot), LINE_H, window, cx))
         } else {
             field
-                .border_color(colors::header_border())
+                .border_color(colors::stroke1())
                 .child(SharedString::from(text.to_owned()))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
@@ -684,7 +681,7 @@ impl Workbook {
             .children(error.map(|e| {
                 div()
                     .mt_1()
-                    .text_color(colors::error())
+                    .text_color(colors::danger_fg())
                     .child(SharedString::from(e))
             }))
             .child(buttons)
@@ -836,7 +833,7 @@ impl Workbook {
             .gap_2()
             .child(
                 div()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(format!("How {field_name} is grouped"))),
             )
             .child(
@@ -900,7 +897,7 @@ impl Workbook {
                     .child(field)
                     .children((i < 2).then(|| {
                         div()
-                            .text_color(colors::muted())
+                            .text_color(colors::fg3())
                             .child("empty for the data\u{2019}s own")
                     })),
             );
@@ -1022,7 +1019,7 @@ impl Workbook {
                     .child(line(insert))
                     .children(fields),
             )
-            .child(div().text_color(colors::muted()).child(note)),
+            .child(div().text_color(colors::fg3()).child(note)),
         )
     }
 }

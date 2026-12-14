@@ -806,7 +806,7 @@ fn caret(line_h: f32) -> Div {
         .flex_none()
         .w(px(1.))
         .h(px(line_h - 4.))
-        .bg(colors::text())
+        .bg(colors::fg1())
 }
 
 impl EntityInputHandler for Workbook {

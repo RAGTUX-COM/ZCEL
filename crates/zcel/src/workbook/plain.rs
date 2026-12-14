@@ -153,7 +153,7 @@ impl Workbook {
             width,
             height: self.state.row_height(cell.row),
             background: if selected {
-                Some(colors::selection_bg().into())
+                Some(colors::selected(style.shown_fill().map(styling::color)).into())
             } else {
                 fill
             },

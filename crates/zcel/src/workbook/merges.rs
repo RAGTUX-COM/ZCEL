@@ -279,7 +279,11 @@ impl Workbook {
             .when_some(style.shown_fill().map(super::styling::color), |d, fill| {
                 d.bg(fill).border_color(fill)
             })
-            .when(selected && !is_active, |d| d.bg(colors::selection_bg()))
+            .when(selected && !is_active, |d| {
+                d.bg(colors::selected(
+                    style.shown_fill().map(super::styling::color),
+                ))
+            })
             .when(pointed, |d| d.bg(colors::point_bg()));
 
         let lines: Vec<Div> = Side::ALL
@@ -315,7 +319,7 @@ impl Workbook {
                 .left_0()
                 .size_full()
                 .border_2()
-                .border_color(colors::accent())
+                .border_color(colors::grid_selection())
         });
 
         let shown = self.shown_value(anchor);

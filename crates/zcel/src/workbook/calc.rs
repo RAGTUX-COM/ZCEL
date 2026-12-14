@@ -167,9 +167,9 @@ impl Workbook {
             .flex_col()
             .gap_1()
             .text_color(if d.iterative {
-                colors::text()
+                colors::fg1()
             } else {
-                colors::muted()
+                colors::fg3()
             })
             .child(
                 div()
@@ -200,7 +200,7 @@ impl Workbook {
             .child(
                 div()
                     .mt_1()
-                    .text_color(colors::muted())
+                    .text_color(colors::fg3())
                     .child(SharedString::from(
                         "Manual: formulas wait for Calculate Now (F9); the cell just entered is computed on its own.",
                     )),

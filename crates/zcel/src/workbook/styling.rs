@@ -10,7 +10,7 @@ use zcel_core::{
     Underline, VAlign,
 };
 
-use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook, primary};
+use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook, colors, primary, tokens};
 use crate::state::{DEFAULT_FONT_POINTS, FontToggle, ROW_CHROME};
 
 /// The grid's font size in pixels (`text_sm`), which draws text of
@@ -395,9 +395,9 @@ pub(super) fn contrast_text(fill: Color) -> Rgba {
     );
     let luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.;
     if luminance > 0.55 {
-        gpui::rgb(0x1f1f1f)
+        gpui::rgba(tokens::GREY_12)
     } else {
-        gpui::rgb(0xf2f2f2)
+        gpui::rgba(tokens::GREY_96)
     }
 }
 
@@ -589,7 +589,10 @@ impl Workbook {
             let x = HEADER_W + self.state.col_offset(col);
             let w = self.state.col_width(col);
             if let Some(d) = borders.diagonal {
-                let (t, line) = (d.border.style.width(), d.border.color.map_or(rgb(0), color));
+                let (t, line) = (
+                    d.border.style.width(),
+                    d.border.color.map_or_else(colors::auto_border, color),
+                );
                 let (up, down) = (d.up, d.down);
                 lines.push(
                     canvas(

@@ -16,11 +16,12 @@ use super::{
     DecreaseDecimal, FormatCurrency, FormatDate, FormatGeneral, FormatNumber, FormatPercent,
     FormatScientific, FormatTime, IncreaseDecimal, Workbook, colors, merges, styling,
 };
+use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [ToggleToolbar]);
 
 pub(super) const TOOLBAR_H: f32 = 32.;
-const BUTTON_H: f32 = 24.;
+const BUTTON_H: f32 = tokens::CONTROL_H;
 
 /// The items of the submenu called `name` among `items`.
 fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {
@@ -109,13 +110,17 @@ impl Workbook {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .radius_medium()
+            // A toggled button has a border; the others keep its room.
+            .border_1()
+            .border_color(gpui::transparent_black())
             .cursor_pointer()
+            .hover(|d| d.bg(colors::bg1_hover()))
+            .active(|d| d.bg(colors::bg1_pressed()))
             .when(on, |d| {
-                d.bg(colors::header_active_bg())
-                    .text_color(colors::accent())
+                d.bg(colors::bg1_selected())
+                    .border_color(colors::stroke_accessible())
             })
-            .hover(|d| d.bg(colors::header_active_bg()))
             .child(label.into())
             .on_mouse_down(
                 MouseButton::Left,
@@ -169,14 +174,14 @@ impl Workbook {
             .items_center()
             .justify_between()
             .gap_1()
-            .rounded_sm()
+            .radius_medium()
             .border_1()
-            .border_color(colors::header_border())
-            .bg(colors::surface())
+            .border_color(colors::stroke_control())
+            .bg(colors::bg1())
             .cursor_pointer()
-            .hover(|d| d.bg(colors::header_active_bg()))
+            .hover(|d| d.border_color(colors::stroke_control_hover()))
             .child(div().whitespace_nowrap().overflow_hidden().child(label))
-            .child(div().text_color(colors::muted()).child("\u{25be}"))
+            .child(div().text_color(colors::fg2()).child("\u{25be}"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -199,8 +204,8 @@ impl Workbook {
                 div()
                     .w(px(16.))
                     .h(px(3.))
-                    .rounded_sm()
-                    .bg(color.unwrap_or_else(colors::text)),
+                    .radius_small()
+                    .bg(color.unwrap_or_else(colors::fg1)),
             )
     }
 
@@ -228,10 +233,10 @@ impl Workbook {
         let format = format_label(self.state.format_at(active));
         let separator = || {
             div()
-                .w(px(1.))
+                .w(px(tokens::STROKE_THIN))
                 .h(px(BUTTON_H - 6.))
                 .mx_1()
-                .bg(colors::header_border())
+                .bg(colors::stroke1())
         };
         let font_color = style.font_color.map(styling::color);
         let fill = style.shown_fill().map(styling::color);
@@ -243,10 +248,10 @@ impl Workbook {
                 .flex()
                 .items_center()
                 .gap_1()
-                .bg(colors::header_bg())
+                .bg(colors::bg1())
                 .border_b_1()
-                .border_color(colors::header_border())
-                .text_sm()
+                .border_color(colors::stroke1())
+                .type_body()
                 .overflow_hidden()
                 .child(self.tool_dropdown(
                     family.clone(),
