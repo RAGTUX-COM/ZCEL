@@ -340,7 +340,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   "Cannot group that selection."). A name typed over a label that
   another item of the field has is refused; Excel moves that item there.
   Two or more labels of a field that is already grouped by dates or in
-  ranges are not grouped by hand on top of it.
+  ranges are not grouped by hand on top of it, nor those of a field with
+  calculated items, which Excel groups (each calculated item a group of
+  its own). Where items are grouped by hand three fields deep and the
+  labels selected would split a group of a field between the labels'
+  field and the topmost, Excel groups them in that field between and
+  zcel says "Cannot group that selection."
   A calculated item names items of its own field; Insert Calculated Item
   takes no other field's (`Region[North]`, which a file's are worked out
   from where that field is on the rows or columns), and one naming

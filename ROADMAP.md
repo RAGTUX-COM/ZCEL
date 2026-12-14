@@ -3791,8 +3791,17 @@ something zcel does (as opposed to a format that cannot hold it).
   `pivot_layouts_match_excel` (88 tables now),
   `labels_selected_are_grouped_ungrouped_and_typed_over_a_step_each`.
   Left: Group and Ungroup were checked through the state and its tests,
-  not pressed in a window; grouping by hand over three levels where the
-  labels picked split a group of the middle one was not tried in Excel.
+  and their keys in a headless window, not pressed in the app. Review
+  2026-12-14, Excel probed over COM: under three fields grouped by hand
+  Excel puts a group in the field above the labels' and goes up a field
+  more while neither that one nor the next splits a group; where that
+  stops short of the topmost (Lyon and Oslo under City2's Group1 of Lyon
+  and Nice) Excel takes groups apart in the field between, which zcel
+  refuses as "Cannot group that selection."; a new group is not named
+  as an item it takes in ("Group2" over City2's Group1);
+  a field with calculated items Excel groups, zcel refuses
+  (`under_three_fields_items_are_grouped_as_excel_did_or_refused`,
+  `a_field_with_calculated_items_is_not_grouped`).
 
 ### 0.3-C. Engine, platform, accessibility
 

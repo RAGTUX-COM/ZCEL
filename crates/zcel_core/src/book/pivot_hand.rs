@@ -339,10 +339,14 @@ impl Book {
         let hand = self.hand(index, pivot, *first);
         let base = hand.chain[0];
         let target = &pivot.fields[base];
+        // A field with calculated items is not grouped here: Excel groups
+        // it, the calculated items each a group of its own, which the
+        // refresh does not work out (`docs/limitations.md`).
         if picks.iter().any(|(f, _)| !hand.chain.contains(f))
             || target.formula.is_some()
             || !target.database
             || target.group.is_some()
+            || !target.calculated_items.is_empty()
         {
             return Err(CANNOT_GROUP.to_owned());
         }
@@ -362,6 +366,32 @@ impl Book {
         // otherwise the items of the field under the topmost, which
         // takes one more group.
         let above = picks.iter().any(|(f, _)| *f == top);
+        // Excel puts the group in the field above the labels', and goes
+        // up a field more while neither that field nor the next splits a
+        // group (an item of it holds values picked and values not). Under
+        // three fields or more that can stop short of the topmost, where
+        // Excel takes groups apart in a field between, and fields above
+        // keep groups whose items it moved (Lyon and Oslo picked under
+        // City2's Group1 of Lyon and Nice, grouped with Kiel in City3):
+        // not done here (`docs/limitations.md`).
+        let splits = |k: usize| {
+            let at = &levels[k];
+            (0..at.len())
+                .any(|b| !picked_base[b] && (0..at.len()).any(|p| picked_base[p] && at[p] == at[b]))
+        };
+        let top_at = hand.chain.len() - 1;
+        let from = picks
+            .iter()
+            .filter_map(|(f, _)| hand.chain.iter().position(|c| c == f))
+            .min()
+            .unwrap_or(0);
+        let mut into = from + 1;
+        while into < top_at && !splits(into) && !splits(into + 1) {
+            into += 1;
+        }
+        if !above && into < top_at {
+            return Err(CANNOT_GROUP.to_owned());
+        }
         let below = if above {
             top
         } else {
@@ -443,7 +473,10 @@ impl Book {
                 .cloned()
                 .chain(left)
                 .collect();
-            let group = fresh_group(&names);
+            // Not the name of an item it takes in either (Excel's group of
+            // City2's Group1 and Oslo in City3 is "Group2").
+            let taken: Vec<String> = names.iter().chain(&picked).cloned().collect();
+            let group = fresh_group(&taken);
             names.push(group.clone());
             let group_of: Vec<String> = (0..over.len())
                 .map(|b| {
@@ -997,6 +1030,68 @@ mod tests {
             groups(&book, index, 4),
             (names(&["Bern", "Group2", "Group1"]), vec![2, 1, 1, 1, 2, 0])
         );
+    }
+
+    #[test]
+    fn under_three_fields_items_are_grouped_as_excel_did_or_refused() {
+        // City2 with Group1 (Lyon, Nice), City3 with Group2 (Group1,
+        // Kiel), as Excel 365 made them; what it did next with each
+        // selection, read back over COM.
+        let (mut setup, _, index) = book();
+        setup
+            .group_pivot_items(index, &picks(1, &["Lyon", "Nice"]))
+            .unwrap();
+        setup
+            .group_pivot_items(index, &picks(3, &["Group1", "Kiel"]))
+            .unwrap();
+        // Lyon and Oslo: Excel takes Group1 apart and groups them in
+        // City2, Nice left in Group2; Kiel and Oslo: Excel groups them in
+        // City2, Kiel leaving Group2. Not done here.
+        for picked in [["Lyon", "Oslo"], ["Kiel", "Oslo"]] {
+            let mut book = setup.clone();
+            assert_eq!(
+                book.group_pivot_items(index, &picks(1, &picked)),
+                Err(CANNOT_GROUP.to_owned()),
+                "{picked:?}"
+            );
+            assert_eq!(book.pivot_tables(), setup.pivot_tables());
+        }
+        // Group1 and Oslo: Group2 comes apart, Kiel on its own, and the
+        // new group is "Group2", not the name of Group1 it takes in.
+        let mut book = setup.clone();
+        book.group_pivot_items(index, &picks(3, &["Group1", "Oslo"]))
+            .unwrap();
+        assert_eq!(
+            groups(&book, index, 4),
+            (
+                names(&["Riga", "Bern", "Kiel", "Group2"]),
+                vec![3, 2, 3, 3, 0, 1]
+            )
+        );
+        // Lyon, Nice, Kiel and Oslo, Group2 whole and Oslo: in City3.
+        let mut book = setup.clone();
+        book.group_pivot_items(index, &picks(1, &["Lyon", "Nice", "Kiel", "Oslo"]))
+            .unwrap();
+        assert_eq!(
+            groups(&book, index, 4),
+            (names(&["Riga", "Bern", "Group2"]), vec![2, 2, 2, 2, 0, 1])
+        );
+        book.refresh_pivot(index).unwrap();
+    }
+
+    #[test]
+    fn a_field_with_calculated_items_is_not_grouped() {
+        // Excel groups it, "Both" a group of its own in City2; the
+        // refresh would sum the calculated item under every group.
+        let (mut book, _, index) = book();
+        book.add_calculated_item(index, 1, "Both", "=Oslo+Kiel")
+            .unwrap();
+        let before = book.pivot_tables()[index].clone();
+        assert_eq!(
+            book.group_pivot_items(index, &picks(1, &["Lyon", "Nice"])),
+            Err(CANNOT_GROUP.to_owned())
+        );
+        assert_eq!(book.pivot_tables()[index], before);
     }
 
     #[test]
