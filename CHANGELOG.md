@@ -67,6 +67,32 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Dialogs have a frame: a title row with the dialog's name and a close
+  button, by which the dialog is dragged about inside the window, and a
+  row of evenly sized buttons with the default button, the one Enter
+  presses, first and in green. OK now comes before Cancel, as in Excel.
+- Alt with the underlined letter of a label goes to its control in a
+  dialog, and presses it when it is a button or a box.
+- Format Cells is laid out as Excel's: a tab strip over Number,
+  Alignment, Font, Border, Fill and Protection, each page with Excel's
+  controls in Excel's order. Number has the category list with each
+  category's own boxes (decimal places, the 1000 separator, the currency
+  symbol, negative numbers, the date, time, fraction and special types,
+  and Custom with Excel's list of codes); Alignment has combo boxes, the
+  indent and degrees as spin boxes, Merge cells and Vertical Text; Font
+  lists the system's fonts, the styles and the sizes, with a preview and
+  Normal font; Border has the line styles drawn, the presets, a button
+  for each side and both diagonals; Fill has the palette, the pattern's
+  colour and style, and a sample. What zcel does not have yet is shown
+  disabled.
+- Menus are drawn as Fluent flyouts: each command with its icon, its
+  shortcut at the right, a check mark when ticked, and a focus ring on
+  the item the keyboard is on. A submenu opens at the edge of its menu
+  however wide that is.
+- A right-click on a cell shows the mini toolbar over the menu: font,
+  size, grow and shrink, percent, bold, italic, center, fill and font
+  colour, borders, decimals, and merge and center.
+
 - File > Office Theme chooses the colours of the window as Excel's
   Office Theme does: Use system setting (the default, light or dark as
   the system is), White or Black. The choice applies at once to every
