@@ -1,0 +1,225 @@
+//! Calculation features checked against what Excel 365 for Windows did.
+//! The files under `tests/excel-oracle/` were written by the scripts in
+//! `tools/oracle/windows/` named at the top of each; a test replays the
+//! steps in zcel and compares what Excel recorded.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use zcel_core::{
+    Axis, Book, CalcSettings, CellError, CellRange, CellRef, CellValue, LineEdit, SheetId,
+};
+
+fn oracle(file: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/excel-oracle")
+        .join(file);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// `Sheet1!A1:B2` as a sheet and a range.
+fn place(book: &Book, text: &str) -> (SheetId, CellRange) {
+    let (sheet, range) = text.split_once('!').expect("sheet!range");
+    let sheet = book
+        .sheet_by_name(sheet)
+        .unwrap_or_else(|| panic!("no sheet {sheet}"));
+    (sheet, range_of(range))
+}
+
+fn range_of(text: &str) -> CellRange {
+    let cell = |s: &str| -> CellRef { s.parse().unwrap_or_else(|_| panic!("cell {s}")) };
+    match text.split_once(':') {
+        Some((a, b)) => CellRange::new(cell(a), cell(b)),
+        None => CellRange::single(cell(text)),
+    }
+}
+
+/// A value as the oracle files write it.
+fn value_of(text: &str) -> Option<CellValue> {
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(inner) = text.strip_prefix('"') {
+        return Some(CellValue::Text(
+            inner.strip_suffix('"').unwrap_or(inner).to_owned(),
+        ));
+    }
+    Some(match text {
+        "TRUE" => CellValue::Bool(true),
+        "FALSE" => CellValue::Bool(false),
+        _ if text.starts_with('#') => CellValue::Error(
+            CellError::parse(text).unwrap_or_else(|| panic!("unknown error {text}")),
+        ),
+        _ => CellValue::Number(text.parse().unwrap_or_else(|_| panic!("number {text}"))),
+    })
+}
+
+fn same(excel: &CellValue, zcel: Option<&CellValue>) -> bool {
+    match (excel, zcel) {
+        (CellValue::Number(a), Some(CellValue::Number(b))) => {
+            a == b || (a - b).abs() <= 1e-12 * a.abs().max(b.abs())
+        }
+        (a, Some(b)) => a == b,
+        (_, None) => false,
+    }
+}
+
+/// Compares every cell Excel listed after a check, and that zcel shows
+/// nothing where Excel had nothing.
+fn compare(book: &Book, context: &str, expected: &BTreeMap<(SheetId, CellRef), CellValue>) {
+    let mut wrong = Vec::new();
+    for ((sheet, at), excel) in expected {
+        let zcel = book.get(*sheet, *at);
+        if !same(excel, zcel) {
+            wrong.push(format!(
+                "{}!{at}: Excel {excel:?}, zcel {zcel:?}",
+                book.sheet_name(*sheet)
+            ));
+        }
+    }
+    for sheet in book.sheet_ids() {
+        let Some(used) = book.used_range(sheet) else {
+            continue;
+        };
+        for (at, value) in book.values_in(sheet, used) {
+            if !expected.contains_key(&(sheet, at)) {
+                wrong.push(format!(
+                    "{}!{at}: Excel nothing, zcel {value:?}",
+                    book.sheet_name(sheet)
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{context}:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn data_tables_match_excel() {
+    let text = oracle("data-tables.txt");
+    let mut book = Book::new();
+    let mut name = String::new();
+    let mut expected: BTreeMap<(SheetId, CellRef), CellValue> = BTreeMap::new();
+    let mut checking: Option<usize> = None;
+    let (mut checks, mut refusals) = (0, 0);
+    let lines: Vec<&str> = text.lines().collect();
+    for (number, line) in lines.iter().enumerate() {
+        let line_no = number + 1;
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        let mut fields: Vec<&str> = line.split('\t').collect();
+        // A check ends at the first line that is not one of its cells.
+        if !matches!(fields[0], "expect" | "tableformula")
+            && let Some(at) = checking.take()
+        {
+            compare(&book, &format!("{name}, check at line {at}"), &expected);
+            expected.clear();
+            checks += 1;
+        }
+        let refused = fields[0] == "refused";
+        if refused {
+            fields.remove(0);
+            refusals += 1;
+        }
+        let context = format!("{name}, line {line_no}: {line}");
+        match fields[0] {
+            "book" => {
+                book = Book::new();
+                name = fields[1].to_owned();
+            }
+            "sheet" => {
+                book.add_sheet(Some(fields[1]), None).unwrap();
+            }
+            "set" => {
+                let (sheet, range) = place(&book, fields[1]);
+                let part = book.changes_part_of_data_table(sheet, range);
+                assert_eq!(part, refused, "{context}");
+                if !refused {
+                    assert!(
+                        book.data_table_at(sheet, range.start).is_none(),
+                        "{context}"
+                    );
+                    book.set_input(sheet, range.start, fields.get(2).copied().unwrap_or(""))
+                        .unwrap();
+                }
+            }
+            "table" => {
+                let (sheet, selection) = place(&book, fields[1]);
+                let input = |s: &str| (s != "-").then(|| s.parse::<CellRef>().unwrap());
+                let made =
+                    book.make_data_table(sheet, selection, input(fields[2]), input(fields[3]));
+                assert_eq!(made.is_err(), refused, "{context}: {made:?}");
+            }
+            "mode" => {
+                let (automatic, on_request) = match fields[1] {
+                    "auto" => (true, false),
+                    "semi" => (true, true),
+                    "manual" => (false, false),
+                    other => panic!("mode {other}"),
+                };
+                book.set_data_tables_on_request(on_request);
+                book.set_calc_settings(CalcSettings {
+                    automatic,
+                    ..book.calc_settings()
+                });
+            }
+            "calc" => book.calculate_now(),
+            "clear" => {
+                let (sheet, range) = place(&book, fields[1]);
+                assert_eq!(
+                    book.changes_part_of_data_table(sheet, range),
+                    refused,
+                    "{context}"
+                );
+                if !refused {
+                    book.clear_data_table(sheet, range).unwrap();
+                    book.clear_range(sheet, range);
+                }
+            }
+            "insert" | "delete" => {
+                let sheet = book.sheet_by_name(fields[1]).unwrap();
+                let axis = match fields[2] {
+                    "rows" => Axis::Rows,
+                    _ => Axis::Cols,
+                };
+                let first: u32 = fields[3].parse().unwrap();
+                let count: u32 = fields[4].parse().unwrap();
+                let edit = if fields[0] == "insert" {
+                    LineEdit::insert(axis, first - 1, count)
+                } else {
+                    LineEdit::delete(axis, first - 1, count)
+                };
+                // Tried on a copy first, since a refusal must change nothing.
+                let before = book.clone();
+                let done = book.edit_lines(sheet, edit);
+                assert_eq!(done.is_err(), refused, "{context}: {:?}", done.err());
+                if refused {
+                    for id in book.sheet_ids() {
+                        assert_eq!(book.data_tables(id), before.data_tables(id), "{context}");
+                    }
+                }
+            }
+            "check" => checking = Some(line_no),
+            "expect" => {
+                let (sheet, range) = place(&book, fields[1]);
+                let value = value_of(fields[2]).expect("a value");
+                expected.insert((sheet, range.start), value);
+            }
+            "tableformula" => {
+                let (sheet, range) = place(&book, fields[1]);
+                assert_eq!(
+                    book.data_table_formula(sheet, range.start).as_deref(),
+                    Some(fields[2]),
+                    "{context}"
+                );
+            }
+            other => panic!("unknown step {other} at line {line_no}"),
+        }
+    }
+    if let Some(at) = checking {
+        compare(&book, &format!("{name}, check at line {at}"), &expected);
+        checks += 1;
+    }
+    assert!(checks >= 30, "only {checks} checks");
+    assert!(refusals >= 10, "only {refusals} refusals");
+}

@@ -59,6 +59,7 @@ pub use book::{
     sparkline_layout, theme_palette_tints,
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
+pub use book::{DataTable, DataTableEdit, DataTableError};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, Rule, ScalePoint, TextMatch, Threshold,

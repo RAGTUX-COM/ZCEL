@@ -168,6 +168,9 @@ pub enum LinesError {
     /// Inserting would push cells that hold something off the sheet's end.
     WouldPushOff(Axis),
     NoSuchSheet,
+    /// The lines go through the result cells of a data table without
+    /// taking all of them.
+    PartOfDataTable,
 }
 
 impl fmt::Display for LinesError {
@@ -185,6 +188,7 @@ impl fmt::Display for LinesError {
                 )
             }
             Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
+            Self::PartOfDataTable => f.write_str("Can't change part of a data table."),
         }
     }
 }

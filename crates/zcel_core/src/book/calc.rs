@@ -97,6 +97,9 @@ impl Book {
                 self.calc.record(cell, &result);
                 let shown = self.place(cell, result.value, result.spill);
                 self.set_result(cell, shown);
+            } else if self.is_data_table_anchor(cell) {
+                // A data table waits like anything else that is not typed.
+                self.calc.pending.insert(cell);
             }
             let readers = self.readers_of(cell);
             self.calc.pending.extend(readers);
@@ -107,7 +110,16 @@ impl Book {
     /// every volatile formula.
     pub fn calculate_now(&mut self) {
         let pending: Vec<Addr> = std::mem::take(&mut self.calc.pending).into_iter().collect();
-        self.recalculate_now(&pending);
+        self.recalculate_on_request(&pending);
+    }
+
+    /// [`Book::recalculate_now`] for a calculation somebody asked for,
+    /// which computes data tables even when they are left out of
+    /// automatic calculation.
+    fn recalculate_on_request(&mut self, changed: &[Addr]) {
+        let before = std::mem::replace(&mut self.calc.tables_now, true);
+        self.recalculate_now(changed);
+        self.calc.tables_now = before;
     }
 
     /// Like [`Book::calculate_now`], for the formulas on one sheet only.
@@ -116,13 +128,13 @@ impl Book {
             .into_iter()
             .partition(|a| a.sheet == sheet);
         self.calc.pending.extend(elsewhere);
-        self.recalculate_now(&on_sheet);
+        self.recalculate_on_request(&on_sheet);
     }
 
     /// Recomputes every formula in the book.
     pub fn calculate_all(&mut self) {
         self.calc.pending.clear();
-        let formulas: Vec<Addr> = self
+        let mut formulas: Vec<Addr> = self
             .sheets
             .iter()
             .flat_map(|s| {
@@ -133,7 +145,8 @@ impl Book {
                     .map(move |(at, _)| Addr { sheet: s.id, at })
             })
             .collect();
-        self.recalculate_now(&formulas);
+        formulas.extend(self.data_table_anchors());
+        self.recalculate_on_request(&formulas);
     }
 
     /// Whether formulas wait to be calculated (manual mode).
@@ -194,9 +207,26 @@ impl Book {
     }
 
     /// Formulas that read `cell`, and for the anchor of a spill, the
-    /// formulas reading the cells it spills into.
+    /// formulas reading the cells it spills into. Data tables count as
+    /// formulas in their first result cell: one reads the row above and
+    /// the column left of its results, and is read by whatever reads any
+    /// of its result cells.
     fn readers_of(&self, cell: Addr) -> Vec<Addr> {
         let mut out = self.dependents_of(cell);
+        if self
+            .grid(cell.sheet)
+            .is_some_and(|g| !g.data_tables.is_empty())
+        {
+            self.data_tables_reading(cell, &mut out);
+            for at in self.data_table_cells(cell) {
+                out.extend(self.dependents_of(Addr {
+                    sheet: cell.sheet,
+                    at,
+                }));
+            }
+            out.sort_unstable();
+            out.dedup();
+        }
         if let Some(area) = self.calc.spills.active_area(cell) {
             for at in cells_of(&area).filter(|at| *at != cell.at) {
                 out.extend(self.dependents_of(Addr {
@@ -321,6 +351,12 @@ impl Book {
                                 continue;
                             }
                         }
+                    } else if self.is_data_table_anchor(cell) {
+                        if self.calc.tables_on_request && !self.calc.tables_now {
+                            self.calc.pending.insert(cell);
+                        } else {
+                            self.compute_data_table(cell);
+                        }
                     }
                     done.insert(cell);
                     for f in edges.remove(&cell).unwrap_or_default() {
@@ -347,6 +383,15 @@ impl Book {
                         self.calc.spills.clear(cell);
                         self.set_result(cell, CellValue::Number(0.));
                         self.calc.circular.insert(cell);
+                    }
+                }
+                // A data table on a cycle (its formula reads its own
+                // results) is worked out once from what is there.
+                for &cell in &cycle {
+                    if self.is_data_table_anchor(cell)
+                        && (!self.calc.tables_on_request || self.calc.tables_now)
+                    {
+                        self.compute_data_table(cell);
                     }
                 }
                 // Every member settles before any reader is released, so no
@@ -613,11 +658,22 @@ pub(super) struct Calc {
     arrays: HashSet<Addr>,
     /// Where array results spill.
     pub spills: Spills,
+    /// Data tables are left out of automatic calculation: Excel's
+    /// "Automatic except for data tables".
+    pub tables_on_request: bool,
+    /// A calculation somebody asked for is running, which computes data
+    /// tables whatever `tables_on_request` says.
+    pub tables_now: bool,
 }
 
 impl Calc {
     pub fn volatile(&self) -> impl Iterator<Item = Addr> + '_ {
         self.volatile.iter().copied()
+    }
+
+    /// Empties the list of formulas waiting for a manual calculation.
+    pub fn take_pending(&mut self) -> BTreeSet<Addr> {
+        std::mem::take(&mut self.pending)
     }
 
     pub fn is_array(&self, formula: Addr) -> bool {

@@ -1,0 +1,1273 @@
+# Excel 16.0 build 20625; written by tools/oracle/windows/make-data-tables.ps1
+book	one variable down a column
+set	Sheet1!A1	5
+set	Sheet1!A2	10
+set	Sheet1!B5	=A1*2
+set	Sheet1!C5	=A1+A2
+set	Sheet1!D5	=A2
+set	Sheet1!A6	1
+set	Sheet1!A7	2
+set	Sheet1!A8	3
+table	Sheet1!A5:D8	-	A1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	10
+expect	Sheet1!B5	10
+expect	Sheet1!C5	15
+expect	Sheet1!D5	10
+expect	Sheet1!A6	1
+expect	Sheet1!B6	2
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	11
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!D6	10
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!A7	2
+expect	Sheet1!B7	4
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	12
+tableformula	Sheet1!C7	=TABLE(,A1)
+expect	Sheet1!D7	10
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!A8	3
+expect	Sheet1!B8	6
+tableformula	Sheet1!B8	=TABLE(,A1)
+expect	Sheet1!C8	13
+tableformula	Sheet1!C8	=TABLE(,A1)
+expect	Sheet1!D8	10
+tableformula	Sheet1!D8	=TABLE(,A1)
+set	Sheet1!A1	6
+check
+expect	Sheet1!A1	6
+expect	Sheet1!A2	10
+expect	Sheet1!B5	12
+expect	Sheet1!C5	16
+expect	Sheet1!D5	10
+expect	Sheet1!A6	1
+expect	Sheet1!B6	2
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	11
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!D6	10
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!A7	2
+expect	Sheet1!B7	4
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	12
+tableformula	Sheet1!C7	=TABLE(,A1)
+expect	Sheet1!D7	10
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!A8	3
+expect	Sheet1!B8	6
+tableformula	Sheet1!B8	=TABLE(,A1)
+expect	Sheet1!C8	13
+tableformula	Sheet1!C8	=TABLE(,A1)
+expect	Sheet1!D8	10
+tableformula	Sheet1!D8	=TABLE(,A1)
+set	Sheet1!A7	100
+check
+expect	Sheet1!A1	6
+expect	Sheet1!A2	10
+expect	Sheet1!B5	12
+expect	Sheet1!C5	16
+expect	Sheet1!D5	10
+expect	Sheet1!A6	1
+expect	Sheet1!B6	2
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	11
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!D6	10
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!A7	100
+expect	Sheet1!B7	200
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	110
+tableformula	Sheet1!C7	=TABLE(,A1)
+expect	Sheet1!D7	10
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!A8	3
+expect	Sheet1!B8	6
+tableformula	Sheet1!B8	=TABLE(,A1)
+expect	Sheet1!C8	13
+tableformula	Sheet1!C8	=TABLE(,A1)
+expect	Sheet1!D8	10
+tableformula	Sheet1!D8	=TABLE(,A1)
+set	Sheet1!B5	=A1*5
+check
+expect	Sheet1!A1	6
+expect	Sheet1!A2	10
+expect	Sheet1!B5	30
+expect	Sheet1!C5	16
+expect	Sheet1!D5	10
+expect	Sheet1!A6	1
+expect	Sheet1!B6	5
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	11
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!D6	10
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!A7	100
+expect	Sheet1!B7	500
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	110
+tableformula	Sheet1!C7	=TABLE(,A1)
+expect	Sheet1!D7	10
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!A8	3
+expect	Sheet1!B8	15
+tableformula	Sheet1!B8	=TABLE(,A1)
+expect	Sheet1!C8	13
+tableformula	Sheet1!C8	=TABLE(,A1)
+expect	Sheet1!D8	10
+tableformula	Sheet1!D8	=TABLE(,A1)
+set	Sheet1!A2	11
+check
+expect	Sheet1!A1	6
+expect	Sheet1!A2	11
+expect	Sheet1!B5	30
+expect	Sheet1!C5	17
+expect	Sheet1!D5	11
+expect	Sheet1!A6	1
+expect	Sheet1!B6	5
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	12
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!D6	11
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!A7	100
+expect	Sheet1!B7	500
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	111
+tableformula	Sheet1!C7	=TABLE(,A1)
+expect	Sheet1!D7	11
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!A8	3
+expect	Sheet1!B8	15
+tableformula	Sheet1!B8	=TABLE(,A1)
+expect	Sheet1!C8	14
+tableformula	Sheet1!C8	=TABLE(,A1)
+expect	Sheet1!D8	11
+tableformula	Sheet1!D8	=TABLE(,A1)
+refused	set	Sheet1!C7	3
+# Can't change part of a data table.
+refused	clear	Sheet1!B6:B7
+check
+expect	Sheet1!A1	6
+expect	Sheet1!A2	11
+expect	Sheet1!B5	30
+expect	Sheet1!C5	17
+expect	Sheet1!D5	11
+expect	Sheet1!A6	1
+expect	Sheet1!B6	5
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	12
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!D6	11
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!A7	100
+expect	Sheet1!B7	500
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	111
+tableformula	Sheet1!C7	=TABLE(,A1)
+expect	Sheet1!D7	11
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!A8	3
+expect	Sheet1!B8	15
+tableformula	Sheet1!B8	=TABLE(,A1)
+expect	Sheet1!C8	14
+tableformula	Sheet1!C8	=TABLE(,A1)
+expect	Sheet1!D8	11
+tableformula	Sheet1!D8	=TABLE(,A1)
+clear	Sheet1!B6:D8
+check
+expect	Sheet1!A1	6
+expect	Sheet1!A2	11
+expect	Sheet1!B5	30
+expect	Sheet1!C5	17
+expect	Sheet1!D5	11
+expect	Sheet1!A6	1
+expect	Sheet1!A7	100
+expect	Sheet1!A8	3
+book	one variable along a row
+set	Sheet1!A1	5
+set	Sheet1!E5	=A1*3
+set	Sheet1!E6	=A1^2
+set	Sheet1!F4	7
+set	Sheet1!G4	8
+set	Sheet1!H4	=G4+1
+table	Sheet1!E4:H6	A1	-
+check
+expect	Sheet1!A1	5
+expect	Sheet1!F4	7
+expect	Sheet1!G4	8
+expect	Sheet1!H4	9
+expect	Sheet1!E5	15
+expect	Sheet1!F5	21
+tableformula	Sheet1!F5	=TABLE(A1,)
+expect	Sheet1!G5	24
+tableformula	Sheet1!G5	=TABLE(A1,)
+expect	Sheet1!H5	27
+tableformula	Sheet1!H5	=TABLE(A1,)
+expect	Sheet1!E6	25
+expect	Sheet1!F6	49
+tableformula	Sheet1!F6	=TABLE(A1,)
+expect	Sheet1!G6	64
+tableformula	Sheet1!G6	=TABLE(A1,)
+expect	Sheet1!H6	81
+tableformula	Sheet1!H6	=TABLE(A1,)
+set	Sheet1!G4	20
+check
+expect	Sheet1!A1	5
+expect	Sheet1!F4	7
+expect	Sheet1!G4	20
+expect	Sheet1!H4	21
+expect	Sheet1!E5	15
+expect	Sheet1!F5	21
+tableformula	Sheet1!F5	=TABLE(A1,)
+expect	Sheet1!G5	60
+tableformula	Sheet1!G5	=TABLE(A1,)
+expect	Sheet1!H5	63
+tableformula	Sheet1!H5	=TABLE(A1,)
+expect	Sheet1!E6	25
+expect	Sheet1!F6	49
+tableformula	Sheet1!F6	=TABLE(A1,)
+expect	Sheet1!G6	400
+tableformula	Sheet1!G6	=TABLE(A1,)
+expect	Sheet1!H6	441
+tableformula	Sheet1!H6	=TABLE(A1,)
+book	two variables
+set	Sheet1!A1	5
+set	Sheet1!A2	10
+set	Sheet1!A11	=A1*100+A2
+set	Sheet1!B11	1
+set	Sheet1!C11	2
+set	Sheet1!D11	3
+set	Sheet1!A12	10
+set	Sheet1!A13	20
+table	Sheet1!A11:D13	A1	A2
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	10
+expect	Sheet1!A11	510
+expect	Sheet1!B11	1
+expect	Sheet1!C11	2
+expect	Sheet1!D11	3
+expect	Sheet1!A12	10
+expect	Sheet1!B12	110
+tableformula	Sheet1!B12	=TABLE(A1,A2)
+expect	Sheet1!C12	210
+tableformula	Sheet1!C12	=TABLE(A1,A2)
+expect	Sheet1!D12	310
+tableformula	Sheet1!D12	=TABLE(A1,A2)
+expect	Sheet1!A13	20
+expect	Sheet1!B13	120
+tableformula	Sheet1!B13	=TABLE(A1,A2)
+expect	Sheet1!C13	220
+tableformula	Sheet1!C13	=TABLE(A1,A2)
+expect	Sheet1!D13	320
+tableformula	Sheet1!D13	=TABLE(A1,A2)
+set	Sheet1!A11	=A1-A2
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	10
+expect	Sheet1!A11	-5
+expect	Sheet1!B11	1
+expect	Sheet1!C11	2
+expect	Sheet1!D11	3
+expect	Sheet1!A12	10
+expect	Sheet1!B12	-9
+tableformula	Sheet1!B12	=TABLE(A1,A2)
+expect	Sheet1!C12	-8
+tableformula	Sheet1!C12	=TABLE(A1,A2)
+expect	Sheet1!D12	-7
+tableformula	Sheet1!D12	=TABLE(A1,A2)
+expect	Sheet1!A13	20
+expect	Sheet1!B13	-19
+tableformula	Sheet1!B13	=TABLE(A1,A2)
+expect	Sheet1!C13	-18
+tableformula	Sheet1!C13	=TABLE(A1,A2)
+expect	Sheet1!D13	-17
+tableformula	Sheet1!D13	=TABLE(A1,A2)
+book	loan payments
+set	Sheet1!B1	0.05
+set	Sheet1!B2	30
+set	Sheet1!B3	250000
+set	Sheet1!B4	=PMT(B1/12,B2*12,-B3)
+set	Sheet1!E3	=B4
+set	Sheet1!F3	=B4*B2*12-B3
+set	Sheet1!D4	0.04
+set	Sheet1!D5	0.045
+set	Sheet1!D6	0.05
+set	Sheet1!D7	0.055
+set	Sheet1!D8	0.06
+table	Sheet1!D3:F8	-	B1
+set	Sheet1!H3	=B4
+set	Sheet1!I3	10
+set	Sheet1!J3	15
+set	Sheet1!K3	20
+set	Sheet1!L3	30
+set	Sheet1!H4	0.03
+set	Sheet1!H5	0.04
+set	Sheet1!H6	0.05
+set	Sheet1!H7	0.06
+table	Sheet1!H3:L7	B2	B1
+check
+expect	Sheet1!B1	0.05
+expect	Sheet1!B2	30
+expect	Sheet1!B3	250000
+expect	Sheet1!E3	1342.0540575303476
+expect	Sheet1!F3	233139.46071092517
+expect	Sheet1!H3	1342.0540575303476
+expect	Sheet1!I3	10
+expect	Sheet1!J3	15
+expect	Sheet1!K3	20
+expect	Sheet1!L3	30
+expect	Sheet1!B4	1342.0540575303476
+expect	Sheet1!D4	0.04
+expect	Sheet1!E4	1193.5382386636488
+tableformula	Sheet1!E4	=TABLE(,B1)
+expect	Sheet1!F4	179673.7659189136
+tableformula	Sheet1!F4	=TABLE(,B1)
+expect	Sheet1!H4	0.03
+expect	Sheet1!I4	2414.0186174597384
+tableformula	Sheet1!I4	=TABLE(B2,B1)
+expect	Sheet1!J4	1726.454100694975
+tableformula	Sheet1!J4	=TABLE(B2,B1)
+expect	Sheet1!K4	1386.4939946347802
+tableformula	Sheet1!K4	=TABLE(B2,B1)
+expect	Sheet1!L4	1054.0100843236262
+tableformula	Sheet1!L4	=TABLE(B2,B1)
+expect	Sheet1!D5	0.045
+expect	Sheet1!E5	1266.7132745647018
+tableformula	Sheet1!E5	=TABLE(,B1)
+expect	Sheet1!F5	206016.77884329262
+tableformula	Sheet1!F5	=TABLE(,B1)
+expect	Sheet1!H5	0.04
+expect	Sheet1!I5	2531.128454122037
+tableformula	Sheet1!I5	=TABLE(B2,B1)
+expect	Sheet1!J5	1849.2198140231753
+tableformula	Sheet1!J5	=TABLE(B2,B1)
+expect	Sheet1!K5	1514.9508232485466
+tableformula	Sheet1!K5	=TABLE(B2,B1)
+expect	Sheet1!L5	1193.5382386636488
+tableformula	Sheet1!L5	=TABLE(B2,B1)
+expect	Sheet1!D6	0.05
+expect	Sheet1!E6	1342.0540575303476
+tableformula	Sheet1!E6	=TABLE(,B1)
+expect	Sheet1!F6	233139.46071092517
+tableformula	Sheet1!F6	=TABLE(,B1)
+expect	Sheet1!H6	0.05
+expect	Sheet1!I6	2651.6378809768808
+tableformula	Sheet1!I6	=TABLE(B2,B1)
+expect	Sheet1!J6	1976.9840668538613
+tableformula	Sheet1!J6	=TABLE(B2,B1)
+expect	Sheet1!K6	1649.8893480416436
+tableformula	Sheet1!K6	=TABLE(B2,B1)
+expect	Sheet1!L6	1342.0540575303476
+tableformula	Sheet1!L6	=TABLE(B2,B1)
+expect	Sheet1!D7	0.055
+expect	Sheet1!E7	1419.4725033675072
+tableformula	Sheet1!E7	=TABLE(,B1)
+expect	Sheet1!F7	261010.10121230263
+tableformula	Sheet1!F7	=TABLE(,B1)
+expect	Sheet1!H7	0.06
+expect	Sheet1!I7	2775.512548541236
+tableformula	Sheet1!I7	=TABLE(B2,B1)
+expect	Sheet1!J7	2109.642070121128
+tableformula	Sheet1!J7	=TABLE(B2,B1)
+expect	Sheet1!K7	1791.0776461954122
+tableformula	Sheet1!K7	=TABLE(B2,B1)
+expect	Sheet1!L7	1498.8763128818807
+tableformula	Sheet1!L7	=TABLE(B2,B1)
+expect	Sheet1!D8	0.06
+expect	Sheet1!E8	1498.8763128818807
+tableformula	Sheet1!E8	=TABLE(,B1)
+expect	Sheet1!F8	289595.4726374771
+tableformula	Sheet1!F8	=TABLE(,B1)
+set	Sheet1!B3	300000
+check
+expect	Sheet1!B1	0.05
+expect	Sheet1!B2	30
+expect	Sheet1!B3	300000
+expect	Sheet1!E3	1610.4648690364172
+expect	Sheet1!F3	279767.3528531103
+expect	Sheet1!H3	1610.4648690364172
+expect	Sheet1!I3	10
+expect	Sheet1!J3	15
+expect	Sheet1!K3	20
+expect	Sheet1!L3	30
+expect	Sheet1!B4	1610.4648690364172
+expect	Sheet1!D4	0.04
+expect	Sheet1!E4	1432.2458863963786
+tableformula	Sheet1!E4	=TABLE(,B1)
+expect	Sheet1!F4	215608.51910269627
+tableformula	Sheet1!F4	=TABLE(,B1)
+expect	Sheet1!H4	0.03
+expect	Sheet1!I4	2896.822340951686
+tableformula	Sheet1!I4	=TABLE(B2,B1)
+expect	Sheet1!J4	2071.7449208339704
+tableformula	Sheet1!J4	=TABLE(B2,B1)
+expect	Sheet1!K4	1663.7927935617363
+tableformula	Sheet1!K4	=TABLE(B2,B1)
+expect	Sheet1!L4	1264.8121011883513
+tableformula	Sheet1!L4	=TABLE(B2,B1)
+expect	Sheet1!D5	0.045
+expect	Sheet1!E5	1520.055929477642
+tableformula	Sheet1!E5	=TABLE(,B1)
+expect	Sheet1!F5	247220.13461195107
+tableformula	Sheet1!F5	=TABLE(,B1)
+expect	Sheet1!H5	0.04
+expect	Sheet1!I5	3037.3541449464446
+tableformula	Sheet1!I5	=TABLE(B2,B1)
+expect	Sheet1!J5	2219.0637768278107
+tableformula	Sheet1!J5	=TABLE(B2,B1)
+expect	Sheet1!K5	1817.9409878982563
+tableformula	Sheet1!K5	=TABLE(B2,B1)
+expect	Sheet1!L5	1432.2458863963786
+tableformula	Sheet1!L5	=TABLE(B2,B1)
+expect	Sheet1!D6	0.05
+expect	Sheet1!E6	1610.4648690364172
+tableformula	Sheet1!E6	=TABLE(,B1)
+expect	Sheet1!F6	279767.3528531103
+tableformula	Sheet1!F6	=TABLE(,B1)
+expect	Sheet1!H6	0.05
+expect	Sheet1!I6	3181.965457172257
+tableformula	Sheet1!I6	=TABLE(B2,B1)
+expect	Sheet1!J6	2372.380880224634
+tableformula	Sheet1!J6	=TABLE(B2,B1)
+expect	Sheet1!K6	1979.8672176499722
+tableformula	Sheet1!K6	=TABLE(B2,B1)
+expect	Sheet1!L6	1610.4648690364172
+tableformula	Sheet1!L6	=TABLE(B2,B1)
+expect	Sheet1!D7	0.055
+expect	Sheet1!E7	1703.3670040410086
+tableformula	Sheet1!E7	=TABLE(,B1)
+expect	Sheet1!F7	313212.1214547631
+tableformula	Sheet1!F7	=TABLE(,B1)
+expect	Sheet1!H7	0.06
+expect	Sheet1!I7	3330.6150582494834
+tableformula	Sheet1!I7	=TABLE(B2,B1)
+expect	Sheet1!J7	2531.570484145354
+tableformula	Sheet1!J7	=TABLE(B2,B1)
+expect	Sheet1!K7	2149.2931754344945
+tableformula	Sheet1!K7	=TABLE(B2,B1)
+expect	Sheet1!L7	1798.651575458257
+tableformula	Sheet1!L7	=TABLE(B2,B1)
+expect	Sheet1!D8	0.06
+expect	Sheet1!E8	1798.651575458257
+tableformula	Sheet1!E8	=TABLE(,B1)
+expect	Sheet1!F8	347514.5671649724
+tableformula	Sheet1!F8	=TABLE(,B1)
+book	nested lookups
+set	Sheet1!A1	b
+set	Sheet1!A2	2
+set	Sheet1!D1	a
+set	Sheet1!D2	b
+set	Sheet1!D3	c
+set	Sheet1!E1	10
+set	Sheet1!E2	20
+set	Sheet1!E3	30
+set	Sheet1!F1	0.1
+set	Sheet1!F2	0.2
+set	Sheet1!F3	0.3
+set	Sheet1!B4	=VLOOKUP(A1,D1:F3,A2+1,FALSE)
+set	Sheet1!B5	=INDEX(E1:F3,MATCH(A1,D1:D3,0),A2)*2
+set	Sheet1!B6	=IFERROR(B4+B5,"none")
+set	Sheet1!A9	=B6
+set	Sheet1!B9	1
+set	Sheet1!C9	2
+set	Sheet1!D9	3
+set	Sheet1!A10	a
+set	Sheet1!A11	b
+set	Sheet1!A12	c
+set	Sheet1!A13	d
+table	Sheet1!A9:D13	A2	A1
+check
+expect	Sheet1!A1	"b"
+expect	Sheet1!D1	"a"
+expect	Sheet1!E1	10
+expect	Sheet1!F1	0.1
+expect	Sheet1!A2	2
+expect	Sheet1!D2	"b"
+expect	Sheet1!E2	20
+expect	Sheet1!F2	0.2
+expect	Sheet1!D3	"c"
+expect	Sheet1!E3	30
+expect	Sheet1!F3	0.3
+expect	Sheet1!B4	0.2
+expect	Sheet1!B5	0.4
+expect	Sheet1!B6	0.6000000000000001
+expect	Sheet1!A9	0.6000000000000001
+expect	Sheet1!B9	1
+expect	Sheet1!C9	2
+expect	Sheet1!D9	3
+expect	Sheet1!A10	"a"
+expect	Sheet1!B10	30
+tableformula	Sheet1!B10	=TABLE(A2,A1)
+expect	Sheet1!C10	0.30000000000000004
+tableformula	Sheet1!C10	=TABLE(A2,A1)
+expect	Sheet1!D10	"none"
+tableformula	Sheet1!D10	=TABLE(A2,A1)
+expect	Sheet1!A11	"b"
+expect	Sheet1!B11	60
+tableformula	Sheet1!B11	=TABLE(A2,A1)
+expect	Sheet1!C11	0.6000000000000001
+tableformula	Sheet1!C11	=TABLE(A2,A1)
+expect	Sheet1!D11	"none"
+tableformula	Sheet1!D11	=TABLE(A2,A1)
+expect	Sheet1!A12	"c"
+expect	Sheet1!B12	90
+tableformula	Sheet1!B12	=TABLE(A2,A1)
+expect	Sheet1!C12	0.8999999999999999
+tableformula	Sheet1!C12	=TABLE(A2,A1)
+expect	Sheet1!D12	"none"
+tableformula	Sheet1!D12	=TABLE(A2,A1)
+expect	Sheet1!A13	"d"
+expect	Sheet1!B13	"none"
+tableformula	Sheet1!B13	=TABLE(A2,A1)
+expect	Sheet1!C13	"none"
+tableformula	Sheet1!C13	=TABLE(A2,A1)
+expect	Sheet1!D13	"none"
+tableformula	Sheet1!D13	=TABLE(A2,A1)
+set	Sheet1!E2	25
+check
+expect	Sheet1!A1	"b"
+expect	Sheet1!D1	"a"
+expect	Sheet1!E1	10
+expect	Sheet1!F1	0.1
+expect	Sheet1!A2	2
+expect	Sheet1!D2	"b"
+expect	Sheet1!E2	25
+expect	Sheet1!F2	0.2
+expect	Sheet1!D3	"c"
+expect	Sheet1!E3	30
+expect	Sheet1!F3	0.3
+expect	Sheet1!B4	0.2
+expect	Sheet1!B5	0.4
+expect	Sheet1!B6	0.6000000000000001
+expect	Sheet1!A9	0.6000000000000001
+expect	Sheet1!B9	1
+expect	Sheet1!C9	2
+expect	Sheet1!D9	3
+expect	Sheet1!A10	"a"
+expect	Sheet1!B10	30
+tableformula	Sheet1!B10	=TABLE(A2,A1)
+expect	Sheet1!C10	0.30000000000000004
+tableformula	Sheet1!C10	=TABLE(A2,A1)
+expect	Sheet1!D10	"none"
+tableformula	Sheet1!D10	=TABLE(A2,A1)
+expect	Sheet1!A11	"b"
+expect	Sheet1!B11	75
+tableformula	Sheet1!B11	=TABLE(A2,A1)
+expect	Sheet1!C11	0.6000000000000001
+tableformula	Sheet1!C11	=TABLE(A2,A1)
+expect	Sheet1!D11	"none"
+tableformula	Sheet1!D11	=TABLE(A2,A1)
+expect	Sheet1!A12	"c"
+expect	Sheet1!B12	90
+tableformula	Sheet1!B12	=TABLE(A2,A1)
+expect	Sheet1!C12	0.8999999999999999
+tableformula	Sheet1!C12	=TABLE(A2,A1)
+expect	Sheet1!D12	"none"
+tableformula	Sheet1!D12	=TABLE(A2,A1)
+expect	Sheet1!A13	"d"
+expect	Sheet1!B13	"none"
+tableformula	Sheet1!B13	=TABLE(A2,A1)
+expect	Sheet1!C13	"none"
+tableformula	Sheet1!C13	=TABLE(A2,A1)
+expect	Sheet1!D13	"none"
+tableformula	Sheet1!D13	=TABLE(A2,A1)
+book	a table reading another
+set	Sheet1!A1	5
+set	Sheet1!A2	10
+set	Sheet1!E1	=A1*2+A2
+set	Sheet1!D2	1
+set	Sheet1!D3	2
+table	Sheet1!D1:E3	-	A1
+set	Sheet1!H1	=SUM(E2:E3)+A2
+set	Sheet1!G2	100
+set	Sheet1!G3	200
+table	Sheet1!G1:H3	-	A2
+check
+expect	Sheet1!A1	5
+expect	Sheet1!E1	20
+expect	Sheet1!H1	36
+expect	Sheet1!A2	10
+expect	Sheet1!D2	1
+expect	Sheet1!E2	12
+tableformula	Sheet1!E2	=TABLE(,A1)
+expect	Sheet1!G2	100
+expect	Sheet1!H2	126
+tableformula	Sheet1!H2	=TABLE(,A2)
+expect	Sheet1!D3	2
+expect	Sheet1!E3	14
+tableformula	Sheet1!E3	=TABLE(,A1)
+expect	Sheet1!G3	200
+expect	Sheet1!H3	226
+tableformula	Sheet1!H3	=TABLE(,A2)
+set	Sheet1!D3	7
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!E1	20
+expect	Sheet1!H1	46
+expect	Sheet1!A2	10
+expect	Sheet1!D2	1
+expect	Sheet1!E2	12
+tableformula	Sheet1!E2	=TABLE(,A1)
+expect	Sheet1!G2	100
+expect	Sheet1!H2	136
+tableformula	Sheet1!H2	=TABLE(,A2)
+expect	Sheet1!D3	7
+expect	Sheet1!E3	24
+tableformula	Sheet1!E3	=TABLE(,A1)
+expect	Sheet1!G3	200
+expect	Sheet1!H3	236
+tableformula	Sheet1!H3	=TABLE(,A2)
+set	Sheet1!A2	1
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!E1	11
+expect	Sheet1!H1	19
+expect	Sheet1!A2	1
+expect	Sheet1!D2	1
+expect	Sheet1!E2	3
+tableformula	Sheet1!E2	=TABLE(,A1)
+expect	Sheet1!G2	100
+expect	Sheet1!H2	118
+tableformula	Sheet1!H2	=TABLE(,A2)
+expect	Sheet1!D3	7
+expect	Sheet1!E3	15
+tableformula	Sheet1!E3	=TABLE(,A1)
+expect	Sheet1!G3	200
+expect	Sheet1!H3	218
+tableformula	Sheet1!H3	=TABLE(,A2)
+set	Sheet1!E1	=A1*3+A2
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!E1	16
+expect	Sheet1!H1	27
+expect	Sheet1!A2	1
+expect	Sheet1!D2	1
+expect	Sheet1!E2	4
+tableformula	Sheet1!E2	=TABLE(,A1)
+expect	Sheet1!G2	100
+expect	Sheet1!H2	126
+tableformula	Sheet1!H2	=TABLE(,A2)
+expect	Sheet1!D3	7
+expect	Sheet1!E3	22
+tableformula	Sheet1!E3	=TABLE(,A1)
+expect	Sheet1!G3	200
+expect	Sheet1!H3	226
+tableformula	Sheet1!H3	=TABLE(,A2)
+book	what the input takes
+set	Sheet1!A1	5
+set	Sheet1!A4	=A1+1
+set	Sheet1!M1	42
+set	Sheet1!O1	=IF(ISERROR(A1),"err",IF(ISLOGICAL(A1),"bool",IF(ISBLANK(A1),"blank",IF(ISTEXT(A1),"text",A1))))
+set	Sheet1!P1	=ROW()*1000+COLUMN()+N(A1)
+set	Sheet1!Q1	=INDIRECT("A1")&"!"
+set	Sheet1!R1	=A4
+set	Sheet1!L2	TRUE
+set	Sheet1!L3	=1/0
+set	Sheet1!L5	txt
+set	Sheet1!L6	=""
+set	Sheet1!L7	7
+set	Sheet1!L8	0.1
+table	Sheet1!L1:R8	-	A1
+set	Sheet1!K11	=A4*10
+set	Sheet1!J12	1
+set	Sheet1!J13	=J12+1
+table	Sheet1!J11:K13	-	A4
+check
+expect	Sheet1!A1	5
+expect	Sheet1!M1	42
+expect	Sheet1!O1	5
+expect	Sheet1!P1	1021
+expect	Sheet1!Q1	"5!"
+expect	Sheet1!R1	6
+expect	Sheet1!L2	TRUE
+expect	Sheet1!M2	42
+tableformula	Sheet1!M2	=TABLE(,A1)
+expect	Sheet1!N2	0
+tableformula	Sheet1!N2	=TABLE(,A1)
+expect	Sheet1!O2	"bool"
+tableformula	Sheet1!O2	=TABLE(,A1)
+expect	Sheet1!P2	1017
+tableformula	Sheet1!P2	=TABLE(,A1)
+expect	Sheet1!Q2	"TRUE!"
+tableformula	Sheet1!Q2	=TABLE(,A1)
+expect	Sheet1!R2	2
+tableformula	Sheet1!R2	=TABLE(,A1)
+expect	Sheet1!L3	#DIV/0!
+expect	Sheet1!M3	42
+tableformula	Sheet1!M3	=TABLE(,A1)
+expect	Sheet1!N3	0
+tableformula	Sheet1!N3	=TABLE(,A1)
+expect	Sheet1!O3	"err"
+tableformula	Sheet1!O3	=TABLE(,A1)
+expect	Sheet1!P3	#DIV/0!
+tableformula	Sheet1!P3	=TABLE(,A1)
+expect	Sheet1!Q3	#DIV/0!
+tableformula	Sheet1!Q3	=TABLE(,A1)
+expect	Sheet1!R3	#DIV/0!
+tableformula	Sheet1!R3	=TABLE(,A1)
+expect	Sheet1!A4	6
+expect	Sheet1!M4	42
+tableformula	Sheet1!M4	=TABLE(,A1)
+expect	Sheet1!N4	0
+tableformula	Sheet1!N4	=TABLE(,A1)
+expect	Sheet1!O4	"blank"
+tableformula	Sheet1!O4	=TABLE(,A1)
+expect	Sheet1!P4	1016
+tableformula	Sheet1!P4	=TABLE(,A1)
+expect	Sheet1!Q4	"!"
+tableformula	Sheet1!Q4	=TABLE(,A1)
+expect	Sheet1!R4	1
+tableformula	Sheet1!R4	=TABLE(,A1)
+expect	Sheet1!L5	"txt"
+expect	Sheet1!M5	42
+tableformula	Sheet1!M5	=TABLE(,A1)
+expect	Sheet1!N5	0
+tableformula	Sheet1!N5	=TABLE(,A1)
+expect	Sheet1!O5	"text"
+tableformula	Sheet1!O5	=TABLE(,A1)
+expect	Sheet1!P5	1016
+tableformula	Sheet1!P5	=TABLE(,A1)
+expect	Sheet1!Q5	"txt!"
+tableformula	Sheet1!Q5	=TABLE(,A1)
+expect	Sheet1!R5	#VALUE!
+tableformula	Sheet1!R5	=TABLE(,A1)
+expect	Sheet1!L6	""
+expect	Sheet1!M6	42
+tableformula	Sheet1!M6	=TABLE(,A1)
+expect	Sheet1!N6	0
+tableformula	Sheet1!N6	=TABLE(,A1)
+expect	Sheet1!O6	"text"
+tableformula	Sheet1!O6	=TABLE(,A1)
+expect	Sheet1!P6	1016
+tableformula	Sheet1!P6	=TABLE(,A1)
+expect	Sheet1!Q6	"!"
+tableformula	Sheet1!Q6	=TABLE(,A1)
+expect	Sheet1!R6	#VALUE!
+tableformula	Sheet1!R6	=TABLE(,A1)
+expect	Sheet1!L7	7
+expect	Sheet1!M7	42
+tableformula	Sheet1!M7	=TABLE(,A1)
+expect	Sheet1!N7	0
+tableformula	Sheet1!N7	=TABLE(,A1)
+expect	Sheet1!O7	7
+tableformula	Sheet1!O7	=TABLE(,A1)
+expect	Sheet1!P7	1023
+tableformula	Sheet1!P7	=TABLE(,A1)
+expect	Sheet1!Q7	"7!"
+tableformula	Sheet1!Q7	=TABLE(,A1)
+expect	Sheet1!R7	8
+tableformula	Sheet1!R7	=TABLE(,A1)
+expect	Sheet1!L8	0.1
+expect	Sheet1!M8	42
+tableformula	Sheet1!M8	=TABLE(,A1)
+expect	Sheet1!N8	0
+tableformula	Sheet1!N8	=TABLE(,A1)
+expect	Sheet1!O8	0.1
+tableformula	Sheet1!O8	=TABLE(,A1)
+expect	Sheet1!P8	1016.1
+tableformula	Sheet1!P8	=TABLE(,A1)
+expect	Sheet1!Q8	"0.1!"
+tableformula	Sheet1!Q8	=TABLE(,A1)
+expect	Sheet1!R8	1.1
+tableformula	Sheet1!R8	=TABLE(,A1)
+expect	Sheet1!K11	60
+expect	Sheet1!J12	1
+expect	Sheet1!K12	10
+tableformula	Sheet1!K12	=TABLE(,A4)
+expect	Sheet1!J13	2
+expect	Sheet1!K13	20
+tableformula	Sheet1!K13	=TABLE(,A4)
+book	values that read the input
+set	Sheet1!A1	5
+set	Sheet1!B1	=A1
+set	Sheet1!A2	=A1+1
+set	Sheet1!A3	=A2+1
+set	Sheet1!A4	=A3*2
+table	Sheet1!A1:B4	-	A1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!B1	5
+expect	Sheet1!A2	6
+expect	Sheet1!B2	6
+tableformula	Sheet1!B2	=TABLE(,A1)
+expect	Sheet1!A3	7
+expect	Sheet1!B3	8
+tableformula	Sheet1!B3	=TABLE(,A1)
+expect	Sheet1!A4	14
+expect	Sheet1!B4	20
+tableformula	Sheet1!B4	=TABLE(,A1)
+book	another sheet between
+sheet	Other
+set	Sheet1!A1	5
+set	Other!A1	=Sheet1!A1*1000
+set	Sheet1!T1	=Other!A1+1
+set	Sheet1!S2	3
+set	Sheet1!S3	4
+table	Sheet1!S1:T3	-	A1
+set	Sheet1!U5	=SUM(T2:T3)
+set	Other!B2	=Sheet1!T3*2
+check
+expect	Sheet1!A1	5
+expect	Sheet1!T1	5001
+expect	Sheet1!S2	3
+expect	Sheet1!T2	3001
+tableformula	Sheet1!T2	=TABLE(,A1)
+expect	Sheet1!S3	4
+expect	Sheet1!T3	4001
+tableformula	Sheet1!T3	=TABLE(,A1)
+expect	Sheet1!U5	7002
+expect	Other!A1	5000
+expect	Other!B2	8002
+set	Sheet1!S3	5
+check
+expect	Sheet1!A1	5
+expect	Sheet1!T1	5001
+expect	Sheet1!S2	3
+expect	Sheet1!T2	3001
+tableformula	Sheet1!T2	=TABLE(,A1)
+expect	Sheet1!S3	5
+expect	Sheet1!T3	5001
+tableformula	Sheet1!T3	=TABLE(,A1)
+expect	Sheet1!U5	8002
+expect	Other!A1	5000
+expect	Other!B2	10002
+book	automatic except for data tables
+set	Sheet1!A1	5
+set	Sheet1!A2	10
+set	Sheet1!B5	=A1*2
+set	Sheet1!C5	=A1+A2
+set	Sheet1!A6	1
+set	Sheet1!A7	2
+table	Sheet1!A5:C7	-	A1
+set	Sheet1!E6	=SUM(B6:C7)
+mode	semi
+set	Sheet1!A7	50
+set	Sheet1!A2	11
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	11
+expect	Sheet1!B5	10
+expect	Sheet1!C5	16
+expect	Sheet1!A6	1
+expect	Sheet1!B6	2
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	11
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!E6	29
+expect	Sheet1!A7	50
+expect	Sheet1!B7	4
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	12
+tableformula	Sheet1!C7	=TABLE(,A1)
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	11
+expect	Sheet1!B5	10
+expect	Sheet1!C5	16
+expect	Sheet1!A6	1
+expect	Sheet1!B6	2
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	12
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!E6	175
+expect	Sheet1!A7	50
+expect	Sheet1!B7	100
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	61
+tableformula	Sheet1!C7	=TABLE(,A1)
+mode	auto
+set	Sheet1!A6	3
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	11
+expect	Sheet1!B5	10
+expect	Sheet1!C5	16
+expect	Sheet1!A6	3
+expect	Sheet1!B6	6
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	14
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!E6	181
+expect	Sheet1!A7	50
+expect	Sheet1!B7	100
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	61
+tableformula	Sheet1!C7	=TABLE(,A1)
+mode	manual
+set	Sheet1!A6	4
+set	Sheet1!A2	12
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	12
+expect	Sheet1!B5	10
+expect	Sheet1!C5	16
+expect	Sheet1!A6	4
+expect	Sheet1!B6	6
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	14
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!E6	181
+expect	Sheet1!A7	50
+expect	Sheet1!B7	100
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	61
+tableformula	Sheet1!C7	=TABLE(,A1)
+calc
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	12
+expect	Sheet1!B5	10
+expect	Sheet1!C5	17
+expect	Sheet1!A6	4
+expect	Sheet1!B6	8
+tableformula	Sheet1!B6	=TABLE(,A1)
+expect	Sheet1!C6	16
+tableformula	Sheet1!C6	=TABLE(,A1)
+expect	Sheet1!E6	186
+expect	Sheet1!A7	50
+expect	Sheet1!B7	100
+tableformula	Sheet1!B7	=TABLE(,A1)
+expect	Sheet1!C7	62
+tableformula	Sheet1!C7	=TABLE(,A1)
+book	what Excel refuses
+set	Sheet1!A1	5
+set	Sheet1!A2	10
+set	Sheet1!C11	=A1*100+A2
+set	Sheet1!D11	1
+set	Sheet1!E11	2
+set	Sheet1!C12	10
+set	Sheet1!C13	20
+table	Sheet1!C11:E13	A1	A2
+refused	set	Sheet1!D12	3
+# Can't change part of a data table.
+refused	clear	Sheet1!D12:D13
+# Input cell reference is not valid.
+refused	table	Sheet1!C11:E13	D12	A2
+# Input cell reference is not valid.
+refused	table	Sheet1!C11:E13	C11	A2
+# Input cell reference is not valid.
+refused	table	Sheet1!C11:E13	D11	A2
+# Input cell reference is not valid.
+refused	table	Sheet1!C11:E13	-	-
+# This selection isn't valid. Make sure the copy and paste areas don't overlap unless they are the same size and shape.
+refused	table	Sheet1!C11:C13	A1	A2
+# This selection isn't valid. Make sure the copy and paste areas don't overlap unless they are the same size and shape.
+refused	table	Sheet1!C11:E11	A1	A2
+# Can't change part of a data table.
+refused	table	Sheet1!C12:E13	-	A1
+# Can't change part of a data table.
+refused	table	Sheet1!D11:E13	A1	-
+# Can't change part of a data table.
+refused	insert	Sheet1	rows	12	1
+# Can't change part of a data table.
+refused	insert	Sheet1	rows	13	1
+# Can't change part of a data table.
+refused	delete	Sheet1	rows	12	1
+# Can't change part of a data table.
+refused	delete	Sheet1	rows	13	1
+# Can't change part of a data table.
+refused	insert	Sheet1	cols	4	1
+# Can't change part of a data table.
+refused	insert	Sheet1	cols	5	1
+# Can't change part of a data table.
+refused	delete	Sheet1	cols	5	1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	10
+expect	Sheet1!C11	510
+expect	Sheet1!D11	1
+expect	Sheet1!E11	2
+expect	Sheet1!C12	10
+expect	Sheet1!D12	110
+tableformula	Sheet1!D12	=TABLE(A1,A2)
+expect	Sheet1!E12	210
+tableformula	Sheet1!E12	=TABLE(A1,A2)
+expect	Sheet1!C13	20
+expect	Sheet1!D13	120
+tableformula	Sheet1!D13	=TABLE(A1,A2)
+expect	Sheet1!E13	220
+tableformula	Sheet1!E13	=TABLE(A1,A2)
+insert	Sheet1	rows	11	1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!A2	10
+expect	Sheet1!C12	510
+expect	Sheet1!D12	1
+expect	Sheet1!E12	2
+expect	Sheet1!C13	10
+expect	Sheet1!D13	110
+tableformula	Sheet1!D13	=TABLE(A1,A2)
+expect	Sheet1!E13	210
+tableformula	Sheet1!E13	=TABLE(A1,A2)
+expect	Sheet1!C14	20
+expect	Sheet1!D14	120
+tableformula	Sheet1!D14	=TABLE(A1,A2)
+expect	Sheet1!E14	220
+tableformula	Sheet1!E14	=TABLE(A1,A2)
+insert	Sheet1	rows	1	1
+check
+expect	Sheet1!A2	5
+expect	Sheet1!A3	10
+expect	Sheet1!C13	510
+expect	Sheet1!D13	1
+expect	Sheet1!E13	2
+expect	Sheet1!C14	10
+expect	Sheet1!D14	110
+tableformula	Sheet1!D14	=TABLE(A2,A3)
+expect	Sheet1!E14	210
+tableformula	Sheet1!E14	=TABLE(A2,A3)
+expect	Sheet1!C15	20
+expect	Sheet1!D15	120
+tableformula	Sheet1!D15	=TABLE(A2,A3)
+expect	Sheet1!E15	220
+tableformula	Sheet1!E15	=TABLE(A2,A3)
+calc
+check
+expect	Sheet1!A2	5
+expect	Sheet1!A3	10
+expect	Sheet1!C13	510
+expect	Sheet1!D13	1
+expect	Sheet1!E13	2
+expect	Sheet1!C14	10
+expect	Sheet1!D14	110
+tableformula	Sheet1!D14	=TABLE(A2,A3)
+expect	Sheet1!E14	210
+tableformula	Sheet1!E14	=TABLE(A2,A3)
+expect	Sheet1!C15	20
+expect	Sheet1!D15	120
+tableformula	Sheet1!D15	=TABLE(A2,A3)
+expect	Sheet1!E15	220
+tableformula	Sheet1!E15	=TABLE(A2,A3)
+insert	Sheet1	rows	1	1
+check
+expect	Sheet1!A3	5
+expect	Sheet1!A4	10
+expect	Sheet1!C14	510
+expect	Sheet1!D14	1
+expect	Sheet1!E14	2
+expect	Sheet1!C15	10
+expect	Sheet1!D15	110
+tableformula	Sheet1!D15	=TABLE(A3,A4)
+expect	Sheet1!E15	210
+tableformula	Sheet1!E15	=TABLE(A3,A4)
+expect	Sheet1!C16	20
+expect	Sheet1!D16	120
+tableformula	Sheet1!D16	=TABLE(A3,A4)
+expect	Sheet1!E16	220
+tableformula	Sheet1!E16	=TABLE(A3,A4)
+calc
+check
+expect	Sheet1!A3	5
+expect	Sheet1!A4	10
+expect	Sheet1!C14	510
+expect	Sheet1!D14	1
+expect	Sheet1!E14	2
+expect	Sheet1!C15	10
+expect	Sheet1!D15	110
+tableformula	Sheet1!D15	=TABLE(A3,A4)
+expect	Sheet1!E15	210
+tableformula	Sheet1!E15	=TABLE(A3,A4)
+expect	Sheet1!C16	20
+expect	Sheet1!D16	120
+tableformula	Sheet1!D16	=TABLE(A3,A4)
+expect	Sheet1!E16	220
+tableformula	Sheet1!E16	=TABLE(A3,A4)
+insert	Sheet1	cols	2	1
+check
+expect	Sheet1!A3	5
+expect	Sheet1!A4	10
+expect	Sheet1!D14	510
+expect	Sheet1!E14	1
+expect	Sheet1!F14	2
+expect	Sheet1!D15	10
+expect	Sheet1!E15	110
+tableformula	Sheet1!E15	=TABLE(A3,A4)
+expect	Sheet1!F15	210
+tableformula	Sheet1!F15	=TABLE(A3,A4)
+expect	Sheet1!D16	20
+expect	Sheet1!E16	120
+tableformula	Sheet1!E16	=TABLE(A3,A4)
+expect	Sheet1!F16	220
+tableformula	Sheet1!F16	=TABLE(A3,A4)
+calc
+check
+expect	Sheet1!A3	5
+expect	Sheet1!A4	10
+expect	Sheet1!D14	510
+expect	Sheet1!E14	1
+expect	Sheet1!F14	2
+expect	Sheet1!D15	10
+expect	Sheet1!E15	110
+tableformula	Sheet1!E15	=TABLE(A3,A4)
+expect	Sheet1!F15	210
+tableformula	Sheet1!F15	=TABLE(A3,A4)
+expect	Sheet1!D16	20
+expect	Sheet1!E16	120
+tableformula	Sheet1!E16	=TABLE(A3,A4)
+expect	Sheet1!F16	220
+tableformula	Sheet1!F16	=TABLE(A3,A4)
+set	Sheet1!A3	7
+check
+expect	Sheet1!A3	7
+expect	Sheet1!A4	10
+expect	Sheet1!D14	710
+expect	Sheet1!E14	1
+expect	Sheet1!F14	2
+expect	Sheet1!D15	10
+expect	Sheet1!E15	110
+tableformula	Sheet1!E15	=TABLE(A3,A4)
+expect	Sheet1!F15	210
+tableformula	Sheet1!F15	=TABLE(A3,A4)
+expect	Sheet1!D16	20
+expect	Sheet1!E16	120
+tableformula	Sheet1!E16	=TABLE(A3,A4)
+expect	Sheet1!F16	220
+tableformula	Sheet1!F16	=TABLE(A3,A4)
+delete	Sheet1	rows	1	1
+check
+expect	Sheet1!A2	7
+expect	Sheet1!A3	10
+expect	Sheet1!D13	710
+expect	Sheet1!E13	1
+expect	Sheet1!F13	2
+expect	Sheet1!D14	10
+expect	Sheet1!E14	110
+tableformula	Sheet1!E14	=TABLE(A2,A3)
+expect	Sheet1!F14	210
+tableformula	Sheet1!F14	=TABLE(A2,A3)
+expect	Sheet1!D15	20
+expect	Sheet1!E15	120
+tableformula	Sheet1!E15	=TABLE(A2,A3)
+expect	Sheet1!F15	220
+tableformula	Sheet1!F15	=TABLE(A2,A3)
+calc
+check
+expect	Sheet1!A2	7
+expect	Sheet1!A3	10
+expect	Sheet1!D13	710
+expect	Sheet1!E13	1
+expect	Sheet1!F13	2
+expect	Sheet1!D14	10
+expect	Sheet1!E14	110
+tableformula	Sheet1!E14	=TABLE(A2,A3)
+expect	Sheet1!F14	210
+tableformula	Sheet1!F14	=TABLE(A2,A3)
+expect	Sheet1!D15	20
+expect	Sheet1!E15	120
+tableformula	Sheet1!E15	=TABLE(A2,A3)
+expect	Sheet1!F15	220
+tableformula	Sheet1!F15	=TABLE(A2,A3)
+insert	Sheet1	rows	16	1
+insert	Sheet1	cols	7	1
+check
+expect	Sheet1!A2	7
+expect	Sheet1!A3	10
+expect	Sheet1!D13	710
+expect	Sheet1!E13	1
+expect	Sheet1!F13	2
+expect	Sheet1!D14	10
+expect	Sheet1!E14	110
+tableformula	Sheet1!E14	=TABLE(A2,A3)
+expect	Sheet1!F14	210
+tableformula	Sheet1!F14	=TABLE(A2,A3)
+expect	Sheet1!D15	20
+expect	Sheet1!E15	120
+tableformula	Sheet1!E15	=TABLE(A2,A3)
+expect	Sheet1!F15	220
+tableformula	Sheet1!F15	=TABLE(A2,A3)
+calc
+check
+expect	Sheet1!A2	7
+expect	Sheet1!A3	10
+expect	Sheet1!D13	710
+expect	Sheet1!E13	1
+expect	Sheet1!F13	2
+expect	Sheet1!D14	10
+expect	Sheet1!E14	110
+tableformula	Sheet1!E14	=TABLE(A2,A3)
+expect	Sheet1!F14	210
+tableformula	Sheet1!F14	=TABLE(A2,A3)
+expect	Sheet1!D15	20
+expect	Sheet1!E15	120
+tableformula	Sheet1!E15	=TABLE(A2,A3)
+expect	Sheet1!F15	220
+tableformula	Sheet1!F15	=TABLE(A2,A3)
+delete	Sheet1	rows	14	2
+check
+expect	Sheet1!A2	7
+expect	Sheet1!A3	10
+expect	Sheet1!D13	710
+expect	Sheet1!E13	1
+expect	Sheet1!F13	2
+calc
+check
+expect	Sheet1!A2	7
+expect	Sheet1!A3	10
+expect	Sheet1!D13	710
+expect	Sheet1!E13	1
+expect	Sheet1!F13	2
+book	lines through the frame
+set	Sheet1!A1	5
+set	Sheet1!D5	=A1*2
+set	Sheet1!E5	=A1*3
+set	Sheet1!C6	1
+set	Sheet1!C7	2
+table	Sheet1!C5:E7	-	A1
+# Can't change part of a data table.
+refused	insert	Sheet1	rows	6	1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!D5	10
+expect	Sheet1!E5	15
+expect	Sheet1!C6	1
+expect	Sheet1!D6	2
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!E6	3
+tableformula	Sheet1!E6	=TABLE(,A1)
+expect	Sheet1!C7	2
+expect	Sheet1!D7	4
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!E7	6
+tableformula	Sheet1!E7	=TABLE(,A1)
+# Can't change part of a data table.
+refused	insert	Sheet1	cols	4	1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!D5	10
+expect	Sheet1!E5	15
+expect	Sheet1!C6	1
+expect	Sheet1!D6	2
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!E6	3
+tableformula	Sheet1!E6	=TABLE(,A1)
+expect	Sheet1!C7	2
+expect	Sheet1!D7	4
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!E7	6
+tableformula	Sheet1!E7	=TABLE(,A1)
+# Can't change part of a data table.
+refused	delete	Sheet1	rows	5	1
+check
+expect	Sheet1!A1	5
+expect	Sheet1!D5	10
+expect	Sheet1!E5	15
+expect	Sheet1!C6	1
+expect	Sheet1!D6	2
+tableformula	Sheet1!D6	=TABLE(,A1)
+expect	Sheet1!E6	3
+tableformula	Sheet1!E6	=TABLE(,A1)
+expect	Sheet1!C7	2
+expect	Sheet1!D7	4
+tableformula	Sheet1!D7	=TABLE(,A1)
+expect	Sheet1!E7	6
+tableformula	Sheet1!E7	=TABLE(,A1)

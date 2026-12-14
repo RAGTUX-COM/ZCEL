@@ -27,6 +27,7 @@ mod calc;
 mod cells;
 mod conditional;
 mod copies;
+mod data_tables;
 mod deps;
 use deps::{FastMap, FastSet};
 use rich::rich_content;
@@ -61,6 +62,7 @@ mod views;
 
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
+pub use data_tables::{DataTable, DataTableEdit, DataTableError};
 pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
@@ -354,6 +356,9 @@ struct Grid {
     split: Option<crate::PaneSplit>,
     /// Merged ranges, which never overlap.
     merges: Indexed<CellRange>,
+    /// Data tables, whose result cells never overlap (see
+    /// `data_tables.rs`).
+    data_tables: Vec<DataTable>,
     /// Hyperlinks and the cells each covers, which never overlap.
     links: Indexed<(CellRange, Hyperlink)>,
     /// Notes, by the cell they sit on.
@@ -512,6 +517,7 @@ struct Layout {
     conditional: Indexed<ConditionalRule>,
     page: Option<Box<crate::print::PageSetup>>,
     protected_ranges: Vec<protection::ProtectedRange>,
+    data_tables: Vec<DataTable>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -1798,6 +1804,9 @@ impl Book {
                 return Err(LinesError::WouldPushOff(edit.axis));
             }
         }
+        if !self.check_lines_in_data_tables(sheet, &edit) {
+            return Err(LinesError::PartOfDataTable);
+        }
         let layout = Layout {
             formats: grid.formats.clone(),
             cell_formats: grid.cell_formats.clone(),
@@ -1817,6 +1826,7 @@ impl Book {
             conditional: grid.conditional.clone(),
             page: grid.page.clone(),
             protected_ranges: grid.protected_ranges.clone(),
+            data_tables: grid.data_tables.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -1829,6 +1839,7 @@ impl Book {
         self.edit_lines_in_sparklines(sheet, &edit);
         let pivots = self.pivot_snapshot();
         self.edit_lines_in_pivots(sheet, &edit);
+        self.edit_lines_in_data_tables(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         touched.extend(self.name_table_headers(sheet, headers));
         // Formulas that moved, or read names that moved, follow the names.
@@ -1891,6 +1902,7 @@ impl Book {
             grid.conditional = layout.conditional;
             grid.page = layout.page;
             grid.protected_ranges = layout.protected_ranges;
+            grid.data_tables = layout.data_tables;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);

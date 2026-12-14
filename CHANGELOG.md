@@ -67,6 +67,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Data tables are computed (engine): a `TABLE(row_input, column_input)`
+  block of one or two variables is filled by trying each value in the
+  input cells without changing the sheet, recalculates when its
+  values, its formulas or anything they read change, can wait for a
+  request ("Automatic except for data tables"), and refuses what Excel
+  refuses: changing part of it, an input cell inside it, lines
+  inserted through it. Checked against twelve workbooks built by
+  Excel. No command makes one yet.
 - The backstage view. File covers the window below the title bar with
   Excel's navigation at the left and a page beside it: Home (a blank
   workbook and the recent files), New, Open (the recent files, and

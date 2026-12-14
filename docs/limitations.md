@@ -99,6 +99,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Data tables** are computed by the engine but no command makes one
+  yet, and a file's tables are not handed to the engine until the
+  reader does it, so they still show their saved values. A table that
+  reads another table's results is computed after it; Excel computes
+  tables in an order of its own and can show the other table's earlier
+  values until the next recalculation. Excel recomputes every data
+  table at every recalculation; zcel recomputes one when something it
+  reads has changed, which shows only with volatile functions inside a
+  table. Deleting the lines of an input cell removes the table and
+  keeps its values, where Excel keeps a table with a `#REF!` input.
+  Cutting, sorting, filling and inserting cells are not yet refused
+  over part of a table.
 - **Functions.** See [functions.md](functions.md) for the supported list.
 - **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
   365 (header rows, labels, totals, empty cells, several column fields,

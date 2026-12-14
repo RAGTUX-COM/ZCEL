@@ -5017,13 +5017,37 @@ need has its API in `zcel_core`, tested without a window.
   recalculated when the table is refreshed or rearranged. Done when
   Excel's results for a corpus of tables (every layout, subtotals, grand
   totals, grouped and calculated items, dates) match.
-- **M** Data tables computed: a `TABLE(row_input, col_input)` block of
+- **M** ~~Data tables computed: a `TABLE(row_input, col_input)` block of
   one or two variables is filled by putting each input into its cell and
   recalculating its dependents, without changing the sheet; "Automatic
   except for data tables" leaves them for F9. Needs the block kept by
   0.4-B. Done when tables of one and two variables Excel made (loan
   payments, nested lookups, a table reading another) compute to Excel's
-  values, and editing an input recalculates them.
+  values, and editing an input recalculates them.~~
+  Done 2026-12-14 in the engine: `book/data_tables.rs` computes a
+  table by putting each value into the input cells of a scratch copy
+  of the book and reading the formula back (`Book::make_data_table`,
+  `add_data_table`, `clear_data_table`, `undo_data_table`,
+  `data_table_at`, `data_table_formula`, `changes_part_of_data_table`),
+  recalculated in dependency order with everything else
+  (`book/calc.rs`), left for a request with
+  `Book::set_data_tables_on_request` ("Automatic except for data
+  tables"), and moved or refused when lines are inserted and deleted
+  (`LinesError::PartOfDataTable`). Held by `data_tables_match_excel`
+  (`tests/excel_calc.rs`), which replays twelve workbooks Excel built
+  over COM (`tools/oracle/windows/make-data-tables.ps1`: one and two
+  variables, loan payments, nested lookups, a table reading another,
+  another sheet between, what Excel refuses, lines inserted and
+  deleted), and by the unit tests of `data_tables.rs`. The engine's
+  `DataTable` (result range, row input, column input) is its own
+  struct with `from_file` and `to_file` for the attributes of
+  `<f t="dataTable">`. Left: the reader and writer of 0.4-B call
+  `add_data_table` and read `calcMode="autoNoTable"`; the What-If
+  dialog, and the grid asking `changes_part_of_data_table` before an
+  edit, are 0.4-F. Decided: a table that reads another table is
+  computed after it, where Excel computes tables in an order of its
+  own and can show the earlier table's previous values until the next
+  recalculation; zcel shows what Excel shows after F9.
 - **S** Goal Seek's search: one cell changed until a formula reaches a
   target, as Excel's Goal Seek does (its iteration count, tolerance and
   starting steps), returning the value found or that none was. Done
