@@ -249,8 +249,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Menus.** The in-window menu bar's keyboard handling (Alt, F10,
   access letters, arrows) is tested on its state, not by keys pressed in
   a window.
-- **Waiting on GPUI.** There is no accessibility tree, so screen readers
-  cannot read the grid. Pinch to zoom, file-type filters in the Open
+- **Dialogs and the keyboard.** Tab goes through a dialog's controls in
+  the order they are drawn, which is not always Excel's (Cancel can come
+  before OK). A dialog opens with the focus on its first text field, or
+  on no control when it has none, where Excel starts on the first
+  control; Tab does not select a field's text on entering it; there are
+  no access keys (Alt and a letter) in dialogs. The colour and style
+  swatches and the style galleries are reached with the mouse only, and
+  a focused control outside the visible part of Edit Chart is not
+  scrolled into view. The Find, Link, Note and rule bars keep their own
+  keys. Questions such as the save prompt are drawn in the window on
+  Windows and Linux, so they cannot be moved out of it.
+- **Screen readers.** The window, its menus, dialogs and the cells on
+  screen are read through the platform's accessibility interface,
+  checked by program on Windows only; nobody has listened with Narrator
+  or VoiceOver yet. The window itself is announced as a "region"
+  (waiting on GPUI and AccessKit), keyboard shortcuts are not told, and
+  a text field's caret and selection are not.
+- **Waiting on GPUI.** Pinch to zoom, file-type filters in the Open
   dialog and the macOS proxy icon are not available.
 
 ## Charts, drawings and pivot tables

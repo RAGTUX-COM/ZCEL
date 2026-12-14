@@ -81,6 +81,15 @@ ordinary code changes meet the optimised build before a tag.
   tab list with the current sheet selected. Buttons, menu items and tabs
   can be pressed by the reader. Checked through UI Automation on
   Windows.
+- The keyboard reaches every control of a dialog. Tab and Shift+Tab go
+  through its fields, radio buttons, checkboxes, lists and buttons in
+  the order they are drawn, a set of radio buttons or a list counting
+  once; the arrow keys move the choice within a set and the selection
+  in a list; Space presses the focused button, ticks a checkbox or
+  chooses a radio button; Enter presses a focused button and otherwise
+  the dialog's default; Escape cancels. The focused control shows a
+  ring, and a screen reader is told it has the focus. Before, Tab moved
+  only between text fields.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
   Value Field Settings shows a value field as any of Excel's fifteen "Show
@@ -223,6 +232,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The toolbar's Font box shows the workbook's font by name ("Calibri")
+  for a cell with no font of its own, where it said "Default".
+- A screen reader can open a submenu (Format > Row, Edit > Chart): the
+  row said it could expand and then did not answer.
+- PivotTable Value Field Settings lists "Count Numbers" under that name;
+  it was a second "Count". With a screen reader attached, the two, and
+  the Pick buttons of Edit Chart, were told apart by nothing.
 - Opening a file keeps the formula language in force: the formula bar
   showed the file's formulas in English until the language was picked
   again.
@@ -406,6 +422,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- On Windows and Linux zcel asks its questions (save before closing,
+  reload a changed file, the alert for invalid data and the rest) in a
+  box of its own inside the window instead of the system's. A screen
+  reader finds its buttons as buttons, and it takes the keyboard as it
+  appears: Tab, Shift+Tab and the arrows move between the buttons, Space
+  and Enter press the focused one, Escape answers Cancel. macOS keeps
+  its own alert.
 - The status bar's statistics picker shows its ticks in a column of
   their own, as checked menu items.
 - Find and Replace read and write formulas in the formula language, as
