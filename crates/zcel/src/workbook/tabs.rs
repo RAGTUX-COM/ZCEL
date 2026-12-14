@@ -276,16 +276,10 @@ impl Workbook {
         // Keep the current tab on screen, then show as many as fit from
         // the first shown, measuring only the tabs that decide that.
         let active_ix = sheets.iter().position(|s| *s == current).unwrap_or(0);
-        let shown = tabs_shown(
-            sheets.len(),
-            active_ix,
-            self.tab_scroll,
-            available,
-            |i| {
-                let name = self.state.book.sheet_name(sheets[i]);
-                self.tab_width(name, sheets[i] == current, window, cx)
-            },
-        );
+        let shown = tabs_shown(sheets.len(), active_ix, self.tab_scroll, available, |i| {
+            let name = self.state.book.sheet_name(sheets[i]);
+            self.tab_width(name, sheets[i] == current, window, cx)
+        });
         self.tab_scroll = shown.scroll;
         let TabsShown { first, shown, .. } = shown;
 

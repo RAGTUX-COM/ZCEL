@@ -431,7 +431,8 @@ impl Workbook {
             WindowButton::Close => ("Close", WindowControlArea::Close),
         };
         let press: Press = Rc::new(move |this, window, cx| {
-            match caption_action(button, window.is_maximized()) {
+            let action = caption_action(button, window.is_maximized());
+            match action {
                 CaptionAction::Minimize => window.minimize_window(),
                 CaptionAction::Zoom => window.zoom_window(),
                 #[cfg(target_os = "windows")]
