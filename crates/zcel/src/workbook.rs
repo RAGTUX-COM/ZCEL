@@ -233,6 +233,7 @@ mod comments_pane;
 mod conditional;
 mod controls;
 mod dialog;
+mod dialog_field;
 mod dialog_keys;
 mod document;
 mod drawings;
@@ -789,6 +790,7 @@ impl Workbook {
             || self.edit_ranges.dialog.is_some()
             || self.backstage_open()
             || self.options.dialog.is_some()
+            || self.conditional.managing()
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
@@ -3019,7 +3021,7 @@ impl Render for Workbook {
         let link_bar = self.render_link_bar(window, cx);
         let note_bar = self.render_note_bar(window, cx);
         let rule_bar = self.render_rule_bar(window, cx);
-        let rules_panel = self.render_rules_panel(cx);
+        let rules_panel = dialog::scope(|| self.render_rules_panel(window, cx));
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
         let filter_presets = self.render_filter_presets(cx);

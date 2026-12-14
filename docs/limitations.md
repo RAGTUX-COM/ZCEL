@@ -376,14 +376,67 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is set. Its keyboard handling (Alt, F10, access letters, arrows) is
   tested on its state, not by keys pressed in a window.
 - **Dialogs and the keyboard.** Tab goes through a dialog's controls in
-  the order they are drawn, which is not always Excel's (Cancel can come
-  before OK). A dialog opens with the focus on its first text field, or
-  on no control when it has none, where Excel starts on the first
-  control; there are no access keys (Alt and a letter) in dialogs. The
-  colour and style swatches and the style galleries are reached with
-  the mouse only. The Find, Link, Note and rule bars keep their own
-  keys. Questions such as the save prompt are drawn in the window on
-  Windows and Linux, so they cannot be moved out of it.
+  the order they are made, which follows Excel's where the dialog was
+  rebuilt (see below). A dialog opens with the focus on its first text
+  field, or on no control when it has none, where Excel starts on the
+  first control or, in Sort, on OK. The Find, Link, Note and rule bars
+  keep their own keys, and the AutoFilter menu and print preview draw
+  their own controls. Questions such as the save prompt are drawn in
+  the window on Windows and Linux, so they cannot be moved out of it. A
+  box that scrolls (Protect Sheet's allowances) does not scroll to the
+  control the keyboard reaches.
+- **Rebuilt dialogs.** The dialogs follow Excel's layout as measured in
+  Excel 16.0.20625; they are drawn inside the window and are not
+  resizable. A control Excel has and zcel lacks is drawn disabled. By
+  dialog:
+  - *Sort.* Sort On offers Cell Values and Cell Color; Font Color,
+    Conditional Formatting Icon and Custom List are disabled, as is
+    sorting left to right. A level set to Cell Color with No Cell Color
+    is left out of the sort. Columns are listed as "Name (A)" where
+    Excel shows "Name". The selected level follows the last level
+    clicked or changed, not the keyboard's focus.
+  - *Data Validation.* The messages are typed on one line in a tall
+    box. "Apply these changes to all other cells with the same
+    settings" is disabled. The Error Alert page has no picture of the
+    alert's icon. The labels of the Date, Time and Length fields for
+    "equal to" were not measured and are zcel's guess at Excel's.
+  - *Page Setup.* Print quality, Options, Comments and notes and, in
+    the Header and Footer dialogs, Format Text and the picture buttons
+    are disabled. A header's sections are typed on one line each, with
+    Excel's codes shown as codes. The margins' picture does not show
+    the margins moving.
+  - *Paste Special.* Comments and Notes, All using Source theme, All
+    except borders, All merging conditional formats and Paste Link are
+    disabled.
+  - *Name Manager.* The list has no Value column and no Filter; a
+    name's comment is shown and not edited; what a name refers to is
+    changed in Edit Name, not in the box under the list.
+  - *Calculation Options.* A dialog of its own holding the Calculation
+    options of Excel's Options. Partial and Recalculate workbook before
+    saving are disabled. Maximum Iterations is a field, not a spin box,
+    and both limits are disabled until iterative calculation is on.
+  - *Protect Sheet, Protect Workbook, Allow Edit Ranges.* The password
+    is typed again in the same dialog, where Excel asks in Confirm
+    Password. Protect worksheet and contents of locked cells, Edit
+    scenarios, Structure and Windows are fixed. Permissions, Paste
+    permissions and Apply are disabled; each change to the ranges is
+    made at once, and Cancel does not take it back (Undo does).
+  - *Create Table.* The table's name is not asked. Renaming a table and
+    choosing its style are dialogs, where Excel uses the ribbon.
+  - *Text Import.* One page with combo boxes, where Excel has a wizard
+    of three steps with a box for each delimiter.
+  - *Sparklines.* Sparkline Options gathers what Excel puts on its
+    Sparkline tab and in Hidden and Empty Cell Settings and Sparkline
+    Date Range.
+  - *Charts.* There is no Insert Chart dialog with recommended charts
+    and subtypes. Edit Chart is zcel's own arrangement; the chart types
+    in its gallery are named, not pictured.
+  - *Conditional formatting.* The Rules Manager lists the rules of the
+    sheet shown; it cannot show another sheet's or the selection's. New
+    Rule, Duplicate Rule and Apply are disabled: a rule is made from
+    the menu and edited in the rule bar, which Edit Rule opens. The
+    range a rule applies to is shown and not edited. The Stop If True
+    box carries its words in each row.
 - **Screen readers.** The window, its menus, dialogs and the cells on
   screen are read through the platform's accessibility interface,
   checked by program on Windows only; nobody has listened with Narrator

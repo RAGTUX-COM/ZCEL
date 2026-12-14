@@ -63,6 +63,9 @@ pub(super) struct Stop {
     home: bool,
     /// The letter Alt reaches it with, lower case.
     access: Option<char>,
+    /// Whether the letter is in its own label, not that of a label made
+    /// before it: a radio button's own key chooses it.
+    own_access: bool,
     /// What an arrow that steps its value runs: a combo box, a spin box,
     /// a slider.
     adjust: Option<Adjust>,
@@ -476,6 +479,7 @@ pub(super) fn stop_with(
             kind,
             press,
             home,
+            own_access: extra.access.is_some(),
             access: extra.access.or(pending),
             adjust: extra.adjust,
         });
@@ -759,16 +763,18 @@ impl Workbook {
     ) -> bool {
         let found = self.dialog_keys.dialogs.get(dialog).and_then(|stops| {
             let at = stops.iter().position(|s| s.access == Some(c))?;
-            Some((at, stops[at].kind))
+            Some((at, stops[at].kind, stops[at].own_access))
         });
-        let Some((at, kind)) = found else {
+        let Some((at, kind, own)) = found else {
             return false;
         };
         self.focus_stop(dialog, at, window, cx);
-        // A button, a box or a radio button of its own is pressed; the
-        // chosen one of a set, a field or a list only takes the focus.
+        // A button, a box, a radio button of its own or one reached by
+        // the key in its own label is pressed; the chosen one of a set a
+        // label names, a field or a list only takes the focus.
         let lone = matches!(kind, Kind::Radio { group: None, .. });
-        if matches!(kind, Kind::Button | Kind::Check) || lone {
+        let keyed = own && matches!(kind, Kind::Radio { .. });
+        if matches!(kind, Kind::Button | Kind::Check) || lone || keyed {
             self.press_stop(dialog, at, window, cx);
         }
         true
@@ -1424,7 +1430,6 @@ pub(super) fn field_name(label: &str) -> SharedString {
 
 #[cfg(test)]
 mod tests {
-    use gpui::accesskit::Toggled;
     use gpui::{Entity, TestAppContext, VisualTestContext};
     use zcel_core::Book;
 
@@ -1476,12 +1481,12 @@ mod tests {
         assert!(focused().is_empty());
         let (kinds, current) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
         assert_eq!(current, None);
-        assert_eq!(kinds.len(), 2 + 1 + 5 + 5 + 2);
+        // The two choices, the box and the two buttons: what is shown
+        // disabled is no stop.
+        assert_eq!(kinds.len(), 2 + 1 + 2);
         let round = [
             "Automatic",
             "Enable iterative calculation",
-            "100",
-            "0.001",
             "OK",
             "Cancel",
             "Automatic",
@@ -1503,7 +1508,7 @@ mod tests {
     fn arrows_choose_within_a_set_and_space_and_enter_press(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         let settings = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
-            wb.read_with(vcx, |wb, _| wb.calc_ui.dialog.unwrap())
+            wb.read_with(vcx, |wb, _| wb.calc_ui.dialog.as_ref().unwrap().settings)
         };
         vcx.dispatch_action(CalculationOptions);
         vcx.run_until_parked();
@@ -1525,10 +1530,11 @@ mod tests {
         assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
         // The arrows do not leave a set, nor move from a box.
         assert_eq!(after(vcx, "down"), "Enable iterative calculation");
-        assert_eq!(after(vcx, "tab"), "100");
-        assert_eq!(after(vcx, "left"), "10");
-        assert_eq!(settings(&wb, vcx).max_iterations, 10);
-        // Enter on a choice is the default button's: OK applies.
+        // The box ticked, the limits are fields: what is typed takes the
+        // place of the number selected.
+        assert_eq!(after(vcx, "tab"), "Maximum Iterations");
+        vcx.simulate_input("10");
+        // Enter in a field is the default button's: OK applies.
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert!(wb.read_with(vcx, |wb, _| wb.calc_ui.dialog.is_none()));
@@ -1653,38 +1659,34 @@ mod tests {
         vcx.dispatch_action(SortDialog);
         vcx.run_until_parked();
         // A second level, whose controls are made where the first's are.
-        assert_eq!(after(vcx, "shift-tab"), "Cancel");
-        assert_eq!(after(vcx, "shift-tab"), "OK");
-        assert_eq!(after(vcx, "shift-tab"), "Add Level");
+        assert_eq!(after(vcx, "tab"), "Add Level");
         vcx.simulate_keystrokes("space");
         vcx.run_until_parked();
-        let descending: Vec<ElementId> = wb.read_with(vcx, |wb, _| {
+        let orders: Vec<ElementId> = wb.read_with(vcx, |wb, _| {
             wb.dialog_keys
                 .dialogs
                 .iter()
                 .flatten()
-                .filter(
-                    |s| matches!(&s.made, ElementId::NamedChild(_, label) if label == "Descending"),
-                )
+                .filter(|s| matches!(&s.made, ElementId::NamedChild(_, label) if label == "Order"))
                 .map(|s| s.id.clone())
                 .collect()
         });
-        assert_eq!(descending.len(), 2);
-        // A reader's SetFocus on the second level's Descending puts the
-        // focus there, and Space chooses it, not the first level's.
+        assert_eq!(orders.len(), 2);
+        // A reader's SetFocus on the second level's Order puts the focus
+        // there, and Down steps it, not the first level's.
         wb.update_in(vcx, |wb, window, cx| {
-            wb.focus_stop_by_id(&descending[1], window, cx)
+            wb.focus_stop_by_id(&orders[1], window, cx)
         });
         vcx.run_until_parked();
-        assert_eq!(focused(), ["Descending"]);
-        vcx.simulate_keystrokes("space");
+        assert_eq!(focused(), ["Order"]);
+        vcx.simulate_keystrokes("down");
         vcx.run_until_parked();
-        let chosen: Vec<Option<Toggled>> = seen::last_frame()
+        let chosen: Vec<Option<SharedString>> = seen::last_frame()
             .into_iter()
-            .filter(|a| a.role == Role::RadioButton && a.label.as_ref() == "Descending")
-            .map(|a| a.toggled)
+            .filter(|a| a.role == Role::ComboBox && a.label.as_ref() == "Order")
+            .map(|a| a.value)
             .collect();
-        assert_eq!(chosen, [Some(Toggled::False), Some(Toggled::True)]);
+        assert_eq!(chosen, [Some("A to Z".into()), Some("Z to A".into())]);
     }
 
     #[gpui::test]
@@ -1698,8 +1700,10 @@ mod tests {
         vcx.simulate_input("Total");
         // Refers to holds the selection's address; Tab selects it, and
         // what is typed takes its place. So does Shift+Tab back.
+        assert_eq!(after(vcx, "tab"), "Scope");
         assert_eq!(after(vcx, "tab"), "Refers to");
         vcx.simulate_input("=Sheet1!B2");
+        assert_eq!(after(vcx, "shift-tab"), "Scope");
         assert_eq!(after(vcx, "shift-tab"), "Name");
         vcx.simulate_input("Sum");
         vcx.simulate_keystrokes("enter");

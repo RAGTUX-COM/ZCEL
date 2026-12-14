@@ -3,13 +3,12 @@
 //! iterative calculation with its limits) and the status bar's words on
 //! circular references and formulas waiting to be calculated.
 
-use gpui::{
-    Context, Div, FocusHandle, Menu, MenuItem, SharedString, Stateful, Window, actions, div,
-    prelude::*,
-};
-use zcel_core::CalcSettings;
+use gpui::{Context, Div, FocusHandle, Menu, MenuItem, Window, actions, div, prelude::*, px};
+use zcel_core::{CalcSettings, TextBuffer};
 
-use super::{Cancel, Confirm, Workbook, colors, dialog};
+use super::dialog_field::{column, disabled_choice, error_line, heading, row};
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, dialog, widgets};
 
 actions!(
     zcel,
@@ -21,13 +20,83 @@ actions!(
     ]
 );
 
-const DIALOG_W: f32 = 440.;
+/// The two columns of Excel's Calculation options, and the fields of the
+/// second, 63 wide after labels 130 wide.
+const DIALOG_W: f32 = 620.;
+const COLUMN_W: f32 = 290.;
+const LIMIT_LABEL_W: f32 = 130.;
+const LIMIT_W: f32 = 63.;
 const DIALOG_CONTEXT: &str = "CalculationDialog";
-const ITERATION_CHOICES: [u32; 5] = [1, 10, 100, 1000, 10_000];
-const CHANGE_CHOICES: [f64; 5] = [0.1, 0.01, 0.001, 0.0001, 0.00001];
+/// The most iterations Excel takes.
+const MAX_ITERATIONS: u32 = 32_767;
+
+/// The two fields of the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Field {
+    Iterations,
+    Change,
+}
+
+/// Calculation Options, open: the settings as chosen, and the two limits
+/// as typed.
+pub(super) struct CalcDialog {
+    pub(super) settings: CalcSettings,
+    iterations: TextBuffer,
+    change: TextBuffer,
+    /// The field typing goes to, once one has been entered.
+    field: Option<Field>,
+    error: Option<String>,
+}
+
+impl CalcDialog {
+    fn new(settings: CalcSettings) -> Self {
+        Self {
+            settings,
+            iterations: TextBuffer::new(settings.max_iterations.to_string()),
+            change: TextBuffer::new(zcel_core::format_general(settings.max_change)),
+            field: None,
+            error: None,
+        }
+    }
+
+    /// The settings with the limits typed, or what is wrong with one.
+    fn result(&self) -> Result<CalcSettings, (Field, String)> {
+        let iterations = self
+            .iterations
+            .text()
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=MAX_ITERATIONS).contains(n))
+            .ok_or_else(|| {
+                (
+                    Field::Iterations,
+                    format!("Maximum iterations is a whole number from 1 to {MAX_ITERATIONS}"),
+                )
+            })?;
+        let change = self
+            .change
+            .text()
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|c| c.is_finite() && *c >= 0.)
+            .ok_or_else(|| {
+                (
+                    Field::Change,
+                    "Maximum change is a number, zero or more".to_owned(),
+                )
+            })?;
+        Ok(CalcSettings {
+            max_iterations: iterations,
+            max_change: change,
+            ..self.settings
+        })
+    }
+}
 
 pub(super) struct CalcUi {
-    pub(super) dialog: Option<CalcSettings>,
+    pub(super) dialog: Option<CalcDialog>,
     pub(super) focus: FocusHandle,
 }
 
@@ -36,6 +105,24 @@ impl CalcUi {
         Self {
             dialog: None,
             focus: cx.focus_handle(),
+        }
+    }
+
+    /// The field typing goes to. The limits take none while iterative
+    /// calculation is off, as Excel greys them.
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        let d = self.dialog.as_mut()?;
+        match d.field.filter(|_| d.settings.iterative)? {
+            Field::Iterations => Some(&mut d.iterations),
+            Field::Change => Some(&mut d.change),
+        }
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        let d = self.dialog.as_ref()?;
+        match d.field.filter(|_| d.settings.iterative)? {
+            Field::Iterations => Some(&d.iterations),
+            Field::Change => Some(&d.change),
         }
     }
 }
@@ -83,7 +170,7 @@ impl Workbook {
             cx.notify();
             return;
         }
-        self.calc_ui.dialog = Some(self.state.calc_settings());
+        self.calc_ui.dialog = Some(CalcDialog::new(self.state.calc_settings()));
         window.focus(&self.calc_ui.focus, cx);
         cx.notify();
     }
@@ -96,127 +183,153 @@ impl Workbook {
 
     fn edit_calc_dialog(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut CalcSettings)) {
         if let Some(d) = &mut self.calc_ui.dialog {
-            f(d);
+            f(&mut d.settings);
+            d.error = None;
             cx.notify();
         }
     }
 
     fn apply_calc_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(settings) = self.calc_ui.dialog else {
+        let Some(d) = &mut self.calc_ui.dialog else {
             return;
         };
-        self.apply(cx, |s| s.set_calc_settings(settings));
-        self.close_calc_dialog(window, cx);
+        match d.result() {
+            Ok(settings) => {
+                self.apply(cx, |s| s.set_calc_settings(settings));
+                self.close_calc_dialog(window, cx);
+            }
+            Err((field, error)) => {
+                d.field = Some(field);
+                d.error = Some(error);
+                match field {
+                    Field::Iterations => d.iterations.select_all(),
+                    Field::Change => d.change.select_all(),
+                }
+                cx.notify();
+            }
+        }
     }
 
+    /// One of the two limits: a field while iterative calculation is on.
+    #[track_caller]
+    fn calc_limit(
+        &self,
+        field: Field,
+        d: &CalcDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let (name, buffer) = match field {
+            Field::Iterations => ("Maximum Iterations", &d.iterations),
+            Field::Change => ("Maximum Change", &d.change),
+        };
+        if !d.settings.iterative {
+            return super::dialog_field::disabled_field(name, buffer.text().to_owned())
+                .w(px(LIMIT_W));
+        }
+        self.dialog_field(
+            TextTarget::Calc,
+            name,
+            buffer.text(),
+            d.field == Some(field),
+            false,
+            window,
+            cx,
+            move |this, _, cx| {
+                if let Some(d) = &mut this.calc_ui.dialog {
+                    d.field = Some(field);
+                    match field {
+                        Field::Iterations => d.iterations.select_all(),
+                        Field::Change => d.change.select_all(),
+                    }
+                    cx.notify();
+                }
+            },
+        )
+        .w(px(LIMIT_W))
+    }
+
+    /// Excel's Calculation options, as the Formulas page of its Options
+    /// has them: how the workbook calculates at the left, iterative
+    /// calculation and its two limits at the right.
     pub(super) fn render_calc_dialog(
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let d = self.calc_ui.dialog?;
+        let d = self.calc_ui.dialog.as_ref()?;
+        let settings = d.settings;
+        // zcel has no data tables to leave out, and does not calculate
+        // before it saves: Excel's two other choices are shown disabled.
         let mode = dialog::group(
-            "Workbook calculation",
+            "Workbook Calculation",
             [
-                dialog::choice("Automatic", d.automatic, cx, |this, _, cx| {
+                dialog::choice("&Automatic", settings.automatic, cx, |this, _, cx| {
                     this.edit_calc_dialog(cx, |d| d.automatic = true);
                 }),
-                dialog::choice("Manual", !d.automatic, cx, |this, _, cx| {
+                disabled_choice("&Partial", false),
+                dialog::choice("&Manual", !settings.automatic, cx, |this, _, cx| {
                     this.edit_calc_dialog(cx, |d| d.automatic = false);
                 }),
             ],
-        );
+        )
+        .flex_col()
+        .items_start()
+        .gap_0p5();
+        let before_saving = div().pl_5().child(dialog::disabled_checkbox(
+            "Recalculate &workbook before saving",
+            false,
+        ));
         let iterative = dialog::checkbox(
-            "Enable iterative calculation",
-            d.iterative,
+            "Enable &iterative calculation",
+            settings.iterative,
             cx,
             |this, _, cx| this.edit_calc_dialog(cx, |d| d.iterative ^= true),
         );
-        let mut iterations: Vec<u32> = ITERATION_CHOICES.to_vec();
-        if !iterations.contains(&d.max_iterations) {
-            iterations.push(d.max_iterations);
-            iterations.sort_unstable();
-        }
-        let iteration_choices: Vec<Stateful<Div>> = iterations
-            .into_iter()
-            .map(|n| {
-                dialog::choice(
-                    n.to_string(),
-                    n == d.max_iterations,
-                    cx,
-                    move |this, _, cx| {
-                        this.edit_calc_dialog(cx, |d| d.max_iterations = n);
-                    },
-                )
-            })
-            .collect();
-        let mut changes: Vec<f64> = CHANGE_CHOICES.to_vec();
-        if !changes.contains(&d.max_change) {
-            changes.push(d.max_change);
-            changes.sort_by(|a, b| b.total_cmp(a));
-        }
-        let change_choices: Vec<Stateful<Div>> = changes
-            .into_iter()
-            .map(|c| {
-                let label = zcel_core::format_general(c);
-                dialog::choice(label, c == d.max_change, cx, move |this, _, cx| {
-                    this.edit_calc_dialog(cx, |d| d.max_change = c);
-                })
-            })
-            .collect();
-        let limits = div()
-            .mt_1()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .text_color(if d.iterative {
-                colors::fg1()
+        let limit_label = |text: &'static str| {
+            let label = if settings.iterative {
+                dialog::label(text)
             } else {
-                colors::fg3()
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child("Maximum iterations")
-                    .child(dialog::group("Maximum iterations", iteration_choices)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child("Maximum change")
-                    .child(dialog::group("Maximum change", change_choices)),
-            );
+                widgets::disabled_label(text)
+            };
+            label.w(px(LIMIT_LABEL_W))
+        };
+        let iterations_label = limit_label("Ma&ximum Iterations");
+        let iterations = self.calc_limit(Field::Iterations, d, window, cx);
+        let change_label = limit_label("Maximum &Change");
+        let change = self.calc_limit(Field::Change, d, window, cx);
+        let left = column()
+            .w(px(COLUMN_W))
+            .gap_0p5()
+            .child("Workbook Calculation")
+            .child(div().pl_2().child(mode))
+            .child(div().pl_2().child(before_saving));
+        let right = column().gap_1().child(iterative).child(
+            column()
+                .pl_5()
+                .gap_1()
+                .child(row().child(iterations_label).child(iterations))
+                .child(row().child(change_label).child(change)),
+        );
         let buttons = dialog::buttons([
             dialog::default_button("OK", cx, Self::apply_calc_dialog),
             dialog::button("Cancel", cx, Self::close_calc_dialog),
         ]);
-        let panel = dialog::panel("Calculation Options", DIALOG_W, self.bar_height() + 24., window, cx)
-            .key_context(DIALOG_CONTEXT)
-            .track_focus(&self.calc_ui.focus)
-            .child(dialog::section("Workbook calculation"))
-            .child(mode)
-            .child(
-                div()
-                    .mt_1()
-                    .text_color(colors::fg3())
-                    .child(SharedString::from(
-                        "Manual: formulas wait for Calculate Now (F9); the cell just entered is computed on its own.",
-                    )),
-            )
-            .child(dialog::section("Circular references"))
-            .child(iterative)
-            .child(limits)
-            .child(buttons)
-            .on_action(
-                cx.listener(|this, _: &Confirm, window, cx| this.apply_calc_dialog(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &Cancel, window, cx| this.close_calc_dialog(window, cx)),
-            );
+        let panel = dialog::panel(
+            "Calculation Options",
+            DIALOG_W,
+            self.bar_height() + 24.,
+            window,
+            cx,
+        )
+        .key_context(DIALOG_CONTEXT)
+        .track_focus(&self.calc_ui.focus)
+        .child(heading("Calculation options"))
+        .child(div().mt_1().flex().items_start().child(left).child(right))
+        .children(error_line(d.error.as_deref()))
+        .child(buttons)
+        .on_action(cx.listener(|this, _: &Confirm, window, cx| this.apply_calc_dialog(window, cx)))
+        .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_calc_dialog(window, cx)));
         Some(
             div()
                 .absolute()
@@ -224,7 +337,83 @@ impl Workbook {
                 .left_0()
                 .size_full()
                 .child(dialog::backdrop(cx, Self::close_calc_dialog))
-                .child(panel),
+                .child(self.text_keys(panel, TextTarget::Calc, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::accesskit::Role;
+    use zcel_core::Book;
+
+    use super::*;
+    use crate::workbook::a11y_shell::{Access, seen};
+    use crate::workbook::key_bindings;
+
+    fn of(role: Role, name: &str) -> Access {
+        seen::last_frame()
+            .into_iter()
+            .find(|a| a.role == role && a.label == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    #[gpui::test]
+    fn the_options_are_excels_and_the_limits_are_typed(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.dispatch_action(CalculationOptions);
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::RadioButton, "Automatic").shortcut.as_deref(),
+            Some("Alt+A")
+        );
+        assert_eq!(
+            of(Role::RadioButton, "Manual").shortcut.as_deref(),
+            Some("Alt+M")
+        );
+        assert!(of(Role::RadioButton, "Partial").disabled);
+        assert!(of(Role::CheckBox, "Recalculate workbook before saving").disabled);
+        // The limits wait for iterative calculation, as Excel's do.
+        assert!(of(Role::TextInput, "Maximum Iterations").disabled);
+        assert!(of(Role::TextInput, "Maximum Change").disabled);
+        vcx.simulate_keystrokes("alt-m alt-i");
+        vcx.run_until_parked();
+        let iterations = of(Role::TextInput, "Maximum Iterations");
+        assert!(!iterations.disabled);
+        assert_eq!(iterations.value.as_deref(), Some("100"));
+        assert_eq!(iterations.shortcut.as_deref(), Some("Alt+X"));
+        assert_eq!(
+            of(Role::TextInput, "Maximum Change").shortcut.as_deref(),
+            Some("Alt+C")
+        );
+        // A limit that is no number is refused, and the dialog stays.
+        vcx.simulate_keystrokes("alt-c");
+        vcx.simulate_input("few");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| {
+            wb.calc_ui
+                .dialog
+                .as_ref()
+                .is_some_and(|d| d.error.is_some())
+        }));
+        vcx.simulate_input("0.5");
+        vcx.simulate_keystrokes("alt-x");
+        vcx.simulate_input("7");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let applied = wb.read_with(vcx, |wb, _| {
+            assert!(wb.calc_ui.dialog.is_none());
+            wb.state.calc_settings()
+        });
+        assert!(!applied.automatic && applied.iterative);
+        assert_eq!(applied.max_iterations, 7);
+        assert_eq!(applied.max_change, 0.5);
     }
 }

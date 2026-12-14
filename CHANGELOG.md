@@ -626,6 +626,27 @@ ordinary code changes meet the optimised build before a tag.
   its toolbar's choices are the page's settings.
 - F6 stops at a task pane, when one is shown, between the grid and the
   status bar.
+- The dialogs are laid out as Excel's, with its labels, its order and
+  its access keys (Alt and the underlined letter), and are worked by the
+  keyboard throughout: Sort (levels in a list, with Add, Delete and Copy
+  Level, Move Up and Down, and Sort Options), Data Validation and Page
+  Setup (tab strips; Page Setup has spin boxes, combo boxes and the
+  Header and Footer dialogs), Paste Special (Excel's choices in two
+  columns), Name Manager with New Name and Edit Name, Row Height and
+  Column Width, Calculation Options (the limits are typed), Protect
+  Sheet, Protect Structure and Windows, Allow Users to Edit Ranges,
+  Create Table and Resize Table, Text Import, the sparkline dialogs and
+  Edit Chart. What Excel offers and zcel does not is shown disabled, as
+  Excel shows what is unavailable.
+- The table styles, the sparkline styles, the chart types and the chart
+  palettes are galleries the arrow keys move in and Space chooses from.
+- The conditional formatting rules are managed in a dialog laid out as
+  Excel's Conditional Formatting Rules Manager, in place of a panel at
+  the right: a list of the rules with Edit Rule, Delete Rule, Move Up
+  and Move Down for the selected one.
+- Sorting on a cell colour is chosen in the Sort dialog (Sort On, Cell
+  Color), and a level can be copied or moved.
+- Page Setup's first page number shows Auto when none is set.
 - The ribbon replaces the toolbar on every platform and the in-window
   menu bar on Windows and Linux; macOS keeps its menu bar. Every command
   of the menus is on a tab, in a control's menu, in the File menu, on a

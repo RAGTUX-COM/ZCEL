@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    Action, Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent,
-    SharedString, Stateful, Window, actions, div, prelude::*, px,
+    Action, Context, Div, FocusHandle, KeyBinding, MenuItem, SharedString, Stateful, Window,
+    actions, div, prelude::*, px,
 };
 use zcel_core::print::{
     HeaderContext, Orientation, PageOrder, PageSetup, PrintErrors, absolute_range, cols_of,
@@ -22,10 +22,10 @@ use zcel_core::print::{
 };
 use zcel_core::{SheetId, TextBuffer};
 
+use super::dialog_field::{column, error_line, heading, row};
 use super::document::Notice;
-use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, primary};
-use crate::workbook::tokens;
+use super::text_input::TextTarget;
+use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, primary, widgets};
 
 actions!(
     zcel,
@@ -51,9 +51,18 @@ pub struct PageSetupOn {
     pub page: Tab,
 }
 
-const DIALOG_W: f32 = 600.;
+/// Excel's dialog is 521 wide with its frame, and its page 389 high.
+const DIALOG_W: f32 = 521.;
+const PAGE_H: f32 = 389.;
+/// The Header and Footer dialogs: 702 wide, their three boxes 95 high.
+const CUSTOM_W: f32 = 702.;
+const SECTION_H: f32 = 95.;
+/// Excel's two widths of spin box.
+const SPIN_W: f32 = 49.;
+const SPIN_WIDE: f32 = 61.;
+/// The combo boxes of the Page page reach its right edge from 86.
+const PAPER_W: f32 = 405.;
 const DIALOG_CONTEXT: &str = "PageSetup";
-const FIELD_H: f32 = tokens::CONTROL_H;
 /// The papers offered first; the sheet's own joins them when it is
 /// another.
 pub(super) const OFFERED_PAPERS: [u32; 9] = [1, 5, 3, 7, 8, 9, 11, 12, 13];
@@ -135,25 +144,22 @@ impl Field {
         self as usize
     }
 
-    /// The field's name, as a screen reader reads it.
+    /// The field's name, as Excel's dialog names it to a screen reader.
     fn label(self) -> &'static str {
         match self {
-            Self::Scale => "Adjust to percent of normal size",
-            Self::FitWide => "Fit to pages wide",
-            Self::FitTall => "Fit to pages tall",
+            Self::Scale => "Percent normal size",
+            Self::FitWide => "page wide",
+            Self::FitTall => "tall",
             Self::FirstPage => "First page number",
-            Self::MarginTop => "Top margin",
-            Self::MarginBottom => "Bottom margin",
-            Self::MarginLeft => "Left margin",
-            Self::MarginRight => "Right margin",
-            Self::MarginHeader => "Header margin",
-            Self::MarginFooter => "Footer margin",
-            Self::HeaderLeft => "Left section of the header",
-            Self::HeaderCenter => "Center section of the header",
-            Self::HeaderRight => "Right section of the header",
-            Self::FooterLeft => "Left section of the footer",
-            Self::FooterCenter => "Center section of the footer",
-            Self::FooterRight => "Right section of the footer",
+            Self::MarginTop => "Top",
+            Self::MarginBottom => "Bottom",
+            Self::MarginLeft => "Left",
+            Self::MarginRight => "Right",
+            Self::MarginHeader => "Header",
+            Self::MarginFooter => "Footer",
+            Self::HeaderLeft | Self::FooterLeft => "Left section",
+            Self::HeaderCenter | Self::FooterCenter => "Center section",
+            Self::HeaderRight | Self::FooterRight => "Right section",
             Self::PrintArea => "Print area",
             Self::TitleRows => "Rows to repeat at top",
             Self::TitleCols => "Columns to repeat at left",
@@ -173,6 +179,16 @@ pub(super) struct PageSetupDialog {
     error: Option<String>,
     /// Which pages' header and footer the fields edit.
     hf_pages: HfPages,
+    /// The Header or Footer dialog over this one.
+    custom: Option<Custom>,
+}
+
+/// The Header or Footer dialog (Custom Header, Custom Footer), and what
+/// Cancel puts back: the sections as they were and the pages they were
+/// for.
+struct Custom {
+    footer: bool,
+    before: (PageSetup, Vec<TextBuffer>, HfPages),
 }
 
 /// The pages a header and footer are for.
@@ -267,7 +283,7 @@ impl PageSetupDialog {
             Field::FirstPage,
             setup
                 .first_page_number
-                .map_or_else(String::new, |n| n.to_string()),
+                .map_or_else(|| "Auto".to_owned(), |n| n.to_string()),
         );
         let m = setup.margins;
         set(Field::MarginTop, shown(m.top));
@@ -314,15 +330,109 @@ impl PageSetupDialog {
             field: Field::Scale,
             error: None,
             hf_pages: HfPages::Odd,
+            custom: None,
         }
     }
 
-    pub(super) fn buffer(&mut self) -> &mut TextBuffer {
-        &mut self.texts[self.field.index()]
+    /// The fields that can be typed in now: those of the page shown, less
+    /// the ones Excel greys (the scale or the pages to fit, whichever is
+    /// not chosen), or those of the Header or Footer dialog over it.
+    fn open_fields(&self) -> &'static [Field] {
+        use Field::*;
+        match (&self.custom, self.tab) {
+            (Some(c), _) if c.footer => &[FooterLeft, FooterCenter, FooterRight],
+            (Some(_), _) => &[HeaderLeft, HeaderCenter, HeaderRight],
+            (None, Tab::Page) if self.setup.fit_to_page => &[FitWide, FitTall, FirstPage],
+            (None, Tab::Page) => &[Scale, FirstPage],
+            (None, Tab::HeaderFooter) => &[],
+            (None, tab) => tab.fields(),
+        }
     }
 
-    pub(super) fn buffer_ref(&self) -> &TextBuffer {
-        &self.texts[self.field.index()]
+    /// The field typing goes to: the current one, while it is open.
+    fn typing(&self) -> Option<Field> {
+        self.open_fields()
+            .contains(&self.field)
+            .then_some(self.field)
+    }
+
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        let field = self.typing()?;
+        Some(&mut self.texts[field.index()])
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        let field = self.typing()?;
+        Some(&self.texts[field.index()])
+    }
+
+    /// Turns to the page `tab`; its first field is the current one.
+    fn show(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.field = tab.fields()[0];
+    }
+
+    /// Steps the number in the spin box `field` up or down, as its
+    /// arrows do: the scale by 5, pages by 1, a margin by a quarter inch.
+    fn step(&mut self, field: Field, up: bool) {
+        let text = self.texts[field.index()].text().trim().to_owned();
+        let stepped = match field {
+            Field::Scale | Field::FitWide | Field::FitTall => {
+                let (by, lo, hi) = if field == Field::Scale {
+                    (5, 10, 400)
+                } else {
+                    (1, 0, 9999)
+                };
+                let now: i64 = text.parse().unwrap_or(lo);
+                let to = if up { now + by } else { now - by };
+                to.clamp(lo, hi).to_string()
+            }
+            _ => {
+                let now: f64 = text.parse().unwrap_or(0.);
+                let to = if up { now + 0.25 } else { now - 0.25 };
+                shown(to.clamp(0., 20.))
+            }
+        };
+        self.texts[field.index()] = TextBuffer::new(&stepped);
+        self.texts[field.index()].select_all();
+    }
+
+    /// Opens the Header or the Footer dialog on the pages being edited.
+    fn open_custom(&mut self, footer: bool) {
+        self.custom = Some(Custom {
+            footer,
+            before: (self.setup.clone(), self.texts.clone(), self.hf_pages),
+        });
+        self.field = self.open_fields()[0];
+    }
+
+    /// Closes the Header or Footer dialog; without `keep`, what it had
+    /// when it opened is put back.
+    fn close_custom(&mut self, keep: bool) {
+        if let Some(custom) = self.custom.take()
+            && !keep
+        {
+            (self.setup, self.texts, self.hf_pages) = custom.before;
+        }
+    }
+
+    /// The header (or footer) of the pages edited, as the fields have it.
+    fn hf_now(&self, footer: bool) -> String {
+        let (header, footer_text) = self.hf_fields();
+        if footer { footer_text } else { header }
+    }
+
+    /// Makes `text` the header (or footer) of the pages edited.
+    fn set_hf_now(&mut self, footer: bool, text: &str) {
+        use Field::*;
+        let fields = if footer {
+            [FooterLeft, FooterCenter, FooterRight]
+        } else {
+            [HeaderLeft, HeaderCenter, HeaderRight]
+        };
+        for (field, section) in fields.into_iter().zip(split_sections(text)) {
+            self.texts[field.index()] = TextBuffer::new(&section);
+        }
     }
 
     fn text(&self, field: Field) -> &str {
@@ -491,8 +601,7 @@ impl Workbook {
             this.open_page_setup(window, cx);
             let page = on.page;
             this.edit_page_setup(cx, |d| {
-                d.tab = page;
-                d.field = page.fields()[0];
+                d.show(page);
             });
         }))
         .on_action(cx.listener(|this, _: &PrintPreview, window, cx| {
@@ -792,273 +901,350 @@ impl Workbook {
         })
     }
 
-    fn ps_row(label: &'static str) -> Div {
-        div()
-            .min_h(px(FIELD_H))
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .w(px(130.))
-                    .flex_none()
-                    .text_color(colors::fg3())
-                    .child(label),
-            )
-    }
-
-    /// A text field of the dialog, `width` pixels wide (or filling its
-    /// row).
+    /// A text field of the dialog, named as Excel names it.
+    #[track_caller]
     fn ps_field(
         &self,
         field: Field,
-        width: Option<f32>,
         d: &PageSetupDialog,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let active = d.field == field && self.print_ui.focus.is_focused(window);
-        let content = if active {
-            self.text_view(Surface::Field(TextTarget::PageSetup), LINE_H, window, cx)
-        } else {
-            div()
-                .whitespace_nowrap()
-                .child(SharedString::from(d.texts[field.index()].text().to_owned()))
-        };
-        let el = div()
-            .h(px(FIELD_H - 4.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.print_ui.focus, cx);
-                    let same = this
-                        .print_ui
-                        .dialog
-                        .as_ref()
-                        .is_some_and(|d| d.field == field);
-                    if same {
-                        this.text_mouse_down(
-                            Surface::Field(TextTarget::PageSetup),
-                            event,
-                            window,
-                            cx,
-                        );
-                    } else {
-                        this.edit_page_setup(cx, |d| d.field = field);
-                    }
-                }),
-            );
-        let text = d.texts[field.index()].text();
-        let el = dialog::field(
-            el,
+        self.dialog_field(
+            TextTarget::PageSetup,
             field.label(),
-            text,
+            d.texts[field.index()].text(),
+            d.typing() == Some(field),
             false,
-            active,
+            window,
             cx,
             move |this, _, cx| this.edit_page_setup(cx, |d| d.field = field),
-        );
-        match width {
-            Some(w) => el.w(px(w)).flex_none(),
-            None => el.flex_1(),
+        )
+    }
+
+    /// A spin box of the dialog, `width` wide; one Excel greys is shown
+    /// disabled.
+    #[track_caller]
+    fn ps_spin(
+        &self,
+        field: Field,
+        width: f32,
+        d: &PageSetupDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let text = d.texts[field.index()].text();
+        if !d.open_fields().contains(&field) {
+            return widgets::disabled_spin(field.label(), text.to_owned(), width);
         }
+        self.dialog_spin(
+            TextTarget::PageSetup,
+            field.label(),
+            text,
+            d.typing() == Some(field),
+            width,
+            window,
+            cx,
+            move |this, _, cx| this.edit_page_setup(cx, |d| d.field = field),
+            move |this, up, _, cx| this.edit_page_setup(cx, |d| d.step(field, up)),
+        )
     }
 
     fn page_tab(&self, d: &PageSetupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = &d.setup;
+        // The controls are made in the order they are drawn, which is the
+        // order Tab takes them in.
         let orientation = dialog::group(
             "Orientation",
             [
                 Self::ps_choice(
-                    "Portrait",
+                    "Por&trait",
                     Orientation::Portrait,
                     s.orientation,
                     cx,
                     |s, v| s.orientation = v,
                 ),
                 Self::ps_choice(
-                    "Landscape",
+                    "&Landscape",
                     Orientation::Landscape,
                     s.orientation,
                     cx,
                     |s, v| s.orientation = v,
                 ),
             ],
-        );
-        // The controls are made in the order they are drawn, which is the
-        // order Tab takes them in.
-        let mut adjust_to = Self::ps_choice("Adjust to", false, s.fit_to_page, cx, |s, v| {
+        )
+        .gap_x_8();
+        let mut adjust_to = Self::ps_choice("&Adjust to:", false, s.fit_to_page, cx, |s, v| {
             s.fit_to_page = v
         });
-        let scale = self.ps_field(Field::Scale, Some(56.), d, window, cx);
-        let mut fit_to =
-            Self::ps_choice("Fit to", true, s.fit_to_page, cx, |s, v| s.fit_to_page = v);
+        let scale = self.ps_spin(Field::Scale, SPIN_W, d, window, cx);
+        let mut fit_to = Self::ps_choice("&Fit to:", true, s.fit_to_page, cx, |s, v| {
+            s.fit_to_page = v
+        });
         dialog::join([&mut adjust_to, &mut fit_to]);
-        let adjust = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(adjust_to)
+        let adjust = row()
+            .child(adjust_to.w(px(RADIO_W)))
             .child(scale)
             .child("% normal size");
-        let fit = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(fit_to)
-            .child(self.ps_field(Field::FitWide, Some(48.), d, window, cx))
+        let fit = row()
+            .child(fit_to.w(px(RADIO_W)))
+            .child(self.ps_spin(Field::FitWide, SPIN_WIDE, d, window, cx))
             .child("page(s) wide by")
-            .child(self.ps_field(Field::FitTall, Some(48.), d, window, cx))
+            .child(self.ps_spin(Field::FitTall, SPIN_WIDE, d, window, cx))
             .child("tall");
         let mut papers: Vec<u32> = OFFERED_PAPERS.to_vec();
         if !papers.contains(&s.paper) {
             papers.push(s.paper);
         }
-        let paper_choices: Vec<Stateful<Div>> = papers
-            .into_iter()
+        let names: Vec<SharedString> = papers
+            .iter()
             .map(|code| {
-                let label =
-                    paper_size(code).map_or_else(|| format!("Paper {code}"), |p| p.name.to_owned());
-                Self::ps_choice(label, code, s.paper, cx, |s, v| s.paper = v)
+                paper_size(*code).map_or_else(
+                    || SharedString::from(format!("Paper {code}")),
+                    |p| SharedString::new_static(p.name),
+                )
             })
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(Self::ps_row("Orientation").child(orientation))
-            .child(dialog::section("Scaling"))
-            .child(adjust)
-            .child(fit)
-            .child(div().text_color(colors::fg3()).child(
-                "Fit to: 0 for as many pages as it takes. Manual page breaks count only that way.",
-            ))
-            .child(dialog::section("Paper"))
-            .child(dialog::group("Paper", paper_choices).flex_wrap())
+        let at = papers.iter().position(|code| *code == s.paper);
+        let paper_label = dialog::label("Paper si&ze:").w(px(LABEL_W));
+        let paper = widgets::combo("Paper size", &names, at, &[], PAPER_W, cx, {
+            move |this, at, _, cx| this.edit_page_setup(cx, |d| d.setup.paper = papers[at])
+        });
+        let first_label = dialog::label("Fi&rst page number:");
+        let first = self.ps_field(Field::FirstPage, d, window, cx).w(px(44.));
+        column()
+            .gap_2()
+            .child(heading("Orientation"))
+            .child(orientation.pl_2p5().pb_3())
+            .child(heading("Scaling"))
+            .child(column().pl_2p5().gap_1().child(adjust).child(fit))
             .child(
-                Self::ps_row("First page number")
-                    .child(self.ps_field(Field::FirstPage, Some(64.), d, window, cx))
-                    .child(div().text_color(colors::fg3()).child("blank for 1")),
+                div()
+                    .mt_3()
+                    .h(px(crate::workbook::tokens::STROKE_THIN))
+                    .bg(colors::stroke1()),
             )
+            .child(row().child(paper_label).child(paper))
+            .child(
+                row()
+                    .child(widgets::disabled_label("Print &quality:").w(px(LABEL_W)))
+                    .child(widgets::disabled_combo("Print quality", "", PAPER_W)),
+            )
+            .child(row().mt_2().child(first_label).child(first))
     }
 
     fn margins_tab(&self, d: &PageSetupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = &d.setup;
-        let pair = |a: (&'static str, Field),
-                    b: (&'static str, Field),
-                    this: &Self,
-                    cx: &mut Context<Self>| {
-            div()
-                .flex()
-                .gap_4()
-                .child(Self::ps_row(a.0).child(this.ps_field(a.1, Some(64.), d, window, cx)))
-                .child(Self::ps_row(b.0).child(this.ps_field(b.1, Some(64.), d, window, cx)))
+        // Excel stands the six round a picture of the page: Top and
+        // Header over it, Left and Right beside it, Bottom and Footer
+        // under it. They are made, and so tabbed, row by row.
+        let placed = |written: &'static str,
+                      field: Field,
+                      (x, y): (f32, f32),
+                      this: &Self,
+                      cx: &mut Context<Self>| {
+            column()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .child(dialog::label(written))
+                .child(this.ps_spin(field, SPIN_W, d, window, cx))
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(div().text_color(colors::fg3()).child("In inches."))
-            .child(pair(
-                ("Top", Field::MarginTop),
-                ("Bottom", Field::MarginBottom),
+        let around = div()
+            .relative()
+            .h(px(250.))
+            .child(placed("&Top:", Field::MarginTop, (213., 0.), self, cx))
+            .child(placed(
+                "He&ader:",
+                Field::MarginHeader,
+                (318., 0.),
                 self,
                 cx,
             ))
-            .child(pair(
-                ("Left", Field::MarginLeft),
-                ("Right", Field::MarginRight),
+            .child(placed("&Left:", Field::MarginLeft, (108., 105.), self, cx))
+            .child(placed(
+                "&Right:",
+                Field::MarginRight,
+                (318., 105.),
                 self,
                 cx,
             ))
-            .child(pair(
-                ("Header", Field::MarginHeader),
-                ("Footer", Field::MarginFooter),
+            .child(placed(
+                "&Bottom:",
+                Field::MarginBottom,
+                (213., 210.),
                 self,
                 cx,
             ))
-            .child(dialog::section("Center on page"))
+            .child(placed(
+                "&Footer:",
+                Field::MarginFooter,
+                (318., 210.),
+                self,
+                cx,
+            ))
             .child(
+                // The page, with its margins marked.
                 div()
-                    .flex()
-                    .gap_4()
+                    .absolute()
+                    .left(px(167.))
+                    .top(px(43.))
+                    .w(px(142.))
+                    .h(px(165.))
+                    .p_3()
+                    .bg(colors::bg1())
+                    .border_1()
+                    .border_color(colors::stroke_control())
+                    .child(
+                        div()
+                            .size_full()
+                            .border_1()
+                            .border_dashed()
+                            .border_color(colors::stroke1()),
+                    ),
+            );
+        column()
+            .gap_1()
+            .child(around)
+            .child(heading("Center on page"))
+            .child(
+                column()
+                    .pl_2p5()
+                    .gap_1()
                     .child(Self::ps_check(
-                        "Horizontally",
+                        "Hori&zontally",
                         s.center_horizontally,
                         cx,
                         |s| s.center_horizontally ^= true,
                     ))
-                    .child(Self::ps_check("Vertically", s.center_vertically, cx, |s| {
-                        s.center_vertically ^= true
-                    })),
+                    .child(Self::ps_check(
+                        "&Vertically",
+                        s.center_vertically,
+                        cx,
+                        |s| s.center_vertically ^= true,
+                    )),
             )
     }
 
-    fn header_tab(&self, d: &PageSetupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
-        let s = &d.setup;
-        let three = |fields: [Field; 3], this: &Self, cx: &mut Context<Self>| {
-            div().flex().gap_2().children(
-                fields
-                    .into_iter()
-                    .map(|f| this.ps_field(f, None, d, window, cx))
-                    .collect::<Vec<_>>(),
-            )
-        };
-        let labels = || {
-            div().flex().gap_2().children(
-                ["Left", "Center", "Right"]
-                    .map(|l| div().flex_1().text_color(colors::fg3()).child(l)),
-            )
-        };
-        // Which pages the fields edit, when the first or even pages have
-        // their own.
-        let h = &s.header_footer;
-        let mut pages = vec![(
-            if h.different_odd_even {
-                "Odd pages"
-            } else {
-                "All pages"
-            },
-            HfPages::Odd,
-        )];
-        if h.different_first {
-            pages.push(("First page", HfPages::First));
-        }
-        if h.different_odd_even {
-            pages.push(("Even pages", HfPages::Even));
-        }
-        let differences = div()
+    /// The headers (or footers) Excel offers ready made, as the combo
+    /// box lists them and as they are written.
+    fn hf_presets(&self, d: &PageSetupDialog) -> Vec<(SharedString, String)> {
+        let ctx = header_context(self, d.sheet);
+        vec![
+            ("(none)".into(), String::new()),
+            ("Page 1".into(), "&CPage &P".to_owned()),
+            ("Page 1 of ?".into(), "&CPage &P of &N".to_owned()),
+            (ctx.sheet.clone().into(), "&C&A".to_owned()),
+            (ctx.file.clone().into(), "&C&F".to_owned()),
+            (
+                format!("{}, Page 1", ctx.sheet).into(),
+                "&C&A&RPage &P".to_owned(),
+            ),
+            (
+                format!("{}, Page 1", ctx.file).into(),
+                "&C&F&RPage &P".to_owned(),
+            ),
+        ]
+    }
+
+    /// What a header or footer prints on the first page, section by
+    /// section: the picture over the Header combo box and under Footer's.
+    fn hf_sample(&self, d: &PageSetupDialog, footer: bool) -> Div {
+        let mut ctx = header_context(self, d.sheet);
+        (ctx.page, ctx.pages) = (1, 1);
+        let sections = split_sections(&d.hf_now(footer)).map(|section| {
+            let lines: Vec<SharedString> = zcel_core::print::render_section(&section, &ctx)
+                .into_iter()
+                .map(|runs| {
+                    let line: String = runs.into_iter().map(|run| run.text).collect();
+                    SharedString::from(line)
+                })
+                .collect();
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .children(lines)
+        });
+        let [left, center, right] = sections;
+        div()
+            .h(px(54.))
+            .px_2()
             .flex()
-            .gap_4()
-            .child(dialog::checkbox(
-                "Different first page",
-                h.different_first,
+            .gap_2()
+            .when(footer, |d| d.items_end())
+            .bg(colors::bg1())
+            .border_1()
+            .border_color(colors::stroke1())
+            .overflow_hidden()
+            .child(left)
+            .child(center.items_center())
+            .child(right.items_end())
+    }
+
+    /// The combo box of ready-made headers (or footers); one typed in the
+    /// Header dialog is listed after them, as Excel lists it.
+    #[track_caller]
+    fn hf_combo(&self, d: &PageSetupDialog, footer: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut presets = self.hf_presets(d);
+        let now = d.hf_now(footer);
+        let at = presets.iter().position(|(_, written)| *written == now);
+        let at = at.unwrap_or_else(|| {
+            let shown = split_sections(&now)
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ");
+            presets.push((shown.into(), now));
+            presets.len() - 1
+        });
+        let labels: Vec<SharedString> = presets.iter().map(|(label, _)| label.clone()).collect();
+        let name = if footer { "Footer" } else { "Header" };
+        widgets::combo(
+            name,
+            &labels,
+            Some(at),
+            &[],
+            HF_W,
+            cx,
+            move |this, at, _, cx| {
+                let written = presets[at].1.clone();
+                this.edit_page_setup(cx, |d| d.set_hf_now(footer, &written));
+            },
+        )
+    }
+
+    fn header_tab(&self, d: &PageSetupDialog, cx: &mut Context<Self>) -> Div {
+        let s = &d.setup;
+        let h = &s.header_footer;
+        let header_label = dialog::label("He&ader:");
+        let header = self.hf_combo(d, false, cx);
+        let custom = row()
+            .justify_center()
+            .gap(px(controls::BUTTON_GAP))
+            .child(dialog::button(
+                "&Custom Header\u{2026}",
                 cx,
                 |this, _, cx| {
-                    this.edit_page_setup(cx, |d| {
-                        d.setup.header_footer.different_first ^= true;
-                        if !d.setup.header_footer.different_first && d.hf_pages == HfPages::First {
-                            d.edit_hf(HfPages::Odd);
-                        }
-                    });
+                    this.dialog_keys.enter_field();
+                    this.edit_page_setup(cx, |d| d.open_custom(false));
                 },
             ))
+            .child(dialog::button(
+                "C&ustom Footer\u{2026}",
+                cx,
+                |this, _, cx| {
+                    this.dialog_keys.enter_field();
+                    this.edit_page_setup(cx, |d| d.open_custom(true));
+                },
+            ));
+        let footer_label = dialog::label("&Footer:");
+        let footer = self.hf_combo(d, true, cx);
+        let boxes = column()
+            .gap_1()
             .child(dialog::checkbox(
-                "Different odd and even pages",
+                "&Different odd and even pages",
                 h.different_odd_even,
                 cx,
                 |this, _, cx| {
@@ -1070,176 +1256,292 @@ impl Workbook {
                         }
                     });
                 },
+            ))
+            .child(dialog::checkbox(
+                "Different f&irst page",
+                h.different_first,
+                cx,
+                |this, _, cx| {
+                    this.edit_page_setup(cx, |d| {
+                        d.setup.header_footer.different_first ^= true;
+                        if !d.setup.header_footer.different_first && d.hf_pages == HfPages::First {
+                            d.edit_hf(HfPages::Odd);
+                        }
+                    });
+                },
+            ))
+            .child(Self::ps_check(
+                "Sca&le with document",
+                h.scale_with_doc,
+                cx,
+                |s| s.header_footer.scale_with_doc ^= true,
+            ))
+            .child(Self::ps_check(
+                "Align with page &margins",
+                h.align_with_margins,
+                cx,
+                |s| s.header_footer.align_with_margins ^= true,
             ));
-        // Made in the order they are drawn, which is the order Tab takes
-        // them in.
-        let page_choices: Vec<Stateful<Div>> = pages
-            .into_iter()
-            .map(|(label, p)| {
-                dialog::choice(label, d.hf_pages == p, cx, move |this, _, cx| {
-                    this.edit_page_setup(cx, |d| d.edit_hf(p));
-                })
-            })
-            .collect();
-        let page_choices = dialog::group("Pages edited", page_choices);
-        let header = three(
-            [Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight],
-            self,
-            cx,
-        );
-        let footer = three(
-            [Field::FooterLeft, Field::FooterCenter, Field::FooterRight],
-            self,
-            cx,
-        );
-        let codes: Vec<Stateful<Div>> = [
-            ("Page", "&P"),
-            ("Pages", "&N"),
-            ("Date", "&D"),
-            ("Time", "&T"),
-            ("File", "&F"),
-            ("Sheet", "&A"),
-        ]
-        .into_iter()
-        .map(|(label, code)| {
-            dialog::button(label, cx, move |this, window, cx| {
-                window.focus(&this.print_ui.focus, cx);
-                this.edit_page_setup(cx, |d| d.buffer().insert(code));
-            })
-        })
-        .collect();
-        div()
-            .flex()
-            .flex_col()
+        column()
             .gap_1()
-            .child(differences)
-            .child(page_choices)
-            .child(dialog::section("Header"))
-            .child(labels())
-            .child(header)
-            .child(dialog::section("Footer"))
-            .child(labels())
-            .child(footer)
-            .child(
-                div()
-                    .mt_2()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(div().text_color(colors::fg3()).child("Insert"))
-                    .children(codes),
-            )
-            .child(
-                div()
-                    .text_color(colors::fg3())
-                    .child("&P is the page number, &N the number of pages, &A the sheet's name; &B and &I switch bold and italic."),
-            )
-            .child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .gap_4()
-                    .child(Self::ps_check(
-                        "Scale with document",
-                        s.header_footer.scale_with_doc,
-                        cx,
-                        |s| s.header_footer.scale_with_doc ^= true,
-                    ))
-                    .child(Self::ps_check(
-                        "Align with page margins",
-                        s.header_footer.align_with_margins,
-                        cx,
-                        |s| s.header_footer.align_with_margins ^= true,
-                    )),
-            )
+            .child(self.hf_sample(d, false))
+            .child(column().child(header_label).child(header))
+            .child(custom.my_2())
+            .child(column().child(footer_label).child(footer))
+            .child(self.hf_sample(d, true).mt_2())
+            .child(boxes.mt_1())
     }
 
     fn sheet_tab(&self, d: &PageSetupDialog, window: &Window, cx: &mut Context<Self>) -> Div {
         let s = &d.setup;
-        let page = div()
-            .flex()
-            .flex_col()
+        let area_label = dialog::label("Print &area:");
+        let area = self.ps_field(Field::PrintArea, d, window, cx).flex_1();
+        let rows_label = dialog::label("&Rows to repeat at top:").w(px(TITLES_W));
+        let rows = self.ps_field(Field::TitleRows, d, window, cx).flex_1();
+        let cols_label = dialog::label("&Columns to repeat at left:").w(px(TITLES_W));
+        let cols = self.ps_field(Field::TitleCols, d, window, cx).flex_1();
+        let checks = column()
             .gap_1()
-            .child(Self::ps_row("Print area").child(self.ps_field(
-                Field::PrintArea,
-                None,
-                d,
-                window,
+            .child(Self::ps_check("&Gridlines", s.gridlines, cx, |s| {
+                s.gridlines ^= true
+            }))
+            .child(Self::ps_check(
+                "&Black and white",
+                s.black_and_white,
                 cx,
-            )))
-            .child(dialog::section("Print titles"))
-            .child(Self::ps_row("Rows to repeat at top").child(self.ps_field(
-                Field::TitleRows,
-                Some(120.),
-                d,
-                window,
+                |s| s.black_and_white ^= true,
+            ))
+            .child(Self::ps_check("Draft &quality", s.draft, cx, |s| {
+                s.draft ^= true
+            }))
+            .child(Self::ps_check(
+                "Row and co&lumn headings",
+                s.headings,
                 cx,
-            )))
-            .child(
-                Self::ps_row("Columns to repeat at left").child(self.ps_field(
-                    Field::TitleCols,
-                    Some(120.),
-                    d,
-                    window,
-                    cx,
-                )),
-            )
-            .child(dialog::section("Print"))
-            .child(
-                div()
-                    .flex()
-                    .gap_4()
-                    .child(Self::ps_check("Gridlines", s.gridlines, cx, |s| {
-                        s.gridlines ^= true
-                    }))
-                    .child(Self::ps_check(
-                        "Row and column headings",
-                        s.headings,
-                        cx,
-                        |s| s.headings ^= true,
-                    ))
-                    .child(Self::ps_check(
-                        "Black and white",
-                        s.black_and_white,
-                        cx,
-                        |s| s.black_and_white ^= true,
-                    ))
-                    .child(Self::ps_check("Draft quality", s.draft, cx, |s| {
-                        s.draft ^= true
-                    })),
-            );
-        // Made after the controls above them, as Tab takes them.
-        let errors = dialog::group(
+                |s| s.headings ^= true,
+            ));
+        const ERRORS: [(&str, PrintErrors); 4] = [
+            ("displayed", PrintErrors::Displayed),
+            ("<blank>", PrintErrors::Blank),
+            ("--", PrintErrors::Dash),
+            ("#N/A", PrintErrors::NotAvailable),
+        ];
+        let comments = row()
+            .child(widgets::disabled_label("Co&mments and notes:").w(px(COMBO_LABEL_W)))
+            .child(widgets::disabled_combo(
+                "Comments and notes",
+                "(None)",
+                SHEET_COMBO_W,
+            ));
+        let errors_label = dialog::label("Cell &errors as:").w(px(COMBO_LABEL_W));
+        let errors = widgets::combo(
             "Cell errors as",
-            [
-                ("displayed", PrintErrors::Displayed),
-                ("<blank>", PrintErrors::Blank),
-                ("--", PrintErrors::Dash),
-                ("#N/A", PrintErrors::NotAvailable),
-            ]
-            .map(|(label, v)| Self::ps_choice(label, v, s.errors, cx, |s, v| s.errors = v)),
+            &ERRORS.map(|(label, _)| SharedString::new_static(label)),
+            ERRORS.iter().position(|(_, v)| *v == s.errors),
+            &[],
+            SHEET_COMBO_W,
+            cx,
+            |this, at, _, cx| this.edit_page_setup(cx, |d| d.setup.errors = ERRORS[at].1),
         );
         let order = dialog::group(
             "Page order",
             [
                 Self::ps_choice(
-                    "Down, then over",
+                    "&Down, then over",
                     PageOrder::DownThenOver,
                     s.page_order,
                     cx,
                     |s, v| s.page_order = v,
                 ),
                 Self::ps_choice(
-                    "Over, then down",
+                    "O&ver, then down",
                     PageOrder::OverThenDown,
                     s.page_order,
                     cx,
                     |s, v| s.page_order = v,
                 ),
             ],
+        )
+        .flex_col()
+        .items_start();
+        column()
+            .gap_2()
+            .child(row().child(area_label).child(area))
+            .child(heading("Print titles"))
+            .child(
+                column()
+                    .pl_2p5()
+                    .gap_1()
+                    .child(row().child(rows_label).child(rows))
+                    .child(row().child(cols_label).child(cols)),
+            )
+            .child(heading("Print"))
+            .child(
+                div()
+                    .pl_2p5()
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .child(checks)
+                    .child(
+                        column()
+                            .gap_1()
+                            .child(comments)
+                            .child(row().child(errors_label).child(errors)),
+                    ),
+            )
+            .child(heading("Page order"))
+            .child(order.pl_2p5())
+    }
+
+    /// The Header or the Footer dialog, over Page Setup: the three
+    /// sections of the pages chosen on its tab strip, and the buttons
+    /// that write a code where the caret is.
+    fn render_custom_hf(
+        &self,
+        d: &PageSetupDialog,
+        footer: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let what = if footer { "Footer" } else { "Header" };
+        let h = &d.setup.header_footer;
+        // A page for each kind of page that has a header of its own.
+        let mut pages = vec![(
+            match (h.different_odd_even, footer) {
+                (true, false) => "Odd Page Header",
+                (true, true) => "Odd Page Footer",
+                (false, false) => "Header",
+                (false, true) => "Footer",
+            },
+            HfPages::Odd,
+        )];
+        if h.different_odd_even {
+            let label = if footer {
+                "Even Page Footer"
+            } else {
+                "Even Page Header"
+            };
+            pages.push((label, HfPages::Even));
+        }
+        if h.different_first {
+            let label = if footer {
+                "First Page Footer"
+            } else {
+                "First Page Header"
+            };
+            pages.push((label, HfPages::First));
+        }
+        let tabs: Vec<Stateful<Div>> = pages
+            .into_iter()
+            .map(|(label, p)| {
+                widgets::tab(label, d.hf_pages == p, cx, move |this, _, cx| {
+                    this.edit_page_setup(cx, |d| d.edit_hf(p));
+                })
+            })
+            .collect();
+        let strip = widgets::tabs(what, tabs);
+        let insert = |label: &'static str, code: &'static str, cx: &mut Context<Self>| {
+            dialog::button(label, cx, move |this, window, cx| {
+                window.focus(&this.print_ui.focus, cx);
+                this.dialog_keys.enter_field();
+                this.edit_page_setup(cx, |d| {
+                    if let Some(buffer) = d.buffer() {
+                        buffer.insert(code);
+                    }
+                });
+            })
+        };
+        // Excel's ten buttons are pictures; zcel names them. Formatting
+        // text and pictures it has not.
+        let tools = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .child(dialog::disabled_button("&Format Text"))
+            .child(insert("Page N&umber", "&P", cx))
+            .child(insert("&Total Pages", "&N", cx))
+            .child(insert("&Date", "&D", cx))
+            .child(insert("Ti&me", "&T", cx))
+            .child(insert("File &Path", "&Z", cx))
+            .child(insert("Fil&e Name", "&F", cx))
+            .child(insert("Sheet N&ame", "&A", cx))
+            .child(dialog::disabled_button("&Insert Picture"))
+            .child(dialog::disabled_button("F&ormat Picture"));
+        let fields = if footer {
+            [Field::FooterLeft, Field::FooterCenter, Field::FooterRight]
+        } else {
+            [Field::HeaderLeft, Field::HeaderCenter, Field::HeaderRight]
+        };
+        let section = |written: &'static str, field: Field, this: &Self, cx: &mut Context<Self>| {
+            let label = dialog::label(written);
+            let text = d.texts[field.index()].text();
+            let current = d.typing() == Some(field);
+            let field_box = this.dialog_text_box(
+                TextTarget::PageSetup,
+                field.label(),
+                text,
+                current,
+                SECTION_H,
+                window,
+                cx,
+                move |this, _, cx| this.edit_page_setup(cx, |d| d.field = field),
+            );
+            column().flex_1().child(label).child(field_box)
+        };
+        let sections = div()
+            .flex()
+            .gap_0p5()
+            .child(section("&Left section:", fields[0], self, cx))
+            .child(section("&Center section:", fields[1], self, cx))
+            .child(section("&Right section:", fields[2], self, cx));
+        let body = column()
+            .gap_2()
+            .child(
+                column()
+                    .child("To format text:  select the text, then choose the Format Text button.")
+                    .child(
+                        "To insert a page number, date, time, file path, filename, or tab name:  \
+                         position the insertion point in the edit box, then choose the \
+                         appropriate button.",
+                    )
+                    .child(
+                        "A code stands for each: &P the page number, &N the number of pages, \
+                         &D the date, &T the time, &Z the path, &F the file and &A the sheet.",
+                    ),
+            )
+            .child(tools)
+            .child(sections);
+        let panel = self.text_keys(
+            dialog::panel(what, CUSTOM_W, self.bar_height() + 48., window, cx)
+                .key_context(DIALOG_CONTEXT)
+                .track_focus(&self.print_ui.focus)
+                .child(strip)
+                .child(widgets::page().p_2p5().child(body))
+                .child(dialog::buttons([
+                    dialog::default_button("OK", cx, |this, _, cx| {
+                        this.edit_page_setup(cx, |d| d.close_custom(true));
+                    }),
+                    dialog::button("Cancel", cx, |this, _, cx| {
+                        this.edit_page_setup(cx, |d| d.close_custom(false));
+                    }),
+                ]))
+                .on_action(cx.listener(|this, _: &Confirm, _, cx| {
+                    this.edit_page_setup(cx, |d| d.close_custom(true));
+                }))
+                .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+                    this.edit_page_setup(cx, |d| d.close_custom(false));
+                })),
+            TextTarget::PageSetup,
+            cx,
         );
-        page.child(Self::ps_row("Cell errors as").child(errors))
-            .child(Self::ps_row("Page order").child(order))
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(dialog::backdrop(cx, |_, _, _| {}))
+            .child(panel)
     }
 
     pub(super) fn render_page_setup(
@@ -1260,69 +1562,109 @@ impl Workbook {
         let tabs: Vec<Stateful<Div>> = Tab::ALL
             .into_iter()
             .map(|tab| {
-                dialog::choice(tab.label(), tab == d.tab, cx, move |this, _, cx| {
-                    this.edit_page_setup(cx, |d| {
-                        d.tab = tab;
-                        d.field = tab.fields()[0];
-                    });
+                widgets::tab(tab.label(), tab == d.tab, cx, move |this, _, cx| {
+                    this.edit_page_setup(cx, |d| d.show(tab));
                 })
             })
             .collect();
+        let strip = widgets::tabs("Page Setup", tabs);
         let body = match d.tab {
             Tab::Page => self.page_tab(d, window, cx),
             Tab::Margins => self.margins_tab(d, window, cx),
-            Tab::HeaderFooter => self.header_tab(d, window, cx),
+            Tab::HeaderFooter => self.header_tab(d, cx),
             Tab::Sheet => self.sheet_tab(d, window, cx),
         };
-        let buttons = div()
-            .mt_3()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .when(!self.print_ui.from_preview, |row| {
-                row.child(dialog::button("Print Preview", cx, |this, window, cx| {
-                    this.apply_page_setup(window, cx);
-                    if this.print_ui.dialog.is_none() {
-                        this.open_preview(window, cx);
-                    }
-                }))
-            })
-            .child(dialog::default_button("OK", cx, Self::apply_page_setup))
-            .child(dialog::button("Cancel", cx, Self::close_page_setup));
-        let title = format!("Page Setup \u{2013} {}", d.sheet_name);
-        let panel = self.text_keys(
-            dialog::panel(title, DIALOG_W, self.bar_height() + 24., window, cx)
-                .key_context(DIALOG_CONTEXT)
-                .track_focus(&self.print_ui.focus)
-                .child(dialog::group("Pages", tabs).mt_2())
-                .child(div().mt_3().min_h(px(250.)).child(body))
-                .children(d.error.clone().map(|e| {
-                    div()
-                        .mt_1()
-                        .text_color(colors::danger_fg())
-                        .child(SharedString::from(e))
-                }))
-                .child(buttons)
-                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                    this.apply_page_setup(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                    this.close_page_setup(window, cx);
-                })),
-            TextTarget::PageSetup,
-            cx,
-        );
+        // Print and Print Preview both show the pages, where zcel prints
+        // from; from the preview itself Excel greys them. Options is the
+        // printer's own dialog, which zcel has not.
+        let preview = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.apply_page_setup(window, cx);
+            if this.print_ui.dialog.is_none() {
+                this.open_preview(window, cx);
+            }
+        };
+        let in_page = if self.print_ui.from_preview {
+            [
+                dialog::disabled_button("&Print\u{2026}"),
+                dialog::disabled_button("Print Previe&w"),
+            ]
+        } else {
+            [
+                dialog::button("&Print\u{2026}", cx, preview),
+                dialog::button("Print Previe&w", cx, preview),
+            ]
+        };
+        let in_page = dialog::buttons(
+            in_page
+                .into_iter()
+                .chain([dialog::disabled_button("&Options\u{2026}")]),
+        )
+        .mt_0();
+        let custom = d.custom.as_ref().map(|c| c.footer);
+        let error = d.error.clone();
+        let panel = dialog::panel("Page Setup", DIALOG_W, self.bar_height() + 24., window, cx)
+            .child(strip)
+            .child(
+                widgets::page()
+                    .h(px(PAGE_H))
+                    .p_2p5()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().child(body))
+                    .child(in_page),
+            )
+            .children(error_line(error.as_deref()))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::apply_page_setup),
+                dialog::button("Cancel", cx, Self::close_page_setup),
+            ]));
+        // Under the Header or Footer dialog this one waits: the keys and
+        // the typing are the other's.
+        let panel = if custom.is_some() {
+            panel.into_any_element()
+        } else {
+            self.text_keys(
+                panel
+                    .key_context(DIALOG_CONTEXT)
+                    .track_focus(&self.print_ui.focus)
+                    .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                        this.apply_page_setup(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                        this.close_page_setup(window, cx);
+                    })),
+                TextTarget::PageSetup,
+                cx,
+            )
+            .into_any_element()
+        };
+        let over = custom.map(|footer| {
+            let d = self.print_ui.dialog.as_ref();
+            dialog::scope(|| d.map(|d| self.render_custom_hf(d, footer, window, cx)))
+        });
         Some(
             div()
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_page_setup))
-                .child(panel),
+                .child(dialog::backdrop(cx, |_, _, _| {}))
+                .child(panel)
+                .children(over.flatten()),
         )
     }
 }
+
+/// The widths of the Page Setup dialog's label columns and combo boxes,
+/// from Excel's: the two scaling radio buttons, the labels of the paper
+/// rows, the combo boxes of the Header/Footer page (the page's width) and
+/// of the Sheet page, and the labels before its fields and combo boxes.
+const RADIO_W: f32 = 70.;
+const LABEL_W: f32 = 62.;
+const HF_W: f32 = 475.;
+const TITLES_W: f32 = 128.;
+const COMBO_LABEL_W: f32 = 106.;
+const SHEET_COMBO_W: f32 = 197.;
 
 /// Hands the PDF at `path` to the system to print. Returns what the
 /// status bar says happened.
@@ -1471,6 +1813,242 @@ mod tests {
             assert_eq!(field, page.fields()[0], "its first field is current");
             wb.update_in(vcx, |wb, window, cx| wb.close_page_setup(window, cx));
             vcx.run_until_parked();
+        }
+    }
+
+    mod dialog_tests {
+        use gpui::accesskit::Role;
+        use gpui::{Entity, TestAppContext, VisualTestContext};
+        use zcel_core::Book;
+
+        use super::super::*;
+        use crate::workbook::a11y_shell::{Access, seen};
+        use crate::workbook::key_bindings;
+
+        fn open(cx: &mut TestAppContext, page: Tab) -> (Entity<Workbook>, &mut VisualTestContext) {
+            cx.update(|cx| cx.bind_keys(key_bindings()));
+            let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+            vcx.update(|window, cx| {
+                let focus = wb.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            });
+            vcx.dispatch_action(PageSetupOn { page });
+            vcx.run_until_parked();
+            (wb, vcx)
+        }
+
+        fn of(role: Role, name: &str) -> Access {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        }
+
+        fn has(role: Role, name: &str) -> bool {
+            seen::last_frame()
+                .into_iter()
+                .any(|a| a.role == role && a.label == name)
+        }
+
+        fn current() -> String {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.current)
+                .map(|a| a.label.to_string())
+                .unwrap_or_default()
+        }
+
+        fn keys(vcx: &mut VisualTestContext, keys: &str) {
+            vcx.simulate_keystrokes(keys);
+            vcx.run_until_parked();
+        }
+
+        fn setup<T>(
+            wb: &Entity<Workbook>,
+            vcx: &mut VisualTestContext,
+            f: impl FnOnce(&PageSetupDialog) -> T,
+        ) -> T {
+            wb.read_with(vcx, |wb, _| f(wb.print_ui.dialog.as_ref().unwrap()))
+        }
+
+        #[gpui::test]
+        fn the_page_page_is_excels_with_what_it_greys_greyed(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, Tab::Page);
+            of(Role::TabList, "Page Setup");
+            assert_eq!(of(Role::Tab, "Page").selected, Some(true));
+            for tab in ["Margins", "Header/Footer", "Sheet"] {
+                assert_eq!(of(Role::Tab, tab).selected, Some(false));
+            }
+            assert_eq!(
+                of(Role::RadioButton, "Portrait").shortcut.as_deref(),
+                Some("Alt+T")
+            );
+            assert_eq!(
+                of(Role::RadioButton, "Landscape").shortcut.as_deref(),
+                Some("Alt+L")
+            );
+            // Adjust to is chosen: its spin box is open, Fit to's two wait.
+            let scale = of(Role::SpinButton, "Percent normal size");
+            assert!(!scale.disabled && scale.value.as_deref() == Some("100"));
+            assert!(of(Role::SpinButton, "page wide").disabled);
+            assert!(of(Role::SpinButton, "tall").disabled);
+            // The scale has the caret; Up steps it by 5.
+            assert_eq!(current(), "Percent normal size");
+            keys(vcx, "up");
+            assert_eq!(
+                of(Role::SpinButton, "Percent normal size").value.as_deref(),
+                Some("105")
+            );
+            // Alt+F chooses Fit to, and the spin boxes change places.
+            keys(vcx, "alt-f");
+            assert!(setup(&wb, vcx, |d| d.setup.fit_to_page));
+            assert!(of(Role::SpinButton, "Percent normal size").disabled);
+            assert!(!of(Role::SpinButton, "page wide").disabled);
+            // The paper is a combo box; the print quality is the
+            // printer's, which zcel does not ask.
+            let paper = of(Role::ComboBox, "Paper size");
+            assert_eq!(paper.shortcut.as_deref(), Some("Alt+Z"));
+            assert_eq!(paper.value.as_deref(), Some("Letter"));
+            assert!(of(Role::ComboBox, "Print quality").disabled);
+            keys(vcx, "alt-z down");
+            assert_ne!(
+                of(Role::ComboBox, "Paper size").value.as_deref(),
+                Some("Letter")
+            );
+            let first = of(Role::TextInput, "First page number");
+            assert_eq!(first.value.as_deref(), Some("Auto"));
+            assert_eq!(first.shortcut.as_deref(), Some("Alt+R"));
+            // Excel's three buttons in the page; Options is the printer's.
+            assert!(!of(Role::Button, "Print\u{2026}").disabled);
+            assert!(!of(Role::Button, "Print Preview").disabled);
+            assert!(of(Role::Button, "Options\u{2026}").disabled);
+            // OK takes the scale stepped and the fit chosen.
+            wb.update_in(vcx, |wb, window, cx| wb.apply_page_setup(window, cx));
+            let applied = wb.read_with(vcx, |wb, _| wb.state.page_setup().clone());
+            assert!(applied.fit_to_page);
+            assert_eq!(applied.scale, 105);
+            assert_eq!(applied.first_page_number, None);
+        }
+
+        #[gpui::test]
+        fn the_margins_are_spin_boxes_round_the_page(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, Tab::Margins);
+            for (name, key) in [
+                ("Top", "Alt+T"),
+                ("Header", "Alt+A"),
+                ("Left", "Alt+L"),
+                ("Right", "Alt+R"),
+                ("Bottom", "Alt+B"),
+                ("Footer", "Alt+F"),
+            ] {
+                assert_eq!(of(Role::SpinButton, name).shortcut.as_deref(), Some(key));
+            }
+            // Tab takes them row by row, as they stand.
+            assert_eq!(current(), "Top");
+            let mut round = Vec::new();
+            for _ in 0..5 {
+                keys(vcx, "tab");
+                round.push(current());
+            }
+            assert_eq!(round, ["Header", "Left", "Right", "Bottom", "Footer"]);
+            // Down takes a quarter inch off the footer's.
+            keys(vcx, "down");
+            assert_eq!(
+                of(Role::SpinButton, "Footer").value.as_deref(),
+                Some("0.05")
+            );
+            keys(vcx, "alt-z alt-v");
+            wb.update_in(vcx, |wb, window, cx| wb.apply_page_setup(window, cx));
+            let applied = wb.read_with(vcx, |wb, _| wb.state.page_setup().clone());
+            assert_eq!(applied.margins.footer, 0.05);
+            assert!(applied.center_horizontally && applied.center_vertically);
+        }
+
+        #[gpui::test]
+        fn headers_are_chosen_ready_made_or_written_in_the_header_dialog(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, Tab::HeaderFooter);
+            let header = of(Role::ComboBox, "Header");
+            assert_eq!(header.value.as_deref(), Some("(none)"));
+            assert_eq!(header.shortcut.as_deref(), Some("Alt+A"));
+            assert_eq!(
+                of(Role::ComboBox, "Footer").shortcut.as_deref(),
+                Some("Alt+F")
+            );
+            // The page has no field: typing is kept nowhere.
+            vcx.simulate_input("stray");
+            assert_eq!(
+                setup(&wb, vcx, |d| d.hf_fields()),
+                (String::new(), String::new())
+            );
+            // Down chooses the next ready-made header.
+            keys(vcx, "alt-a down down");
+            assert_eq!(
+                of(Role::ComboBox, "Header").value.as_deref(),
+                Some("Page 1 of ?")
+            );
+            assert_eq!(setup(&wb, vcx, |d| d.hf_now(false)), "&CPage &P of &N");
+            // Custom Footer opens the Footer dialog on its left section.
+            keys(vcx, "alt-u");
+            assert!(
+                seen::last_frame()
+                    .iter()
+                    .any(|a| a.role == Role::Dialog && a.label == "Footer")
+            );
+            assert_eq!(current(), "Left section");
+            vcx.simulate_input("Draft ");
+            // A button writes its code at the caret.
+            keys(vcx, "alt-d");
+            assert_eq!(setup(&wb, vcx, |d| d.hf_now(true)), "&LDraft &D");
+            assert!(of(Role::Button, "Format Text").disabled);
+            assert!(of(Role::Button, "Insert Picture").disabled);
+            // Escape leaves the footer as it was; Page Setup stays.
+            keys(vcx, "escape");
+            assert!(setup(&wb, vcx, |d| d.custom.is_none()));
+            assert_eq!(setup(&wb, vcx, |d| d.hf_now(true)), "");
+            // Again, with OK: the footer is kept and listed.
+            keys(vcx, "alt-u");
+            vcx.simulate_input("Mine");
+            keys(vcx, "enter");
+            assert!(setup(&wb, vcx, |d| d.custom.is_none()));
+            assert_eq!(of(Role::ComboBox, "Footer").value.as_deref(), Some("Mine"));
+            // A first page of its own gets a page in the Header dialog.
+            keys(vcx, "alt-i alt-c");
+            assert!(has(Role::Tab, "Header") && has(Role::Tab, "First Page Header"));
+            keys(vcx, "escape");
+            wb.update_in(vcx, |wb, window, cx| wb.apply_page_setup(window, cx));
+            let applied = wb.read_with(vcx, |wb, _| wb.state.page_setup().clone());
+            assert_eq!(applied.header_footer.odd_header, "&CPage &P of &N");
+            assert_eq!(applied.header_footer.odd_footer, "&LMine");
+            assert!(applied.header_footer.different_first);
+        }
+
+        #[gpui::test]
+        fn the_sheet_page_has_excels_fields_boxes_and_combo_boxes(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, Tab::Sheet);
+            for (name, key) in [
+                ("Print area", "Alt+A"),
+                ("Rows to repeat at top", "Alt+R"),
+                ("Columns to repeat at left", "Alt+C"),
+            ] {
+                assert_eq!(of(Role::TextInput, name).shortcut.as_deref(), Some(key));
+            }
+            for (name, key) in [
+                ("Gridlines", "Alt+G"),
+                ("Black and white", "Alt+B"),
+                ("Draft quality", "Alt+Q"),
+                ("Row and column headings", "Alt+L"),
+            ] {
+                assert_eq!(of(Role::CheckBox, name).shortcut.as_deref(), Some(key));
+            }
+            assert!(of(Role::ComboBox, "Comments and notes").disabled);
+            let errors = of(Role::ComboBox, "Cell errors as");
+            assert_eq!(errors.value.as_deref(), Some("displayed"));
+            keys(vcx, "alt-e down alt-g alt-v");
+            wb.update_in(vcx, |wb, window, cx| wb.apply_page_setup(window, cx));
+            let applied = wb.read_with(vcx, |wb, _| wb.state.page_setup().clone());
+            assert_eq!(applied.errors, PrintErrors::Blank);
+            assert!(applied.gridlines);
+            assert_eq!(applied.page_order, PageOrder::OverThenDown);
         }
     }
 }
