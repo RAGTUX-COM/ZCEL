@@ -1353,3 +1353,178 @@ fn borders_runs_the_border_last_chosen_and_nothing_before(cx: &mut TestAppContex
     });
     assert!(top.is_some(), "All Borders ran");
 }
+
+/// Read from Excel 365: with A1 bold and A2 not, A1:A2 selected shows
+/// Bold on with A1 active and off with A2 active; the font, size, number
+/// format and alignment likewise follow the active cell, none blank.
+#[gpui::test]
+fn the_ribbon_follows_the_active_cell_the_selection_and_undo(cx: &mut TestAppContext) {
+    use zcel_core::CellRef;
+    let (wb, vcx) = open(cx, 2400.);
+    let bold_shown = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        find(Role::Button, "Bold").toggled == Some(Toggled::True)
+    };
+    press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
+    assert!(bold_shown(vcx));
+    // A1:A2 with A1 active, then with A2 active.
+    wb.update(vcx, |wb, cx| {
+        wb.state.select(CellRef::new(1, 0), true);
+        cx.notify();
+    });
+    assert!(bold_shown(vcx), "A1 active");
+    wb.update(vcx, |wb, cx| {
+        wb.state.select(CellRef::new(1, 0), false);
+        wb.state.select(CellRef::new(0, 0), true);
+        cx.notify();
+    });
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb.state.active()),
+        CellRef::new(1, 0)
+    );
+    assert!(!bold_shown(vcx), "A2 active");
+    // Undo takes the bold off A1, and the button follows.
+    wb.update(vcx, |wb, cx| {
+        wb.state.select(CellRef::new(0, 0), false);
+        cx.notify();
+    });
+    assert!(bold_shown(vcx));
+    vcx.dispatch_action(crate::workbook::Undo);
+    assert!(!bold_shown(vcx), "after Undo");
+}
+
+/// The actions of `items` that can be chosen, submenus included.
+fn menu_actions(items: Vec<gpui::MenuItem>, out: &mut Vec<Box<dyn gpui::Action>>) {
+    for item in items {
+        match item {
+            gpui::MenuItem::Action {
+                action, disabled, ..
+            } if !disabled => out.push(action),
+            gpui::MenuItem::Submenu(menu) if !menu.disabled => menu_actions(menu.items, out),
+            _ => {}
+        }
+    }
+}
+
+/// Puts away whatever a command opened: menus, dialogs, panes. Whether
+/// a dialog stayed.
+fn put_away(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> bool {
+    for _ in 0..4 {
+        vcx.simulate_keystrokes("escape");
+    }
+    wb.update(vcx, |wb, cx| wb.close_menu(cx));
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| wb.is_modal())
+}
+
+/// Every enabled command of every tab, and every item of every menu the
+/// ribbon opens, run on a sheet with data, a table, a chart and
+/// sparklines, the contextual tabs shown: none panics. Found by walking
+/// zcel over UI Automation, kept here so it stays so.
+#[gpui::test]
+fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
+    use zcel_core::chart::ChartType;
+    use zcel_core::{CellRef, SparklineKind};
+    let (wb, vcx) = open(cx, 2400.);
+    wb.update(vcx, |wb, cx| {
+        let s = &mut wb.state;
+        for (r, row) in [
+            ["Region", "Q1", "Q2"],
+            ["North", "3", "4"],
+            ["South", "5", "1"],
+            ["East", "2", "6"],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for (c, v) in row.iter().enumerate() {
+                s.set_cell(CellRef::new(r as u32, c as u32), v).unwrap();
+            }
+        }
+        s.select(CellRef::new(0, 0), false);
+        s.select(CellRef::new(3, 2), true);
+        s.insert_chart(ChartType::Column).unwrap();
+        s.select(CellRef::new(1, 1), false);
+        s.select(CellRef::new(3, 2), true);
+        let _ = s.insert_sparklines(SparklineKind::Line);
+        s.select(CellRef::new(1, 1), false);
+        use crate::ribbon::model::Context as C;
+        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // Commands that leave the window or the app, or ask the system.
+    let skipped = |name: &str| {
+        [
+            "Quit",
+            "CloseWindow",
+            "NewWindow",
+            "Open",
+            "SaveAs",
+            "Save",
+            "Print",
+            "Share",
+            "Export",
+        ]
+        .iter()
+        .any(|s| name.ends_with(&format!("::{s}")))
+    };
+    let mut ran = 0;
+    let mut stayed: Vec<String> = Vec::new();
+    for tab in content::TABS {
+        for group in tab.groups {
+            for control in group.controls.iter().chain(group.launcher.as_ref()) {
+                let facts = wb.read_with(vcx, |wb, _| wb.ribbon_facts());
+                let state = control.state_in(&facts);
+                wb.update(vcx, |wb, cx| {
+                    wb.ribbon.tabs.select(tab.id);
+                    cx.notify();
+                });
+                vcx.run_until_parked();
+                if let Run::Action(action) = control.run
+                    && state.enabled
+                    && !skipped(action(&facts).name())
+                {
+                    let item = if group.launcher.as_ref().is_some_and(|l| l.id == control.id) {
+                        Item::Launcher(group.id)
+                    } else {
+                        Item::Control(control.id)
+                    };
+                    press(&wb, vcx, item, Half::Main);
+                    ran += 1;
+                    if put_away(&wb, vcx) {
+                        stayed.push(control.id.to_string());
+                    }
+                }
+                let menu = match control.kind {
+                    Kind::Split { menu } | Kind::Dropdown { menu } | Kind::Combo { menu, .. } => {
+                        menu
+                    }
+                    _ => continue,
+                };
+                let mut actions = Vec::new();
+                menu_actions(menu(&facts), &mut actions);
+                for action in actions {
+                    if skipped(action.name()) {
+                        continue;
+                    }
+                    let name = action.name().to_string();
+                    wb.update_in(vcx, |wb, window, cx| {
+                        window.focus(&wb.focus, cx);
+                        window.dispatch_action(action, cx);
+                    });
+                    vcx.run_until_parked();
+                    ran += 1;
+                    if put_away(&wb, vcx) {
+                        stayed.push(name);
+                    }
+                }
+            }
+        }
+    }
+    assert!(ran > 250, "{ran} commands ran");
+    assert!(
+        stayed.is_empty(),
+        "Escape left a dialog open after {stayed:?}"
+    );
+}
