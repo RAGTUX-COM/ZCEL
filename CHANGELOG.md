@@ -394,6 +394,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A `settings.txt` edited by hand keeps its settings: a byte that is no
+  UTF-8 (a comment saved in the system's code page) made zcel read the
+  file as empty, and the next setting chosen wrote it again with that
+  one line; a byte order mark hid the first setting and made it twice.
+- Turning AutoRecover off writes no further recovery copy; one more was
+  written at the end of the interval already running.
+- A file of the backstage's recent list that a window has open brings
+  that window forward rather than opening a second copy of the file.
+- Save As from a macro-enabled workbook to a type without macros asks
+  before it leaves them behind, as Excel does. Save on the Save As page
+  waits while the workbook is being read or saved, and its messages are
+  read by a screen reader.
+- F12 is Save As.
+- The keyboard stays where the screen shows it: with the backstage view
+  after a button of the title bar, with PivotTable Fields after a click
+  on the grid behind it, and in a task pane a screen reader moves into.
+  Back and Escape wait while Page Setup, opened from the Print page, is
+  over the view. Debug builds stopped on some of these ("active
+  descendant claimed by multiple nodes").
 - A click in a pane right of a split selects the cell under the pointer;
   it selected one a few columns to the right.
 - Pressing just right of a column header's edge (or just below a row

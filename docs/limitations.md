@@ -328,7 +328,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   three properties, not Excel's Check for Issues, Version History or
   the editable properties. The arrows move over the navigation and
   Enter shows a page, where Excel shows it as the ring arrives. The
-  view starts under the title bar, which keeps its search box.
+  view starts under the title bar, which keeps its search box. A file
+  the recent list names is not opened twice, but one opened through
+  Browse, the command line or Explorer is, when a window has it open
+  already. In a small window the Save As form does not scroll
+  sideways and the navigation does not scroll, so part of them can be
+  out of reach.
 - **Printing from the backstage.** The Print page leaves copies, the
   choice of printer, a range of pages, two-sided printing and
   collation to the system's print dialog and shows them disabled. Its

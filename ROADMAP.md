@@ -4743,6 +4743,18 @@ colour, radius or font size of its own.
   does not have. KeyTips on the navigation are the ribbon's work: each
   item has its letter (`backstage::Item::keytip`) and
   `Workbook::backstage_press` runs it.
+  Review 2026-12-14 (branch `f2/backstage-review`), operated over UI
+  Automation in the debug build: fixed the keyboard left in the grid
+  behind the view by a title-bar button and behind PivotTable Fields by
+  a click (debug builds panicked on the double active descendant), a
+  pane's ring kept for a frame after it lost the keyboard, a screen
+  reader's SetFocus into a pane leaving the keys in the grid, Back
+  under Page Setup, a recent file opened twice, Save As dropping macros
+  without asking and running while busy, `settings.txt` lost when not
+  UTF-8, one more AutoRecover copy after turning it off, and F12. Left
+  for others: the File tab still says `popup: Menu` (ribbon), and
+  Browse or Explorer opening a file a window has open still opens it
+  twice (`document.rs`).
 
 ### F3. The grid
 
