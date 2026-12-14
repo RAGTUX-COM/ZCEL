@@ -537,7 +537,10 @@ impl Workbook {
                     .child(save),
             )
             .children(form.error.clone().map(|e| {
-                div()
+                // Read out when it appears, as a screen reader reads the
+                // message Excel's dialog shows.
+                Access::new(Role::Alert, e.clone())
+                    .apply(div().id("save-as-error"))
                     .mb(px(tokens::SPACE_6))
                     .text_color(colors::danger_fg())
                     .child(SharedString::from(e))

@@ -345,7 +345,9 @@ fn save_as_names_the_file_and_offers_the_types(cx: &mut TestAppContext) {
     wb.update_in(vcx, |wb, window, cx| wb.save_from_backstage(window, cx));
     vcx.run_until_parked();
     assert_eq!(page(&wb, vcx), Some(Item::SaveAs));
-    assert!(wb.read_with(vcx, |wb, _| wb.backstage.save.error.is_some()));
+    let error = wb.read_with(vcx, |wb, _| wb.backstage.save.error.clone().unwrap());
+    // The message is there for a screen reader, not only on the screen.
+    assert_eq!(find(Role::Alert, &error).role, Role::Alert);
 }
 
 #[gpui::test]
