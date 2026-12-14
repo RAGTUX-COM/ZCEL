@@ -802,6 +802,14 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
 #[gpui::test]
 fn an_arrow_puts_the_keytips_away_and_moves_along_the_ribbon(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx, 1900.);
+    // Ctrl with an arrow goes from group to group.
+    vcx.simulate_keystrokes("f10 down ctrl-right");
+    assert!(find(Role::ComboBox, "Font").current);
+    vcx.simulate_keystrokes("ctrl-right ctrl-left ctrl-left");
+    assert!(find(Role::Button, "Paste").current);
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
     vcx.simulate_keystrokes("f10 right");
     assert!(badges(&wb, vcx).is_empty());
     assert!(find(Role::Tab, "Insert").current);

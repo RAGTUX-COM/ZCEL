@@ -105,7 +105,7 @@ const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
 /// An arrow that scrolls the groups, at an end of the band.
-const SCROLL_ARROW_W: f32 = 16.;
+const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const SPARKLINE_STYLES_BOX: &str = "sparkline.style.sparkline_style";
@@ -543,6 +543,25 @@ fn reveal(scroll: f32, x: f32, w: f32, room: f32, edge: f32) -> f32 {
     } else {
         scroll
     }
+}
+
+/// The first stop of each group of the band, in order.
+fn group_starts(frame: &Frame) -> Vec<Item> {
+    frame
+        .tab
+        .groups
+        .iter()
+        .zip(&frame.layout.groups)
+        .filter_map(|(group, layout)| {
+            if layout.stage == Stage::Folded {
+                return Some(Item::Folded(group.id));
+            }
+            layout
+                .controls
+                .first()
+                .map(|p| Item::Control(group.controls[p.control].id))
+        })
+        .collect()
 }
 
 fn presser(item: Item, half: Half) -> Press {
@@ -1391,6 +1410,29 @@ impl Workbook {
         let at = self.ribbon.keys?;
         // A shortcut takes the keyboard back and runs; the keys that
         // give the ribbon the keyboard take it back through their action.
+        // Ctrl with Left or Right goes to the first control of the group
+        // before or after, as in Excel.
+        if m.control && matches!(name, "left" | "right") && self.ribbon.tips.is_none() {
+            let frame = self.ribbon_frame(window, cx);
+            let stops = self.ribbon_stops(&frame, window, cx);
+            let starts = group_starts(&frame);
+            let place = |item: &Item| stops.iter().position(|s| s == item);
+            if let (Some(index), false) = (place(&at), starts.is_empty()) {
+                let group = starts
+                    .iter()
+                    .rposition(|s| place(s).is_some_and(|i| i <= index));
+                let n = starts.len() as isize;
+                let by = if name == "right" { 1 } else { -1 };
+                let to = match group {
+                    Some(g) => (g as isize + by).rem_euclid(n) as usize,
+                    None => 0,
+                };
+                self.ribbon.keys = Some(starts[to]);
+                self.reveal_ribbon_keys(window, cx);
+                cx.notify();
+                return Some(true);
+            }
+        }
         if shortcut || matches!(name, "alt" | "f6" | "f10") {
             if shortcut {
                 self.ribbon_ran(cx);
