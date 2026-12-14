@@ -37,19 +37,19 @@ const NUMBERS_W: f32 = 209.;
 const ITEMS_W: f32 = 260.;
 const CALC_W: f32 = 466.;
 const CALC_LIST_W: f32 = 212.;
-const CALC_LIST_H: f32 = 117.;
+const CALC_LIST_H: f32 = 114.;
 /// How far a group's controls are set in from its heading.
 const INSET: f32 = 10.;
 /// The most items the Grouping dialog lists to tick.
 const MOST_ITEMS: usize = 500;
 /// Excel's Value Field Settings is 357 wide: its list of functions 222
-/// wide and 88 high, Show values as 325 wide over two lists of 158.
+/// wide; Show values as is as wide as the page, over two lists.
 const VALUE_W: f32 = 357.;
 const FUNCTIONS_W: f32 = 222.;
-const VALUE_LIST_H: f32 = 88.;
-const SHOW_AS_W: f32 = 325.;
+const VALUE_LIST_H: f32 = 98.;
+const SHOW_AS_W: f32 = 309.;
 /// The page under Value Field Settings' two tabs, as high as Excel's.
-const VALUE_PAGE_H: f32 = 175.;
+const VALUE_PAGE_H: f32 = 188.;
 
 /// What a dialog's OK button does.
 type Press = fn(&mut Workbook, &mut Window, &mut Context<Workbook>);
@@ -1127,7 +1127,7 @@ impl Workbook {
                 let by = self.pivot_text("By", &d.texts[2], 2, window, cx);
                 let by = row()
                     .pl(px(INSET))
-                    .child(labelled(label.pl(px(17.)), 80.))
+                    .child(labelled(label.pl(px(17.)), 88.))
                     .child(by.flex_1());
                 (NUMBERS_W, ends.child(by))
             }
@@ -1160,7 +1160,7 @@ impl Workbook {
             lines.push(
                 row()
                     .pl(px(INSET))
-                    .child(div().w(px(80.)).flex_none().child(auto))
+                    .child(div().w(px(88.)).flex_none().child(auto))
                     .child(text.flex_1()),
             );
         }

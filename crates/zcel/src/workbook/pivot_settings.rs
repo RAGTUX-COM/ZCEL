@@ -12,12 +12,14 @@ use super::{Workbook, dialog, widgets};
 
 /// Excel's widths, in its own dialogs at 100%.
 const CREATE_W: f32 = 397.;
-const SETTINGS_W: f32 = 400.;
+/// Excel's is 400; the longest label needs more in zcel's font.
+const SETTINGS_W: f32 = 460.;
 const OPTIONS_W: f32 = 438.;
 const SETTINGS_PAGE_H: f32 = 290.;
 const OPTIONS_PAGE_H: f32 = 400.;
 const LIST_W: f32 = 253.;
-const LIST_H: f32 = 88.;
+/// Six whole rows.
+const LIST_H: f32 = 98.;
 /// How far a group's controls are set in from its heading.
 const INSET: f32 = 10.;
 
@@ -563,7 +565,7 @@ impl Workbook {
             .gap_2()
             .child(
                 row()
-                    .child(labelled(label, 84.))
+                    .child(labelled(label, 100.))
                     .child(name.w(px(227.)).flex_none()),
             )
             .child(

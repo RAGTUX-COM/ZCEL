@@ -389,6 +389,9 @@ fn a_table_with_no_fields_has_excels_frame_until_one_comes() {
     assert_eq!(of(&book, "H3"), [grey, None, grey, None]);
     assert_eq!(of(&book, "I10"), [white, None, white, None]);
     assert_eq!(of(&book, "J20"), [white, grey, white, grey]);
+    // Excel's default style paints its header only once there is one.
+    let look = |book: &Book| book.pivot_look(sheet, at("H3")).unwrap();
+    assert_eq!(look(&book), crate::StylePatch::default());
     // Emptied of nothing new, the frame is not laid twice.
     let layers = book.style_layers(sheet).len();
     book.refresh_pivot(index).unwrap();
@@ -397,6 +400,7 @@ fn a_table_with_no_fields_has_excels_frame_until_one_comes() {
     let framed = book.pivot_snapshot();
     book.arrange_pivot(index, |p| p.rows = vec![0]);
     book.refresh_pivot(index).unwrap();
+    assert!(look(&book).fill.flatten().is_some());
     for cell in ["H3", "I10", "J20"] {
         assert_eq!(of(&book, cell), [None; 4], "{cell}");
     }

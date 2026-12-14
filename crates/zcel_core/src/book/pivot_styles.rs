@@ -31,6 +31,10 @@ impl Book {
 
 /// The look `style` gives the cell `at` of `pivot`.
 pub fn pivot_cell_look(pivot: &PivotTable, style: &TableStyleDef, at: CellRef) -> StylePatch {
+    // One with no field in it yet is only framed: the style waits.
+    if pivot.rows.is_empty() && pivot.cols.is_empty() && pivot.data.is_empty() {
+        return StylePatch::default();
+    }
     let r = pivot.range;
     let whole = Region {
         top: r.start.row,

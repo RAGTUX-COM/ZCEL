@@ -101,9 +101,18 @@ impl PivotStep {
 }
 
 impl GridState {
-    /// The pivot table the active cell is in, by index.
+    /// The pivot table the active cell is in, by index: its own cells,
+    /// and the name and choice of each report filter above them. The
+    /// line between is neither, as in Excel.
     pub fn active_pivot(&self) -> Option<usize> {
-        self.book.pivot_at(self.sheet, self.active)
+        let at = self.active;
+        self.book.pivot_at(self.sheet, at).or_else(|| {
+            self.book.pivot_tables().iter().position(|p| {
+                let named =
+                    |c: CellRef| c.row == at.row && (c.col == at.col || c.col == at.col + 1);
+                p.sheet == self.sheet && p.filter_cells().iter().any(|(c, _)| named(*c))
+            })
+        })
     }
 
     /// The pivot table a change to `range` on the current sheet would
@@ -1656,6 +1665,10 @@ mod tests {
             .unwrap();
         let pivot = &state.book.pivot_tables()[0];
         assert_eq!(pivot.filter_cells(), [(at("B1"), 0)]);
+        for (cell, inside) in [("A1", true), ("B1", true), ("C1", false), ("A2", false)] {
+            state.select(at(cell), false);
+            assert_eq!(state.active_pivot().is_some(), inside, "{cell}");
+        }
         assert_eq!(shown(&state, "A1"), "Area");
         let total = |state: &GridState| {
             let end = state.book.pivot_tables()[0].range.end;
