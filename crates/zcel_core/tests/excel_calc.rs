@@ -571,3 +571,96 @@ fn r1c1_matches_excel() {
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
     assert!(written >= 300 && read >= 310, "{written} {read}");
 }
+
+#[test]
+fn precision_as_displayed_matches_excel() {
+    use zcel_core::format::NumberFormat;
+    let text = oracle("precision.txt");
+    let number = |s: &str| -> f64 { s.parse().unwrap_or_else(|_| panic!("number {s}")) };
+    let close = |a: f64, b: f64| a == b;
+    let mut wrong = Vec::new();
+    let mut rows = Vec::new();
+    let mut chain = Vec::new();
+    let mut in_chain = false;
+    // Formats begin with `#` too; the one comment is the first line.
+    for line in text.lines().skip(1).filter(|l| !l.is_empty()) {
+        if line == "chain" {
+            in_chain = true;
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if in_chain {
+            chain.push(fields);
+        } else if fields[0] != "@" {
+            // Under the text format Excel keeps a formula as text.
+            rows.push(fields);
+        }
+    }
+
+    // Numbers typed before the setting is turned on, numbers typed after
+    // and formulas, in columns A, B and C.
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    for (row, fields) in (0u32..).zip(&rows) {
+        let range = CellRange::new(CellRef::new(row, 0), CellRef::new(row, 2));
+        book.set_format(sheet, range, NumberFormat::new(fields[0]));
+        book.set_input(sheet, CellRef::new(row, 0), fields[1])
+            .unwrap();
+    }
+    let rounded = book.set_precision_as_displayed(true);
+    for (row, fields) in (0u32..).zip(&rows) {
+        book.set_input(sheet, CellRef::new(row, 1), fields[1])
+            .unwrap();
+        let formula = format!("={}+0", fields[1]);
+        book.set_input(sheet, CellRef::new(row, 2), &formula)
+            .unwrap();
+    }
+    for (row, fields) in (0u32..).zip(&rows) {
+        for col in 0..3u32 {
+            let excel = number(fields[2 + col as usize]);
+            let zcel = match book.get(sheet, CellRef::new(row, col)) {
+                Some(CellValue::Number(n)) => *n,
+                other => panic!("{fields:?}: {other:?}"),
+            };
+            if !close(excel, zcel) {
+                wrong.push(format!(
+                    "{} of {} in column {col}: Excel {excel:?}, zcel {zcel:?}",
+                    fields[0], fields[1]
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    assert!(rows.len() >= 800, "{}", rows.len());
+
+    // Turning the setting off and putting back what was rounded is the undo.
+    assert!(rounded.len() > 300, "{}", rounded.len());
+    book.set_precision_as_displayed(false);
+    book.apply_inputs(&rounded);
+    let mut fresh = Book::new();
+    for (row, fields) in (0u32..).zip(&rows) {
+        // What typing the number gives without the setting.
+        let at = CellRef::new(row, 0);
+        fresh.set_input(sheet, at, fields[1]).unwrap();
+        assert_eq!(book.get(sheet, at), fresh.get(sheet, at), "{fields:?}");
+    }
+
+    // Formulas reading rounded cells.
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_precision_as_displayed(true);
+    for fields in &chain {
+        let at: CellRef = fields[0].parse().unwrap();
+        book.set_format(sheet, CellRange::single(at), NumberFormat::new(fields[1]));
+    }
+    for fields in chain.iter().filter(|f| !f[2].is_empty()) {
+        book.set_input(sheet, fields[0].parse().unwrap(), fields[2])
+            .unwrap();
+    }
+    for fields in &chain {
+        let excel = value_of(fields[3]).unwrap();
+        let zcel = book.get(sheet, fields[0].parse().unwrap());
+        assert!(same(&excel, zcel), "{fields:?}: zcel {zcel:?}");
+    }
+    assert!(chain.len() >= 20);
+}

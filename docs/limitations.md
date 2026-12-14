@@ -156,6 +156,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Precision as displayed** is in the engine only: no option turns
+  it on and a file's setting is not read. A number already in a cell
+  is not rounded again when the cell's format changes, until it is
+  typed or calculated again. A formula typed into a General cell
+  takes its format from the cells it reads by zcel's rules, which are
+  not all of Excel's, so its rounding can differ from Excel's there.
 - **R1C1 reference style** is in the engine only: no option turns it
   on, a file's `refMode` is not read, and column headers are letters.
   In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the

@@ -68,6 +68,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Precision as displayed (engine): with the setting on, numbers are
+  stored as their cells' number formats show them, on entry and on
+  calculation, to the same value Excel stores. The option is not
+  offered yet.
 - R1C1 reference style (engine): formulas written and read as
   `R[-1]C`, `R2C3` and `C[1]`, as Excel's `FormulaR1C1` has them. The
   option that shows them is not offered yet.

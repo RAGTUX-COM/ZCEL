@@ -5195,10 +5195,30 @@ need has its API in `zcel_core`, tested without a window.
   are the oracle to reach it by. Done when forecasts, intervals,
   seasonality and statistics for a corpus of series match Excel's to
   nine digits.
-- **S** Precision as displayed: with `fullPrecision="0"`, values are
+- **S** ~~Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
-  Excel's does.
+  Excel's does.~~
+  Done 2026-12-14 in the engine: `Book::set_precision_as_displayed`
+  (`book/precision.rs`) rounds the numbers already typed to their
+  cells' formats, handing back what they were for undo, and from then
+  on typed numbers and formula results (spilled arrays and data table
+  results included) are stored as `NumberFormat::as_displayed`
+  (`format.rs`) gives them: decimals, percent, scaling commas,
+  scientific digits and fractions round, General keeps fifteen
+  digits, dates and text are left alone, and sections are taken by
+  position whatever their conditions, which is what Excel does. Held
+  by `precision_as_displayed_matches_excel` (`tests/excel_calc.rs`):
+  51 formats by 16 numbers, each typed before the setting, typed
+  after it and computed, equal to Excel's stored value to the last
+  bit, and a chain of formulas reading rounded cells
+  (`tools/oracle/windows/make-precision.ps1`). Left: `fullPrecision`
+  read from and written to the file (`zcel_io`, which should call
+  `set_precision_as_displayed` after loading the cells; a file Excel
+  saved already holds rounded values); the option and its warning
+  (interface). Not done: changing a cell's format while the setting is
+  on does not round the number already in it until it is typed or
+  calculated again; what Excel does then is unchecked.
 - **M** ~~R1C1 reference style: formulas written and read in R1C1 form
   (`R[-1]C`, `R2C3`, `C[1]`), the option, and the column headers drawn as
   numbers. The engine part (the text) comes first. Done when every

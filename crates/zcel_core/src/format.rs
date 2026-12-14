@@ -894,6 +894,92 @@ impl NumberFormat {
         rendered
     }
 
+    /// The number a cell stores for `n` under "Set precision as
+    /// displayed": what the format shows, as a number. Decimals, percent
+    /// signs, scaling commas, scientific digits and fractions round it,
+    /// General keeps fifteen digits; text and date formats leave it
+    /// alone, and so does a format without digit placeholders.
+    ///
+    /// As Excel does here, sections are taken by position whatever
+    /// conditions they carry: the first for positive numbers, the second
+    /// (when there is one) for negative ones, the third for zero.
+    pub fn as_displayed(&self, n: f64) -> f64 {
+        // Past fifteen digits there is nothing after the point to round.
+        if !n.is_finite() || n == 0. || n.abs() >= 1e15 {
+            return n;
+        }
+        let numeric: Vec<&Section> = self.0.sections.iter().filter(|s| !s.is_text()).collect();
+        let section = match numeric.as_slice() {
+            [] => return n,
+            [_, negative, ..] if n < 0. => negative,
+            [first, ..] => first,
+        };
+        if section.is_date() {
+            return n;
+        }
+        if section.is_general() {
+            // General shows fifteen digits at most, and those are kept.
+            let shown = round_significant(n.abs(), 15);
+            return if n < 0. { -shown } else { shown };
+        }
+        let tokens = &section.tokens;
+        let digit = |t: &Token| matches!(t, Token::Digit(_));
+        let Some(last) = tokens.iter().rposition(digit) else {
+            return n;
+        };
+        let size = n.abs();
+        let shown = if section.is_fraction() {
+            let slash = tokens.iter().position(|t| *t == Token::Slash).unwrap_or(0);
+            let num_start = (0..slash)
+                .rev()
+                .take_while(|&i| digit(&tokens[i]))
+                .last()
+                .unwrap_or(slash);
+            let whole = if tokens[..num_start].iter().any(digit) {
+                size.floor()
+            } else {
+                0.
+            };
+            let part = size - whole;
+            let (numerator, denominator) = match tokens.get(slash + 1) {
+                Some(Token::Literal(l)) if l.chars().all(|c| c.is_ascii_digit()) => {
+                    let d = l.parse::<u64>().unwrap_or(1).max(1);
+                    ((part * d as f64).round() as u64, d)
+                }
+                _ => {
+                    let places = tokens[slash + 1..].iter().take_while(|t| digit(t)).count();
+                    nearest_fraction(part, 10u64.pow(places.clamp(1, 9) as u32) - 1)
+                }
+            };
+            whole + numerator as f64 / denominator.max(1) as f64
+        } else {
+            let exponent = tokens
+                .iter()
+                .position(|t| matches!(t, Token::Exponent { .. }));
+            let number_end = exponent.unwrap_or(last);
+            let decimals = tokens[..=number_end]
+                .iter()
+                .position(|t| *t == Token::Point)
+                .map_or(0, |p| {
+                    tokens[p + 1..=number_end]
+                        .iter()
+                        .filter(|t| digit(t))
+                        .count()
+                }) as i32;
+            if exponent.is_some() {
+                round_significant(size, decimals + 1)
+            } else {
+                let percents = tokens.iter().filter(|t| **t == Token::Percent).count() as i32;
+                let commas = tokens[number_end + 1..]
+                    .iter()
+                    .take_while(|t| **t == Token::Comma)
+                    .count() as i32;
+                round_decimal(size, decimals + 2 * percents - 3 * commas)
+            }
+        };
+        if n < 0. { -shown } else { shown }
+    }
+
     /// The section a number shows with, the value it shows (negatives are
     /// shown without their sign by the negative section and by sections
     /// whose condition takes negative numbers only) and whether the sign
@@ -1788,6 +1874,74 @@ fn push_literal(out: &mut String, token: &Token) {
         Token::Percent => out.push('%'),
         Token::Comma | Token::Point | Token::Slash | Token::Digit(_) => {}
         _ => {}
+    }
+}
+
+/// The fifteen significant digits of a positive number and the power of
+/// ten of the first.
+fn decimal_digits(n: f64) -> Option<(Vec<u8>, i32)> {
+    let text = format!("{n:.14e}");
+    let (mantissa, exponent) = text.split_once('e')?;
+    let digits = mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .map(|b| b - b'0')
+        .collect();
+    Some((digits, exponent.parse().ok()?))
+}
+
+/// A positive number rounded to `digits` significant digits, halves away
+/// from zero, as its fifteen digits read.
+fn round_significant(n: f64, digits: i32) -> f64 {
+    let Some((mut all, mut exponent)) = decimal_digits(n) else {
+        return n;
+    };
+    if digits > all.len() as i32 {
+        return n;
+    }
+    if digits == all.len() as i32 {
+        // The fifteen digits themselves.
+        return format!("{n:.14e}").parse().unwrap_or(n);
+    }
+    if digits < 0 {
+        return 0.;
+    }
+    let keep = digits as usize;
+    let up = all[keep] >= 5;
+    all.truncate(keep);
+    if up {
+        let mut i = keep;
+        loop {
+            if i == 0 {
+                all.insert(0, 1);
+                exponent += 1;
+                break;
+            }
+            i -= 1;
+            if all[i] == 9 {
+                all[i] = 0;
+            } else {
+                all[i] += 1;
+                break;
+            }
+        }
+    }
+    if all.iter().all(|d| *d == 0) {
+        return 0.;
+    }
+    let text: String = all.iter().map(|d| char::from(b'0' + d)).collect();
+    // The digits as a whole number times a power of ten.
+    format!("{text}e{}", exponent - (all.len() as i32 - 1))
+        .parse()
+        .unwrap_or(n)
+}
+
+/// A positive number rounded to `decimals` places after the point (before
+/// it when negative), halves away from zero, as its fifteen digits read.
+fn round_decimal(n: f64, decimals: i32) -> f64 {
+    match decimal_digits(n) {
+        Some((_, exponent)) => round_significant(n, exponent + 1 + decimals),
+        None => n,
     }
 }
 

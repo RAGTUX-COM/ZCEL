@@ -14,6 +14,7 @@ use crate::{
 };
 use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
+mod precision;
 mod protection;
 mod r1c1;
 mod rich;
@@ -553,6 +554,9 @@ pub struct Book {
     settings: calc::CalcSettings,
     /// How formulas are shown and typed: `B2` or `R2C2`.
     ref_style: crate::RefStyle,
+    /// Numbers are stored as their cells' formats show them: Excel's
+    /// "Set precision as displayed" (see `precision.rs`).
+    precision_as_displayed: bool,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
@@ -620,6 +624,7 @@ impl Book {
             calc: calc::Calc::default(),
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
+            precision_as_displayed: false,
             active_sheet: None,
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
@@ -1513,6 +1518,9 @@ impl Book {
                 implicit,
             };
             grid.cells.insert(addr.at, cell);
+        }
+        if self.precision_as_displayed {
+            self.store_as_displayed(addr);
         }
     }
 

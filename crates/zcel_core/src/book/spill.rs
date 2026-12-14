@@ -212,6 +212,7 @@ impl Book {
         value: CellValue,
         spill: Option<Spilled>,
     ) -> CellValue {
+        let (value, spill) = self.results_as_displayed(anchor, value, spill);
         if let Some((rows, cols)) = self.cell(anchor).and_then(|c| c.formula()?.fixed()) {
             return self.place_fixed(anchor, value, spill, rows, cols);
         }
