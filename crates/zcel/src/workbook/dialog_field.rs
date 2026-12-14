@@ -55,6 +55,7 @@ impl Workbook {
         text: &str,
         secret: bool,
         active: bool,
+        tall: bool,
         window: &Window,
         cx: &mut Context<Self>,
         enter: Press,
@@ -74,7 +75,8 @@ impl Workbook {
             .w_full()
             .h_full()
             .flex()
-            .items_center()
+            .when(!tall, |d| d.items_center())
+            .when(tall, |d| d.items_start().pt_0p5())
             .child(content)
             .on_mouse_down(
                 MouseButton::Left,
@@ -111,11 +113,45 @@ impl Workbook {
     ) -> Stateful<Div> {
         let enter: Press = Rc::new(enter);
         let active = current && self.focus_of(target).is_focused(window);
-        let el = self.dialog_field_text(target, text, secret, active, window, cx, enter.clone());
+        let el = self.dialog_field_text(
+            target,
+            text,
+            secret,
+            active,
+            false,
+            window,
+            cx,
+            enter.clone(),
+        );
         let el = dialog::field(el, name, text, secret, active, cx, move |this, w, cx| {
             enter(this, w, cx)
         });
         controls::text_field(el, active, false)
+    }
+
+    /// A text field `height` high, where Excel has a box of several
+    /// lines: a message. zcel's holds one line, at its top.
+    #[track_caller]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn dialog_text_box(
+        &self,
+        target: TextTarget,
+        name: &str,
+        text: &str,
+        current: bool,
+        height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+        enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+    ) -> Stateful<Div> {
+        let enter: Press = Rc::new(enter);
+        let active = current && self.focus_of(target).is_focused(window);
+        let el =
+            self.dialog_field_text(target, text, false, active, true, window, cx, enter.clone());
+        let el = dialog::field(el, name, text, false, active, cx, move |this, w, cx| {
+            enter(this, w, cx)
+        });
+        controls::text_field(el, active, false).h(px(height))
     }
 
     /// A spin box of the dialog that holds `target` (see
@@ -137,8 +173,16 @@ impl Workbook {
     ) -> Stateful<Div> {
         let enter: Press = Rc::new(enter);
         let active = current && self.focus_of(target).is_focused(window);
-        let content =
-            self.dialog_field_text(target, text, false, active, window, cx, enter.clone());
+        let content = self.dialog_field_text(
+            target,
+            text,
+            false,
+            active,
+            false,
+            window,
+            cx,
+            enter.clone(),
+        );
         widgets::spin(
             name,
             text,

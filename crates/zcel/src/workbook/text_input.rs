@@ -213,7 +213,7 @@ impl Workbook {
             TextTarget::Find(field) => Some(self.find.buffer_ref(field)),
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
             TextTarget::Note => Some(&self.notes.text),
-            TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::Validation => self.validation.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::FormatCells => self
                 .format_cells
                 .dialog
@@ -267,8 +267,8 @@ impl Workbook {
             TextTarget::Link(field) => f(self.links.buffer(field)),
             TextTarget::Note => f(&mut self.notes.text),
             TextTarget::Validation => {
-                if let Some(d) = &mut self.validation.dialog {
-                    f(d.buffer());
+                if let Some(b) = self.validation.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
                 }
             }
             TextTarget::FormatCells => {

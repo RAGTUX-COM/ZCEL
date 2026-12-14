@@ -17,9 +17,10 @@ use zcel_core::{
 };
 
 use super::dialog;
+use super::dialog_field::error_line;
 use super::document::Notice;
-use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Workbook, colors};
+use super::text_input::TextTarget;
+use super::{CONTEXT, Cancel, Confirm, MoveDown, MoveUp, Workbook, colors, controls, widgets};
 use crate::state::{AlertChoice, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -34,9 +35,15 @@ actions!(
     ]
 );
 
-const DIALOG_W: f32 = 520.;
-const LABEL_W: f32 = 76.;
-const FIELD_H: f32 = tokens::CONTROL_H;
+/// Excel's dialog is 425 wide with its frame; its page 239 high.
+const DIALOG_W: f32 = 425.;
+const PAGE_H: f32 = 239.;
+/// The Allow, Data and Style combo boxes, the fields under them, and the
+/// boxes of the two messages, as Excel sizes them.
+const COMBO_W: f32 = 148.;
+const CRITERIA_W: f32 = 264.;
+const STYLE_W: f32 = 159.;
+const MESSAGE_H: f32 = 91.;
 const DIALOG_CONTEXT: &str = "ValidationDialog";
 const LIST_CONTEXT: &str = "ValidationList";
 const LIST_ITEM_H: f32 = 22.;
@@ -45,6 +52,26 @@ const LIST_MIN_W: f32 = 160.;
 /// Side of the dropdown button beside a list cell.
 const ARROW_W: f32 = 16.;
 const MESSAGE_W: f32 = 220.;
+
+/// A page of the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Settings,
+    InputMessage,
+    ErrorAlert,
+}
+
+impl Page {
+    const ALL: [Self; 3] = [Self::Settings, Self::InputMessage, Self::ErrorAlert];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Settings => "Settings",
+            Self::InputMessage => "Input Message",
+            Self::ErrorAlert => "Error Alert",
+        }
+    }
+}
 
 /// A text field of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,9 +95,11 @@ impl Field {
 pub(super) struct Dialog {
     sheet: SheetId,
     selection: CellRange,
+    tab: Page,
     kind: ValidationKind,
     op: ValidationOp,
     texts: [TextBuffer; 6],
+    /// The field typing goes to, while its page shows it.
     field: Field,
     ignore_blank: bool,
     in_cell_dropdown: bool,
@@ -105,6 +134,7 @@ impl Dialog {
         let mut dialog = Self {
             sheet,
             selection,
+            tab: Page::Settings,
             kind: v.kind,
             op: v.op,
             texts,
@@ -116,25 +146,40 @@ impl Dialog {
             style: v.error_style,
             error: None,
         };
-        dialog.field = dialog.fields()[0];
+        dialog.field = dialog.fields().first().copied().unwrap_or(Field::First);
         dialog
+    }
+
+    /// Turns to the page `tab`; its first field is the current one.
+    fn show(&mut self, tab: Page) {
+        self.tab = tab;
+        if let Some(first) = self.fields().first() {
+            self.field = *first;
+        }
+    }
+
+    /// The field typing goes to: the current one, while it is shown.
+    fn typing(&self) -> Option<Field> {
+        self.fields().contains(&self.field).then_some(self.field)
     }
 
     fn text(&self, field: Field) -> &str {
         self.texts[field.index()].text()
     }
 
-    pub(super) fn buffer(&mut self) -> &mut TextBuffer {
-        &mut self.texts[self.field.index()]
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        let field = self.typing()?;
+        Some(&mut self.texts[field.index()])
     }
 
-    pub(super) fn buffer_ref(&self) -> &TextBuffer {
-        &self.texts[self.field.index()]
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        let field = self.typing()?;
+        Some(&self.texts[field.index()])
     }
 
-    /// The fields shown for the rule's kind and operator, in order.
-    fn fields(&self) -> Vec<Field> {
-        let mut out = Vec::with_capacity(6);
+    /// The fields of the Settings page for the rule's kind and operator.
+    fn criteria(&self) -> Vec<Field> {
+        let mut out = Vec::with_capacity(2);
         if self.kind.uses_operator()
             || matches!(self.kind, ValidationKind::List | ValidationKind::Custom)
         {
@@ -143,37 +188,58 @@ impl Dialog {
         if self.kind.uses_operator() && self.op.is_range() {
             out.push(Field::Second);
         }
-        out.extend([
-            Field::InputTitle,
-            Field::InputMessage,
-            Field::ErrorTitle,
-            Field::ErrorMessage,
-        ]);
         out
     }
 
-    /// A field's label, and its name in error messages.
+    /// The fields of the page shown, in order.
+    fn fields(&self) -> Vec<Field> {
+        match self.tab {
+            Page::Settings => self.criteria(),
+            Page::InputMessage => vec![Field::InputTitle, Field::InputMessage],
+            Page::ErrorAlert => vec![Field::ErrorTitle, Field::ErrorMessage],
+        }
+    }
+
+    /// A field's label as Excel writes it, `&` before its access key,
+    /// and its name in error messages.
     fn label(&self, field: Field) -> (&'static str, &'static str) {
+        use ValidationKind::{Custom, Date, List, TextLength, Time};
+        use ValidationOp::{
+            Between, Equal, Greater, GreaterOrEqual, Less, LessOrEqual, NotBetween, NotEqual,
+        };
         match field {
             Field::First => match (self.kind, self.op) {
-                (ValidationKind::List, _) => ("Source", "source"),
-                (ValidationKind::Custom, _) => ("Formula", "formula"),
-                (_, ValidationOp::Between | ValidationOp::NotBetween) => ("Minimum", "minimum"),
-                (_, ValidationOp::Equal | ValidationOp::NotEqual) => ("Value", "value"),
-                (_, ValidationOp::Greater | ValidationOp::GreaterOrEqual) => ("Minimum", "minimum"),
-                (_, ValidationOp::Less | ValidationOp::LessOrEqual) => ("Maximum", "maximum"),
+                (List, _) => ("&Source:", "source"),
+                (Custom, _) => ("&Formula:", "formula"),
+                (Date, Equal | NotEqual) => ("Da&te:", "date"),
+                (Date, Less | LessOrEqual) => ("E&nd date:", "end date"),
+                (Date, _) => ("&Start date:", "start date"),
+                (Time, Equal | NotEqual) => ("&Time:", "time"),
+                (Time, Less | LessOrEqual) => ("E&nd time:", "end time"),
+                (Time, _) => ("&Start time:", "start time"),
+                (TextLength, Equal | NotEqual) => ("&Length:", "length"),
+                (_, Between | NotBetween | Greater | GreaterOrEqual) => ("&Minimum:", "minimum"),
+                (_, Equal | NotEqual) => ("&Value:", "value"),
+                (_, Less | LessOrEqual) => ("Ma&ximum:", "maximum"),
             },
-            Field::Second => ("Maximum", "maximum"),
-            Field::InputTitle | Field::ErrorTitle => ("Title", "title"),
-            Field::InputMessage | Field::ErrorMessage => ("Message", "message"),
+            Field::Second => match self.kind {
+                Date => ("E&nd date:", "end date"),
+                Time => ("E&nd time:", "end time"),
+                _ => ("Ma&ximum:", "maximum"),
+            },
+            Field::InputTitle | Field::ErrorTitle => ("&Title:", "title"),
+            Field::InputMessage => ("&Input message:", "message"),
+            Field::ErrorMessage => ("&Error message:", "message"),
         }
     }
 
     fn set_kind(&mut self, kind: ValidationKind) {
         self.kind = kind;
         self.error = None;
-        if !self.fields().contains(&self.field) {
-            self.field = self.fields()[0];
+        if let Some(first) = self.fields().first()
+            && !self.fields().contains(&self.field)
+        {
+            self.field = *first;
         }
     }
 
@@ -187,7 +253,7 @@ impl Dialog {
 
     /// The rule the dialog describes, or why it is not one.
     fn validation(&self, state: &GridState) -> Result<DataValidation, String> {
-        let shown = self.fields();
+        let shown = self.criteria();
         let formula = |field: Field| -> Result<String, String> {
             if !shown.contains(&field) {
                 return Ok(String::new());
@@ -381,114 +447,47 @@ impl Workbook {
             self.validation.dialog = None;
             return None;
         }
-        let dialog = self.validation.dialog.as_ref()?;
-        let focused = self.validation.dialog_focus.is_focused(window);
-        let kind = dialog.kind;
-
-        let section = |title: &'static str| {
-            div()
-                .mt_2()
-                .pb_1()
-                .border_b_1()
-                .border_color(colors::stroke1())
-                .semibold()
-                .child(title)
+        let d = self.validation.dialog.as_ref()?;
+        let tabs = Page::ALL.map(|page| {
+            widgets::tab(page.label(), page == d.tab, cx, move |this, _, cx| {
+                this.edit_validation_dialog(cx, |d| d.show(page));
+            })
+        });
+        let strip = widgets::tabs("Data Validation", tabs);
+        let body = match d.tab {
+            Page::Settings => self.dv_settings_page(d, window, cx),
+            Page::InputMessage => self.dv_input_page(d, window, cx),
+            Page::ErrorAlert => self.dv_error_page(d, window, cx),
         };
-        let kinds = ValidationKind::ALL
-            .map(|k| Self::dv_choice(k.label(), k == kind, cx, move |d| d.set_kind(k)));
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(section("Settings"))
-            .child(Self::dv_row("Allow").child(dialog::group("Allow", kinds).flex_wrap()));
-        if kind.uses_operator() {
-            let ops = ValidationOp::ALL
-                .map(|op| Self::dv_choice(op.label(), op == dialog.op, cx, move |d| d.set_op(op)));
-            body = body.child(Self::dv_row("Data").child(dialog::group("Data", ops).flex_wrap()));
-        }
-        for field in [Field::First, Field::Second] {
-            if dialog.fields().contains(&field) {
-                body = body.child(self.dv_field_row(dialog, field, focused, window, cx));
-            }
-        }
-        let mut checks = div().flex().gap_3().child(Self::dv_checkbox(
-            "Ignore blank",
-            dialog.ignore_blank,
-            cx,
-            |d| d.ignore_blank ^= true,
-        ));
-        if kind == ValidationKind::List {
-            checks = checks.child(Self::dv_checkbox(
-                "In-cell dropdown",
-                dialog.in_cell_dropdown,
-                cx,
-                |d| d.in_cell_dropdown ^= true,
-            ));
-        }
-        body = body
-            .child(Self::dv_row("").child(checks))
-            .child(section("Input message"))
-            .child(Self::dv_row("").child(Self::dv_checkbox(
-                "Show input message when the cell is selected",
-                dialog.show_input,
-                cx,
-                |d| d.show_input ^= true,
-            )))
-            .child(self.dv_field_row(dialog, Field::InputTitle, focused, window, cx))
-            .child(self.dv_field_row(dialog, Field::InputMessage, focused, window, cx))
-            .child(section("Error alert"))
-            .child(Self::dv_row("").child(Self::dv_checkbox(
-                "Show an alert after invalid data is entered",
-                dialog.show_error,
-                cx,
-                |d| d.show_error ^= true,
-            )));
-        let styles = ErrorStyle::ALL
-            .map(|s| Self::dv_choice(s.label(), s == dialog.style, cx, move |d| d.style = s));
-        body = body
-            .child(Self::dv_row("Style").child(dialog::group("Style", styles)))
-            .child(self.dv_field_row(dialog, Field::ErrorTitle, focused, window, cx))
-            .child(self.dv_field_row(dialog, Field::ErrorMessage, focused, window, cx))
-            .children(dialog.error.clone().map(|e| {
-                div()
-                    .mt_1()
-                    .text_color(colors::danger_fg())
-                    .child(SharedString::from(e))
-            }));
+        let error = d.error.clone();
 
         let sheet = self.state.sheet();
         let selection = self.state.selection();
         let system = self.state.book.date_system();
         let locale = self.state.formula_locale();
+        let clear = dialog::button("&Clear All", cx, move |this, _, cx| {
+            this.edit_validation_dialog(cx, |d| {
+                let tab = d.tab;
+                *d = Dialog::new(
+                    DataValidation::new(ValidationKind::Any),
+                    sheet,
+                    selection,
+                    system,
+                    locale,
+                );
+                d.show(tab);
+            });
+        });
+        // Clear All stands at the left, apart from OK and Cancel.
         let buttons = div()
-            .mt_3()
             .flex()
+            .items_end()
             .justify_between()
-            .child(Self::dv_button("Clear All", cx, move |this, _, cx| {
-                this.edit_validation_dialog(cx, |d| {
-                    *d = Dialog::new(
-                        DataValidation::new(ValidationKind::Any),
-                        sheet,
-                        selection,
-                        system,
-                        locale,
-                    );
-                });
-            }))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        dialog::default_button("OK", cx, Self::apply_validation)
-                            .min_w(px(super::controls::BUTTON_W)),
-                    )
-                    .child(
-                        Self::dv_button("Cancel", cx, Self::close_validation)
-                            .min_w(px(super::controls::BUTTON_W)),
-                    ),
-            );
+            .child(clear.min_w(px(controls::BUTTON_W)))
+            .child(dialog::buttons([
+                dialog::default_button("OK", cx, Self::apply_validation),
+                dialog::button("Cancel", cx, Self::close_validation),
+            ]));
 
         let panel = self.text_keys(
             dialog::panel(
@@ -500,7 +499,9 @@ impl Workbook {
             )
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.validation.dialog_focus)
-            .child(body)
+            .child(strip)
+            .child(widgets::page().h(px(PAGE_H)).p_2p5().child(body))
+            .children(error_line(error.as_deref()))
             .child(buttons)
             .on_mouse_down(
                 MouseButton::Left,
@@ -519,112 +520,201 @@ impl Workbook {
             TextTarget::Validation,
             cx,
         );
-        Some(Self::dv_backdrop(cx, |_, _, _| {}).child(panel))
+        Some(dialog::backdrop(cx, |_, _, _| {}).child(panel))
     }
 
-    fn dv_backdrop(
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> Div {
-        dialog::backdrop(cx, on_click)
+    /// The Settings page: what is allowed, how it is compared, and the
+    /// one or two values it is compared with.
+    fn dv_settings_page(&self, d: &Dialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let kind = d.kind;
+        let kinds = ValidationKind::ALL.map(|k| SharedString::new_static(k.label()));
+        // A label is made before its control, which takes its access key.
+        let allow_label = dialog::label("&Allow:");
+        let allow = widgets::combo(
+            "Allow",
+            &kinds,
+            ValidationKind::ALL.iter().position(|k| *k == kind),
+            &[],
+            COMBO_W,
+            cx,
+            |this, at, _, cx| {
+                this.edit_validation_dialog(cx, |d| d.set_kind(ValidationKind::ALL[at]));
+            },
+        );
+        let allow = column().child(allow_label).child(allow);
+        let data = if kind.uses_operator() {
+            let ops = ValidationOp::ALL.map(|op| SharedString::new_static(op.label()));
+            let label = dialog::label("&Data:");
+            let combo = widgets::combo(
+                "Data",
+                &ops,
+                ValidationOp::ALL.iter().position(|op| *op == d.op),
+                &[],
+                COMBO_W,
+                cx,
+                |this, at, _, cx| {
+                    this.edit_validation_dialog(cx, |d| d.set_op(ValidationOp::ALL[at]));
+                },
+            );
+            column().child(label).child(combo)
+        } else {
+            column()
+                .child(widgets::disabled_label("&Data:"))
+                .child(widgets::disabled_combo(
+                    "Data",
+                    ValidationOp::Between.label(),
+                    COMBO_W,
+                ))
+        };
+        // The boxes stand beside the combo boxes, the first level with
+        // Allow.
+        let blank = if kind == ValidationKind::Any {
+            dialog::disabled_checkbox("Ignore &blank", d.ignore_blank)
+        } else {
+            Self::dv_checkbox("Ignore &blank", d.ignore_blank, cx, |d| {
+                d.ignore_blank ^= true
+            })
+        };
+        let dropdown = (kind == ValidationKind::List).then(|| {
+            Self::dv_checkbox("&In-cell dropdown", d.in_cell_dropdown, cx, |d| {
+                d.in_cell_dropdown ^= true
+            })
+        });
+        let boxes = column()
+            .pt(px(controls::LIST_ROW_H + 2.))
+            .gap_1()
+            .child(blank)
+            .children(dropdown);
+        let mut fields = column().gap_1();
+        for field in d.criteria() {
+            let label = d.label(field).0;
+            fields = fields.child(
+                column()
+                    .child(dialog::label(label))
+                    .child(self.dv_field(d, field, window, cx).w(px(CRITERIA_W))),
+            );
+        }
+        column()
+            .h_full()
+            .gap_1()
+            .child("Validation criteria")
+            .child(
+                column()
+                    .pl_2p5()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2p5()
+                            .child(column().gap_1().child(allow).child(data))
+                            .child(boxes),
+                    )
+                    .child(fields),
+            )
+            .child(div().flex_1())
+            .child(dialog::disabled_checkbox(
+                "A&pply these changes to all other cells with the same settings",
+                false,
+            ))
     }
 
-    fn dv_row(label: &'static str) -> Div {
-        div().min_h(px(FIELD_H)).flex().items_center().child(
-            div()
-                .w(px(LABEL_W))
-                .flex_none()
-                .text_color(colors::fg3())
-                .child(label),
-        )
+    /// The Input Message page.
+    fn dv_input_page(&self, d: &Dialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        column()
+            .gap_1p5()
+            .child(Self::dv_checkbox(
+                "&Show input message when cell is selected",
+                d.show_input,
+                cx,
+                |d| d.show_input ^= true,
+            ))
+            .child("When cell is selected, show this input message:")
+            .child(
+                column()
+                    .pl_2p5()
+                    .gap_1()
+                    .child(
+                        column()
+                            .child(dialog::label(d.label(Field::InputTitle).0))
+                            .child(self.dv_field(d, Field::InputTitle, window, cx)),
+                    )
+                    .child(
+                        column()
+                            .child(dialog::label(d.label(Field::InputMessage).0))
+                            .child(self.dv_field(d, Field::InputMessage, window, cx)),
+                    ),
+            )
     }
 
-    fn dv_field_row(
+    /// The Error Alert page.
+    fn dv_error_page(&self, d: &Dialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let styles = ErrorStyle::ALL.map(|s| SharedString::new_static(s.label()));
+        let style_label = dialog::label("St&yle:");
+        let style = widgets::combo(
+            "Style",
+            &styles,
+            ErrorStyle::ALL.iter().position(|s| *s == d.style),
+            &[],
+            STYLE_W,
+            cx,
+            |this, at, _, cx| {
+                this.edit_validation_dialog(cx, |d| d.style = ErrorStyle::ALL[at]);
+            },
+        );
+        column()
+            .gap_1p5()
+            .child(Self::dv_checkbox(
+                "&Show error alert after invalid data is entered",
+                d.show_error,
+                cx,
+                |d| d.show_error ^= true,
+            ))
+            .child("When user enters invalid data, show this error alert:")
+            .child(
+                div()
+                    .pl_2p5()
+                    .flex()
+                    .gap_2p5()
+                    .child(column().child(style_label).child(style))
+                    .child(
+                        column()
+                            .flex_1()
+                            .gap_1()
+                            .child(
+                                column()
+                                    .child(dialog::label(d.label(Field::ErrorTitle).0))
+                                    .child(self.dv_field(d, Field::ErrorTitle, window, cx)),
+                            )
+                            .child(
+                                column()
+                                    .child(dialog::label(d.label(Field::ErrorMessage).0))
+                                    .child(self.dv_field(d, Field::ErrorMessage, window, cx)),
+                            ),
+                    ),
+            )
+    }
+
+    /// The text field `field`, named by its label; the two messages are
+    /// boxes as high as Excel's.
+    fn dv_field(
         &self,
-        dialog: &Dialog,
+        d: &Dialog,
         field: Field,
-        focused: bool,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let active = focused && dialog.field == field;
-        let buffer = &dialog.texts[field.index()];
-        let content = if active {
-            self.text_view(Surface::Field(TextTarget::Validation), LINE_H, window, cx)
-        } else {
-            div()
-                .whitespace_nowrap()
-                .child(SharedString::from(buffer.text().to_owned()))
-        };
-        let input = div()
-            .flex_1()
-            .h(px(FIELD_H - 4.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.validation.dialog_focus, cx);
-                    let same = this
-                        .validation
-                        .dialog
-                        .as_ref()
-                        .is_some_and(|d| d.field == field);
-                    if same {
-                        this.text_mouse_down(
-                            Surface::Field(TextTarget::Validation),
-                            event,
-                            window,
-                            cx,
-                        );
-                    } else {
-                        this.edit_validation_dialog(cx, |d| d.field = field);
-                    }
-                }),
-            );
-        let label = dialog.label(field).0;
-        // The input and error messages' rows share their labels.
-        let name = match field {
-            Field::InputTitle => "Input title",
-            Field::InputMessage => "Input message",
-            Field::ErrorTitle => "Error title",
-            Field::ErrorMessage => "Error message",
-            _ => label,
-        };
-        let input = dialog::field(
-            input,
-            name,
-            buffer.text(),
-            false,
-            active,
-            cx,
-            move |this, _, cx| this.edit_validation_dialog(cx, |d| d.field = field),
-        );
-        Self::dv_row(label).child(input)
-    }
-
-    /// One of a set of options, highlighted when chosen.
-    #[track_caller]
-    fn dv_choice(
-        label: &'static str,
-        chosen: bool,
-        cx: &mut Context<Self>,
-        pick: impl Fn(&mut Dialog) + 'static,
     ) -> Stateful<Div> {
-        dialog::choice(label, chosen, cx, move |this, _, cx| {
-            this.edit_validation_dialog(cx, &pick);
-        })
+        let name = d.label(field).0.replace('&', "");
+        let text = d.text(field);
+        let current = d.typing() == Some(field);
+        let enter = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            this.edit_validation_dialog(cx, |d| d.field = field);
+        };
+        let target = TextTarget::Validation;
+        if matches!(field, Field::InputMessage | Field::ErrorMessage) {
+            self.dialog_text_box(target, &name, text, current, MESSAGE_H, window, cx, enter)
+        } else {
+            self.dialog_field(target, &name, text, current, false, window, cx, enter)
+        }
     }
 
     #[track_caller]
@@ -637,15 +727,6 @@ impl Workbook {
         dialog::checkbox(label, checked, cx, move |this, _, cx| {
             this.edit_validation_dialog(cx, &toggle);
         })
-    }
-
-    #[track_caller]
-    fn dv_button(
-        label: &'static str,
-        cx: &mut Context<Self>,
-        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> Stateful<Div> {
-        dialog::button(label, cx, press)
     }
 
     // ---- The alert -----------------------------------------------------------
@@ -852,7 +933,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(Self::dv_backdrop(cx, Self::close_validation_list))
+                .child(dialog::backdrop(cx, Self::close_validation_list))
                 .child(panel),
         )
     }
@@ -989,6 +1070,11 @@ impl Workbook {
     }
 }
 
+/// Things one under another: a label over its control.
+fn column() -> Div {
+    div().flex().flex_col().gap_0p5()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1040,5 +1126,200 @@ mod tests {
         state.set_formula_locale(FormulaLocale::EnUs);
         let dialog = open(&state, DataValidation::list(&["a", "b"]));
         assert_eq!(dialog.text(Field::First), "a,b");
+    }
+
+    mod dialog_tests {
+        use gpui::accesskit::Role;
+        use gpui::{Entity, TestAppContext, VisualTestContext};
+        use zcel_core::Book;
+
+        use super::super::*;
+        use crate::workbook::a11y_shell::{Access, seen};
+        use crate::workbook::key_bindings;
+
+        fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
+            cx.update(|cx| cx.bind_keys(key_bindings()));
+            let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+            vcx.update(|window, cx| {
+                let focus = wb.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            });
+            vcx.dispatch_action(ValidateData);
+            vcx.run_until_parked();
+            (wb, vcx)
+        }
+
+        fn of(role: Role, name: &str) -> Access {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        }
+
+        fn has(role: Role, name: &str) -> bool {
+            seen::last_frame()
+                .into_iter()
+                .any(|a| a.role == role && a.label == name)
+        }
+
+        fn current() -> String {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.current)
+                .map(|a| a.label.to_string())
+                .unwrap_or_default()
+        }
+
+        fn keys(vcx: &mut VisualTestContext, keys: &str) {
+            vcx.simulate_keystrokes(keys);
+            vcx.run_until_parked();
+        }
+
+        #[gpui::test]
+        fn the_settings_page_is_excels_and_follows_what_is_allowed(cx: &mut TestAppContext) {
+            let (_wb, vcx) = open(cx);
+            // Three pages on a tab strip, Settings shown.
+            of(Role::TabList, "Data Validation");
+            assert_eq!(of(Role::Tab, "Settings").selected, Some(true));
+            assert_eq!(of(Role::Tab, "Input Message").selected, Some(false));
+            assert_eq!(of(Role::Tab, "Error Alert").selected, Some(false));
+            // Any value: Data, Ignore blank and Apply are there, greyed.
+            let allow = of(Role::ComboBox, "Allow");
+            assert_eq!(allow.value.as_deref(), Some("Any value"));
+            assert_eq!(allow.shortcut.as_deref(), Some("Alt+A"));
+            assert!(of(Role::ComboBox, "Data").disabled);
+            assert!(of(Role::CheckBox, "Ignore blank").disabled);
+            let apply = "Apply these changes to all other cells with the same settings";
+            assert!(of(Role::CheckBox, apply).disabled);
+            assert!(!has(Role::TextInput, "Minimum"));
+            // Alt+A goes to Allow; Down steps it to Whole number, and the
+            // operator and its two fields come.
+            keys(vcx, "alt-a down");
+            assert_eq!(
+                of(Role::ComboBox, "Allow").value.as_deref(),
+                Some("Whole number")
+            );
+            let data = of(Role::ComboBox, "Data");
+            assert!(!data.disabled);
+            assert_eq!(data.value.as_deref(), Some("between"));
+            assert_eq!(data.shortcut.as_deref(), Some("Alt+D"));
+            assert_eq!(
+                of(Role::TextInput, "Minimum").shortcut.as_deref(),
+                Some("Alt+M")
+            );
+            assert_eq!(
+                of(Role::TextInput, "Maximum").shortcut.as_deref(),
+                Some("Alt+X")
+            );
+            assert!(!of(Role::CheckBox, "Ignore blank").disabled);
+            // "equal to" needs one value.
+            keys(vcx, "alt-d down down");
+            assert_eq!(
+                of(Role::ComboBox, "Data").value.as_deref(),
+                Some("equal to")
+            );
+            assert!(has(Role::TextInput, "Value") && !has(Role::TextInput, "Maximum"));
+            // List: a source, and the dropdown box.
+            keys(vcx, "alt-a down down");
+            assert_eq!(of(Role::ComboBox, "Allow").value.as_deref(), Some("List"));
+            assert!(of(Role::ComboBox, "Data").disabled);
+            assert!(has(Role::TextInput, "Source"));
+            assert!(has(Role::CheckBox, "In-cell dropdown"));
+            // Date and Time name their fields as Excel does; the operator
+            // stays as it was chosen.
+            keys(vcx, "down");
+            assert!(has(Role::TextInput, "Date") && !has(Role::TextInput, "End date"));
+            keys(vcx, "alt-d up up");
+            assert!(has(Role::TextInput, "Start date") && has(Role::TextInput, "End date"));
+            keys(vcx, "alt-a down");
+            assert!(has(Role::TextInput, "Start time") && has(Role::TextInput, "End time"));
+        }
+
+        #[gpui::test]
+        fn a_rule_typed_across_the_pages_is_set_by_ok(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx);
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| d.set_kind(ValidationKind::WholeNumber));
+            });
+            vcx.run_until_parked();
+            // The first field has the caret; Tab goes on to the second.
+            assert_eq!(current(), "Minimum");
+            vcx.simulate_input("1");
+            keys(vcx, "tab");
+            assert_eq!(current(), "Maximum");
+            vcx.simulate_input("9");
+            // The Input Message page: its box and two fields.
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| d.show(Page::InputMessage));
+            });
+            vcx.run_until_parked();
+            assert!(has(
+                Role::CheckBox,
+                "Show input message when cell is selected"
+            ));
+            assert!(!has(Role::TextInput, "Minimum"));
+            assert_eq!(current(), "Title");
+            vcx.simulate_input("Digits");
+            keys(vcx, "alt-i");
+            assert_eq!(current(), "Input message");
+            vcx.simulate_input("One to nine");
+            // The Error Alert page: the style is a combo box.
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| d.show(Page::ErrorAlert));
+            });
+            vcx.run_until_parked();
+            assert!(has(
+                Role::CheckBox,
+                "Show error alert after invalid data is entered"
+            ));
+            let style = of(Role::ComboBox, "Style");
+            assert_eq!(style.value.as_deref(), Some("Stop"));
+            assert_eq!(style.shortcut.as_deref(), Some("Alt+Y"));
+            keys(vcx, "alt-y down");
+            assert_eq!(
+                of(Role::ComboBox, "Style").value.as_deref(),
+                Some("Warning")
+            );
+            keys(vcx, "alt-e");
+            vcx.simulate_input("No");
+            wb.update_in(vcx, |wb, window, cx| wb.apply_validation(window, cx));
+            vcx.run_until_parked();
+            let v = wb.read_with(vcx, |wb, _| wb.state.active_validation().unwrap());
+            assert_eq!(v.kind, ValidationKind::WholeNumber);
+            assert_eq!((v.formula1.as_str(), v.formula2.as_str()), ("1", "9"));
+            assert_eq!(v.input_title, "Digits");
+            assert_eq!(v.input_message, "One to nine");
+            assert_eq!(v.error_style, ErrorStyle::Warning);
+            assert_eq!(v.error_message, "No");
+        }
+
+        #[gpui::test]
+        fn typing_goes_nowhere_while_the_page_has_no_field(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx);
+            // Any value has no field on the Settings page: what is typed
+            // is not kept in one that is not shown.
+            vcx.simulate_input("stray");
+            let texts = wb.read_with(vcx, |wb, _| {
+                let d = wb.validation.dialog.as_ref().unwrap();
+                d.texts
+                    .iter()
+                    .map(|t| t.text().to_owned())
+                    .collect::<Vec<_>>()
+            });
+            assert!(texts.iter().all(String::is_empty), "{texts:?}");
+            // Clear All keeps the page and empties the rule.
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| {
+                    d.set_kind(ValidationKind::List);
+                    d.show(Page::ErrorAlert);
+                });
+            });
+            keys(vcx, "alt-c");
+            let (kind, tab) = wb.read_with(vcx, |wb, _| {
+                let d = wb.validation.dialog.as_ref().unwrap();
+                (d.kind, d.tab)
+            });
+            assert_eq!((kind, tab), (ValidationKind::Any, Page::ErrorAlert));
+        }
     }
 }
