@@ -5716,11 +5716,18 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   and Settings dialogs and their tests in `workbook/outline.rs`. Hide and
   Unhide keep the marks up where lines are grouped. Left: the outline's
   automatic styles (`docs/limitations.md`).
-- **M** Subtotal: at each change in a column, a function over chosen
+- **M** ~~Subtotal: at each change in a column, a function over chosen
   columns as SUBTOTAL rows, a grand total, the outline, replacing
   current subtotals, page breaks between groups, summary below or
   above; Remove All. Done when `Range.Subtotal` and `RemoveSubtotal`
-  give the same cells, formulas and outline.
+  give the same cells, formulas and outline.~~ Done 2026-12-14:
+  `zcel_core/src/book/subtotal.rs` plans the edits, held by 80 cases run
+  in Excel (`tests/fixtures/subtotal.txt`, recorded by
+  `tools/oracle/windows/data-tools.ps1`), and `book/batch.rs` makes them
+  as one step, all or none. The dialog is `workbook/subtotal.rs`, its
+  step in the grid `state/data_tools.rs`. Left: a long list with many
+  groups is slow, since each row goes in by itself
+  (`docs/limitations.md`).
 - **M** Advanced Filter, with Clear and Reapply: a criteria range (the
   database functions' rules, `formula/eval/criteria.rs`, computed
   criteria included), in place or copied to another range, unique

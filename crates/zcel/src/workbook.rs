@@ -306,6 +306,7 @@ mod sparkline_edit;
 mod split;
 mod status;
 mod styling;
+mod subtotal;
 mod system;
 #[cfg(target_os = "windows")]
 mod system_menu;

@@ -307,9 +307,10 @@ pub const DATA: Tab = Tab {
                     "Subtotal",
                     "B",
                     fluent("autosum"),
-                    Run::Missing,
+                    act!(ra::SubtotalDialog),
                 )
-                .missing(),
+                .with(st::list_tool)
+                .says("Total the rows of a list at each change in a column."),
                 button(
                     "data.outline.show_detail",
                     "Show Detail",

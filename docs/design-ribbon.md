@@ -1565,7 +1565,7 @@ KeyTip A.
 | 28 |  | Forecast Sheet | button | large | A, F C | missing | left out | `data_trending` 32/16 |
 | 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
 | 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
-| 31 |  | Subtotal | button | large | A, B | missing | disabled | `autosum` 24→32/16 |
+| 31 |  | Subtotal | button | large | A, B | `subtotal::SubtotalDialog` | yes | `autosum` 24→32/16 |
 | 32 |  | Show Detail | button | small | A, J | `outline::ShowDetail` | yes | `add_square` 16 |
 | 33 |  | Hide Detail | button | small | A, H | `outline::HideDetail` | yes | `subtract_square` 16 |
 | 34 |  | Group and Outline Settings | launcher | small | A, L | `outline::OutlineSettings` | yes | `launcher` (ours, 16) |

@@ -53,6 +53,7 @@ pub use super::styling::{
     AlignCenter, AlignLeft, AlignRight, ClearFormatting, DecreaseFontSize, FillYellow,
     FontColorRed, IncreaseFontSize, ToggleBold, ToggleItalic, ToggleUnderline, ToggleWrap,
 };
+pub use super::subtotal::SubtotalDialog;
 pub use super::tables::{
     ConvertToRange, InsertTable, RenameTable, ResizeTable, TableStyles, ToggleBandedColumns,
     ToggleBandedRows, ToggleFilterButtons, ToggleFirstColumn, ToggleHeaderRow, ToggleLastColumn,

@@ -4,11 +4,15 @@
 //! entry in the list of dialogs the grid waits for. Each dialog's own
 //! file has its state, what it draws and what it does.
 
-use gpui::{Context, Div, FocusHandle, Stateful, Window, div, prelude::*};
+use gpui::accesskit::Role;
+use gpui::{
+    Context, Div, FocusHandle, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px,
+};
 use zcel_core::TextBuffer;
 
+use super::a11y_shell::Access;
 use super::text_input::TextTarget;
-use super::{Workbook, dialog, outline};
+use super::{Workbook, controls, dialog, outline, subtotal};
 
 /// The key context of every dialog here.
 pub(super) const DIALOG_CONTEXT: &str = "DataToolDialog";
@@ -17,11 +21,14 @@ pub(super) const DIALOG_CONTEXT: &str = "DataToolDialog";
 pub(super) enum DataDialog {
     Group(outline::GroupDialog),
     OutlineSettings(outline::SettingsDialog),
+    Subtotal(subtotal::SubtotalForm),
 }
 
 pub(super) struct DataUi {
     pub(super) dialog: Option<DataDialog>,
     pub(super) focus: FocusHandle,
+    /// What the Subtotal dialog was last confirmed with.
+    pub(super) subtotal: Option<subtotal::SubtotalForm>,
 }
 
 impl DataUi {
@@ -29,26 +36,28 @@ impl DataUi {
         Self {
             dialog: None,
             focus: cx.focus_handle(),
+            subtotal: None,
         }
     }
 
     /// The field being typed in, when the open dialog has one.
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
         match self.dialog.as_mut()? {
-            DataDialog::Group(_) | DataDialog::OutlineSettings(_) => None,
+            DataDialog::Group(_) | DataDialog::OutlineSettings(_) | DataDialog::Subtotal(_) => None,
         }
     }
 
     pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
         match self.dialog.as_ref()? {
-            DataDialog::Group(_) | DataDialog::OutlineSettings(_) => None,
+            DataDialog::Group(_) | DataDialog::OutlineSettings(_) | DataDialog::Subtotal(_) => None,
         }
     }
 }
 
 impl Workbook {
     pub(super) fn data_tool_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        Self::on_outline_actions(root, cx)
+        let root = Self::on_outline_actions(root, cx);
+        Self::on_subtotal_actions(root, cx)
     }
 
     /// Opens `dialog`, unless another dialog is open or the entry being
@@ -97,6 +106,43 @@ impl Workbook {
         match self.data_ui.dialog.as_ref()? {
             DataDialog::Group(d) => Some(self.render_group_dialog(*d, window, cx)),
             DataDialog::OutlineSettings(d) => Some(self.render_outline_settings(*d, window, cx)),
+            DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
         }
     }
+}
+
+/// A list named `label`, `height` high, of `names` with a checkbox each:
+/// a list's columns. `toggle` runs with the place of the one pressed.
+#[track_caller]
+pub(super) fn tick_list(
+    label: &'static str,
+    height: f32,
+    names: &[SharedString],
+    ticked: &[bool],
+    scroll: &ScrollHandle,
+    cx: &mut Context<Workbook>,
+    toggle: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + Clone + 'static,
+) -> Stateful<Div> {
+    let rows = dialog::scrolled(scroll, || {
+        names
+            .iter()
+            .zip(ticked)
+            .enumerate()
+            .map(|(i, (name, ticked))| {
+                let toggle = toggle.clone();
+                // A heading's own `&` is no access key.
+                dialog::plain_checkbox(name.clone(), *ticked, cx, move |this, window, cx| {
+                    toggle(this, i, window, cx);
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    let list = Access::new(Role::Group, label).apply(div().id(label));
+    controls::list_box(list)
+        .h(px(height))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .flex()
+        .flex_col()
+        .children(rows)
 }

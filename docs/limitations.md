@@ -58,6 +58,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   outline's automatic styles (`applyStyles`) are kept from the file and
   not applied: Automatic Styles and Apply Styles are disabled in the
   Settings dialog.
+- **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
+  outline, but puts its rows in one at a time, each a pass over the
+  sheet, so its time grows with the rows times the groups: on a list of
+  five columns, 5,000 rows in 500 groups took 0.6 seconds and 20,000
+  rows in 2,000 groups 19 seconds (release build, 2026-12-14), and the
+  window waits meanwhile. Undo takes as long. Where subtotals by a
+  second column are added above their rows and the two sets of groups
+  cross, Excel puts some rows a level deeper and zcel does not.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and not computed: a table's results show the values
   the file had until Excel recalculates them, and do not follow a change

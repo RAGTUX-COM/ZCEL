@@ -84,6 +84,11 @@ ordinary code changes meet the optimised build before a tag.
   are now read, moved with inserted, deleted and sorted rows and
   columns as Excel moves them, and written back, with summary rows
   above or below.
+- Data > Subtotal. At each change in a column it totals the columns
+  chosen, with Excel's eleven functions, a grand total, the outline
+  beside it, page breaks between the groups and the totals below or
+  above their rows; Remove All takes them out again. Each is one step to
+  undo.
 - The outline bar, and the Data tab's Outline group. A sheet with
   grouped rows or columns has Excel's bar beside its headers: numbered
   buttons that show the sheet down to a level, a bracket along each

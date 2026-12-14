@@ -260,7 +260,15 @@ fn a_running_control_has_a_tooltip_and_a_missing_one_is_disabled() {
             assert!(control.tip.is_empty(), "{}", control.id);
             assert!(!control.state_in(&full_facts()).enabled);
         } else {
-            assert!(control.state_in(&full_facts()).enabled, "{}", control.id);
+            // The list tools are for cells outside a table only.
+            let outside = Facts {
+                table: None,
+                ..full_facts()
+            };
+            let on = [full_facts(), outside]
+                .iter()
+                .any(|facts| control.state_in(facts).enabled);
+            assert!(on, "{}", control.id);
             assert!(control.tip.ends_with('.'), "{} has no tip", control.id);
         }
     }
