@@ -77,8 +77,12 @@ ordinary code changes meet the optimised build before a tag.
 - Error checking rules (engine): the ten rules of Excel's Options >
   Formulas (formulas resulting in an error, numbers stored as text,
   2-digit years, inconsistent formulas, omitted cells and the rest),
-  each switchable, with the cells a sheet says to ignore. Nothing
-  draws the green corners yet.
+  each switchable, with the cells a sheet says to ignore.
+- Error checking: a green corner on the cells the rules mark, Formulas >
+  Error Checking to go through them (Convert to Number, Copy Formula from
+  Above, Lock Cell, Ignore Error and others), and the rules under
+  Options > Formulas. Ignored errors are read from and written to xlsx
+  files.
 - Precision as displayed (engine): with the setting on, numbers are
   stored as their cells' number formats show them, on entry and on
   calculation, to the same value Excel stores. The option is not

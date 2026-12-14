@@ -265,10 +265,10 @@ pub const FORMULAS: Tab = Tab {
                     "Error Checking...",
                     "K",
                     fluent("error_circle"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::ErrorChecking),
+                    |_| ra::error_checking_menu(),
                 )
-                .missing(),
+                .says("Go through the cells that may hold an error."),
                 button(
                     "formulas.formula_auditing.evaluate_formula",
                     "Evaluate Formula",

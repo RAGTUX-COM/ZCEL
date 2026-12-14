@@ -1,6 +1,6 @@
 //! Preferences kept between runs, in `settings.txt` in the configuration
 //! directory: one `key = value` per line. The Options dialog
-//! (`options.rs`) shows most of them. There are five:
+//! (`options.rs`) shows most of them. There are six:
 //!
 //! - the language formulas are shown and typed in (Formulas > Formula
 //!   Language), `formula-language = de-DE`, or `auto` to follow the
@@ -17,6 +17,9 @@
 //!   `autorecover-minutes = 1` to `120`: how often unsaved changes are
 //!   written to the recovery copy. `ZCEL_AUTOSAVE_SECS` in the
 //!   environment overrides both, in seconds;
+//! - error checking (Options > Formulas), `error-checking = on` or `off`,
+//!   and the rules switched off, `error-checks-off = emptyCellReference,
+//!   misleadingFormat`;
 //! - the user's custom lists (Custom Lists dialog), `custom-lists =
 //!   North, South; Low, Medium, High`: fills and sorts follow them.
 
@@ -25,6 +28,7 @@ use std::sync::{Mutex, OnceLock};
 
 use gpui::{Action, App, Menu, MenuItem};
 use zcel_core::formula::FormulaLocale;
+use zcel_core::{ErrorCheck, ErrorCheckOptions};
 
 use super::recent::config_dir;
 use super::theme::Choice;
@@ -451,6 +455,74 @@ pub(super) fn resolve_autosave(
     }
 }
 
+const ERROR_CHECKING: &str = "error-checking";
+const ERROR_CHECKS_OFF: &str = "error-checks-off";
+
+/// The word for a rule in the settings: the one a file has for it.
+fn error_check_word(check: ErrorCheck) -> &'static str {
+    check.file_attribute().unwrap_or("misleadingFormat")
+}
+
+fn error_checks_in(settings: Vec<(String, String)>) -> ErrorCheckOptions {
+    let mut found = ErrorCheckOptions::default();
+    for (key, value) in settings {
+        match key.as_str() {
+            ERROR_CHECKING => match value.to_ascii_lowercase().as_str() {
+                "on" => found.background = true,
+                "off" => found.background = false,
+                _ => {}
+            },
+            ERROR_CHECKS_OFF => {
+                let off: Vec<&str> = value.split(',').map(str::trim).collect();
+                for check in ErrorCheck::ALL {
+                    let word = error_check_word(check);
+                    found.set(check, !off.iter().any(|w| w.eq_ignore_ascii_case(word)));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The rules switched off, as their setting has them.
+fn error_checks_off(options: &ErrorCheckOptions) -> String {
+    ErrorCheck::ALL
+        .into_iter()
+        .filter(|check| !options.checks(*check))
+        .map(error_check_word)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Error checking as the settings have it. Tests have the default,
+/// whatever the settings of the machine say.
+pub fn error_checks() -> ErrorCheckOptions {
+    if cfg!(test) {
+        return ErrorCheckOptions::default();
+    }
+    error_checks_in(read_settings(settings_file()))
+}
+
+/// Keeps error checking as chosen in Options, and puts it in force in
+/// the other windows; the one with the dialog has it already.
+pub fn set_error_checks(options: ErrorCheckOptions, cx: &mut App) {
+    if cfg!(not(test)) {
+        let file = settings_file();
+        let on = if options.background { "on" } else { "off" };
+        write_setting(file.clone(), ERROR_CHECKING, on);
+        write_setting(file, ERROR_CHECKS_OFF, &error_checks_off(&options));
+    }
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<super::Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                wb.state.set_error_options(options);
+                cx.notify();
+            });
+        }
+    }
+}
+
 const CUSTOM_LISTS: &str = "custom-lists";
 const RECENT_FUNCTIONS: &str = "recent-functions";
 
@@ -558,6 +630,30 @@ pub fn set_custom_lists(lists: &[Vec<String>]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_checking_reads_back_as_it_was_kept() {
+        assert_eq!(error_checks_in(Vec::new()), ErrorCheckOptions::default());
+        let mut options = ErrorCheckOptions::default();
+        options.background = false;
+        options.set(ErrorCheck::EmptyCellReference, true);
+        options.set(ErrorCheck::NumberAsText, false);
+        options.set(ErrorCheck::MisleadingFormat, false);
+        let text = format!(
+            "{ERROR_CHECKING} = off\n{ERROR_CHECKS_OFF} = {}\n",
+            error_checks_off(&options)
+        );
+        assert_eq!(error_checks_in(parse_settings(&text)), options, "{text}");
+        // Every rule on leaves nothing after the sign.
+        for check in ErrorCheck::ALL {
+            options.set(check, true);
+        }
+        let text = format!("{ERROR_CHECKS_OFF} = {}\n", error_checks_off(&options));
+        assert_eq!(
+            error_checks_off(&error_checks_in(parse_settings(&text))),
+            ""
+        );
+    }
 
     #[test]
     fn custom_lists_round_trip_through_one_setting() {

@@ -922,6 +922,13 @@ fn merge_sheet(
         replace.insert(name, elements);
     }
     replace.insert(
+        "ignoredErrors",
+        crate::ignored_errors::merge(
+            orig.child("ignoredErrors").map(|c| c.xml.as_str()),
+            built.child("ignoredErrors").map(|c| c.xml.as_str()),
+        ),
+    );
+    replace.insert(
         "sheetViews",
         merge_sheet_views(orig.child("sheetViews"), built.child("sheetViews")),
     );

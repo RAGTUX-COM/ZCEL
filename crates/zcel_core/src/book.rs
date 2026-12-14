@@ -45,6 +45,7 @@ mod data_table_calc;
 mod data_tables;
 mod deps;
 mod error_check;
+mod error_fix;
 mod evaluate;
 use deps::{FastMap, FastSet};
 use rich::rich_content;

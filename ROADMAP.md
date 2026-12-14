@@ -6112,7 +6112,10 @@ Exit: the Formula Auditing group runs in full.
   Edit in Formula Bar, Error Checking Options), the Error Checking
   dialog walking them, the rules switched in Options, `ignoredErrors`
   read and written. Done when ignoring an error in zcel writes what
-  Excel writes and Excel's ignored errors stay ignored.
+  Excel writes and Excel's ignored errors stay ignored. All but the menu
+  beside the cell is done (2026-12-14: `state/error_checks.rs`,
+  `workbook/error_checking.rs`, `zcel_io/src/ignored_errors.rs`). Left:
+  that menu, and the check against files Excel saved.
 - **M** ~~Evaluate Formula: the dialog over 0.4-A's step evaluation, with
   Evaluate, Step In, Step Out and Restart. Done when its steps are those
   0.4-A's tests hold.~~ Done 2026-12-14: `workbook/evaluate.rs`.

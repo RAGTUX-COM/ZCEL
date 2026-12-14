@@ -213,6 +213,38 @@ fn paint_glyph(b: gpui::Bounds<gpui::Pixels>, look: Dropdown, color: Rgba, windo
     }
 }
 
+/// The green triangle in the top-left corner, at `(left, top)`, of a
+/// cell error checking marks: as large as a note's. Its green is picked
+/// by zcel, not measured.
+pub(super) fn error_mark((left, top): (f32, f32), zoom: f32) -> Div {
+    let color = on_sheet(0x1E7B34, colors::fg1);
+    let side = NOTE_MARK * zoom;
+    let corner = canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let s = window.scale_factor();
+            let dev = |v: f32| (v * s).round() / s;
+            let (x, y) = (dev(f32::from(b.origin.x)), dev(f32::from(b.origin.y)));
+            let w = dev(f32::from(b.size.width));
+            let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+            let mut path = gpui::PathBuilder::fill();
+            path.move_to(at(x, y));
+            path.line_to(at(x + w, y));
+            path.line_to(at(x, y + w));
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    );
+    div()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .size(px(side))
+        .child(corner.size_full())
+}
+
 /// The mark in the top-right corner of a cell with a note (a red
 /// triangle) or a threaded comment (a purple flag; grey once resolved),
 /// whose right edge is at `right` and top at `top`, inside the gridlines,

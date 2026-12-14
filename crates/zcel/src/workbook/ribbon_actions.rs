@@ -25,6 +25,7 @@ pub use super::drawings::{
 };
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
+pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
 pub use super::format_painter::FormatPainter;
@@ -150,6 +151,11 @@ pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
 
 pub fn recent_functions_menu() -> Vec<MenuItem> {
     super::function_dialogs::recent_menu()
+}
+
+/// The Error Checking button's list.
+pub fn error_checking_menu() -> Vec<MenuItem> {
+    super::error_checking::menu_items()
 }
 
 /// The Remove Arrows button's list.

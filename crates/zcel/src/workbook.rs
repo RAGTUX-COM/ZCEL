@@ -265,6 +265,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod error_checking;
 mod evaluate;
 mod filter;
 mod find;
@@ -743,6 +744,7 @@ impl Workbook {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
                 state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
+                state.set_error_options(settings::error_checks());
                 state
             },
             user_lists: settings::custom_lists(),
@@ -2265,6 +2267,7 @@ impl Workbook {
                     .children(break_lines)
                     .children(self.editor_overlay(window, cx))
                     .children(self.validation_marks((grid_w, grid_h), cx))
+                    .children(self.error_marks((grid_w, grid_h)))
                     .children(self.note_marks((grid_w, grid_h)))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
@@ -3286,6 +3289,7 @@ impl Workbook {
         let root = Self::on_what_if_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
+        let root = Self::on_error_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);
