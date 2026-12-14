@@ -14,7 +14,9 @@ proposal of 2026-12-02 (datasets, DuckDB, a self-hosted lakehouse) is
 withdrawn and nothing of it was built. The interface work is under "The
 Fluent plan" below.
 
-Sizes: **S** under a day, **M** a few days to a week, **L** several weeks.
+Sizes: **S** under a day, **M** a few days to a week, **L** several weeks,
+**XL** more than two months, to be split before it starts (from the 0.4
+plan on).
 File references point at the code the item touches.
 
 ## Guiding principles
@@ -4904,6 +4906,632 @@ does, and each theme passes the same comparisons.
   pressed transitions (waiting on GPUI, below), submenus inside an open
   menu, and reduced motion on macOS and Linux.
 
+## After 0.3: the 0.4 plan
+
+Drafted 2026-12-14 from the survey in `docs/excel-gaps.md`, which holds
+for every gap what Excel does, what zcel has towards it, what it needs
+and the evidence. Nothing below is started. 0.3 is done but for what
+waits on others, and the Fluent plan is being built; this plan is the
+rest of Excel 365 for Windows that is in scope, 124 gaps: 32 S, 64 M,
+24 L and 4 XL.
+
+Order. Within each group, items go by how often a spreadsheet user
+meets the gap, not by ease. The groups go the same way, with two
+exceptions made for the team: 0.4-A is engine work in `zcel_core` alone
+and 0.4-B is file and model work in `zcel_io` and `zcel_core`, so both
+start now beside the Fluent plan, which changes only the app crate; and
+0.4-B is data loss, which principle 1 puts first anyway. From 0.4-C on,
+items need the interface, and most of them a ribbon control that F1
+already shows disabled; their dialogs are built on F2's controls.
+
+The test, wherever Excel can be asked: Excel 365 for Windows makes the
+case over COM (`tools/oracle/windows/`), zcel does the same, and the two
+results agree cell for cell or part for part; and Excel opens what zcel
+writes without repair (`resave-check.ps1` and `write_files_for_excel`).
+
+Lanes. These can run at the same time, by separate engineers, without
+editing the same files:
+
+| Lane | Group | Files | Can start |
+| --- | --- | --- | --- |
+| Functions | 0.4-A | `zcel_core/src/formula/eval/*.rs`, `formula/catalog.rs` | now |
+| Calculation | 0.4-A | `zcel_core/src/book/calc.rs`, `book/deps.rs`, `formula/eval.rs` | now |
+| Cell formats kept | 0.4-B | `zcel_core/src/style.rs`, `zcel_io/src/styles.rs` | now |
+| Sheet structure kept | 0.4-B | `zcel_io/src/cells.rs`, `layout.rs`, `package.rs`, `zcel_core/src/book/` (a new outline module) | now |
+| Files | 0.4-B, 0.4-K | `zcel_io/src/archive.rs`, `lib.rs`, new reader and writer modules | now |
+| Chart kinds | 0.4-H | `zcel_core/src/chart.rs`, `chart/`, `zcel_io/src/charts.rs` | now (the layouts; galleries after F1) |
+| Number formats and Flash Fill | 0.4-J, 0.4-D | `zcel_core/src/format.rs`; a new `zcel_core/src/flash_fill.rs` | now (the engines; the commands after F1) |
+| Interface | 0.4-C onwards | `zcel/src/state/`, `zcel/src/workbook/`, `zcel/src/ribbon/content/` | as F1 and F2 land, coordinated with their owners |
+
+The two 0.4-A lanes share `catalog.rs` and `docs/functions.md` only
+where a function is added, which merges easily. Interface items whose
+logic lives in `GridState` (`zcel/src/state/`) can be built and tested
+there before their dialog or ribbon control exists.
+
+### 0.4-A. The engine: missing functions and calculation features
+
+Exit: `docs/functions.md` lists every function on Microsoft's
+alphabetical list that is in scope (`docs/excel-gaps.md`, "Functions"),
+each checked against Excel; every calculation feature the later groups
+need has its API in `zcel_core`, tested without a window.
+
+- **M** GETPIVOTDATA: the value a PivotTable shows for a data field and
+  pairs of field and item, from the table's laid-out lines
+  (`book/pivots.rs`), `#REF!` where the table does not show it, and
+  recalculated when the table is refreshed or rearranged. Done when
+  Excel's results for a corpus of tables (every layout, subtotals, grand
+  totals, grouped and calculated items, dates) match.
+- **M** Data tables computed: a `TABLE(row_input, col_input)` block of
+  one or two variables is filled by putting each input into its cell and
+  recalculating its dependents, without changing the sheet; "Automatic
+  except for data tables" leaves them for F9. Needs the block kept by
+  0.4-B. Done when tables of one and two variables Excel made (loan
+  payments, nested lookups, a table reading another) compute to Excel's
+  values, and editing an input recalculates them.
+- **S** Goal Seek's search: one cell changed until a formula reaches a
+  target, as Excel's Goal Seek does (its iteration count, tolerance and
+  starting steps), returning the value found or that none was. Done
+  when the results of `Range.GoalSeek` over linear, nonlinear and
+  unsolvable cases match Excel's to its displayed precision.
+- **S** Direct precedents and dependents of a cell: the cells, ranges,
+  names and other sheets' cells a formula reads, and the formulas that
+  read a cell, level by level, as the arrows of 0.4-F draw them. Done
+  when they agree with Excel's `Range.DirectPrecedents` and
+  `DirectDependents` over the corpus.
+- **M** Error-checking rules: the background rules of Excel's Options
+  (formulas resulting in errors, numbers stored as text, inconsistent
+  formulas and the rest), each switchable, run over the cells drawn, with `ignoredErrors` honoured.
+  Done when the cells flagged in files Excel made (and the rule of each,
+  read through `Range.Errors`) are the cells zcel flags.
+- **M** Step evaluation: a formula evaluated one part at a time, each
+  step giving the text span to underline and the value it became, with
+  Step In to a referenced cell's formula and Step Out, as Evaluate
+  Formula shows them. Done when the steps for a set of formulas (nested
+  IFs, lookups, arrays, names, errors) match those Excel's dialog shows.
+- **S** AMORDEGRC and AMORLINC. Done when Excel's values over every
+  basis, period and the coefficient bands match.
+- **S** BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
+  Excel's values across orders 0 to 20 and arguments to 100, to the
+  digits Excel gets right.
+- **S** FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and ENCODEURL.
+  Done when each matches Excel on its edge cases (negative numbers,
+  non-integers, empty and Unicode text).
+- **L** FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
+  FORECAST.ETS.STAT: additive triple exponential smoothing with Excel's
+  seasonality detection, aggregation of repeated dates and completion of
+  missing points. Microsoft does not document the fitting; the eight
+  statistics FORECAST.ETS.STAT returns (alpha, beta, gamma, the errors)
+  are the oracle to reach it by. Done when forecasts, intervals,
+  seasonality and statistics for a corpus of series match Excel's to
+  nine digits.
+- **S** Precision as displayed: with `fullPrecision="0"`, values are
+  stored as their formats show them on entry and calculation, and the
+  setting is offered. Done when a book Excel made with it computes as
+  Excel's does.
+- **M** R1C1 reference style: formulas written and read in R1C1 form
+  (`R[-1]C`, `R2C3`, `C[1]`), the option, and the column headers drawn as
+  numbers. The engine part (the text) comes first. Done when every
+  formula of the corpus written in R1C1 is what Excel's `FormulaR1C1`
+  gives, and reads back to the same formula.
+- **M** Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
+  RIGHTB, FINDB, SEARCHB and REPLACEB, with the byte rule following the
+  default editing language as Excel's does. Done when Excel's results in
+  English match, and the double-byte results are checked on an Excel
+  with a Japanese editing language or recorded as unchecked.
+- **M** BAHTTEXT, the ten Thai functions (THAIDIGIT, THAIYEAR,
+  ROUNDBAHTUP and the others) and USDOLLAR. Done when they match the
+  values Excel gives.
+- **M** FILTERXML: an XPath 1.0 subset (paths, predicates, attributes,
+  text) over XML text, spilling its results. Done when the queries of
+  Microsoft's examples and a set of others match Excel's results.
+
+### 0.4-B. Stop the data loss the survey found
+
+Exit: Excel's two probe workbooks (`docs/excel-gaps.md`, "How it was
+found") come back from zcel's save with nothing dropped, and
+`docs/limitations.md` has no "Data-loss risk" for a format zcel reads.
+
+- **M** Row and column groups kept: `outlineLevel` and `collapsed` on
+  rows and columns, the sheet's outline levels and `outlinePr`, held in
+  the book per row and column, moving with inserted, deleted, sorted and
+  hidden lines as Excel moves them, and written back. Done when Excel's
+  grouped sheets (rows, columns, nested, collapsed, summary rows above)
+  round-trip, and after inserting and deleting lines inside and beside
+  a group zcel writes the levels Excel writes.
+- **M** Each cell's named style kept: `xfId` and the style records
+  (`cellStyleXfs`, `cellStyles`) carried with each cell format, through
+  copying, filling and Format Cells (which keeps the style and overrides
+  it, as Excel does). Done when cells in Good, Heading 1 and a custom
+  style come back in their styles, and Excel's Styles list shows them so.
+- **M** Cell formats the model lacks: Center Across Selection and Fill
+  alignment, right-to-left and left-to-right reading order, single and
+  double accounting underlines, superscript and subscript cells, and
+  gradient fills, in `CellStyle` and through the reader and writer.
+  Until 0.4-J draws them they draw as now (centred, general, plain).
+  Done when a book of each, made by Excel, round-trips byte for byte in
+  `styles.xml`'s cell formats.
+- **S** Data tables kept: the `t="dataTable"` formula and its inputs
+  (`r1`, `r2`, `dt2D`, `dtr`) on the block, and `calcMode="autoNoTable"`,
+  written back; the block shows its cached values until 0.4-A computes
+  it. Done when Excel's data-table sheet round-trips and Excel recomputes
+  the table after opening zcel's save.
+- **S** Cell checkboxes kept: the `xfComplement` extension of a cell
+  format and the feature property bag it points into. Done when Excel's
+  checkbox cells come back as checkboxes.
+- **S** An advanced filter's state kept: `_xlnm._FilterDatabase` and the
+  sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
+  when Excel can Clear the filter in zcel's save of its filtered sheet.
+- **S** `[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
+  number formats, drawn as now until 0.4-J; it is `format.rs`, so it
+  goes to the number-format lane. Done when every number format of
+  Excel's built-in locale lists survives a save as written.
+- **L** Password to open: workbooks encrypted with Agile encryption (an
+  OLE compound file holding the encrypted package, AES with SHA-512)
+  open after asking for the password, and Save with a password writes
+  them, through RustCrypto's crates (MIT or Apache; the report names the
+  dependency). Standard (Office 2007) encryption is read too. Done when
+  books Excel encrypted open in zcel, zcel's open in Excel with the same
+  password, and a wrong password is refused with Excel's message.
+- **XL** Everything Excel stores in `.xlsb`, `.xls` and `.ods`, read:
+  formatting, widths and heights, merges, notes, hyperlinks,
+  conditional formats, validation, names and print settings first;
+  charts and pictures after. Split before starting into **L** `.xlsb`
+  (BIFF12 records mirror the xlsx parts), **L** `.xls` (BIFF8 in a
+  compound file; shares the compound-file reader with the item above)
+  and **L** `.ods`. Done for each when a corpus Excel saved in that
+  format loads into the same book as its `.xlsx` twin.
+
+### 0.4-C. Everyday editing
+
+Exit: every command of Home's Clipboard, Font, Alignment, Number,
+Cells and Editing groups and of Formulas' Function Library and Defined
+Names groups runs; none is shown disabled.
+
+- **S** AutoSum (Alt+=): Sum, Average, Count Numbers, Max and Min over
+  the run Excel guesses (above, else left, stopping at a gap or a
+  subtotal; each column of a selection, with totals placed below or
+  right), and More Functions opening Insert Function. Done when
+  Excel's formulas for a set of selections, made through
+  `CommandBars.ExecuteMso("AutoSum")`, are zcel's.
+- **M** Format Painter: one paste of the copied formats (styles,
+  conditional formats, merges, validation as Excel carries them), or
+  many after a double-click until Esc, with Excel's cursor. Done when
+  painting over a set of ranges gives the cells Excel's painter gives.
+- **M** Commands over what zcel has: the 35 or so controls F1 shows
+  disabled whose feature zcel already models, each given an action
+  (Top, Middle and Bottom Align, Orientation, indents, Accounting and
+  Comma Style, the Bottom Border half, Double Underline, Clear Comments
+  and Notes, Clear and Reapply filter, AutoFit, Default Width, Move or
+  Copy, Lock Cell, Gridlines and Headings Print, Scale to Fit, the
+  Margins, Orientation and Size lists, the Calculation Options items,
+  Previous and Next Comment and Note, Show All Notes, one-step Bring
+  Forward and Send Backward, Change Data Source's place). For the
+  ribbon's owner. Done when each runs and its row in
+  `docs/design-ribbon.md` reads "yes".
+- **M** Fill Up, Left, Across Worksheets, Series and Justify, and custom
+  lists: the Series dialog (rows or columns, linear, growth, dates by
+  day, weekday, month or year, trend, step and stop value), Justify
+  joining and splitting text over a column's width, and the custom lists
+  edited and kept in the settings. Done when Excel's fills of the same
+  sources, from `Range.DataSeries` and `FillUp` and the rest, match.
+- **M** Insert Function and Function Arguments: the dialog listing
+  functions by category with search, and the arguments dialog showing
+  each argument's value and the result as it is typed; the Function
+  Library's category menus and Recently Used; the formula bar's fx opens
+  it. Built on `catalog.rs`. Done when every function can be entered
+  through it and the arguments dialog shows Excel's values for a set of
+  formulas.
+- **S** Define Name, Create from Selection (top row, left column, bottom
+  row, right column) and Use in Formula. Done when the names made from
+  labels are those Excel's `Range.CreateNames` makes.
+- **L** Several areas selected: Ctrl+click and Ctrl+drag, Shift+F8, and
+  every command that reads a selection taking all its areas or refusing
+  as Excel does ("This action won't work on multiple selections").
+  Touches every command; done in steps: formatting, clearing, filling
+  and deleting first, then charts, sparklines and pivot grouping. Done
+  when each command is checked against Excel on a two-area selection.
+- **M** Go To Special and the Find & Select items: comments and notes,
+  constants and formulas by kind, blanks, current region and array,
+  objects, row and column differences, precedents and dependents,
+  last cell, visible cells only, conditional formats and validation.
+  Needs several areas. Done when `Range.SpecialCells` gives the same
+  cells for each kind over the corpus.
+- **M** Paste Special's rest: Paste Link, Comments and Notes, All Except
+  Borders, All Using Source Theme, Picture and Linked Picture, and Copy
+  as Picture. Done when Excel's pastes of the same copies, by
+  `PasteSpecial`, give the same cells.
+- **M** Sorting left to right, by font colour, by cell icon, and in a
+  custom list's order, from the Sort dialog's Options and Order. Done
+  when Excel's sorts with those keys give the same rows or columns.
+- **S** Insert and Delete Cells' formats and overwriting moves: inserted
+  cells take the format of the cells above or to the left, a drag asks
+  before overwriting, and a cut pasted over cells makes the formulas
+  reading them `#REF!`, as in Excel (`docs/limitations.md`). Done when
+  Excel's results for the same edits match.
+- **M** Office Clipboard: the pane of the last 24 items copied in zcel,
+  pasted from it, Paste All, Clear All. After F2's task panes. Done when
+  copying several ranges and pasting each from the pane gives the cells
+  each copy gave.
+
+### 0.4-D. Data tools and what-if
+
+Exit: every command of the Data tab's Sort & Filter, Data Tools,
+Forecast and Outline groups and its What-If Analysis menu runs.
+
+- **S** Remove Duplicates, from Data and Table Design: the columns to
+  compare, with headers, Excel's comparison (case ignored, values as
+  shown), and its message of how many were removed and remain. Done
+  when `Range.RemoveDuplicates` over a set of ranges leaves the rows
+  zcel leaves.
+- **M** Text to Columns: delimited (with consecutive delimiters as one
+  and a text qualifier) or fixed widths, a type per column (General,
+  Text, Date in an order, Skip), and a destination; the same per-column
+  types are offered by CSV import, closing its limitation. Done when
+  `Range.TextToColumns` with each option gives the same cells.
+- **L** Group and Outline: rows and columns grouped to eight levels,
+  the outline bar beside the headers with level buttons and +/-, Group
+  and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto
+  Outline, Clear Outline, and the settings (summary rows below,
+  columns right, automatic styles). Needs the groups kept by 0.4-B.
+  Done when the outlines Excel makes with `Group`, `AutoOutline` and
+  `ShowLevels` are what zcel makes and draws, and collapsing hides the
+  rows Excel hides.
+- **M** Subtotal: at each change in a column, a function over chosen
+  columns as SUBTOTAL rows, a grand total, the outline, replacing
+  current subtotals, page breaks between groups, summary below or
+  above; Remove All. Done when `Range.Subtotal` and `RemoveSubtotal`
+  give the same cells, formulas and outline.
+- **M** Advanced Filter, with Clear and Reapply: a criteria range (the
+  database functions' rules, `formula/eval/criteria.rs`, computed
+  criteria included), in place or copied to another range, unique
+  records only, and the names Excel defines. Done when
+  `Range.AdvancedFilter` hides or copies the same rows for a set of
+  criteria.
+- **S** Goal Seek's dialog and its status (Set cell, To value, By
+  changing cell; the result to keep or undo). Done when it runs 0.4-A's
+  search as one undo step.
+- **S** Data Table's dialog: row and column input cells over a
+  selection, writing the block's `TABLE`, and edits inside a table
+  refused with Excel's message. Done when Excel opens zcel's table and
+  computes the same values.
+- **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
+  program inferred from the examples above (substrings by position or
+  delimiter, case, concatenation, numbers and dates by their text),
+  filling the column and offering to undo. The engine lives in
+  `zcel_core` and can be built now. Done when a corpus of a hundred
+  example columns filled by Excel's `Range.FlashFill` is filled the
+  same, and where zcel cannot it fills nothing rather than guessing.
+- **M** Scenario Manager: scenarios read and written (`scenarios` is
+  kept now), Add, Edit, Delete, Show, Merge from another sheet, the
+  Summary and PivotTable reports, and the protection flag honoured.
+  Done when Excel's scenarios round-trip, showing one sets Excel's
+  values, and the summary sheet has Excel's cells.
+- **M** Consolidate: Sum and the other ten functions over references
+  by position or by top-row and left-column labels, Create Links to
+  Source Data (formulas in an outline), the references kept in
+  `dataConsolidate`. Needs Group and Outline for the links. Done when
+  `Range.Consolidate` with each option gives the same cells.
+- **M** Forecast Sheet: the dialog (end, confidence interval,
+  seasonality, timeline and value ranges, missing points, aggregation)
+  making a sheet with Excel's table of FORECAST.ETS formulas and a line
+  chart with bounds. Needs FORECAST.ETS. Done when the sheet zcel makes
+  for a series has Excel's formulas.
+
+### 0.4-E. Views and windows
+
+Exit: the View tab's Workbook Views, Show, Zoom and Window groups run
+in full, and a sheet's view (normal, page layout, page break preview,
+right to left, zeros and headings) shows as the file has it.
+
+- **L** Page Break Preview: the sheet drawn as its pages with page
+  numbers behind and the rest greyed, automatic breaks dashed and
+  manual ones solid, breaks and the print area's edges dragged, zoom
+  of its own, the view read and written. Built on
+  `zcel_core/src/print/paginate.rs` and `workbook/breaks.rs`. Done when
+  the pages and breaks shown for the corpus are Excel's
+  (`HPageBreaks`, `VPageBreaks`), and dragging a break writes Excel's.
+- **L** Page Layout view: each page with its margins, rulers, and
+  header and footer typed in place (with the Header & Footer tab's
+  codes), "Click to add data" pages, editing cells within pages. Done
+  when the pages of the corpus lay out as Excel's print preview does and
+  a header typed in place is written as Excel writes it.
+- **S** Zeros, headings, formula bar and ruler: `showZeros` and
+  `showRowColHeaders` honoured and toggled per sheet, the Formula Bar
+  and Ruler options. Done when Excel's sheets with each setting show as
+  in Excel.
+- **S** The Zoom dialog, Zoom to Selection, and zoom down to 10%. Done
+  when zoom to selection picks Excel's percentage for a set of ranges.
+- **L** Right-to-left sheets: column A at the right, headers, scroll
+  bars, selection, the arrow keys and Tab mirrored, drawing and print
+  too, Sheet Right-to-Left in Page Layout. Done when Excel's
+  right-to-left sheets show mirrored with cells where Excel puts them,
+  and print as Excel prints them.
+- **M** Custom Views: Add, Show and Delete with print settings and
+  hidden rows, columns and filters, read from and written to
+  `customSheetViews` and its names, and refused in a book with a table
+  as Excel refuses. Done when Excel's views round-trip and showing each
+  sets what Excel sets.
+- **M** Window commands: Arrange All (tiled, horizontal, vertical,
+  cascade), Hide and Unhide a window, View Side by Side with
+  Synchronous Scrolling, Reset Window Position, on each platform's
+  windowing. Done when each arranges zcel's windows as Excel does its
+  own.
+- **M** Navigation pane: a task pane listing sheets with their tables,
+  charts, pictures and names, going to each. After F2's panes.
+- **S** Focus Cell: the active cell's row and column shaded in a chosen
+  colour, as Excel draws it (measured).
+
+### 0.4-F. Formula auditing
+
+Exit: the Formula Auditing group runs in full.
+
+- **M** Trace Precedents, Trace Dependents and Trace Error, and Remove
+  Arrows: blue arrows a level per press, red to the source of an error,
+  dashed with a sheet icon to other sheets and books, double-click to
+  follow and a Go To list for off-sheet ones. Uses 0.4-A's precedents.
+  Done when the arrows for a set of sheets join the cells Excel's
+  `ShowPrecedents` and `ShowDependents` join.
+- **M** Error checking: green triangles on the cells 0.4-A's rules flag,
+  the error's menu (its rule named, Convert to Number, Ignore Error,
+  Edit in Formula Bar, Error Checking Options), the Error Checking
+  dialog walking them, the rules switched in Options, `ignoredErrors`
+  read and written. Done when ignoring an error in zcel writes what
+  Excel writes and Excel's ignored errors stay ignored.
+- **M** Evaluate Formula: the dialog over 0.4-A's step evaluation, with
+  Evaluate, Step In, Step Out and Restart. Done when its steps are those
+  0.4-A's tests hold.
+- **M** Watch Window: a pane of watched cells (book, sheet, name, cell,
+  value, formula) updated as they change, `cellWatches` read and
+  written. After F2's panes. Done when Excel's watches round-trip.
+- **S** Show Formulas widens columns as Excel does. Done when column
+  widths under Show Formulas are Excel's.
+
+### 0.4-G. Drawings: shapes, controls and pictures
+
+Exit: every object Excel draws on a sheet, zcel draws; shapes, text
+boxes and form controls can be made and edited; no drawing shows as a
+dashed outline.
+
+- **L** Shapes, text boxes, connectors and groups drawn in grid and
+  print: DrawingML's preset geometries (from ECMA-376's definitions),
+  custom geometry, solid, gradient and picture fills, lines with dashes
+  and arrowheads, text bodies with their runs, alignment, insets and
+  autofit, groups with their transforms. Done when every shape of a
+  corpus Excel made lies within a pixel or two of Excel's picture of it
+  (`Shape.CopyPicture`), and prints so.
+- **M** Form controls drawn and working: check box, option button,
+  list box, combo box, spin button, scroll bar, group box, label and
+  button (which runs no macro), each linked to its cell and range as
+  `ctrlProp` says, Format Control for each. Done when clicking each in
+  zcel changes its linked cell as in Excel, and the saved controls open
+  in Excel with the same state.
+- **M** Cell checkboxes: Insert > Checkbox makes the selection's cells
+  show a box for TRUE and FALSE, Space and a click toggle it, Delete
+  clears it, and other values show as Excel shows them. Needs 0.4-B.
+  Done when checkbox cells made in zcel open in Excel as checkboxes.
+- **M** Picture formatting: crop (with aspect ratios and to a shape),
+  rotate and flip, alt text for every object, Reset, Compress, border
+  and the common effects. Done when Excel reads back zcel's crop,
+  rotation and alt text as set.
+- **M** Copying charts, shapes and pictures: copied, cut and pasted
+  within and between books with their parts, charts reading the pasted
+  sheet's cells where Excel's do. Done when Excel's copies of the same
+  objects match zcel's parts.
+- **L** Making and editing shapes and text boxes: the Shapes gallery,
+  drawing by drag (Shift for proportions), handles for size, rotation
+  and adjustments, text typed in a shape, the Shape Format tab (styles,
+  fill, outline, effects, WordArt styles, size), text boxes. Needs shapes
+  drawn. Done when shapes made in zcel open in Excel as the same shapes.
+- **M** Arranging objects: the Selection Pane (names, order, visibility),
+  Align and Distribute, Group and Ungroup, Rotate and Flip, one-step
+  Bring Forward and Send Backward. Done when each gives the anchors and
+  order Excel gives.
+- **L** EMF and WMF pictures drawn, which also gives embedded objects
+  their preview: a metafile renderer covering what Office writes. Done
+  when the metafiles of a corpus draw within a few pixels of Excel's
+  rendering.
+- **M** Pictures in cells: Place in Cell and Place over Cells, pictures
+  held as rich values (`metadata.xml`, `richData`) drawn in their cells
+  and printed. Done when Excel's in-cell pictures round-trip and show.
+- **S** Linked pictures shown, and the sheet background: drawn tiled
+  behind the cells (not printed, as in Excel), set and deleted from Page
+  Layout. Done when Excel's background round-trips and shows.
+- **S** SmartArt shown from the drawing Excel saves with it. Needs
+  shapes drawn. Done when Excel's SmartArt shows as its cached drawing.
+- **S** Pictures in headers and footers and SVG pictures printed. Done
+  when they print where Excel prints them.
+- **S** Symbol: the dialog of a font's characters by subset, with
+  recently used symbols and special characters. Done when a symbol it
+  inserts is the character Excel inserts.
+
+### 0.4-H. Charts
+
+Exit: every chart kind of Insert > Charts is drawn and can be made,
+and every chart element Excel can add can be added.
+
+- **M** Doughnut, stacked and combination charts made: the galleries'
+  stacked and 100% forms, doughnut, and Change Chart Type's combo page
+  with a secondary axis per series. Done when each opens in Excel as the
+  kind made.
+- **M** Chart elements and layout: Add Chart Element's missing elements
+  (data table, drop lines, high-low lines, up/down bars, the rest), Quick
+  Layout's layouts, Switch Row/Column, Move Chart (to a chart sheet),
+  the Chart Elements box and the Format pane. After F2's panes. Done
+  when each writes what Excel writes.
+- **L** Waterfall, funnel, histogram, Pareto, box and whisker: the
+  `chartex` parts read and written, each kind laid out (bins, totals,
+  quartiles, outliers) in `chart::layout`. The layouts can start now.
+  Done when each kind of a corpus Excel made is drawn within a few
+  pixels of Excel's picture and made charts open in Excel.
+- **M** Style fills and text: gradients, patterns, pictures, shadows,
+  dark backgrounds and the style's fonts drawn; data labels kept apart
+  where they overlap and leader lines drawn. Done when the 0.3-B chart
+  styles' corpus draws within a few pixels of Excel's pictures.
+- **M** Chart sheets shown, with their tab, the chart filling the
+  window, edited as embedded charts are. Done when Excel's chart sheets
+  show and round-trip.
+- **M** Radar, bubble, stock and surface (contour and wireframe) drawn
+  and made. Done as for the kinds above.
+- **M** Treemap and sunburst, after the `chartex` reader. Done when the
+  rectangles and rings lie where Excel's do.
+- **M** Recommended Charts and Insert Chart's All Charts page. Done when
+  the first recommendation for a set of selections is Excel's.
+- **L** 3-D charts drawn: column, bar, line, pie, area and surface with
+  rotation, perspective and depth. Done when they draw within a few
+  pixels of Excel's pictures.
+- **S** A series' ranges picked on any sheet and as whole rows or
+  columns. Done when the formulas written are Excel's.
+
+### 0.4-I. PivotTables and slicers
+
+Exit: the PivotTable Analyze and Design tabs run in full but for what
+"Not planned" leaves out, and slicers and timelines filter.
+
+- **L** Slicers for tables and PivotTables: drawn as Excel draws them,
+  clicking and Ctrl+clicking items to filter, the clear button, items
+  with no data, styles, the Slicer tab, Report Connections, read from
+  and written to the slicer parts kept now. Done when Excel's slicers
+  show and filter the same rows, and slicers made in zcel work in Excel.
+- **M** Drill-down, expand and collapse: double-click a value for a new
+  sheet of its records (as a table), +/- buttons, Expand and Collapse
+  Field, Field Headers. Done when Excel's `ShowDetail` sheets are
+  zcel's.
+- **M** Sorting and filtering in the table: the buttons on the table's
+  headings with label, value and Top 10 filters, sorting by labels and
+  values, more sort options. Done when Excel's filtered and sorted
+  tables (`PivotFilters.Add2`, `AutoSort`) are zcel's.
+- **M** PivotCharts: a chart of a PivotTable, its field buttons, kept in
+  step with refreshes and rearrangement. Done when Excel's PivotCharts
+  show and round-trip, and one made in zcel is a PivotChart in Excel.
+- **M** PivotTable styles and options: the style gallery with Excel's
+  built-in styles, Row and Column Headers, Banded Rows and Columns, the
+  table's name, and the PivotTable Options dialog. Done when each
+  setting is written as Excel writes it.
+- **M** Move, Clear and Select PivotTable, and Change Data Source (a
+  cache of its own where the cache is shared, as Excel does). Done when
+  each gives Excel's result.
+- **S** Field and value settings in full: subtotal functions, layout and
+  print, number formats, the PivotField Name box, Group Field.
+- **S** GETPIVOTDATA written by clicking a value while typing a formula,
+  with the option to turn it off. Needs 0.4-A's GETPIVOTDATA.
+- **M** Timelines: drawn, filtering by years, quarters, months or days.
+  After slicers. Done as for slicers.
+- **M** Recommended PivotTables. Done when the first recommendation for
+  a set of sources is Excel's.
+- **M** Refresh on open, and refreshing the classic layout. Done when
+  Excel's classic tables refresh to Excel's cells.
+
+### 0.4-J. Formatting, styles and themes
+
+Exit: Format Cells has no disabled control, and the Cell Styles and
+Themes galleries apply what Excel's do.
+
+- **L** Cell Styles: the gallery with Excel's built-in styles (their
+  formats as measured), New Cell Style, Modify, Merge Styles, Delete,
+  and the Style dialog, through which the Normal style (the book's
+  default font, `docs/limitations.md`) changes. Needs 0.4-B's styles.
+  Done when applying each built-in style writes what Excel writes, and
+  modifying a style restyles the cells that use it as Excel does.
+- **M** The rest of Format Cells, drawn: Center Across Selection, Fill,
+  Justify Distributed, text direction, accounting underlines, sub- and
+  superscript cells, fill effects (gradients), pattern fills, diagonal
+  and inner borders, a date's locale, deleting a custom format; justified
+  and distributed text spread and a double underline drawn as two
+  lines. Needs 0.4-B. Done when each is written as Excel writes it and
+  drawn within a pixel of Excel's cell (`Range.CopyPicture`).
+- **M** New Formatting Rule: one dialog making every rule kind, as
+  Excel's, and a colour picker by value (More Colors) for the rule bar
+  and Format Cells. Done when each kind it makes is what Excel's dialog
+  makes.
+- **L** Number formats of other languages: `[DBNum1]` to `[DBNum4]`
+  numerals, eras and calendars (`ggg`, `e`, `B1`, `B2`, the Thai
+  Buddhist year), the separators of a format's locale, and the locale
+  lists of Format Cells. The engine part can start now. Done when the
+  text Excel shows (`Range.Text`) for those formats over a set of values
+  is zcel's.
+- **L** Themes: the theme in the model; the Themes, Colors, Fonts and
+  Effects galleries with Excel's built-in themes (their colours and font
+  names as measured, no Microsoft file copied); Customize Colors and
+  Fonts; saving and opening `.thmx`. Done when applying each theme gives
+  the theme part and the cell colours Excel gives.
+- **M** Custom table and PivotTable styles: New Table Style, Modify,
+  Duplicate and Set as default. Done when they are written as Excel
+  writes them.
+
+### 0.4-K. Less often met
+
+Exit: every row of `docs/excel-gaps.md` is done, struck through or moved
+under "Not planned" with its reason.
+
+- **L** Spelling (F7): cells, notes, text boxes and chart text checked,
+  with Ignore, Change, Add to the custom dictionary and the language.
+  Decide the checker and dictionary first: `spellbook` (MPL-2.0, which
+  `deny.toml` allows) reads Hunspell dictionaries; a dictionary under a
+  permissive licence (SCOWL's en_US) is shipped, others are the
+  system's. Done when the words Excel's `CheckSpelling` flags in a
+  sample are flagged.
+- **L** Workbook links: the Workbook Links pane (update from the source
+  file, change source, open source, break link), the prompt to update on
+  opening, and references typed to another open book, which zcel cannot
+  make now (`docs/limitations.md`). Done when updating from Excel's
+  linked pair gives Excel's values and links made in zcel work in Excel.
+- **M** Notes on the sheet: Show/Hide Note, Show All Notes, boxes moved
+  and resized, Convert to Comments. Done when moved boxes are written as
+  Excel writes them.
+- **M** AutoCorrect and AutoFormat as you type: Excel's replacement list
+  and options, links made from addresses, formats and formulas extended
+  down a list and a table. Done when typing Excel's cases gives Excel's
+  cells.
+- **S** Templates: saving `.xltx` and `.xltm`, and a new book from a
+  template file. Done when Excel opens them as templates.
+- **S** Document properties edited in the backstage's Info, and
+  `app.xml`'s sheet list and the modified date updated on save. After
+  F2's backstage.
+- **S** Workbook Statistics. Done when its counts are Excel's for the
+  corpus.
+- **M** Check Accessibility: Excel's rules, the pane with fixes, alt text
+  edited for every object. After F2's panes.
+- **M** Check Performance: the cells formatted past the used range found
+  and cleared, as Excel's pane does.
+- **M** Mark as Final, Inspect Document and Check Compatibility, in the
+  backstage. After F2.
+- **L** The Analysis ToolPak: Descriptive Statistics, Histogram,
+  Regression, the ANOVAs, the t, F and z tests, Correlation, Covariance,
+  Exponential Smoothing, Moving Average, Rank and Percentile, Sampling,
+  Random Number Generation and Fourier Analysis, each writing Excel's
+  table. An add-in shipped with Excel and off by default; offered the
+  same way. Done when each tool's output matches Excel's for the same
+  input (random numbers excepted).
+- **XL** Solver: the model (objective, variables, constraints, integer
+  and binary), Simplex LP, GRG Nonlinear and Evolutionary, the answer,
+  sensitivity and limits reports, and the model kept in the sheet's
+  hidden names as Excel keeps it. Split before starting: **L** the model
+  and Simplex LP, **L** GRG Nonlinear, **M** Evolutionary and reports.
+  Done when Excel's Solver models in the corpus solve to its answers.
+- **L** Saving as `.xlsb`. Done when Excel opens zcel's `.xlsb` of the
+  corpus without repair.
+- **L** Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
+  corpus without repair.
+- **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
+  compatibility losses reported first as Excel's checker does). Split
+  before starting.
+- **L** Picture adjustments: Remove Background, Corrections, Color,
+  Artistic Effects and Transparency. Done when Excel reads back each
+  setting as made.
+- **L** Equations: OMML in text boxes drawn, and typed in linear form.
+  Needs shapes drawn.
+- **M** Screenshot: a window or a clipping inserted as a picture, on
+  each platform.
+- **M** Signature line: the shape and its setup dialog; signing with the
+  platform's certificates decided when it is started.
+- **XL** SmartArt made and edited: the layout gallery, the text pane,
+  layout by the diagram's rules. Split before starting.
+- **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
+  recalculation belongs to the withdrawn data platform; if not, both
+  behind a setting that is off, IMAGE drawing into a cell as pictures in
+  cells do. Done, if kept, when their results for public URLs match
+  Excel's.
+
 ## Compatibility testing
 
 This section records how we probe Excel and what is needed on a development
@@ -4990,6 +5618,18 @@ contain user-submitted files of unclear provenance):
 | 11 | 0.2-C Engine | Shared formula trees are the last open engine item; can run alongside 0.2-B. |
 | 12 | 0.2-D Platform | Independent of the rest; pick up between larger items. |
 | 13 | 0.2-E Accessibility | Unblocked by gpui-pre; the GPUI move is the cost, so measure it before committing to 0.2. |
+| 14 | 0.3-A to C | The data loss, editing and engine gaps recorded on 0.2 items; done but for what waits on others. |
+| 15 | 0.4-A Engine | Missing functions and the calculation features later groups build on; `zcel_core` alone, so it starts now beside the Fluent plan. |
+| 16 | 0.4-B Data loss | What a load and save of Excel's files still drops, and the formats read only in part; `zcel_io` and the model, so it starts now too. |
+| 17 | 0.4-C Everyday editing | AutoSum, Format Painter, fills, Insert Function, several areas: the gaps met daily. Needs the ribbon and dialogs of F1 and F2. |
+| 18 | 0.4-D Data tools | Remove Duplicates, Text to Columns, outlines, Subtotal, filters, what-if, Flash Fill. |
+| 19 | 0.4-E Views | Page Break Preview and Page Layout, right-to-left sheets, custom views, windows. |
+| 20 | 0.4-F Auditing | Arrows, error checking, Evaluate Formula, Watch Window, on 0.4-A's APIs. |
+| 21 | 0.4-G Drawings | Shapes, text boxes, form controls and pictures that files already hold. |
+| 22 | 0.4-H Charts | The remaining kinds and elements; the layouts can start now in `zcel_core`. |
+| 23 | 0.4-I PivotTables | Slicers, drill-down, filters, PivotCharts, styles. |
+| 24 | 0.4-J Formatting | Cell styles, the rest of Format Cells, number formats of other languages, themes. |
+| 25 | 0.4-K Less often met | Spelling, links, add-ins shipped with Excel, file formats written, and the rest. |
 
 Infrastructure items in M7 that are S (release profile, cargo deny, MSRV,
 toolchain pin) should be done opportunistically rather than waiting.
@@ -4999,3 +5639,12 @@ than a row in this table, since it touches only the app crate. Within it
 the order is fixed: F0's tokens and decisions come first, because every
 later item draws from them; F1 is what a user sees first; F2 to F4 can
 interleave.
+
+The 0.4 plan runs in lanes rather than strictly in order: its section
+lists which groups can be worked at once by separate engineers without
+touching the same files. 0.4-A and 0.4-B, the chart layouts of 0.4-H
+and the engines of Flash Fill and of other languages' number formats
+need nothing from the Fluent plan and start now; the rest follows F1
+and F2, since nearly every item needs a ribbon control or a dialog
+built on F2's controls. `docs/excel-gaps.md` holds the survey behind
+it and the features left out by the project's direction.
