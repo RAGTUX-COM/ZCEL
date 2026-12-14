@@ -364,6 +364,46 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_file_changed_on_disk_waits_for_the_question_on_screen(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let path =
+            std::env::temp_dir().join(format!("zcel-prompt-watch-{}.xlsx", std::process::id()));
+        std::fs::write(&path, b"changed by another program").unwrap();
+        // The window's file, which has changed since it was read.
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.path = Some(path.clone());
+            wb.file_modified = None;
+            wb.watch_file(window, cx);
+        });
+        let mut answer = vcx.update(|window, cx| {
+            window.prompt(
+                PromptLevel::Warning,
+                "Do you want to save the changes?",
+                None,
+                &["Save", "Don't Save", "Cancel"],
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        // The watcher looks, and does not put its question in place of
+        // the one being answered, which would answer that one for nobody.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        vcx.run_until_parked();
+        assert_eq!(answer.try_recv(), Ok(None));
+        assert!(!wb.read_with(vcx, |wb, _| wb.reload_prompt_open));
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(answer.try_recv().ok().flatten(), Some(2));
+        // Once it is answered, the reload is offered.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.reload_prompt_open));
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[gpui::test]
     fn tab_then_space_answers_the_next_button_and_escape_cancels(cx: &mut TestAppContext) {
         let (_wb, vcx) = open(cx);
         let ask = |vcx: &mut VisualTestContext| {

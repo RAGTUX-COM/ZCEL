@@ -536,11 +536,15 @@ impl Workbook {
             loop {
                 timer.timer(WATCH_EVERY).await;
                 let changed = this
-                    .update(cx, |wb, _| {
-                        // One window on a book asks for them all.
+                    .update_in(cx, |wb, window, _| {
+                        // One window on a book asks for them all. A
+                        // question already on screen is answered first: one
+                        // drawn in the window would be replaced, and its
+                        // asker told nothing was chosen.
                         if wb.saving
                             || wb.loading.is_some()
                             || wb.reload_prompt_open
+                            || window.has_active_prompt()
                             || !wb.leads_siblings()
                         {
                             return false;
