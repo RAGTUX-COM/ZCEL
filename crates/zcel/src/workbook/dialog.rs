@@ -23,8 +23,11 @@ use gpui::{
     SharedString, Stateful, Window, div, prelude::*, px,
 };
 
+use zcel_core::TextBuffer;
+
 use super::a11y_shell::{Access, Press, on_press, widget_id};
 use super::dialog_keys::{self, Key, Kind, Outcome};
+use super::text_input::TextTarget;
 use super::{Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, colors};
 
 /// A control of a dialog as the keyboard sees it.
@@ -280,7 +283,8 @@ impl Workbook {
     }
 
     /// Puts the keyboard's focus on the control `at` of `dialog`; a text
-    /// field becomes the dialog's current one.
+    /// field becomes the dialog's current one, its text selected as Excel
+    /// selects it, so that what is typed next replaces it.
     fn focus_stop(
         &mut self,
         dialog: usize,
@@ -295,6 +299,11 @@ impl Workbook {
         self.dialog_keys.focus = Some((stop.id.clone(), field));
         if field {
             enter(self, window, cx);
+            if let Some(target) = self.focused_text(window)
+                && target != TextTarget::Cell
+            {
+                self.edit_text_of(target, cx, TextBuffer::select_all);
+            }
         }
         cx.notify();
     }
@@ -989,6 +998,33 @@ mod tests {
             .map(|a| a.toggled)
             .collect();
         assert_eq!(chosen, [Some(Toggled::False), Some(Toggled::True)]);
+    }
+
+    #[gpui::test]
+    fn tab_into_a_field_selects_its_text_so_typing_replaces_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(NameManager);
+        vcx.run_until_parked();
+        assert_eq!(after(vcx, "tab"), "New\u{2026}");
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        vcx.simulate_input("Total");
+        // Refers to holds the selection's address; Tab selects it, and
+        // what is typed takes its place. So does Shift+Tab back.
+        assert_eq!(after(vcx, "tab"), "Refers to");
+        vcx.simulate_input("=Sheet1!B2");
+        assert_eq!(after(vcx, "shift-tab"), "Name");
+        vcx.simulate_input("Sum");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let names: Vec<(String, String)> = wb.read_with(vcx, |wb, _| {
+            wb.state
+                .name_list()
+                .into_iter()
+                .map(|n| (n.name, n.formula))
+                .collect()
+        });
+        assert_eq!(names, [("Sum".to_owned(), "Sheet1!B2".to_owned())]);
     }
 
     #[gpui::test]
