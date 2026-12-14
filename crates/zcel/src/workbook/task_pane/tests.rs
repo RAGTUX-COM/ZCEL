@@ -366,3 +366,32 @@ fn a_pane_that_loses_the_keyboard_gives_up_its_ring_in_that_frame(cx: &mut TestA
     assert!(!in_pane(&wb, vcx));
     assert!(seen::last_frame().iter().all(|a| !a.current));
 }
+
+#[gpui::test]
+fn a_screen_reader_moving_to_a_pane_control_gives_the_pane_the_keyboard(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    comment(&wb, vcx);
+    vcx.dispatch_action(ShowComments);
+    vcx.run_until_parked();
+    // The keyboard goes back to the grid, the pane still open.
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(!in_pane(&wb, vcx));
+    // UI Automation's SetFocus on a button of the pane (Narrator's
+    // cursor, or a tool that sets the focus before it invokes) puts the
+    // ring there; the keyboard follows it into the pane rather than
+    // staying in the grid, where both would claim the screen reader's
+    // focus.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.focus_stop_by_id(&ElementId::from("comments-new"), window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(in_pane(&wb, vcx));
+    assert!(find(Role::Button, "New Comment").current);
+    let currents = seen::last_frame().iter().filter(|a| a.current).count();
+    assert_eq!(currents, 1);
+}

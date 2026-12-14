@@ -2658,7 +2658,7 @@ impl Render for Workbook {
         // Before the frame takes the ring from the keys: a pane or the
         // backstage that has lost the keyboard gives its ring up first.
         self.sync_backstage(window, cx);
-        self.sync_dock(window);
+        self.sync_dock(window, cx);
         dialog::begin_frame(&self.dialog_keys);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
