@@ -1105,12 +1105,10 @@ mod tests {
             vcx.simulate_input("ab cd");
             vcx.simulate_keystrokes("f2 home alt-shift-right");
             let selected = vcx.update(|_, cx| {
-                let editor = wb
-                    .read(cx)
+                wb.read(cx)
                     .state
                     .editor()
-                    .map(|e| e.buffer.selected_text().to_owned());
-                editor
+                    .map(|e| e.buffer.selected_text().to_owned())
             });
             assert_eq!(selected.as_deref().map(str::trim), Some("ab"), "{cell}");
             vcx.simulate_keystrokes("alt-shift-left");
