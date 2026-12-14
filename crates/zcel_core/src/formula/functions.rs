@@ -29,6 +29,7 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         "ISO.CEILING" => (1, Some(2)),
         "MULTINOMIAL" => (1, None),
         "AMORDEGRC" | "AMORLINC" => (6, Some(7)),
+        "BESSELI" | "BESSELJ" | "BESSELK" | "BESSELY" => (2, Some(2)),
         "TEXTSPLIT" => (2, Some(6)),
         "VSTACK" | "HSTACK" => (1, None),
         "TAKE" | "DROP" => (2, Some(3)),

@@ -286,6 +286,30 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "A number written as text in another base.",
     ),
     f(
+        "BESSELI",
+        Engineering,
+        "x, n",
+        "Modified Bessel function In(x), as Excel approximates it.",
+    ),
+    f(
+        "BESSELJ",
+        Engineering,
+        "x, n",
+        "Bessel function Jn(x), as Excel approximates it.",
+    ),
+    f(
+        "BESSELK",
+        Engineering,
+        "x, n",
+        "Modified Bessel function Kn(x), as Excel approximates it.",
+    ),
+    f(
+        "BESSELY",
+        Engineering,
+        "x, n",
+        "Bessel function Yn(x), as Excel approximates it.",
+    ),
+    f(
         "BETA.DIST",
         Statistical,
         "x, alpha, beta, cumulative, [A], [B]",

@@ -14,6 +14,7 @@ use array::{Array, zip};
 mod aggregate;
 mod array;
 mod atp;
+mod bessel;
 mod criteria;
 mod database;
 mod dates;
@@ -1286,7 +1287,8 @@ impl Eval<'_> {
             | "HYPGEOM.DIST" | "HYPGEOMDIST" | "CONFIDENCE.NORM" | "CONFIDENCE"
             | "CONFIDENCE.T" | "Z.TEST" | "ZTEST" | "T.TEST" | "TTEST" | "PROB" | "FISHER"
             | "FISHERINV" => return self.distribution(name, args),
-            "FACTDOUBLE" | "MULTINOMIAL" | "AMORDEGRC" | "AMORLINC" => {
+            "FACTDOUBLE" | "MULTINOMIAL" | "AMORDEGRC" | "AMORLINC" | "BESSELJ" | "BESSELY"
+            | "BESSELI" | "BESSELK" => {
                 return self.atp(name, args);
             }
             "SUBTOTAL" => return self.subtotal(args),

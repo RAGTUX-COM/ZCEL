@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 486 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 490 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (55)
 - [Date & Time](#date--time) (25)
@@ -13,7 +13,7 @@ zcel evaluates the 486 worksheet functions below, grouped by category as Excel's
 - [Text](#text) (36)
 - [Logical](#logical) (19)
 - [Information](#information) (21)
-- [Engineering](#engineering) (50)
+- [Engineering](#engineering) (54)
 - [Compatibility](#compatibility) (40)
 - [Web](#web) (1)
 
@@ -461,6 +461,10 @@ zcel evaluates the 486 worksheet functions below, grouped by category as Excel's
 
 | Function | Arguments | Description |
 | --- | --- | --- |
+| `BESSELI` | x, n | Modified Bessel function In(x), as Excel approximates it. |
+| `BESSELJ` | x, n | Bessel function Jn(x), as Excel approximates it. |
+| `BESSELK` | x, n | Modified Bessel function Kn(x), as Excel approximates it. |
+| `BESSELY` | x, n | Bessel function Yn(x), as Excel approximates it. |
 | `BIN2DEC` | number | Converts a binary number to decimal. |
 | `BIN2HEX` | number, [places] | Converts a binary number to hexadecimal. |
 | `BIN2OCT` | number, [places] | Converts a binary number to octal. |

@@ -4948,9 +4948,32 @@ need has its API in `zcel_core`, tested without a window.
   way and fixed: YEARFRAC on basis 0 was a day short from the end of a
   February to a 31st (30/360 where Excel has 31/360); 1,100 YEARFRAC
   cases now agree (`function-cases/yearfrac.txt`).
-- **S** BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
+- **S** ~~BESSELI, BESSELJ, BESSELK and BESSELY. Done when they match
   Excel's values across orders 0 to 20 and arguments to 100, to the
-  digits Excel gets right.
+  digits Excel gets right.~~ Done 2026-12-14: the four functions
+  (`formula/eval/bessel.rs`), agreeing with Excel to nine digits of the
+  result itself in all 7,748 cases Excel computed
+  (`function-cases/bessel.txt`, `bessel_functions_agree_with_excel`):
+  orders 0 to 20 at arguments from 1E-300 to 1E+300, orders up to ten
+  million, negative arguments, and every error and form of argument;
+  504 more cases at zeros of the functions agree to nine decimal
+  places (`bessel-zeros.txt`). Excel's own values are right to about
+  eight digits only (BESSELJ(0, 0) is 1.00000000283141), because it
+  uses the polynomial approximations of Abramowitz and Stegun with
+  recurrence over the order, so zcel uses the same method and
+  constants rather than a more accurate one: matching all of Excel's
+  digits, wrong ones included, is what keeps a workbook's comparisons
+  and rounded results the same. Three of Excel's coefficients differ
+  from the published ones and were found by fitting its results (one
+  repeated in BESSELJ of order 1 for arguments of 8 and more, which
+  leaves it right to about five digits there; one digit pair swapped
+  in BESSELJ of order 0; one digit in BESSELY of order 0). The limits
+  are Excel's too: an order below 0 or past 10,000,000 is `#NUM!`, the
+  order is cut to a whole number, BESSELJ and BESSELY are `#NUM!` from
+  an argument of about 134,217,728 (where Excel's SIN stops), BESSELI
+  from 710, a result that overflows on the way is `#NUM!` and one that
+  underflows is 0. Logical values are `#VALUE!`, a range of several
+  cells is `#VALUE!`, an array constant gives an array.
 - **S** ~~FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and ENCODEURL.
   Done when each matches Excel on its edge cases (negative numbers,
   non-integers, empty and Unicode text).~~ Done 2026-12-14: the five

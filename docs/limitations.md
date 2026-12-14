@@ -124,7 +124,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   text by a function or `&` is written as a cell shows it (`1.5E-10`),
   where Excel writes `0.00000000015`. AMORDEGRC with a period between 0
   and 1 gives the first period's amount; Excel returns whatever its
-  previous calculation left in memory.
+  previous calculation left in memory. The Bessel functions are
+  computed the way Excel computes them and share its accuracy: about
+  eight digits, five for BESSELJ of order 1 between 8 and 30.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,

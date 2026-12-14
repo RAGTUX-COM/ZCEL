@@ -29,6 +29,13 @@ impl Close {
         floor: 1.,
     };
 
+    /// Nine digits of the number itself, however small it is: for results
+    /// whose size ranges over hundreds of orders of magnitude.
+    pub(super) const DIGITS: Close = Close {
+        relative: TOLERANCE,
+        floor: 0.,
+    };
+
     fn same(self, a: f64, b: f64) -> bool {
         let scale = a.abs().max(b.abs()).max(self.floor);
         (a - b).abs() <= self.relative * scale
@@ -163,4 +170,12 @@ fn amordegrc_and_amorlinc_agree_with_excel() {
 fn year_fractions_agree_with_excel() {
     let n = run(include_str!("oracle/yearfrac.txt"), Close::USUAL, &[]);
     assert!(n >= 1100, "{n} cases");
+}
+
+#[test]
+fn bessel_functions_agree_with_excel() {
+    let n = run(include_str!("oracle/bessel.txt"), Close::DIGITS, &[]);
+    assert!(n >= 7700, "{n} cases");
+    let n = run(include_str!("oracle/bessel-zeros.txt"), Close::USUAL, &[]);
+    assert!(n >= 500, "{n} cases");
 }

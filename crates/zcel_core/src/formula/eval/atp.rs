@@ -195,6 +195,11 @@ impl Eval<'_> {
                 }
                 double_factorial(n.trunc())
             }
+            "BESSELJ" | "BESSELY" | "BESSELI" | "BESSELK" => {
+                let (x, order) = (num(0)?, num(1)?);
+                let kind = name.chars().last().unwrap_or('J');
+                super::bessel::bessel(kind, x, order).ok_or(CellError::Num)?
+            }
             "AMORDEGRC" | "AMORLINC" => {
                 let (cost, bought, first_end) = (num(0)?, num(1)?, num(2)?);
                 let (salvage, period, rate) = (num(3)?, num(4)?, num(5)?);
