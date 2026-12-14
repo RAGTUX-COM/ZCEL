@@ -5176,33 +5176,134 @@ need has its API in `zcel_core`, tested without a window.
   which zcel does not refresh, so their cases (134) could not be run;
   grouped fields, calculated items, hidden items, values shown as a
   share and fields with a caption were not compared with Excel.
-- **M** Data tables computed: a `TABLE(row_input, col_input)` block of
+- **M** ~~Data tables computed: a `TABLE(row_input, col_input)` block of
   one or two variables is filled by putting each input into its cell and
   recalculating its dependents, without changing the sheet; "Automatic
   except for data tables" leaves them for F9. Needs the block kept by
   0.4-B. Done when tables of one and two variables Excel made (loan
   payments, nested lookups, a table reading another) compute to Excel's
-  values, and editing an input recalculates them.
-- **S** Goal Seek's search: one cell changed until a formula reaches a
+  values, and editing an input recalculates them.~~
+  Done 2026-12-14 in the engine: `book/data_table_calc.rs` computes
+  the tables `book/data_tables.rs` keeps (0.4-B's model), by putting
+  each value into the input cells of a scratch copy of the book and
+  reading the formula back. Tables are recalculated in dependency
+  order with everything else (`book/calc.rs`) and left for a request
+  under `CalcSettings::tables_on_request`; a file's tables keep their
+  saved values until something they read changes or a calculation is
+  asked for. `Book::make_data_table`, `add_data_table`,
+  `clear_data_table` and `undo_data_table` make and remove one as one
+  undo step, refusing what Excel refuses (`MakeDataTableError`), and
+  `data_table_formula` gives the `=TABLE(A1,B1)` a result cell shows.
+  Held by `data_tables_match_excel` (`tests/excel_calc.rs`), which
+  replays sixteen workbooks Excel built over COM
+  (`tools/oracle/windows/make-data-tables.ps1`: one and two variables,
+  loan payments, nested lookups, a table reading another, another
+  sheet between, automatic except for data tables, what Excel refuses,
+  lines inserted and deleted), and by the unit tests of
+  `data_table_calc.rs`, which also hold what a second reading asked
+  Excel about: a deleted input cell gives `#REF!` in every result, the
+  corner of a table of one variable is no part of it, a formula that
+  reads its own table's results is no circular reference, and a table
+  follows values an array spills or another table computes. Left: the
+  What-If dialog (0.4-F). Decided: what a change writes over a table's
+  results stands until that change has been checked
+  (`Book::recalculate_written`), so that the grid can refuse it or end
+  the table; a table that reads another table is computed
+  after it, where Excel computes tables in an order of its own and can
+  show the earlier table's previous values until the next
+  recalculation; zcel shows what Excel shows after F9.
+- **S** ~~Goal Seek's search: one cell changed until a formula reaches a
   target, as Excel's Goal Seek does (its iteration count, tolerance and
   starting steps), returning the value found or that none was. Done
   when the results of `Range.GoalSeek` over linear, nonlinear and
-  unsolvable cases match Excel's to its displayed precision.
-- **S** Direct precedents and dependents of a cell: the cells, ranges,
+  unsolvable cases match Excel's to its displayed precision.~~
+  Done 2026-12-14 in the engine: `book/goal_seek.rs` has the search
+  as a pure function (`goal_seek(f, start, target, max_iterations,
+  max_change)`) and `Book::goal_seek(set, target, changing)`, which
+  runs it on a copy and returns the value to put in the changing cell
+  with `Book::set_number` as one undo step, the cell keeping the
+  format it shows (`5%`). The search was worked out
+  from Excel's results: steps of a hundredth of the start, a capped
+  secant, halving and doubling a step that does not come closer, at
+  least 100 evaluations whatever the iteration limit, and success when
+  the formula is within the maximum change of the target; when it
+  fails the cell is left at the last value tried. Held by
+  `goal_seek_matches_excel` (`tests/excel_calc.rs`) over 1,200 runs of
+  `Range.GoalSeek` (60 formulas, starts and targets under 20 pairs of
+  limits, `tools/oracle/windows/make-goal-seek.ps1`): 1,080 agree,
+  what Excel refuses included (solutions to 13 digits, the value a
+  failed search leaves to nine), and for the eight searches
+  named in the test zcel takes another path to an answer within the
+  maximum change (or to none, as Excel). Left: the dialog and its
+  status box (0.4-F); those eight paths.
+- **S** ~~Direct precedents and dependents of a cell: the cells, ranges,
   names and other sheets' cells a formula reads, and the formulas that
   read a cell, level by level, as the arrows of 0.4-F draw them. Done
   when they agree with Excel's `Range.DirectPrecedents` and
-  `DirectDependents` over the corpus.
-- **M** Error-checking rules: the background rules of Excel's Options
+  `DirectDependents` over the corpus.~~
+  Done 2026-12-14 in the engine: `book/trace.rs` has
+  `Book::direct_precedents`, `direct_dependents`, `precedent_levels`
+  and `dependent_levels`, queries that change nothing: cells and
+  ranges on any sheet, runs of sheets, names (what the definition
+  reads), structured references (the cells covered now), spilled
+  arrays (`A1#`, and a cell an array spills into answers for the
+  array's formula), intersections, and only the written references of
+  OFFSET, INDEX and INDIRECT, as Excel. Held by
+  `precedents_and_dependents_match_excel` (`tests/excel_calc.rs`): for
+  each of 102 cells of a workbook of three sheets, Excel's
+  `DirectPrecedents`, `Precedents`, `DirectDependents` and
+  `Dependents`, with the other sheets' cells read from the arrows
+  (`ShowPrecedents`, `NavigateArrow`), by
+  `tools/oracle/windows/make-precedents.ps1`. As Excel has it, a
+  spill reference to another sheet counts as its first cell alone.
+  Left: the arrows and Go To Special (0.4-F).
+- **M** ~~Error-checking rules: the background rules of Excel's Options
   (formulas resulting in errors, numbers stored as text, inconsistent
   formulas and the rest), each switchable, run over the cells drawn, with `ignoredErrors` honoured.
   Done when the cells flagged in files Excel made (and the rule of each,
-  read through `Range.Errors`) are the cells zcel flags.
-- **M** Step evaluation: a formula evaluated one part at a time, each
+  read through `Range.Errors`) are the cells zcel flags.~~
+  Done 2026-12-14 in the engine: `book/error_check.rs` has the ten
+  rules as `ErrorCheck`, each a query on one cell
+  (`Book::error_check_applies`, `error_checks_at`), the options that
+  switch them (`ErrorCheckOptions`, Excel's defaults), the sheet's
+  ignored ranges (`IgnoredError`, `Book::ignored_errors`,
+  `set_ignored_errors`, `ignore_error`, which follow inserted and
+  deleted lines) and `Book::error_check`, the rule that marks a cell
+  once options and ignored ranges are honoured. Held by
+  `error_checks_match_excel` (`tests/excel_calc.rs`): the rules
+  `Range.Errors` reports for each of 201 cells of a workbook built
+  for the purpose (`tools/oracle/windows/make-error-checks.ps1`), and
+  by the unit tests. The rules are Excel's as observed, narrower than
+  their names: see the head of `error_check.rs`. Left: the survey's
+  check found that `ignoredErrors` is kept by `zcel_io` as XML it
+  passes through and never reaches the book, so the reader must parse
+  it into `set_ignored_errors` (and write it back) with
+  `ErrorCheck::from_file_attribute`; the green corners, the smart tag
+  and the options page are 0.4-F. "Data entered in a table is
+  invalid" marks nothing (it concerns SharePoint lists). A calculated
+  column cell holding another formula was not marked by Excel when
+  the formula was written over COM, so it is not marked here; a typed
+  value is. Which rule Excel names first when several apply to a cell
+  is unchecked: zcel takes them in Excel's numbering.
+- **M** ~~Step evaluation: a formula evaluated one part at a time, each
   step giving the text span to underline and the value it became, with
   Step In to a referenced cell's formula and Step Out, as Evaluate
   Formula shows them. Done when the steps for a set of formulas (nested
-  IFs, lookups, arrays, names, errors) match those Excel's dialog shows.
+  IFs, lookups, arrays, names, errors) match those Excel's dialog shows.~~
+  Done 2026-12-14: `Book::formula_steps` gives a `FormulaSteps`
+  (`book/evaluate.rs`) with the text of the box, the span underlined,
+  Evaluate, Step In (a cell, or a name's definition), Step Out and
+  Restart, and which of them can be pressed. Every text and button
+  state of Excel's dialog for 86 formulas (342 states, read over MSAA
+  by `tools/oracle/windows/make-evaluate.ps1`) is reproduced, but for
+  the steps inside LET. Left: the dialog itself; LET's steps
+  (`LET(x,$A$1,5*2)`); which arguments of the less common functions
+  take cells whole is a list written from the formulas tried, so a
+  function outside it may show one step more or fewer than Excel; the
+  underline is not readable from the dialog and is taken to be what
+  the next step replaces; an empty cell among text (`"abc"&A5`) reads
+  0 as in Excel but an operator stepped later then works with 0, not
+  with nothing.
 - **S** ~~AMORDEGRC and AMORLINC. Done when Excel's values over every
   basis, period and the coefficient bands match.~~ Done 2026-12-14: both
   functions (`formula/eval/atp.rs`), matching all 5,671 cases Excel
@@ -5313,15 +5414,53 @@ need has its API in `zcel_core`, tested without a window.
   reported for a twenty-point series under detection (they did not
   agree with the above though the trend did), and the handling of
   dates, repeats and gaps.
-- **S** Precision as displayed: with `fullPrecision="0"`, values are
+- **S** ~~Precision as displayed: with `fullPrecision="0"`, values are
   stored as their formats show them on entry and calculation, and the
   setting is offered. Done when a book Excel made with it computes as
-  Excel's does.
-- **M** R1C1 reference style: formulas written and read in R1C1 form
+  Excel's does.~~
+  Done 2026-12-14 in the engine: `Book::set_precision_as_displayed`
+  (`book/precision.rs`) rounds the numbers already typed to their
+  cells' formats, handing back what they were for undo, and from then
+  on typed numbers and formula results (spilled arrays and data table
+  results included) are stored as `NumberFormat::as_displayed`
+  (`format.rs`) gives them: decimals, percent, scaling commas,
+  scientific digits and fractions round, General keeps fifteen
+  digits, dates and text are left alone, and sections are taken by
+  position whatever their conditions, which is what Excel does. Held
+  by `precision_as_displayed_matches_excel` (`tests/excel_calc.rs`):
+  51 formats by 16 numbers, each typed before the setting, typed
+  after it and computed, equal to Excel's stored value to the last
+  bit, and a chain of formulas reading rounded cells
+  (`tools/oracle/windows/make-precision.ps1`). Left: `fullPrecision`
+  read from and written to the file (`zcel_io`, which should call
+  `set_precision_as_displayed` after loading the cells; a file Excel
+  saved already holds rounded values); the option and its warning
+  (interface). Not done: changing a cell's format while the setting is
+  on does not round the number already in it until it is typed or
+  calculated again; Excel rounds it at once, and a wider format does
+  not bring its digits back.
+- **M** ~~R1C1 reference style: formulas written and read in R1C1 form
   (`R[-1]C`, `R2C3`, `C[1]`), the option, and the column headers drawn as
   numbers. The engine part (the text) comes first. Done when every
   formula of the corpus written in R1C1 is what Excel's `FormulaR1C1`
-  gives, and reads back to the same formula.
+  gives, and reads back to the same formula.~~
+  Done 2026-12-14 for the engine part (the text):
+  `formula::to_r1c1` and `from_r1c1` (`formula/r1c1.rs`) rewrite the
+  references of formula text between the styles for a formula in a
+  given cell (cells, ranges, whole rows and columns, sheet prefixes
+  and runs of sheets, spills; names, structured references and text
+  untouched; offsets past the edge go round the sheet), and
+  `Book::reference_style`, `set_reference_style`, `input_r1c1`,
+  `set_input_r1c1`, `input_in_style` and `set_input_in_style`
+  (`book/r1c1.rs`) show and take a cell's formula in the workbook's
+  style. Held by `r1c1_matches_excel` (`tests/excel_calc.rs`): 82
+  formulas in four cells each written as Excel's `Formula2R1C1`
+  writes them and read back to Excel's `Formula2`, and 15 typed forms
+  (`tools/oracle/windows/make-r1c1.ps1`). Left: the option and the
+  column headers as numbers (interface); `refMode` read from and
+  written to the file (`zcel_io`, which should call
+  `set_reference_style`); names shown in R1C1 in the Name Manager
+  (`to_r1c1` of the definition for the active cell).
 - **M** ~~Double-byte text: ASC, DBCS, JIS, PHONETIC, LENB, LEFTB, MIDB,
   RIGHTB, FINDB, SEARCHB and REPLACEB, with the byte rule following the
   default editing language as Excel's does. Done when Excel's results in

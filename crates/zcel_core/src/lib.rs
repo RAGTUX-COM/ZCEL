@@ -61,6 +61,9 @@ pub use book::{
 };
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{DataTable, DataTableError, DataTableInput};
+pub use book::{DataTableEdit, MakeDataTableError};
+pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
+pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineUndo};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
@@ -69,7 +72,7 @@ pub use conditional::{
 };
 pub use editor::TextBuffer;
 pub use format::{DateSystem, NumberFormat, Rendered, canonical as canonical_format};
-pub use formula::{FormulaError, StructuredRef, TableItems};
+pub use formula::{FormulaError, RefStyle, StructuredRef, TableItems};
 pub use lines::{Axis, LineEdit, LinesError};
 pub use panes::{Frozen, PaneId, PaneSplit};
 pub use range::CellRange;

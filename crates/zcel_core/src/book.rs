@@ -14,13 +14,16 @@ use crate::{
 };
 use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 
+mod precision;
 mod protection;
+mod r1c1;
 mod rich;
 mod styles;
 mod table_edit;
 mod table_presets;
 mod table_styles;
 mod tables;
+mod trace;
 pub use styles::StyleEdit;
 
 mod advanced_filter;
@@ -28,13 +31,17 @@ mod calc;
 mod cells;
 mod conditional;
 mod copies;
+mod data_table_calc;
 mod data_tables;
 mod deps;
+mod error_check;
+mod evaluate;
 use deps::{FastMap, FastSet};
 use rich::rich_content;
 mod derived;
 mod drawings;
 mod filter;
+mod goal_seek;
 mod hidden;
 mod insert_cells;
 mod kept;
@@ -65,15 +72,19 @@ mod views;
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
+pub use data_table_calc::{DataTableEdit, MakeDataTableError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::{
     Anchor, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Follows,
     LoadedDrawing, Marker, Picture, PictureFormat,
 };
+pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
+pub use evaluate::{FormulaSteps, StepPlace};
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
 };
+pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};
@@ -225,6 +236,13 @@ pub enum CellInput {
     },
     /// Text in formatting runs.
     Rich(crate::RichText),
+    /// A number that its text would not give back: one with more digits
+    /// than typing keeps, or with a format the text does not imply (what
+    /// Goal Seek leaves in a cell typed as `5%`).
+    Number {
+        value: f64,
+        format: Option<NumberFormat>,
+    },
 }
 
 impl From<String> for CellInput {
@@ -294,6 +312,20 @@ impl Cell {
         }
     }
 
+    /// Whether typing the cell's text gives its number `n` and format.
+    fn text_gives_back(&self, n: f64) -> bool {
+        // Most numbers are as short as they were typed, and are told
+        // from those that lost digits without a full reading.
+        if self.implicit.is_none() && self.text.len() < 16 && self.text.parse() == Ok(n) {
+            return true;
+        }
+        match crate::value::parse_number(&self.text) {
+            // Plain digits imply no format.
+            Some(typed) => typed == n && self.implicit.is_none(),
+            None => true,
+        }
+    }
+
     /// The input that puts this cell back.
     fn to_input(&self) -> CellInput {
         match &self.content {
@@ -307,6 +339,12 @@ impl Cell {
                 }
             }
             Content::Rich(r) => CellInput::Rich(r.text.clone()),
+            Content::Value(CellValue::Number(n)) if !self.text_gives_back(*n) => {
+                CellInput::Number {
+                    value: *n,
+                    format: self.implicit.clone(),
+                }
+            }
             Content::Formula(_) | Content::Copy(_) | Content::Value(_) => {
                 CellInput::Typed(self.input().into_owned())
             }
@@ -324,6 +362,9 @@ struct Grid {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// The error-checking rules ignored for ranges of the sheet (see
+    /// `error_check.rs`).
+    ignored_errors: Vec<error_check::IgnoredError>,
     /// Number formats applied to ranges, later layers on top.
     formats: Indexed<(CellRange, NumberFormat)>,
     /// Formats of single cells, as read from files. Applied layers win.
@@ -525,6 +566,7 @@ struct Layout {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    ignored_errors: Vec<error_check::IgnoredError>,
 }
 
 /// Named sheets of cells. Every edit recalculates only the formulas that
@@ -545,6 +587,11 @@ pub struct Book {
     calc: calc::Calc,
     /// When and how formulas are recalculated.
     settings: calc::CalcSettings,
+    /// How formulas are shown and typed: `B2` or `R2C2`.
+    ref_style: crate::RefStyle,
+    /// Numbers are stored as their cells' formats show them: Excel's
+    /// "Set precision as displayed" (see `precision.rs`).
+    precision_as_displayed: bool,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
@@ -611,6 +658,8 @@ impl Book {
             names: Vec::new(),
             calc: calc::Calc::default(),
             settings: calc::CalcSettings::default(),
+            ref_style: crate::RefStyle::A1,
+            precision_as_displayed: false,
             active_sheet: None,
             lookups: formula::LookupCache::new(),
             next_drawing: 0,
@@ -1247,7 +1296,7 @@ impl Book {
         self.write(addr, input, content);
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
-        self.recalculate(&changed);
+        self.recalculate_written(&changed);
         Ok(())
     }
 
@@ -1294,7 +1343,7 @@ impl Book {
         }
         // Header cells name their table's columns.
         changed.extend(self.follow_table_headers(&changed));
-        self.recalculate(&changed);
+        self.recalculate_written(&changed);
         // Undo must restore in reverse so repeated cells end at their oldest value.
         previous.reverse();
         previous
@@ -1349,7 +1398,7 @@ impl Book {
         for addr in &cleared {
             self.remove(*addr);
         }
-        self.recalculate(&cleared);
+        self.recalculate_written(&cleared);
     }
 
     /// Where a data-edge jump (Ctrl/Cmd + arrow) from `from` lands.
@@ -1433,6 +1482,9 @@ impl Book {
                 let (input, content) = rich_content(rich);
                 self.write(addr, &input, Some((content, None)));
             }
+            CellInput::Number { value, format } => {
+                self.store_number(addr, *value, format.clone());
+            }
             CellInput::Array {
                 formula,
                 rows,
@@ -1504,6 +1556,9 @@ impl Book {
                 implicit,
             };
             grid.cells.insert(addr.at, cell);
+        }
+        if self.precision_as_displayed {
+            self.store_as_displayed(addr);
         }
     }
 
@@ -1836,6 +1891,7 @@ impl Book {
             protected_ranges: grid.protected_ranges.clone(),
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
+            ignored_errors: grid.ignored_errors.clone(),
         };
         let names = self.names.clone();
         self.edit_lines_in_names(sheet, &edit);
@@ -1850,6 +1906,7 @@ impl Book {
         self.edit_lines_in_pivots(sheet, &edit);
         let (before, mut touched) = self.shift_lines(sheet, edit);
         touched.extend(self.name_table_headers(sheet, headers));
+        touched.extend(self.data_tables_without_input(sheet));
         // Formulas that moved, or read names that moved, follow the names.
         if !names.is_empty() {
             touched.extend(self.relink_name_users());
@@ -1891,6 +1948,9 @@ impl Book {
         self.tables = tables;
         self.restore_validations(validations);
         let (_, mut touched) = self.shift_lines(sheet, edit.inverse());
+        // A data table that comes back different, its input cell there
+        // again, is computed again.
+        touched.extend(self.data_tables_not_yet(sheet, &layout.data_tables));
         if let Some(grid) = self.grid_mut(sheet) {
             grid.formats = layout.formats;
             grid.cell_formats = layout.cell_formats;
@@ -1913,6 +1973,7 @@ impl Book {
             grid.protected_ranges = layout.protected_ranges;
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
+            grid.ignored_errors = layout.ignored_errors;
         }
         self.restore_drawings(drawings);
         self.restore_sparklines(sparklines);
@@ -2011,6 +2072,7 @@ impl Book {
             hidden::shift_lines(grid, &edit);
             outline::shift_lines(grid, &edit);
             data_tables::shift_lines(grid, &edit);
+            error_check::shift_lines(grid, &edit);
             advanced_filter::shift_lines(grid, &edit);
             filter::shift_lines(grid, &edit);
             grid.frozen = grid.frozen.after(&edit);

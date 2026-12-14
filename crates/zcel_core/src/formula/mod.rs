@@ -8,6 +8,7 @@ mod legacy;
 mod locale;
 mod locale_names;
 mod parse;
+mod r1c1;
 mod shared;
 mod structured;
 
@@ -36,6 +37,7 @@ pub use parse::{
     rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
     shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
 };
+pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
 
 use crate::{CellError, CellRange, CellRef, SheetId};
 

@@ -3,8 +3,8 @@
 //! block's top row or left column put into an input cell.
 //!
 //! The book keeps where each table is and which cells are its inputs; the
-//! results themselves are plain cells holding the values the file had.
-//! Nothing here computes a table. What is here is what keeps one whole:
+//! results themselves are plain cells holding the values the file had,
+//! until `data_table_calc.rs` computes them. What is here is what keeps one whole:
 //! Excel lets a table's results be changed only all at once, and so do
 //! these checks, which the grid's commands ask before they change cells.
 //!
@@ -123,11 +123,24 @@ impl Book {
 
     /// Replaces the data tables on `sheet`, returning those it had: for
     /// loading a file, and for undoing.
+    ///
+    /// Tables given to a sheet without any, a file's, keep the results
+    /// they show. Where tables are replaced, those that are not as they
+    /// were are computed again: undoing a move puts the cells back first,
+    /// and the results were worked out with the input cells elsewhere.
     pub fn set_data_tables(&mut self, sheet: SheetId, tables: Vec<DataTable>) -> Vec<DataTable> {
-        match self.grid_mut(sheet) {
+        let changed = match self.data_tables(sheet) {
+            [] => Vec::new(),
+            _ => self.data_tables_not_yet(sheet, &tables),
+        };
+        let before = match self.grid_mut(sheet) {
             Some(grid) => std::mem::replace(&mut grid.data_tables, tables),
-            None => Vec::new(),
+            None => return Vec::new(),
+        };
+        if !changed.is_empty() {
+            self.recalculate(&changed);
         }
+        before
     }
 
     /// The data table `at` is a result of.
@@ -292,6 +305,10 @@ impl Book {
                     }
                 }
             }
+        }
+        let without = self.data_tables_without_input(sheet);
+        if !without.is_empty() {
+            self.recalculate(&without);
         }
     }
 }

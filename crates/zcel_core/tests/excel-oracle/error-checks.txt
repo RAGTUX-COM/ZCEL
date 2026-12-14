@@ -1,0 +1,543 @@
+# Excel 16.0 build 20625; written by tools/oracle/windows/make-error-checks.ps1
+set	A1	=1/0
+set	A2	=NA()
+set	A3	=SQRT(-1)
+set	A4	=IFERROR(1/0,0)
+set	A5	#N/A
+set	A6	=A1+1
+set	A7	=NoSuchName
+set	A8	="a"+1
+set	A9	=A5
+set	B1	'123
+format	B2	@
+set	B2	456
+set	B3	'abc
+set	B4	'1,234.5
+set	B5	'12%
+set	B6	' 12
+set	B7	'1e3
+set	B8	'$5
+set	B9	="123"
+set	B10	'-7
+set	B11	'(7)
+set	B12	'TRUE
+set	B13	'0123
+set	B14	'12 
+set	B15	'1.5.2
+set	B16	'.5
+format	B17	@
+set	B17	abc
+set	B18	'1 1/2
+set	B19	'5-
+set	B20	'
+set	C1	'1/1/25
+set	C2	'1/1/2025
+set	C3	'12/31/99
+set	C4	'1-Jan-25
+set	C5	'Jan-25
+set	C6	'25-01-01
+format	C7	@
+set	C7	1/2/03
+set	C8	'1/2
+set	C9	'January 5, 25
+set	C10	'13/1/25
+set	C11	'1/1/25 10:30
+set	C12	'10:30
+set	C13	'2025-01-01
+set	C14	'1.1.25
+set	C15	'Jan 5, 2025
+set	C16	'5 Jan 25
+set	E1	1
+set	E2	2
+set	E3	3
+set	E4	4
+set	E5	5
+set	E6	6
+set	E7	7
+set	E8	8
+set	E9	9
+set	E10	10
+set	F1	=E1*2
+set	F2	=E2*2
+set	F3	=E3*3
+set	F4	=E4*2
+set	F5	=E5*2
+set	F7	=E7*2
+set	F8	=E8*9
+set	F9	=E9*2
+set	F10	=E10*2
+set	G1	=E1+1
+set	G2	=E2+1
+set	G3	=E5+1
+set	G4	=E4+1
+set	G6	=E6+1
+set	G7	=E7+2
+set	G9	=E9
+set	G10	=E10+1
+set	H1	=E1
+set	H2	=E2
+set	H3	=E3+0
+set	H4	=E4+0
+set	H5	=E5
+set	H6	=E6
+set	H8	=E8
+set	H9	=$E$9
+set	H10	=E10
+set	I1	=E1
+set	I2	=E2*1
+set	I3	=E3
+set	I5	=E5
+set	I6	5
+set	I7	=E7
+set	I9	=E9
+set	I10	=SUM(E1:E10)
+set	E12	=E1+1
+set	F12	=F1+1
+set	G12	=G1*5
+set	H12	=H1+1
+set	I12	=I1+1
+set	J12	=J1+2
+set	K12	=K1+1
+set	E14	=E1
+set	F14	=F1
+set	G14	=G2
+set	E15	=$E$1
+set	F15	=$E$1
+set	G15	=$E$2
+set	H15	=$E$1
+set	M1	1
+set	M2	2
+set	M3	3
+set	M4	4
+set	M5	5
+set	M6	=SUM(M1:M4)
+set	N1	1
+set	N2	2
+set	N3	3
+set	N4	4
+set	N5	5
+set	N6	=SUM(N2:N5)
+set	O1	1
+set	O2	2
+set	O3	3
+set	O4	4
+set	O5	5
+set	O6	=SUM(O1:O5)
+set	O7	=SUM(O1:O4)
+set	O8	=AVERAGE(O2:O4)
+set	O9	=O2+O3
+set	O10	=COUNT(O2:O5)
+set	P1	1
+set	P2	2
+set	P3	x
+set	P4	4
+set	P5	=SUM(P1:P2)
+set	P6	=SUM(P4:P4)
+set	P7	=MAX(P2:P4)
+set	M12	1
+set	N12	2
+set	O12	3
+set	P12	4
+set	Q12	=SUM(M12:O12)
+set	R12	=SUM(N12:P12)
+set	S12	=SUM(M12:P12)
+set	Q1	1
+set	Q2	2
+set	Q3	3
+set	R2	=SUM(Q1:Q2)
+set	R3	=SUM(Q2:Q3)
+set	R4	=SUM(Q2:Q2)
+set	R5	=SUM(Q1:Q2)*2
+set	R6	=SUMPRODUCT(Q1:Q2,Q2:Q3)
+set	R7	=SUM(Q:Q)
+set	R8	=SUM($Q$1:$Q$2)
+unlock	U1
+set	U1	=1+1
+unlock	U2
+set	U2	5
+set	U3	=2+2
+set	V1	=W1+1
+set	V2	=SUM(W1:W3)
+set	V3	=W1
+set	V4	=E1+W9
+set	V5	=SUM(E1:E12)
+set	V6	=IF(W1="",1,2)
+set	V7	=E1+1
+set	X1	a
+set	Y1	b
+set	Z1	c
+set	X2	1
+set	X3	2
+set	X4	3
+set	X5	4
+set	Y2	5
+set	Y3	6
+set	Y4	7
+set	Y5	8
+set	X6	5
+set	Y6	9
+set	X7	6
+set	Y7	9
+list	X1:Z7	Sales
+column	Z2:Z7	=[@a]*2
+set	Z4	=[@a]*3
+set	Z6	9
+set	Y4	=[@a]+1
+format	AB1	m/d/yyyy
+set	AB1	45000
+format	AB2	m/d/yyyy
+set	AB2	45001
+format	AC1	General
+set	AC1	=AB1
+format	AC2	0.00
+set	AC2	=AB1+1
+format	AC3	m/d/yyyy
+set	AC3	=AB2-AB1
+format	AC4	General
+set	AC4	=AB2-AB1
+format	AC5	General
+set	AC5	=MAX(AB1:AB2)
+format	AC6	0%
+set	AC6	=E1+E2
+format	AB7	0%
+set	AB7	0.5
+format	AC7	General
+set	AC7	=AB7*2
+format	AB8	$#,##0.00
+set	AB8	12
+format	AC8	General
+set	AC8	=AB8*2
+format	AC9	m/d/yyyy
+set	AC9	=E1*2
+format	AC10	h:mm
+set	AC10	=AB1
+set	AD1	=AB1
+format	AD1	General
+set	AD2	=AB1
+format	AD2	0.00
+set	AD3	=AB7
+format	AD3	General
+set	AD4	=AB8
+format	AD4	General
+set	AD5	=AB1
+format	AD5	0%
+set	AD6	=E1
+format	AD6	m/d/yyyy
+set	AD7	=AB1+AB2
+format	AD7	General
+set	AD8	=SUM(AB1:AB2)
+format	AD8	0
+ignore	A2	1
+ignore	B4	3
+ignore	F3	4
+ignore	M6	5
+format	A1	General
+format	F1	General
+format	G1	General
+format	H1	General
+format	I1	General
+format	U1	General
+format	V1	General
+format	AC1	m/d/yyyy
+format	AD1	General
+format	A2	General
+format	F2	General
+format	G2	General
+format	H2	General
+format	I2	General
+format	R2	General
+format	V2	General
+format	Z2	General
+format	AC2	0.00
+format	AD2	0.00
+format	A3	General
+format	F3	General
+format	G3	General
+format	H3	General
+format	I3	General
+format	R3	General
+format	U3	General
+format	V3	General
+format	Z3	General
+format	AC3	m/d/yyyy
+format	AD3	General
+format	A4	General
+format	F4	General
+format	G4	General
+format	H4	General
+format	R4	General
+format	V4	General
+format	Y4	General
+format	Z4	General
+format	AC4	General
+format	AD4	General
+format	F5	General
+format	H5	General
+format	I5	General
+format	P5	General
+format	R5	General
+format	V5	General
+format	Z5	General
+format	AC5	m/d/yyyy
+format	AD5	0%
+format	A6	General
+format	G6	General
+format	H6	General
+format	M6	General
+format	N6	General
+format	O6	General
+format	P6	General
+format	R6	General
+format	V6	General
+format	AC6	0%
+format	AD6	m/d/yyyy
+format	A7	General
+format	F7	General
+format	G7	General
+format	I7	General
+format	O7	General
+format	P7	General
+format	R7	General
+format	V7	General
+format	Z7	General
+format	AC7	General
+format	AD7	General
+format	A8	General
+format	F8	General
+format	H8	General
+format	O8	General
+format	R8	General
+format	AC8	General
+format	AD8	0
+format	A9	General
+format	B9	General
+format	F9	General
+format	G9	General
+format	H9	General
+format	I9	General
+format	O9	General
+format	AC9	m/d/yyyy
+format	F10	General
+format	G10	General
+format	H10	General
+format	I10	General
+format	O10	General
+format	AC10	m/d/yyyy
+format	E12	General
+format	F12	General
+format	G12	General
+format	H12	General
+format	I12	General
+format	J12	General
+format	K12	General
+format	Q12	General
+format	R12	General
+format	S12	General
+format	E14	General
+format	F14	General
+format	G14	General
+format	E15	General
+format	F15	General
+format	G15	General
+format	H15	General
+errors	A1	1
+errors	B1	3
+errors	C1	2
+errors	E1	
+errors	F1	
+errors	G1	
+errors	H1	
+errors	I1	
+errors	M1	
+errors	N1	
+errors	O1	
+errors	P1	
+errors	Q1	
+errors	U1	6
+errors	V1	7
+errors	X1	
+errors	Y1	
+errors	Z1	
+errors	AB1	
+errors	AC1	
+errors	AD1	10
+errors	A2	i1
+errors	B2	3
+errors	C2	
+errors	E2	
+errors	F2	
+errors	G2	
+errors	H2	
+errors	I2	4
+errors	M2	
+errors	N2	
+errors	O2	
+errors	P2	
+errors	Q2	
+errors	R2	5
+errors	U2	
+errors	V2	7
+errors	X2	
+errors	Y2	
+errors	Z2	
+errors	AB2	
+errors	AC2	
+errors	AD2	10
+errors	A3	1
+errors	B3	
+errors	C3	2
+errors	E3	
+errors	F3	4 i4
+errors	G3	4
+errors	H3	
+errors	I3	
+errors	M3	
+errors	N3	
+errors	O3	
+errors	P3	
+errors	Q3	
+errors	R3	5
+errors	U3	
+errors	V3	7
+errors	X3	
+errors	Y3	
+errors	Z3	
+errors	AC3	
+errors	AD3	
+errors	A4	
+errors	B4	3 i3
+errors	C4	2
+errors	E4	
+errors	F4	
+errors	G4	
+errors	H4	
+errors	M4	
+errors	N4	
+errors	O4	
+errors	P4	
+errors	R4	
+errors	V4	7
+errors	X4	
+errors	Y4	
+errors	Z4	
+errors	AC4	
+errors	AD4	
+errors	A5	
+errors	B5	3
+errors	C5	
+errors	E5	
+errors	F5	
+errors	H5	
+errors	I5	
+errors	M5	
+errors	N5	
+errors	O5	
+errors	P5	
+errors	R5	5
+errors	V5	7
+errors	X5	
+errors	Y5	
+errors	Z5	
+errors	AC5	
+errors	AD5	10
+errors	A6	1
+errors	B6	3
+errors	C6	
+errors	E6	
+errors	G6	
+errors	H6	
+errors	I6	
+errors	M6	5 i5
+errors	N6	5
+errors	O6	
+errors	P6	
+errors	R6	
+errors	V6	7
+errors	X6	
+errors	Y6	
+errors	Z6	9
+errors	AC6	
+errors	AD6	10
+errors	A7	1
+errors	B7	3
+errors	C7	2
+errors	E7	
+errors	F7	
+errors	G7	
+errors	I7	
+errors	O7	5
+errors	P7	
+errors	R7	7
+errors	V7	
+errors	X7	
+errors	Y7	
+errors	Z7	
+errors	AB7	
+errors	AC7	
+errors	AD7	
+errors	A8	1
+errors	B8	3
+errors	C8	
+errors	E8	
+errors	F8	4
+errors	H8	
+errors	O8	5
+errors	R8	
+errors	AB8	
+errors	AC8	
+errors	AD8	
+errors	A9	1
+errors	B9	
+errors	C9	2
+errors	E9	
+errors	F9	
+errors	G9	
+errors	H9	4
+errors	I9	
+errors	O9	
+errors	AC9	
+errors	B10	3
+errors	C10	
+errors	E10	
+errors	F10	
+errors	G10	
+errors	H10	
+errors	I10	
+errors	O10	5
+errors	AC10	
+errors	B11	3
+errors	C11	
+errors	B12	
+errors	C12	
+errors	E12	
+errors	F12	
+errors	G12	4
+errors	H12	
+errors	I12	
+errors	J12	4 7
+errors	K12	7
+errors	M12	
+errors	N12	
+errors	O12	
+errors	P12	
+errors	Q12	5
+errors	R12	5
+errors	S12	
+errors	B13	3
+errors	C13	
+errors	B14	3
+errors	C14	
+errors	E14	
+errors	F14	
+errors	G14	
+errors	B15	
+errors	C15	
+errors	E15	
+errors	F15	
+errors	G15	4
+errors	H15	
+errors	B16	3
+errors	C16	2
+errors	B17	
+errors	B18	3
+errors	B19	

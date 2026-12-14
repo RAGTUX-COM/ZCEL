@@ -68,11 +68,42 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Evaluate Formula's steps (engine): a formula worked out one part at
+  a time in Excel's order, with the part underlined next, Step In to a
+  referenced cell or a name, Step Out and Restart. No dialog yet.
+- Error checking rules (engine): the ten rules of Excel's Options >
+  Formulas (formulas resulting in an error, numbers stored as text,
+  2-digit years, inconsistent formulas, omitted cells and the rest),
+  each switchable, with the cells a sheet says to ignore. Nothing
+  draws the green corners yet.
+- Precision as displayed (engine): with the setting on, numbers are
+  stored as their cells' number formats show them, on entry and on
+  calculation, to the same value Excel stores. The option is not
+  offered yet.
+- R1C1 reference style (engine): formulas written and read as
+  `R[-1]C`, `R2C3` and `C[1]`, as Excel's `FormulaR1C1` has them. The
+  option that shows them is not offered yet.
+- Precedents and dependents (engine): the cells a formula reads and
+  the formulas that read a cell, directly or level by level, across
+  sheets, names, tables and spilled arrays, as Excel's Trace
+  Precedents and Trace Dependents find them. No command draws them
+  yet.
+- Goal Seek's search (engine): the value of one cell for which a
+  formula reaches a target, found as Excel finds it, with the
+  workbook's maximum iterations and maximum change. Checked against
+  1,200 searches by Excel. No command runs it yet.
+- Data tables are computed (engine): a `TABLE(row_input, column_input)`
+  block of one or two variables is filled by trying each value in the
+  input cells without changing the sheet, recalculates when its
+  values, its formulas or anything they read change, can wait for a
+  request ("Automatic except for data tables"), and refuses what Excel
+  refuses: changing part of it, an input cell inside it, lines
+  inserted through it. Checked against sixteen workbooks built by
+  Excel. No command makes one yet.
 - Data tables are kept. A What-If data table used to come back from a
   save as plain numbers; it is now read and written back, with its
   input cells following inserted and moved cells, and Excel
-  recalculates it as before. zcel shows the values the file had and, as
-  Excel does, refuses changes to part of a table ("Can't change part of
+  recalculates it as before. As Excel does, zcel refuses changes to part of a table ("Can't change part of
   a data table."). The "automatic except for data tables" calculation
   mode is kept too.
 - An advanced filter is kept. A list filtered in place by Excel's

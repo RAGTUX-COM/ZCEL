@@ -64,9 +64,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the "show outline symbols" setting are not modelled; the last two are
   kept from the file.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
-  through a save and not computed: a table's results show the values
-  the file had until Excel recalculates them, and do not follow a change
-  to the cells they depend on. As in Excel, a table's results change
+  through a save and computed: a table's results show the values the
+  file had until something they depend on changes or a calculation is
+  asked for, and follow such changes from then on. A table that reads
+  another table's results is computed after it; Excel computes tables
+  in an order of its own and can show the other table's earlier values
+  until the next recalculation. Excel recomputes every data table at
+  every recalculation; zcel recomputes one when something it reads has
+  changed, which shows only with volatile functions inside a table. A
+  table whose formula reads the table's own results reads them all as
+  they stood before, where Excel reads the ones already worked out. As in
+  Excel, a table's results change
   only all at once: typing into one, clearing, pasting over or sorting
   some of them, and inserting or deleting rows, columns or cells through
   a table are refused ("Can't change part of a data table."), writing
@@ -149,6 +157,47 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Evaluate Formula** is in the engine only: there is no dialog yet.
+  Its steps follow what Excel's dialog showed for 86 formulas. A LET
+  is worked out in one step, where Excel shows the steps of its
+  calculation; and for functions outside those tried, whether a cell
+  reference in an argument is replaced by its value first is decided
+  from a list, so a step may be shown that Excel does not show, or
+  the other way round. The values are always the cell's own.
+- **Error checking** is in the engine only: no cell shows a green
+  corner yet, and a file's ignored errors are kept through a save but
+  not read into the rules. The rules follow what Excel's
+  `Range.Errors` reported for 201 cells; beyond those cases, "formulas
+  which omit cells" looks only at a formula with one range along a
+  row or a column of typed numbers, "misleading number formats" only
+  at a formula that is one cell reference, and "data entered in a
+  table is invalid" marks nothing.
+- **Precision as displayed** is in the engine only: no option turns
+  it on and a file's setting is not read. A number already in a cell
+  is not rounded again when the cell's format changes, until it is
+  typed or calculated again; Excel rounds it at once and for good. A formula typed into a General cell
+  takes its format from the cells it reads by zcel's rules, which are
+  not all of Excel's, so its rounding can differ from Excel's there.
+- **R1C1 reference style** is in the engine only: no option turns it
+  on, a file's `refMode` is not read, and column headers are letters.
+  In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
+  formula's row or column.
+- **Precedents and dependents** are in the engine without the arrows.
+  A table named without brackets (`=ROWS(Sales)`) is not understood by
+  formulas at all yet, so it has no precedents either. References to
+  other workbooks are not listed.
+- **Goal Seek** is in the engine without a command. Of 60 searches
+  checked against Excel under 20 pairs of limits each, 52 end on
+  Excel's value to 13 digits. In the others zcel's steps part from
+  Excel's on the way: both end within the maximum change of the
+  target on values that differ from the fourth digit or later (cubes
+  sought from the far side of zero or from very near the answer), or
+  both find nothing and leave different values in the cell (a target
+  the formula cannot reach). From a start where the formula does not
+  change in its last digit (`=A1^2` from 1E-10 for 1000), Excel finds
+  a solution that zcel can run out of tries before. The texts of
+  Excel's Goal Seek messages are written from memory, not read from
+  Excel.
 - **Functions.** See [functions.md](functions.md) for the supported list.
 - **GROUPBY and PIVOTBY.** Checked against 84 formulas computed by Excel
   365 (header rows, labels, totals, empty cells, several column fields,
