@@ -2655,7 +2655,7 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
-        dialog::begin_frame(&self.dialog_keys);
+        dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         self.sync_dock(window);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
@@ -3464,6 +3464,7 @@ pub fn menus() -> Vec<gpui::Menu> {
                 }),
             ]
             .into_iter()
+            .chain([MenuItem::separator()])
             .chain(styling::menu_items())
             .chain(merges::menu_items())
             .chain(conditional::menu_items())

@@ -195,6 +195,15 @@ ordinary code changes meet the optimised build before a tag.
   for each side and both diagonals; Fill has the palette, the pattern's
   colour and style, and a sample. What zcel does not have yet is shown
   disabled.
+- Format Cells writes Excel's own codes: the Symbol box lists Excel's
+  common currencies with their languages ($ English (United States),
+  the pound, the Chinese and Japanese yen, the two Euro forms, the euro
+  of France and Germany) and writes them as Excel does (`[$€-407]`),
+  with each one's negative numbers and accounting format; the Date and
+  Time lists are Excel's 18 and 9 types. A cell whose format came from
+  a file opens on the category, symbol and type Excel shows. The indent
+  goes up to 250, as in Excel.
+- Alt+Down and F4 open a dialog's combo box, as in Windows.
 - Menus are drawn as Fluent flyouts: each command with its icon, its
   shortcut at the right, a check mark when ticked, and a focus ring on
   the item the keyboard is on. A submenu opens at the edge of its menu
@@ -419,6 +428,31 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The cells' context menu's Format submenu started with a separator
+  line.
+- A click outside a dialog, on the grid or the title bar, closed it;
+  dialogs are modal now, as Excel's are.
+- Enter presses the button a dialog draws as its default in every
+  dialog; in some it pressed none, or a different one.
+- OK in Format Cells with nothing changed rewrote a euro accounting
+  format without its trailing space; it now changes nothing and adds no
+  undo step. The Sample of an empty cell is empty, as in Excel, and a
+  merge the dialog cannot do is reported instead of dropped.
+- Number formats show as Excel shows them: the Phone Number format of
+  0 is `-`, a condition drops a number's sign only when it takes
+  negative numbers alone (`[<=100]0` of -5 is `-5`), a lone condition
+  that does not hold shows the number as General, the system's long
+  date (`[$-F800]`) and time show in the system's pattern, and language
+  tags written by name (`[$€-de-DE]`) are read.
+- A dialog could be dragged, or open, over zcel's title bar; it stays
+  below it now. In a low window a dialog scrolls, so its OK and Cancel
+  can be reached.
+- A screen reader's press on Save, Undo, Redo, a ribbon control or the
+  status bar ran while a dialog or a question was open; it waits now,
+  as a click does.
+- Ctrl+Z and Ctrl+Y typed in the find, link and note bars or a tab
+  being renamed undid or redid the sheet behind; they do nothing there
+  now.
 - A click in a pane right of a split selects the cell under the pointer;
   it selected one a few columns to the right.
 - Pressing just right of a column header's edge (or just below a row

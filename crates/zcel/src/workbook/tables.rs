@@ -555,7 +555,12 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_table_popups))
+                // A click outside the dialog does nothing; outside the
+                // gallery it closes the gallery.
+                .child(match self.tables.dialog {
+                    Some(_) => dialog::modal_backdrop(cx),
+                    None => dialog::backdrop(cx, Self::close_table_popups),
+                })
                 .child(panel),
         )
     }
@@ -816,7 +821,11 @@ impl Workbook {
                                 .text_color(colors::fg3())
                                 .child(SharedString::from(shown)),
                         )
-                        .child(dialog::button("Close", cx, Self::close_table_popups)),
+                        .child(dialog::default_button(
+                            "Close",
+                            cx,
+                            Self::close_table_popups,
+                        )),
                 )
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     this.close_table_popups(window, cx);
