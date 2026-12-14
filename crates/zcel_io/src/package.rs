@@ -1817,7 +1817,10 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
     );
     let orig_num_fmts = list(orig, "numFmts");
     let fmt_id = |xml: &str| Tag::parse(xml).and_then(|t| t.get("numFmtId")?.parse::<u32>().ok());
-    let mut known_fmts: HashSet<u32> = num_fmts.iter().filter_map(|f| fmt_id(f)).collect();
+    // The code as written, escapes and all: both lists are XML.
+    let fmt_code = |xml: &str| Tag::parse(xml).and_then(|t| t.get_raw("formatCode"));
+    // Where each of the original's custom formats is in the new list.
+    let mut fmt_map: HashMap<u32, u32> = HashMap::new();
     let mut maps: [HashMap<usize, usize>; 3] = Default::default();
     let mut xfs = Vec::new();
     for xf in &orig_xfs {
@@ -1842,13 +1845,39 @@ fn merge_named_styles(orig: &Doc, built: &Doc) -> Vec<(&'static str, Vec<String>
             });
             tag.set(key, new.to_string());
         }
+        // A custom number format is found by its code, not its id: the
+        // generated stylesheet numbers its own formats from 164 too, so
+        // the original's id may be another format's there. Ids below 164
+        // are built in and mean the same everywhere.
         if let Some(id) = tag.get("numFmtId").and_then(|v| v.parse::<u32>().ok())
             && id >= 164
-            && !known_fmts.contains(&id)
-            && let Some(fmt) = orig_num_fmts.iter().find(|f| fmt_id(f) == Some(id))
+            && let Some(code) = orig_num_fmts
+                .iter()
+                .find(|f| fmt_id(f) == Some(id))
+                .and_then(|f| fmt_code(f))
         {
-            num_fmts.push(fmt.clone());
-            known_fmts.insert(id);
+            let new = *fmt_map.entry(id).or_insert_with(|| {
+                let same = num_fmts
+                    .iter()
+                    .find(|f| fmt_code(f).as_ref() == Some(&code))
+                    .and_then(|f| fmt_id(f));
+                same.unwrap_or_else(|| {
+                    // The original's id where it is free, else a new one.
+                    let taken = num_fmts.iter().any(|f| fmt_id(f) == Some(id));
+                    let new = if taken {
+                        num_fmts
+                            .iter()
+                            .filter_map(|f| fmt_id(f))
+                            .max()
+                            .map_or(164, |most| (most + 1).max(164))
+                    } else {
+                        id
+                    };
+                    num_fmts.push(format!(r#"<numFmt numFmtId="{new}" formatCode="{code}"/>"#));
+                    new
+                })
+            });
+            tag.set("numFmtId", new.to_string());
         }
         xfs.push(tag.to_xml(inner));
     }
@@ -2838,6 +2867,48 @@ pub(crate) fn rewrite_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The custom style "Tally" of `excel-oracle/cell-formats.xlsx` came
+    /// back in another format: its id was the original file's, and the
+    /// generated stylesheet had given that id to a cell's format.
+    #[test]
+    fn a_named_style_keeps_its_number_format_when_ids_are_numbered_anew() {
+        let merged = |orig: &str, built: &str| -> HashMap<&'static str, String> {
+            let (orig, built) = (Doc::parse(orig).unwrap(), Doc::parse(built).unwrap());
+            merge_named_styles(&orig, &built)
+                .into_iter()
+                .map(|(name, xml)| (name, xml.concat()))
+                .collect()
+        };
+        let styles = r#"<cellStyles count="3"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Tally" xfId="1"/><cellStyle name="Weight" xfId="2"/></cellStyles>"#;
+        let original = format!(
+            r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0&quot; kg&quot;"/></numFmts><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>{styles}</styleSheet>"#
+        );
+        // The save numbered a cell's format 164 and has 0.000 as 165.
+        let built = r#"<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs></styleSheet>"#;
+        let out = merged(&original, built);
+        assert_eq!(
+            out["numFmts"],
+            r#"<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/><numFmt numFmtId="166" formatCode="0&quot; kg&quot;"/></numFmts>"#
+        );
+        // Tally reads 0.000 where the save has it, and both styles in
+        // the format with the unit read the one copy added for them.
+        assert_eq!(
+            out["cellStyleXfs"],
+            r#"<cellStyleXfs count="4"><xf numFmtId="0" fontId="1" fillId="1" borderId="1"/><xf numFmtId="165" fontId="1" fillId="1" borderId="1"/><xf numFmtId="166" fontId="1" fillId="1" borderId="1"/><xf numFmtId="166" fontId="1" fillId="1" borderId="1"/></cellStyleXfs>"#
+        );
+        // A save with no custom format of its own gets the styles' list.
+        let none = built.replace(
+            r#"<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0000"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts>"#,
+            "",
+        );
+        let out = merged(&original, &none);
+        assert_eq!(
+            out["numFmts"],
+            r#"<numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0&quot; kg&quot;"/></numFmts>"#
+        );
+        assert!(out["cellStyleXfs"].contains(r#"<xf numFmtId="164" fontId="1""#));
+    }
 
     const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="xr xr2" xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision"><sheetPr codeName="Budget" filterMode="1"><tabColor rgb="FFFF0000"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:B2"/><sheetViews><sheetView tabSelected="1" zoomScale="80" zoomScaleNormal="80" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="B5" sqref="B5"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="0"/></customFilters></filterColumn></autoFilter><conditionalFormatting sqref="A1"><cfRule type="cellIs" dxfId="3" priority="1" operator="greaterThan"><formula>0</formula></cfRule></conditionalFormatting><conditionalFormatting sqref="B1"><cfRule type="cellIs" dxfId="0" priority="2" operator="lessThan"><formula>0</formula></cfRule></conditionalFormatting><hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" r:id="rId2"/><drawing r:id="rId3"/><legacyDrawing r:id="rId4"/><tableParts count="1"><tablePart r:id="rId5"/></tableParts><extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings/></ext><ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:slicerList/></ext></extLst></worksheet>"#;

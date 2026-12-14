@@ -241,17 +241,16 @@ fn run_font_part(
         "i" => font.italic = on(),
         "strike" => font.strikethrough = on(),
         "u" => {
-            let kind = a.get("val").map(String::as_str);
-            font.underline = match kind {
-                None | Some("single" | "singleAccounting") => zcel_core::Underline::Single,
-                Some("double" | "doubleAccounting") => zcel_core::Underline::Double,
+            // The accounting kinds are the run's underline, not something
+            // kept as written: an underline changed here must not come
+            // back as the file's.
+            font.underline = match a.get("val").map(String::as_str) {
+                None | Some("single") => zcel_core::Underline::Single,
+                Some("double") => zcel_core::Underline::Double,
+                Some("singleAccounting") => zcel_core::Underline::SingleAccounting,
+                Some("doubleAccounting") => zcel_core::Underline::DoubleAccounting,
                 _ => zcel_core::Underline::None,
             };
-            // The accounting kinds draw as the plain ones and are written
-            // back as they were.
-            if matches!(kind, Some("singleAccounting" | "doubleAccounting")) {
-                push_raw(font, e);
-            }
         }
         "vertAlign" => {
             font.vert_align = a
@@ -1127,17 +1126,43 @@ mod tests {
         let rich = strings.rich(1).unwrap();
         let font = rich.runs[0].font.as_ref().unwrap();
         assert!(font.bold && !font.italic && font.strikethrough);
-        assert_eq!(font.underline, zcel_core::Underline::Double);
+        assert_eq!(font.underline, zcel_core::Underline::DoubleAccounting);
         assert_eq!(font.vert_align, VertAlign::Superscript);
         assert_eq!(font.size.map(|s| s.points()), Some(14.));
         assert_eq!(font.color.map(|c| c.to_rgb()), Some(0xFF0000));
         assert_eq!(font.family.map(|f| f.name()), Some("Arial"));
         assert_eq!(
             font.file_extras,
-            r#"<u val="doubleAccounting"/><family val="2"/><scheme val="minor"/>"#
+            r#"<family val="2"/><scheme val="minor"/>"#
         );
         assert_eq!(rich.runs[1].font, None);
         assert_eq!(rich.text(), "x 2");
+    }
+
+    #[test]
+    fn a_runs_underline_is_read_in_each_of_its_kinds() {
+        let kinds = [
+            ("<u/>", zcel_core::Underline::Single),
+            (r#"<u val="single"/>"#, zcel_core::Underline::Single),
+            (r#"<u val="double"/>"#, zcel_core::Underline::Double),
+            (
+                r#"<u val="singleAccounting"/>"#,
+                zcel_core::Underline::SingleAccounting,
+            ),
+            (
+                r#"<u val="doubleAccounting"/>"#,
+                zcel_core::Underline::DoubleAccounting,
+            ),
+            (r#"<u val="none"/>"#, zcel_core::Underline::None),
+        ];
+        for (u, underline) in kinds {
+            let xml =
+                format!("<sst><si><r><rPr>{u}<b/></rPr><t>x</t></r><r><t>y</t></r></si></sst>");
+            let strings = strings_of(&xml);
+            let font = strings.rich(0).unwrap().runs[0].font.clone().unwrap();
+            assert_eq!(font.underline, underline, "{u}");
+            assert_eq!(font.file_extras, "", "{u}: nothing kept as written");
+        }
     }
 
     #[test]

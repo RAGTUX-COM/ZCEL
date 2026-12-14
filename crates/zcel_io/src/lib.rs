@@ -363,7 +363,7 @@ pub fn save_with(
                 None => generated,
             };
             // Named styles and gradient fills, which the writer cannot say.
-            let package = marks.apply(&package, original.as_deref())?;
+            let package = marks.apply(&package)?;
             let package = package::drawings::apply(package, book, original.as_deref())?;
             package::pivots::apply(package, book)?
         }

@@ -454,6 +454,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A run of characters with an accounting underline keeps it as the
+  run's own underline: it was read as a plain single or double one with
+  the file's kind held aside, so taking the underline off, or changing
+  it, did not last through a save.
+- A named cell style with a number format of its own keeps that format
+  when the workbook is saved into its file, whichever numbers the file
+  and the save give their formats (found by the format's code where the
+  styles are carried over, not repaired afterwards).
 - A cell keeps its named style (Good, Heading 1, one of your own)
   through a load and save, with the formatting changed over it; it was
   saved in the Normal style with the look as direct formatting, so
