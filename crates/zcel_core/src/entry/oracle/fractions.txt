@@ -1,0 +1,336 @@
+Y	2026-12-14
+E	1/2	n:46024	d-mmm	1/2/2026	n:46024	n:46024	n:0	n:46024	n:46024	n:46024	d-mmm	typed	
+E	1/3	n:46025	d-mmm	1/3/2026	n:46025	n:46025	n:0	n:46025	n:46025	n:46025	d-mmm	typed	
+E	2/3	n:46056	d-mmm	2/3/2026	n:46056	n:46056	n:0	n:46056	n:46056	n:46056	d-mmm	typed	
+E	3/4	n:46085	d-mmm	3/4/2026	n:46085	n:46085	n:0	n:46085	n:46085	n:46085	d-mmm	typed	
+E	5/8	n:46150	d-mmm	5/8/2026	n:46150	n:46150	n:0	n:46150	n:46150	n:46150	d-mmm	typed	
+E	1/16	n:46038	d-mmm	1/16/2026	n:46038	n:46038	n:0	n:46038	n:46038	n:46038	d-mmm	typed	
+E	7/2	n:46205	d-mmm	7/2/2026	n:46205	n:46205	n:0	n:46205	n:46205	n:46205	d-mmm	typed	
+E	10/3	n:46298	d-mmm	10/3/2026	n:46298	n:46298	n:0	n:46298	n:46298	n:46298	d-mmm	typed	
+E	1/10	n:46032	d-mmm	1/10/2026	n:46032	n:46032	n:0	n:46032	n:46032	n:46032	d-mmm	typed	
+E	3/100	s:3/100	General	3/100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/100	General	typed	
+E	1/1000	s:1/1000	General	1/1000	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/1000	General	typed	
+E	0/5	s:0/5	General	0/5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0/5	General	typed	
+E	5/0	n:36647	mmm-yy	5/1/2000	n:36647	n:36647	n:0	n:36647	n:36647	n:36647	mmm-yy	typed	
+E	1/32767	s:1/32767	General	1/32767	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32767	General	typed	
+E	1/32768	s:1/32768	General	1/32768	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/32768	General	typed	
+E	12/13	n:46369	d-mmm	12/13/2026	n:46369	n:46369	n:0	n:46369	n:46369	n:46369	d-mmm	typed	
+E	13/12	s:13/12	General	13/12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:13/12	General	typed	
+E	31/12	s:31/12	General	31/12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:31/12	General	typed	
+E	1/31	n:46053	d-mmm	1/31/2026	n:46053	n:46053	n:0	n:46053	n:46053	n:46053	d-mmm	typed	
+E	2/29	n:47150	mmm-yy	2/1/2029	n:47150	n:47150	n:0	n:47150	n:47150	n:47150	mmm-yy	typed	
+E	99/100	s:99/100	General	99/100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99/100	General	typed	
+E	1/12345	s:1/12345	General	1/12345	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/12345	General	typed	
+E	123/4567	s:123/4567	General	123/4567	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:123/4567	General	typed	
+E	0/0	s:0/0	General	0/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0/0	General	typed	
+E	1/1	n:46023	d-mmm	1/1/2026	n:46023	n:46023	n:0	n:46023	n:46023	n:46023	d-mmm	typed	
+E	100/100	s:100/100	General	100/100	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:100/100	General	typed	
+E	1000/3	s:1000/3	General	1000/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1000/3	General	typed	
+E	10000/3	s:10000/3	General	10000/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:10000/3	General	typed	
+E	32767/32767	s:32767/32767	General	32767/32767	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32767/32767	General	typed	
+E	32768/3	s:32768/3	General	32768/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:32768/3	General	typed	
+E	99999/7	s:99999/7	General	99999/7	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:99999/7	General	typed	
+E	1/99	n:36161	mmm-yy	1/1/1999	n:36161	n:36161	n:0	n:36161	n:36161	n:36161	mmm-yy	typed	
+E	1/999	s:1/999	General	1/999	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/999	General	typed	
+E	1/9999	n:2958101	mmm-yy	1/1/9999	n:2958101	n:2958101	n:0	n:2958101	n:2958101	n:2958101	mmm-yy	typed	
+E	355/113	s:355/113	General	355/113	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:355/113	General	typed	
+E	22/7	s:22/7	General	22/7	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:22/7	General	typed	
+E	5/32	n:48335	mmm-yy	5/1/2032	n:11810	n:11810	n:0	n:11810	n:11810	n:48335	mmm-yy	typed	
+E	7/64	n:23559	mmm-yy	7/1/1964	n:23559	n:23559	n:0	n:23559	n:23559	n:23559	mmm-yy	typed	
+E	3/128	s:3/128	General	3/128	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3/128	General	typed	
+E	0 1/2	n:0.5	# ?/?	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:46024	n:0.5	n:0.5	# ?/?	typed	
+E	0 1/3	n:0.3333333333333333	# ?/?	0.333333333333333	n:0.3333333333333333	e:#VALUE!	e:#VALUE!	n:46025	n:0.3333333333333333	n:0.3333333333333333	# ?/?	typed	
+E	0 2/3	n:0.6666666666666666	# ?/?	0.666666666666667	n:0.6666666666666666	e:#VALUE!	e:#VALUE!	n:46056	n:0.6666666666666666	n:0.6666666666666666	# ?/?	typed	
+E	0 3/4	n:0.75	# ?/?	0.75	n:0.75	e:#VALUE!	e:#VALUE!	n:46085	n:0.75	n:0.75	# ?/?	typed	
+E	0 5/8	n:0.625	# ?/?	0.625	n:0.625	e:#VALUE!	e:#VALUE!	n:46150	n:0.625	n:0.625	# ?/?	typed	
+E	0 1/16	n:0.0625	# ??/??	0.0625	n:0.0625	e:#VALUE!	e:#VALUE!	n:46038	n:0.0625	n:0.0625	# ??/??	typed	
+E	0 7/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	n:46205	n:3.5	n:3.5	# ?/?	typed	
+E	0 10/3	n:3.3333333333333335	# ?/?	3.33333333333333	n:3.3333333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.3333333333333335	n:3.3333333333333335	# ?/?	typed	
+E	0 1/10	n:0.1	# ??/??	0.1	n:0.1	e:#VALUE!	e:#VALUE!	n:46032	n:0.1	n:0.1	# ??/??	typed	
+E	0 3/100	n:0.03	# ??/??	0.03	n:0.03	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.03	n:0.03	# ??/??	typed	
+E	0 1/1000	n:0.001	# ??/??	0.001	n:0.001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.001	n:0.001	# ??/??	typed	
+E	0 0/5	n:0	# ?/?	0	n:0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	n:0	# ?/?	typed	
+E	0 5/0	s:0 5/0	General	0 5/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:36647	e:#VALUE!	s:0 5/0	General	typed	
+E	0 1/32767	n:3.051850947599719E-05	# ??/??	0.0000305185094759972	n:3.051850947599719E-05	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.051850947599719E-05	n:3.051850947599719E-05	# ??/??	typed	
+E	0 1/32768	s:0 1/32768	General	0 1/32768	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/32768	General	typed	
+E	0 12/13	n:0.9230769230769231	# ??/??	0.923076923076923	n:0.9230769230769231	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.9230769230769231	n:0.9230769230769231	# ??/??	typed	
+E	0 13/12	n:1.0833333333333333	# ??/??	1.08333333333333	n:1.0833333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.0833333333333333	n:1.0833333333333333	# ??/??	typed	
+E	0 31/12	n:2.5833333333333335	# ??/??	2.58333333333333	n:2.5833333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2.5833333333333335	n:2.5833333333333335	# ??/??	typed	
+E	0 1/31	n:0.03225806451612903	# ??/??	0.032258064516129	n:0.03225806451612903	e:#VALUE!	e:#VALUE!	n:46053	n:0.03225806451612903	n:0.03225806451612903	# ??/??	typed	
+E	0 2/29	n:0.06896551724137931	# ??/??	0.0689655172413793	n:0.06896551724137931	e:#VALUE!	e:#VALUE!	n:47150	n:0.06896551724137931	n:0.06896551724137931	# ??/??	typed	
+E	0 99/100	n:0.99	# ??/??	0.99	n:0.99	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.99	n:0.99	# ??/??	typed	
+E	0 1/12345	n:8.100445524503848E-05	# ??/??	0.0000810044552450385	n:8.100445524503848E-05	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:8.100445524503848E-05	n:8.100445524503848E-05	# ??/??	typed	
+E	0 123/4567	n:0.026932340705058025	# ??/??	0.026932340705058	n:0.026932340705058025	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.026932340705058025	n:0.026932340705058025	# ??/??	typed	
+E	0 0/0	s:0 0/0	General	0 0/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 0/0	General	typed	
+E	0 1/1	n:1	# ?/?	1	n:1	e:#VALUE!	e:#VALUE!	n:46023	n:1	n:1	# ?/?	typed	
+E	0 100/100	n:1	# ??/??	1	n:1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1	n:1	# ??/??	typed	
+E	0 1000/3	n:333.3333333333333	# ?/?	333.333333333333	n:333.3333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:333.3333333333333	n:333.3333333333333	# ?/?	typed	
+E	0 10000/3	n:3333.3333333333335	# ?/?	3333.33333333333	n:3333.3333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3333.3333333333335	n:3333.3333333333335	# ?/?	typed	
+E	0 32767/32767	n:1	# ??/??	1	n:1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1	n:1	# ??/??	typed	
+E	0 32768/3	s:0 32768/3	General	0 32768/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 32768/3	General	typed	
+E	0 99999/7	s:0 99999/7	General	0 99999/7	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 99999/7	General	typed	
+E	0 1/99	n:0.010101010101010102	# ??/??	0.0101010101010101	n:0.010101010101010102	e:#VALUE!	e:#VALUE!	n:36161	n:0.010101010101010102	n:0.010101010101010102	# ??/??	typed	
+E	0 1/999	n:0.001001001001001001	# ??/??	0.001001001001001	n:0.001001001001001001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.001001001001001001	n:0.001001001001001001	# ??/??	typed	
+E	0 1/9999	n:0.00010001000100010001	# ??/??	0.0001000100010001	n:0.00010001000100010001	e:#VALUE!	e:#VALUE!	n:2958101	n:0.00010001000100010001	n:0.00010001000100010001	# ??/??	typed	
+E	0 355/113	n:3.1415929203539825	# ??/??	3.14159292035398	n:3.1415929203539825	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.1415929203539825	n:3.1415929203539825	# ??/??	typed	
+E	0 22/7	n:3.142857142857143	# ?/?	3.14285714285714	n:3.142857142857143	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.142857142857143	n:3.142857142857143	# ?/?	typed	
+E	0 5/32	n:0.15625	# ??/??	0.15625	n:0.15625	e:#VALUE!	e:#VALUE!	n:11810	n:0.15625	n:0.15625	# ??/??	typed	
+E	0 7/64	n:0.109375	# ??/??	0.109375	n:0.109375	e:#VALUE!	e:#VALUE!	n:23559	n:0.109375	n:0.109375	# ??/??	typed	
+E	0 3/128	n:0.0234375	# ??/??	0.0234375	n:0.0234375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0234375	n:0.0234375	# ??/??	typed	
+E	1 1/2	n:1.5	# ?/?	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:46328	n:1.5	n:1.5	# ?/?	typed	
+E	1 1/3	n:1.3333333333333333	# ?/?	1.33333333333333	n:1.3333333333333333	e:#VALUE!	e:#VALUE!	n:46329	n:1.3333333333333333	n:1.3333333333333333	# ?/?	typed	
+E	1 2/3	n:1.6666666666666665	# ?/?	1.66666666666667	n:1.6666666666666665	e:#VALUE!	e:#VALUE!	n:46359	n:1.6666666666666665	n:1.6666666666666665	# ?/?	typed	
+E	1 3/4	n:1.75	# ?/?	1.75	n:1.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.75	n:1.75	# ?/?	typed	
+E	1 5/8	n:1.625	# ?/?	1.625	n:1.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.625	n:1.625	# ?/?	typed	
+E	1 1/16	n:1.0625	# ??/??	1.0625	n:1.0625	e:#VALUE!	e:#VALUE!	n:46342	n:1.0625	n:1.0625	# ??/??	typed	
+E	1 7/2	n:4.5	# ?/?	4.5	n:4.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.5	n:4.5	# ?/?	typed	
+E	1 10/3	n:4.333333333333334	# ?/?	4.33333333333333	n:4.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.333333333333334	n:4.333333333333334	# ?/?	typed	
+E	1 1/10	n:1.1	# ??/??	1.1	n:1.1	e:#VALUE!	e:#VALUE!	n:46336	n:1.1	n:1.1	# ??/??	typed	
+E	1 3/100	n:1.03	# ??/??	1.03	n:1.03	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.03	n:1.03	# ??/??	typed	
+E	1 1/1000	n:1.001	# ??/??	1.001	n:1.001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.001	n:1.001	# ??/??	typed	
+E	1 0/5	n:1	# ?/?	1	n:1	e:#VALUE!	e:#VALUE!	n:46300	n:1	n:1	# ?/?	typed	
+E	1 5/0	s:1 5/0	General	1 5/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 5/0	General	typed	
+E	1 1/32767	n:1.000030518509476	# ??/??	1.00003051850948	n:1.000030518509476	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.000030518509476	n:1.000030518509476	# ??/??	typed	
+E	1 1/32768	s:1 1/32768	General	1 1/32768	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 1/32768	General	typed	
+E	1 12/13	n:1.9230769230769231	# ??/??	1.92307692307692	n:1.9230769230769231	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.9230769230769231	n:1.9230769230769231	# ??/??	typed	
+E	1 13/12	n:2.083333333333333	# ??/??	2.08333333333333	n:2.083333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2.083333333333333	n:2.083333333333333	# ??/??	typed	
+E	1 31/12	n:3.5833333333333335	# ??/??	3.58333333333333	n:3.5833333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5833333333333335	n:3.5833333333333335	# ??/??	typed	
+E	1 1/31	n:1.032258064516129	# ??/??	1.03225806451613	n:1.032258064516129	e:#VALUE!	e:#VALUE!	n:11628	n:1.032258064516129	n:1.032258064516129	# ??/??	typed	
+E	1 2/29	n:1.0689655172413792	# ??/??	1.06896551724138	n:1.0689655172413792	e:#VALUE!	e:#VALUE!	n:46385	n:1.0689655172413792	n:1.0689655172413792	# ??/??	typed	
+E	1 99/100	n:1.99	# ??/??	1.99	n:1.99	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.99	n:1.99	# ??/??	typed	
+E	1 1/12345	n:1.000081004455245	# ??/??	1.00008100445525	n:1.000081004455245	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.000081004455245	n:1.000081004455245	# ??/??	typed	
+E	1 123/4567	n:1.0269323407050581	# ??/??	1.02693234070506	n:1.0269323407050581	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.0269323407050581	n:1.0269323407050581	# ??/??	typed	
+E	1 0/0	s:1 0/0	General	1 0/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:36800	e:#VALUE!	s:1 0/0	General	typed	
+E	1 1/1	n:2	# ?/?	2	n:2	e:#VALUE!	e:#VALUE!	n:46327	n:2	n:2	# ?/?	typed	
+E	1 100/100	n:2	# ??/??	2	n:2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2	n:2	# ??/??	typed	
+E	1 1000/3	n:334.3333333333333	# ?/?	334.333333333333	n:334.3333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:334.3333333333333	n:334.3333333333333	# ?/?	typed	
+E	1 10000/3	n:3334.3333333333335	# ?/?	3334.33333333333	n:3334.3333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3334.3333333333335	n:3334.3333333333335	# ?/?	typed	
+E	1 32767/32767	n:2	# ??/??	2	n:2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2	n:2	# ??/??	typed	
+E	1 32768/3	s:1 32768/3	General	1 32768/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 32768/3	General	typed	
+E	1 99999/7	s:1 99999/7	General	1 99999/7	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 99999/7	General	typed	
+E	1 1/99	n:1.0101010101010102	# ??/??	1.01010101010101	n:1.0101010101010102	e:#VALUE!	e:#VALUE!	n:36465	n:1.0101010101010102	n:1.0101010101010102	# ??/??	typed	
+E	1 1/999	n:1.001001001001001	# ??/??	1.001001001001	n:1.001001001001001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.001001001001001	n:1.001001001001001	# ??/??	typed	
+E	1 1/9999	n:1.000100010001	# ??/??	1.000100010001	n:1.000100010001	e:#VALUE!	e:#VALUE!	n:2958405	n:1.000100010001	n:1.000100010001	# ??/??	typed	
+E	1 355/113	n:4.1415929203539825	# ??/??	4.14159292035398	n:4.1415929203539825	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.1415929203539825	n:4.1415929203539825	# ??/??	typed	
+E	1 22/7	n:4.142857142857142	# ?/?	4.14285714285714	n:4.142857142857142	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.142857142857142	n:4.142857142857142	# ?/?	typed	
+E	1 5/32	n:1.15625	# ??/??	1.15625	n:1.15625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.15625	n:1.15625	# ??/??	typed	
+E	1 7/64	n:1.109375	# ??/??	1.109375	n:1.109375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.109375	n:1.109375	# ??/??	typed	
+E	1 3/128	n:1.0234375	# ??/??	1.0234375	n:1.0234375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.0234375	n:1.0234375	# ??/??	typed	
+E	3 1/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/3	n:3.3333333333333335	# ?/?	3.33333333333333	n:3.3333333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.3333333333333335	n:3.3333333333333335	# ?/?	typed	
+E	3 2/3	n:3.6666666666666665	# ?/?	3.66666666666667	n:3.6666666666666665	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.6666666666666665	n:3.6666666666666665	# ?/?	typed	
+E	3 3/4	n:3.75	# ?/?	3.75	n:3.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.75	n:3.75	# ?/?	typed	
+E	3 5/8	n:3.625	# ?/?	3.625	n:3.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.625	n:3.625	# ?/?	typed	
+E	3 1/16	n:3.0625	# ??/??	3.0625	n:3.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.0625	n:3.0625	# ??/??	typed	
+E	3 7/2	n:6.5	# ?/?	6.5	n:6.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6.5	n:6.5	# ?/?	typed	
+E	3 10/3	n:6.333333333333334	# ?/?	6.33333333333333	n:6.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6.333333333333334	n:6.333333333333334	# ?/?	typed	
+E	3 1/10	n:3.1	# ??/??	3.1	n:3.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.1	n:3.1	# ??/??	typed	
+E	3 3/100	n:3.03	# ??/??	3.03	n:3.03	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.03	n:3.03	# ??/??	typed	
+E	3 1/1000	n:3.001	# ??/??	3.001	n:3.001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.001	n:3.001	# ??/??	typed	
+E	3 0/5	n:3	# ?/?	3	n:3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3	n:3	# ?/?	typed	
+E	3 5/0	s:3 5/0	General	3 5/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 5/0	General	typed	
+E	3 1/32767	n:3.000030518509476	# ??/??	3.00003051850948	n:3.000030518509476	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.000030518509476	n:3.000030518509476	# ??/??	typed	
+E	3 1/32768	s:3 1/32768	General	3 1/32768	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/32768	General	typed	
+E	3 12/13	n:3.9230769230769234	# ??/??	3.92307692307692	n:3.9230769230769234	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.9230769230769234	n:3.9230769230769234	# ??/??	typed	
+E	3 13/12	n:4.083333333333333	# ??/??	4.08333333333333	n:4.083333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.083333333333333	n:4.083333333333333	# ??/??	typed	
+E	3 31/12	n:5.583333333333334	# ??/??	5.58333333333333	n:5.583333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:5.583333333333334	n:5.583333333333334	# ??/??	typed	
+E	3 1/31	n:3.032258064516129	# ??/??	3.03225806451613	n:3.032258064516129	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.032258064516129	n:3.032258064516129	# ??/??	typed	
+E	3 2/29	n:3.0689655172413794	# ??/??	3.06896551724138	n:3.0689655172413794	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.0689655172413794	n:3.0689655172413794	# ??/??	typed	
+E	3 99/100	n:3.99	# ??/??	3.99	n:3.99	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.99	n:3.99	# ??/??	typed	
+E	3 1/12345	n:3.000081004455245	# ??/??	3.00008100445524	n:3.000081004455245	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.000081004455245	n:3.000081004455245	# ??/??	typed	
+E	3 123/4567	n:3.026932340705058	# ??/??	3.02693234070506	n:3.026932340705058	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.026932340705058	n:3.026932340705058	# ??/??	typed	
+E	3 0/0	s:3 0/0	General	3 0/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 0/0	General	typed	
+E	3 1/1	n:4	# ?/?	4	n:4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4	n:4	# ?/?	typed	
+E	3 100/100	n:4	# ??/??	4	n:4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4	n:4	# ??/??	typed	
+E	3 1000/3	n:336.3333333333333	# ?/?	336.333333333333	n:336.3333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:336.3333333333333	n:336.3333333333333	# ?/?	typed	
+E	3 10000/3	n:3336.3333333333335	# ?/?	3336.33333333333	n:3336.3333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3336.3333333333335	n:3336.3333333333335	# ?/?	typed	
+E	3 32767/32767	n:4	# ??/??	4	n:4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4	n:4	# ??/??	typed	
+E	3 32768/3	s:3 32768/3	General	3 32768/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 32768/3	General	typed	
+E	3 99999/7	s:3 99999/7	General	3 99999/7	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 99999/7	General	typed	
+E	3 1/99	n:3.01010101010101	# ??/??	3.01010101010101	n:3.01010101010101	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.01010101010101	n:3.01010101010101	# ??/??	typed	
+E	3 1/999	n:3.001001001001001	# ??/??	3.001001001001	n:3.001001001001001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.001001001001001	n:3.001001001001001	# ??/??	typed	
+E	3 1/9999	n:3.0001000100010002	# ??/??	3.000100010001	n:3.0001000100010002	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.0001000100010002	n:3.0001000100010002	# ??/??	typed	
+E	3 355/113	n:6.1415929203539825	# ??/??	6.14159292035398	n:6.1415929203539825	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6.1415929203539825	n:6.1415929203539825	# ??/??	typed	
+E	3 22/7	n:6.142857142857142	# ?/?	6.14285714285714	n:6.142857142857142	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:6.142857142857142	n:6.142857142857142	# ?/?	typed	
+E	3 5/32	n:3.15625	# ??/??	3.15625	n:3.15625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.15625	n:3.15625	# ??/??	typed	
+E	3 7/64	n:3.109375	# ??/??	3.109375	n:3.109375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.109375	n:3.109375	# ??/??	typed	
+E	3 3/128	n:3.0234375	# ??/??	3.0234375	n:3.0234375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.0234375	n:3.0234375	# ??/??	typed	
+E	-3 1/2	n:-3.5	# ?/?	-3.5	n:-3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.5	n:-3.5	# ?/?	typed	
+E	-3 1/3	n:-3.3333333333333335	# ?/?	-3.33333333333333	n:-3.3333333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.3333333333333335	n:-3.3333333333333335	# ?/?	typed	
+E	-3 2/3	n:-3.6666666666666665	# ?/?	-3.66666666666667	n:-3.6666666666666665	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.6666666666666665	n:-3.6666666666666665	# ?/?	typed	
+E	-3 3/4	n:-3.75	# ?/?	-3.75	n:-3.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.75	n:-3.75	# ?/?	typed	
+E	-3 5/8	n:-3.625	# ?/?	-3.625	n:-3.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.625	n:-3.625	# ?/?	typed	
+E	-3 1/16	n:-3.0625	# ??/??	-3.0625	n:-3.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.0625	n:-3.0625	# ??/??	typed	
+E	-3 7/2	n:-6.5	# ?/?	-6.5	n:-6.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-6.5	n:-6.5	# ?/?	typed	
+E	-3 10/3	n:-6.333333333333334	# ?/?	-6.33333333333333	n:-6.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-6.333333333333334	n:-6.333333333333334	# ?/?	typed	
+E	-3 1/10	n:-3.1	# ??/??	-3.1	n:-3.1	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.1	n:-3.1	# ??/??	typed	
+E	-3 3/100	n:-3.03	# ??/??	-3.03	n:-3.03	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.03	n:-3.03	# ??/??	typed	
+E	-3 1/1000	n:-3.001	# ??/??	-3.001	n:-3.001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.001	n:-3.001	# ??/??	typed	
+E	-3 0/5	n:-3	# ?/?	-3	n:-3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3	n:-3	# ?/?	typed	
+E	-3 5/0	f:=-35/0	General	=-35/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-3 5/0	General	typed	e:#DIV/0!
+E	-3 1/32767	n:-3.000030518509476	# ??/??	-3.00003051850948	n:-3.000030518509476	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.000030518509476	n:-3.000030518509476	# ??/??	typed	
+E	-3 1/32768	f:=-31/32768	General	=-31/32768	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-3 1/32768	General	typed	n:-0.000946044921875
+E	-3 12/13	n:-3.9230769230769234	# ??/??	-3.92307692307692	n:-3.9230769230769234	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.9230769230769234	n:-3.9230769230769234	# ??/??	typed	
+E	-3 13/12	n:-4.083333333333333	# ??/??	-4.08333333333333	n:-4.083333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-4.083333333333333	n:-4.083333333333333	# ??/??	typed	
+E	-3 31/12	n:-5.583333333333334	# ??/??	-5.58333333333333	n:-5.583333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-5.583333333333334	n:-5.583333333333334	# ??/??	typed	
+E	-3 1/31	n:-3.032258064516129	# ??/??	-3.03225806451613	n:-3.032258064516129	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.032258064516129	n:-3.032258064516129	# ??/??	typed	
+E	-3 2/29	n:-3.0689655172413794	# ??/??	-3.06896551724138	n:-3.0689655172413794	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.0689655172413794	n:-3.0689655172413794	# ??/??	typed	
+E	-3 99/100	n:-3.99	# ??/??	-3.99	n:-3.99	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.99	n:-3.99	# ??/??	typed	
+E	-3 1/12345	n:-3.000081004455245	# ??/??	-3.00008100445524	n:-3.000081004455245	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.000081004455245	n:-3.000081004455245	# ??/??	typed	
+E	-3 123/4567	n:-3.026932340705058	# ??/??	-3.02693234070506	n:-3.026932340705058	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.026932340705058	n:-3.026932340705058	# ??/??	typed	
+E	-3 0/0	f:=-30/0	General	=-30/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-3 0/0	General	typed	e:#DIV/0!
+E	-3 1/1	n:-4	# ?/?	-4	n:-4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-4	n:-4	# ?/?	typed	
+E	-3 100/100	n:-4	# ??/??	-4	n:-4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-4	n:-4	# ??/??	typed	
+E	-3 1000/3	n:-336.3333333333333	# ?/?	-336.333333333333	n:-336.3333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-336.3333333333333	n:-336.3333333333333	# ?/?	typed	
+E	-3 10000/3	n:-3336.3333333333335	# ?/?	-3336.33333333333	n:-3336.3333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3336.3333333333335	n:-3336.3333333333335	# ?/?	typed	
+E	-3 32767/32767	n:-4	# ??/??	-4	n:-4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-4	n:-4	# ??/??	typed	
+E	-3 32768/3	f:=-332768/3	General	=-332768/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-3 32768/3	General	typed	n:-110922.66666666667
+E	-3 99999/7	f:=-399999/7	General	=-399999/7	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-3 99999/7	General	typed	n:-57142.71428571428
+E	-3 1/99	n:-3.01010101010101	# ??/??	-3.01010101010101	n:-3.01010101010101	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.01010101010101	n:-3.01010101010101	# ??/??	typed	
+E	-3 1/999	n:-3.001001001001001	# ??/??	-3.001001001001	n:-3.001001001001001	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.001001001001001	n:-3.001001001001001	# ??/??	typed	
+E	-3 1/9999	n:-3.0001000100010002	# ??/??	-3.000100010001	n:-3.0001000100010002	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.0001000100010002	n:-3.0001000100010002	# ??/??	typed	
+E	-3 355/113	n:-6.1415929203539825	# ??/??	-6.14159292035398	n:-6.1415929203539825	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-6.1415929203539825	n:-6.1415929203539825	# ??/??	typed	
+E	-3 22/7	n:-6.142857142857142	# ?/?	-6.14285714285714	n:-6.142857142857142	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-6.142857142857142	n:-6.142857142857142	# ?/?	typed	
+E	-3 5/32	n:-3.15625	# ??/??	-3.15625	n:-3.15625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.15625	n:-3.15625	# ??/??	typed	
+E	-3 7/64	n:-3.109375	# ??/??	-3.109375	n:-3.109375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.109375	n:-3.109375	# ??/??	typed	
+E	-3 3/128	n:-3.0234375	# ??/??	-3.0234375	n:-3.0234375	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.0234375	n:-3.0234375	# ??/??	typed	
+E	12 1/2	n:12.5	# ?/?	12.5	n:12.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.5	n:12.5	# ?/?	typed	
+E	12 1/3	n:12.333333333333334	# ?/?	12.3333333333333	n:12.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.333333333333334	n:12.333333333333334	# ?/?	typed	
+E	12 2/3	n:12.666666666666666	# ?/?	12.6666666666667	n:12.666666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.666666666666666	n:12.666666666666666	# ?/?	typed	
+E	12 3/4	n:12.75	# ?/?	12.75	n:12.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.75	n:12.75	# ?/?	typed	
+E	12 5/8	n:12.625	# ?/?	12.625	n:12.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.625	n:12.625	# ?/?	typed	
+E	12 1/16	n:12.0625	# ??/??	12.0625	n:12.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.0625	n:12.0625	# ??/??	typed	
+E	12 7/2	n:15.5	# ?/?	15.5	n:15.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:15.5	n:15.5	# ?/?	typed	
+E	12 10/3	n:15.333333333333334	# ?/?	15.3333333333333	n:15.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:15.333333333333334	n:15.333333333333334	# ?/?	typed	
+E	+1 1/2	n:1.5	# ?/?	1.5	n:1.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	# ?/?	typed	
+E	+1 1/3	n:1.3333333333333333	# ?/?	1.33333333333333	n:1.3333333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.3333333333333333	n:1.3333333333333333	# ?/?	typed	
+E	+1 2/3	n:1.6666666666666665	# ?/?	1.66666666666667	n:1.6666666666666665	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.6666666666666665	n:1.6666666666666665	# ?/?	typed	
+E	+1 3/4	n:1.75	# ?/?	1.75	n:1.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.75	n:1.75	# ?/?	typed	
+E	+1 5/8	n:1.625	# ?/?	1.625	n:1.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.625	n:1.625	# ?/?	typed	
+E	+1 1/16	n:1.0625	# ??/??	1.0625	n:1.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.0625	n:1.0625	# ??/??	typed	
+E	+1 7/2	n:4.5	# ?/?	4.5	n:4.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.5	n:4.5	# ?/?	typed	
+E	+1 10/3	n:4.333333333333334	# ?/?	4.33333333333333	n:4.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:4.333333333333334	n:4.333333333333334	# ?/?	typed	
+E	1  1/2	s:1  1/2	General	1  1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46328	e:#VALUE!	s:1  1/2	General	typed	
+E	1  1/3	s:1  1/3	General	1  1/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46329	e:#VALUE!	s:1  1/3	General	typed	
+E	1  2/3	s:1  2/3	General	1  2/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46359	e:#VALUE!	s:1  2/3	General	typed	
+E	1  3/4	s:1  3/4	General	1  3/4	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1  3/4	General	typed	
+E	1  5/8	s:1  5/8	General	1  5/8	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1  5/8	General	typed	
+E	1  1/16	s:1  1/16	General	1  1/16	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46342	e:#VALUE!	s:1  1/16	General	typed	
+E	1  7/2	s:1  7/2	General	1  7/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1  7/2	General	typed	
+E	1  10/3	s:1  10/3	General	1  10/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1  10/3	General	typed	
+E	- 3 1/2	n:-3.5	# ?/?	-3.5	n:-3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.5	n:-3.5	# ?/?	typed	
+E	- 3 1/3	n:-3.3333333333333335	# ?/?	-3.33333333333333	n:-3.3333333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.3333333333333335	n:-3.3333333333333335	# ?/?	typed	
+E	- 3 2/3	n:-3.6666666666666665	# ?/?	-3.66666666666667	n:-3.6666666666666665	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.6666666666666665	n:-3.6666666666666665	# ?/?	typed	
+E	- 3 3/4	n:-3.75	# ?/?	-3.75	n:-3.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.75	n:-3.75	# ?/?	typed	
+E	- 3 5/8	n:-3.625	# ?/?	-3.625	n:-3.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.625	n:-3.625	# ?/?	typed	
+E	- 3 1/16	n:-3.0625	# ??/??	-3.0625	n:-3.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.0625	n:-3.0625	# ??/??	typed	
+E	- 3 7/2	n:-6.5	# ?/?	-6.5	n:-6.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-6.5	n:-6.5	# ?/?	typed	
+E	- 3 10/3	n:-6.333333333333334	# ?/?	-6.33333333333333	n:-6.333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-6.333333333333334	n:-6.333333333333334	# ?/?	typed	
+E	0  1/2	s:0  1/2	General	0  1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46024	e:#VALUE!	s:0  1/2	General	typed	
+E	0  1/3	s:0  1/3	General	0  1/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46025	e:#VALUE!	s:0  1/3	General	typed	
+E	0  2/3	s:0  2/3	General	0  2/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46056	e:#VALUE!	s:0  2/3	General	typed	
+E	0  3/4	s:0  3/4	General	0  3/4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46085	e:#VALUE!	s:0  3/4	General	typed	
+E	0  5/8	s:0  5/8	General	0  5/8	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46150	e:#VALUE!	s:0  5/8	General	typed	
+E	0  1/16	s:0  1/16	General	0  1/16	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46038	e:#VALUE!	s:0  1/16	General	typed	
+E	0  7/2	s:0  7/2	General	0  7/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46205	e:#VALUE!	s:0  7/2	General	typed	
+E	0  10/3	s:0  10/3	General	0  10/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0  10/3	General	typed	
+E	00 1/2	n:0.5	# ?/?	0.5	n:0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	# ?/?	typed	
+E	00 1/3	n:0.3333333333333333	# ?/?	0.333333333333333	n:0.3333333333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.3333333333333333	n:0.3333333333333333	# ?/?	typed	
+E	00 2/3	n:0.6666666666666666	# ?/?	0.666666666666667	n:0.6666666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.6666666666666666	n:0.6666666666666666	# ?/?	typed	
+E	00 3/4	n:0.75	# ?/?	0.75	n:0.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.75	n:0.75	# ?/?	typed	
+E	00 5/8	n:0.625	# ?/?	0.625	n:0.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.625	n:0.625	# ?/?	typed	
+E	00 1/16	n:0.0625	# ??/??	0.0625	n:0.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0625	n:0.0625	# ??/??	typed	
+E	00 7/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	00 10/3	n:3.3333333333333335	# ?/?	3.33333333333333	n:3.3333333333333335	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.3333333333333335	n:3.3333333333333335	# ?/?	typed	
+E	123456 1/2	n:123456.5	# ?/?	123456.5	n:123456.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123456.5	n:123456.5	# ?/?	typed	
+E	123456 1/3	n:123456.33333333333	# ?/?	123456.333333333	n:123456.33333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123456.33333333333	n:123456.33333333333	# ?/?	typed	
+E	123456 2/3	n:123456.66666666667	# ?/?	123456.666666667	n:123456.66666666667	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123456.66666666667	n:123456.66666666667	# ?/?	typed	
+E	123456 3/4	n:123456.75	# ?/?	123456.75	n:123456.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123456.75	n:123456.75	# ?/?	typed	
+E	123456 5/8	n:123456.625	# ?/?	123456.625	n:123456.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123456.625	n:123456.625	# ?/?	typed	
+E	123456 1/16	n:123456.0625	# ??/??	123456.0625	n:123456.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123456.0625	n:123456.0625	# ??/??	typed	
+E	123456 7/2	n:123459.5	# ?/?	123459.5	n:123459.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123459.5	n:123459.5	# ?/?	typed	
+E	123456 10/3	n:123459.33333333333	# ?/?	123459.333333333	n:123459.33333333333	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:123459.33333333333	n:123459.33333333333	# ?/?	typed	
+E	3.0 1/2	s:3.0 1/2	General	3.0 1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 1/2	General	typed	
+E	3.0 1/3	s:3.0 1/3	General	3.0 1/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 1/3	General	typed	
+E	3.0 2/3	s:3.0 2/3	General	3.0 2/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 2/3	General	typed	
+E	3.0 3/4	s:3.0 3/4	General	3.0 3/4	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 3/4	General	typed	
+E	3.0 5/8	s:3.0 5/8	General	3.0 5/8	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 5/8	General	typed	
+E	3.0 1/16	s:3.0 1/16	General	3.0 1/16	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 1/16	General	typed	
+E	3.0 7/2	s:3.0 7/2	General	3.0 7/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 7/2	General	typed	
+E	3.0 10/3	s:3.0 10/3	General	3.0 10/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.0 10/3	General	typed	
+E	1,000 1/2	n:1000.5	# ?/?	1000.5	n:1000.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000.5	n:1000.5	# ?/?	typed	
+E	1,000 1/3	n:1000.3333333333334	# ?/?	1000.33333333333	n:1000.3333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000.3333333333334	n:1000.3333333333334	# ?/?	typed	
+E	1,000 2/3	n:1000.6666666666666	# ?/?	1000.66666666667	n:1000.6666666666666	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000.6666666666666	n:1000.6666666666666	# ?/?	typed	
+E	1,000 3/4	n:1000.75	# ?/?	1000.75	n:1000.75	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000.75	n:1000.75	# ?/?	typed	
+E	1,000 5/8	n:1000.625	# ?/?	1000.625	n:1000.625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000.625	n:1000.625	# ?/?	typed	
+E	1,000 1/16	n:1000.0625	# ??/??	1000.0625	n:1000.0625	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1000.0625	n:1000.0625	# ??/??	typed	
+E	1,000 7/2	n:1003.5	# ?/?	1003.5	n:1003.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1003.5	n:1003.5	# ?/?	typed	
+E	1,000 10/3	n:1003.3333333333334	# ?/?	1003.33333333333	n:1003.3333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1003.3333333333334	n:1003.3333333333334	# ?/?	typed	
+E	3 1/ 2	s:3 1/ 2	General	3 1/ 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/ 2	General	typed	
+E	3 1 /2	s:3 1 /2	General	3 1 /2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1 /2	General	typed	
+E	3 1 / 2	s:3 1 / 2	General	3 1 / 2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1 / 2	General	typed	
+E	3 1/2/3	s:3 1/2/3	General	3 1/2/3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2/3	General	typed	
+E	3 1.5/2	s:3 1.5/2	General	3 1.5/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1.5/2	General	typed	
+E	3.5 1/2	s:3.5 1/2	General	3.5 1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3.5 1/2	General	typed	
+E	3 -1/2	n:37316	m/d/yyyy	3/1/2002	n:37316	n:37316	n:0	n:37316	n:37316	n:37316	m/d/yyyy	typed	
+E	3 1/-2	s:3 1/-2	General	3 1/-2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/-2	General	typed	
+E	(3 1/2)	n:-3.5	# ?/?	-3.5	n:-3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-3.5	n:-3.5	# ?/?	typed	
+E	3 1/2%	n:0.034999999999999996	0.00%	3.5%	n:0.034999999999999996	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.034999999999999996	n:0.034999999999999996	0.00%	typed	
+E	$3 1/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/2 %	n:0.034999999999999996	0.00%	3.5%	n:0.034999999999999996	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.034999999999999996	n:0.034999999999999996	0.00%	typed	
+E	1/2 3	s:1/2 3	General	1/2 3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:46045	e:#VALUE!	s:1/2 3	General	typed	
+E	3 1/2\s	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	\s3 1/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 01/02	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/02	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 01/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	03 1/2	n:3.5	# ?/?	3.5	n:3.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3.5	n:3.5	# ?/?	typed	
+E	3 1/2	s:3 1/2	General	3 1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2	General	typed	
+E	3-1/2	n:37316	m/d/yyyy	3/1/2002	n:37316	n:37316	n:0	n:37316	n:37316	n:37316	m/d/yyyy	typed	
+E	3+1/2	s:3+1/2	General	3+1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3+1/2	General	typed	
+E	3 1\\2	s:3 1\\2	General	3 1\\2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1\\2	General	typed	
+E	3 1:2	s:3 1:2	General	3 1:2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.2930555555555556	e:#VALUE!	s:3 1:2	General	typed	
+E	3 1/2.5	s:3 1/2.5	General	3 1/2.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2.5	General	typed	
+E	3 1/2e3	s:3 1/2e3	General	3 1/2e3	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2e3	General	typed	
+E	3 1/2 PM	s:3 1/2 PM	General	3 1/2 PM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2 PM	General	typed	
+E	3 1/2:30	s:3 1/2:30	General	3 1/2:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2:30	General	typed	
+E	0 1/2/2024	s:0 1/2/2024	General	0 1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:45293	e:#VALUE!	s:0 1/2/2024	General	typed	
+E	0 5/5	n:1	# ?/?	1	n:1	e:#VALUE!	e:#VALUE!	n:46147	n:1	n:1	# ?/?	typed	
+E	0 5/10	n:0.5	# ??/??	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:46152	n:0.5	n:0.5	# ??/??	typed	
+E	0 12/31	n:0.3870967741935484	# ??/??	0.387096774193548	n:0.3870967741935484	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.3870967741935484	n:0.3870967741935484	# ??/??	typed	
+E	0 13/1	n:13	# ?/?	13	n:13	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:13	n:13	# ?/?	typed	
+E	1/2/	s:1/2/	General	1/2/	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/2/	General	typed	
+E	/2	s:/2	General	/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:/2	General	assigned	
+E	1/	s:1/	General	1/	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1/	General	typed	
+E	/	s:/	General	/	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:/	General	assigned	
+E	1//2	s:1//2	General	1//2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1//2	General	typed	
+E	0 1/2/	s:0 1/2/	General	0 1/2/	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 1/2/	General	typed	
+E	0 -1/2	s:0 -1/2	General	0 -1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 -1/2	General	typed	
+E	-0 1/2	n:-0.5	# ?/?	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	# ?/?	typed	
+E	- 0 1/2	n:-0.5	# ?/?	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	# ?/?	typed	
+E	+0 1/2	n:0.5	# ?/?	0.5	n:0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	# ?/?	typed	
+E	(0 1/2)	n:-0.5	# ?/?	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	# ?/?	typed	
+E	0 (1/2)	s:0 (1/2)	General	0 (1/2)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 (1/2)	General	typed	
+E	1 2 3/4	s:1 2 3/4	General	1 2 3/4	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1 2 3/4	General	typed	
+E	1 2/3 4	s:1 2/3 4	General	1 2/3 4	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12754	e:#VALUE!	s:1 2/3 4	General	typed	
+E	1/2 1/2	s:1/2 1/2	General	1/2 1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:37277	e:#VALUE!	s:1/2 1/2	General	typed	
+E	3 1/2 1/2	s:3 1/2 1/2	General	3 1/2 1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1/2 1/2	General	typed	
+E	0 0/1	n:0	# ?/?	0	n:0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	n:0	# ?/?	typed	
+E	0 1/0	s:0 1/0	General	0 1/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:36526	e:#VALUE!	s:0 1/0	General	typed	
+E	5 0/5	n:5	# ?/?	5	n:5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:5	n:5	# ?/?	typed	
+E	0 2/1	n:2	# ?/?	2	n:2	e:#VALUE!	e:#VALUE!	n:46054	n:2	n:2	# ?/?	typed	
+E	0 10/2	n:5	# ?/?	5	n:5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:5	n:5	# ?/?	typed	
+E	0 3/2	n:1.5	# ?/?	1.5	n:1.5	e:#VALUE!	e:#VALUE!	n:46083	n:1.5	n:1.5	# ?/?	typed	
+E	1 4/2	n:3	# ?/?	3	n:3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3	n:3	# ?/?	typed	
+E	2 3/3	n:3	# ?/?	3	n:3	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:3	n:3	# ?/?	typed	
+E	0 123/456	n:0.26973684210526316	# ??/??	0.269736842105263	n:0.26973684210526316	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.26973684210526316	n:0.26973684210526316	# ??/??	typed	
+E	0 1234/5	n:246.8	# ?/?	246.8	n:246.8	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:246.8	n:246.8	# ?/?	typed	
+E	0 12345/6	n:2057.5	# ?/?	2057.5	n:2057.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2057.5	n:2057.5	# ?/?	typed	
+E	0 1/123	n:0.008130081300813009	# ??/??	0.00813008130081301	n:0.008130081300813009	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.008130081300813009	n:0.008130081300813009	# ??/??	typed	
+E	0 1/1234	n:0.0008103727714748784	# ??/??	0.000810372771474878	n:0.0008103727714748784	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.0008103727714748784	n:0.0008103727714748784	# ??/??	typed	
+E	0 12/345	n:0.034782608695652174	# ??/??	0.0347826086956522	n:0.034782608695652174	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.034782608695652174	n:0.034782608695652174	# ??/??	typed	
+E	0 123/45	n:2.7333333333333334	# ??/??	2.73333333333333	n:2.7333333333333334	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:2.7333333333333334	n:2.7333333333333334	# ??/??	typed	
+E	½	s:½	General	½	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:½	General	typed	
+E	1½	s:1½	General	1½	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1½	General	typed	
+E	3 ½	s:3 ½	General	3 ½	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 ½	General	typed	
+E	3 1⁄2	s:3 1⁄2	General	3 1⁄2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:3 1⁄2	General	typed	

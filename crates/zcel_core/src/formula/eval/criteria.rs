@@ -5,6 +5,8 @@ use std::cmp::Ordering;
 
 use super::compare_numbers;
 use super::fold::FoldedText;
+use crate::entry::{Place, number_from_text};
+use crate::format::DateSystem;
 use crate::{CellError, CellValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +146,8 @@ impl Criterion {
                 strict: op.is_some(),
             }
         } else {
-            match CellValue::parse_input(rest) {
+            let number = text_as_number(rest);
+            match number.map_or_else(|| CellValue::parse_input(rest), |n| Some(n.into())) {
                 Some(CellValue::Number(n)) => Target::Number(n),
                 Some(CellValue::Bool(b)) => Target::Bool(b),
                 Some(CellValue::Error(e)) => Target::Error(e),
@@ -280,13 +283,10 @@ impl Criterion {
     }
 }
 
-/// The number text in a cell reads as, the way an equality criterion for
-/// a number reads it.
+/// The number a criterion or the text in a cell reads as, which is how
+/// arithmetic reads it: `Jan 49` is 1949 where typing it gives 2049.
 pub(super) fn text_as_number(text: &str) -> Option<f64> {
-    match CellValue::parse_input(text) {
-        Some(CellValue::Number(x)) => Some(x),
-        _ => None,
-    }
+    number_from_text(text, Place::Operand, DateSystem::From1900)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

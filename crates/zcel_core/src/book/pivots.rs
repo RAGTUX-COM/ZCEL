@@ -3577,7 +3577,7 @@ mod tests {
         assert_eq!(g[3], ["Apples", "60.00%", "55.56%", "57.45%"]);
         assert_eq!(g[14], ["Grand Total", "", "", ""]);
         let g = shown_as(ShowAs::Index, 0, BaseItem::default());
-        assert_eq!(g[3][2], "0.925925925925925");
+        assert_eq!(g[3][2], "0.925925926");
         assert_eq!(
             ShowAs::from_file("percentOfParentRow"),
             Some(ShowAs::PercentOfParentRow)
@@ -3846,17 +3846,9 @@ mod tests {
         let g = grid(&book, index);
         // The sum of the amounts over the sum of the units, not the sum of
         // each record's price; nothing over nothing where there are none.
-        assert_eq!(
-            g[2],
-            [
-                "North",
-                "11.7647058823529",
-                "12.2727272727272",
-                "12.051282051282"
-            ]
-        );
+        assert_eq!(g[2], ["North", "11.76470588", "12.27272727", "12.05128205"]);
         assert_eq!(g[5], ["Figs", "#DIV/0!", "15", "15"]);
-        assert_eq!(g[14][3], "12.037037037037");
+        assert_eq!(g[14][3], "12.03703704");
         assert!(book.add_calculated_field(index, "price", "=1").is_err());
         assert!(
             book.add_calculated_field(index, "Odd", "=Amount+(")
@@ -3933,11 +3925,8 @@ mod tests {
             .unwrap();
         book.refresh_pivot(index).unwrap();
         let g = grid(&book, index);
-        assert_eq!(g[5], ["Orchard", "#DIV/0!", "1.41666666666666", "#DIV/0!"]);
-        assert_eq!(
-            g[6],
-            ["Grand Total", "#DIV/0!", "586.416666666666", "#DIV/0!"]
-        );
+        assert_eq!(g[5], ["Orchard", "#DIV/0!", "1.416666667", "#DIV/0!"]);
+        assert_eq!(g[6], ["Grand Total", "#DIV/0!", "586.4166667", "#DIV/0!"]);
         book.change_calculated_item(index, 1, "Orchard", "=Apples+Pears")
             .unwrap();
         book.arrange_pivot(index, |p| {

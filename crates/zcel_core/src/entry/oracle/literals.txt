@@ -1,0 +1,429 @@
+Y	2026-12-14
+E	TRUE	b:TRUE	General	TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:TRUE	General	typed	
+E	\sTRUE	s: TRUE	General	 TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: TRUE	General	typed	
+E	TRUE\s	s:TRUE 	General	TRUE 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE 	General	typed	
+E	\sTRUE\s	s: TRUE 	General	 TRUE 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: TRUE 	General	typed	
+E	TRUE.	s:TRUE.	General	TRUE.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE.	General	typed	
+E	TRUE()	s:TRUE()	General	TRUE()	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE()	General	typed	
+E	'TRUE	s:TRUE	General	'TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'TRUE	General	typed	
+E	=TRUE	f:=TRUE	General	=TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=TRUE	General	typed	b:TRUE
+E	+TRUE	f:=+TRUE	General	=+TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+TRUE	General	typed	b:TRUE
+E	-TRUE	f:=-TRUE	General	=-TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-TRUE	General	typed	n:-1
+E	TRUE%	s:TRUE%	General	TRUE%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE%	General	typed	
+E	(TRUE)	s:(TRUE)	General	(TRUE)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(TRUE)	General	typed	
+E	"TRUE"	s:"TRUE"	General	"TRUE"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:"TRUE"	General	typed	
+E	TRUE1	s:TRUE1	General	TRUE1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE1	General	typed	
+E	TRUE TRUE	s:TRUE TRUE	General	TRUE TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE TRUE	General	typed	
+E	TRUE 	s:TRUE 	General	TRUE 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUE 	General	typed	
+E	 TRUE	s: TRUE	General	 TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: TRUE	General	typed	
+E	true	b:TRUE	General	TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:TRUE	General	typed	
+E	True	b:TRUE	General	TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:TRUE	General	typed	
+E	trUE	b:TRUE	General	TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:TRUE	General	typed	
+E	T	s:T	General	T	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:T	General	typed	
+E	TRU	s:TRU	General	TRU	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRU	General	typed	
+E	TRUEE	s:TRUEE	General	TRUEE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUEE	General	typed	
+E	FALSE	b:FALSE	General	FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:FALSE	General	typed	
+E	\sFALSE	s: FALSE	General	 FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: FALSE	General	typed	
+E	FALSE\s	s:FALSE 	General	FALSE 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE 	General	typed	
+E	\sFALSE\s	s: FALSE 	General	 FALSE 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: FALSE 	General	typed	
+E	FALSE.	s:FALSE.	General	FALSE.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE.	General	typed	
+E	FALSE()	s:FALSE()	General	FALSE()	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE()	General	typed	
+E	'FALSE	s:FALSE	General	'FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'FALSE	General	typed	
+E	=FALSE	f:=FALSE	General	=FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=FALSE	General	typed	b:FALSE
+E	+FALSE	f:=+FALSE	General	=+FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+FALSE	General	typed	b:FALSE
+E	-FALSE	f:=-FALSE	General	=-FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-FALSE	General	typed	n:0
+E	FALSE%	s:FALSE%	General	FALSE%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE%	General	typed	
+E	(FALSE)	s:(FALSE)	General	(FALSE)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(FALSE)	General	typed	
+E	"FALSE"	s:"FALSE"	General	"FALSE"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:"FALSE"	General	typed	
+E	FALSE1	s:FALSE1	General	FALSE1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE1	General	typed	
+E	FALSE FALSE	s:FALSE FALSE	General	FALSE FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE FALSE	General	typed	
+E	FALSE 	s:FALSE 	General	FALSE 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSE 	General	typed	
+E	 FALSE	s: FALSE	General	 FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: FALSE	General	typed	
+E	$FALSE	s:$FALSE	General	$FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$FALSE	General	typed	
+E	false	b:FALSE	General	FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:FALSE	General	typed	
+E	False	b:FALSE	General	FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:FALSE	General	typed	
+E	faLSE	b:FALSE	General	FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:FALSE	General	typed	
+E	F	s:F	General	F	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:F	General	typed	
+E	FALS	s:FALS	General	FALS	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALS	General	typed	
+E	FALSEE	s:FALSEE	General	FALSEE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSEE	General	typed	
+E	tRuE	b:TRUE	General	TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:TRUE	General	typed	
+E	fAlSe	b:FALSE	General	FALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	b:FALSE	General	typed	
+E	YES	s:YES	General	YES	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:YES	General	typed	
+E	NO	s:NO	General	NO	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NO	General	typed	
+E	yes	s:yes	General	yes	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:yes	General	typed	
+E	no	s:no	General	no	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:no	General	typed	
+E	Y	s:Y	General	Y	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Y	General	typed	
+E	N	s:N	General	N	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:N	General	typed	
+E	ON	s:ON	General	ON	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:ON	General	typed	
+E	OFF	s:OFF	General	OFF	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:OFF	General	typed	
+E	1=1	s:1=1	General	1=1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1=1	General	typed	
+E	VRAI	s:VRAI	General	VRAI	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:VRAI	General	typed	
+E	FAUX	s:FAUX	General	FAUX	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FAUX	General	typed	
+E	WAHR	s:WAHR	General	WAHR	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:WAHR	General	typed	
+E	FALSCH	s:FALSCH	General	FALSCH	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FALSCH	General	typed	
+E	VERDADERO	s:VERDADERO	General	VERDADERO	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:VERDADERO	General	typed	
+E	true false	s:true false	General	true false	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:true false	General	typed	
+E	TRUEFALSE	s:TRUEFALSE	General	TRUEFALSE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TRUEFALSE	General	typed	
+E	NULL	s:NULL	General	NULL	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NULL	General	typed	
+E	null	s:null	General	null	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:null	General	typed	
+E	None	s:None	General	None	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:None	General	typed	
+E	NA	s:NA	General	NA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NA	General	typed	
+E	N/A	s:N/A	General	N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:N/A	General	typed	
+E	n/a	s:n/a	General	n/a	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:n/a	General	typed	
+E	NaN	s:NaN	General	NaN	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NaN	General	typed	
+E	nan	s:nan	General	nan	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:nan	General	typed	
+E	inf	s:inf	General	inf	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:inf	General	typed	
+E	Inf	s:Inf	General	Inf	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Inf	General	typed	
+E	Infinity	s:Infinity	General	Infinity	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Infinity	General	typed	
+E	-inf	f:=-inf	General	=-inf	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-inf	General	typed	e:#NAME?
+E	+inf	f:=+inf	General	=+inf	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+inf	General	typed	e:#NAME?
+E	-Infinity	f:=-Infinity	General	=-Infinity	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-Infinity	General	typed	e:#NAME?
+E	0x10	s:0x10	General	0x10	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0x10	General	typed	
+E	0b11	s:0b11	General	0b11	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0b11	General	typed	
+E	0o17	s:0o17	General	0o17	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0o17	General	typed	
+E	e1	s:e1	General	e1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:e1	General	typed	
+E	1d5	s:1d5	General	1d5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1d5	General	typed	
+E	abc	s:abc	General	abc	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:abc	General	typed	
+E	a1	s:a1	General	a1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:a1	General	typed	
+E	a 1	s:a 1	General	a 1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:a 1	General	typed	
+E	one	s:one	General	one	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:one	General	typed	
+E	five	s:five	General	five	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:five	General	typed	
+E	１２３	s:１２３	General	１２３	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:１２３	General	typed	
+E	٣	n:3	[$-2000401]0	3	n:3	e:#VALUE!	e:#VALUE!	n:3	n:3	n:3	[$-2000401]0	typed	
+E	1２	s:1２	General	1２	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1２	General	typed	
+E	①	s:①	General	①	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:①	General	typed	
+E	—5	s:—5	General	—5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:—5	General	typed	
+E	٥٦	n:56	[$-2000401]0	56	n:56	e:#VALUE!	e:#VALUE!	n:56	n:56	n:56	[$-2000401]0	typed	
+E	१२	n:12	[$-4000439]0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$-4000439]0	typed	
+E	５％	s:５％	General	５％	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:５％	General	typed	
+E	＄５	s:＄５	General	＄５	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:＄５	General	typed	
+E	－５	s:－５	General	－５	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:－５	General	typed	
+E	１／２	s:１／２	General	１／２	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:１／２	General	typed	
+E	１：３０	s:１：３０	General	１：３０	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:１：３０	General	typed	
+E	　５	s:　５	General	　５	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:　５	General	typed	
+E	5　	s:5　	General	5　	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5　	General	typed	
+E	#NULL!	e:#NULL!	General	#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NULL!	General	typed	
+E	#null!	e:#NULL!	General	#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NULL!	General	typed	
+E	#nUlL!	e:#NULL!	General	#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NULL!	General	typed	
+E	\s#NULL!	s: #NULL!	General	 #NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #NULL!	General	typed	
+E	#NULL!\s	s:#NULL! 	General	#NULL! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NULL! 	General	typed	
+E	'#NULL!	s:#NULL!	General	'#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#NULL!	General	typed	
+E	#NULL!x	s:#NULL!x	General	#NULL!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NULL!x	General	typed	
+E	#NULL	s:#NULL	General	#NULL	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NULL	General	typed	
+E	NULL!	s:NULL!	General	NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NULL!	General	typed	
+E	=#NULL!	f:=#NULL!	General	=#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#NULL!	General	typed	e:#NULL!
+E	+#NULL!	f:=+#NULL!	General	=+#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#NULL!	General	typed	e:#NULL!
+E	-#NULL!	f:=-#NULL!	General	=-#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#NULL!	General	typed	e:#NULL!
+E	#NULL!#NULL!	s:#NULL!#NULL!	General	#NULL!#NULL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NULL!#NULL!	General	typed	
+E	#DIV/0!	e:#DIV/0!	General	#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#DIV/0!	General	typed	
+E	#div/0!	e:#DIV/0!	General	#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#DIV/0!	General	typed	
+E	#dIv/0!	e:#DIV/0!	General	#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#DIV/0!	General	typed	
+E	\s#DIV/0!	s: #DIV/0!	General	 #DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #DIV/0!	General	typed	
+E	#DIV/0!\s	s:#DIV/0! 	General	#DIV/0! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DIV/0! 	General	typed	
+E	'#DIV/0!	s:#DIV/0!	General	'#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#DIV/0!	General	typed	
+E	#DIV/0!x	s:#DIV/0!x	General	#DIV/0!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DIV/0!x	General	typed	
+E	#DIV/0	s:#DIV/0	General	#DIV/0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DIV/0	General	typed	
+E	DIV/0!	s:DIV/0!	General	DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:DIV/0!	General	typed	
+E	=#DIV/0!	f:=#DIV/0!	General	=#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#DIV/0!	General	typed	e:#DIV/0!
+E	+#DIV/0!	f:=+#DIV/0!	General	=+#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#DIV/0!	General	typed	e:#DIV/0!
+E	-#DIV/0!	f:=-#DIV/0!	General	=-#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#DIV/0!	General	typed	e:#DIV/0!
+E	#DIV/0!#DIV/0!	s:#DIV/0!#DIV/0!	General	#DIV/0!#DIV/0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DIV/0!#DIV/0!	General	typed	
+E	#VALUE!	e:#VALUE!	General	#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	General	typed	
+E	#value!	e:#VALUE!	General	#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	General	typed	
+E	#vAlUe!	e:#VALUE!	General	#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	General	typed	
+E	\s#VALUE!	s: #VALUE!	General	 #VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #VALUE!	General	typed	
+E	#VALUE!\s	s:#VALUE! 	General	#VALUE! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#VALUE! 	General	typed	
+E	'#VALUE!	s:#VALUE!	General	'#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#VALUE!	General	typed	
+E	#VALUE!x	s:#VALUE!x	General	#VALUE!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#VALUE!x	General	typed	
+E	#VALUE	s:#VALUE	General	#VALUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#VALUE	General	typed	
+E	VALUE!	s:VALUE!	General	VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:VALUE!	General	typed	
+E	=#VALUE!	f:=#VALUE!	General	=#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#VALUE!	General	typed	e:#VALUE!
+E	+#VALUE!	f:=+#VALUE!	General	=+#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#VALUE!	General	typed	e:#VALUE!
+E	-#VALUE!	f:=-#VALUE!	General	=-#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#VALUE!	General	typed	e:#VALUE!
+E	#VALUE!#VALUE!	s:#VALUE!#VALUE!	General	#VALUE!#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#VALUE!#VALUE!	General	typed	
+E	#REF!	e:#REF!	General	#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#REF!	General	typed	
+E	#ref!	e:#REF!	General	#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#REF!	General	typed	
+E	#rEf!	e:#REF!	General	#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#REF!	General	typed	
+E	\s#REF!	s: #REF!	General	 #REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #REF!	General	typed	
+E	#REF!\s	s:#REF! 	General	#REF! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#REF! 	General	typed	
+E	'#REF!	s:#REF!	General	'#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#REF!	General	typed	
+E	#REF!x	s:#REF!x	General	#REF!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#REF!x	General	typed	
+E	#REF	s:#REF	General	#REF	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#REF	General	typed	
+E	REF!	s:REF!	General	REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:REF!	General	typed	
+E	=#REF!	f:=#REF!	General	=#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#REF!	General	typed	e:#REF!
+E	+#REF!	f:=+#REF!	General	=+#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#REF!	General	typed	e:#REF!
+E	-#REF!	f:=-#REF!	General	=-#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#REF!	General	typed	e:#REF!
+E	#REF!#REF!	s:#REF!#REF!	General	#REF!#REF!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#REF!#REF!	General	typed	
+E	#NAME?	e:#NAME?	General	#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NAME?	General	typed	
+E	#name?	e:#NAME?	General	#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NAME?	General	typed	
+E	#nAmE?	e:#NAME?	General	#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NAME?	General	typed	
+E	\s#NAME?	s: #NAME?	General	 #NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #NAME?	General	typed	
+E	#NAME?\s	s:#NAME? 	General	#NAME? 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NAME? 	General	typed	
+E	'#NAME?	s:#NAME?	General	'#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#NAME?	General	typed	
+E	#NAME?x	s:#NAME?x	General	#NAME?x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NAME?x	General	typed	
+E	#NAME	s:#NAME	General	#NAME	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NAME	General	typed	
+E	NAME?	s:NAME?	General	NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NAME?	General	typed	
+E	=#NAME?	f:=#NAME?	General	=#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#NAME?	General	typed	e:#NAME?
+E	+#NAME?	f:=+#NAME?	General	=+#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#NAME?	General	typed	e:#NAME?
+E	-#NAME?	f:=-#NAME?	General	=-#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#NAME?	General	typed	e:#NAME?
+E	#NAME?#NAME?	s:#NAME?#NAME?	General	#NAME?#NAME?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NAME?#NAME?	General	typed	
+E	#NUM!	e:#NUM!	General	#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NUM!	General	typed	
+E	#num!	e:#NUM!	General	#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NUM!	General	typed	
+E	#nUm!	e:#NUM!	General	#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#NUM!	General	typed	
+E	\s#NUM!	s: #NUM!	General	 #NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #NUM!	General	typed	
+E	#NUM!\s	s:#NUM! 	General	#NUM! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NUM! 	General	typed	
+E	'#NUM!	s:#NUM!	General	'#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#NUM!	General	typed	
+E	#NUM!x	s:#NUM!x	General	#NUM!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NUM!x	General	typed	
+E	#NUM	s:#NUM	General	#NUM	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NUM	General	typed	
+E	NUM!	s:NUM!	General	NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:NUM!	General	typed	
+E	=#NUM!	f:=#NUM!	General	=#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#NUM!	General	typed	e:#NUM!
+E	+#NUM!	f:=+#NUM!	General	=+#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#NUM!	General	typed	e:#NUM!
+E	-#NUM!	f:=-#NUM!	General	=-#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#NUM!	General	typed	e:#NUM!
+E	#NUM!#NUM!	s:#NUM!#NUM!	General	#NUM!#NUM!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NUM!#NUM!	General	typed	
+E	#N/A	e:#N/A	General	#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#N/A	General	typed	
+E	#n/a	e:#N/A	General	#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#N/A	General	typed	
+E	\s#N/A	s: #N/A	General	 #N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #N/A	General	typed	
+E	#N/A\s	s:#N/A 	General	#N/A 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N/A 	General	typed	
+E	'#N/A	s:#N/A	General	'#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#N/A	General	typed	
+E	#N/Ax	s:#N/Ax	General	#N/Ax	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N/Ax	General	typed	
+E	#N/	s:#N/	General	#N/	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N/	General	typed	
+E	=#N/A	f:=#N/A	General	=#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#N/A	General	typed	e:#N/A
+E	+#N/A	f:=+#N/A	General	=+#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#N/A	General	typed	e:#N/A
+E	-#N/A	f:=-#N/A	General	=-#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#N/A	General	typed	e:#N/A
+E	#N/A#N/A	s:#N/A#N/A	General	#N/A#N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N/A#N/A	General	typed	
+E	#GETTING_DATA	e:#GETTING_DATA	General	#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#GETTING_DATA	General	typed	
+E	#getting_data	e:#GETTING_DATA	General	#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#GETTING_DATA	General	typed	
+E	#gEtTiNg_dAtA	e:#GETTING_DATA	General	#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#GETTING_DATA	General	typed	
+E	\s#GETTING_DATA	s: #GETTING_DATA	General	 #GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #GETTING_DATA	General	typed	
+E	#GETTING_DATA\s	s:#GETTING_DATA 	General	#GETTING_DATA 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#GETTING_DATA 	General	typed	
+E	'#GETTING_DATA	s:#GETTING_DATA	General	'#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#GETTING_DATA	General	typed	
+E	#GETTING_DATAx	s:#GETTING_DATAx	General	#GETTING_DATAx	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#GETTING_DATAx	General	typed	
+E	#GETTING_DAT	s:#GETTING_DAT	General	#GETTING_DAT	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#GETTING_DAT	General	typed	
+E	GETTING_DATA	s:GETTING_DATA	General	GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GETTING_DATA	General	typed	
+E	=#GETTING_DATA	f:=#GETTING_DATA	General	=#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=#GETTING_DATA	General	typed	e:#GETTING_DATA
+E	+#GETTING_DATA	f:=+#GETTING_DATA	General	=+#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+#GETTING_DATA	General	typed	e:#GETTING_DATA
+E	-#GETTING_DATA	f:=-#GETTING_DATA	General	=-#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-#GETTING_DATA	General	typed	e:#GETTING_DATA
+E	#GETTING_DATA#GETTING_DATA	s:#GETTING_DATA#GETTING_DATA	General	#GETTING_DATA#GETTING_DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#GETTING_DATA#GETTING_DATA	General	typed	
+E	#SPILL!	e:#SPILL!	General	#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#SPILL!	General	typed	
+E	#spill!	e:#SPILL!	General	#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#SPILL!	General	typed	
+E	#sPiLl!	e:#SPILL!	General	#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#SPILL!	General	typed	
+E	\s#SPILL!	s: #SPILL!	General	 #SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #SPILL!	General	typed	
+E	#SPILL!\s	s:#SPILL! 	General	#SPILL! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#SPILL! 	General	typed	
+E	'#SPILL!	s:#SPILL!	General	'#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#SPILL!	General	typed	
+E	#SPILL!x	s:#SPILL!x	General	#SPILL!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#SPILL!x	General	typed	
+E	#SPILL	s:#SPILL	General	#SPILL	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#SPILL	General	typed	
+E	SPILL!	s:SPILL!	General	SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:SPILL!	General	typed	
+E	=#SPILL!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#SPILL!	General	assigned	
+E	+#SPILL!	s:+#SPILL!	General	+#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#SPILL!	General	assigned	
+E	-#SPILL!	s:-#SPILL!	General	-#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#SPILL!	General	assigned	
+E	#SPILL!#SPILL!	s:#SPILL!#SPILL!	General	#SPILL!#SPILL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#SPILL!#SPILL!	General	typed	
+E	#CALC!	e:#CALC!	General	#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#CALC!	General	typed	
+E	#calc!	e:#CALC!	General	#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#CALC!	General	typed	
+E	#cAlC!	e:#CALC!	General	#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#CALC!	General	typed	
+E	\s#CALC!	s: #CALC!	General	 #CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #CALC!	General	typed	
+E	#CALC!\s	s:#CALC! 	General	#CALC! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CALC! 	General	typed	
+E	'#CALC!	s:#CALC!	General	'#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#CALC!	General	typed	
+E	#CALC!x	s:#CALC!x	General	#CALC!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CALC!x	General	typed	
+E	#CALC	s:#CALC	General	#CALC	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CALC	General	typed	
+E	CALC!	s:CALC!	General	CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CALC!	General	typed	
+E	=#CALC!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#CALC!	General	assigned	
+E	+#CALC!	s:+#CALC!	General	+#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#CALC!	General	assigned	
+E	-#CALC!	s:-#CALC!	General	-#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#CALC!	General	assigned	
+E	#CALC!#CALC!	s:#CALC!#CALC!	General	#CALC!#CALC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CALC!#CALC!	General	typed	
+E	#CONNECT!	e:#CONNECT!	General	#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#CONNECT!	General	typed	
+E	#connect!	e:#CONNECT!	General	#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#CONNECT!	General	typed	
+E	#cOnNeCt!	e:#CONNECT!	General	#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#CONNECT!	General	typed	
+E	\s#CONNECT!	s: #CONNECT!	General	 #CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #CONNECT!	General	typed	
+E	#CONNECT!\s	s:#CONNECT! 	General	#CONNECT! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CONNECT! 	General	typed	
+E	'#CONNECT!	s:#CONNECT!	General	'#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#CONNECT!	General	typed	
+E	#CONNECT!x	s:#CONNECT!x	General	#CONNECT!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CONNECT!x	General	typed	
+E	#CONNECT	s:#CONNECT	General	#CONNECT	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CONNECT	General	typed	
+E	CONNECT!	s:CONNECT!	General	CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CONNECT!	General	typed	
+E	=#CONNECT!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#CONNECT!	General	assigned	
+E	+#CONNECT!	s:+#CONNECT!	General	+#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#CONNECT!	General	assigned	
+E	-#CONNECT!	s:-#CONNECT!	General	-#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#CONNECT!	General	assigned	
+E	#CONNECT!#CONNECT!	s:#CONNECT!#CONNECT!	General	#CONNECT!#CONNECT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CONNECT!#CONNECT!	General	typed	
+E	#BLOCKED!	e:#BLOCKED!	General	#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#BLOCKED!	General	typed	
+E	#blocked!	e:#BLOCKED!	General	#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#BLOCKED!	General	typed	
+E	#bLoCkEd!	e:#BLOCKED!	General	#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#BLOCKED!	General	typed	
+E	\s#BLOCKED!	s: #BLOCKED!	General	 #BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #BLOCKED!	General	typed	
+E	#BLOCKED!\s	s:#BLOCKED! 	General	#BLOCKED! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BLOCKED! 	General	typed	
+E	'#BLOCKED!	s:#BLOCKED!	General	'#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#BLOCKED!	General	typed	
+E	#BLOCKED!x	s:#BLOCKED!x	General	#BLOCKED!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BLOCKED!x	General	typed	
+E	#BLOCKED	s:#BLOCKED	General	#BLOCKED	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BLOCKED	General	typed	
+E	BLOCKED!	s:BLOCKED!	General	BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:BLOCKED!	General	typed	
+E	=#BLOCKED!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#BLOCKED!	General	assigned	
+E	+#BLOCKED!	s:+#BLOCKED!	General	+#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#BLOCKED!	General	assigned	
+E	-#BLOCKED!	s:-#BLOCKED!	General	-#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#BLOCKED!	General	assigned	
+E	#BLOCKED!#BLOCKED!	s:#BLOCKED!#BLOCKED!	General	#BLOCKED!#BLOCKED!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BLOCKED!#BLOCKED!	General	typed	
+E	#UNKNOWN!	e:#UNKNOWN!	General	#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#UNKNOWN!	General	typed	
+E	#unknown!	e:#UNKNOWN!	General	#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#UNKNOWN!	General	typed	
+E	#uNkNoWn!	e:#UNKNOWN!	General	#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#UNKNOWN!	General	typed	
+E	\s#UNKNOWN!	s: #UNKNOWN!	General	 #UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #UNKNOWN!	General	typed	
+E	#UNKNOWN!\s	s:#UNKNOWN! 	General	#UNKNOWN! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#UNKNOWN! 	General	typed	
+E	'#UNKNOWN!	s:#UNKNOWN!	General	'#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#UNKNOWN!	General	typed	
+E	#UNKNOWN!x	s:#UNKNOWN!x	General	#UNKNOWN!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#UNKNOWN!x	General	typed	
+E	#UNKNOWN	s:#UNKNOWN	General	#UNKNOWN	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#UNKNOWN	General	typed	
+E	UNKNOWN!	s:UNKNOWN!	General	UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:UNKNOWN!	General	typed	
+E	=#UNKNOWN!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#UNKNOWN!	General	assigned	
+E	+#UNKNOWN!	s:+#UNKNOWN!	General	+#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#UNKNOWN!	General	assigned	
+E	-#UNKNOWN!	s:-#UNKNOWN!	General	-#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#UNKNOWN!	General	assigned	
+E	#UNKNOWN!#UNKNOWN!	s:#UNKNOWN!#UNKNOWN!	General	#UNKNOWN!#UNKNOWN!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#UNKNOWN!#UNKNOWN!	General	typed	
+E	#FIELD!	e:#FIELD!	General	#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#FIELD!	General	typed	
+E	#field!	e:#FIELD!	General	#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#FIELD!	General	typed	
+E	#fIeLd!	e:#FIELD!	General	#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#FIELD!	General	typed	
+E	\s#FIELD!	s: #FIELD!	General	 #FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #FIELD!	General	typed	
+E	#FIELD!\s	s:#FIELD! 	General	#FIELD! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#FIELD! 	General	typed	
+E	'#FIELD!	s:#FIELD!	General	'#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#FIELD!	General	typed	
+E	#FIELD!x	s:#FIELD!x	General	#FIELD!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#FIELD!x	General	typed	
+E	#FIELD	s:#FIELD	General	#FIELD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#FIELD	General	typed	
+E	FIELD!	s:FIELD!	General	FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:FIELD!	General	typed	
+E	=#FIELD!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#FIELD!	General	assigned	
+E	+#FIELD!	s:+#FIELD!	General	+#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#FIELD!	General	assigned	
+E	-#FIELD!	s:-#FIELD!	General	-#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#FIELD!	General	assigned	
+E	#FIELD!#FIELD!	s:#FIELD!#FIELD!	General	#FIELD!#FIELD!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#FIELD!#FIELD!	General	typed	
+E	#BUSY!	e:?-2146826236	General	#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826236	General	typed	
+E	#busy!	e:?-2146826236	General	#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826236	General	typed	
+E	#bUsY!	e:?-2146826236	General	#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826236	General	typed	
+E	\s#BUSY!	s: #BUSY!	General	 #BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #BUSY!	General	typed	
+E	#BUSY!\s	s:#BUSY! 	General	#BUSY! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BUSY! 	General	typed	
+E	'#BUSY!	s:#BUSY!	General	'#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#BUSY!	General	typed	
+E	#BUSY!x	s:#BUSY!x	General	#BUSY!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BUSY!x	General	typed	
+E	#BUSY	s:#BUSY	General	#BUSY	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BUSY	General	typed	
+E	BUSY!	s:BUSY!	General	BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:BUSY!	General	typed	
+E	=#BUSY!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#BUSY!	General	assigned	
+E	+#BUSY!	s:+#BUSY!	General	+#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#BUSY!	General	assigned	
+E	-#BUSY!	s:-#BUSY!	General	-#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#BUSY!	General	assigned	
+E	#BUSY!#BUSY!	s:#BUSY!#BUSY!	General	#BUSY!#BUSY!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#BUSY!#BUSY!	General	typed	
+E	#PYTHON!	e:?-2146826233	General	#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826233	General	typed	
+E	#python!	e:?-2146826233	General	#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826233	General	typed	
+E	#pYtHoN!	e:?-2146826233	General	#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826233	General	typed	
+E	\s#PYTHON!	s: #PYTHON!	General	 #PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #PYTHON!	General	typed	
+E	#PYTHON!\s	s:#PYTHON! 	General	#PYTHON! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#PYTHON! 	General	typed	
+E	'#PYTHON!	s:#PYTHON!	General	'#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#PYTHON!	General	typed	
+E	#PYTHON!x	s:#PYTHON!x	General	#PYTHON!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#PYTHON!x	General	typed	
+E	#PYTHON	s:#PYTHON	General	#PYTHON	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#PYTHON	General	typed	
+E	PYTHON!	s:PYTHON!	General	PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:PYTHON!	General	typed	
+E	=#PYTHON!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#PYTHON!	General	assigned	
+E	+#PYTHON!	s:+#PYTHON!	General	+#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#PYTHON!	General	assigned	
+E	-#PYTHON!	s:-#PYTHON!	General	-#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#PYTHON!	General	assigned	
+E	#PYTHON!#PYTHON!	s:#PYTHON!#PYTHON!	General	#PYTHON!#PYTHON!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#PYTHON!#PYTHON!	General	typed	
+E	#EXTERNAL!	s:#EXTERNAL!	General	#EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#EXTERNAL!	General	typed	
+E	#external!	s:#external!	General	#external!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#external!	General	typed	
+E	#eXtErNaL!	s:#eXtErNaL!	General	#eXtErNaL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#eXtErNaL!	General	typed	
+E	\s#EXTERNAL!	s: #EXTERNAL!	General	 #EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #EXTERNAL!	General	typed	
+E	#EXTERNAL!\s	s:#EXTERNAL! 	General	#EXTERNAL! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#EXTERNAL! 	General	typed	
+E	'#EXTERNAL!	s:#EXTERNAL!	General	'#EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#EXTERNAL!	General	typed	
+E	#EXTERNAL!x	s:#EXTERNAL!x	General	#EXTERNAL!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#EXTERNAL!x	General	typed	
+E	#EXTERNAL	s:#EXTERNAL	General	#EXTERNAL	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#EXTERNAL	General	typed	
+E	EXTERNAL!	s:EXTERNAL!	General	EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EXTERNAL!	General	typed	
+E	=#EXTERNAL!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#EXTERNAL!	General	assigned	
+E	+#EXTERNAL!	s:+#EXTERNAL!	General	+#EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#EXTERNAL!	General	assigned	
+E	-#EXTERNAL!	s:-#EXTERNAL!	General	-#EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#EXTERNAL!	General	assigned	
+E	#EXTERNAL!#EXTERNAL!	s:#EXTERNAL!#EXTERNAL!	General	#EXTERNAL!#EXTERNAL!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#EXTERNAL!#EXTERNAL!	General	typed	
+E	#TIMEOUT!	e:?-2146826232	General	#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826232	General	typed	
+E	#timeout!	e:?-2146826232	General	#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826232	General	typed	
+E	#tImEoUt!	e:?-2146826232	General	#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:?-2146826232	General	typed	
+E	\s#TIMEOUT!	s: #TIMEOUT!	General	 #TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #TIMEOUT!	General	typed	
+E	#TIMEOUT!\s	s:#TIMEOUT! 	General	#TIMEOUT! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#TIMEOUT! 	General	typed	
+E	'#TIMEOUT!	s:#TIMEOUT!	General	'#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#TIMEOUT!	General	typed	
+E	#TIMEOUT!x	s:#TIMEOUT!x	General	#TIMEOUT!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#TIMEOUT!x	General	typed	
+E	#TIMEOUT	s:#TIMEOUT	General	#TIMEOUT	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#TIMEOUT	General	typed	
+E	TIMEOUT!	s:TIMEOUT!	General	TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:TIMEOUT!	General	typed	
+E	=#TIMEOUT!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#TIMEOUT!	General	assigned	
+E	+#TIMEOUT!	s:+#TIMEOUT!	General	+#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#TIMEOUT!	General	assigned	
+E	-#TIMEOUT!	s:-#TIMEOUT!	General	-#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#TIMEOUT!	General	assigned	
+E	#TIMEOUT!#TIMEOUT!	s:#TIMEOUT!#TIMEOUT!	General	#TIMEOUT!#TIMEOUT!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#TIMEOUT!#TIMEOUT!	General	typed	
+E	#CIRC!	s:#CIRC!	General	#CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CIRC!	General	typed	
+E	#circ!	s:#circ!	General	#circ!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#circ!	General	typed	
+E	#cIrC!	s:#cIrC!	General	#cIrC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#cIrC!	General	typed	
+E	\s#CIRC!	s: #CIRC!	General	 #CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #CIRC!	General	typed	
+E	#CIRC!\s	s:#CIRC! 	General	#CIRC! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CIRC! 	General	typed	
+E	'#CIRC!	s:#CIRC!	General	'#CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#CIRC!	General	typed	
+E	#CIRC!x	s:#CIRC!x	General	#CIRC!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CIRC!x	General	typed	
+E	#CIRC	s:#CIRC	General	#CIRC	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CIRC	General	typed	
+E	CIRC!	s:CIRC!	General	CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CIRC!	General	typed	
+E	=#CIRC!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#CIRC!	General	assigned	
+E	+#CIRC!	s:+#CIRC!	General	+#CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#CIRC!	General	assigned	
+E	-#CIRC!	s:-#CIRC!	General	-#CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#CIRC!	General	assigned	
+E	#CIRC!#CIRC!	s:#CIRC!#CIRC!	General	#CIRC!#CIRC!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#CIRC!#CIRC!	General	typed	
+E	#DATA!	s:#DATA!	General	#DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DATA!	General	typed	
+E	#data!	s:#data!	General	#data!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#data!	General	typed	
+E	#dAtA!	s:#dAtA!	General	#dAtA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#dAtA!	General	typed	
+E	\s#DATA!	s: #DATA!	General	 #DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: #DATA!	General	typed	
+E	#DATA!\s	s:#DATA! 	General	#DATA! 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DATA! 	General	typed	
+E	'#DATA!	s:#DATA!	General	'#DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'#DATA!	General	typed	
+E	#DATA!x	s:#DATA!x	General	#DATA!x	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DATA!x	General	typed	
+E	#DATA	s:#DATA	General	#DATA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DATA	General	typed	
+E	DATA!	s:DATA!	General	DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:DATA!	General	typed	
+E	=#DATA!	!	General		e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:=#DATA!	General	assigned	
+E	+#DATA!	s:+#DATA!	General	+#DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+#DATA!	General	assigned	
+E	-#DATA!	s:-#DATA!	General	-#DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-#DATA!	General	assigned	
+E	#DATA!#DATA!	s:#DATA!#DATA!	General	#DATA!#DATA!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DATA!#DATA!	General	typed	
+E	#	s:#	General	#	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#	General	typed	
+E	##	s:##	General	##	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:##	General	typed	
+E	###	s:###	General	###	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:###	General	typed	
+E	#N/A!	s:#N/A!	General	#N/A!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N/A!	General	typed	
+E	#NA	s:#NA	General	#NA	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NA	General	typed	
+E	#N/A N/A	s:#N/A N/A	General	#N/A N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N/A N/A	General	typed	
+E	#N\\A	s:#N\\A	General	#N\\A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N\\A	General	typed	
+E	# N/A	s:# N/A	General	# N/A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:# N/A	General	typed	
+E	#N /A	s:#N /A	General	#N /A	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#N /A	General	typed	
+E	#DIV/0 !	s:#DIV/0 !	General	#DIV/0 !	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DIV/0 !	General	typed	
+E	#DIV0!	s:#DIV0!	General	#DIV0!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#DIV0!	General	typed	
+E	#NAME!	s:#NAME!	General	#NAME!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NAME!	General	typed	
+E	#NUM?	s:#NUM?	General	#NUM?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NUM?	General	typed	
+E	#REF?	s:#REF?	General	#REF?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#REF?	General	typed	
+E	#VALUE?	s:#VALUE?	General	#VALUE?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#VALUE?	General	typed	
+E	#NULL?	s:#NULL?	General	#NULL?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#NULL?	General	typed	
+E	#ERROR!	s:#ERROR!	General	#ERROR!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#ERROR!	General	typed	
+E	#ERR	s:#ERR	General	#ERR	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#ERR	General	typed	
+E	#1	s:#1	General	#1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#1	General	typed	
+E	#abc	s:#abc	General	#abc	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#abc	General	typed	
+E	#A1	s:#A1	General	#A1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:#A1	General	typed	
+E	'	s:	General	'	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'	General	typed	
+E	''	s:'	General	''	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:''	General	typed	
+E	'''	s:''	General	'''	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'''	General	typed	
+E	'123	s:123	General	'123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'123	General	typed	
+E	' 123	s: 123	General	' 123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:' 123	General	typed	
+E	'=1+2	s:=1+2	General	'=1+2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'=1+2	General	typed	
+E	'1/2	s:1/2	General	'1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'1/2	General	typed	
+E	\s'123	s: '123	General	 '123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: '123	General	typed	
+E	'abc'	s:abc'	General	'abc'	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'abc'	General	typed	
+E	"123"	s:"123"	General	"123"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:"123"	General	typed	
+E	"abc	s:"abc	General	"abc	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:"abc	General	typed	
+E	`123	s:`123	General	`123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:`123	General	typed	
+E	’123	s:’123	General	’123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:’123	General	typed	
+E	‘123	s:‘123	General	‘123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:‘123	General	typed	
+E	'5%	s:5%	General	'5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'5%	General	typed	
+E	'$5	s:$5	General	'$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'$5	General	typed	
+E	'1:30	s:1:30	General	'1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'1:30	General	typed	
+E	'\s	s: 	General	' 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:' 	General	typed	
+E	'\s\s	s:  	General	'  	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'  	General	typed	
+E	'+1	s:+1	General	'+1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'+1	General	typed	
+E	'-1	s:-1	General	'-1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'-1	General	typed	
+E	'@	s:@	General	'@	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'@	General	typed	
+E	'00123	s:00123	General	'00123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'00123	General	typed	
+E	'1E5	s:1E5	General	'1E5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:'1E5	General	typed	
+E	^123	s:^123	General	^123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:^123	General	typed	
+E	\\123	s:\\123	General	\\123	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:\\123	General	typed	
+E	"	s:"	General	"	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:"	General	typed	
+E	""	s:""	General	""	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:""	General	typed	
+E	^	s:^	General	^	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:^	General	typed	
+E	\\	s:\\	General	\\	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:\\	General	typed	
+E	|	s:|	General	|	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:|	General	typed	
+E	~	s:~	General	~	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:~	General	typed	
+E	!	s:!	General	!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:!	General	typed	
+E	?	s:?	General	?	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:?	General	typed	
+E	*	s:*	General	*	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:*	General	typed	
+E	&	s:&	General	&	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:&	General	typed	
+E	5&5	s:5&5	General	5&5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5&5	General	typed	
+E	5^2	s:5^2	General	5^2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5^2	General	typed	
+E	5*2	s:5*2	General	5*2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5*2	General	typed	
+E	5>2	s:5>2	General	5>2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5>2	General	typed	
+E	5=5	s:5=5	General	5=5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5=5	General	typed	
+E	5<2	s:5<2	General	5<2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5<2	General	typed	
+E	a=b	s:a=b	General	a=b	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:a=b	General	typed	
+E	5,5,5	s:5,5,5	General	5,5,5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:555	e:#VALUE!	s:5,5,5	General	typed	
+E	5;5	s:5;5	General	5;5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5;5	General	typed	
+E	5|5	s:5|5	General	5|5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5|5	General	typed	

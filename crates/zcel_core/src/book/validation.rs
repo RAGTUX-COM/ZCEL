@@ -680,7 +680,7 @@ mod tests {
         );
         assert_eq!(
             book.list_items(S, at("B1")).unwrap(),
-            ["Red", "Green", "2026-11-07"]
+            ["Red", "Green", "11/7/2026"]
         );
         assert_eq!(book.check_entry(S, at("B3"), "2026-11-07"), None);
         // The list follows its source.

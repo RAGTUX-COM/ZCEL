@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
+use crate::entry::{Place, number_from_text};
 use crate::format::{DateSystem, date_serial, serial_to_datetime, weekday};
 use crate::value::{format_general, nearly_equal};
 use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
@@ -300,11 +301,10 @@ impl Value {
             Self::Blank => Ok(0.),
             Self::Number(n) => Ok(*n),
             Self::Bool(b) => Ok(f64::from(u8::from(*b))),
-            // Text reads as typed input does: `"10%"`, `"$1,000"`, dates.
-            Self::Text(s) => match CellValue::parse_input(s.trim()) {
-                Some(CellValue::Number(n)) => Ok(n),
-                _ => Err(CellError::Value),
-            },
+            // Text reads much as typed input does: `"10%"`, `"$1,000"`, dates.
+            Self::Text(s) => {
+                number_from_text(s, Place::Operand, DateSystem::From1900).ok_or(CellError::Value)
+            }
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_number(),
             Self::Lambda(_) => Err(CellError::Value),
@@ -1735,10 +1735,10 @@ impl Eval<'_> {
             "VALUE" => match one().check()? {
                 Value::Number(n) => Value::Number(n),
                 Value::Blank => Value::Number(0.),
-                Value::Text(t) => match CellValue::parse_input(&t) {
-                    Some(CellValue::Number(n)) => Value::Number(n),
-                    _ => return Err(CellError::Value),
-                },
+                Value::Text(t) => Value::Number(
+                    number_from_text(&t, Place::Function, self.cells.date_system())
+                        .ok_or(CellError::Value)?,
+                ),
                 Value::Bool(_) | Value::Error(_) | Value::Array(_) | Value::Lambda(_) => {
                     return Err(CellError::Value);
                 }

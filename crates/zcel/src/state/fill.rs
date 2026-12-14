@@ -882,14 +882,14 @@ mod tests {
         let mut s = state(&[("A1", "2026-11-07")]);
         select(&mut s, "A1");
         s.fill_to(s.fill_target(at("A3")));
-        assert_eq!(inputs(&s, &["A2", "A3"]), ["2026-11-08", "2026-11-09"]);
+        assert_eq!(inputs(&s, &["A2", "A3"]), ["11/8/2026", "11/9/2026"]);
 
         // Dates stored as numbers keep their applied format.
         let mut s = state(&[("A1", "46333"), ("A2", "46340")]);
         select(&mut s, "A1:A2");
         s.set_number_format(NumberFormat::new("yyyy-mm-dd"));
         s.fill_to(s.fill_target(at("A3")));
-        assert_eq!(inputs(&s, &["A3"]), ["46347"]);
+        assert_eq!(inputs(&s, &["A3"]), ["11/21/2026"]);
         assert_eq!(s.display(at("A3")).as_deref(), Some("2026-11-21"));
     }
 

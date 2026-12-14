@@ -1,0 +1,235 @@
+# digits of another script: only English (United States) is described, and the format that would show such digits is not drawn
+٣	typed format bar VALUE NUMBERVALUE +0 csv
+٥٦	typed format bar VALUE NUMBERVALUE +0 csv
+१२	typed format bar VALUE NUMBERVALUE +0 csv
+٣.٥	typed format bar VALUE NUMBERVALUE +0 csv
+٣٤%	typed format bar VALUE NUMBERVALUE +0 csv
+-٣	typed format bar VALUE NUMBERVALUE +0 csv
+(٣)	typed format bar VALUE NUMBERVALUE +0 csv
+$٣	typed format bar VALUE NUMBERVALUE +0 csv
+٣/٤	typed format bar VALUE DATEVALUE TIMEVALUE NUMBERVALUE +0 csv
+٣:٣٠	typed format bar VALUE DATEVALUE TIMEVALUE NUMBERVALUE +0 csv
+१,२३४	typed format bar VALUE NUMBERVALUE +0 csv
+१.५	typed format bar VALUE NUMBERVALUE +0 csv
+٣ ٤	NUMBERVALUE
+৫	typed format bar VALUE NUMBERVALUE +0 csv
+๕	typed format bar VALUE NUMBERVALUE +0 csv
+๕.๕	typed format bar VALUE NUMBERVALUE +0 csv
+# Excel corrects a formula that does not parse and enters its correction; zcel keeps what was typed as text
+--1,234	typed
++-1,234	typed
+-+1,234	typed
+++1,234	typed
+-5$	typed bar
+-5 $	typed bar
+-5.5$	typed bar
+-5.5 $	typed bar
+-5.50$	typed bar
+-5.50 $	typed bar
+-1,234$	typed bar
+-1,234 $	typed bar
+-1,234.56$	typed bar
+-1,234.56 $	typed bar
+-.5$	typed bar
+-.5 $	typed bar
+-1234.567$	typed bar
+-1234.567 $	typed bar
+-0$	typed bar
+-0 $	typed bar
+-12$	typed bar
+-12 $	typed bar
+-USD 5	typed
+-USD 5.5	typed
+-kr 5	typed
+-5kr	typed
+-5 kr	typed
+-kr 5.5	typed
+-($5)	typed
+-$5%	typed format bar
++$5%	typed format bar
+-%$5	typed format bar
+- $5%	typed format bar
+-1e309	typed
+-1e1000	typed
+-1e	typed
+-1e+	typed
+-1e-	typed
+-1e1.5	typed
+-1e 3	typed
+-1e++3	typed
+-1e+-3	typed
+-1e3.0	typed
+-1E309	typed
+-1E1000	typed
+-1E	typed
+-1E+	typed
+-1E-	typed
+-1E1.5	typed
+-1E 3	typed
+-1E++3	typed
+-1E+-3	typed
+-1E3.0	typed
+-1E3-	typed
+-3 5/0	typed
+-3 1/32768	typed
+-3 0/0	typed
+-3 32768/3	typed
+-3 99999/7	typed
+-3 AM	typed
+-3 PM	typed
+-3 am	typed
+-3 pm	typed
+-3 a	typed
+-3 p	typed
+-3 A	typed
+-3 P	typed
+-3AM	typed
+-3PM	typed
+-3a	typed
+-3p	typed
+-3am	typed
+-3pm	typed
+-3 Am	typed
+-3 pM	typed
+-3 M	typed
+-3 AM\s	typed
+-3  PM	typed
+-3 a m	typed
++3 AM	typed
++3 PM	typed
++3 am	typed
++3 pm	typed
++3 a	typed
++3 p	typed
++3 A	typed
++3 P	typed
++3AM	typed
++3PM	typed
++3a	typed
++3p	typed
++3am	typed
++3pm	typed
++3 Am	typed
++3 pM	typed
++3 M	typed
++3 AM\s	typed
++3  PM	typed
++3 a m	typed
+-Jan 5	typed
++Jan 5	typed
++5-	typed bar
+-5-	typed bar
++1 2	typed bar
+-1 2	typed bar
++5.5.5	typed bar
+-5.5.5	typed bar
++1,2	typed bar
+-1,2	typed bar
++1,00	typed bar
+-1,00	typed bar
++Jan 2024	typed
+-Jan 2024	typed
++5E	typed
+-5E	typed
++($5)	typed
++5$	typed bar
++5 $	typed bar
+++	bar
+---	bar
++++	bar
+# a name with a point in it is a field of a data type in Excel (#FIELD!), and a name nobody defined in zcel (#NAME?)
+-USD5.5	typed
++USD5.5	typed
+- USD5.5	typed
+-EUR5.5	typed
++EUR5.5	typed
+-GBP5.5	typed
++GBP5.5	typed
+-kr5.5	typed
++kr5.5	typed
+- kr5.5	typed
+-R$5.5	typed
++R$5.5	typed
+-CHF5.5	typed
++CHF5.5	typed
+-US$5.5	typed
++US$5.5	typed
+-C$5.5	typed
++C$5.5	typed
+# numbers inside a formula are the formula parser's to read, which takes 1E308 and 1E-320 as numbers and does not take group separators, a fraction or a currency symbol
+-1e308	typed
+-1e-320	typed
+-1e-324	typed
+-1e-400	typed
+-1e+308	typed
+-1E308	typed
+-1E-320	typed
+-1E-324	typed
+-1E-400	typed
+-1E+308	typed
+-1E-310	typed
+=1E-320	typed
+=1E308	typed
+=$5	typed
+=1,000	typed
+=3 1/2	typed
++1E-320	typed
++1E308	typed
+# Excel refuses its newer error values in a typed formula, and zcel's parser takes them
+=#SPILL!	typed bar
+=#CALC!	typed bar
+=#CONNECT!	typed bar
+=#BLOCKED!	typed bar
+=#UNKNOWN!	typed bar
+=#FIELD!	typed bar
+=#CIRC!	typed bar
+# error values of features zcel does not have
+#BUSY!	typed csv
+#busy!	typed bar csv
+#bUsY!	typed bar csv
+#PYTHON!	typed csv
+#python!	typed bar csv
+#pYtHoN!	typed bar csv
+#TIMEOUT!	typed csv
+#timeout!	typed bar csv
+#tImEoUt!	typed bar csv
+# the unary plus of a formula changes nothing in Excel, where zcel makes a number of what follows it
++TRUE	typed
++FALSE	typed
++"a"	typed
++"5"	typed
+# a time exactly between two seconds: Excel rounds it up or down by no rule found in the 24 such cases
+0:00.5	bar
+0:00.5 AM	bar
+0:00.5 am	bar
+0:00.5 a	bar
+0:00.5 A	bar
+0:00.5 Am	bar
+0:00.5 AM\s	bar
+1:30.5 PM	bar
+1:30.5 pm	bar
+1:30.5 p	bar
+1:30.5 P	bar
+1:30.5 pM	bar
+1:30.5  PM	bar
+0:0:0.5	bar
+25:00.5	bar
+1:60.5	bar
+1:1:99.5	bar
+# a CSV field of more than 255 characters is text whatever it says; zcel reads it as it would be typed
+10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000	csv
+99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999	csv
+0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001	csv
+0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001	csv
+# Excel takes 1:30 after a minus for two rows, and after a plus for text
++1:30%	typed bar
++1:30	typed bar
+# a lone = is text in Excel and an unfinished formula in zcel
+=	typed bar
+# read as a number by an accident of Excel's: no rule is known that would give it
+1 PM:30	typed bar VALUE DATEVALUE TIMEVALUE +0 csv
+1/2/2024 1:30 1/2/2024	typed format bar VALUE DATEVALUE TIMEVALUE +0 csv
+# Excel shows a ' before text that would be a formula, though none was typed
+@@	bar
+# a space after a lone @ is dropped
+@\s	typed bar

@@ -9,6 +9,7 @@ pub mod chart;
 pub mod conditional;
 pub mod delimited;
 mod editor;
+pub mod entry;
 pub mod fill;
 pub mod format;
 pub mod formula;

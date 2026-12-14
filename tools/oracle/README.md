@@ -113,6 +113,9 @@ pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
+python tools/oracle/windows/make-entry-corpus.py        # writes the cell entries of entry-cases/*.txt
+pwsh tools/oracle/windows/make-entry-cases.ps1 [-Family name]  # types each of them into Excel
+pwsh tools/oracle/windows/make-general-cases.ps1        # numbers as Excel turns them into text
 pwsh tools/oracle/windows/make-chart-draw.ps1 [-Images dir]  # charts with labels, trendlines, error bars; Excel's fits and images
 pwsh tools/oracle/windows/make-chart-style.ps1 [-Images dir]  # charts before and after Change Colors, point colours, axis titles from cells
 pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styles gallery, picked in a visible Excel
@@ -164,6 +167,16 @@ the tests of `eval/tests/oracle.rs` compare zcel with them: numbers as
 the doubles Excel holds, not as cells show them, and spilled results
 cell by cell. A formula Excel refuses is recorded as refused, and zcel
 must refuse it too.
+**make-entry-cases** types each entry of `entry-cases/<family>.txt` into
+Excel and writes what it became into `crates/zcel_core/src/entry/oracle/`:
+the value, the number format, the formula bar's text, what VALUE,
+DATEVALUE, TIMEVALUE, NUMBERVALUE and `+0` make of the same text, and
+what it is as a field of a CSV file. `entry/tests.rs` compares zcel with
+them, and `cargo test -p zcel_core entry_corpus_report -- --ignored
+--nocapture` prints the agreement by family and every difference.
+**make-general-cases** writes `general.txt` there, numbers as text in
+each place Excel writes them; the repository keeps every fourth of the
+7,067 it makes.
 **formula-local** needs an Excel whose UI language is the one to check
 (and Windows' regional format of the same country, for the separators);
 it writes every function zcel knows and the cases in

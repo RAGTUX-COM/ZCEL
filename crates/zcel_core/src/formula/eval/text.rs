@@ -3,6 +3,7 @@
 
 use super::{Arg, Eval, Result, Value, round_half_away};
 use crate::CellError;
+use crate::entry::{Place, number_from_text};
 
 /// Characters 128-159 of Windows-1252, the character set CHAR and CODE use
 /// as Excel does on Windows. Gaps in the set keep their own code.
@@ -194,31 +195,32 @@ impl Eval<'_> {
                 if decimal == group {
                     return Err(CellError::Value);
                 }
-                let mut s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-                let mut scale = 1.;
-                while let Some(rest) = s.strip_suffix('%') {
-                    s.truncate(rest.len());
-                    scale /= 100.;
+                // The spaces go, and the group separators before the
+                // decimal one; then it is read as VALUE reads it, dates
+                // included.
+                let mut plain = String::with_capacity(s.len());
+                let mut point = false;
+                for c in s.chars() {
+                    if c == decimal && !point {
+                        point = true;
+                        plain.push('.');
+                    } else if c == decimal || (c == group && point) {
+                        return Err(CellError::Value);
+                    } else if c != ' ' && c != group {
+                        plain.push(c);
+                    }
                 }
-                if s.is_empty() {
+                let mut percents = 0;
+                while plain.ends_with('%') {
+                    plain.pop();
+                    percents += 1;
+                }
+                if plain.is_empty() {
                     return Ok(Value::Number(0.));
                 }
-                let (int, frac) = match s.split_once(decimal) {
-                    Some((int, frac)) => (int, Some(frac)),
-                    None => (s.as_str(), None),
-                };
-                if frac.is_some_and(|f| f.contains(decimal) || f.contains(group)) {
-                    return Err(CellError::Value);
-                }
-                let mut plain: String = int.chars().filter(|c| *c != group).collect();
-                if let Some(frac) = frac {
-                    plain.push('.');
-                    plain.push_str(frac);
-                }
-                let n = crate::value::parse_number(&plain)
-                    .or_else(|| plain.ends_with('.').then(|| plain.parse().ok()).flatten())
+                let n = number_from_text(&plain, Place::Function, self.cells.date_system())
                     .ok_or(CellError::Value)?;
-                Value::number(n * scale)
+                Value::number((0..percents).fold(n, |n, _| n / 100.))
             }
             "T" => match self.arg_scalar(&args[0]) {
                 Value::Text(s) => Value::Text(s),

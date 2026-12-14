@@ -1950,7 +1950,7 @@ mod tests {
         let (book, sheet) = sample();
         assert_eq!(
             write_csv(&book, sheet),
-            "Item,Qty,,,,2026-11-07\r\n\
+            "Item,Qty,,,,11/7/2026\r\n\
              \"Apples, red\",3,6,\"Apples, red!\",,12.50%\r\n\
              007,TRUE,#DIV/0!,,,14:30\r\n\
              ,,,,,\r\n\
@@ -2005,7 +2005,7 @@ mod tests {
         );
         assert_eq!(book.get(s, at("E5")), Some(&CellValue::Number(0.1)));
         // Number formats are saved with each cell and read back.
-        assert_eq!(book.display(s, at("F1")).as_deref(), Some("2026-11-07"));
+        assert_eq!(book.display(s, at("F1")).as_deref(), Some("11/7/2026"));
         assert_eq!(book.display(s, at("F2")).as_deref(), Some("12.50%"));
         assert_eq!(book.display(s, at("F3")).as_deref(), Some("14:30"));
         assert_eq!(book.get(s, at("F2")), Some(&CellValue::Number(0.125)));
@@ -2163,7 +2163,7 @@ mod tests {
         }
         assert!(loaded.style_at(s, at("F2")).is_default());
         // Number formats still come back alongside styles.
-        assert_eq!(loaded.display(s, at("F1")).as_deref(), Some("2026-11-07"));
+        assert_eq!(loaded.display(s, at("F1")).as_deref(), Some("11/7/2026"));
         assert!(loaded.style_at(s, at("F1")).bold);
         assert_eq!(loaded.len(s), book.len(sheet), "blank cells stay empty");
     }

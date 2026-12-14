@@ -5539,6 +5539,42 @@ need has its API in `zcel_core`, tested without a window.
   `1,0000`, the euro sign, dates with month names or year first with
   slashes, `2/29/1900`, the `T` form, and Arabic-Indic digits. They
   are listed in the test, which fails when one starts to agree.
+- **L** ~~Cell entry: what a user types read as Excel reads it, its type,
+  value, the format it implies and what the formula bar then shows, with
+  the differences VALUE and its relatives, arithmetic, NUMBERVALUE and a
+  CSV field have; and a number turned into text as Excel writes it in
+  each place. Done when a corpus typed into Excel agrees.~~ Done
+  2026-12-14 (`zcel_core/src/entry.rs`, `entry/`): 10,398 entries typed
+  into Excel 365 for Windows, English (United States), each looked at in
+  nine ways (`entries_are_read_as_excel_reads_them`,
+  `entry/oracle/*.txt`), numbers compared to the last bit. 93,190 of
+  93,582 comparisons agree; the 392 others are listed with their reasons
+  in `entry/oracle/known.txt`, and one that starts to agree fails the
+  test. Numbers as text were fitted to 7,067 numbers in eighteen places
+  each and all agree; a quarter is kept in the repository.
+  What Excel does that its documentation does not say: a typed two-digit
+  year turns at 2049 (Windows' setting) and one in VALUE, arithmetic and
+  criteria at 2029; a space before a date or a time makes it text in a
+  cell and in arithmetic, and not in VALUE; an ISO date with a `T` is
+  text when typed, and a date in a node of FILTERXML; digits past the
+  fifteenth are dropped, not rounded; `1E308` and above and anything
+  below `1E-309` is text; a month is any start of its name of three
+  letters or more. Decisions: the reader takes an `EntryLocale`
+  (separators, date order, names, currency, the words for morning and
+  afternoon), and only `EN_US` exists, since no other was checked. A
+  cell keeps what was typed beside its value, so an undo restores its
+  format, and `Book::edit_text` writes what the formula bar shows from
+  the value. TEXTSPLIT gives text, as Excel's does, where zcel gave
+  numbers. Formulas entered with `+`, `-` or `@` in front are read by
+  `Book::set_input` alone and not by `apply_inputs`, which also takes
+  data nobody typed.
+  Left: the window commits an entry through `apply_inputs`, so `+A1`
+  there is still text until it asks `Book::signed_formula`; it draws
+  General numbers in a narrow cell by its own rule and not
+  `entry::general_fitting`; CSV import keeps `007` as text, and reads
+  two-digit years by 2029, in `zcel_io`; Excel's correction of formulas
+  that do not parse; digits of other scripts; text in arithmetic in a
+  book that counts from 1904, whose dates are read as 1900 serials.
 
 ### 0.4-B. Stop the data loss the survey found
 

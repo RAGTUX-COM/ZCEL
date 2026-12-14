@@ -258,11 +258,7 @@ pub(super) fn run(file: &str, close: Close, known: &[(&str, &str)]) -> usize {
 
 #[test]
 fn small_math_and_text_agree_with_excel() {
-    let known = [(
-        "ENCODEURL(-1.5E-10)",
-        "a number becomes text as a cell shows it, where Excel writes 0.00000000015",
-    )];
-    let n = run(include_str!("oracle/math-small.txt"), Close::USUAL, &known);
+    let n = run(include_str!("oracle/math-small.txt"), Close::USUAL, &[]);
     assert!(n >= 270, "{n} cases");
 }
 
@@ -300,55 +296,12 @@ fn baht_text_and_us_dollar_agree_with_excel() {
     assert!(n >= 760, "{n} cases");
 }
 
-/// Text Excel reads as a number, a date or a time when it is typed into
-/// a cell, and so in a node FILTERXML returns, that zcel's reading of
-/// typed text (`CellValue::parse_input_in`) leaves as text.
-const NOT_READ_AS_TYPED: [&str; 28] = [
-    "3 1/2",
-    "1 1/2",
-    "0 1/2",
-    "1:2:3",
-    "12 PM",
-    "24:00",
-    "25:00:00",
-    "1:30:15.5",
-    "0:0",
-    "3:",
-    "€5",
-    "1,0000",
-    "- 5",
-    "%5",
-    "(5%)",
-    "($5)",
-    "(1,234.56)",
-    "2024/01/15",
-    "15-Jan-2024",
-    "January 15, 2024",
-    "15 Jan 2024",
-    "2/29/1900",
-    "2024-01-15T10:30:00",
-    "1/2/2024 3 PM",
-    "Mar 2024",
-    "3/2024",
-    "٣",
-    // Excel leaves a number below the smallest it stores as text.
-    "1E-320",
-];
-
 #[test]
 fn filterxml_agrees_with_excel() {
-    let entry = "read as a cell reads typed text, which does not take this form yet";
-    let known = [
-        ("FILTERXML(\"<a>Jan 2024</a>\",\"/a\")", entry),
-        ("FILTERXML(\"<a>(5)</a>\",\"/a\")", entry),
-    ];
-    let n = run(include_str!("oracle/filterxml.txt"), Close::USUAL, &known);
+    let n = run(include_str!("oracle/filterxml.txt"), Close::USUAL, &[]);
     assert!(n >= 320, "{n} cases");
-    let formulas: Vec<String> = NOT_READ_AS_TYPED
-        .iter()
-        .map(|text| format!("FILTERXML(\"<a>{text}</a>\",\"/a\")"))
-        .collect();
-    let known: Vec<(&str, &str)> = formulas.iter().map(|f| (f.as_str(), entry)).collect();
+    let digits = "digits of another script, which only a locale other than zcel's one describes";
+    let known = [("FILTERXML(\"<a>٣</a>\",\"/a\")", digits)];
     let n = run(
         include_str!("oracle/filterxml-more.txt"),
         Close::USUAL,

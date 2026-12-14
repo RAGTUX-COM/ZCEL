@@ -1,0 +1,956 @@
+Y	2026-12-14
+E	$5	n:5	$#,##0_);[Red]($#,##0)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0_);[Red]($#,##0)	typed	
+E	$ 5	n:5	$#,##0_);[Red]($#,##0)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0_);[Red]($#,##0)	typed	
+E	5$	s:5$	General	5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5$	General	typed	
+E	5 $	s:5 $	General	5 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 $	General	typed	
+E	-$5	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	$-5	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	($5)	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	$(5)	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	+$5	n:5	$#,##0_);[Red]($#,##0)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0_);[Red]($#,##0)	typed	
+E	$+5	n:5	$#,##0_);[Red]($#,##0)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0_);[Red]($#,##0)	typed	
+E	$5%	s:$5%	General	$5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:$5%	General	typed	
+E	$5-	s:$5-	General	$5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5-	General	typed	
+E	- $5	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	-$ 5	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	$  5	n:5	$#,##0_);[Red]($#,##0)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0_);[Red]($#,##0)	typed	
+E	\s$5\s	n:5	$#,##0_);[Red]($#,##0)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0_);[Red]($#,##0)	typed	
+E	$5$	s:$5$	General	$5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5$	General	typed	
+E	$$5	s:$$5	General	$$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$5	General	typed	
+E	($ 5)	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	(5$)	s:(5$)	General	(5$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5$)	General	typed	
+E	$ -5	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	(5 $)	s:(5 $)	General	(5 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5 $)	General	typed	
+E	5$-	s:5$-	General	5$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5$-	General	typed	
+E	-5$	n:-5	General	-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5$	General	typed	
+E	-5 $	n:-5	General	-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5 $	General	typed	
+E	$5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$ 5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	5.5$	s:5.5$	General	5.5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5$	General	typed	
+E	5.5 $	s:5.5 $	General	5.5 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 $	General	typed	
+E	-$5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	($5.5)	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$(5.5)	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	+$5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$+5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$5.5%	s:$5.5%	General	$5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.055	e:#VALUE!	s:$5.5%	General	typed	
+E	$5.5-	s:$5.5-	General	$5.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5.5-	General	typed	
+E	- $5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	-$ 5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$  5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	\s$5.5\s	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$5.5$	s:$5.5$	General	$5.5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5.5$	General	typed	
+E	$$5.5	s:$$5.5	General	$$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$5.5	General	typed	
+E	($ 5.5)	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(5.5$)	s:(5.5$)	General	(5.5$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5$)	General	typed	
+E	$ -5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(5.5 $)	s:(5.5 $)	General	(5.5 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5 $)	General	typed	
+E	5.5$-	s:5.5$-	General	5.5$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5$-	General	typed	
+E	-5.5$	n:-5.5	General	-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5$	General	typed	
+E	-5.5 $	n:-5.5	General	-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5 $	General	typed	
+E	$5.50	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$ 5.50	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	5.50$	s:5.50$	General	5.50$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50$	General	typed	
+E	5.50 $	s:5.50 $	General	5.50 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50 $	General	typed	
+E	-$5.50	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$-5.50	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	($5.50)	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$(5.50)	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	+$5.50	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$+5.50	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$5.50%	s:$5.50%	General	$5.50%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.055	e:#VALUE!	s:$5.50%	General	typed	
+E	$5.50-	s:$5.50-	General	$5.50-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5.50-	General	typed	
+E	- $5.50	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	-$ 5.50	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$  5.50	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	\s$5.50\s	n:5.5	$#,##0.00_);[Red]($#,##0.00)	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$5.50$	s:$5.50$	General	$5.50$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5.50$	General	typed	
+E	$$5.50	s:$$5.50	General	$$5.50	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$5.50	General	typed	
+E	($ 5.50)	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(5.50$)	s:(5.50$)	General	(5.50$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.50$)	General	typed	
+E	$ -5.50	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(5.50 $)	s:(5.50 $)	General	(5.50 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.50 $)	General	typed	
+E	5.50$-	s:5.50$-	General	5.50$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50$-	General	typed	
+E	-5.50$	n:-5.5	General	-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.50$	General	typed	
+E	-5.50 $	n:-5.5	General	-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.50 $	General	typed	
+E	$1,234	n:1234	$#,##0_);[Red]($#,##0)	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	$#,##0_);[Red]($#,##0)	typed	
+E	$ 1,234	n:1234	$#,##0_);[Red]($#,##0)	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	$#,##0_);[Red]($#,##0)	typed	
+E	1,234$	s:1,234$	General	1,234$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234$	General	typed	
+E	1,234 $	s:1,234 $	General	1,234 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234 $	General	typed	
+E	-$1,234	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	$-1,234	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	($1,234)	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	$(1,234)	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	+$1,234	n:1234	$#,##0_);[Red]($#,##0)	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	$#,##0_);[Red]($#,##0)	typed	
+E	$+1,234	n:1234	$#,##0_);[Red]($#,##0)	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	$#,##0_);[Red]($#,##0)	typed	
+E	$1,234%	s:$1,234%	General	$1,234%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.34	e:#VALUE!	s:$1,234%	General	typed	
+E	$1,234-	s:$1,234-	General	$1,234-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1,234-	General	typed	
+E	- $1,234	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	-$ 1,234	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	$  1,234	n:1234	$#,##0_);[Red]($#,##0)	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	$#,##0_);[Red]($#,##0)	typed	
+E	\s$1,234\s	n:1234	$#,##0_);[Red]($#,##0)	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	$#,##0_);[Red]($#,##0)	typed	
+E	$1,234$	s:$1,234$	General	$1,234$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1,234$	General	typed	
+E	$$1,234	s:$$1,234	General	$$1,234	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$1,234	General	typed	
+E	($ 1,234)	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	(1,234$)	s:(1,234$)	General	(1,234$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1,234$)	General	typed	
+E	$ -1,234	n:-1234	$#,##0_);[Red]($#,##0)	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	$#,##0_);[Red]($#,##0)	typed	
+E	(1,234 $)	s:(1,234 $)	General	(1,234 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1,234 $)	General	typed	
+E	1,234$-	s:1,234$-	General	1,234$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234$-	General	typed	
+E	-1,234$	n:-1234	General	-1234	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-1,234$	General	typed	
+E	-1,234 $	n:-1234	General	-1234	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-1,234 $	General	typed	
+E	$1,234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$ 1,234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	1,234.56$	s:1,234.56$	General	1,234.56$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234.56$	General	typed	
+E	1,234.56 $	s:1,234.56 $	General	1,234.56 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234.56 $	General	typed	
+E	-$1,234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$-1,234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	($1,234.56)	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$(1,234.56)	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	+$1,234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$+1,234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$1,234.56%	s:$1,234.56%	General	$1,234.56%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.3456	e:#VALUE!	s:$1,234.56%	General	typed	
+E	$1,234.56-	s:$1,234.56-	General	$1,234.56-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1,234.56-	General	typed	
+E	- $1,234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	-$ 1,234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$  1,234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	\s$1,234.56\s	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$1,234.56$	s:$1,234.56$	General	$1,234.56$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1,234.56$	General	typed	
+E	$$1,234.56	s:$$1,234.56	General	$$1,234.56	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$1,234.56	General	typed	
+E	($ 1,234.56)	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(1,234.56$)	s:(1,234.56$)	General	(1,234.56$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1,234.56$)	General	typed	
+E	$ -1,234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(1,234.56 $)	s:(1,234.56 $)	General	(1,234.56 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1,234.56 $)	General	typed	
+E	1,234.56$-	s:1,234.56$-	General	1,234.56$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234.56$-	General	typed	
+E	-1,234.56$	n:-1234.56	General	-1234.56	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-1,234.56$	General	typed	
+E	-1,234.56 $	n:-1234.56	General	-1234.56	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-1,234.56 $	General	typed	
+E	$.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$ .5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	.5$	s:.5$	General	.5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5$	General	typed	
+E	.5 $	s:.5 $	General	.5 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5 $	General	typed	
+E	-$.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$-.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	($.5)	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$(.5)	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	+$.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$+.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$.5%	s:$.5%	General	$.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.005	e:#VALUE!	s:$.5%	General	typed	
+E	$.5-	s:$.5-	General	$.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$.5-	General	typed	
+E	- $.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	-$ .5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$  .5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	\s$.5\s	n:0.5	$#,##0.00_);[Red]($#,##0.00)	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$.5$	s:$.5$	General	$.5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$.5$	General	typed	
+E	$$.5	s:$$.5	General	$$.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$.5	General	typed	
+E	($ .5)	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(.5$)	s:(.5$)	General	(.5$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(.5$)	General	typed	
+E	$ -.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(.5 $)	s:(.5 $)	General	(.5 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(.5 $)	General	typed	
+E	.5$-	s:.5$-	General	.5$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5$-	General	typed	
+E	-.5$	n:-0.5	General	-0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-.5$	General	typed	
+E	-.5 $	n:-0.5	General	-0.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-.5 $	General	typed	
+E	$1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$ 1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	1234.567$	s:1234.567$	General	1234.567$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1234.567$	General	typed	
+E	1234.567 $	s:1234.567 $	General	1234.567 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1234.567 $	General	typed	
+E	-$1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	($1234.567)	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$(1234.567)	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	+$1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$+1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$1234.567%	s:$1234.567%	General	$1234.567%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.34567	e:#VALUE!	s:$1234.567%	General	typed	
+E	$1234.567-	s:$1234.567-	General	$1234.567-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1234.567-	General	typed	
+E	- $1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	-$ 1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$  1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	\s$1234.567\s	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$1234.567$	s:$1234.567$	General	$1234.567$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1234.567$	General	typed	
+E	$$1234.567	s:$$1234.567	General	$$1234.567	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$1234.567	General	typed	
+E	($ 1234.567)	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(1234.567$)	s:(1234.567$)	General	(1234.567$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1234.567$)	General	typed	
+E	$ -1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	(1234.567 $)	s:(1234.567 $)	General	(1234.567 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(1234.567 $)	General	typed	
+E	1234.567$-	s:1234.567$-	General	1234.567$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1234.567$-	General	typed	
+E	-1234.567$	n:-1234.567	General	-1234.567	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-1234.567$	General	typed	
+E	-1234.567 $	n:-1234.567	General	-1234.567	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-1234.567 $	General	typed	
+E	$0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$ 0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	0$	s:0$	General	0$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0$	General	typed	
+E	0 $	s:0 $	General	0 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0 $	General	typed	
+E	-$0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$-0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	($0)	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$(0)	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	+$0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$+0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$0%	s:$0%	General	$0%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s:$0%	General	typed	
+E	$0-	s:$0-	General	$0-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$0-	General	typed	
+E	- $0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	-$ 0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$  0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	\s$0\s	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	$0$	s:$0$	General	$0$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$0$	General	typed	
+E	$$0	s:$$0	General	$$0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$0	General	typed	
+E	($ 0)	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	(0$)	s:(0$)	General	(0$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(0$)	General	typed	
+E	$ -0	n:0	$#,##0_);[Red]($#,##0)	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	$#,##0_);[Red]($#,##0)	typed	
+E	(0 $)	s:(0 $)	General	(0 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(0 $)	General	typed	
+E	0$-	s:0$-	General	0$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0$-	General	typed	
+E	-0$	n:0	General	0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-0$	General	typed	
+E	-0 $	n:0	General	0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-0 $	General	typed	
+E	$12	n:12	$#,##0_);[Red]($#,##0)	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	$#,##0_);[Red]($#,##0)	typed	
+E	$ 12	n:12	$#,##0_);[Red]($#,##0)	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	$#,##0_);[Red]($#,##0)	typed	
+E	12$	s:12$	General	12$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12$	General	typed	
+E	12 $	s:12 $	General	12 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12 $	General	typed	
+E	-$12	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	$-12	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	($12)	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	$(12)	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	+$12	n:12	$#,##0_);[Red]($#,##0)	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	$#,##0_);[Red]($#,##0)	typed	
+E	$+12	n:12	$#,##0_);[Red]($#,##0)	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	$#,##0_);[Red]($#,##0)	typed	
+E	$12%	s:$12%	General	$12%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.12	e:#VALUE!	s:$12%	General	typed	
+E	$12-	s:$12-	General	$12-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$12-	General	typed	
+E	- $12	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	-$ 12	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	$  12	n:12	$#,##0_);[Red]($#,##0)	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	$#,##0_);[Red]($#,##0)	typed	
+E	\s$12\s	n:12	$#,##0_);[Red]($#,##0)	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	$#,##0_);[Red]($#,##0)	typed	
+E	$12$	s:$12$	General	$12$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$12$	General	typed	
+E	$$12	s:$$12	General	$$12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$12	General	typed	
+E	($ 12)	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	(12$)	s:(12$)	General	(12$)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(12$)	General	typed	
+E	$ -12	n:-12	$#,##0_);[Red]($#,##0)	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	$#,##0_);[Red]($#,##0)	typed	
+E	(12 $)	s:(12 $)	General	(12 $)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(12 $)	General	typed	
+E	12$-	s:12$-	General	12$-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12$-	General	typed	
+E	-12$	n:-12	General	-12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-12$	General	typed	
+E	-12 $	n:-12	General	-12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-12 $	General	typed	
+E	€5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€ 5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	5€	n:5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	5 €	n:5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-€5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(€5)	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€(5)	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	+€5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€+5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€5%	s:€5%	General	€5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:€5%	General	typed	
+E	€5-	s:€5-	General	€5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5-	General	typed	
+E	- €5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	-€ 5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€  5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	\s€5\s	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€5€	s:€5€	General	€5€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5€	General	typed	
+E	€€5	s:€€5	General	€€5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€5	General	typed	
+E	(€ 5)	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(5€)	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€ -5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(5 €)	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	5€-	s:5€-	General	5€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5€-	General	typed	
+E	-5€	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-5 €	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€ 5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	5.5€	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	5.5 €	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-€5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(€5.5)	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€(5.5)	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	+€5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€+5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€5.5%	s:€5.5%	General	€5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.055	e:#VALUE!	s:€5.5%	General	typed	
+E	€5.5-	s:€5.5-	General	€5.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5.5-	General	typed	
+E	- €5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	-€ 5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€  5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	\s€5.5\s	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€5.5€	s:€5.5€	General	€5.5€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5.5€	General	typed	
+E	€€5.5	s:€€5.5	General	€€5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€5.5	General	typed	
+E	(€ 5.5)	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(5.5€)	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€ -5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(5.5 €)	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	5.5€-	s:5.5€-	General	5.5€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5€-	General	typed	
+E	-5.5€	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-5.5 €	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€5.50	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€ 5.50	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	5.50€	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	5.50 €	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-€5.50	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€-5.50	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(€5.50)	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€(5.50)	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	+€5.50	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€+5.50	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€5.50%	s:€5.50%	General	€5.50%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.055	e:#VALUE!	s:€5.50%	General	typed	
+E	€5.50-	s:€5.50-	General	€5.50-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5.50-	General	typed	
+E	- €5.50	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	-€ 5.50	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€  5.50	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	\s€5.50\s	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	5.5	n:5.5	e:#VALUE!	e:#VALUE!	n:5.5	n:5.5	n:5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€5.50€	s:€5.50€	General	€5.50€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5.50€	General	typed	
+E	€€5.50	s:€€5.50	General	€€5.50	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€5.50	General	typed	
+E	(€ 5.50)	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(5.50€)	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€ -5.50	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(5.50 €)	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	5.50€-	s:5.50€-	General	5.50€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.50€-	General	typed	
+E	-5.50€	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-5.50 €	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-5.5	n:-5.5	e:#VALUE!	e:#VALUE!	n:-5.5	n:-5.5	n:-5.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€1,234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€ 1,234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	1,234€	n:1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	1,234 €	n:1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-€1,234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€-1,234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(€1,234)	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€(1,234)	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	+€1,234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€+1,234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€1,234%	s:€1,234%	General	€1,234%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.34	e:#VALUE!	s:€1,234%	General	typed	
+E	€1,234-	s:€1,234-	General	€1,234-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€1,234-	General	typed	
+E	- €1,234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	-€ 1,234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€  1,234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	\s€1,234\s	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	1234	n:1234	e:#VALUE!	e:#VALUE!	n:1234	n:1234	n:1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€1,234€	s:€1,234€	General	€1,234€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€1,234€	General	typed	
+E	€€1,234	s:€€1,234	General	€€1,234	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€1,234	General	typed	
+E	(€ 1,234)	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(1,234€)	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€ -1,234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(1,234 €)	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	1,234€-	s:1,234€-	General	1,234€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234€-	General	typed	
+E	-1,234€	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-1,234 €	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-1234	n:-1234	e:#VALUE!	e:#VALUE!	n:-1234	n:-1234	n:-1234	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€1,234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€ 1,234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	1,234.56€	n:1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	1,234.56 €	n:1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-€1,234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€-1,234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(€1,234.56)	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€(1,234.56)	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	+€1,234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€+1,234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€1,234.56%	s:€1,234.56%	General	€1,234.56%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.3456	e:#VALUE!	s:€1,234.56%	General	typed	
+E	€1,234.56-	s:€1,234.56-	General	€1,234.56-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€1,234.56-	General	typed	
+E	- €1,234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	-€ 1,234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€  1,234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	\s€1,234.56\s	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.56	n:1234.56	e:#VALUE!	e:#VALUE!	n:1234.56	n:1234.56	n:1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€1,234.56€	s:€1,234.56€	General	€1,234.56€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€1,234.56€	General	typed	
+E	€€1,234.56	s:€€1,234.56	General	€€1,234.56	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€1,234.56	General	typed	
+E	(€ 1,234.56)	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(1,234.56€)	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€ -1,234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(1,234.56 €)	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	1,234.56€-	s:1,234.56€-	General	1,234.56€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1,234.56€-	General	typed	
+E	-1,234.56€	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-1,234.56 €	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.56	n:-1234.56	e:#VALUE!	e:#VALUE!	n:-1234.56	n:-1234.56	n:-1234.56	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€ .5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	.5€	n:0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	.5 €	n:0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-€.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€-.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(€.5)	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€(.5)	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	+€.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€+.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€.5%	s:€.5%	General	€.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.005	e:#VALUE!	s:€.5%	General	typed	
+E	€.5-	s:€.5-	General	€.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€.5-	General	typed	
+E	- €.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	-€ .5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€  .5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	\s€.5\s	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	0.5	n:0.5	e:#VALUE!	e:#VALUE!	n:0.5	n:0.5	n:0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€.5€	s:€.5€	General	€.5€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€.5€	General	typed	
+E	€€.5	s:€€.5	General	€€.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€.5	General	typed	
+E	(€ .5)	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(.5€)	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€ -.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(.5 €)	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	.5€-	s:.5€-	General	.5€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:.5€-	General	typed	
+E	-.5€	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-.5 €	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-0.5	n:-0.5	e:#VALUE!	e:#VALUE!	n:-0.5	n:-0.5	n:-0.5	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€ 1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	1234.567€	n:1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	1234.567 €	n:1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-€1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(€1234.567)	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€(1234.567)	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	+€1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€+1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€1234.567%	s:€1234.567%	General	€1234.567%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:12.34567	e:#VALUE!	s:€1234.567%	General	typed	
+E	€1234.567-	s:€1234.567-	General	€1234.567-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€1234.567-	General	typed	
+E	- €1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	-€ 1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€  1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	\s€1234.567\s	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	1234.567	n:1234.567	e:#VALUE!	e:#VALUE!	n:1234.567	n:1234.567	n:1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	€1234.567€	s:€1234.567€	General	€1234.567€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€1234.567€	General	typed	
+E	€€1234.567	s:€€1234.567	General	€€1234.567	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€1234.567	General	typed	
+E	(€ 1234.567)	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(1234.567€)	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€ -1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00	typed	
+E	(1234.567 €)	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	1234.567€-	s:1234.567€-	General	1234.567€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:1234.567€-	General	typed	
+E	-1234.567€	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	-1234.567 €	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	-1234.567	n:-1234.567	e:#VALUE!	e:#VALUE!	n:-1234.567	n:-1234.567	n:-1234.567	#,##0.00 [$€-1];[Red]-#,##0.00 [$€-1]	typed	
+E	€0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€ 0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	0€	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	0 €	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-€0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€-0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(€0)	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€(0)	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	+€0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€+0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€0%	s:€0%	General	€0%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0	e:#VALUE!	s:€0%	General	typed	
+E	€0-	s:€0-	General	€0-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€0-	General	typed	
+E	- €0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	-€ 0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€  0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	\s€0\s	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€0€	s:€0€	General	€0€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€0€	General	typed	
+E	€€0	s:€€0	General	€€0	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€0	General	typed	
+E	(€ 0)	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(0€)	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€ -0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(0 €)	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	0€-	s:0€-	General	0€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:0€-	General	typed	
+E	-0€	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-0 €	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	0	n:0	e:#VALUE!	e:#VALUE!	n:0	n:0	n:0	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€ 12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	12€	n:12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	12 €	n:12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-€12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(€12)	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€(12)	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	+€12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€+12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€12%	s:€12%	General	€12%	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.12	e:#VALUE!	s:€12%	General	typed	
+E	€12-	s:€12-	General	€12-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€12-	General	typed	
+E	- €12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	-€ 12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€  12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	\s€12\s	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	12	n:12	e:#VALUE!	e:#VALUE!	n:12	n:12	n:12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	€12€	s:€12€	General	€12€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€12€	General	typed	
+E	€€12	s:€€12	General	€€12	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€€12	General	typed	
+E	(€ 12)	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(12€)	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	€ -12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	[$€-2] #,##0;[Red]-[$€-2] #,##0	typed	
+E	(12 €)	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	12€-	s:12€-	General	12€-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:12€-	General	typed	
+E	-12€	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	-12 €	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	-12	n:-12	e:#VALUE!	e:#VALUE!	n:-12	n:-12	n:-12	#,##0 [$€-1];[Red]-#,##0 [$€-1]	typed	
+E	£5	s:£5	General	£5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5	General	typed	
+E	£ 5	s:£ 5	General	£ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£ 5	General	typed	
+E	5£	s:5£	General	5£	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5£	General	typed	
+E	5 £	s:5 £	General	5 £	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 £	General	typed	
+E	-£5	s:-£5	General	-£5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-£5	General	assigned	
+E	£-5	s:£-5	General	£-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£-5	General	typed	
+E	(£5)	s:(£5)	General	(£5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(£5)	General	typed	
+E	£(5)	s:£(5)	General	£(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£(5)	General	typed	
+E	+£5	s:+£5	General	+£5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+£5	General	assigned	
+E	£+5	s:£+5	General	£+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£+5	General	typed	
+E	£5%	s:£5%	General	£5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5%	General	typed	
+E	£5-	s:£5-	General	£5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5-	General	typed	
+E	- £5	s:- £5	General	- £5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:- £5	General	assigned	
+E	-£ 5	s:-£ 5	General	-£ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-£ 5	General	assigned	
+E	£  5	s:£  5	General	£  5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£  5	General	typed	
+E	\s£5\s	s: £5 	General	 £5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: £5 	General	typed	
+E	£5£	s:£5£	General	£5£	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5£	General	typed	
+E	££5	s:££5	General	££5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:££5	General	typed	
+E	(£ 5)	s:(£ 5)	General	(£ 5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(£ 5)	General	typed	
+E	(5£)	s:(5£)	General	(5£)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5£)	General	typed	
+E	£ -5	s:£ -5	General	£ -5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£ -5	General	typed	
+E	(5 £)	s:(5 £)	General	(5 £)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5 £)	General	typed	
+E	5£-	s:5£-	General	5£-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5£-	General	typed	
+E	-5£	s:-5£	General	-5£	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5£	General	assigned	
+E	-5 £	s:-5 £	General	-5 £	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5 £	General	assigned	
+E	£5.5	s:£5.5	General	£5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5.5	General	typed	
+E	£ 5.5	s:£ 5.5	General	£ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£ 5.5	General	typed	
+E	5.5£	s:5.5£	General	5.5£	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5£	General	typed	
+E	5.5 £	s:5.5 £	General	5.5 £	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 £	General	typed	
+E	-£5.5	s:-£5.5	General	-£5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-£5.5	General	assigned	
+E	£-5.5	s:£-5.5	General	£-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£-5.5	General	typed	
+E	(£5.5)	s:(£5.5)	General	(£5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(£5.5)	General	typed	
+E	£(5.5)	s:£(5.5)	General	£(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£(5.5)	General	typed	
+E	+£5.5	s:+£5.5	General	+£5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+£5.5	General	assigned	
+E	£+5.5	s:£+5.5	General	£+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£+5.5	General	typed	
+E	£5.5%	s:£5.5%	General	£5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5.5%	General	typed	
+E	£5.5-	s:£5.5-	General	£5.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5.5-	General	typed	
+E	- £5.5	s:- £5.5	General	- £5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:- £5.5	General	assigned	
+E	-£ 5.5	s:-£ 5.5	General	-£ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-£ 5.5	General	assigned	
+E	£  5.5	s:£  5.5	General	£  5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£  5.5	General	typed	
+E	\s£5.5\s	s: £5.5 	General	 £5.5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: £5.5 	General	typed	
+E	£5.5£	s:£5.5£	General	£5.5£	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£5.5£	General	typed	
+E	££5.5	s:££5.5	General	££5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:££5.5	General	typed	
+E	(£ 5.5)	s:(£ 5.5)	General	(£ 5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(£ 5.5)	General	typed	
+E	(5.5£)	s:(5.5£)	General	(5.5£)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5£)	General	typed	
+E	£ -5.5	s:£ -5.5	General	£ -5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:£ -5.5	General	typed	
+E	(5.5 £)	s:(5.5 £)	General	(5.5 £)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5 £)	General	typed	
+E	5.5£-	s:5.5£-	General	5.5£-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5£-	General	typed	
+E	-5.5£	s:-5.5£	General	-5.5£	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5£	General	assigned	
+E	-5.5 £	s:-5.5 £	General	-5.5 £	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5 £	General	assigned	
+E	¥5	s:¥5	General	¥5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5	General	typed	
+E	¥ 5	s:¥ 5	General	¥ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥ 5	General	typed	
+E	5¥	s:5¥	General	5¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5¥	General	typed	
+E	5 ¥	s:5 ¥	General	5 ¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 ¥	General	typed	
+E	-¥5	s:-¥5	General	-¥5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-¥5	General	assigned	
+E	¥-5	s:¥-5	General	¥-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥-5	General	typed	
+E	(¥5)	s:(¥5)	General	(¥5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(¥5)	General	typed	
+E	¥(5)	s:¥(5)	General	¥(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥(5)	General	typed	
+E	+¥5	s:+¥5	General	+¥5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+¥5	General	assigned	
+E	¥+5	s:¥+5	General	¥+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥+5	General	typed	
+E	¥5%	s:¥5%	General	¥5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5%	General	typed	
+E	¥5-	s:¥5-	General	¥5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5-	General	typed	
+E	- ¥5	s:- ¥5	General	- ¥5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:- ¥5	General	assigned	
+E	-¥ 5	s:-¥ 5	General	-¥ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-¥ 5	General	assigned	
+E	¥  5	s:¥  5	General	¥  5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥  5	General	typed	
+E	\s¥5\s	s: ¥5 	General	 ¥5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: ¥5 	General	typed	
+E	¥5¥	s:¥5¥	General	¥5¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5¥	General	typed	
+E	¥¥5	s:¥¥5	General	¥¥5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥¥5	General	typed	
+E	(¥ 5)	s:(¥ 5)	General	(¥ 5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(¥ 5)	General	typed	
+E	(5¥)	s:(5¥)	General	(5¥)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5¥)	General	typed	
+E	¥ -5	s:¥ -5	General	¥ -5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥ -5	General	typed	
+E	(5 ¥)	s:(5 ¥)	General	(5 ¥)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5 ¥)	General	typed	
+E	5¥-	s:5¥-	General	5¥-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5¥-	General	typed	
+E	-5¥	s:-5¥	General	-5¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5¥	General	assigned	
+E	-5 ¥	s:-5 ¥	General	-5 ¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5 ¥	General	assigned	
+E	¥5.5	s:¥5.5	General	¥5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5.5	General	typed	
+E	¥ 5.5	s:¥ 5.5	General	¥ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥ 5.5	General	typed	
+E	5.5¥	s:5.5¥	General	5.5¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5¥	General	typed	
+E	5.5 ¥	s:5.5 ¥	General	5.5 ¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 ¥	General	typed	
+E	-¥5.5	s:-¥5.5	General	-¥5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-¥5.5	General	assigned	
+E	¥-5.5	s:¥-5.5	General	¥-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥-5.5	General	typed	
+E	(¥5.5)	s:(¥5.5)	General	(¥5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(¥5.5)	General	typed	
+E	¥(5.5)	s:¥(5.5)	General	¥(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥(5.5)	General	typed	
+E	+¥5.5	s:+¥5.5	General	+¥5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+¥5.5	General	assigned	
+E	¥+5.5	s:¥+5.5	General	¥+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥+5.5	General	typed	
+E	¥5.5%	s:¥5.5%	General	¥5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5.5%	General	typed	
+E	¥5.5-	s:¥5.5-	General	¥5.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5.5-	General	typed	
+E	- ¥5.5	s:- ¥5.5	General	- ¥5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:- ¥5.5	General	assigned	
+E	-¥ 5.5	s:-¥ 5.5	General	-¥ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-¥ 5.5	General	assigned	
+E	¥  5.5	s:¥  5.5	General	¥  5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥  5.5	General	typed	
+E	\s¥5.5\s	s: ¥5.5 	General	 ¥5.5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: ¥5.5 	General	typed	
+E	¥5.5¥	s:¥5.5¥	General	¥5.5¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥5.5¥	General	typed	
+E	¥¥5.5	s:¥¥5.5	General	¥¥5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥¥5.5	General	typed	
+E	(¥ 5.5)	s:(¥ 5.5)	General	(¥ 5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(¥ 5.5)	General	typed	
+E	(5.5¥)	s:(5.5¥)	General	(5.5¥)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5¥)	General	typed	
+E	¥ -5.5	s:¥ -5.5	General	¥ -5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥ -5.5	General	typed	
+E	(5.5 ¥)	s:(5.5 ¥)	General	(5.5 ¥)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5 ¥)	General	typed	
+E	5.5¥-	s:5.5¥-	General	5.5¥-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5¥-	General	typed	
+E	-5.5¥	s:-5.5¥	General	-5.5¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5¥	General	assigned	
+E	-5.5 ¥	s:-5.5 ¥	General	-5.5 ¥	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5 ¥	General	assigned	
+E	¢5	s:¢5	General	¢5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢5	General	typed	
+E	¢ 5	s:¢ 5	General	¢ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢ 5	General	typed	
+E	5¢	s:5¢	General	5¢	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5¢	General	typed	
+E	5 ¢	s:5 ¢	General	5 ¢	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 ¢	General	typed	
+E	-¢5	s:-¢5	General	-¢5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-¢5	General	assigned	
+E	¢-5	s:¢-5	General	¢-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢-5	General	typed	
+E	(¢5)	s:(¢5)	General	(¢5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(¢5)	General	typed	
+E	¢(5)	s:¢(5)	General	¢(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢(5)	General	typed	
+E	+¢5	s:+¢5	General	+¢5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+¢5	General	assigned	
+E	¢+5	s:¢+5	General	¢+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢+5	General	typed	
+E	¢5.5	s:¢5.5	General	¢5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢5.5	General	typed	
+E	¢ 5.5	s:¢ 5.5	General	¢ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢ 5.5	General	typed	
+E	5.5¢	s:5.5¢	General	5.5¢	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5¢	General	typed	
+E	5.5 ¢	s:5.5 ¢	General	5.5 ¢	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 ¢	General	typed	
+E	-¢5.5	s:-¢5.5	General	-¢5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-¢5.5	General	assigned	
+E	¢-5.5	s:¢-5.5	General	¢-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢-5.5	General	typed	
+E	(¢5.5)	s:(¢5.5)	General	(¢5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(¢5.5)	General	typed	
+E	¢(5.5)	s:¢(5.5)	General	¢(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢(5.5)	General	typed	
+E	+¢5.5	s:+¢5.5	General	+¢5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+¢5.5	General	assigned	
+E	¢+5.5	s:¢+5.5	General	¢+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¢+5.5	General	typed	
+E	₹5	s:₹5	General	₹5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹5	General	typed	
+E	₹ 5	s:₹ 5	General	₹ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹ 5	General	typed	
+E	5₹	s:5₹	General	5₹	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5₹	General	typed	
+E	5 ₹	s:5 ₹	General	5 ₹	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 ₹	General	typed	
+E	-₹5	s:-₹5	General	-₹5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-₹5	General	assigned	
+E	₹-5	s:₹-5	General	₹-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹-5	General	typed	
+E	(₹5)	s:(₹5)	General	(₹5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(₹5)	General	typed	
+E	₹(5)	s:₹(5)	General	₹(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹(5)	General	typed	
+E	+₹5	s:+₹5	General	+₹5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+₹5	General	assigned	
+E	₹+5	s:₹+5	General	₹+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹+5	General	typed	
+E	₹5.5	s:₹5.5	General	₹5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹5.5	General	typed	
+E	₹ 5.5	s:₹ 5.5	General	₹ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹ 5.5	General	typed	
+E	5.5₹	s:5.5₹	General	5.5₹	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5₹	General	typed	
+E	5.5 ₹	s:5.5 ₹	General	5.5 ₹	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 ₹	General	typed	
+E	-₹5.5	s:-₹5.5	General	-₹5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-₹5.5	General	assigned	
+E	₹-5.5	s:₹-5.5	General	₹-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹-5.5	General	typed	
+E	(₹5.5)	s:(₹5.5)	General	(₹5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(₹5.5)	General	typed	
+E	₹(5.5)	s:₹(5.5)	General	₹(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹(5.5)	General	typed	
+E	+₹5.5	s:+₹5.5	General	+₹5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+₹5.5	General	assigned	
+E	₹+5.5	s:₹+5.5	General	₹+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₹+5.5	General	typed	
+E	₩5	s:₩5	General	₩5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩5	General	typed	
+E	₩ 5	s:₩ 5	General	₩ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩ 5	General	typed	
+E	5₩	s:5₩	General	5₩	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5₩	General	typed	
+E	5 ₩	s:5 ₩	General	5 ₩	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 ₩	General	typed	
+E	-₩5	s:-₩5	General	-₩5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-₩5	General	assigned	
+E	₩-5	s:₩-5	General	₩-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩-5	General	typed	
+E	(₩5)	s:(₩5)	General	(₩5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(₩5)	General	typed	
+E	₩(5)	s:₩(5)	General	₩(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩(5)	General	typed	
+E	+₩5	s:+₩5	General	+₩5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+₩5	General	assigned	
+E	₩+5	s:₩+5	General	₩+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩+5	General	typed	
+E	₩5.5	s:₩5.5	General	₩5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩5.5	General	typed	
+E	₩ 5.5	s:₩ 5.5	General	₩ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩ 5.5	General	typed	
+E	5.5₩	s:5.5₩	General	5.5₩	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5₩	General	typed	
+E	5.5 ₩	s:5.5 ₩	General	5.5 ₩	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 ₩	General	typed	
+E	-₩5.5	s:-₩5.5	General	-₩5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-₩5.5	General	assigned	
+E	₩-5.5	s:₩-5.5	General	₩-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩-5.5	General	typed	
+E	(₩5.5)	s:(₩5.5)	General	(₩5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(₩5.5)	General	typed	
+E	₩(5.5)	s:₩(5.5)	General	₩(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩(5.5)	General	typed	
+E	+₩5.5	s:+₩5.5	General	+₩5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+₩5.5	General	assigned	
+E	₩+5.5	s:₩+5.5	General	₩+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₩+5.5	General	typed	
+E	USD5	s:USD5	General	USD5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5	General	typed	
+E	USD 5	s:USD 5	General	USD 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD 5	General	typed	
+E	5USD	s:5USD	General	5USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5USD	General	typed	
+E	5 USD	s:5 USD	General	5 USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 USD	General	typed	
+E	-USD5	f:=-USD5	General	=-USD5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-USD5	General	typed	n:0
+E	USD-5	s:USD-5	General	USD-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD-5	General	typed	
+E	(USD5)	s:(USD5)	General	(USD5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(USD5)	General	typed	
+E	USD(5)	s:USD(5)	General	USD(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD(5)	General	typed	
+E	+USD5	f:=+USD5	General	=+USD5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+USD5	General	typed	n:0
+E	USD+5	s:USD+5	General	USD+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD+5	General	typed	
+E	USD5%	s:USD5%	General	USD5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5%	General	typed	
+E	USD5-	s:USD5-	General	USD5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5-	General	typed	
+E	- USD5	f:=- USD5	General	=- USD5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- USD5	General	typed	n:0
+E	-USD 5	f:=-USD5	General	=-USD5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-USD 5	General	typed	n:0
+E	USD  5	s:USD  5	General	USD  5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD  5	General	typed	
+E	\sUSD5\s	s: USD5 	General	 USD5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: USD5 	General	typed	
+E	USD5USD	s:USD5USD	General	USD5USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5USD	General	typed	
+E	USDUSD5	s:USDUSD5	General	USDUSD5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USDUSD5	General	typed	
+E	(USD 5)	s:(USD 5)	General	(USD 5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(USD 5)	General	typed	
+E	(5USD)	s:(5USD)	General	(5USD)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5USD)	General	typed	
+E	USD -5	s:USD -5	General	USD -5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD -5	General	typed	
+E	(5 USD)	s:(5 USD)	General	(5 USD)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5 USD)	General	typed	
+E	5USD-	s:5USD-	General	5USD-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5USD-	General	typed	
+E	-5USD	s:-5USD	General	-5USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5USD	General	assigned	
+E	-5 USD	s:-5 USD	General	-5 USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5 USD	General	assigned	
+E	USD5.5	s:USD5.5	General	USD5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5.5	General	typed	
+E	USD 5.5	s:USD 5.5	General	USD 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD 5.5	General	typed	
+E	5.5USD	s:5.5USD	General	5.5USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5USD	General	typed	
+E	5.5 USD	s:5.5 USD	General	5.5 USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 USD	General	typed	
+E	-USD5.5	f:=-USD5.5	General	=-USD5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-USD5.5	General	typed	e:#FIELD!
+E	USD-5.5	s:USD-5.5	General	USD-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD-5.5	General	typed	
+E	(USD5.5)	s:(USD5.5)	General	(USD5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(USD5.5)	General	typed	
+E	USD(5.5)	s:USD(5.5)	General	USD(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD(5.5)	General	typed	
+E	+USD5.5	f:=+USD5.5	General	=+USD5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+USD5.5	General	typed	e:#FIELD!
+E	USD+5.5	s:USD+5.5	General	USD+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD+5.5	General	typed	
+E	USD5.5%	s:USD5.5%	General	USD5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5.5%	General	typed	
+E	USD5.5-	s:USD5.5-	General	USD5.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5.5-	General	typed	
+E	- USD5.5	f:=- USD5.5	General	=- USD5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- USD5.5	General	typed	e:#FIELD!
+E	-USD 5.5	f:=-USD5.5	General	=-USD5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-USD 5.5	General	typed	e:#FIELD!
+E	USD  5.5	s:USD  5.5	General	USD  5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD  5.5	General	typed	
+E	\sUSD5.5\s	s: USD5.5 	General	 USD5.5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: USD5.5 	General	typed	
+E	USD5.5USD	s:USD5.5USD	General	USD5.5USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD5.5USD	General	typed	
+E	USDUSD5.5	s:USDUSD5.5	General	USDUSD5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USDUSD5.5	General	typed	
+E	(USD 5.5)	s:(USD 5.5)	General	(USD 5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(USD 5.5)	General	typed	
+E	(5.5USD)	s:(5.5USD)	General	(5.5USD)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5USD)	General	typed	
+E	USD -5.5	s:USD -5.5	General	USD -5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:USD -5.5	General	typed	
+E	(5.5 USD)	s:(5.5 USD)	General	(5.5 USD)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5 USD)	General	typed	
+E	5.5USD-	s:5.5USD-	General	5.5USD-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5USD-	General	typed	
+E	-5.5USD	s:-5.5USD	General	-5.5USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5USD	General	assigned	
+E	-5.5 USD	s:-5.5 USD	General	-5.5 USD	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5 USD	General	assigned	
+E	EUR5	s:EUR5	General	EUR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR5	General	typed	
+E	EUR 5	s:EUR 5	General	EUR 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR 5	General	typed	
+E	5EUR	s:5EUR	General	5EUR	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5EUR	General	typed	
+E	5 EUR	s:5 EUR	General	5 EUR	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 EUR	General	typed	
+E	-EUR5	f:=-EUR5	General	=-EUR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-EUR5	General	typed	n:0
+E	EUR-5	s:EUR-5	General	EUR-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR-5	General	typed	
+E	(EUR5)	s:(EUR5)	General	(EUR5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(EUR5)	General	typed	
+E	EUR(5)	s:EUR(5)	General	EUR(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR(5)	General	typed	
+E	+EUR5	f:=+EUR5	General	=+EUR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+EUR5	General	typed	n:0
+E	EUR+5	s:EUR+5	General	EUR+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR+5	General	typed	
+E	EUR5.5	s:EUR5.5	General	EUR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR5.5	General	typed	
+E	EUR 5.5	s:EUR 5.5	General	EUR 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR 5.5	General	typed	
+E	5.5EUR	s:5.5EUR	General	5.5EUR	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5EUR	General	typed	
+E	5.5 EUR	s:5.5 EUR	General	5.5 EUR	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 EUR	General	typed	
+E	-EUR5.5	f:=-EUR5.5	General	=-EUR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-EUR5.5	General	typed	e:#FIELD!
+E	EUR-5.5	s:EUR-5.5	General	EUR-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR-5.5	General	typed	
+E	(EUR5.5)	s:(EUR5.5)	General	(EUR5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(EUR5.5)	General	typed	
+E	EUR(5.5)	s:EUR(5.5)	General	EUR(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR(5.5)	General	typed	
+E	+EUR5.5	f:=+EUR5.5	General	=+EUR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+EUR5.5	General	typed	e:#FIELD!
+E	EUR+5.5	s:EUR+5.5	General	EUR+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:EUR+5.5	General	typed	
+E	GBP5	s:GBP5	General	GBP5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP5	General	typed	
+E	GBP 5	s:GBP 5	General	GBP 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP 5	General	typed	
+E	5GBP	s:5GBP	General	5GBP	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5GBP	General	typed	
+E	5 GBP	s:5 GBP	General	5 GBP	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 GBP	General	typed	
+E	-GBP5	f:=-GBP5	General	=-GBP5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-GBP5	General	typed	n:0
+E	GBP-5	s:GBP-5	General	GBP-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP-5	General	typed	
+E	(GBP5)	s:(GBP5)	General	(GBP5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(GBP5)	General	typed	
+E	GBP(5)	s:GBP(5)	General	GBP(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP(5)	General	typed	
+E	+GBP5	f:=+GBP5	General	=+GBP5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+GBP5	General	typed	n:0
+E	GBP+5	s:GBP+5	General	GBP+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP+5	General	typed	
+E	GBP5.5	s:GBP5.5	General	GBP5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP5.5	General	typed	
+E	GBP 5.5	s:GBP 5.5	General	GBP 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP 5.5	General	typed	
+E	5.5GBP	s:5.5GBP	General	5.5GBP	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5GBP	General	typed	
+E	5.5 GBP	s:5.5 GBP	General	5.5 GBP	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 GBP	General	typed	
+E	-GBP5.5	f:=-GBP5.5	General	=-GBP5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-GBP5.5	General	typed	e:#FIELD!
+E	GBP-5.5	s:GBP-5.5	General	GBP-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP-5.5	General	typed	
+E	(GBP5.5)	s:(GBP5.5)	General	(GBP5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(GBP5.5)	General	typed	
+E	GBP(5.5)	s:GBP(5.5)	General	GBP(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP(5.5)	General	typed	
+E	+GBP5.5	f:=+GBP5.5	General	=+GBP5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+GBP5.5	General	typed	e:#FIELD!
+E	GBP+5.5	s:GBP+5.5	General	GBP+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:GBP+5.5	General	typed	
+E	kr5	s:kr5	General	kr5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5	General	typed	
+E	kr 5	s:kr 5	General	kr 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr 5	General	typed	
+E	5kr	s:5kr	General	5kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5kr	General	typed	
+E	5 kr	s:5 kr	General	5 kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 kr	General	typed	
+E	-kr5	f:=-KR5	General	=-KR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-KR5	General	typed	n:0
+E	kr-5	s:kr-5	General	kr-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr-5	General	typed	
+E	(kr5)	s:(kr5)	General	(kr5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(kr5)	General	typed	
+E	kr(5)	s:kr(5)	General	kr(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr(5)	General	typed	
+E	+kr5	f:=+KR5	General	=+KR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+KR5	General	typed	n:0
+E	kr+5	s:kr+5	General	kr+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr+5	General	typed	
+E	kr5%	s:kr5%	General	kr5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5%	General	typed	
+E	kr5-	s:kr5-	General	kr5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5-	General	typed	
+E	- kr5	f:=- KR5	General	=- KR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- KR5	General	typed	n:0
+E	-kr 5	f:=-KR5	General	=-KR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-kr 5	General	typed	n:0
+E	kr  5	s:kr  5	General	kr  5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr  5	General	typed	
+E	\skr5\s	s: kr5 	General	 kr5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: kr5 	General	typed	
+E	kr5kr	s:kr5kr	General	kr5kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5kr	General	typed	
+E	krkr5	s:krkr5	General	krkr5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:krkr5	General	typed	
+E	(kr 5)	s:(kr 5)	General	(kr 5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(kr 5)	General	typed	
+E	(5kr)	s:(5kr)	General	(5kr)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5kr)	General	typed	
+E	kr -5	s:kr -5	General	kr -5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr -5	General	typed	
+E	(5 kr)	s:(5 kr)	General	(5 kr)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5 kr)	General	typed	
+E	5kr-	s:5kr-	General	5kr-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5kr-	General	typed	
+E	-5kr	f:=-KR5	General	=-KR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5kr	General	typed	n:0
+E	-5 kr	f:=-KR5	General	=-KR5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5 kr	General	typed	n:0
+E	kr5.5	s:kr5.5	General	kr5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5.5	General	typed	
+E	kr 5.5	s:kr 5.5	General	kr 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr 5.5	General	typed	
+E	5.5kr	s:5.5kr	General	5.5kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5kr	General	typed	
+E	5.5 kr	s:5.5 kr	General	5.5 kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 kr	General	typed	
+E	-kr5.5	f:=-KR5.5	General	=-KR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-kr5.5	General	typed	e:#FIELD!
+E	kr-5.5	s:kr-5.5	General	kr-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr-5.5	General	typed	
+E	(kr5.5)	s:(kr5.5)	General	(kr5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(kr5.5)	General	typed	
+E	kr(5.5)	s:kr(5.5)	General	kr(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr(5.5)	General	typed	
+E	+kr5.5	f:=+KR5.5	General	=+KR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+kr5.5	General	typed	e:#FIELD!
+E	kr+5.5	s:kr+5.5	General	kr+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr+5.5	General	typed	
+E	kr5.5%	s:kr5.5%	General	kr5.5%	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5.5%	General	typed	
+E	kr5.5-	s:kr5.5-	General	kr5.5-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5.5-	General	typed	
+E	- kr5.5	f:=- KR5.5	General	=- KR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=- kr5.5	General	typed	e:#FIELD!
+E	-kr 5.5	f:=-KR5.5	General	=-KR5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-kr 5.5	General	typed	e:#FIELD!
+E	kr  5.5	s:kr  5.5	General	kr  5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr  5.5	General	typed	
+E	\skr5.5\s	s: kr5.5 	General	 kr5.5 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: kr5.5 	General	typed	
+E	kr5.5kr	s:kr5.5kr	General	kr5.5kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr5.5kr	General	typed	
+E	krkr5.5	s:krkr5.5	General	krkr5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:krkr5.5	General	typed	
+E	(kr 5.5)	s:(kr 5.5)	General	(kr 5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(kr 5.5)	General	typed	
+E	(5.5kr)	s:(5.5kr)	General	(5.5kr)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5kr)	General	typed	
+E	kr -5.5	s:kr -5.5	General	kr -5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:kr -5.5	General	typed	
+E	(5.5 kr)	s:(5.5 kr)	General	(5.5 kr)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(5.5 kr)	General	typed	
+E	5.5kr-	s:5.5kr-	General	5.5kr-	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5kr-	General	typed	
+E	-5.5kr	s:-5.5kr	General	-5.5kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5kr	General	assigned	
+E	-5.5 kr	s:-5.5 kr	General	-5.5 kr	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-5.5 kr	General	assigned	
+E	R$5	s:R$5	General	R$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$5	General	typed	
+E	R$ 5	s:R$ 5	General	R$ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$ 5	General	typed	
+E	5R$	s:5R$	General	5R$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5R$	General	typed	
+E	5 R$	s:5 R$	General	5 R$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 R$	General	typed	
+E	-R$5	f:=-R$5	General	=-R$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-R$5	General	typed	n:0
+E	R$-5	s:R$-5	General	R$-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$-5	General	typed	
+E	(R$5)	s:(R$5)	General	(R$5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(R$5)	General	typed	
+E	R$(5)	s:R$(5)	General	R$(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$(5)	General	typed	
+E	+R$5	f:=+R$5	General	=+R$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+R$5	General	typed	n:0
+E	R$+5	s:R$+5	General	R$+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$+5	General	typed	
+E	R$5.5	s:R$5.5	General	R$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$5.5	General	typed	
+E	R$ 5.5	s:R$ 5.5	General	R$ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$ 5.5	General	typed	
+E	5.5R$	s:5.5R$	General	5.5R$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5R$	General	typed	
+E	5.5 R$	s:5.5 R$	General	5.5 R$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 R$	General	typed	
+E	-R$5.5	f:=-R$5.5	General	=-R$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-R$5.5	General	typed	e:#FIELD!
+E	R$-5.5	s:R$-5.5	General	R$-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$-5.5	General	typed	
+E	(R$5.5)	s:(R$5.5)	General	(R$5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(R$5.5)	General	typed	
+E	R$(5.5)	s:R$(5.5)	General	R$(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$(5.5)	General	typed	
+E	+R$5.5	f:=+R$5.5	General	=+R$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+R$5.5	General	typed	e:#FIELD!
+E	R$+5.5	s:R$+5.5	General	R$+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:R$+5.5	General	typed	
+E	CHF5	s:CHF5	General	CHF5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF5	General	typed	
+E	CHF 5	s:CHF 5	General	CHF 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF 5	General	typed	
+E	5CHF	s:5CHF	General	5CHF	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5CHF	General	typed	
+E	5 CHF	s:5 CHF	General	5 CHF	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 CHF	General	typed	
+E	-CHF5	f:=-CHF5	General	=-CHF5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-CHF5	General	typed	n:0
+E	CHF-5	s:CHF-5	General	CHF-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF-5	General	typed	
+E	(CHF5)	s:(CHF5)	General	(CHF5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(CHF5)	General	typed	
+E	CHF(5)	s:CHF(5)	General	CHF(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF(5)	General	typed	
+E	+CHF5	f:=+CHF5	General	=+CHF5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+CHF5	General	typed	n:0
+E	CHF+5	s:CHF+5	General	CHF+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF+5	General	typed	
+E	CHF5.5	s:CHF5.5	General	CHF5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF5.5	General	typed	
+E	CHF 5.5	s:CHF 5.5	General	CHF 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF 5.5	General	typed	
+E	5.5CHF	s:5.5CHF	General	5.5CHF	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5CHF	General	typed	
+E	5.5 CHF	s:5.5 CHF	General	5.5 CHF	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 CHF	General	typed	
+E	-CHF5.5	f:=-CHF5.5	General	=-CHF5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-CHF5.5	General	typed	e:#FIELD!
+E	CHF-5.5	s:CHF-5.5	General	CHF-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF-5.5	General	typed	
+E	(CHF5.5)	s:(CHF5.5)	General	(CHF5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(CHF5.5)	General	typed	
+E	CHF(5.5)	s:CHF(5.5)	General	CHF(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF(5.5)	General	typed	
+E	+CHF5.5	f:=+CHF5.5	General	=+CHF5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+CHF5.5	General	typed	e:#FIELD!
+E	CHF+5.5	s:CHF+5.5	General	CHF+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:CHF+5.5	General	typed	
+E	US$5	s:US$5	General	US$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$5	General	typed	
+E	US$ 5	s:US$ 5	General	US$ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$ 5	General	typed	
+E	5US$	s:5US$	General	5US$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5US$	General	typed	
+E	5 US$	s:5 US$	General	5 US$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 US$	General	typed	
+E	-US$5	f:=-US$5	General	=-US$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-US$5	General	typed	n:0
+E	US$-5	s:US$-5	General	US$-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$-5	General	typed	
+E	(US$5)	s:(US$5)	General	(US$5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(US$5)	General	typed	
+E	US$(5)	s:US$(5)	General	US$(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$(5)	General	typed	
+E	+US$5	f:=+US$5	General	=+US$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+US$5	General	typed	n:0
+E	US$+5	s:US$+5	General	US$+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$+5	General	typed	
+E	US$5.5	s:US$5.5	General	US$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$5.5	General	typed	
+E	US$ 5.5	s:US$ 5.5	General	US$ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$ 5.5	General	typed	
+E	5.5US$	s:5.5US$	General	5.5US$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5US$	General	typed	
+E	5.5 US$	s:5.5 US$	General	5.5 US$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 US$	General	typed	
+E	-US$5.5	f:=-US$5.5	General	=-US$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-US$5.5	General	typed	e:#FIELD!
+E	US$-5.5	s:US$-5.5	General	US$-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$-5.5	General	typed	
+E	(US$5.5)	s:(US$5.5)	General	(US$5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(US$5.5)	General	typed	
+E	US$(5.5)	s:US$(5.5)	General	US$(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$(5.5)	General	typed	
+E	+US$5.5	f:=+US$5.5	General	=+US$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+US$5.5	General	typed	e:#FIELD!
+E	US$+5.5	s:US$+5.5	General	US$+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:US$+5.5	General	typed	
+E	C$5	s:C$5	General	C$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$5	General	typed	
+E	C$ 5	s:C$ 5	General	C$ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$ 5	General	typed	
+E	5C$	s:5C$	General	5C$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5C$	General	typed	
+E	5 C$	s:5 C$	General	5 C$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 C$	General	typed	
+E	-C$5	f:=-C$5	General	=-C$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-C$5	General	typed	n:0
+E	C$-5	s:C$-5	General	C$-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$-5	General	typed	
+E	(C$5)	s:(C$5)	General	(C$5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(C$5)	General	typed	
+E	C$(5)	s:C$(5)	General	C$(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$(5)	General	typed	
+E	+C$5	f:=+C$5	General	=+C$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+C$5	General	typed	n:0
+E	C$+5	s:C$+5	General	C$+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$+5	General	typed	
+E	C$5.5	s:C$5.5	General	C$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$5.5	General	typed	
+E	C$ 5.5	s:C$ 5.5	General	C$ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$ 5.5	General	typed	
+E	5.5C$	s:5.5C$	General	5.5C$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5C$	General	typed	
+E	5.5 C$	s:5.5 C$	General	5.5 C$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 C$	General	typed	
+E	-C$5.5	f:=-C$5.5	General	=-C$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-C$5.5	General	typed	e:#FIELD!
+E	C$-5.5	s:C$-5.5	General	C$-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$-5.5	General	typed	
+E	(C$5.5)	s:(C$5.5)	General	(C$5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(C$5.5)	General	typed	
+E	C$(5.5)	s:C$(5.5)	General	C$(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$(5.5)	General	typed	
+E	+C$5.5	f:=+C$5.5	General	=+C$5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+C$5.5	General	typed	e:#FIELD!
+E	C$+5.5	s:C$+5.5	General	C$+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:C$+5.5	General	typed	
+E	zł5	s:zł5	General	zł5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł5	General	typed	
+E	zł 5	s:zł 5	General	zł 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł 5	General	typed	
+E	5zł	s:5zł	General	5zł	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5zł	General	typed	
+E	5 zł	s:5 zł	General	5 zł	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 zł	General	typed	
+E	-zł5	f:=-zł5	General	=-zł5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-zł5	General	typed	e:#NAME?
+E	zł-5	s:zł-5	General	zł-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł-5	General	typed	
+E	(zł5)	s:(zł5)	General	(zł5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(zł5)	General	typed	
+E	zł(5)	s:zł(5)	General	zł(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł(5)	General	typed	
+E	+zł5	f:=+zł5	General	=+zł5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+zł5	General	typed	e:#NAME?
+E	zł+5	s:zł+5	General	zł+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł+5	General	typed	
+E	zł5.5	s:zł5.5	General	zł5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł5.5	General	typed	
+E	zł 5.5	s:zł 5.5	General	zł 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł 5.5	General	typed	
+E	5.5zł	s:5.5zł	General	5.5zł	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5zł	General	typed	
+E	5.5 zł	s:5.5 zł	General	5.5 zł	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 zł	General	typed	
+E	-zł5.5	f:=-zł5.5	General	=-zł5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-zł5.5	General	typed	e:#NAME?
+E	zł-5.5	s:zł-5.5	General	zł-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł-5.5	General	typed	
+E	(zł5.5)	s:(zł5.5)	General	(zł5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(zł5.5)	General	typed	
+E	zł(5.5)	s:zł(5.5)	General	zł(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł(5.5)	General	typed	
+E	+zł5.5	f:=+zł5.5	General	=+zł5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+zł5.5	General	typed	e:#NAME?
+E	zł+5.5	s:zł+5.5	General	zł+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:zł+5.5	General	typed	
+E	Fr.5	s:Fr.5	General	Fr.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.5	General	typed	
+E	Fr. 5	s:Fr. 5	General	Fr. 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr. 5	General	typed	
+E	5Fr.	s:5Fr.	General	5Fr.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5Fr.	General	typed	
+E	5 Fr.	s:5 Fr.	General	5 Fr.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 Fr.	General	typed	
+E	-Fr.5	f:=-Fr.5	General	=-Fr.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-Fr.5	General	typed	e:#NAME?
+E	Fr.-5	s:Fr.-5	General	Fr.-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.-5	General	typed	
+E	(Fr.5)	s:(Fr.5)	General	(Fr.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(Fr.5)	General	typed	
+E	Fr.(5)	s:Fr.(5)	General	Fr.(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.(5)	General	typed	
+E	+Fr.5	f:=+Fr.5	General	=+Fr.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+Fr.5	General	typed	e:#NAME?
+E	Fr.+5	s:Fr.+5	General	Fr.+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.+5	General	typed	
+E	Fr.5.5	s:Fr.5.5	General	Fr.5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.5.5	General	typed	
+E	Fr. 5.5	s:Fr. 5.5	General	Fr. 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr. 5.5	General	typed	
+E	5.5Fr.	s:5.5Fr.	General	5.5Fr.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5Fr.	General	typed	
+E	5.5 Fr.	s:5.5 Fr.	General	5.5 Fr.	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 Fr.	General	typed	
+E	-Fr.5.5	f:=-Fr.5.5	General	=-Fr.5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=-Fr.5.5	General	typed	e:#NAME?
+E	Fr.-5.5	s:Fr.-5.5	General	Fr.-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.-5.5	General	typed	
+E	(Fr.5.5)	s:(Fr.5.5)	General	(Fr.5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(Fr.5.5)	General	typed	
+E	Fr.(5.5)	s:Fr.(5.5)	General	Fr.(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.(5.5)	General	typed	
+E	+Fr.5.5	f:=+Fr.5.5	General	=+Fr.5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	f:=+Fr.5.5	General	typed	e:#NAME?
+E	Fr.+5.5	s:Fr.+5.5	General	Fr.+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:Fr.+5.5	General	typed	
+E	₽5	s:₽5	General	₽5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽5	General	typed	
+E	₽ 5	s:₽ 5	General	₽ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽ 5	General	typed	
+E	5₽	s:5₽	General	5₽	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5₽	General	typed	
+E	5 ₽	s:5 ₽	General	5 ₽	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 ₽	General	typed	
+E	-₽5	s:-₽5	General	-₽5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-₽5	General	assigned	
+E	₽-5	s:₽-5	General	₽-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽-5	General	typed	
+E	(₽5)	s:(₽5)	General	(₽5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(₽5)	General	typed	
+E	₽(5)	s:₽(5)	General	₽(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽(5)	General	typed	
+E	+₽5	s:+₽5	General	+₽5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+₽5	General	assigned	
+E	₽+5	s:₽+5	General	₽+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽+5	General	typed	
+E	₽5.5	s:₽5.5	General	₽5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽5.5	General	typed	
+E	₽ 5.5	s:₽ 5.5	General	₽ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽ 5.5	General	typed	
+E	5.5₽	s:5.5₽	General	5.5₽	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5₽	General	typed	
+E	5.5 ₽	s:5.5 ₽	General	5.5 ₽	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 ₽	General	typed	
+E	-₽5.5	s:-₽5.5	General	-₽5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-₽5.5	General	assigned	
+E	₽-5.5	s:₽-5.5	General	₽-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽-5.5	General	typed	
+E	(₽5.5)	s:(₽5.5)	General	(₽5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(₽5.5)	General	typed	
+E	₽(5.5)	s:₽(5.5)	General	₽(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽(5.5)	General	typed	
+E	+₽5.5	s:+₽5.5	General	+₽5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+₽5.5	General	assigned	
+E	₽+5.5	s:₽+5.5	General	₽+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:₽+5.5	General	typed	
+E	฿5	s:฿5	General	฿5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿5	General	typed	
+E	฿ 5	s:฿ 5	General	฿ 5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿ 5	General	typed	
+E	5฿	s:5฿	General	5฿	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5฿	General	typed	
+E	5 ฿	s:5 ฿	General	5 ฿	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 ฿	General	typed	
+E	-฿5	s:-฿5	General	-฿5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-฿5	General	assigned	
+E	฿-5	s:฿-5	General	฿-5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿-5	General	typed	
+E	(฿5)	s:(฿5)	General	(฿5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(฿5)	General	typed	
+E	฿(5)	s:฿(5)	General	฿(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿(5)	General	typed	
+E	+฿5	s:+฿5	General	+฿5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+฿5	General	assigned	
+E	฿+5	s:฿+5	General	฿+5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿+5	General	typed	
+E	฿5.5	s:฿5.5	General	฿5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿5.5	General	typed	
+E	฿ 5.5	s:฿ 5.5	General	฿ 5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿ 5.5	General	typed	
+E	5.5฿	s:5.5฿	General	5.5฿	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5฿	General	typed	
+E	5.5 ฿	s:5.5 ฿	General	5.5 ฿	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5.5 ฿	General	typed	
+E	-฿5.5	s:-฿5.5	General	-฿5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-฿5.5	General	assigned	
+E	฿-5.5	s:฿-5.5	General	฿-5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿-5.5	General	typed	
+E	(฿5.5)	s:(฿5.5)	General	(฿5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(฿5.5)	General	typed	
+E	฿(5.5)	s:฿(5.5)	General	฿(5.5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿(5.5)	General	typed	
+E	+฿5.5	s:+฿5.5	General	+฿5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:+฿5.5	General	assigned	
+E	฿+5.5	s:฿+5.5	General	฿+5.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:฿+5.5	General	typed	
+E	$	s:$	General	$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$	General	typed	
+E	$\s	s:$ 	General	$ 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$ 	General	typed	
+E	\s$	s: $	General	 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s: $	General	typed	
+E	$$	s:$$	General	$$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$$	General	typed	
+E	€	s:€	General	€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€	General	typed	
+E	$1e3	n:1000	0.00E+00	1000	n:1000	e:#VALUE!	e:#VALUE!	n:1000	n:1000	n:1000	0.00E+00	typed	
+E	$1E3	n:1000	0.00E+00	1000	n:1000	e:#VALUE!	e:#VALUE!	n:1000	n:1000	n:1000	0.00E+00	typed	
+E	$1.5e3	n:1500	0.00E+00	1500	n:1500	e:#VALUE!	e:#VALUE!	n:1500	n:1500	n:1500	0.00E+00	typed	
+E	$1/2	s:$1/2	General	$1/2	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1/2	General	typed	
+E	$ 1 1/2	n:1.5	# ?/?	1.5	n:1.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	# ?/?	typed	
+E	$1 1/2	n:1.5	# ?/?	1.5	n:1.5	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:1.5	n:1.5	# ?/?	typed	
+E	$1:30	s:$1:30	General	$1:30	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1:30	General	typed	
+E	$1/2/2024	s:$1/2/2024	General	$1/2/2024	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$1/2/2024	General	typed	
+E	$5 %	s:$5 %	General	$5 %	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:0.05	e:#VALUE!	s:$5 %	General	typed	
+E	%$5	s:%$5	General	%$5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:%$5	General	typed	
+E	$%5	s:$%5	General	$%5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$%5	General	typed	
+E	$1,00	s:$1,00	General	$1,00	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:100	e:#VALUE!	s:$1,00	General	typed	
+E	$1,0000	n:10000	$#,##0_);[Red]($#,##0)	10000	n:10000	e:#VALUE!	e:#VALUE!	n:10000	n:10000	n:10000	$#,##0_);[Red]($#,##0)	typed	
+E	$1,000,000	n:1000000	$#,##0_);[Red]($#,##0)	1000000	n:1000000	e:#VALUE!	e:#VALUE!	n:1000000	n:1000000	n:1000000	$#,##0_);[Red]($#,##0)	typed	
+E	$1,000,00	s:$1,000,00	General	$1,000,00	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:100000	e:#VALUE!	s:$1,000,00	General	typed	
+E	$5.	n:5	$#,##0.00_);[Red]($#,##0.00)	5	n:5	e:#VALUE!	e:#VALUE!	n:5	n:5	n:5	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	( $5 )	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	$ (5)	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	$( 5 )	n:-5	$#,##0_);[Red]($#,##0)	-5	n:-5	e:#VALUE!	e:#VALUE!	n:-5	n:-5	n:-5	$#,##0_);[Red]($#,##0)	typed	
+E	-($5)	f:=-(5)	General	=-(5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:-($5)	General	typed	n:-5
+E	(-$5)	s:(-$5)	General	(-$5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:(-$5)	General	typed	
+E	($-5)	s:($-5)	General	($-5)	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:($-5)	General	typed	
+E	$5.555	n:5.555	$#,##0.00_);[Red]($#,##0.00)	5.555	n:5.555	e:#VALUE!	e:#VALUE!	n:5.555	n:5.555	n:5.555	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$5.5555	n:5.5555	$#,##0.00_);[Red]($#,##0.00)	5.5555	n:5.5555	e:#VALUE!	e:#VALUE!	n:5.5555	n:5.5555	n:5.5555	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$0.005	n:0.005	$#,##0.00_);[Red]($#,##0.00)	0.005	n:0.005	e:#VALUE!	e:#VALUE!	n:0.005	n:0.005	n:0.005	$#,##0.00_);[Red]($#,##0.00)	typed	
+E	$1234567890123456	n:1234567890123450	$#,##0_);[Red]($#,##0)	1234567890123450	n:1234567890123450	e:#VALUE!	e:#VALUE!	n:1234567890123450	n:1234567890123450	n:1234567890123450	$#,##0_);[Red]($#,##0)	typed	
+E	$TRUE	s:$TRUE	General	$TRUE	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$TRUE	General	typed	
+E	$abc	s:$abc	General	$abc	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$abc	General	typed	
+E	$A$1	s:$A$1	General	$A$1	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$A$1	General	typed	
+E	$5 $	s:$5 $	General	$5 $	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5 $	General	typed	
+E	5 $\s	s:5 $ 	General	5 $ 	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 $ 	General	typed	
+E	$5€	s:$5€	General	$5€	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$5€	General	typed	
+E	€5$	s:€5$	General	€5$	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:€5$	General	typed	
+E	$€5	s:$€5	General	$€5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$€5	General	typed	
+E	¥1,234	s:¥1,234	General	¥1,234	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:¥1,234	General	typed	
+E	5,5 €	s:5,5 €	General	5,5 €	e:#VALUE!	e:#VALUE!	e:#VALUE!	n:55	e:#VALUE!	s:5,5 €	General	typed	
+E	5- €	s:5- €	General	5- €	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5- €	General	typed	
+E	$US5	s:$US5	General	$US5	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$US5	General	typed	
+E	5 dollars	s:5 dollars	General	5 dollars	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:5 dollars	General	typed	
+E	$five	s:$five	General	$five	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	e:#VALUE!	s:$five	General	typed	

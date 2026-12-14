@@ -6,22 +6,8 @@ use std::collections::BTreeSet;
 
 use super::{Arg, Eval, MAX_DATE, Result, Value};
 use crate::CellError;
-use crate::format::{DateTime, date_serial, parse_formatted, serial_to_datetime, weekday};
-
-const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
+use crate::entry::{EntryLocale, Kind, Place, read_number};
+use crate::format::{DateTime, date_serial, serial_to_datetime, weekday};
 
 /// Which days of the week are weekend days, indexed by `weekday` (0 is
 /// Sunday).
@@ -134,94 +120,12 @@ pub(super) fn year_fraction(from: f64, to: f64, basis: i64) -> Result<f64> {
     })
 }
 
-/// Reads a date with a month name: `30-Jan-2008`, `30 January 2008`,
-/// `Jan 30, 2008`, `January 2008` (the 1st) or `30 Jan` (this year).
-fn parse_month_name_date(s: &str) -> Option<f64> {
-    let parts: Vec<&str> = s
-        .split(['-', '/', ' ', ','])
-        .filter(|p| !p.is_empty())
-        .collect();
-    let month_of = |p: &str| {
-        let p = p.to_lowercase();
-        (p.len() >= 3)
-            .then(|| MONTHS.iter().position(|m| m.starts_with(&p)))
-            .flatten()
-            .map(|i| i as i64 + 1)
-    };
-    let number = |p: &str| -> Option<i64> {
-        (p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| p.parse().ok())
-            .flatten()
-    };
-    let year = |p: &str| -> Option<i64> {
-        let y = number(p)?;
-        Some(match p.len() {
-            1 | 2 if y < 30 => 2000 + y,
-            1 | 2 => 1900 + y,
-            4 => y,
-            _ => return None,
-        })
-    };
-    let this_year = || {
-        use chrono::Datelike;
-        i64::from(chrono::Local::now().year())
-    };
-    let (y, m, d) = match parts[..] {
-        // `2011/02/23`, which typed input does not read.
-        [y, m, d] if y.len() == 4 && s.contains('/') => (year(y)?, number(m)?, number(d)?),
-        [d, m, y] if month_of(m).is_some() => (year(y)?, month_of(m)?, number(d)?),
-        [m, d, y] if month_of(m).is_some() => (year(y)?, month_of(m)?, number(d)?),
-        [m, y] if month_of(m).is_some() && y.len() == 4 => (year(y)?, month_of(m)?, 1),
-        [d, m] if month_of(m).is_some() => (this_year(), month_of(m)?, number(d)?),
-        [m, d] if month_of(m).is_some() => (this_year(), month_of(m)?, number(d)?),
-        _ => return None,
-    };
-    let serial = date_serial(y, m, d);
-    // Days past the end of the month do not roll over here.
-    let back = serial_to_datetime(serial)?;
-    (back.day as i64 == d && i64::from(back.month) == m && (1900..=9999).contains(&y))
-        .then_some(serial)
-}
-
-/// A date and time read from text, as typed into a cell.
-fn parse_date_time(s: &str) -> Option<f64> {
-    let s = s.trim();
-    if let Some((n, format)) = parse_formatted(s)
-        && format.is_date()
-    {
-        return Some(n);
-    }
-    if let Some(n) = parse_month_name_date(s) {
-        return Some(n);
-    }
-    // A month-name date followed by a time.
-    let (date, time) = s.rsplit_once(' ').and_then(|(rest, last)| {
-        let (rest, time) = match last.to_ascii_uppercase().as_str() {
-            "AM" | "PM" => {
-                let (date, clock) = rest.rsplit_once(' ')?;
-                (date, format!("{clock} {last}"))
-            }
-            _ => (rest, last.to_owned()),
-        };
-        Some((parse_month_name_date(rest)?, time_of_day(&time)?))
-    })?;
-    Some(date + time)
-}
-
-/// A time of day read from text: `18:45`, `6:45:30 PM`, `6 PM`.
-fn time_of_day(s: &str) -> Option<f64> {
-    let s = s.trim();
-    let hour_only = s.rsplit_once(' ').filter(|(h, m)| {
-        matches!(m.to_ascii_uppercase().as_str(), "AM" | "PM")
-            && !h.is_empty()
-            && h.bytes().all(|b| b.is_ascii_digit())
-    });
-    let s = match hour_only {
-        Some((h, m)) => format!("{h}:00 {m}"),
-        None => s.to_owned(),
-    };
-    let (n, format) = parse_formatted(&s)?;
-    (format.is_date() && n < 1.).then_some(n)
+/// A date, a time or both read from text, as a serial in the 1900 system.
+fn moment(s: &str) -> Result<f64> {
+    read_number(s, Place::Function, &EntryLocale::EN_US)
+        .filter(|r| r.kind != Kind::Amount)
+        .map(|r| r.number)
+        .ok_or(CellError::Value)
 }
 
 impl Eval<'_> {
@@ -364,18 +268,9 @@ impl Eval<'_> {
                 ((day - jan1 + lead) / 7.).floor() + 1.
             }
             "ISOWEEKNUM" => iso_week(serial(0)?),
-            "DATEVALUE" => {
-                let n = parse_date_time(&text(0)?).ok_or(CellError::Value)?;
-                if !(1. ..MAX_DATE + 1.).contains(&n) {
-                    return Err(CellError::Value);
-                }
-                self.to_book_serial(n.floor())
-            }
+            "DATEVALUE" => self.to_book_serial(moment(&text(0)?)?.floor()),
             "TIMEVALUE" => {
-                let s = text(0)?;
-                let n = time_of_day(&s)
-                    .or_else(|| parse_date_time(&s))
-                    .ok_or(CellError::Value)?;
+                let n = moment(&text(0)?)?;
                 n - n.floor()
             }
             _ => return Err(CellError::Name),

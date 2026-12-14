@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Mutex;
 
+use crate::entry::general_shown;
 use crate::style::Color;
-use crate::value::format_general;
 
 /// A parsed number format. A clone shares the parsed form, so giving
 /// every cell of a column its format costs a pointer apiece.
@@ -76,6 +76,27 @@ enum DatePart {
     ElapsedSeconds(usize),
     AmPm,
     AP,
+}
+
+impl DatePart {
+    /// Whether it is a part of the date rather than of the time.
+    fn is_of_date(self) -> bool {
+        use DatePart::*;
+        matches!(
+            self,
+            Year2
+                | Year4
+                | Month
+                | Month2
+                | MonthShort
+                | MonthLong
+                | MonthLetter
+                | Day
+                | Day2
+                | DayShort
+                | DayLong
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -248,14 +269,15 @@ fn tag_color(tag: &str) -> Option<Color> {
 }
 
 /// Month and day names in one language.
-struct Names {
-    months: [&'static str; 12],
-    months_short: [&'static str; 12],
-    days: [&'static str; 7],
-    days_short: [&'static str; 7],
+#[derive(Debug)]
+pub struct Names {
+    pub(crate) months: [&'static str; 12],
+    pub(crate) months_short: [&'static str; 12],
+    pub(crate) days: [&'static str; 7],
+    pub(crate) days_short: [&'static str; 7],
 }
 
-const ENGLISH: Names = Names {
+pub(crate) const ENGLISH: Names = Names {
     months: [
         "January",
         "February",
@@ -836,6 +858,29 @@ impl NumberFormat {
         self.0.sections.first().is_some_and(Section::is_date)
     }
 
+    /// Whether the format shows numbers as percentages.
+    pub fn is_percent(&self) -> bool {
+        self.0
+            .sections
+            .first()
+            .is_some_and(|s| s.tokens.contains(&Token::Percent))
+    }
+
+    /// Whether a date format shows some part of the date, and whether it
+    /// shows some part of the time.
+    pub(crate) fn shows_date_and_time(&self) -> (bool, bool) {
+        let Some(section) = self.0.sections.first() else {
+            return (false, false);
+        };
+        let shows = |date: bool| {
+            section.tokens.iter().any(|t| match t {
+                Token::Date(part) => part.is_of_date() == date,
+                _ => false,
+            })
+        };
+        (shows(true), shows(false))
+    }
+
     /// Whether this is the Text format (`@`), which shows a number as
     /// typed and, in other spreadsheets, on the left like text.
     pub fn is_text(&self) -> bool {
@@ -869,12 +914,12 @@ impl NumberFormat {
             && section.condition.is_some_and(|c| !c.matches(n));
         let mut rendered = if unconditioned {
             Rendered {
-                text: format_general(n),
+                text: general_shown(n),
                 fill: None,
                 color: None,
             }
         } else if section.is_general() || section.is_text() {
-            let text = format_general(if signed { value } else { value.abs() });
+            let text = general_shown(if signed { value } else { value.abs() });
             with_literals(section, &text)
         } else if section.is_date() {
             format_date(section, value, system)
@@ -2131,6 +2176,16 @@ pub fn date_serial(year: i64, month: i64, day: i64) -> f64 {
     (first + day - 1) as f64
 }
 
+/// Whether there is such a day in the years dates have. The 29th of
+/// February 1900 counts, as it does in Excel.
+pub(crate) fn is_date_of(year: i64, month: i64, day: i64) -> bool {
+    if !(1900..=9999).contains(&year) || !(1..=12).contains(&month) || day < 1 {
+        return false;
+    }
+    let days = date_serial(year, month + 1, 1) - date_serial(year, month, 1);
+    day as f64 <= days
+}
+
 /// Splits a serial into date and time, or `None` outside 1900..=9999.
 pub fn serial_to_datetime(serial: f64) -> Option<DateTime> {
     if !(0. ..MAX_DATE_SERIAL + 1.).contains(&serial) {
@@ -2278,192 +2333,6 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
         }
     }
     rendered
-}
-
-// ---- Typed input -------------------------------------------------------
-
-/// Recognises input typed with a format, such as `12%`, `$1,234.50`,
-/// `1,000`, `2026-11-07`, `11/7/2026` or `2:30 PM`, returning the number
-/// and the format it implies. Plain numbers return `None`.
-pub fn parse_formatted(input: &str) -> Option<(f64, NumberFormat)> {
-    let s = input.trim();
-    parse_percent(s)
-        .or_else(|| parse_currency(s))
-        .or_else(|| parse_grouped(s))
-        .or_else(|| parse_date_time(s))
-}
-
-/// Like [`parse_formatted`], with dates as serials in `system`. A date
-/// before the system's first day (1904-01-01 in the 1904 system) is not a
-/// date there, so it comes back `None`, to be kept as text.
-pub fn parse_formatted_in(input: &str, system: DateSystem) -> Option<(f64, NumberFormat)> {
-    let (n, format) = parse_formatted(input)?;
-    // Times of day have no date part to move.
-    if !format.is_date() || n < 1. {
-        return Some((n, format));
-    }
-    let serial = system.from_1900(n);
-    (serial >= 0.).then_some((serial, format))
-}
-
-fn decimals_of(s: &str) -> usize {
-    s.split_once('.').map_or(0, |(_, f)| f.len())
-}
-
-/// `base`, plus two decimal places if the typed number had any.
-fn fixed_code(base: &str, decimals: usize) -> String {
-    if decimals == 0 {
-        base.to_owned()
-    } else {
-        format!("{base}.00")
-    }
-}
-
-fn parse_percent(s: &str) -> Option<(f64, NumberFormat)> {
-    let number = s.strip_suffix('%')?.trim_end();
-    let n = crate::value::parse_number(number)?;
-    let code = fixed_code("0", decimals_of(number)) + "%";
-    Some((n / 100., NumberFormat::new(code)))
-}
-
-/// Digits with correctly placed thousands separators: `1,234,567.8`.
-fn parse_grouped_number(s: &str) -> Option<f64> {
-    let (int, frac) = s.split_once('.').unwrap_or((s, ""));
-    let groups: Vec<&str> = int.split(',').collect();
-    let well_grouped = groups.len() > 1
-        && (1..=3).contains(&groups[0].len())
-        && groups[1..].iter().all(|g| g.len() == 3)
-        && groups.iter().all(|g| g.bytes().all(|b| b.is_ascii_digit()))
-        && frac.bytes().all(|b| b.is_ascii_digit());
-    if !well_grouped {
-        return None;
-    }
-    s.replace(',', "").parse().ok()
-}
-
-fn parse_grouped(s: &str) -> Option<(f64, NumberFormat)> {
-    let (sign, digits) = match s.strip_prefix('-') {
-        Some(rest) => (-1., rest),
-        None => (1., s),
-    };
-    let n = parse_grouped_number(digits)?;
-    Some((
-        sign * n,
-        NumberFormat::new(fixed_code("#,##0", decimals_of(digits))),
-    ))
-}
-
-fn parse_currency(s: &str) -> Option<(f64, NumberFormat)> {
-    let (sign, rest) = match s.strip_prefix('-') {
-        Some(rest) => (-1., rest.trim_start()),
-        None => (1., s),
-    };
-    let amount = rest.strip_prefix('$')?.trim_start();
-    let (sign, amount) = match amount.strip_prefix('-') {
-        Some(a) => (-sign, a),
-        None => (sign, amount),
-    };
-    let n = parse_grouped_number(amount).or_else(|| {
-        let plain = amount.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-        plain.then(|| crate::value::parse_number(amount)).flatten()
-    })?;
-    let code = fixed_code("$#,##0", decimals_of(amount));
-    Some((sign * n, NumberFormat::new(code)))
-}
-
-fn parse_time(s: &str) -> Option<(f64, String)> {
-    let (clock, meridiem) = match s.rsplit_once(' ') {
-        Some((clock, m)) if matches!(m.to_ascii_uppercase().as_str(), "AM" | "PM") => {
-            (clock, Some(m.eq_ignore_ascii_case("PM")))
-        }
-        _ => (s, None),
-    };
-    let parts: Vec<&str> = clock.split(':').collect();
-    if !(2..=3).contains(&parts.len())
-        || parts
-            .iter()
-            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return None;
-    }
-    let mut hour: u32 = parts[0].parse().ok()?;
-    let minute: u32 = parts[1].parse().ok()?;
-    let second: u32 = parts.get(2).map_or(Some(0), |s| s.parse().ok())?;
-    if minute > 59 || second > 59 || parts[1].len() != 2 {
-        return None;
-    }
-    match meridiem {
-        Some(pm) => {
-            if !(1..=12).contains(&hour) {
-                return None;
-            }
-            hour = hour % 12 + if pm { 12 } else { 0 };
-        }
-        None if hour > 23 => return None,
-        None => {}
-    }
-    let seconds = if parts.len() == 3 { ":ss" } else { "" };
-    let code = match meridiem {
-        Some(_) => format!("h:mm{seconds} AM/PM"),
-        None => format!("h:mm{seconds}"),
-    };
-    Some((
-        f64::from(hour * 3600 + minute * 60 + second) / 86_400.,
-        code,
-    ))
-}
-
-fn valid_date(y: i64, m: u32, d: u32) -> bool {
-    if !(1900..=9999).contains(&y) || !(1..=12).contains(&m) || d == 0 {
-        return false;
-    }
-    let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
-    let days_in_month = days_from_civil(ny, nm, 1) - days_from_civil(y, m, 1);
-    i64::from(d) <= days_in_month
-}
-
-fn parse_date(s: &str) -> Option<(f64, &'static str)> {
-    let num = |p: &str| -> Option<i64> {
-        (!p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| p.parse().ok())
-            .flatten()
-    };
-    let (y, m, d, code) = if let [y, m, d] = s.split('-').collect::<Vec<_>>()[..] {
-        if y.len() != 4 {
-            return None;
-        }
-        (num(y)?, num(m)?, num(d)?, "yyyy-mm-dd")
-    } else if let [m, d, y] = s.split('/').collect::<Vec<_>>()[..] {
-        let year = num(y)?;
-        // Two-digit years: 00-29 are 2000s, 30-99 are 1900s.
-        let year = match y.len() {
-            1 | 2 if year < 30 => 2000 + year,
-            1 | 2 => 1900 + year,
-            4 => year,
-            _ => return None,
-        };
-        (year, num(m)?, num(d)?, "m/d/yyyy")
-    } else {
-        return None;
-    };
-    let (m, d) = (u32::try_from(m).ok()?, u32::try_from(d).ok()?);
-    valid_date(y, m, d).then(|| (date_serial(y, i64::from(m), i64::from(d)), code))
-}
-
-fn parse_date_time(s: &str) -> Option<(f64, NumberFormat)> {
-    if let Some((serial, code)) = parse_date(s) {
-        return Some((serial, NumberFormat::new(code)));
-    }
-    if let Some((time, code)) = parse_time(s) {
-        return Some((time, NumberFormat::new(code)));
-    }
-    let (date, time) = s.split_once(' ')?;
-    let (serial, date_code) = parse_date(date)?;
-    let (time, time_code) = parse_time(time.trim())?;
-    Some((
-        serial + time,
-        NumberFormat::new(format!("{date_code} {time_code}")),
-    ))
 }
 
 #[cfg(test)]
@@ -2841,23 +2710,6 @@ mod tests {
         assert_eq!(f("dddd d mmmm yyyy", 44871.), "Saturday 7 November 2026");
         assert_eq!(f("h:mm", 0.5), "12:00");
         assert_eq!(f("[h]:mm", 1.5), "36:00", "elapsed times are spans");
-        assert_eq!(
-            parse_formatted_in("2026-11-07", DateSystem::From1904).map(|(n, _)| n),
-            Some(44871.)
-        );
-        assert_eq!(
-            parse_formatted_in("2026-11-07 12:00", DateSystem::From1904).map(|(n, _)| n),
-            Some(44871.5)
-        );
-        assert_eq!(
-            parse_formatted_in("14:30", DateSystem::From1904).map(|(n, _)| n),
-            parse_formatted("14:30").map(|(n, _)| n)
-        );
-        assert_eq!(parse_formatted_in("1903-12-31", DateSystem::From1904), None);
-        assert_eq!(
-            parse_formatted_in("12%", DateSystem::From1904).map(|(n, _)| n),
-            Some(0.12)
-        );
     }
 
     #[test]
@@ -2887,43 +2739,6 @@ mod tests {
         assert_eq!(date_serial(1900, 3, 1), 61.0);
         assert_eq!(date_serial(2026, 13, 1), date_serial(2027, 1, 1));
         assert_eq!(date_serial(2026, 3, 0), date_serial(2026, 2, 28));
-    }
-
-    #[test]
-    fn typed_input() {
-        // Compare in whole seconds: fractions of a day are not exact in binary.
-        let p = |s: &str| {
-            parse_formatted(s).map(|(n, f)| ((n * 86_400.).round() / 86_400., f.code().to_owned()))
-        };
-        let t = |hours: f64| (hours * 3600.).round() / 86_400.;
-        assert_eq!(parse_formatted("12%").map(|(n, _)| n), Some(0.12));
-        assert_eq!(p("12%").map(|(_, c)| c).as_deref(), Some("0%"));
-        assert_eq!(p("12.5%").map(|(_, c)| c).as_deref(), Some("0.00%"));
-        assert_eq!(p("$1,234.5"), Some((1234.5, "$#,##0.00".into())));
-        assert_eq!(p("-$3"), Some((-3.0, "$#,##0".into())));
-        assert_eq!(p("1,000"), Some((1000.0, "#,##0".into())));
-        assert_eq!(p("2026-11-07"), Some((46333.0, "yyyy-mm-dd".into())));
-        assert_eq!(p("11/7/26"), Some((46333.0, "m/d/yyyy".into())));
-        assert_eq!(p("14:30"), Some((t(14.5), "h:mm".into())));
-        assert_eq!(p("2:30 pm"), Some((t(14.5), "h:mm AM/PM".into())));
-        assert_eq!(
-            p("2026-11-07 06:00"),
-            Some((46333.25, "yyyy-mm-dd h:mm".into()))
-        );
-        for text in [
-            "1,2",
-            "12,34",
-            "2026-02-30",
-            "13/1/2026",
-            "25:00",
-            "1:5",
-            "$",
-            "%",
-            "42",
-            "a%",
-        ] {
-            assert_eq!(p(text), None, "{text:?}");
-        }
     }
 
     #[test]
