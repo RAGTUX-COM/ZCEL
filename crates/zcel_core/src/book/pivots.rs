@@ -1373,6 +1373,13 @@ pub struct PivotSnapshot(
     Vec<FormatUndo>,
 );
 
+impl PivotSnapshot {
+    /// The pivot tables as they were.
+    pub fn tables(&self) -> &[PivotTable] {
+        &self.0
+    }
+}
+
 /// A record that passed the filters: the items of its row fields, those
 /// of its column fields, and its row in the source.
 type Record = (Vec<String>, Vec<String>, u32);
@@ -2464,16 +2471,30 @@ impl Book {
 
     /// Changes a pivot table's layout: `change` is given the table to
     /// rearrange. The cells are not worked out again until a refresh.
+    /// Another table reading the same cache is given the cache's fields
+    /// as `change` left them, as Excel gives every table of the cache
+    /// (see [`Book::share_pivot_cache`]).
     pub fn arrange_pivot(&mut self, index: usize, change: impl FnOnce(&mut PivotTable)) {
+        let Some(pivot) = self.pivots.get_mut(index) else {
+            return;
+        };
+        let before = pivot.clone();
+        change(pivot);
+        self.settle_pivot(index, &before);
+        self.share_pivot_cache(index, &before);
+    }
+
+    /// Follows a change of pivot table `index` from `before`: its formats
+    /// follow its fields, it is marked to be written again, and what
+    /// formats taken off gave its cells goes.
+    pub(super) fn settle_pivot(&mut self, index: usize, before: &PivotTable) {
         if let Some(pivot) = self.pivots.get_mut(index) {
-            let before = pivot.clone();
-            change(pivot);
-            pivot.follow_formats(&before);
-            if *pivot != before {
+            pivot.follow_formats(before);
+            if *pivot != *before {
                 // A change of layout alone (the form, subtotals, grand
                 // totals) is written into the file's own definition; one
                 // of which fields go where makes a new one.
-                if pivot.with_layout_of(&before) != before {
+                if pivot.with_layout_of(before) != *before {
                     pivot.rearranged = true;
                 }
                 pivot.refreshed = true;

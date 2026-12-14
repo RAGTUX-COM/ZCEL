@@ -249,16 +249,42 @@ impl GridState {
             self.book.restore_pivots(snapshot);
             return Err(e);
         }
-        match self.book.refresh_pivot(index) {
-            Ok(edits) => {
-                self.record_pivots(snapshot, edits, self.undo.len());
-                Ok(())
-            }
-            Err(e) => {
-                self.book.restore_pivots(snapshot);
-                Err(e.to_string())
+        // Tables reading the same cache that the change reached (a field
+        // added to or taken from the cache is every such table's) are
+        // worked out again with it.
+        let others: Vec<usize> = self
+            .book
+            .pivots_sharing_cache(index)
+            .into_iter()
+            .filter(|i| snapshot.tables().get(*i) != self.book.pivot_tables().get(*i))
+            .collect();
+        let mut undo = Vec::new();
+        for at in std::iter::once(index).chain(others) {
+            match self.book.refresh_pivot(at) {
+                Ok(before) => undo.push(before),
+                Err(e) => {
+                    for before in undo.iter().rev() {
+                        self.book.apply_inputs(before);
+                    }
+                    self.book.restore_pivots(snapshot);
+                    if at == index {
+                        return Err(e.to_string());
+                    }
+                    let name = &self.book.pivot_tables()[at].name;
+                    return Err(format!(
+                        "The PivotTable \u{201c}{name}\u{201d} reads the same data and cannot \
+                         take the change: {e}"
+                    ));
+                }
             }
         }
+        // The cells as they were before the first refresh touched them.
+        let mut edits = Vec::new();
+        for before in undo.into_iter().rev() {
+            edits.extend(before);
+        }
+        self.record_pivots(snapshot, edits, self.undo.len());
+        Ok(())
     }
 
     /// Groups field `field` of pivot table `index` as `grouping` says
@@ -979,6 +1005,64 @@ mod tests {
         state.select(at("H9"), false);
         assert!(state.group_pivot_selection().is_err());
         assert!(state.ungroup_pivot_selection().is_err());
+    }
+
+    #[test]
+    fn a_group_reaches_every_table_of_the_cache_in_one_step() {
+        let mut state = sales();
+        // A second table by Region at F3 reading the same cache, as Excel
+        // makes one from the first's data.
+        let cache = Some("xl/pivotCache/pivotCacheDefinition1.xml".to_owned());
+        state
+            .book
+            .arrange_pivot(0, |p| p.cache_part.clone_from(&cache));
+        let mut other = state.book.pivot_tables()[0].clone();
+        other.name = "Other".to_owned();
+        other.range = CellRange::single(at("F3"));
+        other.rows = vec![0];
+        let other = state.book.add_pivot_table(other);
+        state.refresh_all_pivots().unwrap();
+        assert_eq!(
+            column(&state, 'F', 4..=6),
+            ["North", "South", "Grand Total"]
+        );
+        let steps = state.undo.len();
+        state.select(at("A5"), false);
+        state.select(at("A6"), true);
+        assert_eq!(state.group_pivot_selection(), Ok(None));
+        assert_eq!(state.undo.len(), steps + 1);
+        let names = |state: &GridState, index: usize| -> Vec<String> {
+            state.book.pivot_tables()[index]
+                .fields
+                .iter()
+                .map(|f| f.name.clone())
+                .collect()
+        };
+        assert_eq!(names(&state, other), names(&state, 0));
+        assert_eq!(names(&state, other)[3], "Product2");
+        assert_eq!(state.book.pivot_tables()[other].rows, vec![0]);
+        // Worked out again with it, and shown as before.
+        assert_eq!(
+            column(&state, 'F', 4..=6),
+            ["North", "South", "Grand Total"]
+        );
+        // One step back takes it from both.
+        state.undo();
+        assert_eq!(names(&state, other).len(), 3);
+        assert_eq!(names(&state, 0).len(), 3);
+        // A table zcel cannot work out keeps the change from both.
+        state.book.arrange_pivot(other, |p| {
+            p.unsupported = Some("it is in the classic layout")
+        });
+        let before = state.book.pivot_tables().to_vec();
+        let steps = state.undo.len();
+        state.select(at("A5"), false);
+        state.select(at("A6"), true);
+        let refused = state.group_pivot_selection().unwrap_err();
+        assert!(refused.contains("\u{201c}Other\u{201d}"), "{refused}");
+        assert_eq!(state.book.pivot_tables(), &before[..]);
+        assert_eq!(state.undo.len(), steps);
+        assert_eq!(shown(&state, "A5"), "Apples");
     }
 
     #[test]
