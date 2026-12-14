@@ -1,0 +1,3360 @@
+case sum of one column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case summary above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Total
+= C2 =SUBTOTAL(9,C4:C8)
+= A3 East Total
+= C3 =SUBTOTAL(9,C4:C5)
+= A4 East
+= B4 a
+= C4 1
+= A5 East
+= B5 b
+= C5 2
+= A6 West Total
+= C6 =SUBTOTAL(9,C7:C8)
+= A7 West
+= B7 a
+= C7 3
+= A8 West
+= B8 c
+= C8 4
+rows 3:1 4:2 5:2 6:1 7:2 8:2
+
+case function count
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Count
+= C4 =SUBTOTAL(3,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Count
+= C7 =SUBTOTAL(3,C5:C6)
+= A8 Grand Count
+= C8 =SUBTOTAL(3,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function average
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4106 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Average
+= C4 =SUBTOTAL(1,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Average
+= C7 =SUBTOTAL(1,C5:C6)
+= A8 Grand Average
+= C8 =SUBTOTAL(1,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function max
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4136 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Max
+= C4 =SUBTOTAL(4,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Max
+= C7 =SUBTOTAL(4,C5:C6)
+= A8 Grand Max
+= C8 =SUBTOTAL(4,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function min
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4139 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Min
+= C4 =SUBTOTAL(5,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Min
+= C7 =SUBTOTAL(5,C5:C6)
+= A8 Grand Min
+= C8 =SUBTOTAL(5,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function product
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4149 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Product
+= C4 =SUBTOTAL(6,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Product
+= C7 =SUBTOTAL(6,C5:C6)
+= A8 Grand Product
+= C8 =SUBTOTAL(6,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function countnums
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4113 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Count
+= C4 =SUBTOTAL(2,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Count
+= C7 =SUBTOTAL(2,C5:C6)
+= A8 Grand Count
+= C8 =SUBTOTAL(2,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function stdev
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4155 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East StdDev
+= C4 =SUBTOTAL(7,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West StdDev
+= C7 =SUBTOTAL(7,C5:C6)
+= A8 Grand StdDev
+= C8 =SUBTOTAL(7,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function stdevp
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4156 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East StdDevp
+= C4 =SUBTOTAL(8,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West StdDevp
+= C7 =SUBTOTAL(8,C5:C6)
+= A8 Grand StdDevp
+= C8 =SUBTOTAL(8,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function var
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4164 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Var
+= C4 =SUBTOTAL(10,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Var
+= C7 =SUBTOTAL(10,C5:C6)
+= A8 Grand Var
+= C8 =SUBTOTAL(10,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case function varp
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4165 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Varp
+= C4 =SUBTOTAL(11,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Varp
+= C7 =SUBTOTAL(11,C5:C6)
+= A8 Grand Varp
+= C8 =SUBTOTAL(11,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case two columns totalled
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 2,3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Count
+= B4 =SUBTOTAL(3,B2:B3)
+= C4 =SUBTOTAL(3,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Count
+= B7 =SUBTOTAL(3,B5:B6)
+= C7 =SUBTOTAL(3,C5:C6)
+= A8 Grand Count
+= B8 =SUBTOTAL(3,B2:B6)
+= C8 =SUBTOTAL(3,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case page breaks
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+breaks 5 9
+
+case page breaks above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Total
+= C2 =SUBTOTAL(9,C4:C8)
+= A3 East Total
+= C3 =SUBTOTAL(9,C4:C5)
+= A4 East
+= B4 a
+= C4 1
+= A5 East
+= B5 b
+= C5 2
+= A6 West Total
+= C6 =SUBTOTAL(9,C7:C8)
+= A7 West
+= B7 a
+= C7 3
+= A8 West
+= B8 c
+= C8 4
+rows 3:1 4:2 5:2 6:1 7:2 8:2
+breaks 6
+
+case nested by item
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4157 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C4)
+= A7 West
+= B7 a
+= C7 3
+= B8 a Total
+= C8 =SUBTOTAL(9,C7:C7)
+= A9 West
+= B9 c
+= C9 4
+= B10 c Total
+= C10 =SUBTOTAL(9,C9:C9)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C9)
+= A12 Grand Total
+= C12 =SUBTOTAL(9,C2:C9)
+rows 2:3 3:2 4:3 5:2 6:1 7:3 8:2 9:3 10:2 11:1
+
+case nested same column other function
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4112 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Count
+= C4 =SUBTOTAL(3,C2:C3)
+= A5 East Total
+= C5 =SUBTOTAL(9,C2:C3)
+= A6 West
+= B6 a
+= C6 3
+= A7 West
+= B7 c
+= C7 4
+= A8 West Count
+= C8 =SUBTOTAL(3,C6:C7)
+= A9 West Total
+= C9 =SUBTOTAL(9,C6:C7)
+= A10 Grand Count
+= C10 =SUBTOTAL(3,C2:C7)
+= A11 Grand Total
+= C11 =SUBTOTAL(9,C2:C7)
+rows 2:3 3:3 4:2 5:1 6:3 7:3 8:2 9:1
+
+case replace
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4106 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Average
+= C4 =SUBTOTAL(1,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Average
+= C7 =SUBTOTAL(1,C5:C6)
+= A8 Grand Average
+= C8 =SUBTOTAL(1,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case replace from one cell
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 2 -4136 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Max
+= C3 =SUBTOTAL(4,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Max
+= C5 =SUBTOTAL(4,C4:C4)
+= A6 West
+= B6 a
+= C6 3
+= B7 a Max
+= C7 =SUBTOTAL(4,C6:C6)
+= A8 West
+= B8 c
+= C8 4
+= B9 c Max
+= C9 =SUBTOTAL(4,C8:C8)
+= B10 Grand Max
+= C10 =SUBTOTAL(4,C2:C8)
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case remove nested
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4157 3 false false 1
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case group by second column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 West
+= B6 a
+= C6 3
+= B7 a Total
+= C7 =SUBTOTAL(9,C6:C6)
+= A8 West
+= B8 c
+= C8 4
+= B9 c Total
+= C9 =SUBTOTAL(9,C8:C8)
+= B10 Grand Total
+= C10 =SUBTOTAL(9,C2:C8)
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case group by last column, total first
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 3 -4112 1 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 =SUBTOTAL(3,A2:A2)
+= C3 1 Count
+= A4 East
+= B4 b
+= C4 2
+= A5 =SUBTOTAL(3,A4:A4)
+= C5 2 Count
+= A6 West
+= B6 a
+= C6 3
+= A7 =SUBTOTAL(3,A6:A6)
+= C7 3 Count
+= A8 West
+= B8 c
+= C8 4
+= A9 =SUBTOTAL(3,A8:A8)
+= C9 4 Count
+= A10 =SUBTOTAL(3,A2:A8)
+= C10 Grand Count
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case group column totalled
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 1 true false 1
+= B1 Region
+= C1 Item
+= D1 Amount
+= B2 East
+= C2 a
+= D2 1
+= B3 East
+= C3 b
+= D3 2
+= A4 East Count
+= B4 =SUBTOTAL(3,B2:B3)
+= B5 West
+= C5 a
+= D5 3
+= B6 West
+= C6 c
+= D6 4
+= A7 West Count
+= B7 =SUBTOTAL(3,B5:B6)
+= A8 Grand Count
+= B8 =SUBTOTAL(3,B2:B6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case first column totalled, grouped by second
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4112 1 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 =SUBTOTAL(3,A2:A2)
+= B3 a Count
+= A4 East
+= B4 b
+= C4 2
+= A5 =SUBTOTAL(3,A4:A4)
+= B5 b Count
+= A6 West
+= B6 a
+= C6 3
+= A7 =SUBTOTAL(3,A6:A6)
+= B7 a Count
+= A8 West
+= B8 c
+= C8 4
+= A9 =SUBTOTAL(3,A8:A8)
+= B9 c Count
+= A10 =SUBTOTAL(3,A2:A8)
+= B10 Grand Count
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case from one cell
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do B3 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case letter case does not change the group
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 east
+set B4 a
+set C4 3
+set A5 East
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 east
+= B4 a
+= C4 3
+= A5 East
+= B5 c
+= C5 4
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C5)
+= A7 Grand Total
+= C7 =SUBTOTAL(9,C2:C5)
+rows 2:2 3:2 4:2 5:2 6:1
+
+case a group that comes back
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 East
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West Total
+= C6 =SUBTOTAL(9,C5:C5)
+= A7 East
+= B7 c
+= C7 4
+= A8 East Total
+= C8 =SUBTOTAL(9,C7:C7)
+= A9 Grand Total
+= C9 =SUBTOTAL(9,C2:C7)
+rows 2:2 3:2 4:1 5:2 6:1 7:2 8:1
+
+case an empty cell in the group column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East Total
+= C3 =SUBTOTAL(9,C2:C2)
+= B4 b
+= C4 2
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:1 4:1 5:2 6:2 7:1
+
+case numbers in the group column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 1
+set B2 a
+set C2 1
+set A3 1
+set B3 b
+set C3 2
+set A4 2
+set B4 a
+set C4 3
+set A5 2
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 1
+= B2 a
+= C2 1
+= A3 1
+= B3 b
+= C3 2
+= A4 1 Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 2
+= B5 a
+= C5 3
+= A6 2
+= B6 c
+= C6 4
+= A7 2 Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case data below the list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+set A7 below
+set C7 9
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+= A10 below
+= C10 9
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case data beside the list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+set E2 beside
+set E5 x
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= E2 beside
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= E6 x
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case list not at the top left
+set C3 Region
+set D3 Item
+set E3 Amount
+set C4 East
+set D4 a
+set E4 1
+set C5 East
+set D5 b
+set E5 2
+set C6 West
+set D6 a
+set E6 3
+set C7 West
+set D7 c
+set E7 4
+do C3:E7 Subtotal 1 -4157 3 true false 1
+= C3 Region
+= D3 Item
+= E3 Amount
+= C4 East
+= D4 a
+= E4 1
+= C5 East
+= D5 b
+= E5 2
+= C6 East Total
+= E6 =SUBTOTAL(9,E4:E5)
+= C7 West
+= D7 a
+= E7 3
+= C8 West
+= D8 c
+= E8 4
+= C9 West Total
+= E9 =SUBTOTAL(9,E7:E8)
+= C10 Grand Total
+= E10 =SUBTOTAL(9,E4:E8)
+rows 4:2 5:2 6:1 7:2 8:2 9:1
+
+case one group
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 East
+set B4 a
+set C4 3
+set A5 East
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East
+= B4 a
+= C4 3
+= A5 East
+= B5 c
+= C5 4
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C5)
+= A7 Grand Total
+= C7 =SUBTOTAL(9,C2:C5)
+rows 2:2 3:2 4:2 5:2 6:1
+
+case header only
+set A1 Region
+set B1 Item
+set C1 Amount
+do A1:C1 Subtotal 1 -4157 3 true false 1
+error This can't be applied to the selected range. Select a single cell in a range and try again.
+= A1 Region
+= B1 Item
+= C1 Amount
+
+case text in the totalled column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 two
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 two
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case formulas in the list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 =C2*2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 =C2*2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case three levels of replace false
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4112 3 false false 1
+do A1:C11 Subtotal 1 -4136 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Max
+= C4 =SUBTOTAL(4,C2:C3)
+= A5 East Count
+= C5 =SUBTOTAL(3,C2:C3)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C3)
+= A7 West
+= B7 a
+= C7 3
+= A8 West
+= B8 c
+= C8 4
+= A9 West Max
+= C9 =SUBTOTAL(4,C7:C8)
+= A10 West Count
+= C10 =SUBTOTAL(3,C7:C8)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C8)
+= A12 Grand Max
+= C12 =SUBTOTAL(4,C2:C8)
+= A13 Grand Count
+= C13 =SUBTOTAL(3,C2:C8)
+= A14 Grand Total
+= C14 =SUBTOTAL(9,C2:C8)
+rows 2:4 3:4 4:3 5:2 6:1 7:4 8:4 9:3 10:2 11:1
+
+case nested above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 0
+do A1:C8 Subtotal 2 -4157 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Total
+= C2 =SUBTOTAL(9,C5:C12)
+= A3 East Total
+= C3 =SUBTOTAL(9,C5:C7)
+= B4 a Total
+= C4 =SUBTOTAL(9,C5:C5)
+= A5 East
+= B5 a
+= C5 1
+= B6 b Total
+= C6 =SUBTOTAL(9,C7:C7)
+= A7 East
+= B7 b
+= C7 2
+= A8 West Total
+= C8 =SUBTOTAL(9,C10:C12)
+= B9 a Total
+= C9 =SUBTOTAL(9,C10:C10)
+= A10 West
+= B10 a
+= C10 3
+= B11 c Total
+= C11 =SUBTOTAL(9,C12:C12)
+= A12 West
+= B12 c
+= C12 4
+rows 3:1 4:2 5:3 6:2 7:3 8:1 9:2 10:3 11:2 12:3
+
+case no header guess
+set A1 1
+set B1 2
+set A2 1
+set B2 3
+set A3 2
+set B3 4
+do A1:B3 Subtotal 1 -4157 2 true false 1
+= A1 1
+= B1 2
+= A2 1
+= B2 3
+= A3 1 Total
+= B3 =SUBTOTAL(9,B2:B2)
+= A4 2
+= B4 4
+= A5 2 Total
+= B5 =SUBTOTAL(9,B4:B4)
+= A6 Grand Total
+= B6 =SUBTOTAL(9,B2:B4)
+rows 2:2 3:1 4:2 5:1
+
+case group 2 totals 2
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4112 2 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 a Count
+= B3 =SUBTOTAL(3,B2:B2)
+= A4 East
+= B4 b
+= C4 2
+= A5 b Count
+= B5 =SUBTOTAL(3,B4:B4)
+= A6 West
+= B6 a
+= C6 3
+= A7 a Count
+= B7 =SUBTOTAL(3,B6:B6)
+= A8 West
+= B8 c
+= C8 4
+= A9 c Count
+= B9 =SUBTOTAL(3,B8:B8)
+= A10 Grand Count
+= B10 =SUBTOTAL(3,B2:B8)
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case group 2 totals 1,2
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4112 1,2 true false 1
+= B1 Region
+= C1 Item
+= D1 Amount
+= B2 East
+= C2 a
+= D2 1
+= A3 a Count
+= B3 =SUBTOTAL(3,B2:B2)
+= C3 =SUBTOTAL(3,C2:C2)
+= B4 East
+= C4 b
+= D4 2
+= A5 b Count
+= B5 =SUBTOTAL(3,B4:B4)
+= C5 =SUBTOTAL(3,C4:C4)
+= B6 West
+= C6 a
+= D6 3
+= A7 a Count
+= B7 =SUBTOTAL(3,B6:B6)
+= C7 =SUBTOTAL(3,C6:C6)
+= B8 West
+= C8 c
+= D8 4
+= A9 c Count
+= B9 =SUBTOTAL(3,B8:B8)
+= C9 =SUBTOTAL(3,C8:C8)
+= A10 Grand Count
+= B10 =SUBTOTAL(3,B2:B8)
+= C10 =SUBTOTAL(3,C2:C8)
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case group 3 totals 3
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 3 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 1 Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 2 Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 West
+= B6 a
+= C6 3
+= B7 3 Total
+= C7 =SUBTOTAL(9,C6:C6)
+= A8 West
+= B8 c
+= C8 4
+= B9 4 Total
+= C9 =SUBTOTAL(9,C8:C8)
+= B10 Grand Total
+= C10 =SUBTOTAL(9,C2:C8)
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case group 1 totals 1 then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 1 true false 1
+do B1 RemoveSubtotal
+= B1 Region
+= C1 Item
+= D1 Amount
+= B2 East
+= C2 a
+= D2 1
+= B3 East
+= C3 b
+= D3 2
+= B4 West
+= C4 a
+= D4 3
+= B5 West
+= C5 c
+= D5 4
+
+case group 1 totals 1,2,3
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 1,2,3 true false 1
+= B1 Region
+= C1 Item
+= D1 Amount
+= B2 East
+= C2 a
+= D2 1
+= B3 East
+= C3 b
+= D3 2
+= A4 East Count
+= B4 =SUBTOTAL(3,B2:B3)
+= C4 =SUBTOTAL(3,C2:C3)
+= D4 =SUBTOTAL(3,D2:D3)
+= B5 West
+= C5 a
+= D5 3
+= B6 West
+= C6 c
+= D6 4
+= A7 West Count
+= B7 =SUBTOTAL(3,B5:B6)
+= C7 =SUBTOTAL(3,C5:C6)
+= D7 =SUBTOTAL(3,D5:D6)
+= A8 Grand Count
+= B8 =SUBTOTAL(3,B2:B6)
+= C8 =SUBTOTAL(3,C2:C6)
+= D8 =SUBTOTAL(3,D2:D6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case user group then subtotal
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 2:3 Group
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case hand-made subtotal row is taken for one
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 =SUBTOTAL(9,C2:C4)
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West Total
+= C6 =SUBTOTAL(9,C5:C5)
+= A7 Grand Total
+= C7 =SUBTOTAL(9,C2:C5)
+rows 2:2 3:2 4:1 5:2 6:1
+
+case sum formula row is data
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 =SUM(C2:C4)
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 =SUM(C2:C5)
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case nested with page breaks
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+do A1:C8 Subtotal 2 -4157 3 false true 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C4)
+= A7 West
+= B7 a
+= C7 3
+= B8 a Total
+= C8 =SUBTOTAL(9,C7:C7)
+= A9 West
+= B9 c
+= C9 4
+= B10 c Total
+= C10 =SUBTOTAL(9,C9:C9)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C9)
+= A12 Grand Total
+= C12 =SUBTOTAL(9,C2:C9)
+rows 2:3 3:2 4:3 5:2 6:1 7:3 8:2 9:3 10:2 11:1
+breaks 4 6 7 9 13
+
+case remove on plain list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case blank first group
+set A1 Region
+set B1 Item
+set C1 Amount
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C3:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:1 3:2 4:1 5:2 6:2 7:1
+
+case blank group in the middle of same
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set B3 b
+set C3 2
+set A4 East
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East Total
+= C3 =SUBTOTAL(9,C2:C2)
+= B4 b
+= C4 2
+= A5 East
+= B5 a
+= C5 3
+= A6 East Total
+= C6 =SUBTOTAL(9,C5:C5)
+= A7 West
+= B7 c
+= C7 4
+= A8 West Total
+= C8 =SUBTOTAL(9,C7:C7)
+= A9 Grand Total
+= C9 =SUBTOTAL(9,C2:C7)
+rows 2:2 3:1 4:1 5:2 6:1 7:2 8:1
+
+case trailing space
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East 
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East 
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case number and text same
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 1
+set B2 a
+set C2 1
+set A3 '1
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 1
+= B2 a
+= C2 1
+= A3 1
+= B3 b
+= C3 2
+= A4 1 Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case replace keeps user outline
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 10:12 Group
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4106 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Average
+= C4 =SUBTOTAL(1,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Average
+= C7 =SUBTOTAL(1,C5:C6)
+= A8 Grand Average
+= C8 =SUBTOTAL(1,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1 13:1 14:1 15:1
+
+case remove keeps outside outline
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 10:12 Group
+do E:F Group
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+rows 10:1 11:1 12:1
+
+case breaks then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case breaks then replace without
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+do A1 Subtotal 2 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 West
+= B6 a
+= C6 3
+= B7 a Total
+= C7 =SUBTOTAL(9,C6:C6)
+= A8 West
+= B8 c
+= C8 4
+= B9 c Total
+= C9 =SUBTOTAL(9,C8:C8)
+= B10 Grand Total
+= C10 =SUBTOTAL(9,C2:C8)
+rows 2:2 3:1 4:2 5:1 6:2 7:1 8:2 9:1
+
+case user break then subtotal replace
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A3 PageBreak
+do A1:C5 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+breaks 3
+
+case above nested other function
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 0
+do A1:C8 Subtotal 1 -4112 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Count
+= C2 =SUBTOTAL(3,C6:C11)
+= A3 Grand Total
+= C3 =SUBTOTAL(9,C6:C11)
+= A4 East Count
+= C4 =SUBTOTAL(3,C6:C7)
+= A5 East Total
+= C5 =SUBTOTAL(9,C6:C7)
+= A6 East
+= B6 a
+= C6 1
+= A7 East
+= B7 b
+= C7 2
+= A8 West Count
+= C8 =SUBTOTAL(3,C10:C11)
+= A9 West Total
+= C9 =SUBTOTAL(9,C10:C11)
+= A10 West
+= B10 a
+= C10 3
+= A11 West
+= B11 c
+= C11 4
+rows 4:1 5:1 6:2 7:2 8:1 9:1 10:2 11:2
+
+case below then nested above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4112 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Count
+= C3 =SUBTOTAL(3,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Count
+= C5 =SUBTOTAL(3,C4:C4)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C4)
+= A7 West
+= B7 a
+= C7 3
+= B8 a Count
+= C8 =SUBTOTAL(3,C7:C7)
+= A9 West
+= B9 c
+= C9 4
+= B10 c Count
+= C10 =SUBTOTAL(3,C9:C9)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C9)
+= B12 Grand Count
+= C12 =SUBTOTAL(3,C2:C9)
+= A13 Grand Total
+= C13 =SUBTOTAL(9,C2:C9)
+rows 2:3 3:2 4:3 5:2 6:1 7:3 8:2 9:3 10:2 11:1
+
+case cleared outline then nested same fn
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 ClearOutline
+do A1:C8 Subtotal 2 -4157 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C4)
+= A7 West
+= B7 a
+= C7 3
+= B8 a Total
+= C8 =SUBTOTAL(9,C7:C7)
+= A9 West
+= B9 c
+= C9 4
+= B10 c Total
+= C10 =SUBTOTAL(9,C9:C9)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C9)
+= A12 Grand Total
+= C12 =SUBTOTAL(9,C2:C9)
+= B13 Grand Total
+= C13 =SUBTOTAL(9,C2:C9)
+rows 2:2 3:1 4:2 5:1 6:1 7:2 8:1 9:2 10:1
+
+case nested different totals column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4157 2 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 a Total
+= B3 =SUBTOTAL(9,B2:B2)
+= A4 East
+= B4 b
+= C4 2
+= A5 b Total
+= B5 =SUBTOTAL(9,B4:B4)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C4)
+= A7 West
+= B7 a
+= C7 3
+= A8 a Total
+= B8 =SUBTOTAL(9,B7:B7)
+= A9 West
+= B9 c
+= C9 4
+= A10 c Total
+= B10 =SUBTOTAL(9,B9:B9)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C9)
+= A12 Grand Total
+= B12 =SUBTOTAL(9,B2:B9)
+= A13 Grand Total
+= C13 =SUBTOTAL(9,C2:C9)
+rows 2:3 3:2 4:3 5:2 6:1 7:3 8:2 9:3 10:2 11:1
+
+case fresh replace false
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case user break then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A3 PageBreak
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+breaks 3
+
+case cols group outside then subtotal
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do E:F Group
+do A1 Subtotal 1 -4157 3 true false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 West
+= B5 a
+= C5 3
+= A6 West
+= B6 c
+= C6 4
+= A7 West Total
+= C7 =SUBTOTAL(9,C5:C6)
+= A8 Grand Total
+= C8 =SUBTOTAL(9,C2:C6)
+rows 2:2 3:2 4:1 5:2 6:2 7:1
+
+case cols group outside then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do E:F Group
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case cols group inside then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do B:B Group
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case cols group, remove on plain list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do E:F Group
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case rows group, remove on plain list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 2:3 Group
+do A1 RemoveSubtotal
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 West
+= B4 a
+= C4 3
+= A5 West
+= B5 c
+= C5 4
+
+case inner then outer, other function
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 2 -4157 3 true false 1
+do A1 Subtotal 1 -4112 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East Count
+= C3 =SUBTOTAL(3,C2:C2)
+= B4 a Total
+= C4 =SUBTOTAL(9,C2:C2)
+= A5 East
+= B5 b
+= C5 2
+= A6 East Count
+= C6 =SUBTOTAL(3,C5:C5)
+= B7 b Total
+= C7 =SUBTOTAL(9,C5:C5)
+= A8 West
+= B8 a
+= C8 3
+= A9 West Count
+= C9 =SUBTOTAL(3,C8:C8)
+= B10 a Total
+= C10 =SUBTOTAL(9,C8:C8)
+= A11 West
+= B11 c
+= C11 4
+= A12 West Count
+= C12 =SUBTOTAL(3,C11:C11)
+= B13 c Total
+= C13 =SUBTOTAL(9,C11:C11)
+= A14 Grand Count
+= C14 =SUBTOTAL(3,C2:C11)
+= B15 Grand Total
+= C15 =SUBTOTAL(9,C2:C11)
+rows 2:3 3:2 4:1 5:3 6:2 7:1 8:3 9:2 10:1 11:3 12:2 13:1
+
+case inner then outer, whole range
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 2 -4157 3 true false 1
+do A1:C10 Subtotal 1 -4157 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East Total
+= C3 =SUBTOTAL(9,C2:C2)
+= B4 a Total
+= C4 =SUBTOTAL(9,C2:C2)
+= A5 East
+= B5 b
+= C5 2
+= A6 East Total
+= C6 =SUBTOTAL(9,C5:C5)
+= B7 b Total
+= C7 =SUBTOTAL(9,C5:C5)
+= A8 West
+= B8 a
+= C8 3
+= A9 West Total
+= C9 =SUBTOTAL(9,C8:C8)
+= B10 a Total
+= C10 =SUBTOTAL(9,C8:C8)
+= A11 West
+= B11 c
+= C11 4
+= A12 West Total
+= C12 =SUBTOTAL(9,C11:C11)
+= B13 c Total
+= C13 =SUBTOTAL(9,C11:C11)
+= B14 Grand Total
+= C14 =SUBTOTAL(9,C2:C11)
+rows 2:3 3:2 4:1 5:3 6:2 7:1 8:3 9:2 10:1 11:3 12:2 13:1
+
+case outer then inner, one cell
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 2 -4157 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Total
+= C3 =SUBTOTAL(9,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Total
+= C5 =SUBTOTAL(9,C4:C4)
+= A6 East Total
+= C6 =SUBTOTAL(9,C2:C4)
+= A7 West
+= B7 a
+= C7 3
+= B8 a Total
+= C8 =SUBTOTAL(9,C7:C7)
+= A9 West
+= B9 c
+= C9 4
+= B10 c Total
+= C10 =SUBTOTAL(9,C9:C9)
+= A11 West Total
+= C11 =SUBTOTAL(9,C7:C9)
+= A12 Grand Total
+= C12 =SUBTOTAL(9,C2:C9)
+rows 2:3 3:2 4:3 5:2 6:1 7:3 8:2 9:3 10:2 11:1
+
+case same thing twice
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 1 -4157 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= A3 East
+= B3 b
+= C3 2
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C3)
+= A5 East Total
+= C5 =SUBTOTAL(9,C2:C3)
+= A6 West
+= B6 a
+= C6 3
+= A7 West
+= B7 c
+= C7 4
+= A8 West Total
+= C8 =SUBTOTAL(9,C6:C7)
+= A9 West Total
+= C9 =SUBTOTAL(9,C6:C7)
+= A10 Grand Total
+= C10 =SUBTOTAL(9,C2:C7)
+rows 2:3 3:3 4:2 5:1 6:3 7:3 8:2 9:1
+
+case above other function, whole range
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 0
+do A1:C8 Subtotal 1 -4112 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Count
+= C2 =SUBTOTAL(3,C6:C11)
+= A3 Grand Total
+= C3 =SUBTOTAL(9,C6:C11)
+= A4 East Count
+= C4 =SUBTOTAL(3,C6:C7)
+= A5 East Total
+= C5 =SUBTOTAL(9,C6:C7)
+= A6 East
+= B6 a
+= C6 1
+= A7 East
+= B7 b
+= C7 2
+= A8 West Count
+= C8 =SUBTOTAL(3,C10:C11)
+= A9 West Total
+= C9 =SUBTOTAL(9,C10:C11)
+= A10 West
+= B10 a
+= C10 3
+= A11 West
+= B11 c
+= C11 4
+rows 4:1 5:1 6:2 7:2 8:1 9:1 10:2 11:2
+
+case above other function, then inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 0
+do A1 Subtotal 1 -4112 3 false false 0
+do A1 Subtotal 2 -4136 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Count
+= C2 =SUBTOTAL(3,C7:C15)
+= A3 Grand Total
+= C3 =SUBTOTAL(9,C7:C15)
+= A4 East Count
+= C4 =SUBTOTAL(3,C7:C9)
+= A5 East Total
+= C5 =SUBTOTAL(9,C7:C9)
+= B6 a Max
+= C6 =SUBTOTAL(4,C7:C7)
+= A7 East
+= B7 a
+= C7 1
+= B8 b Max
+= C8 =SUBTOTAL(4,C9:C9)
+= A9 East
+= B9 b
+= C9 2
+= A10 West Count
+= C10 =SUBTOTAL(3,C13:C15)
+= A11 West Total
+= C11 =SUBTOTAL(9,C13:C15)
+= B12 a Max
+= C12 =SUBTOTAL(4,C13:C13)
+= A13 West
+= B13 a
+= C13 3
+= B14 c Max
+= C14 =SUBTOTAL(4,C15:C15)
+= A15 West
+= B15 c
+= C15 4
+rows 4:1 5:1 6:2 7:3 8:2 9:3 10:1 11:1 12:2 13:3 14:2 15:3
+
+case above, inner then outer
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 2 -4157 3 true false 0
+do A1 Subtotal 1 -4112 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 Grand Count
+= C2 =SUBTOTAL(3,C6:C15)
+= B3 Grand Total
+= C3 =SUBTOTAL(9,C6:C15)
+= A4 East Count
+= C4 =SUBTOTAL(3,C6:C6)
+= B5 a Total
+= C5 =SUBTOTAL(9,C6:C6)
+= A6 East
+= B6 a
+= C6 1
+= A7 East Count
+= C7 =SUBTOTAL(3,C9:C9)
+= B8 b Total
+= C8 =SUBTOTAL(9,C9:C9)
+= A9 East
+= B9 b
+= C9 2
+= A10 West Count
+= C10 =SUBTOTAL(3,C12:C12)
+= B11 a Total
+= C11 =SUBTOTAL(9,C12:C12)
+= A12 West
+= B12 a
+= C12 3
+= A13 West Count
+= C13 =SUBTOTAL(3,C15:C15)
+= B14 c Total
+= C14 =SUBTOTAL(9,C15:C15)
+= A15 West
+= B15 c
+= C15 4
+rows 4:1 5:1 6:2 7:1 8:1 9:2 10:1 11:1 12:2 13:1 14:1 15:2
+
+case outer, outer again, inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 1 -4112 3 false false 1
+do A1 Subtotal 2 -4136 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Max
+= C3 =SUBTOTAL(4,C2:C2)
+= A4 East
+= B4 b
+= C4 2
+= B5 b Max
+= C5 =SUBTOTAL(4,C4:C4)
+= A6 East Count
+= C6 =SUBTOTAL(3,C2:C4)
+= A7 East Total
+= C7 =SUBTOTAL(9,C2:C4)
+= A8 West
+= B8 a
+= C8 3
+= B9 a Max
+= C9 =SUBTOTAL(4,C8:C8)
+= A10 West
+= B10 c
+= C10 4
+= B11 c Max
+= C11 =SUBTOTAL(4,C10:C10)
+= A12 West Count
+= C12 =SUBTOTAL(3,C8:C10)
+= A13 West Total
+= C13 =SUBTOTAL(9,C8:C10)
+= B14 Grand Max
+= C14 =SUBTOTAL(4,C2:C10)
+= A15 Grand Count
+= C15 =SUBTOTAL(3,C2:C10)
+= A16 Grand Total
+= C16 =SUBTOTAL(9,C2:C10)
+rows 2:4 3:3 4:4 5:3 6:2 7:1 8:4 9:3 10:4 11:3 12:2 13:1
+
+case above, all groups of one item, then inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 West
+set B3 b
+set C3 2
+set A4 North
+set B4 c
+set C4 3
+do A1 Subtotal 1 -4157 3 true false 0
+do A1 Subtotal 2 -4136 3 false false 0
+= A1 Region
+= B1 Item
+= C1 Amount
+= B2 Grand Max
+= C2 =SUBTOTAL(4,C6:C12)
+= A3 Grand Total
+= C3 =SUBTOTAL(9,C6:C12)
+= B4 a Max
+= C4 =SUBTOTAL(4,C6:C6)
+= A5 East Total
+= C5 =SUBTOTAL(9,C6:C6)
+= A6 East
+= B6 a
+= C6 1
+= B7 b Max
+= C7 =SUBTOTAL(4,C9:C9)
+= A8 West Total
+= C8 =SUBTOTAL(9,C9:C9)
+= A9 West
+= B9 b
+= C9 2
+= B10 c Max
+= C10 =SUBTOTAL(4,C12:C12)
+= A11 North Total
+= C11 =SUBTOTAL(9,C12:C12)
+= A12 North
+= B12 c
+= C12 3
+rows 4:1 5:1 6:2 7:1 8:1 9:2 10:1 11:1 12:2
+
+case below, some groups of one item, then inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 West
+set B3 a
+set C3 2
+set A4 West
+set B4 b
+set C4 3
+set A5 North
+set B5 c
+set C5 4
+set A6 North
+set B6 c
+set C6 5
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 2 -4136 3 false false 1
+= A1 Region
+= B1 Item
+= C1 Amount
+= A2 East
+= B2 a
+= C2 1
+= B3 a Max
+= C3 =SUBTOTAL(4,C2:C2)
+= A4 East Total
+= C4 =SUBTOTAL(9,C2:C2)
+= A5 West
+= B5 a
+= C5 2
+= B6 a Max
+= C6 =SUBTOTAL(4,C5:C5)
+= A7 West
+= B7 b
+= C7 3
+= B8 b Max
+= C8 =SUBTOTAL(4,C7:C7)
+= A9 West Total
+= C9 =SUBTOTAL(9,C5:C7)
+= A10 North
+= B10 c
+= C10 4
+= A11 North
+= B11 c
+= C11 5
+= B12 c Max
+= C12 =SUBTOTAL(4,C10:C11)
+= A13 North Total
+= C13 =SUBTOTAL(9,C10:C11)
+= B14 Grand Max
+= C14 =SUBTOTAL(4,C2:C11)
+= A15 Grand Total
+= C15 =SUBTOTAL(9,C2:C11)
+rows 2:3 3:2 4:1 5:3 6:2 7:3 8:2 9:1 10:3 11:3 12:2 13:1

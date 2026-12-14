@@ -1,0 +1,1466 @@
+case sum of one column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case summary above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 0
+
+case function count
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 3 true false 1
+
+case function average
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4106 3 true false 1
+
+case function max
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4136 3 true false 1
+
+case function min
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4139 3 true false 1
+
+case function product
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4149 3 true false 1
+
+case function countnums
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4113 3 true false 1
+
+case function stdev
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4155 3 true false 1
+
+case function stdevp
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4156 3 true false 1
+
+case function var
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4164 3 true false 1
+
+case function varp
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4165 3 true false 1
+
+case two columns totalled
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 2,3 true false 1
+
+case page breaks
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+
+case page breaks above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 0
+
+case nested by item
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4157 3 false false 1
+
+case nested same column other function
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4112 3 false false 1
+
+case replace
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4106 3 true false 1
+
+case replace from one cell
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 2 -4136 3 true false 1
+
+case remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 RemoveSubtotal
+
+case remove nested
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4157 3 false false 1
+do A1 RemoveSubtotal
+
+case group by second column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4157 3 true false 1
+
+case group by last column, total first
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 3 -4112 1 true false 1
+
+case group column totalled
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 1 true false 1
+
+case first column totalled, grouped by second
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4112 1 true false 1
+
+case from one cell
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do B3 Subtotal 1 -4157 3 true false 1
+
+case letter case does not change the group
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 east
+set B4 a
+set C4 3
+set A5 East
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case a group that comes back
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 East
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case an empty cell in the group column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case numbers in the group column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 1
+set B2 a
+set C2 1
+set A3 1
+set B3 b
+set C3 2
+set A4 2
+set B4 a
+set C4 3
+set A5 2
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case data below the list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+set A7 below
+set C7 9
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case data beside the list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+set E2 beside
+set E5 x
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case list not at the top left
+set C3 Region
+set D3 Item
+set E3 Amount
+set C4 East
+set D4 a
+set E4 1
+set C5 East
+set D5 b
+set E5 2
+set C6 West
+set D6 a
+set E6 3
+set C7 West
+set D7 c
+set E7 4
+do C3:E7 Subtotal 1 -4157 3 true false 1
+
+case one group
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 East
+set B4 a
+set C4 3
+set A5 East
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case header only
+set A1 Region
+set B1 Item
+set C1 Amount
+do A1:C1 Subtotal 1 -4157 3 true false 1
+
+case text in the totalled column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 two
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case formulas in the list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 =C2*2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case three levels of replace false
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4112 3 false false 1
+do A1:C11 Subtotal 1 -4136 3 false false 1
+
+case nested above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 0
+do A1:C8 Subtotal 2 -4157 3 false false 0
+
+case no header guess
+set A1 1
+set B1 2
+set A2 1
+set B2 3
+set A3 2
+set B3 4
+do A1:B3 Subtotal 1 -4157 2 true false 1
+
+case group 2 totals 2
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4112 2 true false 1
+
+case group 2 totals 1,2
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 2 -4112 1,2 true false 1
+
+case group 3 totals 3
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 3 -4157 3 true false 1
+
+case group 1 totals 1 then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 1 true false 1
+do B1 RemoveSubtotal
+
+case group 1 totals 1,2,3
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4112 1,2,3 true false 1
+
+case user group then subtotal
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 2:3 Group
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case hand-made subtotal row is taken for one
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 =SUBTOTAL(9,C2:C4)
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case sum formula row is data
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 =SUM(C2:C4)
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case nested with page breaks
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+do A1:C8 Subtotal 2 -4157 3 false true 1
+
+case remove on plain list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 RemoveSubtotal
+
+case blank first group
+set A1 Region
+set B1 Item
+set C1 Amount
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case blank group in the middle of same
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set B3 b
+set C3 2
+set A4 East
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case trailing space
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East 
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case number and text same
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 1
+set B2 a
+set C2 1
+set A3 '1
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case replace keeps user outline
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 10:12 Group
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 1 -4106 3 true false 1
+
+case remove keeps outside outline
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 10:12 Group
+do E:F Group
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 RemoveSubtotal
+
+case breaks then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+do A1 RemoveSubtotal
+
+case breaks then replace without
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true true 1
+do A1 Subtotal 2 -4157 3 true false 1
+
+case user break then subtotal replace
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A3 PageBreak
+do A1:C5 Subtotal 1 -4157 3 true false 1
+
+case above nested other function
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 0
+do A1:C8 Subtotal 1 -4112 3 false false 0
+
+case below then nested above
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4112 3 false false 0
+
+case cleared outline then nested same fn
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 ClearOutline
+do A1:C8 Subtotal 2 -4157 3 false false 1
+
+case nested different totals column
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1:C8 Subtotal 2 -4157 2 false false 1
+
+case fresh replace false
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1:C5 Subtotal 1 -4157 3 false false 1
+
+case user break then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A3 PageBreak
+do A1:C5 Subtotal 1 -4157 3 true false 1
+do A1 RemoveSubtotal
+
+case cols group outside then subtotal
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do E:F Group
+do A1 Subtotal 1 -4157 3 true false 1
+
+case cols group outside then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do E:F Group
+do A1 RemoveSubtotal
+
+case cols group inside then remove
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do B:B Group
+do A1 RemoveSubtotal
+
+case cols group, remove on plain list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do E:F Group
+do A1 RemoveSubtotal
+
+case rows group, remove on plain list
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do 2:3 Group
+do A1 RemoveSubtotal
+
+case inner then outer, other function
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 2 -4157 3 true false 1
+do A1 Subtotal 1 -4112 3 false false 1
+
+case inner then outer, whole range
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 2 -4157 3 true false 1
+do A1:C10 Subtotal 1 -4157 3 false false 1
+
+case outer then inner, one cell
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 2 -4157 3 false false 1
+
+case same thing twice
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 1 -4157 3 false false 1
+
+case above other function, whole range
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 0
+do A1:C8 Subtotal 1 -4112 3 false false 0
+
+case above other function, then inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 0
+do A1 Subtotal 1 -4112 3 false false 0
+do A1 Subtotal 2 -4136 3 false false 0
+
+case above, inner then outer
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 2 -4157 3 true false 0
+do A1 Subtotal 1 -4112 3 false false 0
+
+case outer, outer again, inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 East
+set B3 b
+set C3 2
+set A4 West
+set B4 a
+set C4 3
+set A5 West
+set B5 c
+set C5 4
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 1 -4112 3 false false 1
+do A1 Subtotal 2 -4136 3 false false 1
+
+case above, all groups of one item, then inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 West
+set B3 b
+set C3 2
+set A4 North
+set B4 c
+set C4 3
+do A1 Subtotal 1 -4157 3 true false 0
+do A1 Subtotal 2 -4136 3 false false 0
+
+case below, some groups of one item, then inner
+set A1 Region
+set B1 Item
+set C1 Amount
+set A2 East
+set B2 a
+set C2 1
+set A3 West
+set B3 a
+set C3 2
+set A4 West
+set B4 b
+set C4 3
+set A5 North
+set B5 c
+set C5 4
+set A6 North
+set B6 c
+set C6 5
+do A1 Subtotal 1 -4157 3 true false 1
+do A1 Subtotal 2 -4136 3 false false 1

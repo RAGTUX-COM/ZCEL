@@ -17,6 +17,7 @@ use crate::{CellStyle, ConditionalRule, DefaultColWidth, StylePatch};
 mod protection;
 mod rich;
 mod styles;
+mod subtotal;
 mod table_edit;
 mod table_presets;
 mod table_styles;
@@ -106,6 +107,7 @@ pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
     SparklineRangeError, SparklineSnapshot, Sparklines, layout as sparkline_layout,
 };
+pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
     TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
