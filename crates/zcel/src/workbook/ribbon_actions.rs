@@ -150,6 +150,11 @@ pub fn recent_functions_menu() -> Vec<MenuItem> {
     super::function_dialogs::recent_menu()
 }
 
+/// The What-If Analysis button's list.
+pub fn what_if_menu() -> Vec<MenuItem> {
+    super::what_if::menu_items()
+}
+
 pub fn conditional_menu() -> Vec<MenuItem> {
     submenu(super::conditional::menu_items(), "Conditional Formatting")
 }

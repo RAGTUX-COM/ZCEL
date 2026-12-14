@@ -6018,13 +6018,16 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   records only, and the names Excel defines. Done when
   `Range.AdvancedFilter` hides or copies the same rows for a set of
   criteria.
-- **S** Goal Seek's dialog and its status (Set cell, To value, By
+- **S** ~~Goal Seek's dialog and its status (Set cell, To value, By
   changing cell; the result to keep or undo). Done when it runs 0.4-A's
-  search as one undo step.
+  search as one undo step.~~ Done 2026-12-14: `workbook/what_if.rs` over
+  `state/what_if.rs`. The dialogs' texts are from memory, not read from
+  Excel.
 - **S** Data Table's dialog: row and column input cells over a
   selection, writing the block's `TABLE`, and edits inside a table
   refused with Excel's message. Done when Excel opens zcel's table and
-  computes the same values.
+  computes the same values. The dialog is done (2026-12-14, the same
+  files). Left: opening a table made by the dialog in Excel.
 - **L** Flash Fill (Ctrl+E, and automatically as a column is typed): a
   program inferred from the examples above (substrings by position or
   delimiter, case, concatenation, numbers and dates by their text),

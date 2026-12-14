@@ -1561,8 +1561,8 @@ KeyTip A.
 | 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
 | 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
 | 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
-| 27 | Forecast | What-If Analysis | dropdown | large | A, W | missing | left out | draw our own |
-| 28 |  | Forecast Sheet | button | large | A, F C | missing | left out | `data_trending` 32/16 |
+| 27 | Forecast | What-If Analysis | dropdown | large | A, W | menu: Scenario Manager missing as an item; Goal Seek (`what_if::GoalSeek`), Data Table (`what_if::DataTable`) | yes | `what_if` (ours, 32/16) |
+| 28 |  | Forecast Sheet | button | large | A, F C | missing | disabled | `data_trending` 32/16 |
 | 29 | Outline | Group... | split | large | A, G | `outline::GroupLines`; menu: Group (`GroupLines`), Auto Outline (`AutoOutline`) | yes | `group` 24→32/20→16 |
 | 30 |  | Ungroup... | split | large | A, U | `outline::UngroupLines`; menu: Ungroup (`UngroupLines`), Clear Outline (`ClearOutline`) | yes | `group_dismiss` 20→32/20→16 |
 | 31 |  | Subtotal | button | large | A, B | `subtotal::SubtotalDialog` | yes | `autosum` 24→32/16 |

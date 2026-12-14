@@ -87,7 +87,7 @@ impl GridState {
         }
         let sheet = change.view.sheet;
         let p = self.book.active_protection(sheet)?;
-        if change.batch.is_some() {
+        if change.batch.is_some() || change.table_made.is_some() {
             return Some(DATA_TOOL);
         }
         if let Some(step) = &change.formats {

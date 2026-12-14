@@ -93,7 +93,11 @@ ordinary code changes meet the optimised build before a tag.
 - Goal Seek's search (engine): the value of one cell for which a
   formula reaches a target, found as Excel finds it, with the
   workbook's maximum iterations and maximum change. Checked against
-  1,200 searches by Excel. No command runs it yet.
+  1,200 searches by Excel.
+- Data > What-If Analysis: Goal Seek, with its status to keep the value
+  found or put the old one back, and Data Table, which fills the
+  selection from a row or a column input cell. Press a cell on the sheet
+  to put it in the current box. Each is one undo step.
 - Data tables are computed (engine): a `TABLE(row_input, column_input)`
   block of one or two variables is filled by trying each value in the
   input cells without changing the sheet, recalculates when its
@@ -101,7 +105,7 @@ ordinary code changes meet the optimised build before a tag.
   request ("Automatic except for data tables"), and refuses what Excel
   refuses: changing part of it, an input cell inside it, lines
   inserted through it. Checked against sixteen workbooks built by
-  Excel. No command makes one yet.
+  Excel.
 - Insert Function (Shift+F3, the formula bar's fx, or Formulas > Insert
   Function): find a function by category or by words, then fill in its
   arguments in Function Arguments, which shows each argument's value and
@@ -642,6 +646,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Running zcel's tests no longer fills the recent files of the person
+  running them, or reads their settings and recovery copies.
 - What you type into a cell is read as Excel reads it: fractions
   (`3 1/2`), times such as `12 PM` and `25:00:00`, amounts in parentheses
   (`(5)`, `($5)`), euro amounts, dates with a month's name

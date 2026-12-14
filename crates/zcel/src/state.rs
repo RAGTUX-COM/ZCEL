@@ -91,12 +91,14 @@ mod split;
 pub use split::{SPLIT_BAR, Split};
 mod shortcuts;
 mod stats;
+mod what_if;
 pub use clipboard::{Clip, Operation, PasteSpecial, PasteWhat};
 pub use formula_aids::Completion;
 
 pub use merges::MergeKind;
 pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
+pub use what_if::GoalSeekRefusal;
 
 use styling::FormatLayers;
 pub use styling::{DEFAULT_FONT_POINTS, Edges, FontToggle, Line, Zone};
@@ -156,6 +158,8 @@ struct Change {
     data_tables: Option<data_tables::DataTablesStep>,
     /// What a data tool did (Subtotal), to reverse.
     batch: Option<zcel_core::BatchUndo>,
+    /// A data table made, with what its results wrote over, to reverse.
+    table_made: Option<zcel_core::DataTableEdit>,
     /// Row and column groups, to put back.
     outline: Option<outline::OutlineStep>,
     /// A row or column size, lines hidden or shown, or frozen panes, to
@@ -185,6 +189,7 @@ impl Change {
             pivots: None,
             data_tables: None,
             batch: None,
+            table_made: None,
             outline: None,
             size: None,
             sheet: None,
@@ -2884,6 +2889,9 @@ impl GridState {
         let pivots = change.pivots.map(|step| step.restore(&mut self.book));
         let data_tables = change.data_tables.map(|step| step.restore(&mut self.book));
         let batch = change.batch.map(|undo| self.revert_batch(undo));
+        let table_made = change
+            .table_made
+            .map(|edit| self.book.undo_data_table(edit));
         let outline = change.outline.map(|step| outline::OutlineStep {
             undo: self.book.undo_outline(step.undo),
             hid: step.hid,
@@ -2921,6 +2929,7 @@ impl GridState {
             pivots,
             data_tables,
             batch,
+            table_made,
             outline,
             size,
             sheet: sheet_step,

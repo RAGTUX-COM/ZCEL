@@ -1355,6 +1355,10 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/zcel/zcel_protect_workbook_32_regular.svg"),
     ),
     (
+        "icons/zcel/zcel_remove_arrows_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_remove_arrows_16_regular.svg"),
+    ),
+    (
         "icons/zcel/zcel_select_data_16_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_select_data_16_regular.svg"),
     ),
@@ -1401,6 +1405,22 @@ static FILES: &[(&str, &[u8])] = &[
     (
         "icons/zcel/zcel_sparkline_win_loss_32_regular.svg",
         include_bytes!("../../../assets/icons/zcel/zcel_sparkline_win_loss_32_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_trace_dependents_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_trace_dependents_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_trace_precedents_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_trace_precedents_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_what_if_16_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_what_if_16_regular.svg"),
+    ),
+    (
+        "icons/zcel/zcel_what_if_32_regular.svg",
+        include_bytes!("../../../assets/icons/zcel/zcel_what_if_32_regular.svg"),
     ),
     (
         "icons/zcel/zcel_zoom_100_16_regular.svg",

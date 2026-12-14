@@ -334,6 +334,7 @@ mod theme;
 mod title_bar;
 mod tokens;
 mod validation;
+mod what_if;
 mod widgets;
 mod windows;
 
@@ -986,7 +987,7 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() || self.arguments_open() {
+            if self.charts.picking() || self.arguments_open() || self.what_if_takes_cells() {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -1010,6 +1011,11 @@ impl Workbook {
         // Function Arguments takes the cells pressed into its box.
         if self.arguments_open() {
             self.point_argument(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        if self.what_if_takes_cells() {
+            self.point_what_if(cell, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1113,6 +1119,11 @@ impl Workbook {
         }
         if self.arguments_open() {
             self.point_argument(cell, true, window, cx);
+            return;
+        }
+        // The What-If dialogs take one cell: the one the pointer is on.
+        if self.what_if_takes_cells() {
+            self.point_what_if(cell, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -3269,6 +3280,7 @@ impl Workbook {
         let root = Self::on_custom_list_actions(root, cx);
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
+        let root = Self::on_what_if_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);
