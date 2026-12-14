@@ -1093,7 +1093,11 @@ impl Workbook {
         }
         let frame = self.drawn_frame(window, cx);
         let end = frame.strip.last().map_or(TABS_X, |(_, x, w)| x + w);
-        Some((frame.origin.1, frame.viewport_w - end))
+        // Where the ribbon was last laid out, which may be after the frame
+        // drawn was built (the title bar went, say).
+        let top = f32::from(self.ribbon.origin.get().y);
+        let width = f32::from(window.viewport_size().width);
+        Some((top, width - end))
     }
 
     /// What this frame shows.
