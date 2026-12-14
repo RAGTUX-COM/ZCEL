@@ -162,11 +162,14 @@ impl KeyTips {
     }
 }
 
+/// Builds the command a sequence runs.
+pub type Command = fn() -> Box<dyn Action>;
+
 /// The key sequences of Excel 2003's menus that Excel still takes after
 /// Alt with the menu's letter: the keys after it, and the command they
 /// run. (Excel shows a box, "Office access key: ALT, E,", and waits for
 /// the rest.) Only sequences whose command zcel has are listed.
-pub const LEGACY: &[(char, &str, fn() -> Box<dyn Action>)] = &[
+pub const LEGACY: &[(char, &str, Command)] = &[
     ('E', "S", || Box::new(ra::PasteSpecialDialog)),
     ('E', "F", || Box::new(wb::Find)),
     ('E', "E", || Box::new(wb::Replace)),
@@ -201,7 +204,7 @@ pub enum LegacyOutcome {
     /// More keys are awaited.
     Handled,
     /// The sequence is complete: this builds the command to run.
-    Run(fn() -> Box<dyn Action>),
+    Run(Command),
     /// No sequence goes on like this, or Escape: it is dropped.
     Closed,
 }
