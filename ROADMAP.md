@@ -4018,7 +4018,13 @@ measurements behind it.
   served by a `gpui::AssetSource`, themed through the text colour since
   GPUI paints SVGs as masks; the licence goes in `LICENSE`, `SOURCE` and
   a README section. All files were parsed and drawn with the resvg 0.46
-  GPUI uses. No file is added yet. Left: piece R1 of that file.
+  GPUI uses. No file is added yet. Left: piece R1 of that file. Done
+  2026-12-14: piece R1. 241 unmodified Fluent files (the 228 and those
+  of the group icons) with `LICENSE` and `SOURCE`, 46 files zcel
+  composes or draws for the commands it runs, the asset source
+  (`crates/zcel/src/icons.rs`) and the README section are in. Left: the
+  icons of commands zcel lacks, each with the piece that adds its
+  command.
 - **S** ~~Materials. Find out whether gpui-pre can give a window the Mica
   backdrop on Windows 11, and draw into the title bar while keeping the
   system's caption buttons and snap layouts. Record the solid colours to
@@ -4060,13 +4066,31 @@ within a pixel at 100%, in light and dark.
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It
   replaces the toolbar, and on Windows and Linux the in-window menu bar.
-  macOS keeps its menu bar as well.
+  macOS keeps its menu bar as well. In part 2026-12-14: pieces R1 to R4
+  of `docs/design-ribbon.md`, none of which draws anything yet. The
+  icons and their asset source; the small actions over dialogs zcel had
+  (Format Cells and Page Setup opened at a page, a sparkline's kind and
+  points); the ribbon as data (`crates/zcel/src/ribbon/`): 14 tabs with
+  every group and control of the mapping table bound to an action or a
+  menu, Excel's KeyTips, tooltips, and what each control shows for the
+  selection, read from `GridState`. Left: R5 (drawing it, the folded
+  group's popup, removing the toolbar and the in-window menu bar), R6
+  (the contextual tabs appearing), R7 (KeyTips), R8 (display modes), R9
+  (accessibility), and the File tab, which is F2's backstage.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
   has none to measure (its Ribbon Display Options offer Full-screen
   mode, Show tabs only and Always show Ribbon; `docs/design.md`, 3.4),
-  and principle 5 leaves out what Excel does not have.
+  and principle 5 leaves out what Excel does not have. In part
+  2026-12-14: piece R4, the fold engine (`crates/zcel/src/ribbon/fold.rs`),
+  a pure function from a tab and a width to each group's layout and
+  every control's rectangle, following the order measured from Excel
+  (`ribbon/steps.rs`). Tested against Excel's measurements: groups
+  within 4 px of Excel's widths (Sparkline's Style within 16), each of
+  152 steps within 30 px of the window width where Excel took it. Left:
+  the view that draws from it (R5), the scroll arrows when even the
+  folded groups do not fit, and collapsing to the tabs (R8).
 - **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,
