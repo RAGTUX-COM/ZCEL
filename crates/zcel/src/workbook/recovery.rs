@@ -3,11 +3,14 @@
 //! Copies left behind by a crash are opened at the next launch as
 //! unsaved changes to their files.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, Window};
+use zcel_core::{Book, SheetId};
 
 use super::document::Notice;
 use super::{Workbook, recent};
@@ -85,6 +88,74 @@ fn remove(copy: &Path) {
     let _ = std::fs::remove_file(meta_path(copy));
 }
 
+/// A window's unsaved changes as it last drew them, for a crash to
+/// write (see [`guard_against_crashes`]).
+pub(super) struct AtRisk {
+    revision: u64,
+    book: Book,
+    sheet: SheetId,
+    source: Option<PathBuf>,
+    copy: PathBuf,
+}
+
+/// The unsaved changes of every window, by its recovery id. The book is
+/// copy-on-write, so keeping it costs a copy of what is changed next.
+static AT_RISK: Mutex<Option<HashMap<u64, AtRisk>>> = Mutex::new(None);
+
+/// Writes each window's unsaved changes to its recovery copy when zcel
+/// panics, before the process ends, so that the next launch opens them
+/// as it opens what AutoRecover wrote. A panic anywhere on the main
+/// thread (drawing, a command, GPUI's own checks) ends the process: a
+/// panic in a function the system calls cannot unwind, and the release
+/// build aborts on any. The book kept is the one last drawn: a change
+/// made by the command that panicked is not in it. Nothing is written
+/// with AutoRecover off, nor when the panic came while the books were
+/// being kept. What happened goes to `crash.log` beside the copies.
+pub fn guard_against_crashes() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        let at_risk = match AT_RISK.try_lock() {
+            Ok(kept) => kept,
+            Err(std::sync::TryLockError::Poisoned(kept)) => kept.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return,
+        };
+        let Some(windows) = at_risk.as_ref() else {
+            return;
+        };
+        if let Some(dir) = recovery_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let line = format!("{stamp} {info}\n");
+            let _ = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("crash.log"))
+                .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+        }
+        if autosave_every().1 {
+            write_at_risk(windows.values());
+        }
+    }));
+}
+
+/// Writes `windows`' unsaved changes to their recovery copies, at once.
+fn write_at_risk<'a>(windows: impl IntoIterator<Item = &'a AtRisk>) {
+    for w in windows {
+        if let Some(dir) = w.copy.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let meta = w
+            .source
+            .as_deref()
+            .map_or_else(String::new, |p| p.display().to_string());
+        let _ = std::fs::write(meta_path(&w.copy), meta);
+        let _ = zcel_io::save_as(&w.book, w.sheet, &w.copy, w.source.as_deref());
+    }
+}
+
 /// Opens every recovery copy left behind as unsaved changes to its file.
 pub fn restore_all(cx: &mut App) {
     for recovered in pending() {
@@ -150,6 +221,45 @@ impl Workbook {
             remove(&copy);
         }
         self.autosaved_revision = self.state.revision();
+        if let Ok(mut kept) = AT_RISK.lock()
+            && let Some(windows) = kept.as_mut()
+        {
+            windows.remove(&self.recovery_id);
+        }
+    }
+
+    /// Keeps the book for [`guard_against_crashes`] as the frame is
+    /// drawn: once for each change while there are unsaved ones, and
+    /// none once they are saved or undone.
+    pub(super) fn keep_for_crash(&self) {
+        let Ok(mut kept) = AT_RISK.lock() else {
+            return;
+        };
+        let windows = kept.get_or_insert_with(HashMap::new);
+        let revision = self.state.revision();
+        if !self.is_dirty() || self.loading.is_some() {
+            windows.remove(&self.recovery_id);
+            return;
+        }
+        if windows
+            .get(&self.recovery_id)
+            .is_some_and(|w| w.revision == revision)
+        {
+            return;
+        }
+        let Some(copy) = self.recovery_path() else {
+            return;
+        };
+        windows.insert(
+            self.recovery_id,
+            AtRisk {
+                revision,
+                book: self.state.book.clone(),
+                sheet: self.state.sheet(),
+                source: self.path.clone(),
+                copy,
+            },
+        );
     }
 
     /// What a restored window shows about where its changes came from.
@@ -171,5 +281,38 @@ impl Workbook {
     /// Removes a recovery copy left by an earlier launch, once restored.
     pub(super) fn remove_recovered(copy: &Path) {
         remove(copy);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crash_writes_the_changes_kept_to_the_recovery_copy() {
+        let dir = std::env::temp_dir().join(format!("zcel-crash-{}", std::process::id()));
+        let mut book = Book::new();
+        let sheet = book.first_visible_sheet();
+        book.set_input(sheet, zcel_core::CellRef::new(0, 0), "kept")
+            .unwrap();
+        let copy = dir.join("0000000000000001.xlsx");
+        let source = PathBuf::from(r"C:\books\Budget.xlsx");
+        let at_risk = AtRisk {
+            revision: 1,
+            book,
+            sheet,
+            source: Some(source.clone()),
+            copy: copy.clone(),
+        };
+        write_at_risk([&at_risk]);
+        let loaded = zcel_io::load(&copy).unwrap();
+        let first = loaded.book.first_visible_sheet();
+        assert_eq!(
+            loaded.book.display(first, zcel_core::CellRef::new(0, 0)),
+            Some("kept".to_owned())
+        );
+        let meta = std::fs::read_to_string(meta_path(&copy)).unwrap();
+        assert_eq!(PathBuf::from(meta), source);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
