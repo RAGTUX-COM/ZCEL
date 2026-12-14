@@ -449,10 +449,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and gridlines (Advanced). AutoRecover is every minute unless set
   otherwise, where Excel's is every 10. The page-break switch is the
   window's, not kept with the sheet.
-- **Task panes.** PivotTable Fields is docked but is still the dialog's
-  choices with OK and Cancel, and the grid waits while it is open;
-  Excel's pane has a field list and four areas and changes the table
-  as fields are ticked. The Comments pane lists the threads of the
+- **Task panes.** PivotTable Fields is Excel's live pane. Ticking a
+  date field puts Years, Quarters and Months in Rows, all expanded;
+  Excel adds the date itself under them and shows the years collapsed,
+  which zcel has no state for. In the field list's Tools menu, Expand
+  All, Collapse All and Group Related Tables are disabled. The Comments pane lists the threads of the
   sheet shown with Reply, Resolve and Delete; a comment cannot be
   edited there, a reply mentions no one, and there is no filter. There
   is no Format Chart Area pane yet (the chart's options are in Edit
@@ -594,12 +595,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *Message box.* One mark, a disc in the brand colour with "i" or
     "!", where Excel has an icon for each kind of message. The box is
     not dragged.
-  - *PivotTables.* Value Field Settings has Excel's two tabs; it has no
-    Custom Name and no Number Format button, and a PivotTable of
-    several value fields chooses the one in a combo box. The ribbon's
-    Field Settings opens Field Settings on a value cell too. Create
-    PivotTable, Field Settings, PivotTable Options, Grouping and the
-    calculated field dialogs are zcel's own arrangement.
+  - *PivotTables.* The dialogs are laid out as Excel's, and what zcel
+    does not do is shown disabled in them: adding the data to the Data
+    Model (PivotTable from table or range); Custom subtotals, new items
+    in a manual filter and page breaks (Field Settings); and in
+    PivotTable Options everything but the name and the two grand
+    totals, so a column is not widened when its table changes. A range
+    is typed; cells cannot be pointed at while the dialog is open. Grouping's
+    units are check boxes, not a list, and a field that is neither dates
+    nor numbers opens it with its items to tick. Calculated fields and
+    items already there are picked in a box of their own, not from the
+    name's, and Insert Calculated Item lists the items of its own field
+    only. The ribbon's PivotTable Name box is disabled; the name is in
+    Options.
   - *Conditional formatting.* The Rules Manager lists the rules of the
     sheet shown; it cannot show another sheet's or the selection's. New
     Rule, Duplicate Rule and Apply are disabled: a rule is made from
@@ -755,13 +763,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and tabular layouts, each field in a form of its own if need be (Field
   Settings), with several value fields down the rows or across the top at
   any place among the fields there, any number of column fields, and
-  filters set to an item or to several from the PivotTable Fields dialog,
+  filters set to an item or to several from the list beside their cell,
   values shown as Excel's fifteen "Show Values As" calculations, dates,
   numbers and items grouped, calculated fields (one may name another)
   and calculated items; the tables of 102 files Excel for Windows made
   are compared cell for cell. The classic layout and external sources are shown and
-  kept but refused a refresh. The dialog offers a field's first 40
-  items. Grouping follows Excel's English labels ("Qtr1", "Jan",
+  kept but refused a refresh. A heading used twice in the data is
+  kept as it is, where Excel numbers the second. Grouping follows Excel's English labels ("Qtr1", "Jan",
   "1/15/2024 - 3/14/2024", "1-4") whatever the system's language.
   Group (Alt+Shift+Right) groups the items whose labels are selected,
   as Excel's Group Selection does, but zcel selects one range at a time,
@@ -785,7 +793,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   fields: on a field above one that does not show its own, it changes
   nothing until Excel refreshes the table. Field Settings turns the
   automatic subtotal on or off, without Excel's choice of functions for
-  it, and has no settings for the values or for printing. There is no item
+  it. There is no item
   sorting or filtering from the table, drill-down, slicers or pivot charts,
   and refreshing does not happen automatically. Typing into a pivot table
   is refused.

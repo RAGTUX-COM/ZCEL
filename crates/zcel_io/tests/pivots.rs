@@ -573,3 +573,62 @@ fn tables_without_rows_values_or_any_field_are_written_as_excel_writes_them() {
         r#"ref="H3:L8" firstHeaderRow="1" firstDataRow="2" firstDataCol="1""#
     );
 }
+
+/// What the pivot dialogs change in a table a file has: its name, a
+/// field's caption, a value field's name, function and number format,
+/// and which items a report filter lets through.
+#[test]
+fn what_the_pivot_dialogs_set_is_saved_in_the_tables_definition() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("pivot.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    book.arrange_pivot(0, |p| {
+        p.name = "Takings".to_owned();
+        p.row_grand_totals = false;
+        p.rows = vec![1];
+        p.filters = vec![(0, Some("North".to_owned()))];
+        p.fields[1].caption = Some("Fruit & nuts".to_owned());
+        p.data[0].name = "Mean".to_owned();
+        p.data[0].function = Aggregate::Average;
+        p.data[0].num_fmt = Some(zcel_core::PivotNumFmt {
+            id: 164,
+            code: Some("0.000".to_owned()),
+        });
+    });
+    book.refresh_pivot(0).unwrap();
+    let out = dir.path().join("out.xlsx");
+    zcel_io::save_as(&book, sheet, &out, Some(&source)).unwrap();
+    let again = zcel_io::load(&out).unwrap().book;
+    let (ours, read) = (&book.pivot_tables()[0], &again.pivot_tables()[0]);
+    assert_eq!(read.name, "Takings");
+    assert!(!read.row_grand_totals && read.col_grand_totals);
+    assert_eq!(read.filters, ours.filters);
+    assert_eq!(read.filter_cells(), ours.filter_cells());
+    assert_eq!(read.fields[1].shown_name(), "Fruit & nuts");
+    assert_eq!(read.fields[1].name, "Product");
+    let value = &read.data[0];
+    assert_eq!(
+        (value.name.as_str(), value.function),
+        ("Mean", Aggregate::Average)
+    );
+    let code = value.num_fmt.as_ref().and_then(|f| f.code.as_deref());
+    assert_eq!(code, Some("0.000"));
+    assert_eq!(shown(&again, 0), shown(&book, 0));
+
+    // Given back its own name, the caption goes; several items let
+    // through are the rest hidden.
+    let mut book = again;
+    book.arrange_pivot(0, |p| {
+        p.fields[1].caption = None;
+        p.filters = vec![(0, None)];
+        p.fields[0].hidden = vec!["North".to_owned()];
+    });
+    book.refresh_pivot(0).unwrap();
+    zcel_io::save(&book, sheet, &out).unwrap();
+    let last = zcel_io::load(&out).unwrap().book;
+    let read = &last.pivot_tables()[0];
+    assert_eq!(read.fields[1].shown_name(), "Product");
+    assert!(read.filters_out(0));
+    assert_eq!(shown(&last, 0), shown(&book, 0));
+}

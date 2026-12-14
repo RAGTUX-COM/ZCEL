@@ -691,7 +691,7 @@ impl GridState {
             if let Some(code) = set.format {
                 let general = code.trim().is_empty() || code.eq_ignore_ascii_case("general");
                 // The file's own id for the code is found when it is saved.
-                d.num_fmt = (!general).then(|| PivotNumFmt {
+                d.num_fmt = (!general).then_some(PivotNumFmt {
                     id: 164,
                     code: Some(code),
                 });
