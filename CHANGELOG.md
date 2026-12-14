@@ -366,6 +366,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Number formats that are General with a prefix, such as
+  `[DBNum1][$-411]General` (East Asian numerals) and `[$-412]General`,
+  are saved; the cells became General.
 - A click in a pane right of a split selects the cell under the pointer;
   it selected one a few columns to the right.
 - Pressing just right of a column header's edge (or just below a row

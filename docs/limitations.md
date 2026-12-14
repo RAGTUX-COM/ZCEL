@@ -50,9 +50,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   double accounting underline is saved as a single or double underline;
   a superscript or subscript set on a whole cell is dropped; and a
   gradient fill is saved as no fill.
-- **Data-loss risk: `[DBNum1]` to `[DBNum4]` number formats.** A number
-  format with one of these codes (East Asian numerals, such as
-  `[DBNum1][$-411]General`) is dropped on save: the cell becomes General.
 - **Data-loss risk: cell checkboxes.** A cell made a checkbox by Insert >
   Checkbox (the `xfComplement` extension of its cell format) is saved as
   a plain TRUE or FALSE.

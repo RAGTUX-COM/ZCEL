@@ -4994,10 +4994,23 @@ found") come back from zcel's save with nothing dropped, and
 - **S** An advanced filter's state kept: `_xlnm._FilterDatabase` and the
   sheet's `filterMode` when the filter is not zcel's AutoFilter. Done
   when Excel can Clear the filter in zcel's save of its filtered sheet.
-- **S** `[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
+- **S** ~~`[DBNum1]` to `[DBNum4]` and other bracketed codes kept in
   number formats, drawn as now until 0.4-J; it is `format.rs`, so it
   goes to the number-format lane. Done when every number format of
-  Excel's built-in locale lists survives a save as written.
+  Excel's built-in locale lists survives a save as written.~~ Done
+  2026-12-14: the codes were parsed and written all along; what dropped
+  them was `Book::format_at`, which took any format whose first section
+  is General for no format, so `[DBNum1][$-411]General` and
+  `[$-412]General` were never handed to the writer. It now asks
+  `NumberFormat::is_plain_general` (the code `General` and nothing
+  else). `tools/oracle/windows/make-cell-formats.ps1` has Excel make
+  `cell-formats.xlsx` (sheet Numbers), and
+  `dbnum_and_locale_general_number_formats_survive` in
+  `zcel_io/tests/cell_formats.rs` holds the codes through a load and
+  save. Left: Excel 365 keeps `[DBNum1]` to `[DBNum3]` and drops
+  `[DBNum4]` when it is set through `NumberFormat`, so the fixture has
+  no `[DBNum4]`; the fixture holds five formats, not every format of the
+  locale lists; the numerals are drawn as Western digits until 0.4-J.
 - **L** Password to open: workbooks encrypted with Agile encryption (an
   OLE compound file holding the encrypted package, AES with SHA-512)
   open after asking for the password, and Save with a password writes

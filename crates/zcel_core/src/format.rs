@@ -799,6 +799,15 @@ impl NumberFormat {
         self.0.sections.first().is_none_or(Section::is_general)
     }
 
+    /// Whether this is General itself: the code `General`, not a format
+    /// that shows a number as General does with something more, such as
+    /// `[DBNum1][$-411]General` (East Asian numerals) or
+    /// `General;[Red]-General`. Those are formats of their own, kept for
+    /// the file even where they draw as General.
+    pub fn is_plain_general(&self) -> bool {
+        self.0.sections.is_empty() || self.0.code.trim().eq_ignore_ascii_case("General")
+    }
+
     pub fn is_date(&self) -> bool {
         self.0.sections.first().is_some_and(Section::is_date)
     }
