@@ -434,6 +434,27 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The grid has Excel's sizes. A column is counted in the widest digit of
+  the workbook's default font at its own size and a row is as tall as a
+  line of that font, so a new sheet has cells of 64 by 20 pixels (they
+  were about 70 by 24), a workbook in another default font has the rows
+  and columns Excel gives it, and a width or height from a file shows
+  at the pixels Excel shows it at. Text is drawn at its size in points
+  (11 points are 14.67 pixels, not 14) two pixels from the cell's edge,
+  in the workbook's default font, or in Calibri, Carlito or an Arial
+  when that font is not installed. The column headers are a row high and
+  the row headers as wide as the row numbers on screen need. The Row
+  Height and Column Width dialogs count in the workbook's font.
+- The selection is drawn as Excel draws it: a border around the whole
+  selected range, on and just outside its gridlines, a grey fill over
+  the selected cells but the active one, and the fill handle on the
+  border's corner, easier to take hold of than it looks. The headers of
+  selected rows and columns carry the selection's green on their edge.
+  Gridlines, header lines and the line of frozen panes are one device
+  pixel on any screen, and what was copied is outlined in dashes.
+- Scroll bars are 17 pixels wide beside the cells, no longer over them,
+  with a track, a rounded thumb and an arrow button at each end that
+  scrolls one row or column.
 - The window has a new look, drawn from the Fluent design tokens of
   `docs/design.md`. The accent is Excel's green in place of the blue:
   the selection's border and the fill handle are `#217346`, selected

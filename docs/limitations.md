@@ -36,10 +36,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Default font.** The workbook's default font (the Normal style) is
   kept and cells without a font of their own draw and print in it, but
   it cannot be changed in zcel, and a book read from CSV, ODS, XLS or
-  XLSB is Calibri 11. A Calibri default draws in the grid's own font, as
-  it always did. Column widths on screen still assume Calibri's digit
-  width, so in a font with wider digits (Meiryo) columns show narrower
-  than in Excel; the widths in the file are kept. Cells copied between
+  XLSB is Calibri 11, as is a new book (Excel's is Aptos Narrow 11,
+  which has the same digit width and line height). A default font that
+  is not installed draws in the first installed of Aptos Narrow,
+  Calibri, Carlito, Arial Narrow, Liberation Sans Narrow, Helvetica
+  Neue, Arial and Liberation Sans, and the grid is sized by that font.
+  Cells copied between
   books with different defaults take the other book's default. The
   default row height is written in whole pixels (12.5 points as 12.75),
   which Excel works out again from the font on opening.
@@ -197,11 +199,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Formatting gaps.** No menu sets pattern fills or diagonal borders, and
   the Format Cells dialog has neither. There is no UI to apply named
   cell styles or to edit custom fill-series lists. The Row Height and
-  Column Width dialogs work in Calibri 11's 96 dpi pixels whatever the
-  book's font and the screen: Excel rounds to its screen's pixels, so on
-  a scaled screen it reads 18.8 points where zcel wrote 18.5, and
-  stores other widths than zcel for the same characters. Sizing every
-  column sets each column, not the sheet's default width.
+  Column Width dialogs work in the 96 dpi pixels of the book's font
+  whatever the screen: Excel rounds to its screen's pixels, so on a
+  scaled screen it reads 18.8 points where zcel wrote 18.5, and stores
+  other widths than zcel for the same characters. Sizing every column
+  sets each column, not the sheet's default width.
+- **Sizes of the grid.** Rows and columns are sized from the default
+  font by Excel's rules at 100% and multiplied by the screen's scale and
+  the zoom; Excel rounds the font's digit and line in the pixels of the
+  screen and of the zoom. A default column is therefore 64 logical
+  pixels at every scale, where Excel's is 68.6 at 175% and 68 at 200%
+  (6% wider), and zoomed sheets differ from Excel's by a pixel here and
+  there. Row heights follow the font's own metrics: Excel's hinted fonts
+  come out a pixel or two taller or shorter (Arial above 32 points,
+  Aptos Narrow above 22, Times New Roman, Courier New, Segoe UI,
+  Verdana, Georgia), and Excel gives a row whose tallest font is not the
+  book's default a pixel or two more than zcel does. A sheet's own
+  default column width in a file is not read: its columns without a
+  width take the font's default. The selection's border, the fill
+  handle, gridlines and header lines are counted in device pixels as
+  measured at 175%; whether Excel thickens them at 200% is not known.
+  The outline of copied cells does not move.
+- **Scroll bars.** The horizontal scroll bar lies under the cells, not
+  in the sheet-tab bar as in Excel. An arrow button scrolls one line a
+  click and does not repeat while held.
 - **Conditional formatting.** Colours for scales and bars are picked from a
   fixed palette (no hex or "More Colors"). A bar's shortest and longest
   lengths are kept but not editable (Excel's dialog lacks them too). Bars
