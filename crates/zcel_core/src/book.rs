@@ -24,6 +24,7 @@ mod tables;
 pub use styles::StyleEdit;
 
 mod advanced_filter;
+mod auto_outline;
 mod calc;
 mod cells;
 mod conditional;
