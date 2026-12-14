@@ -4742,10 +4742,48 @@ colour, radius or font size of its own.
   `Workbook::dialog_field`, their lists to `widgets::list_box`, Excel's
   labels and access keys), left to the pivot work; and the message box
   (`prompt.rs`).
-- **M** Task panes docked at the right for what Excel shows in one
-  (Format Chart Area, PivotTable Fields, Comments).
-- **M** The backstage view: File opens Home, New, Open, Save As, Print
-  and Options over the whole window.
+- **M** ~~Task panes docked at the right for what Excel shows in one
+  (Format Chart Area, PivotTable Fields, Comments).~~ Done 2026-12-14:
+  `workbook/task_pane.rs` is the dock (the grid and the sheet-tab bar
+  give it its width, a title row with Close, the edge resized by the
+  pointer or the arrow keys, several panes behind a rail of tabs as
+  Excel stacks them, the width kept for the run, F6 and Escape);
+  PivotTable Fields is docked in it from `pivots.rs`, and Review > Show
+  Comments opens `workbook/comments_pane.rs`, the sheet's threads in
+  cards with a reply box, Resolve and Delete. Excel's measures are in
+  `docs/design.md` 3.17, the decisions in its section 10 (38, 39).
+  Tests: `workbook/task_pane/tests.rs` (the dock's state and widths
+  without a window; docking, F6, the rail and a reply in a headless
+  one), `workbook/comments_pane.rs`, `workbook/shell_keys.rs`. Left:
+  Format Chart Area is the pane's frame only, opened by nothing but the
+  debug switch `ZCEL_TASK_PANE=formatchartarea`: the options of Edit
+  Chart move in when `charts.rs` is rebuilt (call
+  `Workbook::open_task_pane(PaneId::FormatChart, ..)` and fill the
+  body in `render_task_pane`). PivotTable Fields keeps its radio
+  choices and OK and Cancel, and the grid waits while it is open;
+  Excel's live field list with four areas is not built. Comments has
+  no Edit, no mentions in a reply, no filter and lists the sheet shown
+  only. A pane cannot be undocked or moved to the left, and there is
+  no Task Pane Options menu. Resizing by the pointer was not tried by
+  hand.
+- **M** ~~The backstage view: File opens Home, New, Open, Save As, Print
+  and Options over the whole window.~~ Done 2026-12-14:
+  `workbook/backstage.rs` (the view, its navigation and the commands
+  the search box lists), `backstage/pages.rs` (Home, New, Open, Info,
+  Export), `backstage/save_as.rs`, `workbook/preview.rs` (the Print
+  page: the print preview view moved into it) and `workbook/options.rs`
+  (the Options dialog: General, Formulas, Save, Advanced, holding every
+  setting, AutoRecover among them as a new one). The File tab's interim
+  menu and its Options submenu are gone. Excel's measures are in
+  `docs/design.md` 3.15 and 3.16, the decisions in its section 10 (33
+  to 37). Tests: `workbook/backstage/tests.rs`, `workbook/options.rs`,
+  `workbook/preview.rs`, `workbook/settings.rs`. Left: templates, a
+  search of the recent files, pinning, Favorites, the folder's files on
+  Save As, Share and Account; on Print, copies, the printer, a range of
+  pages, Show Margins and Zoom to Page; in Options, the settings zcel
+  does not have. KeyTips on the navigation are the ribbon's work: each
+  item has its letter (`backstage::Item::keytip`) and
+  `Workbook::backstage_press` runs it.
 
 ### F3. The grid
 
@@ -4910,7 +4948,8 @@ does, and each theme passes the same comparisons.
   A contrast theme of the system wins over it, as in Excel. Tests in
   `workbook/settings.rs` (the file, the precedence, the menu) and
   `workbook/theme.rs` (`the_choice_and_the_system_decide_the_set`).
-  Left: moving it to the backstage's Options when F2 builds it.
+  Moved 2026-12-14 to File > Options > General (`workbook/options.rs`);
+  the commands stay for the search box.
 - **S** ~~Motion: Fluent's durations and curves for flyouts and panes,
   off when the system asks for reduced motion.~~ Done 2026-12-14:
   `workbook/motion.rs` fades and slides menus and dropdowns in over 150

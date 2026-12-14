@@ -81,7 +81,7 @@ pub(super) enum Outcome {
     /// more of a spin box or a slider) or back.
     Adjust(usize, bool),
     /// The key is the dialog's own: a key in a text field edits the
-    /// text.
+    /// text, and Enter where nothing is the default is the surface's.
     Pass,
     /// The key does nothing here.
     Nothing,
@@ -259,12 +259,13 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             (Some(c), _) => Outcome::Press(c),
         },
         // Enter presses the button with the focus, else the default
-        // button; a dialog without one does nothing with it.
+        // button; a surface without one (the backstage, a task pane) has
+        // it for its own.
         Key::Enter => match (current, kind) {
             (Some(c), Some(Kind::Button | Kind::Default)) => Outcome::Press(c),
             _ => match kinds.iter().position(|k| *k == Kind::Default) {
                 Some(default) => Outcome::Press(default),
-                None => Outcome::Nothing,
+                None => Outcome::Pass,
             },
         },
     }
@@ -412,10 +413,10 @@ mod tests {
         for at in [Some(0), Some(2), Some(6), Some(8), Some(10), None] {
             assert_eq!(press(&kinds, at, Key::Enter), Outcome::Press(10));
         }
-        // A dialog with no default button does nothing with Enter: it
-        // does not reach the grid behind.
+        // Where there is no default button, as in the backstage or a
+        // task pane, Enter is the surface's own.
         let plain = [Kind::Field, Kind::Button];
-        assert_eq!(press(&plain, Some(0), Key::Enter), Outcome::Nothing);
+        assert_eq!(press(&plain, Some(0), Key::Enter), Outcome::Pass);
         assert_eq!(press(&plain, Some(1), Key::Enter), Outcome::Press(1));
     }
 
@@ -485,9 +486,9 @@ mod tests {
         assert_eq!(press(&kinds, Some(1), Key::Up), Outcome::Nothing);
         assert_eq!(press(&kinds, Some(7), Key::Right), Outcome::Nothing);
         // Space chooses the cell with the focus; Enter is the default
-        // button's, and this dialog has none.
+        // button's, and where there is none the surface's own.
         assert_eq!(press(&kinds, Some(2), Key::Space), Outcome::Press(2));
-        assert_eq!(press(&kinds, Some(2), Key::Enter), Outcome::Nothing);
+        assert_eq!(press(&kinds, Some(2), Key::Enter), Outcome::Pass);
         // Tab leaves the grid from any of its cells.
         assert_eq!(press(&kinds, Some(2), Key::Tab), Outcome::Focus(8));
         assert_eq!(press(&kinds, Some(7), Key::BackTab), Outcome::Focus(0));

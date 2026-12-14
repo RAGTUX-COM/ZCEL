@@ -161,6 +161,12 @@ The File menu's Options submenu is a stopgap: it holds Page Breaks,
 Formula Language and anything else that Excel keeps in File > Options,
 and it goes when F2's backstage brings the Options dialog.
 
+Done 2026-12-14: the File tab opens the backstage view and File >
+Options is a dialog (`docs/design.md`, 3.15 and 3.16). Exit is no
+longer on File, as it is not on Excel's; the window's Close button and
+Alt+F4 quit. The settings' commands (Office Theme, Formula Language,
+Page Breaks) and Exit are still listed by the search box.
+
 ## Excel's ribbon
 
 ### The frame around the tabs

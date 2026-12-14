@@ -199,10 +199,10 @@ fn a_press_runs_the_command_or_opens_the_menu(cx: &mut TestAppContext) {
     // Under a dialog the ribbon's commands wait.
     assert!(find(Role::Button, "Bold").disabled);
 
-    // File opens the menu the menu bar had, and Exit.
+    // File opens the backstage view.
     vcx.simulate_keystrokes("escape");
     press(&wb, vcx, Item::File, Half::Main);
-    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage_open()));
     assert_eq!(find(Role::Button, "File Tab").expanded, Some(true));
 }
 
@@ -438,9 +438,9 @@ fn alt_and_a_tabs_keytip_goes_to_that_tab(cx: &mut TestAppContext) {
     assert!(insert.current && insert.selected == Some(true));
     vcx.simulate_keystrokes("alt-w");
     assert!(find(Role::Tab, "View").current);
-    // Alt and F opens File's menu.
+    // Alt and F opens File's backstage view.
     vcx.simulate_keystrokes("alt-f");
-    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage_open()));
     vcx.simulate_keystrokes("escape escape");
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
     // A letter no tab has is left to its own binding.
