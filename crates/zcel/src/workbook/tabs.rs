@@ -65,6 +65,77 @@ const TAB_COLOR_H: f32 = 3.;
 /// The least width of a tab being renamed.
 const RENAME_MIN_W: f32 = 60.;
 
+/// The tabs the bar shows: from `first`, `shown` of them, and where its
+/// scroll is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TabsShown {
+    pub scroll: usize,
+    pub first: usize,
+    pub shown: usize,
+}
+
+/// The tabs of `count` a bar `available` pixels wide shows: all of them
+/// when they fit, else from `scroll`, moved on just enough that the tab
+/// `active` is shown, as many as fit (one at least). `width` gives the
+/// width of a tab; it is asked only for the tabs that decide, each once,
+/// so a book of hundreds of sheets costs a frame no more than the bar
+/// holds.
+pub(super) fn tabs_shown(
+    count: usize,
+    active: usize,
+    scroll: usize,
+    available: f32,
+    mut width: impl FnMut(usize) -> f32,
+) -> TabsShown {
+    if count == 0 {
+        return TabsShown {
+            scroll: 0,
+            first: 0,
+            shown: 0,
+        };
+    }
+    let active = active.min(count - 1);
+    let mut measured: Vec<Option<f32>> = vec![None; count];
+    let mut width = |i: usize| *measured[i].get_or_insert_with(|| width(i));
+    // Whether they all fit, measured until they do not.
+    let mut total = 0.;
+    let overflow = (0..count).any(|i| {
+        total += width(i);
+        total > available
+    });
+    // Back from the active tab as far as they fit, but not before where
+    // the bar was scrolled to.
+    let mut scroll = scroll.min(active);
+    let mut from = active;
+    let mut used = width(active);
+    while from > scroll && used + width(from - 1) <= available {
+        from -= 1;
+        used += width(from);
+    }
+    scroll = from;
+    if !overflow {
+        return TabsShown {
+            scroll,
+            first: 0,
+            shown: count,
+        };
+    }
+    let (mut used, mut shown) = (0., 0);
+    for i in scroll..count {
+        let w = width(i);
+        if used + w > available && shown > 0 {
+            break;
+        }
+        used += w;
+        shown += 1;
+    }
+    TabsShown {
+        scroll,
+        first: scroll,
+        shown,
+    }
+}
+
 /// The tab colours offered, as other spreadsheets offer them.
 const TAB_COLORS: [(&str, u32); 8] = [
     ("Red", 0xFF0000),
@@ -199,48 +270,24 @@ impl Workbook {
         }
         let current = self.state.sheet();
         let sheets = self.state.book.visible_sheet_ids();
-        let widths: Vec<f32> = sheets
-            .iter()
-            .map(|s| {
-                let name = self.state.book.sheet_name(*s);
-                self.tab_width(name, *s == current, window, cx)
-            })
-            .collect();
         let tabs_left = SCROLL_LEFT + 2. * SCROLL_W + TABS_GAP;
         let available = f32::from(window.viewport_size().width) - tabs_left - ADD_W;
-        let total: f32 = widths.iter().sum();
-        let overflow = total > available;
 
         // Keep the current tab on screen, then show as many as fit from
-        // the first shown.
+        // the first shown, measuring only the tabs that decide that.
         let active_ix = sheets.iter().position(|s| *s == current).unwrap_or(0);
-        self.tab_scroll = self.tab_scroll.min(sheets.len().saturating_sub(1));
-        if active_ix < self.tab_scroll {
-            self.tab_scroll = active_ix;
-        }
-        let fits_from = |first: usize| -> usize {
-            let mut used = 0.;
-            let mut n = 0;
-            for w in &widths[first..] {
-                if used + w > available && n > 0 {
-                    break;
-                }
-                used += w;
-                n += 1;
-            }
-            n
-        };
-        while active_ix >= self.tab_scroll + fits_from(self.tab_scroll)
-            && self.tab_scroll < active_ix
-        {
-            self.tab_scroll += 1;
-        }
-        let first = if overflow { self.tab_scroll } else { 0 };
-        let shown = if overflow {
-            fits_from(first)
-        } else {
-            sheets.len()
-        };
+        let shown = tabs_shown(
+            sheets.len(),
+            active_ix,
+            self.tab_scroll,
+            available,
+            |i| {
+                let name = self.state.book.sheet_name(sheets[i]);
+                self.tab_width(name, sheets[i] == current, window, cx)
+            },
+        );
+        self.tab_scroll = shown.scroll;
+        let TabsShown { first, shown, .. } = shown;
 
         let drag_target = match self.drag {
             Drag::Tab { target, .. } => Some(target),
@@ -608,5 +655,88 @@ impl Workbook {
             self.notice = Some(Notice::error(e.to_string()));
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TabsShown, tabs_shown};
+
+    /// What the bar shows, worked out the slow way: every tab measured,
+    /// the scroll moved on a tab at a time until the active one shows.
+    fn naive(widths: &[f32], active: usize, scroll: usize, available: f32) -> TabsShown {
+        let fits_from = |first: usize| {
+            let (mut used, mut n) = (0., 0);
+            for w in &widths[first..] {
+                if used + w > available && n > 0 {
+                    break;
+                }
+                used += w;
+                n += 1;
+            }
+            n
+        };
+        let mut scroll = scroll.min(widths.len() - 1).min(active);
+        while active >= scroll + fits_from(scroll) && scroll < active {
+            scroll += 1;
+        }
+        let overflow = widths.iter().sum::<f32>() > available;
+        let first = if overflow { scroll } else { 0 };
+        let shown = if overflow {
+            fits_from(first)
+        } else {
+            widths.len()
+        };
+        TabsShown {
+            scroll,
+            first,
+            shown,
+        }
+    }
+
+    #[test]
+    fn the_tabs_shown_are_those_that_fit_around_the_active_one() {
+        let widths: Vec<f32> = (0..40).map(|i| 60. + (i * 37 % 90) as f32).collect();
+        for available in [50., 300., 700., 5000.] {
+            for active in [0, 1, 7, 20, 39] {
+                for scroll in [0, 3, 20, 39, 60] {
+                    let fast = tabs_shown(widths.len(), active, scroll, available, |i| widths[i]);
+                    assert_eq!(
+                        fast,
+                        naive(&widths, active, scroll, available),
+                        "{available} {active} {scroll}"
+                    );
+                }
+            }
+        }
+        // All fit: from the first.
+        let all = tabs_shown(3, 2, 0, 1000., |_| 100.);
+        assert_eq!((all.first, all.shown), (0, 3));
+        assert_eq!(tabs_shown(0, 0, 4, 1000., |_| 100.).shown, 0);
+    }
+
+    #[test]
+    fn a_book_of_many_sheets_measures_only_the_tabs_on_the_bar() {
+        let mut asked = Vec::new();
+        let shown = tabs_shown(1000, 500, 0, 1000., |i| {
+            asked.push(i);
+            100.
+        });
+        // Tabs 491 to 500 fill the bar.
+        assert_eq!(
+            shown,
+            TabsShown {
+                scroll: 491,
+                first: 491,
+                shown: 10
+            }
+        );
+        // The first eleven tell the tabs do not all fit; the bar's ten and
+        // the one either side of them are measured once each.
+        let times = asked.len();
+        asked.sort_unstable();
+        asked.dedup();
+        assert_eq!(asked.len(), times, "a tab measured twice");
+        assert_eq!(times, 23);
     }
 }
