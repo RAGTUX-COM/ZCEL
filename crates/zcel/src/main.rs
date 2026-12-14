@@ -2,6 +2,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod icons;
+// Nothing draws the ribbon yet: the view that does is piece R5 of
+// `docs/design-ribbon.md`, and takes this allowance away.
+#[allow(dead_code)]
+mod ribbon;
 #[cfg(windows)]
 mod single_instance;
 mod state;

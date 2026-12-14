@@ -1,0 +1,314 @@
+//! The PivotTable Analyze and Design tabs, shown while the active cell
+//! is in a PivotTable. Left out of Analyze: PivotTable, Filter, Actions
+//! and Tools (zcel has none of their commands) and OLAP Tools; of
+//! Design: PivotTable Style Options and PivotTable Styles.
+
+use super::*;
+use crate::state::PivotDesign;
+
+pub const PIVOT_ANALYZE: Tab = Tab {
+    id: "pivot_analyze",
+    label: "PivotTable Analyze",
+    keytip: "JT",
+    context: Some(Context::PivotTable),
+    steps: steps::PIVOT_ANALYZE,
+    groups: &[
+        Group {
+            id: "pivot_analyze.active_field",
+            label: "Active Field",
+            keytip: "ZA",
+            icon: zcel("pivot_field_settings"),
+            controls: &[
+                new(
+                    "pivot_analyze.active_field.pivotfield_name",
+                    "PivotField Name",
+                    "M",
+                    Kind::TextField { width: 712. / 7. },
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "pivot_analyze.active_field.field_settings",
+                    "Field Settings",
+                    "G",
+                    zcel("pivot_field_settings"),
+                    act!(ra::PivotFieldSettings),
+                )
+                .with(st::pivot)
+                .says("Change how the field of the active cell is named and summarised."),
+                button(
+                    "pivot_analyze.active_field.show_details",
+                    "Show Details",
+                    "D",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "pivot_analyze.active_field.expand_field",
+                    "Expand Field",
+                    "X",
+                    fluent("add_square"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "pivot_analyze.active_field.collapse_field",
+                    "Collapse Field",
+                    "P",
+                    fluent("subtract_square"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Stack(
+                        3,
+                        &[
+                            Text("Active Field:"),
+                            Field("pivotfield_name", 0),
+                            Lab("field_settings"),
+                        ],
+                    ),
+                    Large("show_details"),
+                    Stack(2, &[Lab("expand_field"), Lab("collapse_field")]),
+                ]),
+                Template(&[
+                    Stack(
+                        3,
+                        &[
+                            Text("Active Field:"),
+                            Field("pivotfield_name", 0),
+                            Lab("field_settings"),
+                        ],
+                    ),
+                    Large("show_details"),
+                    Stack(2, &[Ico("expand_field"), Ico("collapse_field")]),
+                ]),
+            ],
+        },
+        Group {
+            id: "pivot_analyze.group",
+            label: "Group",
+            keytip: "ZG",
+            icon: fluent("group"),
+            controls: &[
+                button(
+                    "pivot_analyze.group.group_selection",
+                    "Group Selection",
+                    "K",
+                    fluent("group"),
+                    act!(ra::PivotGroup),
+                )
+                .with(st::pivot)
+                .says("Group the selected items, or dates and numbers by a step."),
+                button(
+                    "pivot_analyze.group.ungroup",
+                    "Ungroup...",
+                    "U",
+                    fluent("group_dismiss"),
+                    act!(ra::PivotUngroup),
+                )
+                .with(st::pivot)
+                .says("Take the group of the active cell apart."),
+                button(
+                    "pivot_analyze.group.group_field",
+                    "Group Field",
+                    "R",
+                    fluent("group_list"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[Stack(
+                3,
+                &[Lab("group_selection"), Lab("ungroup"), Lab("group_field")],
+            )])],
+        },
+        Group {
+            id: "pivot_analyze.data",
+            label: "Data",
+            keytip: "ZD",
+            icon: fluent("arrow_sync"),
+            controls: &[
+                split(
+                    "pivot_analyze.data.refresh",
+                    "Refresh",
+                    "F",
+                    fluent("arrow_sync"),
+                    act!(ra::RefreshPivot),
+                    |_| {
+                        vec![
+                            MenuItem::action("Refresh", ra::RefreshPivot),
+                            MenuItem::action("Refresh All", ra::RefreshAllPivots),
+                        ]
+                    },
+                )
+                .with(st::pivot)
+                .says("Read the PivotTable's data again."),
+                split(
+                    "pivot_analyze.data.change_data_source",
+                    "Change Data Source...",
+                    "I",
+                    Icon::None,
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[Large("refresh"), Large("change_data_source")])],
+        },
+        Group {
+            id: "pivot_analyze.calculations",
+            label: "Calculations",
+            keytip: "ZX",
+            icon: fluent("calculator"),
+            controls: &[
+                dropdown(
+                    "pivot_analyze.calculations.fields_items_sets",
+                    "Fields, Items, & Sets",
+                    "J",
+                    fluent("calculator"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Calculated Field\u{2026}", ra::PivotCalculatedField),
+                            MenuItem::action("Calculated Item\u{2026}", ra::PivotCalculatedItem),
+                        ]
+                    },
+                )
+                .with(st::pivot)
+                .says("Add a field or an item worked out by a formula."),
+                button(
+                    "pivot_analyze.calculations.relationships",
+                    "Relationships",
+                    "A",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("fields_items_sets"), Large("relationships")]),
+                Template(&[Stack(3, &[Lab("fields_items_sets"), Lab("relationships")])]),
+            ],
+        },
+        Group {
+            id: "pivot_analyze.show",
+            label: "Show",
+            keytip: "ZW",
+            icon: fluent("panel_right"),
+            controls: &[
+                toggle(
+                    "pivot_analyze.show.field_list",
+                    "Field List",
+                    "L",
+                    fluent("panel_right"),
+                    act!(ra::PivotFields),
+                )
+                .with(st::field_list)
+                .says("Show the pane that arranges the PivotTable's fields."),
+                toggle(
+                    "pivot_analyze.show.buttons",
+                    "+/- Buttons",
+                    "B",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "pivot_analyze.show.field_headers",
+                    "Field Headers",
+                    "H",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("field_list"),
+                    Large("buttons"),
+                    Large("field_headers"),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[Lab("field_list"), Lab("buttons"), Lab("field_headers")],
+                )]),
+            ],
+        },
+    ],
+};
+
+pub const PIVOT_DESIGN: Tab = Tab {
+    id: "pivot_design",
+    label: "Design",
+    keytip: "JY",
+    context: Some(Context::PivotTable),
+    steps: steps::PIVOT_DESIGN,
+    groups: &[Group {
+        id: "pivot_design.layout",
+        label: "Layout",
+        keytip: "ZA",
+        icon: zcel("pivot_report_layout"),
+        controls: &[
+            dropdown(
+                "pivot_design.layout.subtotals",
+                "Subtotals",
+                "T",
+                zcel("pivot_subtotals"),
+                |f| ra::pivot_design_menu("Subtotals", &f.pivot_design, |_| true),
+            )
+            .with(st::pivot)
+            .says("Show a subtotal for each group, above it or below, or none."),
+            dropdown(
+                "pivot_design.layout.grand_totals",
+                "Grand Totals",
+                "G",
+                zcel("pivot_grand_totals"),
+                |f| ra::pivot_design_menu("Grand Totals", &f.pivot_design, |_| true),
+            )
+            .with(st::pivot)
+            .says("Show totals of the rows, of the columns, of both or of neither."),
+            dropdown(
+                "pivot_design.layout.report_layout",
+                "Report Layout",
+                "P",
+                zcel("pivot_report_layout"),
+                |f| {
+                    ra::pivot_design_menu("Report Layout", &f.pivot_design, |d| {
+                        !matches!(d, PivotDesign::BlankRows(_))
+                    })
+                },
+            )
+            .with(st::pivot)
+            .says("Lay the row fields out in one column or in a column each."),
+            dropdown(
+                "pivot_design.layout.blank_rows",
+                "Blank Rows",
+                "B",
+                zcel("pivot_blank_rows"),
+                |f| {
+                    ra::pivot_design_menu("Report Layout", &f.pivot_design, |d| {
+                        matches!(d, PivotDesign::BlankRows(_))
+                    })
+                },
+            )
+            .with(st::pivot)
+            .says("Leave a blank line after each group, or none."),
+        ],
+        launcher: None,
+        templates: &[Template(&[
+            Large("subtotals"),
+            Large("grand_totals"),
+            Large("report_layout"),
+            Large("blank_rows"),
+        ])],
+    }],
+};

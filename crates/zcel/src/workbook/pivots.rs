@@ -39,7 +39,7 @@ pub struct DesignPivot {
 }
 
 /// The layout commands, by submenu, as Excel's Design tab has them.
-fn design_menus() -> [(&'static str, Vec<(&'static str, PivotDesign)>); 3] {
+pub(super) fn design_menus() -> [(&'static str, Vec<(&'static str, PivotDesign)>); 3] {
     use PivotDesign::{BlankRows, GrandTotals, Layout, RepeatLabels, Subtotals};
     [
         (

@@ -1,0 +1,148 @@
+//! The Chart Design and Format tabs, shown while a chart is selected.
+//! zcel's chart dialog (`EditChart`) holds what several of Excel's
+//! controls do, so they open it. Left out of Design: Location; of
+//! Format: every group but Arrange.
+
+use super::*;
+
+/// The one item of a dropdown whose choices are in the chart dialog.
+fn edit_chart(_: &Facts) -> Vec<MenuItem> {
+    vec![MenuItem::action("Edit Chart\u{2026}", ra::EditChart)]
+}
+
+pub const CHART_DESIGN: Tab = Tab {
+    id: "chart_design",
+    label: "Chart Design",
+    keytip: "JC",
+    context: Some(Context::Chart),
+    steps: steps::CHART_DESIGN,
+    groups: &[
+        Group {
+            id: "chart_design.chart_layouts",
+            label: "Chart Layouts",
+            keytip: "ZL",
+            icon: zcel("chart_element_add"),
+            controls: &[
+                dropdown(
+                    "chart_design.chart_layouts.add_chart_element",
+                    "Add Chart Element",
+                    "A",
+                    zcel("chart_element_add"),
+                    edit_chart,
+                )
+                .with(st::chart)
+                .says("Set the chart's title, legend and axes."),
+                dropdown(
+                    "chart_design.chart_layouts.quick_layout",
+                    "Quick Layout",
+                    "L",
+                    Icon::None,
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("add_chart_element"),
+                Large("quick_layout"),
+            ])],
+        },
+        Group {
+            id: "chart_design.chart_styles",
+            label: "Chart Styles",
+            keytip: "ZS",
+            icon: fluent("color"),
+            controls: &[
+                dropdown(
+                    "chart_design.chart_styles.change_colors",
+                    "Change Colors",
+                    "H",
+                    fluent("color"),
+                    edit_chart,
+                )
+                .with(st::chart)
+                .says("Choose the colours of the chart's series."),
+                new(
+                    "chart_design.chart_styles.quick_styles",
+                    "Quick Styles",
+                    "S",
+                    Kind::Gallery {
+                        items: no_items,
+                        columns: &[8, 7, 6, 5, 4, 3, 2],
+                        item: 88.,
+                    },
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("change_colors"), Gallery("quick_styles", 0)]),
+                Template(&[Large("change_colors"), Gallery("quick_styles", 1)]),
+                Template(&[Large("change_colors"), Gallery("quick_styles", 2)]),
+                Template(&[Large("change_colors"), Gallery("quick_styles", 3)]),
+                Template(&[Large("change_colors"), Gallery("quick_styles", 4)]),
+                Template(&[Large("change_colors"), Gallery("quick_styles", 5)]),
+                Template(&[Large("change_colors"), Gallery("quick_styles", 6)]),
+                Template(&[Large("change_colors"), Large("quick_styles")]),
+            ],
+        },
+        Group {
+            id: "chart_design.data",
+            label: "Data",
+            keytip: "ZD",
+            icon: zcel("select_data"),
+            controls: &[
+                button(
+                    "chart_design.data.switch_row_column",
+                    "Switch Row/Column",
+                    "W",
+                    fluent("arrow_swap"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "chart_design.data.select_data",
+                    "Select Data...",
+                    "E",
+                    zcel("select_data"),
+                    act!(ra::EditChart),
+                )
+                .with(st::chart)
+                .says("Change the series and the ranges the chart draws."),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("switch_row_column"),
+                Large("select_data"),
+            ])],
+        },
+        Group {
+            id: "chart_design.type",
+            label: "Type",
+            keytip: "ZT",
+            icon: zcel("change_chart_type"),
+            controls: &[button(
+                "chart_design.type.change_chart_type",
+                "Change Chart Type...",
+                "C",
+                zcel("change_chart_type"),
+                act!(ra::EditChart),
+            )
+            .with(st::chart)
+            .says("Draw the chart as another kind.")],
+            launcher: None,
+            templates: &[Template(&[Large("change_chart_type")])],
+        },
+    ],
+};
+
+pub const CHART_FORMAT: Tab = Tab {
+    id: "chart_format",
+    label: "Format",
+    keytip: "JA",
+    context: Some(Context::Chart),
+    steps: steps::CHART_FORMAT,
+    groups: &[arrange!("chart_format")],
+};

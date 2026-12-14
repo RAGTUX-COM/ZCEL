@@ -1,0 +1,271 @@
+//! The Data tab. Left out: Get & Transform Data, Forecast and Outline
+//! (zcel has none of their commands), Data Types and Analyze Data
+//! (online services).
+
+use super::*;
+
+pub const DATA: Tab = Tab {
+    id: "data",
+    label: "Data",
+    keytip: "A",
+    context: None,
+    steps: steps::DATA,
+    groups: &[
+        Group {
+            id: "data.queries_connections",
+            label: "Queries & Connections",
+            keytip: "ZC",
+            icon: fluent("arrow_sync"),
+            controls: &[
+                split(
+                    "data.queries_connections.refresh_all",
+                    "Refresh All",
+                    "R",
+                    fluent("arrow_sync"),
+                    act!(ra::RefreshAllPivots),
+                    |_| {
+                        vec![
+                            MenuItem::action("Refresh All", ra::RefreshAllPivots),
+                            MenuItem::action("Refresh", ra::RefreshPivot),
+                        ]
+                    },
+                )
+                .says("Read the data of every PivotTable again."),
+                toggle(
+                    "data.queries_connections.queries_connections",
+                    "Queries & Connections",
+                    "O",
+                    fluent("panel_right"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.queries_connections.properties",
+                    "Properties",
+                    "P1",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.queries_connections.workbook_links",
+                    "Workbook Links",
+                    "K",
+                    fluent("link_multiple"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("refresh_all"),
+                    Stack(
+                        3,
+                        &[
+                            Lab("queries_connections"),
+                            Lab("properties"),
+                            Lab("workbook_links"),
+                        ],
+                    ),
+                ]),
+                Template(&[
+                    Large("refresh_all"),
+                    Stack(
+                        3,
+                        &[
+                            Ico("queries_connections"),
+                            Ico("properties"),
+                            Ico("workbook_links"),
+                        ],
+                    ),
+                ]),
+            ],
+        },
+        Group {
+            id: "data.sort_filter",
+            label: "Sort & Filter",
+            keytip: "ZS",
+            icon: fluent("filter"),
+            controls: &[
+                button(
+                    "data.sort_filter.sort_a_to_z",
+                    "Sort A to Z",
+                    "SA",
+                    fluent("text_sort_ascending"),
+                    act!(wb::SortAscending),
+                )
+                .says("Put the rows in order of the active cell's column, lowest first."),
+                button(
+                    "data.sort_filter.sort_z_to_a",
+                    "Sort Z to A",
+                    "SD",
+                    fluent("text_sort_descending"),
+                    act!(wb::SortDescending),
+                )
+                .says("Put the rows in order of the active cell's column, highest first."),
+                button(
+                    "data.sort_filter.sort",
+                    "Sort...",
+                    "SS",
+                    fluent("arrow_sort"),
+                    act!(ra::SortDialog),
+                )
+                .says("Put the rows in order by several columns."),
+                toggle(
+                    "data.sort_filter.filter",
+                    "Filter",
+                    "T",
+                    fluent("filter"),
+                    act!(wb::ToggleFilter),
+                )
+                .with(st::filter)
+                .says("Put filter buttons on the headings, or take them off."),
+                button(
+                    "data.sort_filter.clear",
+                    "Clear",
+                    "C",
+                    fluent("filter_dismiss"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.sort_filter.reapply",
+                    "Reapply",
+                    "Y",
+                    fluent("filter_sync"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.sort_filter.advanced",
+                    "Advanced...",
+                    "Q",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Stack(2, &[Ico("sort_a_to_z"), Ico("sort_z_to_a")]),
+                    Large("sort"),
+                    Separator,
+                    Large("filter"),
+                    Stack(3, &[Lab("clear"), Lab("reapply"), Lab("advanced")]),
+                ]),
+                Template(&[
+                    Stack(2, &[Ico("sort_a_to_z"), Ico("sort_z_to_a")]),
+                    Large("sort"),
+                    Separator,
+                    Large("filter"),
+                    Stack(3, &[Ico("clear"), Ico("reapply"), Ico("advanced")]),
+                ]),
+            ],
+        },
+        Group {
+            id: "data.data_tools",
+            label: "Data Tools",
+            keytip: "ZD",
+            icon: zcel("data_validation"),
+            controls: &[
+                button(
+                    "data.data_tools.text_to_columns",
+                    "Text to Columns...",
+                    "E",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.data_tools.flash_fill",
+                    "Flash Fill",
+                    "FF",
+                    fluent("flash"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "data.data_tools.remove_duplicates",
+                    "Remove Duplicates",
+                    "M",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                split(
+                    "data.data_tools.data_validation",
+                    "Data Validation...",
+                    "V",
+                    zcel("data_validation"),
+                    act!(ra::ValidateData),
+                    |_| {
+                        vec![
+                            MenuItem::action("Data Validation\u{2026}", ra::ValidateData),
+                            MenuItem::action("Circle Invalid Data", ra::CircleInvalidData),
+                            MenuItem::action(
+                                "Clear Validation Circles",
+                                ra::ClearValidationCircles,
+                            ),
+                        ]
+                    },
+                )
+                .says("Limit what can be typed in the selected cells."),
+                button(
+                    "data.data_tools.consolidate",
+                    "Consolidate...",
+                    "N",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    "data.data_tools.data_model",
+                    "Data Model",
+                    "DM",
+                    fluent("database"),
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("text_to_columns"),
+                    Large("flash_fill"),
+                    Large("remove_duplicates"),
+                    Large("data_validation"),
+                    Large("consolidate"),
+                    Large("data_model"),
+                ]),
+                Template(&[
+                    Large("text_to_columns"),
+                    Stack(
+                        3,
+                        &[
+                            Lab("flash_fill"),
+                            Lab("remove_duplicates"),
+                            Lab("data_validation"),
+                            Lab("consolidate"),
+                            Lab("data_model"),
+                        ],
+                    ),
+                ]),
+                Template(&[
+                    Large("text_to_columns"),
+                    Stack(
+                        3,
+                        &[
+                            Ico("flash_fill"),
+                            Ico("remove_duplicates"),
+                            Ico("data_validation"),
+                            Ico("consolidate"),
+                            Ico("data_model"),
+                        ],
+                    ),
+                ]),
+            ],
+        },
+    ],
+};

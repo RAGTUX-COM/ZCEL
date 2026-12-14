@@ -237,6 +237,7 @@ mod print;
 mod protection;
 mod recent;
 mod recovery;
+pub(crate) mod ribbon_actions;
 mod rich;
 mod settings;
 #[cfg(test)]

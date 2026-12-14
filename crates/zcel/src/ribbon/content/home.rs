@@ -1,0 +1,764 @@
+//! The Home tab.
+
+use super::*;
+
+pub const HOME: Tab = Tab {
+    id: "home",
+    label: "Home",
+    keytip: "H",
+    context: None,
+    steps: steps::HOME,
+    groups: &[
+        Group {
+            id: "home.clipboard",
+            label: "Clipboard",
+            keytip: "ZL",
+            icon: fluent("clipboard_paste"),
+            controls: &[
+                split(
+                    "home.clipboard.paste",
+                    "Paste",
+                    "V",
+                    fluent("clipboard_paste"),
+                    act!(wb::Paste),
+                    |_| ra::paste_menu(),
+                )
+                .with(st::always)
+                .says("Put what was copied or cut at the selection."),
+                button(
+                    "home.clipboard.cut",
+                    "Cut",
+                    "X",
+                    fluent("cut"),
+                    act!(wb::Cut),
+                )
+                .with(st::always)
+                .says("Take the selection away, to paste it elsewhere."),
+                split(
+                    "home.clipboard.copy",
+                    "Copy",
+                    "C",
+                    fluent("copy"),
+                    act!(wb::Copy),
+                    |_| {
+                        vec![
+                            MenuItem::action("Copy", wb::Copy),
+                            ra::missing_item("Copy as Picture\u{2026}"),
+                        ]
+                    },
+                )
+                .with(st::always)
+                .says("Copy the selection, to paste it elsewhere."),
+                toggle(
+                    "home.clipboard.format_painter",
+                    "Format Painter",
+                    "FP",
+                    fluent("paint_brush"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: Some(
+                launcher(
+                    "home.clipboard.launcher",
+                    "Office Clipboard...",
+                    "FO",
+                    Run::Missing,
+                )
+                .missing(),
+            ),
+            templates: &[
+                Template(&[
+                    Large("paste"),
+                    Stack(3, &[Lab("cut"), Lab("copy"), Lab("format_painter")]),
+                ]),
+                Template(&[
+                    Large("paste"),
+                    Stack(3, &[Ico("cut"), Ico("copy"), Ico("format_painter")]),
+                ]),
+            ],
+        },
+        Group {
+            id: "home.font",
+            label: "Font",
+            keytip: "ZF",
+            icon: fluent("text_font"),
+            controls: &[
+                new(
+                    "home.font.font",
+                    "Font",
+                    "FF",
+                    Kind::Combo {
+                        menu: |_| ra::font_menu(),
+                        widths: &[120., 100.],
+                    },
+                    Icon::None,
+                    Run::Menu,
+                )
+                .with(st::font)
+                .says("Choose the font of the text."),
+                new(
+                    "home.font.font_size",
+                    "Font Size",
+                    "FS",
+                    Kind::Combo {
+                        menu: |_| ra::font_size_menu(),
+                        widths: &[360. / 7.],
+                    },
+                    Icon::None,
+                    Run::Menu,
+                )
+                .with(st::font_size)
+                .says("Choose the size of the text."),
+                button(
+                    "home.font.increase_font_size",
+                    "Increase Font Size",
+                    "FG",
+                    fluent("font_increase"),
+                    act!(ra::IncreaseFontSize),
+                )
+                .with(st::fonts)
+                .says("Make the text a size larger."),
+                button(
+                    "home.font.decrease_font_size",
+                    "Decrease Font Size",
+                    "FK",
+                    fluent("font_decrease"),
+                    act!(ra::DecreaseFontSize),
+                )
+                .with(st::fonts)
+                .says("Make the text a size smaller."),
+                toggle(
+                    "home.font.bold",
+                    "Bold",
+                    "1",
+                    fluent("text_bold"),
+                    act!(ra::ToggleBold),
+                )
+                .with(st::bold)
+                .says("Make the text bold."),
+                toggle(
+                    "home.font.italic",
+                    "Italic",
+                    "2",
+                    fluent("text_italic"),
+                    act!(ra::ToggleItalic),
+                )
+                .with(st::italic)
+                .says("Slant the text."),
+                split(
+                    "home.font.underline",
+                    "Underline",
+                    "3",
+                    fluent("text_underline"),
+                    act!(ra::ToggleUnderline),
+                    |_| {
+                        vec![
+                            MenuItem::action("Underline", ra::ToggleUnderline),
+                            ra::missing_item("Double Underline"),
+                        ]
+                    },
+                )
+                .with(st::underline)
+                .says("Draw a line under the text."),
+                split(
+                    "home.font.borders",
+                    "Borders",
+                    "B",
+                    fluent("border_bottom"),
+                    Run::Missing,
+                    |_| ra::borders_menu(),
+                )
+                .says("Draw borders around the selected cells."),
+                split(
+                    "home.font.fill_color",
+                    "Fill Color",
+                    "H",
+                    Icon::Accent {
+                        base: "color_fill",
+                        accent: "color_fill_accent",
+                    },
+                    act!(ra::FillYellow),
+                    |_| ra::fill_color_menu(),
+                )
+                .says("Colour the background of the selected cells."),
+                split(
+                    "home.font.font_color",
+                    "Font Color",
+                    "FC",
+                    Icon::Accent {
+                        base: "text_color",
+                        accent: "text_color_accent",
+                    },
+                    act!(ra::FontColorRed),
+                    |_| ra::font_color_menu(),
+                )
+                .with(st::fonts)
+                .says("Colour the text."),
+            ],
+            launcher: Some(
+                launcher(
+                    "home.font.launcher",
+                    "Format Cell Font",
+                    "FN",
+                    act!(ra::FormatCellsOn {
+                        page: ra::FormatCellsPage::Font
+                    }),
+                )
+                .with(st::fonts)
+                .says("Open Format Cells on its Font page."),
+            ),
+            templates: &[
+                Template(&[Rows(&[
+                    &[
+                        Field("font", 0),
+                        Field("font_size", 0),
+                        Ico("increase_font_size"),
+                        Ico("decrease_font_size"),
+                    ],
+                    &[
+                        Ico("bold"),
+                        Ico("italic"),
+                        Ico("underline"),
+                        Gap,
+                        Ico("borders"),
+                        Gap,
+                        Ico("fill_color"),
+                        Ico("font_color"),
+                    ],
+                ])]),
+                Template(&[Rows(&[
+                    &[Field("font", 1), Field("font_size", 0)],
+                    &[
+                        Ico("bold"),
+                        Ico("italic"),
+                        Ico("underline"),
+                        Gap,
+                        Ico("increase_font_size"),
+                        Ico("decrease_font_size"),
+                    ],
+                    &[Ico("borders"), Gap, Ico("fill_color"), Ico("font_color")],
+                ])]),
+            ],
+        },
+        Group {
+            id: "home.alignment",
+            label: "Alignment",
+            keytip: "ZA",
+            icon: fluent("text_align_left"),
+            controls: &[
+                toggle(
+                    "home.alignment.top_align",
+                    "Top Align",
+                    "AT",
+                    fluent("align_top"),
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "home.alignment.middle_align",
+                    "Middle Align",
+                    "AM",
+                    fluent("align_center_vertical"),
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "home.alignment.bottom_align",
+                    "Bottom Align",
+                    "AB",
+                    fluent("align_bottom"),
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    "home.alignment.orientation",
+                    "Orientation",
+                    "FQ",
+                    fluent("text_direction_rotate_315_right"),
+                    no_menu,
+                )
+                .missing(),
+                toggle(
+                    "home.alignment.align_left",
+                    "Align Left",
+                    "AL",
+                    fluent("text_align_left"),
+                    act!(ra::AlignLeft),
+                )
+                .with(st::align_left)
+                .says("Put the contents at the left of the cell."),
+                toggle(
+                    "home.alignment.center",
+                    "Center",
+                    "AC",
+                    fluent("text_align_center"),
+                    act!(ra::AlignCenter),
+                )
+                .with(st::align_center)
+                .says("Centre the contents in the cell."),
+                toggle(
+                    "home.alignment.align_right",
+                    "Align Right",
+                    "AR",
+                    fluent("text_align_right"),
+                    act!(ra::AlignRight),
+                )
+                .with(st::align_right)
+                .says("Put the contents at the right of the cell."),
+                button(
+                    "home.alignment.decrease_indent",
+                    "Decrease Indent",
+                    "5",
+                    fluent("text_indent_decrease"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "home.alignment.increase_indent",
+                    "Increase Indent",
+                    "6",
+                    fluent("text_indent_increase"),
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "home.alignment.wrap_text",
+                    "Wrap Text",
+                    "W",
+                    fluent("text_wrap"),
+                    act!(ra::ToggleWrap),
+                )
+                .with(st::wrap)
+                .says("Show long text on several lines in the cell."),
+                split(
+                    "home.alignment.merge_center",
+                    "Merge & Center",
+                    "M",
+                    fluent("table_cells_merge"),
+                    act!(ra::MergeAndCenter),
+                    |_| ra::merge_menu(),
+                )
+                .with(st::merged)
+                .says("Join the selected cells into one and centre what it holds."),
+            ],
+            launcher: Some(
+                launcher(
+                    "home.alignment.launcher",
+                    "Format Cell Alignment",
+                    "FA",
+                    act!(ra::FormatCellsOn {
+                        page: ra::FormatCellsPage::Alignment
+                    }),
+                )
+                .says("Open Format Cells on its Alignment page."),
+            ),
+            templates: &[
+                Template(&[
+                    Rows(&[
+                        &[
+                            Ico("top_align"),
+                            Ico("middle_align"),
+                            Ico("bottom_align"),
+                            Gap,
+                            Ico("orientation"),
+                        ],
+                        &[
+                            Ico("align_left"),
+                            Ico("center"),
+                            Ico("align_right"),
+                            Gap,
+                            Ico("decrease_indent"),
+                            Ico("increase_indent"),
+                        ],
+                    ]),
+                    Separator,
+                    Stack(2, &[Lab("wrap_text"), Lab("merge_center")]),
+                ]),
+                Template(&[
+                    Rows(&[
+                        &[
+                            Ico("top_align"),
+                            Ico("middle_align"),
+                            Ico("bottom_align"),
+                            Ico("orientation"),
+                        ],
+                        &[
+                            Ico("align_left"),
+                            Ico("center"),
+                            Ico("align_right"),
+                            Ico("decrease_indent"),
+                            Ico("increase_indent"),
+                        ],
+                    ]),
+                    Separator,
+                    Stack(2, &[Ico("wrap_text"), Ico("merge_center")]),
+                ]),
+                Template(&[Rows(&[
+                    &[
+                        Ico("top_align"),
+                        Ico("middle_align"),
+                        Ico("bottom_align"),
+                        Ico("wrap_text"),
+                    ],
+                    &[
+                        Ico("align_left"),
+                        Ico("center"),
+                        Ico("align_right"),
+                        Ico("merge_center"),
+                    ],
+                    &[
+                        Ico("decrease_indent"),
+                        Ico("increase_indent"),
+                        Gap,
+                        Ico("orientation"),
+                    ],
+                ])]),
+            ],
+        },
+        Group {
+            id: "home.number",
+            label: "Number",
+            keytip: "ZN",
+            icon: fluent("number_symbol"),
+            controls: &[
+                new(
+                    "home.number.number_format",
+                    "Number Format",
+                    "N",
+                    Kind::Combo {
+                        menu: |_| ra::number_format_menu(),
+                        widths: &[1072. / 7., 668. / 7.],
+                    },
+                    Icon::None,
+                    Run::Menu,
+                )
+                .with(st::number_format)
+                .says("Choose how numbers, dates and times are shown."),
+                split(
+                    "home.number.accounting",
+                    "Accounting Number Format",
+                    "AN",
+                    fluent("money"),
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+                button(
+                    "home.number.percent",
+                    "Percent Style",
+                    "P",
+                    fluent("text_percent"),
+                    act!(wb::FormatPercent),
+                )
+                .says("Show the number as a percentage."),
+                button(
+                    "home.number.comma",
+                    "Comma Style",
+                    "K",
+                    fluent("comma"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "home.number.increase_decimal",
+                    "Increase Decimal",
+                    "0",
+                    fluent("decimal_arrow_right"),
+                    act!(wb::IncreaseDecimal),
+                )
+                .says("Show one more decimal place."),
+                button(
+                    "home.number.decrease_decimal",
+                    "Decrease Decimal",
+                    "9",
+                    fluent("decimal_arrow_left"),
+                    act!(wb::DecreaseDecimal),
+                )
+                .says("Show one decimal place fewer."),
+            ],
+            launcher: Some(
+                launcher(
+                    "home.number.launcher",
+                    "Format Cell Number",
+                    "FM",
+                    act!(ra::FormatCells),
+                )
+                .says("Open Format Cells on its Number page."),
+            ),
+            templates: &[
+                Template(&[Rows(&[
+                    &[Field("number_format", 0)],
+                    &[
+                        Ico("accounting"),
+                        Ico("percent"),
+                        Ico("comma"),
+                        Gap,
+                        Ico("increase_decimal"),
+                        Ico("decrease_decimal"),
+                    ],
+                ])]),
+                Template(&[Rows(&[
+                    &[Field("number_format", 1)],
+                    &[Ico("accounting"), Ico("percent"), Ico("comma")],
+                    &[Ico("increase_decimal"), Ico("decrease_decimal")],
+                ])]),
+            ],
+        },
+        Group {
+            id: "home.styles",
+            label: "Styles",
+            keytip: "ZS",
+            icon: fluent("paint_brush"),
+            controls: &[
+                dropdown(
+                    "home.styles.conditional_formatting",
+                    "Conditional Formatting",
+                    "L",
+                    zcel("conditional_formatting"),
+                    |_| ra::conditional_menu(),
+                )
+                .says("Format cells by what they hold: highlights, colour scales, bars, icons."),
+                dropdown(
+                    "home.styles.format_as_table",
+                    "Format as Table",
+                    "T",
+                    fluent("table"),
+                    |_| vec![MenuItem::action("Table\u{2026}", ra::InsertTable)],
+                )
+                .says("Make the range a table, with headers, filters and a style."),
+                new(
+                    "home.styles.cell_styles",
+                    "Cell Styles",
+                    "J",
+                    Kind::Gallery {
+                        items: no_items,
+                        columns: &[3, 2],
+                        item: 740. / 7.,
+                    },
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("conditional_formatting"),
+                    Large("format_as_table"),
+                    Gallery("cell_styles", 0),
+                ]),
+                Template(&[
+                    Large("conditional_formatting"),
+                    Large("format_as_table"),
+                    Gallery("cell_styles", 1),
+                ]),
+                Template(&[
+                    Large("conditional_formatting"),
+                    Large("format_as_table"),
+                    Large("cell_styles"),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Lab("conditional_formatting"),
+                        Lab("format_as_table"),
+                        Lab("cell_styles"),
+                    ],
+                )]),
+            ],
+        },
+        Group {
+            id: "home.cells",
+            label: "Cells",
+            keytip: "ZC",
+            icon: fluent("grid"),
+            controls: &[
+                split(
+                    "home.cells.insert",
+                    "Insert",
+                    "I",
+                    fluent("table_cell_add"),
+                    act!(wb::InsertLines),
+                    |_| {
+                        vec![
+                            MenuItem::action("Insert Cells\u{2026}", wb::InsertLines),
+                            MenuItem::action("Insert Sheet Rows", wb::InsertRows),
+                            MenuItem::action("Insert Sheet Columns", wb::InsertColumns),
+                            MenuItem::action("Insert Sheet", wb::InsertSheet),
+                        ]
+                    },
+                )
+                .says("Insert cells, rows, columns or a sheet."),
+                split(
+                    "home.cells.delete",
+                    "Delete",
+                    "D",
+                    fluent("table_cell_cross"),
+                    act!(wb::DeleteLines),
+                    |_| {
+                        vec![
+                            MenuItem::action("Delete Cells\u{2026}", wb::DeleteLines),
+                            MenuItem::action("Delete Sheet Rows", wb::DeleteRows),
+                            MenuItem::action("Delete Sheet Columns", wb::DeleteColumns),
+                            MenuItem::action("Delete Sheet", wb::DeleteSheet),
+                        ]
+                    },
+                )
+                .says("Delete cells, rows, columns or the sheet."),
+                dropdown(
+                    "home.cells.format",
+                    "Format",
+                    "O",
+                    fluent("table_settings"),
+                    format_menu,
+                )
+                .says("Size and hide rows and columns; rename, colour and protect the sheet."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[Large("insert"), Large("delete"), Large("format")]),
+                Template(&[Stack(3, &[Lab("insert"), Lab("delete"), Lab("format")])]),
+            ],
+        },
+        Group {
+            id: "home.editing",
+            label: "Editing",
+            keytip: "ZE",
+            icon: fluent("search"),
+            controls: &[
+                split(
+                    "home.editing.autosum",
+                    "AutoSum",
+                    "U",
+                    fluent("autosum"),
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+                dropdown(
+                    "home.editing.fill",
+                    "Fill",
+                    "FI",
+                    fluent("arrow_down"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Down", wb::FillDown),
+                            MenuItem::action("Right", wb::FillRight),
+                            ra::missing_item("Up"),
+                            ra::missing_item("Left"),
+                            ra::missing_item("Across Worksheets\u{2026}"),
+                            ra::missing_item("Series\u{2026}"),
+                            ra::missing_item("Justify"),
+                            ra::missing_item("Flash Fill"),
+                        ]
+                    },
+                )
+                .says("Copy the first cell of the selection into the rest."),
+                dropdown("home.editing.clear", "Clear", "E", fluent("eraser"), |_| {
+                    vec![
+                        MenuItem::action("Clear All", wb::ClearAll),
+                        MenuItem::action("Clear Formats", ra::ClearFormatting),
+                        MenuItem::action("Clear Contents", wb::ClearContents),
+                        ra::missing_item("Clear Comments and Notes"),
+                        MenuItem::action("Clear Hyperlinks", ra::RemoveHyperlink),
+                    ]
+                })
+                .says("Take away the contents, the formats or both."),
+                dropdown(
+                    "home.editing.sort_filter",
+                    "Sort & Filter",
+                    "S",
+                    fluent("arrow_sort"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Sort A to Z", wb::SortAscending),
+                            MenuItem::action("Sort Z to A", wb::SortDescending),
+                            MenuItem::action("Custom Sort\u{2026}", ra::SortDialog),
+                            MenuItem::separator(),
+                            MenuItem::action("Filter", wb::ToggleFilter),
+                            ra::missing_item("Clear"),
+                            ra::missing_item("Reapply"),
+                        ]
+                    },
+                )
+                .says("Put the rows in order, or show only those that match."),
+                dropdown(
+                    "home.editing.find_select",
+                    "Find & Select",
+                    "FD",
+                    fluent("search"),
+                    |_| {
+                        vec![
+                            MenuItem::action("Find\u{2026}", wb::Find),
+                            MenuItem::action("Replace\u{2026}", wb::Replace),
+                            MenuItem::action("Go To\u{2026}", wb::GoTo),
+                            ra::missing_item("Go To Special\u{2026}"),
+                        ]
+                    },
+                )
+                .says("Find text, replace it, or go to a cell."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Stack(3, &[Lab("autosum"), Lab("fill"), Lab("clear")]),
+                    Large("sort_filter"),
+                    Large("find_select"),
+                ]),
+                Template(&[
+                    Stack(3, &[Ico("autosum"), Ico("fill"), Ico("clear")]),
+                    Large("sort_filter"),
+                    Large("find_select"),
+                ]),
+                Template(&[Stack(
+                    3,
+                    &[
+                        Ico("autosum"),
+                        Ico("fill"),
+                        Ico("clear"),
+                        Ico("sort_filter"),
+                        Ico("find_select"),
+                    ],
+                )]),
+            ],
+        },
+    ],
+};
+
+/// Home > Cells > Format.
+fn format_menu(f: &Facts) -> Vec<MenuItem> {
+    vec![
+        MenuItem::action("Row Height\u{2026}", ra::RowHeightDialog),
+        ra::missing_item("AutoFit Row Height"),
+        MenuItem::action("Column Width\u{2026}", ra::ColumnWidthDialog),
+        ra::missing_item("AutoFit Column Width"),
+        ra::missing_item("Default Width\u{2026}"),
+        MenuItem::separator(),
+        MenuItem::submenu(gpui::Menu {
+            disabled: false,
+            name: "Hide & Unhide".into(),
+            items: vec![
+                MenuItem::action("Hide Rows", wb::HideRows),
+                MenuItem::action("Hide Columns", wb::HideColumns),
+                MenuItem::action("Hide Sheet", ra::HideSheet),
+                MenuItem::separator(),
+                MenuItem::action("Unhide Rows", wb::UnhideRows),
+                MenuItem::action("Unhide Columns", wb::UnhideColumns),
+                MenuItem::action("Unhide Sheet\u{2026}", ra::UnhideSheets),
+            ],
+        }),
+        MenuItem::separator(),
+        MenuItem::action("Rename Sheet", wb::RenameSheet),
+        ra::missing_item("Move or Copy Sheet\u{2026}"),
+        ra::tab_color_item(),
+        MenuItem::separator(),
+        if f.sheet_protected {
+            MenuItem::action("Unprotect Sheet\u{2026}", ra::UnprotectSheet)
+        } else {
+            MenuItem::action("Protect Sheet\u{2026}", ra::ProtectSheet)
+        },
+        ra::missing_item("Lock Cell"),
+        MenuItem::action("Format Cells\u{2026}", ra::FormatCells),
+    ]
+}

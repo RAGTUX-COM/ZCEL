@@ -1,0 +1,275 @@
+//! The View tab. Left out: Sheet View (co-authoring), Workbook Views
+//! and Macros (zcel has none of their commands), Data Type Icons.
+
+use super::*;
+
+pub const VIEW: Tab = Tab {
+    id: "view",
+    label: "View",
+    keytip: "W",
+    context: None,
+    steps: steps::VIEW,
+    groups: &[
+        Group {
+            id: "view.show",
+            label: "Show",
+            keytip: "ZS",
+            icon: fluent("eye"),
+            controls: &[
+                toggle(
+                    "view.show.navigation",
+                    "Navigation",
+                    "K",
+                    fluent("panel_left"),
+                    Run::Missing,
+                )
+                .missing(),
+                check("view.show.ruler", "Ruler", "R", Run::Missing).missing(),
+                check(
+                    "view.show.gridlines",
+                    "Gridlines",
+                    "VG",
+                    act!(wb::ToggleGridlines),
+                )
+                .with(st::gridlines)
+                .says("Show the lines between the cells."),
+                check("view.show.formula_bar", "Formula Bar", "VF", Run::Missing).missing(),
+                check("view.show.headings", "Headings", "VH", Run::Missing).missing(),
+                split(
+                    "view.show.focus_cell",
+                    "Focus Cell",
+                    "E",
+                    Icon::None,
+                    Run::Missing,
+                    no_menu,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("navigation"),
+                Stack(
+                    3,
+                    &[
+                        Lab("ruler"),
+                        Lab("gridlines"),
+                        Lab("formula_bar"),
+                        Lab("headings"),
+                        Lab("focus_cell"),
+                    ],
+                ),
+            ])],
+        },
+        Group {
+            id: "view.zoom",
+            label: "Zoom",
+            keytip: "ZZ",
+            icon: fluent("zoom_in"),
+            controls: &[
+                button(
+                    "view.zoom.zoom",
+                    "Zoom...",
+                    "Q",
+                    fluent("zoom_in"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "view.zoom.zoom_100",
+                    "100%",
+                    "J",
+                    zcel("zoom_100"),
+                    act!(ra::ZoomActual),
+                )
+                .says("Show the sheet at its actual size."),
+                toggle(
+                    "view.zoom.zoom_to_selection",
+                    "Zoom to Selection",
+                    "G",
+                    fluent("zoom_fit"),
+                    Run::Missing,
+                )
+                .missing(),
+            ],
+            launcher: None,
+            templates: &[Template(&[
+                Large("zoom"),
+                Large("zoom_100"),
+                Large("zoom_to_selection"),
+            ])],
+        },
+        Group {
+            id: "view.window",
+            label: "Window",
+            keytip: "ZW",
+            icon: fluent("window_multiple"),
+            controls: &[
+                button(
+                    "view.window.new_window",
+                    "New Window",
+                    "N",
+                    fluent("window_new"),
+                    act!(ra::NewWindowOnBook),
+                )
+                .says("Open another window on this workbook."),
+                button(
+                    "view.window.arrange_all",
+                    "Arrange All",
+                    "A",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    "view.window.freeze_panes",
+                    "Freeze Panes",
+                    "F",
+                    fluent("table_freeze_column_and_row"),
+                    |f| {
+                        vec![
+                            if f.frozen {
+                                MenuItem::action("Unfreeze Panes", wb::UnfreezePanes)
+                            } else {
+                                MenuItem::action("Freeze Panes", wb::FreezePanes)
+                            },
+                            MenuItem::action("Freeze Top Row", wb::FreezeTopRow),
+                            MenuItem::action("Freeze First Column", wb::FreezeFirstColumn),
+                        ]
+                    },
+                )
+                .says("Keep rows and columns in view while the rest scrolls."),
+                toggle(
+                    "view.window.split",
+                    "Split",
+                    "S",
+                    fluent("split_horizontal"),
+                    Run::Action(|f| {
+                        if f.split {
+                            Box::new(ra::RemoveSplit)
+                        } else {
+                            Box::new(ra::SplitPanes)
+                        }
+                    }),
+                )
+                .with(st::split)
+                .says("Split the window into panes that scroll apart."),
+                button(
+                    "view.window.hide",
+                    "Hide",
+                    "H",
+                    fluent("eye_off"),
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "view.window.unhide",
+                    "Unhide...",
+                    "U",
+                    fluent("eye"),
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "view.window.view_side_by_side",
+                    "View Side by Side",
+                    "B",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                toggle(
+                    "view.window.synchronous_scrolling",
+                    "Synchronous Scrolling",
+                    "VS",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                button(
+                    "view.window.reset_window_position",
+                    "Reset Window Position",
+                    "T",
+                    Icon::None,
+                    Run::Missing,
+                )
+                .missing(),
+                dropdown(
+                    "view.window.switch_windows",
+                    "Switch Windows",
+                    "W",
+                    fluent("window_multiple"),
+                    |_| ra::window_menu(),
+                )
+                .says("Go to another window."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("new_window"),
+                    Large("arrange_all"),
+                    Large("freeze_panes"),
+                    Stack(3, &[Lab("split"), Lab("hide"), Lab("unhide")]),
+                    Separator,
+                    Stack(
+                        3,
+                        &[
+                            Lab("view_side_by_side"),
+                            Lab("synchronous_scrolling"),
+                            Lab("reset_window_position"),
+                        ],
+                    ),
+                    Separator,
+                    Large("switch_windows"),
+                ]),
+                Template(&[
+                    Stack(
+                        3,
+                        &[
+                            Lab("new_window"),
+                            Lab("arrange_all"),
+                            Lab("freeze_panes"),
+                            Lab("split"),
+                            Lab("hide"),
+                            Lab("unhide"),
+                        ],
+                    ),
+                    Separator,
+                    Stack(
+                        3,
+                        &[
+                            Ico("view_side_by_side"),
+                            Ico("synchronous_scrolling"),
+                            Ico("reset_window_position"),
+                        ],
+                    ),
+                    Separator,
+                    Large("switch_windows"),
+                ]),
+                Template(&[
+                    Stack(
+                        3,
+                        &[
+                            Lab("new_window"),
+                            Lab("arrange_all"),
+                            Lab("freeze_panes"),
+                            Ico("split"),
+                            Ico("hide"),
+                            Ico("unhide"),
+                        ],
+                    ),
+                    Separator,
+                    Stack(
+                        3,
+                        &[
+                            Ico("view_side_by_side"),
+                            Ico("synchronous_scrolling"),
+                            Ico("reset_window_position"),
+                        ],
+                    ),
+                    Separator,
+                    Large("switch_windows"),
+                ]),
+            ],
+        },
+    ],
+};
