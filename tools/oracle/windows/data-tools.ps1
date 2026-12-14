@@ -9,6 +9,8 @@
 #   case <name>
 #   set <cell> <input>     one line per cell, in order; \t and \n in it are
 #                          a tab and a line break
+#   quote <cell> <text>    the text kept as text by an apostrophe, the
+#                          cell's format left as it is
 #   fmt <range> <format>   the number format of some cells
 #   do <range> <command>   the command run on the range, as one of
 #     Subtotal <column> <function> <column,...> <replace> <breaks> <below>
@@ -23,7 +25,11 @@
 #     TextToColumns <destination> fixed <offset>:<type>,...
 #                            a qualifier is double, single or none; a
 #                            delimiter tab, semicolon, comma, space or one
-#                            other character; a type XlColumnDataType's
+#                            other character; a type XlColumnDataType's.
+#                            The types go to the columns in order,
+#                            whatever numbers the delimited ones have.
+#                            A minus at the end makes a number negative,
+#                            as in the wizard
 # and is printed back followed by what Excel left:
 #   error <message>        when the command raised one
 #   = <cell> <formula>     each cell that is not empty, by rows
@@ -75,14 +81,15 @@ function Invoke-Tool($ws, [string] $on, [string] $name, [string[]] $with) {
             } else { $none }
             if ($with[1] -eq 'fixed') {
                 [void]$range.TextToColumns($to, 2, $none, $none, $none, $none, $none, $none,
-                    $none, $none, $info)
+                    $none, $none, $info, $none, $none, $true)
             } else {
                 $qualifier = @{ double = 1; single = 2; none = -4142 }[$with[2]]
                 $by = @($with[4] -split ',')
                 $other = @($by | Where-Object { $_.Length -eq 1 })
                 [void]$range.TextToColumns($to, 1, $qualifier, $with[3] -eq 'true',
                     'tab' -in $by, 'semicolon' -in $by, 'comma' -in $by, 'space' -in $by,
-                    $other.Count -gt 0, $(if ($other) { $other[0] } else { $none }), $info)
+                    $other.Count -gt 0, $(if ($other) { $other[0] } else { $none }), $info,
+                    $none, $none, $true)
             }
         }
     }
@@ -108,6 +115,8 @@ try {
                 $entry = $Matches[2] -creplace '\\t', "`t" -creplace '\\n', "`n"
                 if ($entry.StartsWith("'")) { $cell.NumberFormat = '@'; $cell.Value2 = $entry.Substring(1) }
                 else { $cell.Formula = $entry }
+            } elseif ($line -match '^quote (\S+) (.*)$') {
+                $ws.Range($Matches[1]).Value2 = "'" + $Matches[2]
             } elseif ($line -match '^fmt (\S+) (.*)$') {
                 $ws.Range($Matches[1]).NumberFormat = $Matches[2]
             } elseif ($line -match '^do (\S+) (\w+) ?(.*)$') {

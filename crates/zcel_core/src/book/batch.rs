@@ -14,7 +14,9 @@ use super::duplicates::KeepUndo;
 use super::outline::{OutlineError, OutlineUndo};
 use super::{Book, CellInput, StyleEdit};
 use crate::print::PageSetup;
-use crate::{Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, SheetId, StylePatch};
+use crate::{
+    Axis, CellRange, CellRef, LineEdit, LinesError, LinesUndo, NumberFormat, SheetId, StylePatch,
+};
 
 /// One edit of a sheet in a batch.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +27,8 @@ pub enum SheetEdit {
     Inputs(Vec<(CellRef, String)>),
     /// A style laid over a range.
     Style(CellRange, StylePatch),
+    /// A number format laid over a range.
+    Format(CellRange, NumberFormat),
     /// The groups along an axis: the lines of `clear` leave their groups,
     /// then each line of `levels` is put in that many, and summary lines
     /// are put before or after their groups when `summary_before` says.
@@ -51,6 +55,8 @@ enum Step {
     Inputs(Vec<(SheetId, CellRef, CellInput)>),
     StyleUndo(Box<StyleEdit>),
     StyleRedo(CellRange, StylePatch),
+    /// The sheet's number formats, to put in place of what it has.
+    Formats(Vec<(CellRange, NumberFormat)>),
     Outline(Box<OutlineUndo>),
     Page(Box<PageSetup>),
     KeepUndo(Box<KeepUndo>),
@@ -140,6 +146,11 @@ impl Book {
             SheetEdit::Style(range, patch) => {
                 Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
             }
+            SheetEdit::Format(range, format) => {
+                let before = self.format_layers(sheet).to_vec();
+                self.set_format(sheet, range, format);
+                Step::Formats(before)
+            }
             SheetEdit::Outline {
                 axis,
                 clear,
@@ -189,6 +200,11 @@ impl Book {
             }
             Step::StyleRedo(range, patch) => {
                 Step::StyleUndo(Box::new(self.set_style(sheet, range, patch)))
+            }
+            Step::Formats(layers) => {
+                let now = self.format_layers(sheet).to_vec();
+                self.set_format_layers(sheet, layers);
+                Step::Formats(now)
             }
             Step::Outline(undo) => Step::Outline(Box::new(self.undo_outline(*undo))),
             Step::KeepUndo(undo) => {

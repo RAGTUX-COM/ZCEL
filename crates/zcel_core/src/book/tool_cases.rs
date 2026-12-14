@@ -2,7 +2,9 @@
 //! Excel's data tools, and what they left), runs them on a book and
 //! compares.
 
-use crate::{Axis, BatchUndo, Book, CellRange, CellRef, NumberFormat, SheetEdit, SheetId};
+use crate::{
+    Axis, BatchUndo, Book, CellRange, CellRef, CellValue, NumberFormat, SheetEdit, SheetId,
+};
 
 pub(super) const S: SheetId = SheetId(0);
 
@@ -20,8 +22,15 @@ fn dump(book: &Book) -> Vec<String> {
         for col in 0..30 {
             let at = CellRef::new(row, col);
             if let Some(input) = book.input(S, at) {
-                // Text kept as text has no mark in `Range.Formula`.
-                let input = input.strip_prefix('\'').unwrap_or(&input);
+                // Text kept as text has no mark in `Range.Formula`, and
+                // a number typed as a date or a percentage is a number.
+                let number = match book.get(S, at) {
+                    Some(CellValue::Number(n)) if !book.is_formula(S, at) => Some(n.to_string()),
+                    _ => None,
+                };
+                let input = number
+                    .as_deref()
+                    .unwrap_or_else(|| input.strip_prefix('\'').unwrap_or(&input));
                 // Empty text typed is an empty cell there.
                 if !input.is_empty() {
                     let input = input.replace('\t', "\\t").replace('\n', "\\n");
@@ -123,6 +132,10 @@ pub(super) fn check(
                     if input.starts_with('\'') {
                         book.set_format(S, range(on), NumberFormat::new("@"));
                     }
+                    book.set_input(S, on.parse().unwrap(), &input).unwrap();
+                }
+                "quote" => {
+                    let input = format!("'{with}").replace("\\t", "\t").replace("\\n", "\n");
                     book.set_input(S, on.parse().unwrap(), &input).unwrap();
                 }
                 "fmt" => book.set_format(S, range(on), NumberFormat::new(with)),

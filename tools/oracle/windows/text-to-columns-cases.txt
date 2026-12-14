@@ -1,0 +1,252 @@
+case commas
+set A1 a,b,c
+set A2 1,2.5,-3
+set A3 x
+set A4 ,,z
+do A1:A4 TextToColumns A1 delimited double false comma
+
+case several delimiters
+set A1 a,b;c d|e\tf
+do A1 TextToColumns A1 delimited double false tab,semicolon,comma,space,|
+
+case consecutive delimiters as one
+set A1 a,,b, c
+set A2 ,,a,,
+set A3 a ,; b
+do A1:A3 TextToColumns A1 delimited double true comma,semicolon,space
+
+case consecutive delimiters apart
+set A1 a,,b,
+set A2 ,,a,,
+do A1:A2 TextToColumns A1 delimited double false comma
+
+case a text qualifier
+set A1 "a,b",c
+set A2 "a ""q"" b",c
+set A3 x"y,z",w
+set A4 "a"b,c
+set A5 "open,c
+set A6 "",c
+set A7 "1",2
+do A1:A7 TextToColumns A1 delimited double false comma
+
+case a single quote as the qualifier
+set A1 a,'b,c',d
+set A2 "a,b",c
+do A1:A2 TextToColumns A1 delimited single false comma
+
+case no qualifier
+set A1 "a,b",c
+do A1 TextToColumns A1 delimited none false comma
+
+case what General makes of text
+set A1 1|2%|1/2/2024|1:30|TRUE|=1+1|#N/A|5-|1,234|'x|+5|0012
+do A1 TextToColumns A1 delimited double false |
+
+case spaces about the pieces
+set A1 a , b ,  3 , 4
+do A1 TextToColumns A1 delimited double false comma
+
+case types: text, dates and skipped
+set A1 0012,1/2/24,1/2/24,24/1/2,z,5
+quote A2 =1,13/1/24,13/1/24,2024-01-02,z,6
+set A3 ,nope,3/2/24,240102,z,7
+do A1:A3 TextToColumns A1 delimited double false comma 1:2,2:3,3:4,4:5,5:9,6:1
+
+case the other orders of a date
+set A1 1/24/2,2/24/1,24/2/1
+quote A2 01242024,02202401,20240201
+do A1:A2 TextToColumns A1 delimited double false comma 1:6,2:7,3:8
+
+case types given for some columns
+quote A1 01,02,03
+do A1 TextToColumns A1 delimited double false comma 2:2
+
+case all skipped but one
+set A1 a,b,c
+do A1 TextToColumns A1 delimited double false comma 1:9,3:9
+
+case another destination
+set A1 a,b
+set A2 c,d
+set E5 old
+do A1:A2 TextToColumns D4 delimited double false comma
+
+case over what is there
+set A1 a,b
+set B1 old
+set C1 far
+set A2 c
+set B2 stays
+do A1:A2 TextToColumns A1 delimited double false comma
+
+case empty pieces over what is there
+set A1 a,,b
+set B1 old
+set C1 old
+do A1 TextToColumns A1 delimited double false comma
+
+case numbers, formulas and empty cells as they are
+set A1 1.5
+set A2 ="a,"&"b"
+set A4 c,d
+fmt A5 0.00
+set A5 2
+fmt A6 yyyy-mm-dd
+set A6 45000
+set A7 TRUE
+do A1:A7 TextToColumns A1 delimited double false comma
+
+case numbers split by their point
+set A1 1.5
+fmt A2 0.000
+set A2 2.5
+do A1:A2 TextToColumns A1 delimited double false .
+
+case no delimiter
+quote A1 12
+quote A2 1/2/2024
+quote A3  a
+set A4 '34
+do A1:A3 TextToColumns A1 delimited double false tab
+
+case formats beneath are kept
+fmt A1:C1 0.00
+quote A1 1,2,3
+fmt B2 @
+quote A2 1,2,3
+set A3 '1,2,3
+fmt B4 0%
+quote A4 1,2%,1/2/2024
+fmt B5 yyyy
+quote A5 1,1/2/2024,3
+do A1:A5 TextToColumns A1 delimited double false comma
+
+case text type over formats
+fmt B1 0.00
+quote A1 1,2
+do A1 TextToColumns A1 delimited double false comma 1:1,2:2
+
+case line breaks in a cell
+set A1 a\nb,c
+set A2 "a\nb",c
+do A1:A2 TextToColumns A1 delimited double false comma
+
+case fixed widths
+set A1 abcdefghij
+set A2 12 34 5678
+set A3 ab
+do A1:A3 TextToColumns A1 fixed 0:1,3:1,6:1
+
+case fixed widths with types
+quote A1 001240102xyzrest
+do A1 TextToColumns A1 fixed 0:2,3:5,9:9,12:1
+
+case fixed widths and spaces
+set A1  ab  cd  
+set A2 'a   b   c
+do A1:A2 TextToColumns A1 fixed 0:1,4:1,8:1
+
+case a fixed break at the start only
+quote A1 12
+do A1 TextToColumns A1 fixed 0:1
+
+case a minus at the end
+set A1 5-,5 -,-5-,1.5-,5%-,x-,1/2-
+do A1 TextToColumns A1 delimited double false comma
+
+case dates that are not
+set A1 2/30/2024,0/1/2024,1/2/3/4,Jan 5 2024,5 January 2024,5-Jan-24,2024
+do A1 TextToColumns A1 delimited double false comma 1:3,2:3,3:3,4:3,5:3,6:3,7:3
+
+case dates with a time
+set A1 1/2/2024 10:30,1.2.2024,1-2-2024,010224
+do A1 TextToColumns A1 delimited double false comma 1:3,2:3,3:3,4:3
+
+case years of two figures
+set A1 1/2/29,1/2/30,1/2/99,1/2/00,1/2/124
+do A1 TextToColumns A1 delimited double false comma 1:3,2:3,3:3,4:3,5:3
+
+case an empty cell in the column clears beside it
+set A1 a,b
+set B2 old
+set A3 c,d
+do A1:A3 TextToColumns A1 delimited double false comma
+
+case dates of the wrong order
+quote A1 1/13/24,13/1/24,2024/1/13,1/13/2024
+do A1 TextToColumns A1 delimited double false comma 1:4,2:3,3:3,4:5
+
+case dates run together
+quote A1 10224,1022024,010224,01022024,0102024,102
+do A1 TextToColumns A1 delimited double false comma 1:3,2:3,3:3,4:3,5:3,6:3
+
+case month names in each order
+quote A1 5 Jan 2024,2024 Jan 5,Jan-5-24,5Jan24,Feb 30 2024
+do A1 TextToColumns A1 delimited double false comma 1:4,2:5,3:3,4:3,5:3
+
+case dates with spaces and a date format beneath
+fmt A1 yyyy-mm-dd
+quote A1  1/2/2024 ,1 2 2024,1/2 2024,20240102
+do A1 TextToColumns A1 delimited double false comma 1:3,2:3,3:3,4:5
+
+case spaces kept in text columns
+quote A1  a , b ,c
+do A1 TextToColumns A1 delimited double false comma 1:2,2:2
+
+case fixed widths into text
+quote A1  ab  cd  
+do A1 TextToColumns A1 fixed 0:2,4:2
+
+case a date cell taken apart
+fmt A1 m/d/yyyy
+set A1 45293
+do A1 TextToColumns A1 delimited double false /
+
+case a percentage taken apart
+fmt A1 0.0%
+set A1 0.125
+do A1 TextToColumns A1 delimited double false .
+
+case numbers into text
+set A1 12.5
+fmt A2 #,##0.00
+set A2 1234.5
+set A3 TRUE
+fmt A4 m/d/yyyy
+set A4 45293
+do A1:A4 TextToColumns A1 delimited double false comma 1:2
+
+case numbers as dates
+set A1 10224
+set A2 20240102
+do A1:A2 TextToColumns A1 delimited double false comma 1:3
+
+case numbers elsewhere
+fmt A1 0.00
+set A1 1.5
+set A2 =1+1
+set A3 TRUE
+do A1:A3 TextToColumns C1 delimited double false comma
+
+case a qualified number and formula
+set A1 "1",'2,"=1+1","a"" b"
+do A1 TextToColumns A1 delimited double false comma
+
+case quotes opened again
+set A1 "a"b"c,d",e
+set A2  "a,b",c
+do A1:A2 TextToColumns A1 delimited double false comma
+
+case qualifier and consecutive
+set A1 "",,a,"",b
+do A1 TextToColumns A1 delimited double true comma
+
+case spaces as delimiters about a qualifier
+set A1 "a b"  c "d"
+do A1 TextToColumns A1 delimited double true space
+
+case styles of the column go across
+set A1 a,b
+fmt A1 0.0
+do A1 TextToColumns A1 delimited double false comma
