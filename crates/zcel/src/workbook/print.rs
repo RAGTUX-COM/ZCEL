@@ -558,6 +558,32 @@ impl Workbook {
         if let Ok(word) = std::env::var("ZCEL_OPTIONS") {
             self.open_options_on(&word, window, cx);
         }
+        // `ZCEL_TASK_PANE=comments` (or several, `comments,formatchartarea`):
+        // those panes docked at the right.
+        let panes = std::env::var("ZCEL_TASK_PANE").unwrap_or_default();
+        for pane in panes
+            .split(',')
+            .filter_map(super::task_pane::PaneId::from_word)
+        {
+            if pane == super::task_pane::PaneId::PivotFields {
+                // Its pane is the fields of the table the active cell is
+                // in: the first table of the sheet shown.
+                let sheet = self.state.sheet();
+                let at = self
+                    .state
+                    .book
+                    .pivot_tables()
+                    .iter()
+                    .find(|p| p.sheet == sheet)
+                    .map(|p| p.range.start);
+                if let Some(at) = at {
+                    self.apply(cx, |s| s.select(at, false));
+                    self.open_pivot_fields(window, cx);
+                }
+            } else {
+                self.open_task_pane(pane, window, cx);
+            }
+        }
         // `ZCEL_PAGE_BREAKS=1`: View > Page Breaks on.
         if std::env::var_os("ZCEL_PAGE_BREAKS").is_some_and(|v| v == "1") {
             self.page_breaks.shown = true;

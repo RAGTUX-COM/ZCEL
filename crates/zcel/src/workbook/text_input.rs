@@ -65,6 +65,8 @@ pub(super) enum TextTarget {
     Backstage,
     /// The Options dialog's current field.
     Options,
+    /// The reply box of a card of the Comments pane.
+    CommentReply,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -177,6 +179,7 @@ impl Workbook {
             TextTarget::Pivot,
             TextTarget::Backstage,
             TextTarget::Options,
+            TextTarget::CommentReply,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -207,6 +210,7 @@ impl Workbook {
             TextTarget::Pivot => &self.pivots.focus,
             TextTarget::Backstage => &self.backstage.focus,
             TextTarget::Options => &self.options.focus,
+            TextTarget::CommentReply => &self.task_panes.focus,
         }
     }
 
@@ -244,6 +248,7 @@ impl Workbook {
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
             TextTarget::Backstage => self.backstage.buffer_ref(),
             TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
+            TextTarget::CommentReply => self.reply_buffer_ref(),
         }
     }
 
@@ -345,6 +350,11 @@ impl Workbook {
             }
             TextTarget::Options => {
                 if let Some(b) = self.options.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
+                }
+            }
+            TextTarget::CommentReply => {
+                if let Some(b) = self.reply_buffer() {
                     f(b);
                 }
             }

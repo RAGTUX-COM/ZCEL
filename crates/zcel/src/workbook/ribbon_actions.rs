@@ -53,6 +53,7 @@ pub use super::tables::{
     ToggleTotalRow,
 };
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
+pub use super::task_pane::ShowComments;
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };

@@ -467,6 +467,7 @@ impl Workbook {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.pivots.dialog.is_some();
+        facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
             for group in tab.groups {
@@ -531,6 +532,7 @@ impl Workbook {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.pivots.dialog.is_some();
+        facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();
         // A contextual tab that went with the selection leaves Home.
         let tab = tabs
