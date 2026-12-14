@@ -437,4 +437,41 @@ tr	ARRAYTOTEXT		DİZİMETİN	DİZİMETİN	LibreOffice keeps the English name
 tr	ASIN	ASIN	ASİN	ASİN	LibreOffice keeps the English name
 tr	ASINH	ASINH	ASİNH	ASİNH	LibreOffice keeps the English name
 tr	BINOM.DIST.RANGE		BİNOM.DAĞ.ARALIK	BİNOM.DAĞ.ARALIK	LibreOffice keeps the English name
+tr	CEILING.MATH	TAVANAYUVARLA.MAT	TAVANAYUVARLA.MATEMATİK	TAVANAYUVARLA.MATEMATİK	Microsoft's taken
+tr	DATEDIF	TARIHFARKI	ETARİHLİ	ETARİHLİ	Microsoft's taken
+tr	DAYS	GÜNLER	GÜNSAY	GÜNSAY	Microsoft's taken
 tr	ERROR.TYPE	HATA.TÜRÜ	HATA.TİPİ	HATA.TİPİ	Microsoft's taken
+tr	EXPAND	GENİŞLET	EXPAND	EXPAND	Microsoft's heading keeps the English name
+tr	FILTER	SÜZ	FİLTRE	FİLTRE	Microsoft's taken
+tr	FLOOR.MATH	TABANAYUVARLA.MATH	TABANAYUVARLA.MATEMATİK	TABANAYUVARLA.MATEMATİK	Microsoft's taken
+tr	FORMULATEXT		FORMÜLMETNİ	FORMÜLMETNİ	LibreOffice keeps the English name
+tr	GROUPBY		GRUPLAÖLÇÜT	GRUPLAÖLÇÜT	LibreOffice keeps the English name
+tr	IMSUB	SANÇIKAR	SANTOPLA	SANÇIKAR	Microsoft's heading gives the name of IMSUM
+tr	IMSUM	SANTOPLA	SANÇIKAR	SANTOPLA	Microsoft's heading gives the name of IMSUB
+tr	ISPMT	EDEVRESELDÖNEMSE	ISPMT	ISPMT	Microsoft's heading keeps the English name
+tr	LET	İZİNVER	LET	LET	Microsoft's heading keeps the English name
+tr	MATCH	EŞLEŞTİR	KAÇINCI	KAÇINCI	Microsoft's taken
+tr	MAXIFS	ENBÜYÜKDEĞER	ÇOKEĞERMAK	ÇOKEĞERMAK	Microsoft's taken
+tr	MINIFS	ENKÜÇÜKDEĞER	ÇOKEĞERMİN	ÇOKEĞERMİN	Microsoft's taken
+tr	MUNIT	MBİRİM	BİRİMMATRİS	BİRİMMATRİS	Microsoft's taken
+tr	N	N	S	S	LibreOffice keeps the English name
+tr	OR	VEYA	YADA	YADA	Microsoft's taken
+tr	PERCENTOF		YÜZDEOFBAKİYE	YÜZDEOFBAKİYE	LibreOffice keeps the English name
+tr	PERCENTRANK	YÜZDESIRA	YÜZDERANK	YÜZDERANK	Microsoft's taken
+tr	PIVOTBY		ÖZETÖLÇÜT	ÖZETÖLÇÜT	LibreOffice keeps the English name
+tr	POISSON.DIST	POİSSON.DAĞ	POISSON.DAĞ	POISSON.DAĞ	Microsoft's taken
+tr	RAND	RASTGELE	S_SAYI_ÜRET	S_SAYI_ÜRET	Microsoft's taken
+tr	REGEXTEST		NORMİFADETEST	NORMİFADETEST	LibreOffice keeps the English name
+tr	SHEETS	ÇALIŞMA_SAYFALARI	SAYFALAR	SAYFALAR	Microsoft's taken
+tr	SINH	SINH	SİNH	SİNH	LibreOffice keeps the English name
+tr	SKEW.P		ÇARPIKLIK.P	ÇARPIKLIK.P	LibreOffice keeps the English name
+tr	T	T	M	M	LibreOffice keeps the English name
+tr	T.DIST.2T	T.DAĞ.2T	T.DAĞ.2K	T.DAĞ.2K	Microsoft's taken
+tr	T.INV.2T	T.TERS.SAĞK	T.TERS.2K	T.TERS.2K	Microsoft's taken
+tr	TAKE	AL	TAKE	TAKE	Microsoft's heading keeps the English name
+tr	TRIMRANGE		KIRPARALIĞI	KIRPARALIĞI	LibreOffice keeps the English name
+tr	UNICHAR	UNICHAR	UNICODEKARAKTERİ	UNICODEKARAKTERİ	LibreOffice keeps the English name
+tr	VALUETOTEXT		DEĞERMETİN	DEĞERMETİN	LibreOffice keeps the English name
+tr	WRAPCOLS	WRAPCOLS	SÜTUNKAYDIR	SÜTUNKAYDIR	LibreOffice keeps the English name
+tr	WRAPROWS	SATIRLARISAR	WRAPROWS	WRAPROWS	Microsoft's heading keeps the English name
+tr	XOR	YADA	ÖZELVEYA	ÖZELVEYA	Microsoft's taken

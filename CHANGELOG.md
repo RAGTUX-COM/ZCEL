@@ -149,6 +149,20 @@ ordinary code changes meet the optimised build before a tag.
   language, `#SPILL!`, `#CALC!` and `#GETTING_DATA` among them where
   those give them. Cells now show error values in the formula language
   in every language that has them (`#NV` in German), as Excel does.
+- Formulas in Turkish: Formulas > Formula Language lists Turkish, and a
+  Turkish system picks it. Function names (`EĞER`, `DÜŞEYARA`,
+  `BAĞ_DEĞ_SAY`), `DOĞRU`/`YANLIŞ`, error values (`#DEĞER!`, `#YOK`,
+  `#TAŞMA!`), decimal commas, `;` between arguments, and array constants
+  with `;` between columns and `\` between rows, as Microsoft's Turkish
+  reference writes them. Names typed with either Turkish i are taken:
+  `indis` is `İNDİS`, in typing and in completion.
+- `#SPILL!` and `#GETTING_DATA` are written in German, French, Spanish,
+  Italian, Dutch and Portuguese as Microsoft's reference in each language
+  gives them (`#ÜBERLAUF!`, `#PROPAGATION!`, `#DESBORDAMIENTO!`, …), and
+  `#CALC!` in Dutch; Brazilian Portuguese has its own `#DESPEJAR!`.
+- Swedish, Danish, Norwegian, Finnish and Czech function names were
+  checked against all of Microsoft's function reference in each language,
+  not only the part read before; Czech has many more localised names.
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.

@@ -296,15 +296,21 @@ def main():
         for name, local in sorted(microsoft.items()):
             if name not in known:
                 continue
-            # A heading naming the function as another one is named, by
-            # either source, is taken for a slip in the heading.
-            clash = [
-                other
-                for other in known
-                if other != name
-                and local != name
-                and fold(local) in (fold(po.get(other)), fold(microsoft.get(other)))
-            ]
+            # A heading naming the function as another one's heading does,
+            # or as LibreOffice names another one that Microsoft gives no
+            # name of its own (or this one's LibreOffice name: the two
+            # headings swapped), is taken for a slip in the heading.
+            def slip(other):
+                if other == name or local == name:
+                    return False
+                if fold(local) == fold(microsoft.get(other)):
+                    return True
+                theirs = microsoft.get(other)
+                return fold(local) == fold(po.get(other)) and (
+                    theirs is None or fold(theirs) == fold(po.get(name))
+                )
+
+            clash = [other for other in known if slip(other)]
             if clash:
                 print(
                     f"{lang}: not taking Microsoft's {name} -> {local}"
