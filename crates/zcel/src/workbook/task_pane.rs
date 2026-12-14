@@ -464,6 +464,14 @@ impl Workbook {
             dock.close(PaneId::PivotFields);
         }
         let mut has = self.task_pane_has_keyboard(window);
+        // PivotTable Fields arranging a table is a dialog: a click on the
+        // grid behind it changes nothing there, and must not leave the
+        // keys (Escape among them) with the grid.
+        if !has && self.pivot_fields_docked() && self.focus.is_focused(window) {
+            let focus = self.task_pane_focus().clone();
+            window.focus(&focus, cx);
+            has = true;
+        }
         if !has && !self.is_modal() {
             if self.task_panes.had_keyboard {
                 self.dialog_keys.enter_field();
