@@ -4,6 +4,7 @@
 //! and benchmarked in isolation.
 
 mod address;
+pub mod autosum;
 mod book;
 pub mod chart;
 pub mod conditional;

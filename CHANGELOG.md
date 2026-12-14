@@ -68,6 +68,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- AutoSum. Alt+= (Cmd+Shift+T on macOS) or Home > AutoSum proposes a
+  sum of the numbers above the cell, or else to its left, with the
+  range selected so that the arrows, the mouse or typing change it and
+  Enter takes it; the button's list has Average, Count Numbers, Max and
+  Min. With several cells selected the totals are written at once: in
+  the selection's empty last row or column, or under it. Sum adds up
+  the subtotals of a column when the nearest number is one, writes
+  SUBTOTAL in a filtered list, and under a table turns on the table's
+  totals row. The ranges are the ones Excel chooses.
 - The grid draws five cell formats it showed plain: Center Across
   Selection (text centred over the cell and the empty cells after it
   that have the alignment), Fill alignment (the text repeated across

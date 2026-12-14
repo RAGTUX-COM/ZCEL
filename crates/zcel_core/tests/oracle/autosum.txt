@@ -1,0 +1,151 @@
+# Written by tools/oracle/windows/autosum.ps1 from Excel 16.0 build 20625.
+above | B1=5 B2=6 B3=7 | B4 | AutoSum => edit =SUM(B1:B3) | B1:B3
+above-one | B3=7 | B4 | AutoSum => edit =SUM(B3) | B3
+left | A4=1 B4=2 C4=3 | D4 | AutoSum => edit =SUM(A4:C4) | A4:C4
+left-one | C4=3 | D4 | AutoSum => edit =SUM(C4) | C4
+both | B1=5 B2=6 B3=7 A4=1 | B4 | AutoSum => edit =SUM(B1:B3) | B1:B3
+both-one-above | D3=9 A4=1 B4=2 C4=3 | D4 | AutoSum => edit =SUM(D3) | D3
+both-one-above-two-left | D2=8 D3=9 B4=2 C4=3 | D4 | AutoSum => edit =SUM(D2:D3) | D2:D3
+none |  | C5 | AutoSum => edit =SUM() | 
+gap-above | B1=5 B2=6 B4=7 B5=8 | B6 | AutoSum => edit =SUM(B4:B5) | B4:B5
+blank-above | B1=5 B2=6 B3=7 | B5 | AutoSum => edit =SUM(B1:B4) | B1:B4
+blank-above-two | B1=5 B2=6 B3=7 | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+blank-above-left-number | B1=5 B2=6 A4=3 | B4 | AutoSum => edit =SUM(A4) | A4
+blank-above-left-far | B1=5 B2=6 A5=3 | C5 | AutoSum => edit =SUM(A5:B5) | A5:B5
+blank-left | A4=1 B4=2 | D4 | AutoSum => edit =SUM(A4:C4) | A4:C4
+blank-left-two | A4=1 B4=2 | E4 | AutoSum => edit =SUM(A4:D4) | A4:D4
+blank-both | B1=5 B2=6 A5=1 | C5 | AutoSum => edit =SUM(A5:B5) | A5:B5
+header-above | B1=Total B2=6 B3=7 | B4 | AutoSum => edit =SUM(B2:B3) | B2:B3
+text-above | B1=5 B2=x | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+text-above-left | A3=1 A2=4 B1=5 B2=x | B3 | AutoSum => edit =SUM(A3) | A3
+text-between | B1=5 B2=x B3=7 | B4 | AutoSum => edit =SUM(B3) | B3
+text-left | A4=x B4=2 C4=3 | D4 | AutoSum => edit =SUM(B4:C4) | B4:C4
+text-directly-left | A4=1 B4=2 C4=x | D4 | AutoSum => edit =SUM(A4:C4) | A4:C4
+text-directly-left-above-far | D1=9 A4=1 B4=2 C4=x | D4 | AutoSum => edit =SUM(D1:D3) | D1:D3
+number-header | B1=2024 B2=6 B3=7 | B4 | AutoSum => edit =SUM(B1:B3) | B1:B3
+formula-above | B1=5 B2==B1*2 B3==B2+1 | B4 | AutoSum => edit =SUM(B1:B3) | B1:B3
+text-formula-above | B1=5 B2=="a"&"b" | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+bool-above | B1=5 B2=TRUE | B3 | AutoSum => edit =SUM() | 
+error-above | B1=5 B2==1/0 | B3 | AutoSum => edit =SUM() | 
+date-above | B1=2024-01-05 B2=2024-01-06 | B3 | AutoSum => edit =SUM() | 
+text-number-above | B1=5 B2='7 | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+subtotals | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5=4 B6==SUM(B4:B5) | B7 | AutoSum => edit =SUM(B6,B3) | B6,B3
+subtotal-then-numbers | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5=4 | B6 | AutoSum => edit =SUM(B4:B5) | B4:B5
+subtotal-directly | B1=1 B2=2 B3==SUM(B1:B2) | B4 | AutoSum => edit =SUM(B3) | B3
+subtotal-function | B1=1 B2=2 B3==SUBTOTAL(9,B1:B2) B4=3 B5==SUBTOTAL(9,B4:B4) | B6 | AutoSum => edit =SUM(B5,B3) | B5,B3
+subtotals-left | A3=1 B3=2 C3==SUM(A3:B3) D3=3 E3==SUM(D3:D3) | F3 | AutoSum => edit =SUM(E3,C3) | E3,C3
+subtotals-average | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5=4 B6==SUM(B4:B5) | B7 | AutoSumAverage => edit =AVERAGE(B1:B6) | B1:B6
+average-formula-above | B1=1 B2=2 B3==AVERAGE(B1:B2) B4=3 B5==AVERAGE(B4:B4) | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+average | B1=5 B2=6 B3=7 | B4 | AutoSumAverage => edit =AVERAGE(B1:B3) | B1:B3
+count | B1=5 B2=6 B3=7 | B4 | AutoSumCount => edit =COUNT(B1:B3) | B1:B3
+max | B1=5 B2=6 B3=7 | B4 | AutoSumMax => edit =MAX(B1:B3) | B1:B3
+min | A4=1 B4=2 C4=3 | D4 | AutoSumMin => edit =MIN(A4:C4) | A4:C4
+none-average |  | C5 | AutoSumAverage => edit =AVERAGE() | 
+first-row | B1=5 | B1 | AutoSum => edit =SUM() | 
+on-number | B1=5 B2=6 B3=7 | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+on-formula | B1=5 B2=6 B3==SUM(B1:B2) | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+on-formula-other | B1=5 B2=6 B3==B1+B2 | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+hidden-row | B1=5 B2=6 B3=7 hide:2 | B4 | AutoSum => edit =SUM(B1:B3) | B1:B3
+in-table-below | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSum => wrote B4==SUBTOTAL(109,[N]) | sel B4
+in-table-column | A1=H B1=N C1=T A2=a B2=1 C2=5 A3=b B3=2 C3=6 table:A1:C3 | C2:C3 | AutoSum => wrote C4==SUM(C2:C3) | sel C2:C4
+range-with-blank-below | B1=5 B2=6 B3=7 | B1:B4 | AutoSum => wrote B4==SUM(B1:B3) | sel B1:B4
+range-no-blank | B1=5 B2=6 B3=7 | B1:B3 | AutoSum => wrote B4==SUM(B1:B3) | sel B1:B4
+range-no-blank-below-taken | B1=5 B2=6 B3=7 B4=9 | B1:B3 | AutoSum => wrote B5==SUM(B1:B3) | sel B1:B4
+range-two-blank-below | B1=5 B2=6 B3=7 | B1:B5 | AutoSum => wrote B5==SUM(B1:B4) | sel B1:B5
+block-no-blank | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:C2 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) C3==SUM(C1:C2) | sel A1:C3
+block-blank-row | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:C3 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) C3==SUM(C1:C2) | sel A1:C3
+block-blank-col | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D2 | AutoSum => wrote D1==SUM(A1:C1) D2==SUM(A2:C2) | sel A1:D2
+block-blank-both | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D3 | AutoSum => wrote D1==SUM(A1:C1) D2==SUM(A2:C2) A3==SUM(A1:A2) B3==SUM(B1:B2) C3==SUM(C1:C2) D3==SUM(A3:C3) | sel A1:D3
+block-blank-both-average | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D3 | AutoSumAverage => wrote D1==AVERAGE(A1:C1) D2==AVERAGE(A2:C2) A3==AVERAGE(A1:A2) B3==AVERAGE(B1:B2) C3==AVERAGE(C1:C2) D3==AVERAGE(A3:C3) | sel A1:D3
+row-no-blank | A1=1 B1=2 C1=3 | A1:C1 | AutoSum => wrote D1==SUM(A1:C1) | sel A1:D1
+row-with-blank | A1=1 B1=2 C1=3 | A1:D1 | AutoSum => wrote D1==SUM(A1:C1) | sel A1:D1
+blank-row-below | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A3:C3 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) C3==SUM(C1:C2) | sel A3:C3
+blank-row-below-partial | A1=1 C1=3 A2=4 C2=6 | A3:C3 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) C3==SUM(C1:C2) | sel A3:C3
+blank-col-right | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | D1:D2 | AutoSum => wrote D1==SUM(A1:C1) D2==SUM(A2:C2) | sel D1:D2
+blank-col-right-and-above | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 D1=7 | D2:D3 | AutoSum => wrote D2==SUM(D1) D3==SUM(D2) | sel D2:D3
+blank-block | A1=1 B1=2 A2=4 B2=5 | A3:B4 | AutoSum => edit =SUM(A1:A2) | A1:A2
+blank-block-nothing |  | C3:D4 | AutoSum => edit =SUM() | 
+blank-row-nothing |  | C3:E3 | AutoSum => edit =SUM() | 
+block-with-headers | A1=h B1=x C1=y A2=r B2=5 C2=6 A3=s B3=7 C3=8 | A1:D4 | AutoSum => wrote D2==SUM(B2:C2) D3==SUM(B3:C3) B4==SUM(B2:B3) C4==SUM(C2:C3) D4==SUM(B4:C4) | sel B2:D4
+block-with-headers-inner | A1=h B1=x C1=y A2=r B2=5 C2=6 A3=s B3=7 C3=8 | B2:D4 | AutoSum => wrote D2==SUM(B2:C2) D3==SUM(B3:C3) B4==SUM(B2:B3) C4==SUM(C2:C3) D4==SUM(B4:C4) | sel B2:D4
+block-inner-blank | A1=1 B1=2 A2=4 A3=7 B3=8 | A1:B4 | AutoSum => wrote A4==SUM(A1:A3) B4==SUM(B1:B3) | sel A1:B4
+block-last-row-partly-blank | A1=1 B1=2 A2=4 B2=5 A3=9 | A1:B3 | AutoSum => wrote A4==SUM(A1:A3) B4==SUM(B1:B3) | sel A1:B4
+block-last-col-partly-blank | A1=1 B1=2 C1=9 A2=4 B2=5 | A1:C2 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) C3==SUM(C1:C2) | sel A1:C3
+col-top-blank | B2=5 B3=6 | B1:B3 | AutoSum => wrote B4==SUM(B1:B3) | sel B1:B4
+col-all-blank-below-data | B1=5 B2=6 | B3:B4 | AutoSum => wrote B3==SUM(B1:B2) B4==SUM(B2:B3) | sel B3:B4
+range-subtotals | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B1:B6 | AutoSum => wrote B6==SUM(B5,B3) | sel B1:B6
+blank-row-below-subtotals | A1=1 A2=2 A3==SUM(A1:A2) A4=3 A5==SUM(A4:A4) B1=1 B2=2 B3=3 B4=4 B5=5 | A6:B6 | AutoSum => wrote A6==SUM(A5,A3) B6==SUM(B5,B3) | sel A6:B6
+neither-adjacent | C1=5 A5=1 | C5 | AutoSum => edit =SUM(C1:C4) | C1:C4
+neither-adjacent-left-only | A5=1 | C5 | AutoSum => edit =SUM(A5:B5) | A5:B5
+bool-above-left-number | B1=5 B2=TRUE A3=1 | B3 | AutoSum => edit =SUM(A3) | A3
+bool-above-far | B1=5 B2=TRUE | B4 | AutoSum => edit =SUM() | 
+bool-between | B1=5 B2=TRUE B3=7 | B4 | AutoSum => edit =SUM(B3) | B3
+error-between | B1=5 B2==1/0 B3=7 | B4 | AutoSum => edit =SUM(B3) | B3
+date-above-number | B1=5 B2=2024-01-06 | B3 | AutoSum => edit =SUM() | 
+date-between | B1=5 B2=2024-01-06 B3=7 | B4 | AutoSum => edit =SUM(B3) | B3
+date-then-left | A3=1 B2=2024-01-06 | B3 | AutoSum => edit =SUM(A3) | A3
+percent-above | B1=50% B2=60% | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+currency-above | B1=$5 B2=$6 | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+time-above | B1=1:30 B2=2:30 | B3 | AutoSum => edit =SUM(B1:B2) | B1:B2
+subtotal-times | B1=1 B2=2 B3==SUM(B1:B2)*1 B4=3 B5==SUM(B4:B4)*1 | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-list | B1=1 B2=2 B3==SUM(B1,B2) B4=3 B5==SUM(B4) | B6 | AutoSum => edit =SUM(B5,B3) | B5,B3
+subtotal-plus | B1=1 B2=2 B3==B1+B2 B4=3 B5==B4+0 | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-average-kind | B1=1 B2=2 B3==SUBTOTAL(1,B1:B2) B4=3 B5==SUBTOTAL(1,B4:B4) | B6 | AutoSum => edit =SUM(B5,B3) | B5,B3
+subtotal-leading-plus | B1=1 B2=2 B3==+SUM(B1:B2) B4=3 B5==+SUM(B4:B4) | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-sumif | B1=1 B2=2 B3==SUMIF(B1:B2,">0") B4=3 B5==SUMIF(B4:B4,">0") | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-sumproduct | B1=1 B2=2 B3==SUMPRODUCT(B1:B2) B4=3 B5==SUMPRODUCT(B4:B4) | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-sum-plus-sum | B1=1 B2=2 B3==SUM(B1:B2)+SUM(B1:B2) B4=3 B5==SUM(B4:B4)+SUM(B4:B4) | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-nested | B1=1 B2=2 B3==ROUND(SUM(B1:B2),0) B4=3 B5==ROUND(SUM(B4:B4),0) | B6 | AutoSum => edit =SUM(B1:B5) | B1:B5
+subtotal-first-then-text | B1=1 B2==SUM(B1:B1) B3=x B4=3 B5==SUM(B4:B4) | B6 | AutoSum => edit =SUM(B5) | B5
+subtotal-first-then-blank | B1=1 B2==SUM(B1:B1) B4=3 B5==SUM(B4:B4) | B6 | AutoSum => edit =SUM(B5) | B5
+subtotal-first-skipping-blank | B1=1 B2==SUM(B1:B1) B3=3 B4==SUM(B3:B3) | B6 | AutoSum => edit =SUM(B4,B2) | B4,B2
+subtotal-mixed-first | B1=1 B2==SUM(B1:B1) B3=3 B4==B3*2 B5==SUM(B3:B4) | B6 | AutoSum => edit =SUM(B5,B2) | B5,B2
+subtotals-count | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B6 | AutoSumCount => edit =COUNT(B1:B5) | B1:B5
+subtotals-max | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B6 | AutoSumMax => edit =MAX(B1:B5) | B1:B5
+range-subtotal-middle | B1=1 B2==SUM(B1:B1) B3=3 | B1:B4 | AutoSum => wrote B4==SUM(B3) | sel B1:B4
+range-subtotal-middle-no-blank | B1=1 B2==SUM(B1:B1) B3=3 | B1:B3 | AutoSum => wrote B4==SUM(B3) | sel B1:B4
+range-subtotals-average | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B1:B6 | AutoSumAverage => wrote B6==AVERAGE(B1:B5) | sel B1:B6
+row-subtotals | A1=1 B1==SUM(A1:A1) C1=3 D1==SUM(C1:C1) | A1:E1 | AutoSum => wrote E1==SUM(D1,B1) | sel A1:E1
+header-row-only | A1=x B1=y A2=1 B2=2 | A1:B2 | AutoSum => wrote C2==SUM(A2:B2) | sel A2:C2
+header-col-only | A1=x B1=1 C1=2 A2=y B2=3 C2=4 | A1:C2 | AutoSum => wrote B3==SUM(B1:B2) C3==SUM(C1:C2) | sel B1:C3
+header-row-mixed | A1=x B1=2024 A2=1 B2=2 | A1:B2 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) | sel A1:B3
+header-two-rows | A1=x B1=y A2=z B2=w A3=1 B3=2 A4=3 B4=4 | A1:B4 | AutoSum => wrote A5==SUM(A3:A4) B5==SUM(B3:B4) | sel A3:B5
+leading-blank-row | A2=1 B2=2 A3=3 B3=4 | A1:B3 | AutoSum => wrote A4==SUM(A2:A3) B4==SUM(B2:B3) | sel A2:B4
+leading-blank-col | B1=1 C1=2 B2=3 C2=4 | A1:C2 | AutoSum => wrote B3==SUM(B1:B2) C3==SUM(C1:C2) | sel B1:C3
+leading-blank-and-text | A2=x B2=y A3=1 B3=2 | A1:B3 | AutoSum => wrote C3==SUM(A3:B3) | sel A3:C3
+text-middle-row | A1=1 B1=2 A2=x B2=y A3=3 B3=4 | A1:B3 | AutoSum => wrote A4==SUM(A1:A3) B4==SUM(B1:B3) | sel A1:B4
+text-last-row | A1=1 A2=2 A3=x | A1:A3 | AutoSum => wrote A4==SUM(A1:A3) | sel A1:A4
+text-only | A1=x A2=y | A1:A2 | AutoSum => edit =SUM() | 
+text-only-row | A1=x B1=y | A1:B1 | AutoSum => edit =SUM() | 
+header-column-one | B1=h B2=1 B3=2 | B1:B3 | AutoSum => wrote B4==SUM(B2:B3) | sel B2:B4
+header-column-one-blank | B1=h B2=1 B3=2 | B1:B4 | AutoSum => wrote B4==SUM(B2:B3) | sel B2:B4
+header-row-one | A1=h B1=1 C1=2 | A1:C1 | AutoSum => wrote D1==SUM(B1:C1) | sel B1:D1
+row-right-taken | A1=1 B1=2 C1=3 D1=9 | A1:C1 | AutoSum => wrote E1==SUM(A1:C1) | sel A1:D1
+row-two-blank | A1=1 B1=2 | A1:D1 | AutoSum => wrote D1==SUM(A1:C1) | sel A1:D1
+blank-row-guess-left | A1=1 B1=2 | C1:D1 | AutoSum => wrote C1==SUM(A1:B1) D1==SUM(B1:C1) | sel C1:D1
+blank-col-guess-above | A1=1 A2=2 | A3:A5 | AutoSum => wrote A3==SUM(A1:A2) A4==SUM(A2:A3) A5==SUM(A3:A4) | sel A3:A5
+blank-block-left | A1=1 A2=2 | B1:C2 | AutoSum => edit =SUM(A1) | A1
+blank-block-rows-above | A1=1 B1=2 | A2:B3 | AutoSum => edit =SUM(A1) | A1
+partly-blank-row | A1=1 A2=2 A3=5 B1=3 B2=4 | A3:C3 | AutoSum => wrote C3==SUM(A3:B3) | sel A3:C3
+block-far-blank-row | A1=1 B1=2 A2=3 B2=4 | A1:B4 | AutoSum => wrote A4==SUM(A1:A3) B4==SUM(B1:B3) | sel A1:B4
+block-both-blank-two | A1=1 B1=2 A2=3 B2=4 | A1:D4 | AutoSum => wrote D1==SUM(A1:C1) D2==SUM(A2:C2) A4==SUM(A1:A3) B4==SUM(B1:B3) D4==SUM(A4:C4) | sel A1:D4
+block-bottom-right-taken | A1=1 B1=2 A2=3 B2=4 A3=9 | A1:B2 | AutoSum => wrote A4==SUM(A1:A2) B4==SUM(B1:B2) | sel A1:B3
+block-count | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D3 | AutoSumCount => wrote D1==COUNT(A1:C1) D2==COUNT(A2:C2) A3==COUNT(A1:A2) B3==COUNT(B1:B2) C3==COUNT(C1:C2) D3==COUNT(A3:C3) | sel A1:D3
+block-dates | A1=2024-01-05 B1=2 A2=2024-01-06 B2=4 | A1:B2 | AutoSum => wrote B3==SUM(B1:B2) | sel B1:B3
+block-bool | A1=TRUE B1=2 A2=FALSE B2=4 | A1:B2 | AutoSum => wrote A3==SUM(A1:A2) B3==SUM(B1:B2) | sel A1:B3
+block-in-data | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 A3=7 B3=8 C3=9 | A1:B2 | AutoSum => wrote A4==SUM(A1:A2) B4==SUM(B1:B2) | sel A1:B3
+single-in-data | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 A3=7 B3=8 C3=9 | B2 | AutoSum => edit =SUM(B1) | B1
+table-below-text | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | A4 | AutoSum => wrote A4==SUBTOTAL(109,[H]) | sel A4
+table-below-average | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumAverage => wrote B4==SUBTOTAL(101,[N]) | sel B4
+table-below-count | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumCount => wrote B4==SUBTOTAL(102,[N]) | sel B4
+table-below-max | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumMax => wrote B4==SUBTOTAL(104,[N]) | sel B4
+table-below-min | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumMin => wrote B4==SUBTOTAL(105,[N]) | sel B4
+table-below-row | A1=H B1=N C1=M A2=a B2=1 C2=5 A3=b B3=2 C3=6 table:A1:C3 | B4:C4 | AutoSum => wrote B4==SUBTOTAL(109,B2:B3) C4==SUBTOTAL(109,C2:C3) | sel B4:C4
+filtered | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>1 | A5 | AutoSum => edit =SUBTOTAL(9,A2:A4) | A2:A4
+filtered-average | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>1 | A5 | AutoSumAverage => edit =AVERAGE(A2:A4) | A2:A4
+filtered-range | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>1 | A2:A5 | AutoSum => wrote A5==SUBTOTAL(9,A2:A4) | sel A2:A5
+filter-all-shown | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>0 | A5 | AutoSum => edit =SUBTOTAL(9,A2:A4) | A2:A4
+filter-on-nothing-hidden | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>0 | A5 | AutoSumAverage => edit =AVERAGE(A2:A4) | A2:A4
+filter-range-blank-below | A1=h B1=k A2=1 B2=5 A3=2 B3=6 A4=3 B4=7 filter:A1:B4:1:>1 | A5:B5 | AutoSum => wrote A5==SUBTOTAL(9,A2:A4) B5==SUBTOTAL(9,B2:B4) | sel A5:B5
+filter-beside | A1=h B1=k A2=1 B2=5 A3=2 B3=6 filter:A1:B3:1:>0 | C2 | AutoSum => edit =SUBTOTAL(9,A2:B2) | A2:B2
+hidden-rows-range | B1=5 B2=6 B3=7 hide:2 | B1:B4 | AutoSum => wrote B4==SUM(B1:B3) | sel B1:B4

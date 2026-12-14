@@ -5293,12 +5293,40 @@ Exit: every command of Home's Clipboard, Font, Alignment, Number,
 Cells and Editing groups and of Formulas' Function Library and Defined
 Names groups runs; none is shown disabled.
 
-- **S** AutoSum (Alt+=): Sum, Average, Count Numbers, Max and Min over
+- **S** ~~AutoSum (Alt+=): Sum, Average, Count Numbers, Max and Min over
   the run Excel guesses (above, else left, stopping at a gap or a
   subtotal; each column of a selection, with totals placed below or
   right), and More Functions opening Insert Function. Done when
   Excel's formulas for a set of selections, made through
-  `CommandBars.ExecuteMso("AutoSum")`, are zcel's.
+  `CommandBars.ExecuteMso("AutoSum")`, are zcel's.~~ Done 2026-12-14:
+  `zcel_core::autosum::auto_sum` gives, for a selection, the formula to
+  propose in the active cell (with the part Excel selects), the
+  formulas to write at once, or the table whose totals row to turn on;
+  `GridState::auto_sum` (`state/autosum.rs`) opens the entry with the
+  range pointed at, writes the totals as one undo step, or adds the
+  totals row; Alt+= and Home > AutoSum with its list run it
+  (`workbook/autosum.rs`). The rules are Excel's as it showed them for
+  151 small sheets (`tools/oracle/windows/autosum.ps1`, which reads the
+  proposal from the cell editor over UI Automation, since COM is
+  refused while a cell is edited; cases in `autosum-cases.txt`, results
+  in `crates/zcel_core/tests/oracle/autosum.txt`): the numbers right
+  above, else right on the left, else the nearest above, else the
+  nearest on the left, passing blanks and text on the way but not a
+  date, a boolean or an error; a run that ends at a subtotal, or for
+  Sum the subtotals themselves when the nearest number is one (a
+  formula that is one call of SUM or SUBTOTAL); a selection's totals
+  in its empty last row, last column or both, else in the first empty
+  row under it, heading rows and columns left out; empty cells in a
+  line each given the first one's formula copied along; SUBTOTAL(9,)
+  in a filtered list and the totals row under a table. Held by
+  `autosum_gives_excels_formulas` (every case), seven tests in
+  `state/autosum.rs` and `alt_equals_proposes_a_sum_and_enter_takes_it`.
+  Left: More Functions waits for Insert Function, and so does the
+  AutoSum button of Formulas (the tab has no Function Library group
+  yet); beside a table Excel writes a structured reference
+  (`=SUM(Table1[@[N]:[M]])`) where zcel writes `=SUM(B2:C2)`; whole
+  rows and columns selected were not compared (Excel then reads a
+  million cells; zcel stops at the last one in use).
 - **M** Format Painter: one paste of the copied formats (styles,
   conditional formats, merges, validation as Excel carries them), or
   many after a double-click until Esc, with Excel's cursor. Done when

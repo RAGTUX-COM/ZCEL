@@ -11,6 +11,7 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::charts::{
     EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
@@ -118,6 +119,14 @@ pub fn merge_menu() -> Vec<MenuItem> {
 
 pub fn paste_menu() -> Vec<MenuItem> {
     plain(super::clipboard::menu_items())
+}
+
+/// The AutoSum button's list.
+pub fn autosum_menu() -> Vec<MenuItem> {
+    let mut items = super::autosum::menu_items();
+    items.push(MenuItem::separator());
+    items.push(missing_item("More Functions\u{2026}"));
+    items
 }
 
 pub fn conditional_menu() -> Vec<MenuItem> {

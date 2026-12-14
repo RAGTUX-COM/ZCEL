@@ -635,10 +635,10 @@ pub const HOME: Tab = Tab {
                     "AutoSum",
                     "U",
                     fluent("autosum"),
-                    Run::Missing,
-                    no_menu,
+                    act!(ra::AutoSum),
+                    |_| ra::autosum_menu(),
                 )
-                .missing(),
+                .says("Add up the numbers above or beside the cell; the list has Average, Count, Max and Min."),
                 dropdown(
                     "home.editing.fill",
                     "Fill",

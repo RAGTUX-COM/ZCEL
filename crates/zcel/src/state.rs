@@ -3,6 +3,7 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
+mod autosum;
 mod fill;
 
 use std::borrow::Cow;

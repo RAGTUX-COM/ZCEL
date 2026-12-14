@@ -206,6 +206,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
+- **AutoSum.** Beside a table Excel proposes a structured reference
+  (`=SUM(Table1[@[Q1]:[Q2]])`); zcel proposes the same cells as
+  `=SUM(B2:C2)`. On a cell inside a table zcel proposes a formula as on
+  any other cell, which was not compared with Excel. While a cell is
+  being edited AutoSum first takes the entry, where Excel puts the
+  function into it. With the proposed range pointed at, the arrow keys
+  move from the range's far corner; where Excel's start from was not
+  tried. More Functions in the button's list is disabled until there is
+  an Insert Function dialog, and the Formulas tab has no AutoSum button
+  yet. Whole rows or columns selected are read to the last cell in use.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.

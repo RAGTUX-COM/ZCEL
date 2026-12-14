@@ -243,6 +243,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod autosum;
 mod backstage;
 mod breaks;
 mod calc;
@@ -3059,6 +3060,7 @@ impl Render for Workbook {
         let root = Self::on_window_actions(root, cx);
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
+        let root = Self::on_autosum_actions(root, cx);
 
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
@@ -3338,6 +3340,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(styling::key_bindings());
     bindings.extend(formula_aids::key_bindings());
     bindings.extend(clipboard::key_bindings());
+    bindings.extend(autosum::key_bindings());
     bindings.extend(format_cells::key_bindings());
     bindings.extend(names::key_bindings());
     bindings.extend(status::key_bindings());
@@ -3432,6 +3435,11 @@ pub fn menus() -> Vec<gpui::Menu> {
             .chain(vec![
                 MenuItem::action("Fill Down", FillDown),
                 MenuItem::action("Fill Right", FillRight),
+                MenuItem::submenu(Menu {
+                    disabled: false,
+                    name: "AutoSum".into(),
+                    items: autosum::menu_items(),
+                }),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     disabled: false,
