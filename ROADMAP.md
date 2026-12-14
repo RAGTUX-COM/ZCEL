@@ -4416,11 +4416,33 @@ within a pixel at 100%, in light and dark.
   bar beside the traffic lights) and Linux (client-side decorations
   with the desktop's button layout, resize strips at the edges, the
   system's title bar when the compositor keeps it) are written from the
-  GPUI source and were never run; a screen reader's press on Restore
-  does not restore on Windows, since GPUI's `zoom_window` only
-  maximizes; the Undo and Redo history dropdowns, AutoSave and the
-  account control are not built; the search box does not search the
-  sheet or the help; the F6 order was not checked against Excel.
+  GPUI source and were never run; the Undo and Redo history dropdowns,
+  AutoSave and the account control are not built; the search box does
+  not search the sheet or the help; the F6 order was not checked against
+  Excel. Reviewed 2026-12-14 (branch `f1/shell-review`), after the
+  ribbon and the controls were merged: a screen reader's press on
+  Restore now restores on Windows, by `SC_RESTORE` posted to the
+  window's own handle (`system_menu.rs`, which also posts the system
+  menu to that handle rather than to the window in front; test
+  `a_press_on_restore_restores_the_window`); Save is greyed while a cell
+  is edited, as Excel's is (seen over UI Automation; test
+  `save_waits_while_a_cell_is_edited_as_in_excel`); Ctrl+Z and Ctrl+Y in
+  the search box and the name box no longer undo the sheet (tests
+  `the_box_keeps_its_keys_from_the_grid`,
+  `the_name_box_takes_a_reference_and_enter_goes_there`); under the
+  system's title bar the search box no longer reaches through a dialog
+  (test `under_the_systems_title_bar_the_search_box_stays_under_a_dialog`);
+  the sheet tabs measure only the tabs on the bar (`tabs_shown`, tests
+  in `tabs`). Checked again in the debug build at 175% by window
+  messages and UI Automation: the hit test across the bar and its top
+  edge, double-click to maximize and back, Maximize and Restore by
+  click and by Invoke, Minimize, a maximized window's client area
+  exactly the monitor's work area from (0, 0), Close with and without
+  unsaved changes, a second window on the book and its Close, and the
+  title bar inert under the question box and under Format Cells. zcel
+  never kept a window's size and place between runs, so there was
+  nothing to restore there; it has no full-screen or tablet posture of
+  its own beyond the ribbon's Full-screen mode.
 - **L** The ribbon: File, Home, Insert, Page Layout, Formulas, Data,
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It
