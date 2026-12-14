@@ -28,7 +28,9 @@ use super::chrome::icon;
 use super::shell_keys::Control;
 use super::text_input::{Surface, TextTarget};
 use super::tokens::{self, TokenStyle};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, TabNext, TabPrev, Workbook};
+use super::{
+    CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Redo, TabNext, TabPrev, Undo, Workbook,
+};
 use super::{colors, dialog};
 
 actions!(zcel, [Search]);
@@ -378,6 +380,10 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_search(window, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.step_search(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.step_search(1, cx)))
+            // The grid's Undo and Redo are not the box's: what is typed
+            // here has none.
+            .on_action(cx.listener(|_, _: &Undo, _, _| {}))
+            .on_action(cx.listener(|_, _: &Redo, _, _| {}))
             // Tab leaves the box for the buttons beside it.
             .on_action(cx.listener(|this, _: &TabNext, window, cx| {
                 this.leave_search_for_buttons(true, window, cx);
@@ -727,6 +733,56 @@ mod tests {
         wb.read_with(vcx, |wb, _| {
             assert_eq!(wb.state.active(), CellRef::new(1, 0))
         });
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn the_box_keeps_its_keys_from_the_grid(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // Something for the grid to undo.
+        vcx.simulate_input("5");
+        vcx.simulate_keystrokes("enter");
+        let at = wb.read_with(vcx, |wb, _| wb.state.active());
+        fn a1(wb: &Workbook) -> Option<String> {
+            wb.state
+                .book
+                .input(wb.state.sheet(), CellRef::new(0, 0))
+                .map(|s| s.to_string())
+        }
+        vcx.simulate_keystrokes("alt-q");
+        vcx.simulate_input("bold");
+        // Editing keys work on what is typed, and the grid sees none of
+        // them: Ctrl+Z, the arrows across the text, Home, End, Delete.
+        for key in [
+            "left",
+            "shift-left",
+            "home",
+            "end",
+            "backspace",
+            "ctrl-z",
+            "ctrl-y",
+            "delete",
+            "ctrl-a",
+            "backspace",
+        ] {
+            vcx.simulate_keystrokes(key);
+            let now = wb.read_with(vcx, |wb, _| (wb.state.active(), a1(wb)));
+            assert_eq!(now, (at, Some("5".into())), "the grid saw {key}");
+        }
+        assert!(vcx.update(|window, cx| wb.read(cx).search.focus.is_focused(window)));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.search.text.text(), "");
+            assert_eq!(a1(wb).as_deref(), Some("5"), "the grid's undo did not run");
+            assert_eq!(wb.state.active(), at);
+            assert!(wb.state.editor().is_none());
+        });
+        // Up and Down with nothing listed stay in the box.
+        vcx.simulate_keystrokes("down up");
+        wb.read_with(vcx, |wb, _| assert_eq!(wb.state.active(), at));
+        assert!(vcx.update(|window, cx| wb.read(cx).search.focus.is_focused(window)));
+        // Escape gives the keyboard back, and Ctrl+Z is the grid's again.
+        vcx.simulate_keystrokes("escape ctrl-z");
+        wb.read_with(vcx, |wb, _| assert_eq!(a1(wb), None));
     }
 
     #[cfg(not(target_os = "macos"))]
