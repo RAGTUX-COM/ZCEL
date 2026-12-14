@@ -3984,19 +3984,39 @@ measurements behind it.
   the nearest system font on macOS and Linux. Aptos Narrow, the default
   cell font of new Excel files, is used when installed and never
   bundled; record the fallback and how far its widths differ.
-- **S** Icons. Fluent UI System Icons (MIT) as SVG. List the commands
+- **S** ~~Icons. Fluent UI System Icons (MIT) as SVG. List the commands
   that have no icon there, and decide whether icons are embedded in the
-  binary. Excel's own icons are not used.
+  binary. Excel's own icons are not used.~~ Done 2026-12-14: the icon of
+  every ribbon control (Fluent base, sizes, filled variant for a toggle
+  that is on, accent bars), the 91 controls Fluent has no icon for and
+  whether each is composed (55), drawn by zcel (29) or text (7), and the
+  mechanism are in `docs/design-ribbon.md`, "Icons". Icons are embedded:
+  228 unmodified Fluent SVG files (233 KB) in `assets/icons/fluent/`
+  served by a `gpui::AssetSource`, themed through the text colour since
+  GPUI paints SVGs as masks; the licence goes in `LICENSE`, `SOURCE` and
+  a README section. All files were parsed and drawn with the resvg 0.46
+  GPUI uses. No file is added yet. Left: piece R1 of that file.
 - **S** Materials. Find out whether gpui-pre can give a window the Mica
   backdrop on Windows 11, and draw into the title bar while keeping the
   system's caption buttons and snap layouts. Record the solid colours to
   fall back on.
-- **S** The ribbon: port or write. OpenSheet
+- **S** ~~The ribbon: port or write. OpenSheet
   (`github.com/0xtlt/opensheet`, MIT or Apache-2.0, also Rust and GPUI)
   has a ribbon with contextual tabs and folding in `ribbon.rs` and
   `ribbon_fold.rs`. It follows Excel for Mac and targets an older GPUI
   without the accessibility tree. Read it and decide what to port, with
-  attribution, and what to write.
+  attribution, and what to write.~~ Done 2026-12-14: decided file by
+  file in `docs/design-ribbon.md`. No code is ported; the folding
+  approach (tabulated steps, skipping steps that gain nothing, the
+  folded group drawn in full in its popup) and the label split are
+  adapted with a credit in the module comments, and the rest is written
+  for zcel: the ribbon as data bound to GPUI actions, folding as a pure
+  function tested without a window, Excel for Windows' KeyTips and fold
+  order measured through UI Automation (`tools/excel_ribbon/`). The same
+  file maps all 350 controls of Excel's ribbon to zcel's actions (130
+  mapped, 195 missing and shown disabled or left out as Excel does, 25
+  out of scope) and splits the F1 ribbon work into pieces R1 to R9 with
+  exit tests. Left: those pieces.
 
 ### F1. The shell
 

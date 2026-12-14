@@ -1,0 +1,1757 @@
+# The ribbon
+
+This is the specification of zcel's ribbon, written for the agents who
+build it (F1 in `ROADMAP.md`). It records what zcel has, what Excel 365
+for Windows shows, what zcel takes from OpenSheet, how the ribbon is
+built, which icon each control gets, and the order the work goes in. The
+sizes, colours and type of the ribbon are measured separately and live in
+`docs/design.md`; this file names those measurements where it needs them
+and does not repeat them.
+
+Everything about Excel here was read from Excel itself on 2026-12-14
+(Microsoft 365, Excel 16.0.20625.20206,
+Windows 11 at 175% scaling), through UI Automation from PowerShell, with
+a workbook holding a table, a PivotTable, a chart, a picture and a
+sparkline group so that every contextual tab could be provoked. The
+scripts are in `tools/excel_ribbon/` (see "How the measurements were
+taken" at the end). Widths below are in logical pixels: the physical
+pixels UI Automation reports, divided by 1.75.
+
+## Decisions in brief
+
+- **Write the ribbon; adapt three ideas from OpenSheet; port no code.**
+  OpenSheet's ribbon is a builder of GPUI elements bound to its own
+  command trait and to Excel for Mac's layout, with no accessibility
+  tree; zcel's ribbon is data bound to GPUI actions and laid out by a
+  pure function. What zcel takes is the shape of the folding algorithm
+  (a tabulated order of steps, steps that gain nothing are skipped, the
+  folded group's popup is the group itself) and the label-splitting rule
+  for large buttons. Each is credited where it is used (see "OpenSheet:
+  what is ported, adapted and written").
+- **The content is data.** Every tab, group and control is a static
+  record in `crates/zcel/src/ribbon/content.rs`: label, KeyTip, kind,
+  icon, the action it dispatches and a function from `Facts` (read from
+  `GridState`) to its enabled, toggled and value state. The same records
+  drive drawing, folding, KeyTips, accessibility and the tests.
+- **Excel's KeyTips, verbatim.** KeyTips are not computed; each control
+  carries the KeyTip Excel gives it (Home is H, Bold is H 1, Format
+  Painter is H F P), so muscle memory carries over.
+- **Unavailable commands are shown disabled, as Excel shows them.** Excel
+  never hides a built-in control because it cannot run now; it greys it
+  out (Breaks, Unhide, Group are disabled in the measurements). zcel does
+  the same for a command it lacks, inside a group where it has at least
+  one command. A group in which zcel has no command at all is left out
+  until one arrives, and so is a tab with no group left. A command that
+  depends on a Microsoft online service or on something zcel will not
+  have (Copilot, Forms, Office Scripts, Python in Excel, Data Types,
+  Translate, Show Changes, Sheet View, ink, OLAP, the Office Store) is
+  left out for good. The Draw, Automate and Help tabs are left out.
+- **Folding follows Excel for Windows, measured.** The order in which
+  groups give way on each tab was measured by narrowing Excel's window
+  and is tabulated below; the widths are computed from the model and the
+  measured metrics, never by building and measuring elements in a loop.
+- **The ribbon replaces the toolbar everywhere and the in-window menu bar
+  on Windows and Linux.** macOS keeps its native menu bar (`menus()`
+  stays its source) and gets the ribbon too. KeyTips are offered on
+  Windows and Linux, where Alt is free; on macOS the menu bar keeps the
+  keyboard.
+- **Icons are Fluent UI System Icons, embedded.** SVG files from
+  `microsoft/fluentui-system-icons` (MIT) live in
+  `assets/icons/fluent/`, are compiled into the binary through GPUI's
+  `AssetSource`, and take the theme's colour because GPUI paints an SVG
+  as an alpha mask in the element's text colour. Icons Fluent does not
+  have are composed from Fluent icons or drawn by us, in
+  `assets/icons/zcel/`. No Excel icon is used.
+- **Counts.** Excel's ribbon as measured has 350 controls on the seven
+  main tabs and the seven contextual tabs zcel will show. 130 map to an
+  existing zcel command, 195 are missing, and 25 are out of scope. Of the
+  130, 11 need a small new action that runs what a dialog already does
+  (piece R2). Of the 195 missing, 95 are shown disabled and 100 are left
+  out with their groups.
+
+## What zcel has
+
+zcel's commands are GPUI actions, declared with `actions!` (or, for the
+few that carry data, `#[derive(Action)]`) in `crates/zcel/src/workbook.rs`
+and `crates/zcel/src/workbook/*.rs`, handled on the `Workbook` view, and
+offered today in four places: the menu bar (`menus()` in `workbook.rs`,
+the system's on macOS and drawn by `workbook/menu.rs` elsewhere), the
+toolbar (`workbook/toolbar.rs`), the context menus of cells, headers and
+sheet tabs, and the key bindings (`key_bindings()`, documented in
+`docs/shortcuts.md`). There are 300 actions. By module:
+
+| Module | Actions |
+| --- | --- |
+| `workbook.rs` (moving and editing) | MoveUp, MoveDown, MoveLeft, MoveRight, SelectUp, SelectDown, SelectLeft, SelectRight, JumpUp, JumpDown, JumpLeft, JumpRight, JumpSelectUp, JumpSelectDown, JumpSelectLeft, JumpSelectRight, Confirm, ConfirmUp, ConfirmArray, TabNext, TabPrev, Cancel, EditCell, Backspace, Delete, PageUp, PageDown, Home, SelectHome, End, SelectEnd, GoToStart, GoToEnd, SelectToStart, SelectToEnd, SelectPageUp, SelectPageDown, SelectAll, SelectRow, SelectColumn, WordLeft, WordRight, SelectWordLeft, SelectWordRight, DeleteWordBack, NewLine, InsertDate, InsertTime, FillSelection, ContextMenu |
+| `workbook.rs` (file and window) | NewWindow (New), Open, Save, SaveAs, CloseWindow, Quit |
+| `workbook.rs` (sheets, rows, columns, cells) | InsertSheet, RenameSheet, DeleteSheet, NextSheet, PreviousSheet, InsertRows, InsertColumns, DeleteRows, DeleteColumns, InsertLines, DeleteLines, InsertCellsDown, InsertCellsRight, DeleteCellsUp, DeleteCellsLeft, HideRows, UnhideRows, HideColumns, UnhideColumns |
+| `workbook.rs` (view) | FreezePanes, FreezeTopRow, FreezeFirstColumn, UnfreezePanes, ToggleGridlines, ToggleFormulas |
+| `workbook.rs` (number formats) | FormatGeneral, FormatNumber, FormatCurrency, FormatPercent, FormatScientific, FormatDate, FormatTime, IncreaseDecimal, DecreaseDecimal |
+| `workbook.rs` (data and editing) | SortAscending, SortDescending, ToggleFilter, Undo, Redo, Copy, Cut, Paste, Find, Replace, FindNext, FindPrevious, GoTo, FillDown, FillRight, ClearAll, ClearContents |
+| `styling.rs` | ToggleBold, ToggleItalic, ToggleUnderline, ToggleStrikethrough, AlignLeft, AlignCenter, AlignRight, ToggleWrap, ClearFormatting, FontColorAutomatic, FontColorRed, FontColorGreen, FontColorBlue, FontColorPurple, FillNone, FillYellow, FillGreen, FillBlue, FillOrange, FillGray, AllBorders, OutsideBorders, NoBorders, FontDefault, FontArial, FontCalibri, FontCourierNew, FontGeorgia, FontHelvetica, FontTimesNewRoman, FontVerdana, FontSizeDefault, FontSize8 to FontSize36 (12 sizes), IncreaseFontSize, DecreaseFontSize |
+| `merges.rs` | MergeCells, MergeAndCenter, MergeAcross, UnmergeCells |
+| `format_cells.rs` | FormatCells |
+| `sizes.rs` | RowHeightDialog, ColumnWidthDialog |
+| `conditional.rs` | HighlightGreaterThan, HighlightLessThan, HighlightBetween, HighlightEqualTo, HighlightTextContains, HighlightDateOccurring, HighlightDuplicates, HighlightUnique, HighlightTopItems, HighlightTopPercent, HighlightBottomItems, HighlightBottomPercent, HighlightAboveAverage, HighlightBelowAverage, NewFormulaRule, ScaleGreenYellowRed, ScaleRedYellowGreen, ScaleGreenWhiteRed, ScaleRedWhiteGreen, ScaleBlueWhiteRed, ScaleWhiteRed, ScaleWhiteGreen, BarsBlue, BarsGreen, BarsRed, BarsOrange, IconsArrows, IconsTrafficLights, IconsSymbols, IconsFlags, IconsRatings, IconsQuarters, ClearRulesInSelection, ClearRulesOnSheet, ManageRules |
+| `clipboard.rs` | PasteSpecialDialog, PasteValues, PasteFormats, PasteTranspose |
+| `tables.rs` | InsertTable, ConvertToRange, ToggleHeaderRow, ToggleTotalRow, ToggleBandedRows, ToggleBandedColumns, ToggleFirstColumn, ToggleLastColumn, ToggleFilterButtons, TableStyles, ResizeTable, RenameTable, SetTotalsFunction (data) |
+| `pivots.rs`, `pivot_dialogs.rs` | InsertPivotTable, RefreshPivot, RefreshAllPivots, PivotFields, PivotFieldSettings, RemovePivot, DesignPivot (data: layout, subtotals, grand totals, blank rows, repeated labels), PivotValueSettings, PivotGroup, PivotUngroup, PivotCalculatedField, PivotCalculatedItem |
+| `charts.rs` | InsertColumnChart, InsertBarChart, InsertLineChart, InsertPieChart, InsertScatterChart, InsertAreaChart, EditChart |
+| `drawings.rs` | InsertPicture, BringToFront, SendToBack, DeleteDrawing, LineSparklines, ColumnSparklines, WinLossSparklines, ClearSparklines |
+| `sparkline_edit.rs`, `sparkline_dialog.rs` | GroupSparklines, UngroupSparklines, ClearSparklineGroups, EditSparklineData, EditSingleSparklineData, SparklineStyles, SparklineOptions |
+| `validation.rs` | ValidateData, ClearValidation, CircleInvalidData, ClearValidationCircles, ShowListChoices |
+| `links.rs` | InsertHyperlink, OpenHyperlink, RemoveHyperlink |
+| `notes.rs` | EditNote, DeleteNote, NewComment, ReplyToComment, EditComment, DeleteComment, ResolveComment |
+| `names.rs` | NameManager |
+| `sort.rs` | SortDialog |
+| `calc.rs` | CalculateNow, CalculateSheet, CalculateAll, CalculationOptions |
+| `print.rs`, `breaks.rs` | OpenPageSetup, PrintPreview, ExportPdf, SetPrintArea, AddToPrintArea, ClearPrintArea, InsertPageBreak, RemovePageBreak, ResetPageBreaks, TogglePageBreaks |
+| `protection.rs`, `edit_ranges.rs` | ProtectSheet, UnprotectSheet, ProtectWorkbook, UnprotectWorkbook, AllowEditRanges |
+| `tabs.rs` | DuplicateSheet, HideSheet, UnhideSheets, UnhideSheet (data), SetTabColor (data) |
+| `split.rs` | SplitPanes, RemoveSplit |
+| `status.rs` | ZoomIn, ZoomOut, ZoomActual, ToggleStat (data) |
+| `windows.rs` | NewWindowOnBook |
+| `recent.rs` | OpenRecent (data), ClearRecent |
+| `settings.rs` | SetFormulaLanguage (data) |
+| `formula_aids.rs` | ToggleAbsolute |
+| `toolbar.rs`, `menu.rs` | ToggleToolbar, FocusMenuBar |
+
+Most of these are keyboard commands with no place on a ribbon. The
+mapping table at the end of this file says, for every control of
+Excel's ribbon, which of them it runs.
+
+### Where the menu bar's commands go
+
+On Windows and Linux the in-window menu bar goes, so every command it
+offers today needs another home. Excel's own places are used:
+
+| Menu bar today | Its home with the ribbon |
+| --- | --- |
+| zcel > Quit zcel | File menu (interim, below): Exit |
+| File > New, Open, Open Recent, Close, Save, Save As, Page Setup, Print, Export as PDF | The File tab. Until the backstage view (F2) exists, the File tab is a button that opens these as a menu, with Options (below) and Exit at its end. Save is also on the Quick Access Toolbar of the title bar (F1, title bar item) |
+| Edit > Undo, Redo | Quick Access Toolbar; Ctrl+Z, Ctrl+Y |
+| Edit > Cut, Copy, Paste, Paste Special and its three items | Home > Clipboard |
+| Edit > Fill Down, Fill Right; Clear submenu | Home > Editing > Fill, Clear |
+| Edit > Select All, Find Next, Find Previous | Keyboard (Ctrl+A; Find Next and Find Previous have their shortcuts) and the Find dialog, as in Excel |
+| Edit > Find, Replace, Go To | Home > Editing > Find & Select |
+| Edit > Hyperlink, Open Hyperlink, Remove Hyperlink | Insert > Links; Open and Remove are on the cell's context menu, as in Excel |
+| Edit > the note and comment items | Review > Comments, Review > Notes, and the cell's context menu |
+| Edit > Picture, Bring to Front, Send to Back, Delete | Insert > Illustrations > Pictures; the Arrange groups; Delete key |
+| Edit > Chart items, Edit Chart | Insert > Charts; Chart Design |
+| Edit > Name Manager | Formulas > Defined Names |
+| View > Freeze, Split, Gridlines | View > Window, View > Show |
+| View > Show Formulas | Formulas > Formula Auditing |
+| View > Page Breaks (`TogglePageBreaks`) | Excel has it under File > Options > Advanced; until F2's Options exists it is in the File menu's Options submenu |
+| View > Zoom In, Zoom Out, Actual Size | The status bar's zoom slider (F1); View > Zoom > 100%; Ctrl with the wheel |
+| View > Toolbar | Goes; Ribbon Display Options replaces it |
+| Formulas > Calculate Now, Calculate Sheet, Calculation Options | Formulas > Calculation |
+| Formulas > Calculate All | Ctrl+Alt+F9, as in Excel |
+| Formulas > Formula Language | File menu's Options submenu (Excel has it in File > Options > Language) |
+| Sheet > Insert, Rename, Delete Sheet, Duplicate, Hide, Unhide, Tab Color | Home > Cells (Insert, Delete, Format) and the sheet tab's context menu |
+| Sheet > Next Sheet, Previous Sheet | Ctrl+Page Down, Ctrl+Page Up |
+| Sheet > rows, columns and cells | Home > Cells |
+| Sheet > protection items | Review > Protect; Home > Cells > Format |
+| Format > everything | Home (Font, Alignment, Number, Styles, Cells) |
+| Data > Sort, Filter, Validation | Data > Sort & Filter, Data > Data Tools; Home > Editing |
+| Table menu | Table Design; Insert > Tables; Home > Styles > Format as Table |
+| PivotTable menu | PivotTable Analyze, PivotTable Design; Insert > Tables. Convert to Values (`RemovePivot`) has no Excel place; it stays on the PivotTable's context menu |
+| Window > New Window, the window list | View > Window > New Window, Switch Windows |
+
+The File menu's Options submenu is a stopgap: it holds Page Breaks,
+Formula Language and anything else that Excel keeps in File > Options,
+and it goes when F2's backstage brings the Options dialog.
+
+## Excel's ribbon
+
+### The frame around the tabs
+
+Top to bottom, Excel's window shows:
+
+- The title bar: the Quick Access Toolbar at its left (AutoSave switch,
+  KeyTip 1; Save, 2; Undo, a split button, 3; Redo, a split button, 4;
+  Customize Quick Access Toolbar), the file name (KeyTip B), the search
+  box (Q), the account (Z P) and the caption buttons. This is the title
+  bar item of F1, not the ribbon; it is where Undo, Redo and Save go.
+- The tab strip: the File tab (a button, KeyTip F, that opens the
+  backstage view), then the tabs, each a selectable tab item with its
+  KeyTip: Home H, Insert N, Draw J I, Page Layout P, Formulas M, Data A,
+  Review R, View W, Automate U 2, Help Y, and after them the contextual
+  tabs of the selection. At the right of the strip are a Comments toggle
+  (Z C) and a Share menu (Z S); zcel leaves both out (Comments opens a
+  pane that F2 brings; Share is a cloud service).
+- The groups of the selected tab, each with its name under it and, for
+  some, a dialog launcher at the bottom right. A group's own KeyTip (Z
+  and a letter, such as Clipboard's Z L) opens it when it is folded.
+- At the bottom right of the ribbon, Ribbon Display Options (Z R), a menu
+  with Full-screen mode, Show tabs only, Always show Ribbon and Show
+  Quick Access Toolbar. (The menu could not be read through UI
+  Automation on this build; its items are as Excel documents them. Not
+  verified here: whether this build offers the single-line ribbon in
+  that menu.)
+
+The backstage view of File lists Home (F, H), New (F, N), Open (F, O),
+Share (F, Z), Info (F, I), Save (F, S), Save As (F, A), Print (F, P),
+Export (F, E), Close (F, C), Account (F, D) and Options (F, T). It is
+F2's.
+
+### Tabs and when they show
+
+| Tab | KeyTip | Shown | zcel |
+| --- | --- | --- | --- |
+| File | F | always | a menu until F2's backstage |
+| Home | H | always | shown |
+| Insert | N | always | shown |
+| Draw | J I | always (pen and touch) | left out: ink |
+| Page Layout | P | always | shown |
+| Formulas | M | always | shown |
+| Data | A | always | shown |
+| Review | R | always | shown |
+| View | W | always | shown |
+| Automate | U 2 | always | left out: Office Scripts |
+| Help | Y | always | left out: online help |
+| Table Design | J T | the active cell is in a table | shown |
+| PivotTable Analyze | J T | the active cell is in a PivotTable | shown |
+| PivotTable Design | J Y | the active cell is in a PivotTable | shown (UI Automation names it "Design") |
+| Chart Design | J C | a chart is selected | shown |
+| Format (chart) | J A | a chart is selected | shown, Arrange only |
+| Picture Format | J P | a picture is selected | shown, Arrange only |
+| Sparkline | J D | the active cell holds a sparkline | shown |
+
+Contextual tabs follow the main ones, in the order above. When the
+selection gains a contextual tab Excel does not switch to it; the
+selected tab stays, and the contextual tab is offered beside it (a
+newly inserted chart or table is the exception: Excel selects Chart
+Design or Table Design right after the insertion). When the selection
+loses the contextual tab that is shown, Excel goes back to the tab that
+was selected before it, else Home.
+
+Each control's kind, as UI Automation reports it, is one of: button
+(Invoke), toggle (a button with Toggle), split button (a main half that
+runs and an arrow half, More Options, that opens a menu), dropdown (a
+menu item with ExpandCollapse: the whole control opens a menu), combo
+box (an editable field with a list), spin box (a field with More and
+Less), check box, text field, gallery (a list of previews in the ribbon,
+with a More button that opens it full), and launcher (the small button
+at a group's corner that opens its dialog). Size is large (a column of
+its own, icon over a label of up to two lines) or small (a row of a
+stack of three, icon and maybe label), as Excel shows it in a window
+2,000 px wide, before anything folds.
+
+## OpenSheet: what is ported, adapted and written
+
+OpenSheet (`github.com/0xtlt/opensheet`, MIT OR Apache-2.0, read at
+commit `8afdbbf9c99edfa2e36f00119eafd11c64add656` of 2026-12-04) is a
+Rust and GPUI spreadsheet with a ribbon. It targets `gpui` 0.2.2 and
+copies Excel for Mac; zcel is on `gpui-pre` 0.3.12, has an accessibility
+tree to keep (0.2-E) and copies Excel for Windows. The files read:
+
+| File | What it is | zcel |
+| --- | --- | --- |
+| `crates/app/src/ribbon.rs` (2,716 lines) | The tab strip and every tab, written as code: each group is a call to `group()` or `launcher_group()` with its controls built by helpers on the app (`cmd_large`, `cmd_labeled`, `cmd_icon`, `cmd_check`, `small`, `launcher`) from values of the `features::Command` trait (label, icon, enabled, checked, run). Contextual tabs come from `features::context_tabs(app)`. | **Write.** The tabs are Excel for Mac's (its groups, labels and order differ from Windows'), the controls are built on OpenSheet's app and command trait rather than on GPUI actions, nothing carries a KeyTip, a role, a name or a state for a screen reader, and the content is not data that a test or the KeyTips can read. One rule is **adapted**: `split_label`, which breaks a large button's label in two at the space nearest its middle when it is longer than 11 characters; zcel's large buttons break the same way and put the dropdown arrow on the second line, as Excel for Windows does. |
+| `crates/app/src/ribbon_fold.rs` (874 lines) and its tests (629 lines) | Folding. Groups go through four stages (full, stacked, compact, folded) in an order tabulated per tab from Excel for Mac's `Excel.ribbonb`, then from the right. Widths are found by building the tab's elements inside a `canvas`, laying each group out as a root, and rebuilding with one more step until it fits (up to 6 builds per group plus 8 per frame). A step that does not narrow the tab is marked useless and skipped; each step remembers the width the tab needed before it, so it is undone when that much room comes back; when every step is taken the ribbon scrolls. The drop-down of a folded group is the group itself, built in full and painted over the window. State is kept in thread-locals keyed by window. | **Adapt the algorithm, write the code.** Kept: the tabulated order (measured from Excel for Windows instead, below), skipping a step that gains less than it should, undoing steps as room returns, scrolling as the last resort, and the folded group's popup being the same group record drawn in full. Not kept: measuring by building elements. zcel computes each group's width from the model, the metrics in `docs/design.md` and the width of each label from the text system, in a pure function that tests call with a fake text measure and no window; elements are built once per frame. Not kept either: the per-window thread-local state (zcel keeps it on the `Workbook`), and the four Mac stages (Excel for Windows has per-group templates, below). |
+| `crates/app/src/icons.rs` (777 lines) | 191 monochrome icons drawn by hand as SVG path bodies on a 16 px grid, wrapped in an `<svg>` element at load time, and an `AssetSource` serving them under `icons/<name>.svg`. | **Write.** The icons are OpenSheet's own drawings, not Fluent, and zcel uses Fluent UI System Icons. The `AssetSource` pattern is the one GPUI documents and is eight lines; zcel writes its own over embedded files (see "Icons"). |
+| `crates/app/src/shell.rs` (769 lines) | Modal dialogs, alerts and message boxes, and panes docked at the right of the grid. Nothing of the ribbon. | **Nothing for the ribbon.** F2's task panes may read `open_pane` and `PaneEntry` for ideas; that is F2's decision. |
+| `crates/app/src/features/mod.rs` | The `Command` trait (label, label in context, icon, run, enabled, checked), `ContextTab` and the `Feature` trait through which each feature module adds commands, contextual tabs and drawing. | **Adapt the idea.** zcel's commands are already GPUI actions with handlers on the `Workbook`; what OpenSheet's trait adds (enabled, checked, a label that depends on the state) zcel puts in each control's record as a function of `Facts`. Contextual tabs are keyed by a `Context` value computed from the selection, as OpenSheet's `context_tabs` does. |
+
+### How the attribution is recorded
+
+No OpenSheet code is copied, so no copyright line has to travel. The
+adapted ideas are credited where they are used: the module comment of
+`crates/zcel/src/ribbon/fold.rs` says that the approach (tabulated
+steps, skipping steps that gain nothing, undoing as room returns, the
+folded group drawn in full in its popup) follows OpenSheet's
+`ribbon_fold.rs`, with the repository, the commit above and its licence,
+and the doc comment of the label-splitting function says the same of
+`split_label`. If a later piece does copy code from OpenSheet (more than
+a line or two of a function or a test), it keeps OpenSheet's notice,
+`Copyright (c) 2026 The OpenSheet contributors`, in a comment above the
+copied item with the licence named (MIT, which OpenSheet offers beside
+Apache-2.0), and adds OpenSheet to a "Third-party code" section of
+`README.md` with the same line. zcel's own licence (MIT OR Apache-2.0)
+is unchanged by either.
+
+## The design
+
+### Where it lives
+
+| Path | What | GPUI |
+| --- | --- | --- |
+| `crates/zcel/src/ribbon.rs` and `crates/zcel/src/ribbon/` | The ribbon's logic, testable without a window. A top-level module of the app crate beside `state` and `workbook`. | Types only (`Action`, `MenuItem`, `SharedString`); no window, no element |
+| `ribbon/model.rs` | The types: `Tab`, `Group`, `Control`, `Kind`, `Form`, `Icon`, `Run`, `Context`, `ControlState` | |
+| `ribbon/content.rs` | Every tab, group and control as static data, in Excel's order, from the mapping table at the end of this file | |
+| `ribbon/facts.rs` | `Facts`, read from `GridState` once per frame, and the state functions the content names | none: reads `GridState` only |
+| `ribbon/fold.rs` | Widths, templates, the step tables measured from Excel, and `fit()` | none |
+| `ribbon/keytips.rs` | The KeyTip state machine | none |
+| `ribbon/display.rs` | The display mode (classic, single line, tabs only) and the selected and remembered tabs | none |
+| `crates/zcel/src/workbook/ribbon_view.rs` | `impl Workbook`: drawing the tab strip, the groups and each kind of control, the popups of folded groups and galleries, KeyTip badges, and the accessibility of all of it | yes |
+| `crates/zcel/src/icons.rs` | The `AssetSource` that serves the embedded SVG files | `AssetSource` |
+| `assets/icons/fluent/` | The Fluent SVG files used, with `LICENSE` (Microsoft's MIT notice) and `SOURCE` (the repository and commit they come from) | |
+| `assets/icons/zcel/` | The icons zcel composes or draws | |
+
+`workbook/toolbar.rs` is deleted when the ribbon lands. `workbook/menu.rs`
+keeps the popup menus (context menus, and now the ribbon's dropdowns) and
+loses the in-window bar on Windows and Linux.
+
+### The data model
+
+```rust
+/// A tab of the ribbon. `context` is `None` for a main tab.
+pub struct Tab {
+    pub id: &'static str,            // "home", "table_design"
+    pub label: &'static str,         // "Home"
+    pub keytip: &'static str,        // "H"; "JT" for two letters
+    pub context: Option<Context>,
+    pub groups: &'static [Group],
+    /// The order Excel folds this tab's groups in (see "Folding").
+    pub steps: &'static [Step],
+}
+
+/// One step of folding: groups that change together, each to its
+/// template index (`FOLDED` for one button).
+pub struct Step(pub &'static [(&'static str, u8)]);
+}
+
+/// What makes a contextual tab appear.
+pub enum Context { Table, PivotTable, Chart, Picture, Sparkline }
+
+pub struct Group {
+    pub id: &'static str,            // "home.clipboard"
+    pub label: &'static str,         // "Clipboard"
+    pub keytip: &'static str,        // "ZL", the KeyTip that opens it folded
+    pub icon: Icon,                  // shown on the button it folds into
+    pub controls: &'static [Control],
+    pub launcher: Option<Control>,   // the dialog launcher at its corner
+    /// Its templates, widest first: the form of each control in each.
+    pub templates: &'static [&'static [Form]],
+}
+
+pub struct Control {
+    pub id: &'static str,            // "home.font.bold"
+    pub label: &'static str,         // "Bold"
+    pub keytip: &'static str,        // "1"; "FP" for Format Painter
+    pub kind: Kind,
+    pub icon: Icon,
+    pub tip: &'static str,           // the tooltip's sentence
+    pub run: Run,
+    /// Enabled, toggled and value, from the facts of the frame.
+    pub state: fn(&Facts) -> ControlState,
+}
+
+pub enum Kind {
+    Button,
+    Toggle,
+    /// A main half that runs `run`, an arrow half that opens `menu`.
+    Split { menu: fn(&Facts) -> Vec<gpui::MenuItem> },
+    Dropdown { menu: fn(&Facts) -> Vec<gpui::MenuItem> },
+    Combo { menu: fn(&Facts) -> Vec<gpui::MenuItem>, widths: &'static [f32] },
+    CheckBox,
+    Spin,
+    TextField { width: f32 },
+    Gallery { items: fn(&Facts) -> Vec<GalleryItem>, columns: &'static [u8] },
+}
+
+/// How a control is drawn in a template.
+pub enum Form {
+    Large,          // a column of its own: 32 px icon over a one- or two-line label
+    Labeled,        // a row: 16 px icon and label, three rows to a column
+    Icon,           // a row: 16 px icon alone (the tooltip keeps the name)
+    Narrow(u8),     // a combo box at its n-th width, or a gallery at its n-th column count
+    Collapsed,      // a gallery shown as a button that opens it
+}
+
+pub enum Run {
+    Action(fn() -> Box<dyn gpui::Action>),
+    /// zcel has no such command: drawn disabled, with "Not available in
+    /// zcel yet" as its accessible description.
+    Missing,
+}
+
+pub enum Icon {
+    Fluent(&'static str),                         // "clipboard_paste": size and variant are chosen when drawn
+    Accent { base: &'static str, accent: &'static str }, // a colour bar drawn in the current colour
+    Zcel(&'static str),                           // composed or drawn by zcel
+    None,
+}
+
+pub struct ControlState {
+    pub enabled: bool,
+    pub toggled: Option<bool>,
+    pub value: Option<SharedString>,   // a combo box's text, a field's text
+    pub label: Option<&'static str>,   // a label that depends on the state ("Unprotect Sheet")
+}
+```
+
+Content is `static` data: `fn` pointers build the boxed action and the
+menu items when needed, so nothing allocates until a control is drawn
+or run. A dropdown's menu reuses the functions that build the menu
+bar's submenus today (`styling::menu_items()`, `merges::menu_items()`,
+`conditional::menu_items()`, `clipboard::menu_items()`, and the rest
+named in the mapping table), so the menus keep one definition. A control
+whose command zcel lacks has `Run::Missing`; one zcel does not show at
+all is not in `content.rs` (the mapping table lists both).
+
+Contextual tabs are in `content.rs` like the others, with `context`
+set. `Facts::contexts()` returns the set for the selection:
+
+| Context | When (read from `GridState`) |
+| --- | --- |
+| `Table` | `active_table()` is `Some` and no drawing is selected |
+| `PivotTable` | `active_pivot()` is `Some` and no drawing is selected |
+| `Chart` | `selected_chart()` is `Some` |
+| `Picture` | `selected_drawing()` is a picture |
+| `Sparkline` | `selected_sparkline_group()` is `Some` |
+
+The ribbon keeps the selected tab by id. When the selected tab is a
+contextual one and its context goes, the selection returns to the tab
+selected before it, else Home. When an action inserts a chart or a table
+(`InsertTable`, `Insert…Chart`), the workbook selects Table Design or
+Chart Design once, as Excel does; nothing else switches tabs by itself.
+
+### Facts and state
+
+`Facts` is a plain struct built from `GridState` at the start of each
+frame by `Facts::read(&GridState)`. It holds what the state functions
+need and nothing GPUI: the active cell's style as the toolbar reads it
+now (font family, size, bold, italic, underline, strikethrough,
+horizontal alignment, wrap, merged, number format label), the contexts,
+the table's options (`table_option`), the PivotTable design
+(`pivot_design_is`), frozen panes, split, gridlines and formulas shown,
+sheet and workbook protection, whether the field list or another dialog
+is open, and whether a cell is being edited. While text is being edited,
+Excel greys out most of the ribbon (everything but the font controls
+that apply to the characters, Clipboard, and a few others); `Facts`
+carries `editing` and each state function decides, following Excel.
+
+A control is enabled when its state function says so, its `Run` is an
+action, and GPUI has a handler for that action from the workbook's focus
+(`window.is_action_available`, as `menu.rs` checks menu items now). The
+first two are pure and tested; the third is checked when drawing.
+
+### Layout and widths
+
+The ribbon is a fixed-height band (its heights, paddings, the gap
+between groups and the type are in `docs/design.md`). A group is a
+column: its controls on top, its label at the bottom with the launcher
+at its right. Its controls are laid out in columns from its current
+template:
+
+- A `Large` control is a column of its own, as wide as the larger of the
+  large icon box and its label. A label longer than 11 characters with a
+  space is split in two at the space nearest its middle; a dropdown's or
+  split button's arrow goes at the end of the second line (or under a
+  one-line label).
+- `Labeled` and `Icon` controls stack three to a column, top to bottom,
+  in order; a column is as wide as its widest row. A row is the small
+  icon box, a gap, the label for `Labeled`, and the arrow for a dropdown
+  or split button.
+- Check boxes stack three to a column like `Labeled` controls. Combo
+  boxes, spin boxes and text fields are rows of their width.
+- A gallery is a band of previews `columns[n]` items wide with its
+  scroll and More buttons; `Collapsed` turns it into a large dropdown.
+- Excel puts some small controls side by side in a row (Bold, Italic,
+  Underline under the font box; the Font group is two rows, the
+  Alignment group three). A group's template says so with a `Row`
+  marker in its form list. The dumps record each control's size but not
+  its position, so the rows are copied from Excel by looking at it, in
+  piece R3.
+
+`fold::group_width(group, template, &Metrics, &dyn Measure) -> f32` adds
+this up. `Measure` is a trait with one method, `text(&str) -> f32`: the
+app implements it with GPUI's text system at the ribbon's font, and
+tests with a fixed width per character. `Metrics` holds the sizes from
+`docs/design.md`. The same function lays out the rectangles of each
+control (`fold::layout`), which the view draws, the KeyTip badges are
+placed from, and the tests check.
+
+### Folding
+
+Excel for Windows gives each group a list of templates, widest first,
+and each tab an ordered list of steps; a step moves one group to its
+next template (or folds it into a single button). At a given width the
+ribbon takes the shortest prefix of the steps that makes the tab fit.
+zcel does the same:
+
+```text
+fit(tab, available, metrics, measure):
+    steps   = tab.steps, then for every group from the right that has
+              templates left: its next template, then Folded
+    stage   = [0; groups]                      // template index per group
+    width   = sum of group_width(g, stage[g]) + gaps
+    taken   = 0
+    while width > available and taken < steps.len():
+        step = steps[taken]; taken += 1
+        changes = the pairs (g, to) of step where g is shown in this tab
+                  and to > stage[g]
+        if changes is empty: continue
+        before = width; saved = stage
+        apply changes to stage
+        width = recompute
+        if width > before - MIN_GAIN(step):    // 0.5 px; 12 px if it folds
+            stage = saved; width = before      // a step that gains nothing
+    if width > available: overflow = width - available   // scroll arrows
+    return Layout { stage, width, overflow, rects }
+```
+
+Because the steps are taken from the start every time, the result for a
+width does not depend on the widths before it: widening the window
+undoes steps in the reverse order without any remembered state (this is
+what OpenSheet's remembered "need" achieves, without the memory).
+`fit` is pure and runs in microseconds for a tab of a dozen groups; it
+runs when the window's width, the tab, the facts that change a label
+(a combo's value) or the display mode change, and its result is cached
+on the `Workbook` by those inputs.
+
+When everything is folded and the tab still does not fit, the groups
+scroll sideways under two arrow buttons at the ends of the band, as
+Excel's ribbon does in a very narrow window. (Not measured: the
+narrowest width the sweeps reached, 440 px, still showed every tab.)
+
+A folded group is a large button with the group's icon, its label and
+an arrow; its KeyTip is the group's (Z L and so on). Pressing it opens a
+popup under it holding the group drawn at its first template, exactly
+as it would be on a wide ribbon (same records, same state, same
+KeyTips). The popup closes when a command in it runs, unless the command
+opened a menu or a dialog, or on a press outside it or Escape.
+
+The measured steps for each tab are in "Folding, as measured" below.
+Groups zcel leaves out are skipped by `fit` (their steps have nothing to
+act on), so the tables can be copied as they are.
+
+### Display modes and Ctrl+F1
+
+- **Always show Ribbon** (the default): the tab strip and the band.
+- **Show tabs only**: the band is hidden; Ctrl+F1 or double-clicking a
+  tab switches between this and the previous mode. Clicking a tab (or
+  its KeyTip) shows the band over the grid, under the tab strip, without
+  moving the grid; it hides when a command runs (unless it opened a menu
+  or dialog), on a press outside it or on Escape.
+- **Single line** (zcel offers it beside the classic ribbon, as the
+  roadmap asks): one row of small controls, every group at its last
+  template before folding with labels dropped (`Icon`), except dropdowns
+  that Excel's simplified ribbon labels; groups are separated by a
+  divider; what does not fit goes, last group first, into a More button
+  (`more_horizontal`) at the right end, whose menu lists the remaining
+  controls by group. The band is the small row height plus padding (from
+  `docs/design.md`).
+- **Full-screen mode** (Excel's, hides the title bar and ribbon until the
+  top edge is pointed at) is left for later.
+
+The Ribbon Display Options button at the band's bottom right opens a
+menu with Show tabs only, Always show Ribbon, Classic ribbon / Single-line
+ribbon (a radio pair), and Show Quick Access Toolbar (the title bar's,
+F1). The mode is a user setting saved with the others in `settings.rs`,
+and applies to every window. Collapsing the ribbon does not change the
+grid's scroll position.
+
+### KeyTips
+
+On Windows and Linux, pressing and releasing Alt, or F10, enters KeyTip
+mode; on macOS the menu bar keeps the keyboard and there are no KeyTips
+(Excel for Mac has none). The state machine is `ribbon::keytips::KeyTips`,
+pure, with the same shape as `menu.rs`'s `Menus`: it takes a `NavKey`
+and returns an `Outcome` (`Ignored`, `Handled`, `Closed`, `Run(action)`,
+`Open(control)`).
+
+1. **Tabs level.** Badges show on File, every tab shown, the Quick Access
+   Toolbar's buttons (1, 2, 3, 4) and Ribbon Display Options (Z R).
+   Typing a tab's KeyTip selects it (showing the band if it is hidden)
+   and goes to the commands level. Alt and a letter together go straight
+   there (Alt+H is the commands level of Home), as in Excel.
+2. **Commands level.** Badges show on every control of the tab that has
+   a KeyTip, and on each folded group (its Z key). A KeyTip of one
+   character runs at once; one of two (F P, Z L, A N) dims the badges
+   that do not start with the first character and runs on the second.
+   Running a button or toggle dispatches its action and leaves KeyTip
+   mode. A dropdown, a split button's KeyTip (which opens its menu, as
+   Excel's does), a combo box or a gallery opens its menu, which then
+   takes the keys as `menu.rs` menus do. A folded group's KeyTip opens
+   its popup and shows the badges of its controls. A check box toggles
+   and leaves. A disabled control's badge is drawn dimmed and its key
+   does nothing.
+3. **Back and out.** Escape goes back a level (from a menu to the
+   commands, from the commands to the tabs, from the tabs out); Alt or
+   F10 again, a click anywhere, or a shortcut with Ctrl leave at once.
+   Keys typed in KeyTip mode never reach the grid.
+
+Badges are small rectangles with the KeyTip in capitals, centred under a
+large control, at the left of a small one, measured from Excel in
+`docs/design.md`. Their positions come from `fold::layout`. Alt with a
+key that has its own binding (Alt+Enter, Alt+=, Alt+arrows, Alt+Down on
+a validation list) keeps its binding: only Alt pressed and released
+alone, or Alt with a tab's KeyTip letter when no binding takes it,
+enters KeyTip mode. The routing reuses `watch_menu_keys` in `menu.rs`,
+which already sees every key ahead of the grid's bindings: where it
+offers Alt to the menu bar today, it offers it to the ribbon when there
+is no in-window menu bar.
+
+### Accessibility
+
+Every element of the ribbon carries an `Access` (`workbook/a11y_shell.rs`), so
+UI Automation and AT-SPI see a tree shaped like Excel's:
+
+| Element | Role | Name | States and properties |
+| --- | --- | --- | --- |
+| The ribbon | `Pane` | "Ribbon" | |
+| The tab strip | `TabList` | "Ribbon Tabs" | |
+| File | `Button` | "File Tab" | `popup(Menu)` and `expanded` until F2, then no popup |
+| A tab | `Tab` | its label | `selected`, `place(i, n)`, access key "Alt, H" |
+| The band | `TabPanel` | the selected tab's label | |
+| A group | `Group` | its label | access key of its Z KeyTip |
+| A button | `Button` | its label | `disabled`, `shortcut` (from the key bindings, as menus show), description = tooltip, access key |
+| A toggle | `Button` | its label | `toggled` (UI Automation shows the Toggle pattern, as for Excel's) |
+| A split button | `Group` | its label | two children: `Button` (its label; `toggled` if it toggles) and `Button` "More Options" with `popup(Menu)` and `expanded` |
+| A dropdown | `Button` | its label | `popup(Menu)`, `expanded` |
+| A combo box | `ComboBox` | its label | `value`, `popup(ListBox)`, `expanded` |
+| A check box | `CheckBox` | its label | `toggled` |
+| A spin box | `SpinButton` | its label | `value` |
+| A text field | `TextInput` | its label | `value` |
+| A gallery | `ListBox` | its label | items are `ListBoxOption` with `selected`; More is a `Button` with `popup` |
+| A launcher | `Button` | Excel's name for it ("Format Cell Font") | description says which dialog it opens |
+| A folded group | `Button` | the group's label | `popup(Dialog)`, `expanded`; its popup is a `Group` |
+| Ribbon Display Options | `Button` | "Ribbon Display Options" | `popup(Menu)`, `expanded` |
+| A KeyTip badge | none | | the access key is on the control's node |
+
+Rules:
+
+- Every control's node has its KeyTip as its access key
+  (`Node::set_access_key("Alt, H, 1")`, Excel's own form). `Access` gains
+  an `access_key` field for it. (accesskit 0.24's Windows adapter does
+  not yet pass the access key or the keyboard shortcut to UI Automation;
+  the node carries both for when it does, and for AT-SPI.)
+- A control zcel lacks is `disabled` with the description "Not available
+  in zcel yet".
+- `place(i, n)` on tabs, and on the controls of a group in order.
+- Every control's press goes through `on_press`, and every popup's
+  opener through `on_expand`, so a screen reader's Invoke, Toggle,
+  Expand and Collapse do what a click does.
+- In KeyTip mode the ribbon keeps the keyboard and the current element
+  (the selected tab, or a folded group's popup) claims the focus as the
+  active descendant (`current`), as the menu bar's highlighted title
+  does now; `RootFocus` gains a `Ribbon` case.
+- Excel puts the keyboard on the ribbon with F6 and moves along it with
+  the arrows and Tab after Alt. zcel's first version offers KeyTips;
+  arrow-key navigation of the ribbon is part of piece R7.
+
+### Replacing the toolbar and the in-window menu bar
+
+When the ribbon is drawn, `render_toolbar` and `ToggleToolbar` go, and
+`wants_menu_bar()` returns false on every platform unless `ZCEL_MENU_BAR`
+is set (kept for comparing during the change). `menus()` stays: it is
+the source of the macOS menu bar, and its submenus are reused by the
+ribbon's dropdowns and the interim File menu. The heights the window
+subtracts for the bars (`menu_bar_height()`, `toolbar_height()`, used by
+the grid, `names.rs` and the popups' placement) become
+`ribbon_height()`, which depends on the display mode. On macOS the
+window shows the ribbon under its title bar and keeps the system menu
+bar; Alt there stays Option.
+
+### Testing without a window
+
+- `content.rs`: every tab's KeyTip is unique among the tabs; every
+  control's KeyTip is unique within its tab (a two-letter KeyTip does
+  not begin with a one-letter one); every `Run::Action` builds an action
+  whose name is one of zcel's (`gpui::Action::name`); every icon names a
+  file that `icons::Assets` serves; every control of the mapping table
+  marked shown or disabled is present, in order.
+- `facts.rs`: a `GridState` with the active cell in a table yields
+  `Context::Table`; in a PivotTable, `PivotTable`; with a chart selected,
+  `Chart` and not `Table`; bold text gives Bold toggled; a protected
+  sheet relabels Protect Sheet. Plain `GridState` tests, as the rest of
+  `state/` has.
+- `fold.rs`: with a fake `Measure`, the width of each group never grows
+  as the available width shrinks; every tab fits at every width down to
+  its fully folded width; every control of a tab can be reached at every
+  width (on the band or in a folded group's popup); the stages at each
+  width follow the measured step order; and, as a regression of the
+  measurements, at each width of the tables below the same groups are
+  folded as in Excel, within 30 px.
+- `keytips.rs`: Alt shows tab badges; H then 1 runs ToggleBold; F then P
+  runs nothing (Format Painter is missing) and stays; Z L opens the
+  Clipboard popup when folded; Escape walks back; a disabled control's
+  key is ignored. Like `menu.rs`'s tests.
+- `ribbon_view.rs` (headless window, `TestAppContext`, as
+  `workbook/a11y_shell.rs`'s tests): the frame's `Access` records include the
+  tab list, the selected tab, each group and control with role, name and
+  state; selecting a table cell adds Table Design; Ctrl+F1 hides the
+  band and changes `ribbon_height()`.
+
+## Folding, as measured
+
+Excel's window was narrowed from 2,000 to about 440 px in steps of 11
+px (20 points), on each tab, and every group's width and every
+control's size were recorded wherever something changed. The tables
+give, per tab, the window width at which each step happened, the group,
+its width before and after, and what changed. They are the `steps` of
+each `Tab` in `content.rs`, in this order, and the templates of each
+group are the forms seen here, widest first. How each row becomes a
+template:
+
+- "N large controls become small, with labels": the group's next
+  template puts those controls in `Labeled` form, stacked three to a
+  column; the others keep theirs.
+- "small controls drop their labels, or a box narrows": the next
+  template turns `Labeled` controls into `Icon`, in the order Excel
+  does (the dumps of `fold2.ps1` in each step show which ones lost
+  their width), or takes a combo box to its next width (Home's Font box
+  goes from 120 to 100 px, the Number Format box from 153 to 95 px).
+- "rows rearranged, narrower": the controls keep their forms and Excel
+  spreads them differently over its three rows. The dumps record sizes, not
+  positions, so the rows of such a template are set by looking at Excel
+  at that width (piece R3) and recorded in the template.
+- "gallery narrows": the gallery shows fewer previews; "gallery becomes
+  a large dropdown": `Collapsed`.
+- "folds into one button": the step to `Folded`.
+
+Rows at the same window width are one `Step`: Excel changed those
+groups together, and one of them may grow while the other shrinks more
+(View's Workbook Views widens by 19 px at 1,573 px, as Window narrows by
+162).
+
+The window width matters only for the regression test; `fit` works on
+the width available to the groups, and the difference (the band's
+padding and the Ribbon Display Options button) is constant. Groups that
+zcel leaves out are in the tables because Excel had them; `fit` skips
+their steps, so zcel folds later than Excel at the same width, by the
+width of what it leaves out.
+
+On a tab not measured, and for groups added after these measurements,
+the fallback order is used: from the rightmost group leftwards, each
+group's next template, one stage at a time across the tab (every group's
+second template, then every group's third), then folding from the right.
+That is what Excel's measured order looks like when it is not tuned per
+tab, and it is OpenSheet's fallback too.
+
+### Home (folding)
+
+At 2,000 px: Clipboard 170, Font 244, Alignment 310, Number 169, Styles 499, Cells 144, Editing 217, Add-ins 62.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1946 | Styles | 499 → 394 | gallery narrows (349 to 243 px) |
+| 1840 | Styles | 394 → 197 | gallery becomes a large dropdown |
+| 1626 | Clipboard | 170 → 109 | small controls drop their labels, or a box narrows |
+| 1573 | Editing | 217 → 159 | small controls drop their labels, or a box narrows |
+| 1520 | Cells | 144 → 108 | 3 large controls become small, with labels |
+| 1466 | Alignment | 310 → 214 | small controls drop their labels, or a box narrows |
+| 1386 | Styles | 197 → 183 | 3 large controls become small, with labels |
+| 1360 | Number | 169 → 111 | small controls drop their labels, or a box narrows |
+| 1306 | Editing | 159 → 107 | 2 large controls become small, with labels |
+| 1253 | Alignment | 214 → 148 | rows rearranged, narrower |
+| 1200 | Font | 244 → 169 | small controls drop their labels, or a box narrows |
+| 1120 | Editing | 107 → 55 | folds into one button |
+| 1066 | Cells | 108 → 55 | folds into one button |
+| 1013 | Number | 111 → 62 | folds into one button |
+| 960 | Alignment | 148 → 74 | folds into one button |
+| 880 | Font | 169 → 55 | folds into one button |
+| 773 | Clipboard | 109 → 70 | folds into one button |
+
+### Insert (folding)
+
+At 2,000 px: Tables 247, Illustrations 267, Controls 73, Charts 330, Sparklines 148, Filters 109, Links 57, Comments 73, Text 262, Symbols 113.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1786 | Illustrations | 267 → 219 | 3 large controls become small, with labels |
+| 1786 | Text | 262 → 246 | 3 large controls become small, with labels |
+| 1786 | Symbols | 113 → 121 | 2 large controls become small, with labels |
+| 1733 | Text | 246 → 162 | small controls drop their labels, or a box narrows |
+| 1653 | Text | 162 → 55 | folds into one button |
+| 1546 | Symbols | 121 → 62 | folds into one button |
+| 1493 | Illustrations | 219 → 80 | folds into one button |
+| 1360 | Filters | 109 → 94 | 2 large controls become small, with labels |
+| 1333 | Sparklines | 148 → 98 | 3 large controls become small, with labels |
+| 1280 | Filters | 94 → 55 | folds into one button |
+| 1253 | Sparklines | 98 → 72 | folds into one button |
+| 1226 | Tables | 247 → 55 | folds into one button |
+
+### Page Layout (folding)
+
+At 2,000 px: Themes 145, Page Setup 372, Scale to Fit 159, Sheet Options 129, Arrange 327.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1253 | Arrange | 327 → 235 | 6 large controls become small, with labels |
+| 1146 | Arrange | 235 → 195 | small controls drop their labels, or a box narrows |
+| 1120 | Arrange | 195 → 61 | folds into one button |
+| 986 | Themes | 145 → 104 | small controls drop their labels, or a box narrows |
+| 933 | Page Setup | 372 → 269 | 6 large controls become small, with labels |
+| 853 | Sheet Options | 129 → 72 | folds into one button |
+| 773 | Themes | 104 → 60 | folds into one button |
+| 746 | Scale to Fit | 159 → 61 | folds into one button |
+
+### Formulas (folding)
+
+At 2,000 px: Function Library 558, Python (Preview) 158, Defined Names 218, Formula Auditing 354, Calculation 197.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1600 | Calculation | 197 → 107 | small controls drop their labels, or a box narrows |
+| 1520 | Function Library | 558 → 539 | 8 large controls become small, with labels |
+| 1493 | Formula Auditing | 354 → 269 | small controls drop their labels, or a box narrows |
+| 1413 | Defined Names | 218 → 67 | folds into one button |
+| 1253 | Python (Preview) | 158 → 78 | folds into one button |
+| 1173 | Formula Auditing | 269 → 75 | folds into one button |
+| 986 | Function Library | 539 → 66 | folds into one button |
+
+### Data (folding)
+
+At 2,000 px: Get & Transform Data 410, Queries & Connections 219, Data Types 277, Sort & Filter 226, Data Tools 413, Forecast 126, Outline 189.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1973 | Get & Transform Data | 410 → 334 | 6 large controls become small, with labels |
+| 1893 | Data Tools | 413 → 317 | 6 large controls become small, with labels |
+| 1813 | Data Types | 277 → 201 | gallery narrows (261 to 185 px) |
+| 1733 | Outline | 189 → 147 | 3 large controls become small, with labels |
+| 1680 | Data Tools | 317 → 161 | small controls drop their labels, or a box narrows |
+| 1520 | Outline | 147 → 58 | folds into one button |
+| 1440 | Get & Transform Data | 334 → 127 | small controls drop their labels, or a box narrows |
+| 1226 | Queries & Connections | 219 → 117 | small controls drop their labels, or a box narrows |
+| 1120 | Queries & Connections | 117 → 90 | rows rearranged, narrower |
+| 1093 | Sort & Filter | 226 → 166 | small controls drop their labels, or a box narrows |
+| 1040 | Data Tools | 161 → 57 | folds into one button |
+| 933 | Forecast | 126 → 63 | folds into one button |
+| 880 | Sort & Filter | 166 → 56 | folds into one button |
+| 773 | Data Types | 201 → 62 | gallery becomes a large dropdown |
+
+### Review (folding)
+
+At 2,000 px: Proofing 184, Performance 88, Accessibility 97, Language 68, Changes 67, Comments 298, Notes 57, Protect 239, Ink 57.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1280 | Comments | 298 → 251 | 3 large controls become small, with labels |
+| 1226 | Proofing | 184 → 153 | 3 large controls become small, with labels |
+| 1200 | Comments | 251 → 143 | small controls drop their labels, or a box narrows |
+| 1093 | Protect | 239 → 57 | folds into one button |
+| 906 | Comments | 143 → 76 | folds into one button |
+| 826 | Proofing | 153 → 64 | folds into one button |
+
+### View (folding)
+
+At 2,000 px: Sheet View 267, Workbook Views 216, Show 282, Zoom 155, Window 481, Macros 60.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1573 | Workbook Views | 216 → 235 | 2 large controls become small, with labels |
+| 1573 | Window | 481 → 319 | 3 large controls become small, with labels |
+| 1440 | Window | 319 → 273 | small controls drop their labels, or a box narrows |
+| 1386 | Sheet View | 267 → 124 | small controls drop their labels, or a box narrows |
+| 1253 | Show | 282 → 55 | folds into one button |
+| 1013 | Workbook Views | 235 → 153 | small controls drop their labels, or a box narrows |
+| 933 | Sheet View | 124 → 55 | folds into one button |
+| 880 | Workbook Views | 153 → 73 | folds into one button |
+| 800 | Window | 273 → 62 | folds into one button |
+| 586 | Zoom | 155 → 55 | folds into one button |
+
+### Table Design (folding)
+
+At 2,000 px: Properties 114, Tools 234, External Table Data 226, Table Style Options 320, Table Styles 527.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1546 | Table Styles | 527 → 459 | gallery narrows (511 to 443 px) |
+| 1466 | Table Styles | 459 → 390 | gallery narrows (443 to 374 px) |
+| 1413 | Table Styles | 390 → 322 | gallery narrows (374 to 306 px) |
+| 1333 | Table Styles | 322 → 253 | gallery narrows (306 to 237 px) |
+| 1253 | External Table Data | 226 → 131 | small controls drop their labels, or a box narrows |
+| 1173 | Table Styles | 253 → 62 | gallery becomes a large dropdown |
+| 986 | Table Style Options | 320 → 74 | folds into one button |
+| 746 | Properties | 114 → 72 | folds into one button |
+| 693 | Tools | 234 → 55 | folds into one button |
+| 506 | External Table Data | 131 → 92 | folds into one button |
+
+### PivotTable Analyze (folding)
+
+At 2,000 px: PivotTable 115, Active Field 271, Group 134, Filter 181, Data 137, Actions 161, Calculations 211, Tools 162, Show 155.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1653 | Active Field | 271 → 190 | small controls drop their labels, or a box narrows |
+| 1573 | Calculations | 211 → 167 | 3 large controls become small, with labels |
+| 1520 | Actions | 161 → 137 | 3 large controls become small, with labels |
+| 1493 | Show | 155 → 121 | 3 large controls become small, with labels |
+| 1466 | Filter | 181 → 145 | 3 large controls become small, with labels |
+| 1413 | PivotTable | 115 → 73 | folds into one button |
+| 1386 | Actions | 137 → 58 | folds into one button |
+| 1306 | Show | 121 → 55 | folds into one button |
+| 1226 | Group | 134 → 55 | folds into one button |
+| 1146 | Calculations | 167 → 83 | folds into one button |
+| 1066 | Active Field | 190 → 55 | folds into one button |
+| 933 | Tools | 162 → 55 | folds into one button |
+| 826 | Filter | 145 → 55 | folds into one button |
+| 746 | Data | 137 → 55 | folds into one button |
+
+### PivotTable Design (folding)
+
+At 2,000 px: Layout 229, PivotTable Style Options 246, PivotTable Styles 527.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1120 | PivotTable Styles | 527 → 459 | gallery narrows (511 to 443 px) |
+| 1040 | PivotTable Styles | 459 → 390 | gallery narrows (443 to 374 px) |
+| 986 | PivotTable Styles | 390 → 322 | gallery narrows (374 to 306 px) |
+| 906 | PivotTable Style Options | 246 → 101 | folds into one button |
+| 773 | Layout | 229 → 55 | folds into one button |
+| 586 | PivotTable Styles | 322 → 84 | gallery becomes a large dropdown |
+
+### Chart Design (folding)
+
+At 2,000 px: Chart Layouts 129, Chart Styles 803, Data 129, Type 78, Location 57.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1306 | Chart Styles | 803 → 715 | gallery narrows (735 to 647 px) |
+| 1226 | Chart Styles | 715 → 627 | gallery narrows (647 to 559 px) |
+| 1146 | Chart Styles | 627 → 539 | gallery narrows (559 to 471 px) |
+| 1040 | Chart Styles | 539 → 451 | gallery narrows (471 to 383 px) |
+| 960 | Chart Styles | 451 → 363 | gallery narrows (383 to 295 px) |
+| 880 | Chart Styles | 363 → 275 | gallery narrows (295 to 207 px) |
+| 773 | Chart Styles | 275 → 114 | gallery becomes a large dropdown |
+| 613 | Chart Styles | 114 → 60 | folds into one button |
+| 560 | Chart Layouts | 129 → 71 | folds into one button |
+| 506 | Data | 129 → 55 | folds into one button |
+
+### Sparkline (folding)
+
+At 2,000 px: Sparkline 58, Type 148, Show 203, Style 439, Group 143.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1120 | Style | 439 → 394 | gallery narrows (299 to 254 px) |
+| 1066 | Style | 394 → 350 | gallery narrows (254 to 210 px) |
+| 1013 | Style | 350 → 277 | gallery narrows (210 to 210 px) |
+| 960 | Style | 277 → 233 | gallery narrows (210 to 165 px) |
+| 906 | Style | 233 → 188 | gallery narrows (165 to 121 px) |
+| 853 | Style | 188 → 143 | gallery narrows (121 to 76 px) |
+| 826 | Type | 148 → 98 | 3 large controls become small, with labels |
+| 773 | Group | 143 → 55 | folds into one button |
+| 666 | Show | 203 → 55 | folds into one button |
+| 533 | Style | 143 → 55 | folds into one button |
+
+## Icons
+
+### Source and licence
+
+Icons come from Fluent UI System Icons,
+`github.com/microsoft/fluentui-system-icons`, read at commit
+`e4d15eae757a9b04c9b22186c0b1806f7a7134cc` (2026-12-10), under the MIT
+licence (`Copyright (c) 2020 Microsoft Corporation`). It has 3,094 icon
+bases, most in 16, 20, 24, 28, 32 and 48 px, each regular and filled.
+The files are plain SVG, one or more filled paths on a square view box,
+coloured `#212121`, about 1 KB each. Excel's own icons are not used, nor
+any icon taken from Excel's files or screenshots.
+
+The licence is recorded three ways:
+
+- `assets/icons/fluent/LICENSE`: Fluent's `LICENSE` file, unchanged.
+- `assets/icons/fluent/SOURCE`: one paragraph naming the repository, the
+  commit, the date, and the rule that the files are copied unchanged
+  from its `assets/<Name>/SVG/` folders.
+- A "Third-party assets" section in `README.md`: "Icons from Fluent UI
+  System Icons, Copyright (c) 2020 Microsoft Corporation, MIT licence;
+  see `assets/icons/fluent/LICENSE`." The About box (F2) shows the same
+  line when it comes.
+
+MIT is already allowed by `deny.toml`; `cargo deny` does not see asset
+files, which is why the README section exists. The files keep their
+upstream names (`ic_fluent_text_bold_16_regular.svg`) so that updating them is a
+copy from a newer commit. zcel's own icons live in `assets/icons/zcel/`,
+under zcel's licence, named the same way (`zcel_fx_16_regular.svg`).
+
+### Into the binary
+
+`crates/zcel/src/icons.rs` holds a table built at compile time:
+
+```rust
+pub struct Assets;
+
+static FILES: &[(&str, &[u8])] = &[
+    ("icons/fluent/ic_fluent_text_bold_16_regular.svg",
+     include_bytes!("../../../assets/icons/fluent/ic_fluent_text_bold_16_regular.svg")),
+    // ... one line per file, sorted
+];
+
+impl gpui::AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(FILES.binary_search_by_key(&path, |(p, _)| p).ok()
+            .map(|i| Cow::Borrowed(FILES[i].1)))
+    }
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(FILES.iter().filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| (*p).into()).collect())
+    }
+}
+```
+
+`main.rs` registers it with `gpui_platform::application().with_assets(Assets)`.
+The table is written by hand (or by a `just icons` recipe that lists
+`assets/icons/`), not by a build script, so the build stays as it is; a
+test checks that every file in `assets/icons/` is in the table and every
+icon the ribbon names is served. No new dependency. The icons the
+mapping table names, with the three accent files, come to 228 files,
+233 KB as SVG text, added to the binary as they are.
+
+All 232 files fetched for this design (the 228 and four spares) were
+parsed and drawn at 16 and 32 px with `usvg` and `resvg` 0.46, the
+versions GPUI uses, and every one parsed and drew pixels. GPUI's SVG
+element (`svg().path("icons/fluent/ic_fluent_text_bold_16_regular.svg")`) loads
+through the asset source, renders the file as an alpha mask at the
+element's size and the window's scale, and caches it per size.
+
+### Colour
+
+GPUI paints an SVG as a mask filled with the element's text colour
+(`Window::paint_svg` takes the alpha of the rendered file and draws it in
+`style.text.color`), so the `#212121` in the files is ignored and an icon
+takes `.text_color(...)` from the theme: the control's foreground token,
+its disabled token when disabled, and the accent token where
+`docs/design.md` says so (a toggled control). Light and dark themes need
+no second set of files. A file that relies on two colours does not
+survive this; Fluent's do not, and zcel's own must be single-colour too.
+
+Font Color, Fill Color, Shape Fill, Shape Outline, Text Fill, Sparkline
+Color and Marker Color show a bar of the colour they apply. Fluent draws
+those icons as a base (`text_color_16_regular`) and a separate accent
+file holding only the bar (`text_color_accent_16_filled`,
+`color_fill_accent_16_regular`, `color_line_accent_16_regular`). zcel
+draws the base in the foreground colour and the accent, stacked on it,
+in the colour the button applies now (the last one chosen).
+
+### Sizes and variants
+
+A large control draws a 32 px icon; a small control, a folded group's
+popup rows and the single-line ribbon draw 16 px. Where Fluent has no
+file at the size, the nearest larger one is drawn at the size (`24→32`
+in the mapping table means the 24 px file drawn in a 32 px box; `20→16`,
+the 20 px file in a 16 px box). The regular variant is the default; a
+toggle draws its filled variant while it is on (Bold while the cell is
+bold), as Fluent's guidance and Windows 11's ribbon-like toolbars do.
+Fluent's 20 px files are drawn at 20 where `docs/design.md` gives a
+control a 20 px icon (the tab strip's buttons, the title bar's Quick
+Access Toolbar).
+
+The icon of every control, with its sizes, is in the mapping table. The
+icon of each group, drawn when it is folded into one button, is:
+
+| Tab | Group | Icon |
+| --- | --- | --- |
+| Home | Clipboard, Font, Alignment, Number, Styles, Cells, Editing | `clipboard_paste` 32, `text_font` 24→32, `text_align_left` 24→32, `number_symbol` 32, `paint_brush` 32, `table_cell_add` 24→32 (ours if it reads badly), `search` 32 |
+| Insert | Tables, Illustrations, Charts, Sparklines, Links, Comments, Text | `table` 32, `image` 32, `data_bar_vertical` 32, `data_line` 32, `link` 32, `comment_add` 32, `textbox` 32 |
+| Page Layout | Page Setup, Scale to Fit, Sheet Options, Arrange | `document_margins` 24→32, `page_fit` 24→32, `grid` 28→32, `layer` 24→32 |
+| Formulas | Function Library, Defined Names, Formula Auditing, Calculation | `math_formula` 32, `tag_multiple` 24→32, `math_formula` 32, `calculator` 24→32 |
+| Data | Queries & Connections, Sort & Filter, Data Tools, Outline | `arrow_sync` 24→32, `arrow_sort` 28→32, `table_settings` 28→32, `group` 24→32 |
+| Review | Comments, Notes, Protect | `comment_multiple` 32, `note` 28→32, `lock_closed` 32 |
+| View | Workbook Views, Show, Zoom, Window | `table` 32, `eye` 32, `zoom_in` 32, `window_multiple` 24→32 |
+| Table Design | Properties, Tools, Table Style Options, Table Styles | `table_edit` 28→32, `table_settings` 28→32, `checkbox_checked` 24→32, `paint_brush` 32 |
+| PivotTable Analyze | Active Field, Group, Filter, Data, Calculations, Tools, Show | `table_settings` 28→32, `group` 24→32, `filter` 32, `arrow_sync` 24→32, `calculator` 24→32, `data_bar_vertical` 32, `eye` 32 |
+| PivotTable Design | Layout, PivotTable Style Options, PivotTable Styles | `table_simple` 32, `checkbox_checked` 24→32, `paint_brush` 32 |
+| Chart Design | Chart Layouts, Chart Styles, Data, Type, Location | `data_bar_vertical` 32, `color` 32, `table` 32, `data_pie` 32, `arrow_move` 24→32 |
+| Chart Format, Picture Format | Arrange | `layer` 24→32 |
+| Sparkline | Sparkline, Type, Show, Style, Group | `data_line` 32, `data_bar_vertical` 32, `eye` 32, `paint_brush` 32, `group` 24→32 |
+
+A group that folds and is not listed (Excel's Python, Data Types and so
+on) is left out by zcel.
+
+### Controls Fluent has no icon for
+
+Of the 350 controls in the mapping table, Fluent supplies the icon of
+172, the 14 dialog launchers share one icon of zcel's, and 73 draw none
+(combo boxes, spin boxes, text fields, check boxes and galleries, which
+Excel draws without one, and the controls left out of scope). The other
+91 are listed below, each with what to do, one of:
+
+- **compose** (55): two Fluent icons in one file, the second scaled to
+  the lower-right quarter over a cut-out of the first, the way Fluent
+  itself builds `table_add` from `table` and `add`. Done by hand once,
+  in Inkscape or as path data, saved in `assets/icons/zcel/` under a
+  name of zcel's (`zcel_pivot_table_32_regular.svg`). Both inputs are MIT, so
+  the result carries Fluent's notice beside zcel's: the `SOURCE` file of
+  `assets/icons/zcel/` lists the composed ones and what each is made of.
+- **draw our own** (29): a new single-colour icon on Fluent's grid (2 px
+  strokes at 32, 1 px at 16, round joins, 1 px inset), in
+  `assets/icons/zcel/`. These are spreadsheet ideas Fluent has nothing
+  near: sparklines, Slicer, trace arrows, Outline's group and subtotal,
+  What-If, Text to Columns, the PivotTable layout buttons, Quick
+  Layout. They must not copy Excel's drawings: draw from the idea, not
+  from a picture of Excel's button.
+- **text** (7): a glyph drawn as an SVG path from zcel's own lettering
+  (`fx` for Insert Function and Show Formulas, `100` for 100%), or no
+  icon where Excel's control has none worth drawing (Recent Sources,
+  Properties, Show Details, Filter Connections). Excel shows these as
+  text-only in a small row too.
+
+The launcher at the corner of a group is zcel's own 16 px icon (a corner
+and an arrow out of it), drawn once.
+
+None of these are needed before the control they belong to does
+something: a control drawn disabled can show its label alone until its
+icon exists. Piece R1 brings the Fluent files and the icons of the
+controls zcel can run; each later piece that makes a control work brings
+its icon.
+
+| Tab | Group | Control | What to do |
+| --- | --- | --- | --- |
+| Home | Styles | Conditional Formatting | compose: table + data_bar_horizontal |
+| Insert | Tables | PivotTable | compose: table + arrow_rotate_clockwise |
+| Insert | Tables | Recommended PivotTables | compose: table + lightbulb |
+| Insert | Illustrations | SmartArt... | draw our own |
+| Insert | Illustrations | Screenshot | compose: window + camera |
+| Insert | Charts | Recommended Charts | compose: data_bar_vertical + lightbulb |
+| Insert | Charts | Insert Combo Chart | compose: data_bar_vertical + data_line |
+| Insert | Charts | PivotChart | compose: data_bar_vertical + arrow_rotate_clockwise |
+| Insert | Sparklines | Line | draw our own |
+| Insert | Sparklines | Column | draw our own |
+| Insert | Sparklines | Win/Loss | draw our own |
+| Insert | Filters | Slicer... | draw our own |
+| Insert | Filters | Timeline | compose: calendar + filter |
+| Insert | Text | Signature Line | compose: pen + line_horizontal_1 |
+| Insert | Text | Object... | compose: document + add |
+| Page Layout | Themes | Themes | compose: color + text_font |
+| Page Layout | Page Setup | Print Area | compose: print + select_object |
+| Page Layout | Page Setup | Print Titles | compose: print + table_freeze_row |
+| Formulas | Function Library | Insert Function... | text: fx, drawn as our own SVG |
+| Formulas | Function Library | Recently Used | compose: book + clock |
+| Formulas | Function Library | Logical | compose: book + question |
+| Formulas | Function Library | Text | compose: book + text_font |
+| Formulas | Defined Names | Use in Formula | compose: tag + math_formula |
+| Formulas | Defined Names | Create from Selection... | compose: tag + table |
+| Formulas | Formula Auditing | Trace Precedents | draw our own |
+| Formulas | Formula Auditing | Trace Dependents | draw our own |
+| Formulas | Formula Auditing | Remove Arrows | draw our own |
+| Formulas | Formula Auditing | Show Formulas | text: fx, our own SVG (shared with Insert Function) |
+| Formulas | Formula Auditing | Error Checking... | compose: math_formula + warning |
+| Formulas | Formula Auditing | Evaluate Formula | compose: math_formula + search |
+| Formulas | Formula Auditing | Watch Window | compose: window + eye |
+| Formulas | Calculation | Calculate Sheet | compose: calculator + document |
+| Data | Get & Transform Data | Get Data | compose: database + arrow_download |
+| Data | Get & Transform Data | Recent Sources | text only |
+| Data | Queries & Connections | Properties | text only |
+| Data | Sort & Filter | Advanced... | compose: filter + settings |
+| Data | Data Tools | Text to Columns... | draw our own |
+| Data | Data Tools | Remove Duplicates | compose: table + dismiss |
+| Data | Data Tools | Data Validation... | compose: table + checkmark |
+| Data | Data Tools | Consolidate... | compose: table_multiple + arrow_join |
+| Data | Forecast | What-If Analysis | draw our own |
+| Data | Outline | Group... | draw our own |
+| Data | Outline | Ungroup... | draw our own |
+| Data | Outline | Subtotal | draw our own |
+| Review | Proofing | Workbook Statistics | compose: document + data_bar_vertical |
+| Review | Performance | Check Performance | compose: table + top_speed |
+| Review | Protect | Protect Sheet... | compose: document + lock_closed |
+| Review | Protect | Protect Workbook... | compose: book + lock_closed |
+| Review | Protect | Allow Edit Ranges | compose: table + lock_open |
+| View | Workbook Views | Normal | compose: table (toggled while no other view) |
+| View | Workbook Views | Custom Views... | compose: table + eye |
+| View | Show | Focus Cell | compose: table + target |
+| View | Zoom | 100% | text: 100, our own SVG |
+| View | Window | Arrange All | compose: window_multiple |
+| View | Window | View Side by Side | compose: window_multiple + split_vertical |
+| View | Window | Synchronous Scrolling | draw our own |
+| View | Window | Reset Window Position | draw our own |
+| View | Macros | Macros | compose: document + play |
+| Table Design | Tools | Summarize with PivotTable | compose: table + arrow_rotate_clockwise (PivotTable's) |
+| Table Design | Tools | Remove Duplicates | compose: table + dismiss (Data's) |
+| Table Design | Tools | Insert Slicer... | draw our own (Insert's Slicer) |
+| Table Design | External Table Data | Properties | text only |
+| PivotTable Analyze | Active Field | Field Settings | compose: table + settings |
+| PivotTable Analyze | Active Field | Show Details | text only |
+| PivotTable Analyze | Filter | Insert Slicer... | draw our own (Insert's Slicer) |
+| PivotTable Analyze | Filter | Insert Timeline... | compose: calendar + filter (Insert's Timeline) |
+| PivotTable Analyze | Filter | Filter Connections... | text only |
+| PivotTable Analyze | Data | Change Data Source... | compose: database + arrow_swap |
+| PivotTable Analyze | Calculations | Relationships | draw our own |
+| PivotTable Analyze | Tools | PivotChart | compose (Insert's PivotChart) |
+| PivotTable Analyze | Tools | Recommended PivotTables | compose (Insert's) |
+| PivotTable Analyze | Show | +/- Buttons | compose: add_square + subtract_square |
+| PivotTable Analyze | Show | Field Headers | draw our own |
+| PivotTable Design | Layout | Subtotals | draw our own |
+| PivotTable Design | Layout | Grand Totals | draw our own |
+| PivotTable Design | Layout | Report Layout | draw our own |
+| PivotTable Design | Layout | Blank Rows | draw our own |
+| Chart Design | Chart Layouts | Add Chart Element | compose: data_bar_vertical + add |
+| Chart Design | Chart Layouts | Quick Layout | draw our own |
+| Chart Design | Data | Select Data... | compose: table + select_object |
+| Chart Design | Type | Change Chart Type... | compose: data_bar_vertical + arrow_swap |
+| Chart Format | Current Selection | Format Selection | compose: select_object + paint_brush |
+| Chart Format | Shape Styles | Shape Effects | compose: shapes + sparkle |
+| Chart Format | WordArt Styles | Text Outline | draw our own |
+| Picture Format | Adjust | Place in Cell | compose: image + table_cell_center |
+| Picture Format | Adjust | Corrections | compose: image + brightness_high |
+| Picture Format | Adjust | Transparency | compose: image + circle_half_fill |
+| Picture Format | Picture Styles | Picture Layout | draw our own |
+| Sparkline | Sparkline | Edit Data | compose: data_line + edit |
+| Sparkline | Type | Win/Loss | draw our own |
+| Sparkline | Group | Axis | draw our own |
+
+## The mapping table
+
+Every control of Excel's ribbon on the tabs zcel shows, in Excel's order,
+group by group, as Excel draws them at 2,000 px. Columns:
+
+- **Kind** and **Size**: as defined under "Excel's ribbon". "toggle
+  (on)" is a toggle that was on in the measured workbook.
+- **KeyTip**: the tab's KeyTip, then the control's; `content.rs` stores
+  the control's part (H, 1 is stored as tab "H", control "1").
+- **zcel**: the action the control dispatches (in `zcel::` unless a
+  module is named: `styling::ToggleBold` is in `workbook/styling.rs`), or
+  the menu it opens, or "missing", or "out of scope" with the reason.
+  "(new, see piece R2)" marks an action that R2 adds over a dialog zcel
+  already has.
+- **Shown**: "yes", "disabled" (missing, drawn disabled because its group
+  has a command zcel runs) or "left out" (out of scope, or missing in a
+  group where zcel has nothing). When a missing command arrives in zcel,
+  its row changes to "yes" and, if it was the first in its group, the
+  group appears.
+- **Icon**: the Fluent base name and the sizes drawn (32 for the large
+  form, 16 for the small; `24→32` is a 24 px file drawn at 32), "filled"
+  when a toggle draws the filled variant while on, "accent" for the
+  colour bar, or what to do when Fluent has none (see "Icons").
+
+Counts over the 350 controls: 130 run a zcel command (11 of them through
+an action of R2), 195 are missing (95 shown disabled, 100 left out with
+their groups), and 25 are out of scope.
+
+Groups, tabs and controls zcel leaves out entirely, and why: Draw (ink),
+Automate (Office Scripts), Help (online help and Microsoft support);
+Home > Add-ins (Office Store); Insert > Controls
+(Forms is an online service); Insert > Pictures' Stock Images and Online Pictures, Icons, 3D Models,
+Maps (online content); Formulas > Python (Preview) (Python in Excel runs in
+Microsoft's cloud); Data > Data Types (online data sources); Data >
+Analyze Data, From Web, From Picture (cloud services); Review > Translate,
+Show Changes, Unshare Workbook (cloud, co-authoring or legacy sharing),
+Hide Ink; View > Sheet View (co-authoring);
+View > Data Type Icons; Table Design > Open in Browser (SharePoint); PivotTable Analyze > OLAP Tools (cube
+connections). The out-of-scope rows of the tables give the reason for
+each.
+
+### Home
+
+KeyTip H.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Clipboard | Paste | split | large | H, V | `Paste`; menu `clipboard::menu_items()` (Paste Special, Values, Formats, Transposed) | yes | `clipboard_paste` 32/16 |
+| 2 |  | Cut | button | small | H, X | `Cut` | yes | `cut` 16 |
+| 3 |  | Copy | split | small | H, C | `Copy`; menu item Copy as Picture missing | yes | `copy` 16 |
+| 4 |  | Format Painter | toggle | small | H, F P | missing | disabled | `paint_brush` 16, filled |
+| 5 |  | Office Clipboard... | launcher | small | H, F O | missing | disabled | `launcher` (ours, 16) |
+| 6 | Font | Font | combo | small | H, F F | menu `Font` of `styling::menu_items()`; value: the font shown | yes | none (field) |
+| 7 |  | Font Size | combo | small | H, F S | menu `Font Size` of `styling::menu_items()`; value: the size | yes | none (field) |
+| 8 |  | Increase Font Size | button | small | H, F G | `styling::IncreaseFontSize` | yes | `font_increase` 20→16 |
+| 9 |  | Decrease Font Size | button | small | H, F K | `styling::DecreaseFontSize` | yes | `font_decrease` 20→16 |
+| 10 |  | Bold | toggle | small | H, 1 | `styling::ToggleBold` | yes | `text_bold` 16, filled |
+| 11 |  | Italic | toggle | small | H, 2 | `styling::ToggleItalic` | yes | `text_italic` 16, filled |
+| 12 |  | Underline | split | small | H, 3 | `styling::ToggleUnderline`; menu: Underline, Double Underline (missing) | yes | `text_underline` 16 |
+| 13 |  | Borders | split | small | H, B | menu `Borders` of `styling::menu_items()`; main half repeats the last border chosen (Bottom Border, missing, until one is) | yes | `border_bottom` 20→16 |
+| 14 |  | Fill Color | split | small | H, H | main half `styling::FillYellow` (the last fill chosen); menu `Fill Color` | yes | `color_fill` 16; accent: `color_fill_accent` in the colour |
+| 15 |  | Font Color | split | small | H, F C | main half `styling::FontColorRed` (the last colour chosen); menu `Font Color` | yes | `text_color` 16; accent: `text_color_accent` in the colour |
+| 16 |  | Format Cell Font | launcher | small | H, F N | `FormatCellsOn { page: Font }` (new, see piece R2) | yes | `launcher` (ours, 16) |
+| 17 | Alignment | Top Align | toggle | small | H, A T | missing | disabled | `align_top` 16, filled |
+| 18 |  | Middle Align | toggle | small | H, A M | missing | disabled | `align_center_vertical` 16, filled |
+| 19 |  | Bottom Align | toggle (on) | small | H, A B | missing | disabled | `align_bottom` 16, filled |
+| 20 |  | Orientation | dropdown | small | H, F Q | missing | disabled | `text_direction_rotate_315_right` 16 |
+| 21 |  | Align Left | toggle | small | H, A L | `styling::AlignLeft` | yes | `text_align_left` 16, filled |
+| 22 |  | Center | toggle | small | H, A C | `styling::AlignCenter` | yes | `text_align_center` 16, filled |
+| 23 |  | Align Right | toggle | small | H, A R | `styling::AlignRight` | yes | `text_align_right` 16, filled |
+| 24 |  | Decrease Indent | button | small | H, 5 | missing | disabled | `text_indent_decrease` 16 |
+| 25 |  | Increase Indent | button | small | H, 6 | missing | disabled | `text_indent_increase` 16 |
+| 26 |  | Wrap Text | toggle | small | H, W | `styling::ToggleWrap` | yes | `text_wrap` 16, filled |
+| 27 |  | Merge & Center | split | small | H, M | `merges::MergeAndCenter`; menu `merges::menu_items()` | yes | `table_cells_merge` 16 |
+| 28 |  | Format Cell Alignment | launcher | small | H, F A | `FormatCellsOn { page: Alignment }` | yes | `launcher` (ours, 16) |
+| 29 | Number | Number Format | combo | small | H, N | `FormatGeneral` ... `FormatTime` (toolbar's list); More Number Formats: `FormatCells` | yes | none (field) |
+| 30 |  | Accounting Number Format | split | small | H, A N | missing | disabled | `money` 16 |
+| 31 |  | Percent Style | button | small | H, P | `FormatPercent` | yes | `text_percent` 16 |
+| 32 |  | Comma Style | button | small | H, K | missing | disabled | `comma` 20→16 |
+| 33 |  | Increase Decimal | button | small | H, 0 | `IncreaseDecimal` | yes | `decimal_arrow_right` 20→16 |
+| 34 |  | Decrease Decimal | button | small | H, 9 | `DecreaseDecimal` | yes | `decimal_arrow_left` 20→16 |
+| 35 |  | Format Cell Number | launcher | small | H, F M | `format_cells::FormatCells` | yes | `launcher` (ours, 16) |
+| 36 | Styles | Conditional Formatting | dropdown | large | H, L | menu `Conditional Formatting` of `conditional::menu_items()` | yes | compose: table + data_bar_horizontal |
+| 37 |  | Format as Table | dropdown | large | H, T | `tables::InsertTable` (gallery of `tables.rs` table styles) | yes | `table` 32/16 |
+| 38 |  | Cell Styles | gallery | inline | H, J | missing | disabled | none (gallery of previews) |
+| 39 | Cells | Insert | split | large | H, I | `InsertLines`; menu: Insert Cells (`InsertLines`), Insert Sheet Rows (`InsertRows`), Insert Sheet Columns (`InsertColumns`), Insert Sheet (`InsertSheet`) | yes | `table_cell_add` 24→32/16 |
+| 40 |  | Delete | split | large | H, D | `DeleteLines`; menu: Delete Cells (`DeleteLines`), Delete Sheet Rows (`DeleteRows`), Delete Sheet Columns (`DeleteColumns`), Delete Sheet (`DeleteSheet`) | yes | `table_cell_cross` 24→32/16 |
+| 41 |  | Format | dropdown | large | H, O | menu: Row Height (`sizes::RowHeightDialog`), Column Width (`sizes::ColumnWidthDialog`), Hide & Unhide (`HideRows`, `HideColumns`, `tabs::HideSheet`, `UnhideRows`, `UnhideColumns`, `tabs::UnhideSheets`), Rename Sheet (`RenameSheet`), Tab Color (`tabs::SetTabColor`), Protect Sheet (`protection::ProtectSheet`), Format Cells (`FormatCells`); AutoFit, Default Width, Move or Copy, Lock Cell missing | yes | `table_settings` 28→32/16 |
+| 42 | Editing | AutoSum | split | small | H, U | missing | disabled | `autosum` 16 |
+| 43 |  | Fill | dropdown | small | H, F I | menu: Down (`FillDown`), Right (`FillRight`); Up, Left, Across Worksheets, Series, Justify, Flash Fill missing | yes | `arrow_down` 16 |
+| 44 |  | Clear | dropdown | small | H, E | menu: Clear All (`ClearAll`), Clear Formats (`styling::ClearFormatting`), Clear Contents (`ClearContents`), Clear Hyperlinks (`links::RemoveHyperlink`); Clear Comments and Notes missing | yes | `eraser` 20→16 |
+| 45 |  | Sort & Filter | dropdown | large | H, S | menu: Sort A to Z (`SortAscending`), Sort Z to A (`SortDescending`), Custom Sort (`sort::SortDialog`), Filter (`ToggleFilter`); Clear, Reapply missing | yes | `arrow_sort` 28→32/16 |
+| 46 |  | Find & Select | dropdown | large | H, F D | menu: Find (`Find`), Replace (`Replace`), Go To (`GoTo`); Go To Special and the selection items missing | yes | `search` 32/16 |
+| 47 | Add-ins | Add‑ins | toggle | large | H, A S | out of scope (Office Store) | left out | n/a |
+
+### Insert
+
+KeyTip N.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Tables | PivotTable | split | large | N, V | `pivots::InsertPivotTable`; menu: From Table/Range (`InsertPivotTable`); external and Data Model sources missing | yes | compose: table + arrow_rotate_clockwise |
+| 2 |  | Recommended PivotTables | button | large | N, S P | missing | disabled | compose: table + lightbulb |
+| 3 |  | Table | button | large | N, T | `tables::InsertTable` | yes | `table` 32/16 |
+| 4 |  | Forms | dropdown | large | N, F R | out of scope (Microsoft Forms) | left out | n/a |
+| 5 | Illustrations | Pictures | dropdown | large | N, P | menu: This Device (`drawings::InsertPicture`); Stock Images, Online Pictures out of scope | yes | `image` 32/16 |
+| 6 |  | Shapes | dropdown | large | N, S H | missing | disabled | `shapes` 32/16 |
+| 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
+| 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
+| 9 |  | SmartArt... | button | small | N, M 1 | missing | disabled | draw our own |
+| 10 |  | Screenshot | dropdown | small | N, S C | missing | disabled | compose: window + camera |
+| 11 | Controls | Checkbox | button | large | N, C B | missing | left out | `checkbox_checked` 24→32/16 |
+| 12 | Charts | Recommended Charts | button | large | N, R | missing | disabled | compose: data_bar_vertical + lightbulb |
+| 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: Column (`charts::InsertColumnChart`), Bar (`charts::InsertBarChart`) | yes | `data_bar_vertical` 16 |
+| 14 |  | Insert Line or Area Chart | dropdown | small | N, N 1 | menu: Line (`charts::InsertLineChart`), Area (`charts::InsertAreaChart`) | yes | `data_line` 16 |
+| 15 |  | Insert Pie or Doughnut Chart | dropdown | small | N, Q | menu: Pie (`charts::InsertPieChart`); Doughnut missing | yes | `data_pie` 16 |
+| 16 |  | Insert Hierarchy Chart | dropdown | small | N, H I | missing | disabled | `data_treemap` 20→16 |
+| 17 |  | Insert Statistic Chart | dropdown | small | N, S A | missing | disabled | `data_histogram` 16 |
+| 18 |  | Insert Scatter (X, Y) or Bubble Chart | dropdown | small | N, D | menu: Scatter (`charts::InsertScatterChart`); Bubble missing | yes | `data_scatter` 20→16 |
+| 19 |  | Insert Waterfall, Funnel, Stock, Surface, or Radar Chart | dropdown | small | N, I 1 | missing | disabled | `data_waterfall` 20→16 |
+| 20 |  | Insert Combo Chart | dropdown | small | N, S D | missing | disabled | compose: data_bar_vertical + data_line |
+| 21 |  | Maps | dropdown | large | N, M 2 | out of scope (Bing geocoding) | left out | n/a |
+| 22 |  | PivotChart | split | large | N, S Z | missing | disabled | compose: data_bar_vertical + arrow_rotate_clockwise |
+| 23 |  | Recommended Charts | launcher | small | N, K | `charts::EditChart` is not it; missing (the All Charts page of Insert Chart) | yes | `launcher` (ours, 16) |
+| 24 | Sparklines | Line | button | large | N, S L | `drawings::LineSparklines` | yes | draw our own |
+| 25 |  | Column | button | large | N, S O | `drawings::ColumnSparklines` | yes | draw our own |
+| 26 |  | Win/Loss | button | large | N, S W | `drawings::WinLossSparklines` | yes | draw our own |
+| 27 | Filters | Slicer... | button | large | N, S F | missing | left out | draw our own |
+| 28 |  | Timeline | button | large | N, S T | missing | left out | compose: calendar + filter |
+| 29 | Links | Link | split | large | N, I 2 | `links::InsertHyperlink`; menu: recent items missing, Insert Link (`InsertHyperlink`) | yes | `link` 32/16 |
+| 30 | Comments | Comment | button | large | N, C M | `notes::NewComment` | yes | `comment_add` 32/16 |
+| 31 | Text | Text Box | toggle | large | N, X | missing | disabled | `textbox` 32/16, filled |
+| 32 |  | Header & Footer... | button | large | N, H 1 | `PageSetupOn { page: HeaderFooter }` (new, see piece R2) | yes | `document_header_footer` 32/16 |
+| 33 |  | WordArt | dropdown | large | N, W | missing | disabled | `text_effects` 24→32/20→16 |
+| 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
+| 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
+| 36 | Symbols | Equation | split | large | N, E | missing | left out | `math_formula` 32/16 |
+| 37 |  | Symbol... | button | large | N, U | missing | left out | `math_symbols` 32/16 |
+
+### Page Layout
+
+KeyTip P.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Themes | Themes | dropdown | large | P, T H | missing | left out | compose: color + text_font |
+| 2 |  | Colors | dropdown | small | P, T C | missing | left out | `color` 16 |
+| 3 |  | Fonts | dropdown | small | P, T F | missing | left out | `text_font` 16 |
+| 4 |  | Effects | dropdown | small | P, T E | missing | left out | `text_effects` 20→16 |
+| 5 | Page Setup | Margins | dropdown | large | P, M | menu: Custom Margins (`PageSetupOn { page: Margins }`); the presets (Normal, Wide, Narrow) missing | yes | `document_margins` 24→32/20→16 |
+| 6 |  | Orientation | dropdown | large | P, O | menu: Portrait, Landscape missing; the page setup dialog sets them | yes | `orientation` 24→32/20→16 |
+| 7 |  | Size | dropdown | large | P, S Z | menu: More Paper Sizes (`PageSetupOn { page: Page }`); the paper list missing | yes | `document_one_page` 32/16 |
+| 8 |  | Print Area | dropdown | large | P, R | menu: Set Print Area (`print::SetPrintArea`), Clear Print Area (`print::ClearPrintArea`), Add to Print Area (`print::AddToPrintArea`) | yes | compose: print + select_object |
+| 9 |  | Breaks | dropdown | large | P, B | menu: Insert Page Break (`print::InsertPageBreak`), Remove Page Break (`print::RemovePageBreak`), Reset All Page Breaks (`print::ResetPageBreaks`) | yes | `document_page_break` 24→32/20→16 |
+| 10 |  | Background... | button | large | P, G | missing | disabled | `image` 32/16 |
+| 11 |  | Print Titles | button | large | P, I | `PageSetupOn { page: Sheet }` | yes | compose: print + table_freeze_row |
+| 12 |  | Page Setup | launcher | small | P, S P | `print::OpenPageSetup` | yes | `launcher` (ours, 16) |
+| 13 | Scale to Fit | Width | combo | small | P, W | missing | disabled | none (field) |
+| 14 |  | Height | combo | small | P, H | missing | disabled | none (field) |
+| 15 |  | Scale | spin | small | P, X | missing | disabled | none (field) |
+| 16 |  | Page Setup | launcher | small | P, S P | `PageSetupOn { page: Page }` | yes | `launcher` (ours, 16) |
+| 17 | Sheet Options | Gridlines View | checkbox (on) | small | P, Y, V G | `ToggleGridlines` (Gridlines, View) | yes | none (check box) |
+| 18 |  | Gridlines Print | checkbox | small | P, Y, P G | missing | disabled | none (check box) |
+| 19 |  | Headings View | checkbox (on) | small | P, Y, V H | missing | disabled | none (check box) |
+| 20 |  | Headings Print | checkbox | small | P, Y, P H | missing | disabled | none (check box) |
+| 21 |  | Sheet Options | launcher | small | P, S O | `PageSetupOn { page: Sheet }` | yes | `launcher` (ours, 16) |
+| 22 | Arrange | Bring Forward | split | large | P, A F | menu: Bring to Front (`drawings::BringToFront`); Bring Forward (main half) missing | yes | `arrow_up` 32/16 |
+| 23 |  | Send Backward | split | large | P, A E | menu: Send to Back (`drawings::SendToBack`); Send Backward (main half) missing | yes | `arrow_down` 32/16 |
+| 24 |  | Selection Pane... | toggle | large | P, A P | missing | disabled | `panel_right` 32/16, filled |
+| 25 |  | Align | dropdown | large | P, A A | missing | disabled | `align_left` 32/16 |
+| 26 |  | Group | dropdown | large | P, A G | missing | disabled | `group` 24→32/20→16 |
+| 27 |  | Rotate | dropdown | large | P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+
+### Formulas
+
+KeyTip M.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Function Library | Insert Function... | button | large | M, F | missing | left out | text: fx, drawn as our own SVG |
+| 2 |  | AutoSum | split | large | M, U | missing | left out | `autosum` 24→32/16 |
+| 3 |  | Recently Used | dropdown | large | M, R | missing | left out | compose: book + clock |
+| 4 |  | Financial | dropdown | large | M, I 1 | missing | left out | `money` 24→32/16 |
+| 5 |  | Logical | dropdown | large | M, L | missing | left out | compose: book + question |
+| 6 |  | Text | dropdown | large | M, T | missing | left out | compose: book + text_font |
+| 7 |  | Date & Time | dropdown | large | M, E | missing | left out | `calendar_clock` 32/16 |
+| 8 |  | Lookup & Reference | dropdown | large | M, O | missing | left out | `book_search` 24→32/20→16 |
+| 9 |  | Math & Trig | dropdown | large | M, G | missing | left out | `math_symbols` 32/16 |
+| 10 |  | More Functions | dropdown | large | M, Q | missing | left out | `book` 32/16 |
+| 11 | Python (Preview) | Insert Python | button | large | M, I 2 | out of scope (cloud Python) | left out | n/a |
+| 12 |  | Reset | split | small | M, Y R | out of scope (cloud Python) | left out | n/a |
+| 13 |  | Editor | button | small | M, Y E | out of scope (cloud Python) | left out | n/a |
+| 14 |  | Initialization | button | small | M, Y I | out of scope (cloud Python) | left out | n/a |
+| 15 | Defined Names | Name Manager | button | large | M, N | `names::NameManager` | yes | `tag_multiple` 24→32/16 |
+| 16 |  | Define Name | split | small | M, M | missing | disabled | `tag_add` 16 |
+| 17 |  | Use in Formula | dropdown | small | M, S | missing | disabled | compose: tag + math_formula |
+| 18 |  | Create from Selection... | button | small | M, C | missing | disabled | compose: tag + table |
+| 19 | Formula Auditing | Trace Precedents | button | small | M, P | missing | disabled | draw our own |
+| 20 |  | Trace Dependents | button | small | M, D | missing | disabled | draw our own |
+| 21 |  | Remove Arrows | split | small | M, A | missing | disabled | draw our own |
+| 22 |  | Show Formulas | toggle | small | M, H | `ToggleFormulas` | yes | text: fx, our own SVG (shared with Insert Function) |
+| 23 |  | Error Checking... | split | small | M, K | missing | disabled | compose: math_formula + warning |
+| 24 |  | Evaluate Formula | button | small | M, V | missing | disabled | compose: math_formula + search |
+| 25 |  | Watch Window | toggle | large | M, W | missing | disabled | compose: window + eye |
+| 26 | Calculation | Calculation Options | dropdown | large | M, X | menu: Automatic, Automatic Except for Data Tables, Manual missing as items; Calculation Options (`calc::CalculationOptions`) opens zcel's dialog | yes | `calculator` 24→32/16 |
+| 27 |  | Calculate Now | button | small | M, B | `calc::CalculateNow` | yes | `calculator_arrow_clockwise` 20→16 |
+| 28 |  | Calculate Sheet | button | small | M, J | `calc::CalculateSheet` | yes | compose: calculator + document |
+
+### Data
+
+KeyTip A.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Get & Transform Data | Get Data | dropdown | large | A, P N | missing | left out | compose: database + arrow_download |
+| 2 |  | From Text/CSV | button | large | A, F T | missing | left out | `document_text` 32/16 |
+| 3 |  | From Web | button | large | A, F W | out of scope (Power Query web source) | left out | n/a |
+| 4 |  | From Table/Range | button | large | A, P T | missing | left out | `table` 32/16 |
+| 5 |  | From Picture | dropdown | large | A, F 1 | out of scope (online recognition) | left out | n/a |
+| 6 |  | Recent Sources | button | large | A, P R | missing | left out |  |
+| 7 |  | Existing Connections | button | large | A, X | missing | left out | `database_link` 24→32/20→16 |
+| 8 | Queries & Connections | Refresh All | split | large | A, R | `pivots::RefreshAllPivots`; menu: Refresh All, Refresh (`pivots::RefreshPivot`) | yes | `arrow_sync` 24→32/16 |
+| 9 |  | Queries & Connections | toggle | small | A, O | missing | disabled | `panel_right` 16, filled |
+| 10 |  | Properties | button | small | A, P 1 | missing | disabled |  |
+| 11 |  | Workbook Links | button | small | A, K | missing | disabled | `link_multiple` 16 |
+| 12 | Data Types | Data Types | gallery | inline | A, D 1 | out of scope (online data types) | left out | none (gallery of previews) |
+| 13 | Sort & Filter | Sort A to Z | button | small | A, S A | `SortAscending` | yes | `text_sort_ascending` 16 |
+| 14 |  | Sort Z to A | button | small | A, S D | `SortDescending` | yes | `text_sort_descending` 16 |
+| 15 |  | Sort... | button | large | A, S S | `sort::SortDialog` | yes | `arrow_sort` 28→32/16 |
+| 16 |  | Filter | toggle | large | A, T | `ToggleFilter` | yes | `filter` 32/16, filled |
+| 17 |  | Clear | button | small | A, C | missing | disabled | `filter_dismiss` 16 |
+| 18 |  | Reapply | button | small | A, Y | missing | disabled | `filter_sync` 16 |
+| 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
+| 20 | Data Tools | Text to Columns... | button | large | A, E | missing | disabled | draw our own |
+| 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
+| 22 |  | Remove Duplicates | button | large | A, M | missing | disabled | compose: table + dismiss |
+| 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |
+| 24 |  | Consolidate... | button | large | A, N | missing | disabled | compose: table_multiple + arrow_join |
+| 25 |  | Data Model | dropdown | large | A, D M | missing | disabled | `database` 32/16 |
+| 26 |  | Analyze Data | button | large | A, F E | out of scope (online AI) | left out | n/a |
+| 27 | Forecast | What-If Analysis | dropdown | large | A, W | missing | left out | draw our own |
+| 28 |  | Forecast Sheet | button | large | A, F C | missing | left out | `data_trending` 32/16 |
+| 29 | Outline | Group... | split | large | A, G | missing | left out | draw our own |
+| 30 |  | Ungroup... | split | large | A, U | missing | left out | draw our own |
+| 31 |  | Subtotal | button | large | A, B | missing | left out | draw our own |
+| 32 |  | Show Detail | button | small | A, J | missing | left out | `add_square` 16 |
+| 33 |  | Hide Detail | button | small | A, H | missing | left out | `subtract_square` 16 |
+| 34 |  | Group and Outline Settings | launcher | small | A, L | missing | left out | `launcher` (ours, 16) |
+
+### Review
+
+KeyTip R.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Proofing | Spelling... | button | large | R, S | missing | left out | `text_grammar_checkmark` 24→32/20→16 |
+| 2 |  | Thesaurus... | button | large | R, E | missing | left out | `book_open` 32/16 |
+| 3 |  | Workbook Statistics | button | large | R, B | missing | left out | compose: document + data_bar_vertical |
+| 4 | Performance | Check Performance | button | large | R, K | missing | left out | compose: table + top_speed |
+| 5 | Accessibility | Check Accessibility | split | large | R, A | missing | left out | `accessibility_checkmark` 32/20→16 |
+| 6 | Language | Translate | button | large | R, L | out of scope (online translator) | left out | n/a |
+| 7 | Changes | Show Changes | toggle | large | R, G | out of scope (cloud co-authoring) | left out | n/a |
+| 8 | Comments | New Comment | button | large | R, C | `notes::NewComment` | yes | `comment_add` 32/16 |
+| 9 |  | Delete | button | large | R, D | `notes::DeleteComment` | yes | `comment_dismiss` 24→32/20→16 |
+| 10 |  | Previous Comment | button | large | R, V | missing | disabled | `comment_arrow_left` 28→32/16 |
+| 11 |  | Next Comment | button | large | R, N | missing | disabled | `comment_arrow_right` 28→32/16 |
+| 12 |  | Show Comments | toggle | large | R, H 1 | missing | disabled | `comment_multiple` 32/16, filled |
+| 13 | Notes | Notes | dropdown | large | R, T | menu: New Note (`notes::EditNote`), Edit Note (`EditNote`), Delete Note (`notes::DeleteNote`); Previous, Next, Show/Hide, Show All, Convert to Comments missing | yes | `note` 28→32/16 |
+| 14 | Protect | Protect Sheet... | button | large | R, P S | `protection::ProtectSheet`, or `UnprotectSheet` (labelled Unprotect Sheet) on a protected sheet | yes | compose: document + lock_closed |
+| 15 |  | Protect Workbook... | toggle | large | R, P W | `protection::ProtectWorkbook`, or `UnprotectWorkbook`; toggled while the workbook is protected | yes | compose: book + lock_closed |
+| 16 |  | Allow Edit Ranges | button | large | R, U 1 | `edit_ranges::AllowEditRanges` | yes | compose: table + lock_open |
+| 17 |  | Unshare Workbook | button | large | R, U 2 | out of scope (legacy shared workbooks) | left out | n/a |
+| 18 | Ink | Hide Ink | split | large | R, H 2 | out of scope (ink) | left out | n/a |
+
+### View
+
+KeyTip W.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Sheet View | Switch Sheet View | combo | small | W, V C | out of scope (needs cloud co-authoring) | left out | none (field) |
+| 2 |  | Keep | button | small | W, V K | out of scope | left out | n/a |
+| 3 |  | Exit | button | small | W, V E | out of scope | left out | n/a |
+| 4 |  | New | button | small | W, V N | out of scope | left out | n/a |
+| 5 |  | Options | button | small | W, V O | out of scope | left out | n/a |
+| 6 | Workbook Views | Normal | toggle (on) | large | W, L | missing | left out | compose: table (toggled while no other view) |
+| 7 |  | Page Break Preview | toggle | large | W, I | missing | left out | `document_page_break` 24→32/20→16, filled |
+| 8 |  | Page Layout | toggle | large | W, P | missing | left out | `document_one_page` 32/16, filled |
+| 9 |  | Custom Views... | button | large | W, C | missing | left out | compose: table + eye |
+| 10 | Show | Navigation | toggle | large | W, K | missing | disabled | `panel_left` 32/16, filled |
+| 11 |  | Ruler | checkbox (on) | small | W, R | missing | disabled | none (check box) |
+| 12 |  | Gridlines | checkbox (on) | small | W, V G | `ToggleGridlines` | yes | none (check box) |
+| 13 |  | Formula Bar | checkbox (on) | small | W, V F | missing | disabled | none (check box) |
+| 14 |  | Headings | checkbox (on) | small | W, V H | missing | disabled | none (check box) |
+| 15 |  | Data Type Icons | checkbox (on) | small | W, V I | out of scope (online data types) | left out | none (check box) |
+| 16 |  | Focus Cell | split | small | W, E | missing | disabled | compose: table + target |
+| 17 | Zoom | Zoom... | button | large | W, Q | missing | disabled | `zoom_in` 32/16 |
+| 18 |  | 100% | button | large | W, J | `status::ZoomActual` | yes | text: 100, our own SVG |
+| 19 |  | Zoom to Selection | toggle | large | W, G | missing | disabled | `zoom_fit` 24→32/16, filled |
+| 20 | Window | New Window | button | large | W, N | `windows::NewWindowOnBook` | yes | `window_new` 32/16 |
+| 21 |  | Arrange All | button | large | W, A | missing | disabled | compose: window_multiple |
+| 22 |  | Freeze Panes | dropdown | large | W, F | menu: Freeze Panes or Unfreeze Panes (`FreezePanes`, `UnfreezePanes`), Freeze Top Row (`FreezeTopRow`), Freeze First Column (`FreezeFirstColumn`) | yes | `table_freeze_column_and_row` 28→32/16 |
+| 23 |  | Split | toggle | small | W, S | `split::SplitPanes`, or `split::RemoveSplit` while split; toggled while split | yes | `split_horizontal` 16, filled |
+| 24 |  | Hide | button | small | W, H | missing | disabled | `eye_off` 16 |
+| 25 |  | Unhide... | button | small | W, U | missing | disabled | `eye` 16 |
+| 26 |  | View Side by Side | toggle | small | W, B | missing | disabled | compose: window_multiple + split_vertical |
+| 27 |  | Synchronous Scrolling | toggle | small | W, V S | missing | disabled | draw our own |
+| 28 |  | Reset Window Position | button | small | W, T | missing | disabled | draw our own |
+| 29 |  | Switch Windows | dropdown | large | W, W | menu: the windows of `windows::window_menu()` | yes | `window_multiple` 24→32/16 |
+| 30 | Macros | Macros | split | large | W, M | missing | left out | compose: document + play |
+
+### Table Design (contextual)
+
+KeyTip J T. Shown while the selection is a cell of a table.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Properties | Table Name | textbox | small | J T, A | `tables::RenameTable` (a text field later; the dialog until then) | yes | none (field) |
+| 2 |  | Resize Table | button | small | J T, I | `tables::ResizeTable` | yes | `table_resize_column` 16 |
+| 3 | Tools | Summarize with PivotTable | button | small | J T, V | `pivots::InsertPivotTable` | yes | compose: table + arrow_rotate_clockwise (PivotTable's) |
+| 4 |  | Remove Duplicates | button | small | J T, M | missing | disabled | compose: table + dismiss (Data's) |
+| 5 |  | Convert to Range | button | small | J T, G | `tables::ConvertToRange` | yes | `table_dismiss` 16 |
+| 6 |  | Insert Slicer... | button | large | J T, E | missing | disabled | draw our own (Insert's Slicer) |
+| 7 | External Table Data | Export | dropdown | large | J T, X | missing | left out | `arrow_export` 24→32/16 |
+| 8 |  | Refresh | split | large | J T, F | missing | left out | `arrow_sync` 24→32/16 |
+| 9 |  | Properties | button | small | J T, P | missing | left out |  |
+| 10 |  | Open in Browser | button | small | J T, W | out of scope (SharePoint) | left out | n/a |
+| 11 |  | Unlink | button | small | J T, K | missing | left out | `link_dismiss` 16 |
+| 12 | Table Style Options | Header Row | checkbox (on) | small | J T, O | `tables::ToggleHeaderRow` | yes | none (check box) |
+| 13 |  | Total Row | checkbox | small | J T, T | `tables::ToggleTotalRow` | yes | none (check box) |
+| 14 |  | Banded Rows | checkbox (on) | small | J T, R | `tables::ToggleBandedRows` | yes | none (check box) |
+| 15 |  | First Column | checkbox | small | J T, C | `tables::ToggleFirstColumn` | yes | none (check box) |
+| 16 |  | Last Column | checkbox | small | J T, N | `tables::ToggleLastColumn` | yes | none (check box) |
+| 17 |  | Banded Columns | checkbox | small | J T, U | `tables::ToggleBandedColumns` | yes | none (check box) |
+| 18 |  | Filter Button | checkbox (on) | small | J T, B | `tables::ToggleFilterButtons` | yes | none (check box) |
+| 19 | Table Styles | Quick Styles | gallery | inline | J T, S | `tables::TableStyles` (the gallery `tables.rs` draws, in the ribbon) | yes | none (gallery of previews) |
+
+### PivotTable Analyze (contextual)
+
+KeyTip J T. Shown while the selection is a cell of a PivotTable.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | PivotTable | PivotTable Name | textbox | small | J T, N | missing | left out | none (field) |
+| 2 |  | Options | split | small | J T, T | missing | left out | `settings` 16 |
+| 3 | Active Field | PivotField Name | textbox | small | J T, M | missing | disabled | none (field) |
+| 4 |  | Field Settings | button | small | J T, G | `pivots::PivotFieldSettings` | yes | compose: table + settings |
+| 5 |  | Show Details | button | large | J T, D | missing | disabled |  |
+| 6 |  | Expand Field | button | small | J T, X | missing | disabled | `add_square` 16 |
+| 7 |  | Collapse Field | button | small | J T, P | missing | disabled | `subtract_square` 16 |
+| 8 | Group | Group Selection | button | small | J T, K | `pivot_dialogs::PivotGroup` | yes | `group` 20→16 |
+| 9 |  | Ungroup... | button | small | J T, U | `pivot_dialogs::PivotUngroup` | yes | `group_dismiss` 20→16 |
+| 10 |  | Group Field | button | small | J T, R | missing | disabled | `group_list` 20→16 |
+| 11 | Filter | Insert Slicer... | button | large | J T, S F | missing | left out | draw our own (Insert's Slicer) |
+| 12 |  | Insert Timeline... | button | large | J T, S T | missing | left out | compose: calendar + filter (Insert's Timeline) |
+| 13 |  | Filter Connections... | button | large | J T, S C | missing | left out |  |
+| 14 | Data | Refresh | split | large | J T, F | `pivots::RefreshPivot`; menu: Refresh, Refresh All (`RefreshAllPivots`) | yes | `arrow_sync` 24→32/16 |
+| 15 |  | Change Data Source... | split | large | J T, I | missing | disabled | compose: database + arrow_swap |
+| 16 | Actions | Clear | dropdown | large | J T, E | missing | left out | `eraser` 24→32/20→16 |
+| 17 |  | Select | dropdown | large | J T, W | missing | left out | `select_all_on` 24→32/16 |
+| 18 |  | Move PivotTable | button | large | J T, V | missing | left out | `arrow_move` 24→32/20→16 |
+| 19 | Calculations | Fields, Items, & Sets | dropdown | large | J T, J | menu: Calculated Field (`pivot_dialogs::PivotCalculatedField`), Calculated Item (`PivotCalculatedItem`) | yes | `calculator` 24→32/16 |
+| 20 |  | OLAP Tools | dropdown | large | J T, O | out of scope (OLAP servers) | left out | n/a |
+| 21 |  | Relationships | button | large | J T, A | missing | disabled | draw our own |
+| 22 | Tools | PivotChart | button | large | J T, C | missing | left out | compose (Insert's PivotChart) |
+| 23 |  | Recommended PivotTables | button | large | J T, S P | missing | left out | compose (Insert's) |
+| 24 | Show | Field List | toggle (on) | large | J T, L | `pivots::PivotFields`; toggled while the field list is open | yes | `panel_right` 32/16, filled |
+| 25 |  | +/- Buttons | toggle (on) | large | J T, B | missing | disabled | compose: add_square + subtract_square |
+| 26 |  | Field Headers | toggle (on) | large | J T, H | missing | disabled | draw our own |
+
+### PivotTable Design (contextual)
+
+KeyTip J Y. Shown while the selection is a cell of a PivotTable.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Layout | Subtotals | dropdown | large | J Y, T | menu: the three `pivots::DesignPivot { Subtotals(..) }` items | yes | draw our own |
+| 2 |  | Grand Totals | dropdown | large | J Y, G | menu: the four `DesignPivot { GrandTotals {..} }` items | yes | draw our own |
+| 3 |  | Report Layout | dropdown | large | J Y, P | menu: the seven `DesignPivot { Layout / RepeatLabels }` items | yes | draw our own |
+| 4 |  | Blank Rows | dropdown | large | J Y, B | menu: the two `DesignPivot { BlankRows(..) }` items | yes | draw our own |
+| 5 | PivotTable Style Options | Row Headers | checkbox (on) | small | J Y, W | missing | left out | none (check box) |
+| 6 |  | Column Headers | checkbox (on) | small | J Y, H | missing | left out | none (check box) |
+| 7 |  | Banded Rows | checkbox | small | J Y, R | missing | left out | none (check box) |
+| 8 |  | Banded Columns | checkbox | small | J Y, U | missing | left out | none (check box) |
+| 9 | PivotTable Styles | Quick Styles | gallery | inline | J Y, S | missing | left out | none (gallery of previews) |
+
+### Chart Design (contextual)
+
+KeyTip J C. Shown while the selection is a chart.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `charts::EditChart` (title, legend, axes are on its pages; the element menu missing) | yes | compose: data_bar_vertical + add |
+| 2 |  | Quick Layout | dropdown | large | J C, L | missing | disabled | draw our own |
+| 3 | Chart Styles | Change Colors | dropdown | large | J C, H | `charts::EditChart` (its palette is Excel's Change Colors) | yes | `color` 32/16 |
+| 4 |  | Quick Styles | gallery | inline | J C, S | missing | disabled | none (gallery of previews) |
+| 5 | Data | Switch Row/Column | button | large | J C, W | missing | disabled | `arrow_swap` 28→32/16 |
+| 6 |  | Select Data... | button | large | J C, E | `charts::EditChart` (series and ranges) | yes | compose: table + select_object |
+| 7 | Type | Change Chart Type... | button | large | J C, C | `charts::EditChart` (kind) | yes | compose: data_bar_vertical + arrow_swap |
+| 8 | Location | Move Chart... | button | large | J C, V | missing | left out | `arrow_move` 24→32/20→16 |
+
+### Chart Format (contextual)
+
+KeyTip J A. Shown while the selection is a chart.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Current Selection | Chart Elements | combo | small | J A, E | missing | left out | none (field) |
+| 2 |  | Format Selection | button | small | J A, M | missing | left out | compose: select_object + paint_brush |
+| 3 |  | Reset to Match Style | button | small | J A, V | missing | left out | `arrow_reset` 20→16 |
+| 4 | Insert Shapes | Shapes | gallery | inline | J A, S H | missing | left out | none (gallery of previews) |
+| 5 |  | Change Shape | dropdown | large | J A, I | missing | left out | `shapes` 32/16 |
+| 6 | Shape Styles | Quick Styles | gallery | inline | J A, S S | missing | left out | none (gallery of previews) |
+| 7 |  | Shape Fill | split | small | J A, S F | missing | left out | `color_fill` 16; accent: `color_fill_accent` |
+| 8 |  | Shape Outline | split | small | J A, S O | missing | left out | `color_line` 16; accent: `color_line_accent` |
+| 9 |  | Shape Effects | dropdown | small | J A, S E | missing | left out | compose: shapes + sparkle |
+| 10 |  | Format Object... | launcher | small | J A, O | missing | left out | `launcher` (ours, 16) |
+| 11 | WordArt Styles | Quick Styles | gallery | inline | J A, Q | missing | left out | none (gallery of previews) |
+| 12 |  | Text Fill | split | small | J A, T I | missing | left out | `text_color` 16; accent: `text_color_accent` |
+| 13 |  | Text Outline | split | small | J A, T O | missing | left out | draw our own |
+| 14 |  | Text Effects | dropdown | small | J A, T X | missing | left out | `text_effects` 20→16 |
+| 15 |  | Format Text Effects... | launcher | small | J A, G | missing | left out | `launcher` (ours, 16) |
+| 16 | Accessibility | Alt Text | toggle | large | J A, A T | missing | left out | `image_alt_text` 24→32/16, filled |
+| 17 | Arrange | Bring Forward | split | large | J A, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
+| 18 |  | Send Backward | split | large | J A, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
+| 19 |  | Selection Pane... | toggle | large | J A, A P | missing | disabled | `panel_right` 32/16, filled |
+| 20 |  | Align | dropdown | large | J A, A A | missing | disabled | `align_left` 32/16 |
+| 21 |  | Group | dropdown | large | J A, A G | missing | disabled | `group` 24→32/20→16 |
+| 22 |  | Rotate | dropdown | large | J A, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 23 | Size | Shape Height | spin | small | J A, H | missing | left out | none (field) |
+| 24 |  | Shape Width | spin | small | J A, W | missing | left out | none (field) |
+| 25 |  | Size and Properties... | launcher | small | J A, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Picture Format (contextual)
+
+KeyTip J P. Shown while the selection is a picture.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Adjust | Place in Cell | button | large | J P, P | missing | left out | compose: image + table_cell_center |
+| 2 |  | Remove Background | toggle | large | J P, E 1 | missing | left out | `image_edit` 24→32/16, filled |
+| 3 |  | Corrections | dropdown | large | J P, R | missing | left out | compose: image + brightness_high |
+| 4 |  | Color | dropdown | large | J P, I | missing | left out | `color` 32/16 |
+| 5 |  | Artistic Effects | dropdown | large | J P, X | missing | left out | `image_sparkle` 24→32/16 |
+| 6 |  | Transparency | dropdown | large | J P, T | missing | left out | compose: image + circle_half_fill |
+| 7 |  | Compress Pictures... | button | small | J P, M | missing | left out | `resize_image` 20→16 |
+| 8 |  | Change Picture | dropdown | small | J P, E 2 | missing | left out | `image_arrow_forward` 20→16 |
+| 9 |  | Reset Picture | split | small | J P, Q | missing | left out | `image_arrow_counterclockwise` 20→16 |
+| 10 | Picture Styles | Quick Styles | gallery | inline | J P, K | missing | left out | none (gallery of previews) |
+| 11 |  | Picture Border | split | small | J P, S O | missing | left out | `image_border` 16 |
+| 12 |  | Picture Effects | dropdown | small | J P, F | missing | left out | `image_shadow` 20→16 |
+| 13 |  | Picture Layout | dropdown | small | J P, C | missing | left out | draw our own |
+| 14 |  | Picture... | launcher | small | J P, O | missing | left out | `launcher` (ours, 16) |
+| 15 | Accessibility | Alt Text | toggle | large | J P, A T | missing | left out | `image_alt_text` 24→32/16, filled |
+| 16 | Arrange | Bring Forward | split | large | J P, A F | menu: Bring to Front (`drawings::BringToFront`); main half missing | yes | `arrow_up` 32/16 |
+| 17 |  | Send Backward | split | large | J P, A E | menu: Send to Back (`drawings::SendToBack`); main half missing | yes | `arrow_down` 32/16 |
+| 18 |  | Selection Pane... | toggle | large | J P, A P | missing | disabled | `panel_right` 32/16, filled |
+| 19 |  | Align | dropdown | large | J P, A A | missing | disabled | `align_left` 32/16 |
+| 20 |  | Group | dropdown | large | J P, A G | missing | disabled | `group` 24→32/20→16 |
+| 21 |  | Rotate | dropdown | large | J P, A Y | missing | disabled | `arrow_rotate_clockwise` 32/16 |
+| 22 | Size | Crop | split | large | J P, V | missing | left out | `crop` 32/16 |
+| 23 |  | Shape Height | spin | small | J P, H | missing | left out | none (field) |
+| 24 |  | Shape Width | spin | small | J P, W | missing | left out | none (field) |
+| 25 |  | Size and Properties... | launcher | small | J P, S Z | missing | left out | `launcher` (ours, 16) |
+
+### Sparkline (contextual)
+
+KeyTip J D. Shown while the selection is a cell with a sparkline.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Sparkline | Edit Data | split | large | J D, D | `sparkline_edit::EditSparklineData`; menu: Edit Group Location & Data (`EditSparklineData`), Edit Single Sparkline's Data (`EditSingleSparklineData`), Hidden & Empty Cells (`sparkline_dialog::SparklineOptions`) | yes | compose: data_line + edit |
+| 2 | Type | Line | toggle | large | J D, L | `SetSparklineKind { Line }` (new, R2; the kind is on `SparklineOptions` today); toggled for the group's kind | yes | `data_line` 32/16, filled |
+| 3 |  | Column | toggle | large | J D, O | `SetSparklineKind { Column }` (new, R2) | yes | `data_bar_vertical` 32/16, filled |
+| 4 |  | Win/Loss | toggle | large | J D, W | `SetSparklineKind { WinLoss }` (new, R2) | yes | draw our own |
+| 5 | Show | High Point | checkbox | small | J D, H | `ToggleSparklinePoint { High }` (new, R2; on `SparklineOptions` today) | yes | none (check box) |
+| 6 |  | Low Point | checkbox | small | J D, P | `ToggleSparklinePoint { Low }` (new, R2) | yes | none (check box) |
+| 7 |  | Negative Points | checkbox | small | J D, N | `ToggleSparklinePoint { Negative }` (new, R2) | yes | none (check box) |
+| 8 |  | First Point | checkbox | small | J D, F | `ToggleSparklinePoint { First }` (new, R2) | yes | none (check box) |
+| 9 |  | Last Point | checkbox | small | J D, S | `ToggleSparklinePoint { Last }` (new, R2) | yes | none (check box) |
+| 10 |  | Markers | checkbox | small | J D, M | `ToggleSparklinePoint { Markers }` (new, R2) | yes | none (check box) |
+| 11 | Style | Sparkline Style | gallery | inline | J D, E | `sparkline_edit::SparklineStyles` (its gallery, in the ribbon) | yes | none (gallery of previews) |
+| 12 |  | Sparkline Color | split | small | J D, R | `sparkline_dialog::SparklineOptions` (colours are on it) | yes | `color_line` 16; accent: `color_line_accent` in the colour |
+| 13 |  | Marker Color | dropdown | small | J D, T | `sparkline_dialog::SparklineOptions` | yes | `color_fill` 16; accent: `color_fill_accent` in the colour |
+| 14 | Group | Axis | dropdown | large | J D, A | `sparkline_dialog::SparklineOptions` (value and date axis are on it) | yes | draw our own |
+| 15 |  | Group | button | small | J D, G | `sparkline_edit::GroupSparklines` | yes | `group` 20→16 |
+| 16 |  | Ungroup | button | small | J D, U | `sparkline_edit::UngroupSparklines` | yes | `group_dismiss` 20→16 |
+| 17 |  | Clear | split | small | J D, C | `drawings::ClearSparklines`; menu: Clear Selected Sparklines, Clear Selected Sparkline Groups (`sparkline_edit::ClearSparklineGroups`) | yes | `eraser` 20→16 |
+
+## Build pieces
+
+In order. Pieces on the same line of "After" can run at the same time:
+their files do not overlap. Each ends with its exit test passing and the
+gate green.
+
+| Piece | Size | After | Files | What | Exit test |
+| --- | --- | --- | --- | --- | --- |
+| R1 Icons | S | none | `assets/icons/fluent/` (the 228 files, `LICENSE`, `SOURCE`), `assets/icons/zcel/` (the launcher icon), `crates/zcel/src/icons.rs`, `crates/zcel/src/main.rs`, `README.md` | The asset source, registered; the Fluent files named in the mapping table; the licence recorded three ways | A unit test loads every file through `Assets::load`, checks that it is an `<svg>` with a square view box whose only colour is `#212121` (so the theme colour applies), and that the table and `assets/icons/` list the same files; zcel starts and draws `svg().path(...)` of one icon in a headless window test |
+| R2 Small actions | S | none | `workbook/format_cells.rs`, `workbook/print.rs`, `workbook/sparkline_edit.rs`, `workbook.rs` (registration only) | `FormatCellsOn { page }` (Number, Alignment, Font, Border, Fill, Protection) opening Format Cells at a page; `PageSetupOn { page }` (Page, Margins, Header/Footer, Sheet) likewise; `SetSparklineKind { kind }` (Line, Column, Win/Loss) and `ToggleSparklinePoint { point }` (High, Low, Negative, First, Last, Markers) on the selected sparkline group, undoable, as the Sparkline dialog does | `GridState` tests for the two sparkline actions (kind and points change, undo restores); headless tests that the two dialogs open at the asked page |
+| R3 Model, content and facts | M | R1 | `crates/zcel/src/ribbon.rs`, `ribbon/model.rs`, `ribbon/content.rs`, `ribbon/facts.rs` | The types; all tabs, groups and controls of the mapping table that are shown or disabled, with KeyTips, icons, actions, menus and state functions; `Facts::read` | The content and facts tests under "Testing without a window" |
+| R4 Folding | M | R3 | `ribbon/fold.rs` | `Metrics`, `Measure`, `group_width`, `layout`, `fit`, the step tables below; the credit to OpenSheet in its module comment | The fold tests, including the regression against the measured tables |
+| R5 Drawing, and the toolbar and menu bar replaced | L | R4 | `workbook/ribbon_view.rs` (new), `workbook.rs`, `workbook/toolbar.rs` (deleted), `workbook/menu.rs`, `workbook/names.rs`, `workbook/windows.rs`, `workbook/a11y_shell.rs` (`access_key`), `docs/shortcuts.md` (regenerated), `CHANGELOG.md` | The tab strip, File's interim menu, every control kind, folded groups and their popups, tooltips, the launcher, disabled controls; the toolbar and the in-window menu bar go on Windows and Linux; accessibility as in the table above | A headless test reads the `Access` frame: the tab list with Home selected, Home's groups in order, Bold as a toggle that turns on after `ToggleBold`, Format Painter disabled with its description; another narrows the window and finds Clipboard folded at 760 px. Run by hand on Windows: Narrator reads Home, Bold, toggled |
+| R6 Contextual tabs | M | R5 | `ribbon/tabs.rs` (new: selected tab, remembered tab, contexts), `workbook/ribbon_view.rs` | Contextual tabs shown and hidden from `Facts::contexts()`, Excel's return-to-previous rule, the switch after inserting a table or chart, the coloured label of a contextual tab | `ribbon/tabs.rs` unit tests of the rules; a headless test selects a table cell and finds Table Design, selects outside and finds it gone with the previous tab selected |
+| R7 KeyTips | M | R5; can start with R6 | `ribbon/keytips.rs`, `workbook/menu.rs` (routing), `workbook/ribbon_view.rs` (badges) | The state machine, the routing of Alt, F10 and Escape, the badges | `keytips.rs` unit tests; a headless test sends Alt, H, 1 and finds the active cell bold |
+| R8 Display modes | M | R5 | `ribbon/display.rs`, `workbook/ribbon_view.rs`, `workbook/settings.rs` | Always show, Show tabs only (with the band over the grid), single line with its More menu, Ctrl+F1, double-click on a tab, the Ribbon Display Options menu, the saved setting | `display.rs` unit tests of the mode switches; a headless test presses Ctrl+F1 and finds the grid's top moved up by the band's height and the tab list still present |
+| R9 Keyboard and screen reader pass | M | R7, R8 | `workbook/ribbon_view.rs`, `workbook/a11y_shell.rs` | Arrow keys and Tab along the ribbon after Alt, F6 to the ribbon, the focus claims, checked with Narrator and Orca | Headless tests of the arrow-key moves; recorded in the roadmap: Narrator on Windows and Orca on Linux reach every control of Home and run Bold |
+
+Icons zcel composes or draws come with the piece that makes their
+control work, not before (a missing command is drawn disabled with its
+label alone until then).
+
+R1 and R2 are independent of each other and of everything else. R3 and
+R2 do not share files. R6 and R7 share only `ribbon_view.rs`, in
+different functions; if run together, R7 rebases on R6.
+
+## How the measurements were taken
+
+The scripts are in `tools/excel_ribbon/`. They need Windows, Excel and
+PowerShell 5 (for the .NET UI Automation client), and Python 3 for the
+reduction. Each PowerShell script starts its own Excel through COM
+(`New-Object -ComObject Excel.Application`), works only on that window,
+and closes it by its own process id when done, so it can run beside
+other Excel windows. They read the ribbon through UI Automation and
+never send keystrokes; KeyTips come from each element's `AccessKey`
+property, which Excel fills without Alt being pressed. Nothing they
+write contains Excel's pictures; the File tab's dump does contain the
+names of recent files and the account, so their output (by default
+under `%TEMP%\excel-ribbon`) stays out of the repository.
+
+| Script | What it does |
+| --- | --- |
+| `walk.ps1` | Fills A1:C6, then dumps every tab at full width: each element under the ribbon with its control type, name, KeyTip, class, size, patterns, toggle state and help text. Then makes a table, a chart (`Shapes.AddChart2`) and a PivotTable and dumps their contextual tabs |
+| `fold.ps1` | Adds a picture and dumps Picture Format; records the screen's scale; narrows the window from 1,500 to 330 points in 15-point steps on each main tab and logs every group's width and state |
+| `backstage.ps1` | Opens the File tab and records the backstage's navigation, then selects a sparkline and dumps the Sparkline tab. Its output holds the names of recent files and the account |
+| `fold2.ps1` | The same sweep in 20-point steps, on the main tabs and on Table Design, PivotTable Analyze, PivotTable Design, Chart Design and Sparkline, logging every control's size at each width where something changes |
+| `summarize.py` | Reduces a dump to rows of kind, size, label and KeyTip |
+| `fold2sum.py`, `foldmd.py` | Reduce the sweeps to the steps and the tables of "Folding, as measured" |
+| `mapping.py` | The hand-made part: for each control, the zcel action, the Fluent icon and a note |
+| `gen.py` | Joins the dumps, `mapping.py` and the list of Fluent file names into the tables of "The mapping table", the counts and the list of icon files |
+
+To redo it after an Excel update: run `walk.ps1`, `fold.ps1`,
+`backstage.ps1` and `fold2.ps1` with an output folder outside the repository, then
+`gen.py <dump folder> <fluent-names.txt>` and
+`foldmd.py <fold2 folder>/*.txt`, and compare with this file. The list of Fluent names comes from the
+Fluent repository at the pinned commit: `git ls-tree -r --name-only HEAD
+assets`, each `ic_fluent_<name>.svg` reduced to `<name>`.
+
+The display was at 175%; widths here are UI Automation's physical
+pixels divided by 1.75. Excel's ribbon scales its fixed sizes with the
+display and lays its labels out in the scaled font, so the logical
+widths are what zcel compares against at 100% too, within rounding.
+
+## Not verified
+
+- The Ribbon Display Options menu could not be opened through UI
+  Automation on this build; its items, and whether this build offers
+  the single-line ribbon, are from Microsoft's documentation, not
+  measured.
+- The fold steps of the Chart Format and Picture Format tabs were not
+  measured (zcel shows only their Arrange group, which folds last by
+  the fallback order).
+- Widths at 100% scale, and the text widths of labels in Segoe UI, were
+  not compared with Excel's; R4's regression test allows 30 px per
+  threshold for that reason.
+- Behaviour read from Excel's documentation and not tried here: which
+  controls Excel disables while a cell is being edited, the switch to
+  Table Design or Chart Design after an insertion, and the return to the
+  previous tab when a contextual tab goes.
+- The accesskit Windows adapter in use (0.34) does not pass a node's
+  access key or keyboard shortcut to UI Automation; that it does not was
+  read from its source, not tried.
