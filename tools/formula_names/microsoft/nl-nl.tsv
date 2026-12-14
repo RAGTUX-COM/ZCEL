@@ -1,3 +1,6 @@
+# Error values in Microsoft's nl-nl Excel reference that differ from
+# the English ones, written by tools/formula_names/microsoft.py --errors;
+# its function articles were not read.
 #CALC!	#BEREKENEN!
 #DIV/0!	#DEEL/0!
 #GETTING_DATA	#GEGEVENS_OPHALEN

@@ -1,3 +1,6 @@
+# Error values in Microsoft's pt-br Excel reference that differ from
+# the English ones, written by tools/formula_names/microsoft.py --errors;
+# its function articles were not read.
 #N/A	#N/D
 #NAME?	#NOME?
 #NULL!	#NULO!

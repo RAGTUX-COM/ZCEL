@@ -1,3 +1,6 @@
+# Error values in Microsoft's it-it Excel reference that differ from
+# the English ones, written by tools/formula_names/microsoft.py --errors;
+# its function articles were not read.
 #GETTING_DATA	#ESTRAZIONE_DATI_IN_CORSO
 #N/A	#N/D
 #NAME?	#NOME?

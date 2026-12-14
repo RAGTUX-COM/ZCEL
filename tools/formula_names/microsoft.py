@@ -332,7 +332,11 @@ def keep_errors_of(path, errors, missing):
     old = dict(line.split("\t", 1) for line in lines if line.startswith("#") and "\t" in line)
     new = {**old, **errors} if missing else dict(errors)
     head = [line for line in lines if not line.startswith("#") or "\t" not in line]
-    comments = [line for line in head if line.startswith("#")]
+    comments = [line for line in head if line.startswith("#")] or [
+        f"# Error values in Microsoft's {os.path.basename(path)[:-4]} Excel reference that differ from",
+        "# the English ones, written by tools/formula_names/microsoft.py --errors;",
+        "# its function articles were not read.",
+    ]
     names = [line for line in head if not line.startswith("#")]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         for line in comments + [f"{e}\t{l}" for e, l in sorted(new.items())] + names:
