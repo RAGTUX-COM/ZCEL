@@ -353,6 +353,19 @@ pub trait TokenStyle: Styled + Sized {
     fn radius_medium(self) -> Self {
         self.rounded(px(RADIUS_MEDIUM))
     }
+    /// The bottom corners alone, as a control's: the active sheet tab.
+    fn radius_medium_bottom(self) -> Self {
+        self.rounded_b(px(RADIUS_MEDIUM))
+    }
+    /// A border of one device pixel on every side: the boxes of the
+    /// formula bar.
+    fn hairline(self, window: &Window) -> Self {
+        let width = stroke_hairline(window);
+        self.border_t(width)
+            .border_r(width)
+            .border_b(width)
+            .border_l(width)
+    }
     /// The corners of a surface: a dialog, the ribbon body.
     fn radius_xlarge(self) -> Self {
         self.rounded(px(RADIUS_XLARGE))

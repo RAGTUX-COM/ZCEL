@@ -245,6 +245,10 @@ static FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/fluent/ic_fluent_chevron_right_12_regular.svg"),
     ),
     (
+        "icons/fluent/ic_fluent_chevron_up_16_regular.svg",
+        include_bytes!("../../../assets/icons/fluent/ic_fluent_chevron_up_16_regular.svg"),
+    ),
+    (
         "icons/fluent/ic_fluent_clipboard_paste_16_regular.svg",
         include_bytes!("../../../assets/icons/fluent/ic_fluent_clipboard_paste_16_regular.svg"),
     ),

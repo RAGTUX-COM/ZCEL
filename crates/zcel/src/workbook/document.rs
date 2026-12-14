@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
+    App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, PromptLevel, Task, Window,
+    WindowBounds, WindowHandle, WindowOptions, prelude::*, px, size,
 };
 use std::sync::Arc;
 use zcel_core::Book;
@@ -82,15 +82,14 @@ const APP_ID: &str = "org.zcel.zcel";
 /// How every workbook window opens: centred, 1200 by 800.
 fn window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-    WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("zcel".into()),
-            ..Default::default()
-        }),
         app_id: Some(APP_ID.into()),
         ..Default::default()
-    }
+    };
+    // zcel draws the title bar (see `title_bar.rs`).
+    super::title_bar::window_options(&mut options);
+    options
 }
 
 /// Opens a window for `book`, which came from `path` if it was loaded.

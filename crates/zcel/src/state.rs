@@ -2596,12 +2596,12 @@ impl GridState {
         self.revision
     }
 
-    #[cfg(test)]
+    /// Whether there is a change to revert, which the Undo button shows.
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 
-    #[cfg(test)]
+    /// Whether there is a reverted change to apply again.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }

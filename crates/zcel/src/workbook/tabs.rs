@@ -12,11 +12,12 @@ use gpui::{
 use zcel_core::{Color, SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_press};
+use super::chrome::{self, BarButton, icon};
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
 use super::{
     Cancel, Confirm, DeleteSheet, Drag, InsertSheet, LINE_H, RenameSheet, TabNext, TabPrev,
-    Workbook, colors, text_width,
+    Workbook, colors,
 };
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -36,12 +37,33 @@ pub struct SetTabColor {
     pub color: Option<Color>,
 }
 
-pub(super) const TAB_BAR_H: f32 = 28.;
+/// Height of the bar (`docs/design.md`, 3.8).
+pub(super) const TAB_BAR_H: f32 = 32.;
 const TAB_CONTEXT: &str = "SheetTab";
-/// Horizontal padding inside a tab (`px_3` on both sides).
-const TAB_PAD: f32 = 24.;
+/// Padding inside a tab, on each side of its name.
+const TAB_PAD: f32 = 13.;
+/// The two scroll buttons: where the first starts, and the side of each.
+const SCROLL_LEFT: f32 = 9.;
+const SCROLL_W: f32 = 32.;
+/// The gap between the scroll buttons and the first tab, which so starts
+/// 105 from the left.
+const TABS_GAP: f32 = 32.;
+/// Side of the new-sheet button.
 const ADD_W: f32 = 32.;
-const ARROW_W: f32 = 22.;
+/// Side of the chevrons and of the plus.
+const GLYPH: f32 = 12.;
+/// How far above the bar's bottom the active tab ends.
+const ACTIVE_BOTTOM: f32 = 4.;
+/// The active tab's underline: its inset from the tab's sides, and how
+/// far above the tab's bottom its top is.
+const UNDERLINE_INSET: f32 = 8.;
+const UNDERLINE_ABOVE: f32 = 5.;
+/// Height of the line between two inactive tabs.
+const SEPARATOR_H: f32 = 16.;
+/// Thickness of the strip that shows a tab's colour.
+const TAB_COLOR_H: f32 = 3.;
+/// The least width of a tab being renamed.
+const RENAME_MIN_W: f32 = 60.;
 
 /// The tab colours offered, as other spreadsheets offer them.
 const TAB_COLORS: [(&str, u32); 8] = [
@@ -155,9 +177,15 @@ impl Workbook {
         items
     }
 
-    /// Width a tab takes for `name`.
-    fn tab_width(&self, name: &str, window: &Window) -> f32 {
-        text_width(window, name) + TAB_PAD + 1.
+    /// Width a tab takes for `name`: its text, semibold on the active
+    /// tab, and the padding on each side.
+    fn tab_width(&self, name: &str, active: bool, window: &Window, cx: &Context<Self>) -> f32 {
+        let style = if active {
+            tokens::TYPE_SHEET_SELECTED
+        } else {
+            tokens::TYPE_SHEET
+        };
+        chrome::text_width(window, cx, name, style).ceil() + 2. * TAB_PAD
     }
 
     pub(super) fn render_tabs(
@@ -171,12 +199,15 @@ impl Workbook {
         }
         let current = self.state.sheet();
         let sheets = self.state.book.visible_sheet_ids();
-        let names: Vec<String> = sheets
+        let widths: Vec<f32> = sheets
             .iter()
-            .map(|s| self.state.book.sheet_name(*s).to_owned())
+            .map(|s| {
+                let name = self.state.book.sheet_name(*s);
+                self.tab_width(name, *s == current, window, cx)
+            })
             .collect();
-        let widths: Vec<f32> = names.iter().map(|n| self.tab_width(n, window)).collect();
-        let available = f32::from(window.viewport_size().width) - ADD_W - 2. * ARROW_W;
+        let tabs_left = SCROLL_LEFT + 2. * SCROLL_W + TABS_GAP;
+        let available = f32::from(window.viewport_size().width) - tabs_left - ADD_W;
         let total: f32 = widths.iter().sum();
         let overflow = total > available;
 
@@ -215,9 +246,16 @@ impl Workbook {
             Drag::Tab { target, .. } => Some(target),
             _ => None,
         };
+        // The bar's content, under the line along its top.
+        let inner_h = TAB_BAR_H - f32::from(tokens::stroke_hairline(window));
         let mut tabs: Vec<Stateful<Div>> = Vec::with_capacity(shown);
         for (i, sheet) in sheets.iter().enumerate().skip(first).take(shown) {
-            let tab = self.render_tab(*sheet, (i, sheets.len()), *sheet == current, window, cx);
+            let active = *sheet == current;
+            // A line parts two inactive tabs.
+            let parted = !active
+                && i + 1 < first + shown
+                && sheets.get(i + 1).is_some_and(|next| *next != current);
+            let tab = self.render_tab(*sheet, (i, sheets.len()), (active, parted), window, cx);
             // The drop mark before this tab (or after the last).
             let marked = drag_target == Some(i);
             tabs.push(tab.when(marked, |d| {
@@ -226,95 +264,84 @@ impl Workbook {
         }
         let end_marked = drag_target == Some(sheets.len());
 
-        let arrow = |glyph: &'static str,
-                     name: &'static str,
+        // The scroll buttons are always there, greyed while there is
+        // nothing to scroll to.
+        let arrow = |this: &Self,
+                     (name, glyph): (&'static str, &'static str),
                      enabled: bool,
                      step: isize,
                      cx: &mut Context<Self>| {
-            let el = Access::new(Role::Button, name)
-                .disabled(!enabled)
-                .apply(div().id(name));
             let press: Press = Rc::new(move |this, _, cx| {
-                if enabled {
-                    this.tab_scroll = (this.tab_scroll as isize + step).max(0) as usize;
-                    cx.notify();
-                }
+                this.tab_scroll = (this.tab_scroll as isize + step).max(0) as usize;
+                cx.notify();
             });
-            on_press(el, cx, press)
-                .w(px(ARROW_W))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(if enabled {
+            let button = BarButton::new(Access::new(Role::Button, name), (SCROLL_W, inner_h))
+                .enabled(enabled);
+            this.chrome_button(name, button, press, cx).child(icon(
+                glyph,
+                GLYPH,
+                if enabled {
                     colors::fg2()
                 } else {
                     colors::fg_disabled()
-                })
-                .when(enabled, |d| {
-                    d.cursor_pointer()
-                        .hover(|d| d.bg(colors::bg1_hover()))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.tab_scroll = (this.tab_scroll as isize + step).max(0) as usize;
-                                cx.notify();
-                            }),
-                        )
-                })
-                .child(glyph)
+                },
+            ))
         };
+        let left = arrow(
+            self,
+            ("Scroll Tabs Left", "chevron_left"),
+            first > 0,
+            -1,
+            cx,
+        );
+        let right = arrow(
+            self,
+            ("Scroll Tabs Right", "chevron_right"),
+            first + shown < sheets.len(),
+            1,
+            cx,
+        );
         let add_sheet: Press = Rc::new(|this, window, cx| {
             window.focus(&this.focus, cx);
             this.update(cx, |s| s.add_sheet());
         });
-        let add = Access::new(Role::Button, "New Sheet").apply(div().id("add-sheet"));
-        let add = on_press(add, cx, add_sheet)
-            .w(px(ADD_W))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors::fg2())
-            .cursor_pointer()
-            .hover(|d| d.bg(colors::bg1_hover()))
-            .child("+")
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus, cx);
-                    this.update(cx, |s| s.add_sheet());
-                }),
-            );
+        let add = self
+            .chrome_button(
+                "add-sheet",
+                BarButton::new(Access::new(Role::Button, "New Sheet"), (ADD_W, inner_h)),
+                add_sheet,
+                cx,
+            )
+            .child(icon("add", GLYPH, colors::fg2()));
         // The tabs are a tab list, the current sheet's tab selected.
         Access::new(Role::TabList, "Sheets")
             .apply(div().id("sheet-tabs"))
             .h(px(TAB_BAR_H))
             .flex()
+            .flex_none()
+            .items_start()
             .bg(colors::bg4())
-            .border_t_1()
+            .border_t(tokens::stroke_hairline(window))
             .border_color(colors::stroke2())
             .type_sheet()
             .overflow_hidden()
-            .when(overflow, |d| {
-                d.child(arrow("\u{2039}", "Scroll Tabs Left", first > 0, -1, cx))
-                    .child(arrow(
-                        "\u{203a}",
-                        "Scroll Tabs Right",
-                        first + shown < sheets.len(),
-                        1,
-                        cx,
-                    ))
-            })
+            .child(div().w(px(SCROLL_LEFT)).flex_none())
+            .child(left)
+            .child(right)
+            .child(div().w(px(TABS_GAP)).flex_none())
             .children(tabs)
             .child(
                 div()
                     .h_full()
+                    .flex_none()
                     .w(px(tokens::STROKE_THICK))
                     .when(end_marked, |d| d.bg(colors::brand_stroke())),
             )
             .child(add)
+            // The rest of the bar, right of the tabs: Excel has the
+            // horizontal scroll bar here (`docs/design.md`, 3.9), which
+            // attaches as this element's child.
+            .child(div().id("sheet-tabs-rest").flex_1().min_w_0().h_full())
             // Dragging past the tabs drops the sheet at the end.
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button == Some(MouseButton::Left)
@@ -332,12 +359,15 @@ impl Workbook {
 
     /// The tab of `sheet`, the `index`th of `count`: to a screen reader a
     /// tab named after the sheet, selected when it is the current sheet,
-    /// and while it is renamed a text field with the focus.
+    /// and while it is renamed a text field with the focus. The active
+    /// tab is the sheet's white in both themes, with the brand underline;
+    /// `parted` draws the line between this tab and an inactive one
+    /// after it.
     fn render_tab(
         &self,
         sheet: SheetId,
         (index, count): (usize, usize),
-        active: bool,
+        (active, parted): (bool, bool),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -360,40 +390,73 @@ impl Workbook {
                 .apply(el);
             on_press(el, cx, switch)
         };
+        let hairline = tokens::stroke_hairline(window);
+        let color = self.state.book.tab_color(sheet).map(super::styling::color);
         let tab = el
-            .px_3()
+            .px(px(TAB_PAD))
             .flex()
             .flex_none()
             .items_center()
-            .border_r_1()
-            .border_color(colors::stroke1())
-            // The active tab has the sheet's colour in both themes.
+            .relative()
+            // Every name sits where the active tab's does, clear of the
+            // underline.
+            .when(!active, |d| {
+                d.h_full()
+                    .pb(px(ACTIVE_BOTTOM))
+                    .when(parted, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .right_0()
+                                .top(px((TAB_BAR_H - SEPARATOR_H) / 2.))
+                                .w(hairline)
+                                .h(px(SEPARATOR_H))
+                                .bg(colors::stroke1()),
+                        )
+                    })
+                    .when_some(color, |d, c| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .h(px(TAB_COLOR_H))
+                                .bg(c),
+                        )
+                    })
+            })
+            // The active tab has the sheet's colour in both themes, and
+            // ends above the bar's bottom.
             .when(active, |d| {
-                d.bg(colors::cell_bg())
+                d.h(px(TAB_BAR_H - ACTIVE_BOTTOM) - hairline)
+                    .bg(colors::cell_bg())
                     .text_color(colors::sheet_tab_active_text())
                     .type_sheet_selected()
-            })
-            .relative()
-            .when_some(
-                self.state.book.tab_color(sheet).map(super::styling::color),
-                |d, c| {
-                    d.child(
+                    .border_l(hairline)
+                    .border_r(hairline)
+                    .border_b(hairline)
+                    .border_color(colors::stroke2())
+                    .radius_medium_bottom()
+                    .child(
+                        // The underline, the brand's green in both themes
+                        // unless the tab has a colour of its own.
                         div()
                             .absolute()
-                            .bottom_0()
-                            .left_0()
-                            .right_0()
-                            .h(px(3.))
-                            .bg(c),
+                            .left(px(UNDERLINE_INSET))
+                            .right(px(UNDERLINE_INSET))
+                            .bottom(px(UNDERLINE_ABOVE - tokens::STROKE_THICK))
+                            .h(px(tokens::STROKE_THICK))
+                            .radius_small()
+                            .bg(color.unwrap_or_else(|| gpui::rgba(tokens::BRAND_80))),
                     )
-                },
-            );
+            });
 
         if renaming {
             let tab =
                 tab.key_context(TAB_CONTEXT)
                     .track_focus(&self.rename_focus)
-                    .min_w(px(60.))
+                    .min_w(px(RENAME_MIN_W))
                     .child(self.text_view(Surface::Field(TextTarget::Rename), LINE_H, window, cx))
                     .on_action(cx.listener(|this, _: &Confirm, window, cx| {
                         this.finish_rename(true, window, cx)
@@ -407,7 +470,6 @@ impl Workbook {
         }
 
         tab.cursor_pointer()
-            .when(!active, |d| d.hover(|d| d.bg(colors::bg1_hover())))
             .child(name)
             .on_mouse_down(
                 MouseButton::Right,

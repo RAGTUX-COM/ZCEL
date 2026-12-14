@@ -97,6 +97,9 @@ pub(super) struct Menus {
     cues: bool,
     /// Where each title of the bar starts, from the last frame.
     title_x: Vec<f32>,
+    /// Where the bar starts from the top of the window: under the title
+    /// bar, where zcel draws one.
+    pub(super) bar_top: f32,
     /// Watches the keys while a menu is open (see `watch_menu_keys`).
     interceptor: Option<gpui::Subscription>,
     /// Held by the deepest menu open, so a screen reader is told the
@@ -344,7 +347,7 @@ impl Menus {
             .get(index)
             .copied()
             .unwrap_or(4. + 48. * index as f32);
-        point(px(x), px(MENU_BAR_H))
+        point(px(x), px(self.bar_top + MENU_BAR_H))
     }
 
     /// Opens the `index`th menu of `bar` from the keyboard, with its

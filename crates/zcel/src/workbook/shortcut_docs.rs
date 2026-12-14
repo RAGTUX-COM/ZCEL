@@ -29,6 +29,8 @@ Shortcuts use Cmd where the tables show Ctrl, with these exceptions:
 - Strikethrough is <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, as in \
 Excel for Mac, instead of <kbd>Ctrl</kbd>+<kbd>5</kbd>.
 - Delete the previous word is <kbd>Alt</kbd>+<kbd>Backspace</kbd>.
+- Search is <kbd>Cmd</kbd>+<kbd>Ctrl</kbd>+<kbd>U</kbd>, as in Excel for \
+Mac, instead of <kbd>Alt</kbd>+<kbd>Q</kbd>.
 ";
 
 /// One command and the keys bound to it, in the order first bound.

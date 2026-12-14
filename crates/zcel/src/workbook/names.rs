@@ -12,7 +12,7 @@ use zcel_core::{SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::text_input::{Surface, TextTarget};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, dialog, formula_bar};
 use crate::state::NameInfo;
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -23,6 +23,9 @@ const DIALOG_CONTEXT: &str = "NameManager";
 const ROW_H: f32 = 24.;
 const LIST_H: f32 = 220.;
 const DROPDOWN_W: f32 = 240.;
+/// The chevron of the name box (10 pixels, 6 from the box's edge).
+const NAME_CHEVRON: f32 = 10.;
+const NAME_CHEVRON_PAD: f32 = 6.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Field {
@@ -239,15 +242,19 @@ impl Workbook {
             .expanded(self.names.dropdown)
             .apply(div().id("name-dropdown"));
         on_expand(el, self.names.dropdown, cx, press)
-            .w(px(16.))
+            .w(px(NAME_CHEVRON + 2. * NAME_CHEVRON_PAD))
             .h_full()
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
-            .text_color(colors::fg3())
             .cursor_pointer()
             .hover(|d| d.bg(colors::bg1_hover()))
-            .child("\u{25be}")
+            .child(super::chrome::icon(
+                "chevron_down",
+                NAME_CHEVRON,
+                colors::fg2(),
+            ))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -303,7 +310,8 @@ impl Workbook {
                 })
                 .collect()
         };
-        let top = self.menu_bar_height() + self.toolbar_height() + super::BAR_H;
+        // Under the name box.
+        let top = self.formula_bar_top() + formula_bar::BOX_TOP + formula_bar::BOX_H;
         Some(
             div()
                 .absolute()
@@ -317,7 +325,7 @@ impl Workbook {
                 .child(
                     div()
                         .absolute()
-                        .left(px(0.))
+                        .left(px(formula_bar::BAND_PAD))
                         .top(px(top))
                         .w(px(DROPDOWN_W))
                         .py_1()
