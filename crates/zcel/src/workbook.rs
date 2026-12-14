@@ -3236,6 +3236,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-o")), Open, ctx),
         KeyBinding::new(leak(format!("{m}-s")), Save, ctx),
         KeyBinding::new(leak(format!("{m}-shift-s")), SaveAs, ctx),
+        // Excel's key for Save As on Windows.
+        KeyBinding::new("f12", SaveAs, ctx),
         KeyBinding::new(leak(format!("{m}-w")), CloseWindow, ctx),
         // Shift+= is reported as either key depending on the platform.
         KeyBinding::new(leak(format!("{m}-shift-=")), InsertLines, ctx),

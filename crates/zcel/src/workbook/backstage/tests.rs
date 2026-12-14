@@ -537,3 +537,16 @@ fn the_view_stays_under_a_dialog_it_opened(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
     assert_eq!(page(&wb, vcx), None);
 }
+
+#[gpui::test]
+fn f12_is_save_as(cx: &mut TestAppContext) {
+    let (_, vcx) = open(cx);
+    let keys: Vec<String> = vcx.update(|window, _| {
+        window
+            .bindings_for_action(&crate::workbook::SaveAs)
+            .iter()
+            .flat_map(|b| b.keystrokes().iter().map(|k| k.key().to_owned()))
+            .collect()
+    });
+    assert!(keys.iter().any(|k| k == "f12"), "{keys:?}");
+}
