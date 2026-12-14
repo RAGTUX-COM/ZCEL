@@ -262,6 +262,17 @@ pub(super) fn button(
 /// opens its menu, as two halves of one outline. The halves are made by
 /// the caller, each with its own press; this joins them.
 pub(super) fn split_button(main: Stateful<Div>, arrow: Stateful<Div>, disabled: bool) -> Div {
+    split_button_sized(main, arrow, disabled, ARROW_W - 4.)
+}
+
+/// [`split_button`] with an arrow half `arrow_w` wide: the ribbon's is
+/// wider than a dialog's (`docs/design.md`, section 3.3).
+pub(super) fn split_button_sized(
+    main: Stateful<Div>,
+    arrow: Stateful<Div>,
+    disabled: bool,
+    arrow_w: f32,
+) -> Div {
     let half = move |el: Stateful<Div>| {
         let el = el
             .h_full()
@@ -287,7 +298,8 @@ pub(super) fn split_button(main: Stateful<Div>, arrow: Stateful<Div>, disabled: 
         .child(half(main).px_1().min_w(px(tokens::CONTROL_H - 2.)))
         .child(
             half(arrow)
-                .w(px(ARROW_W - 4.))
+                .flex_none()
+                .w(px(arrow_w))
                 .text_color(if disabled {
                     colors::fg_disabled()
                 } else {
@@ -299,6 +311,12 @@ pub(super) fn split_button(main: Stateful<Div>, arrow: Stateful<Div>, disabled: 
 
 /// The box of a checkbox, ticked when `checked`.
 pub(super) fn check_mark(checked: bool, disabled: bool) -> Div {
+    check_mark_sized(checked, disabled, MARK)
+}
+
+/// [`check_mark`] with a box `side` wide: the ribbon's is a pixel
+/// smaller than a dialog's.
+pub(super) fn check_mark_sized(checked: bool, disabled: bool, side: f32) -> Div {
     let line = if disabled {
         colors::fg_disabled()
     } else if checked {
@@ -307,7 +325,7 @@ pub(super) fn check_mark(checked: bool, disabled: bool) -> Div {
         colors::stroke_accessible()
     };
     div()
-        .size(px(MARK))
+        .size(px(side))
         .flex_none()
         .flex()
         .items_center()
@@ -319,7 +337,7 @@ pub(super) fn check_mark(checked: bool, disabled: bool) -> Div {
         .when(checked, |d| {
             d.bg(line)
                 .text_color(colors::fg_on_brand())
-                .child(glyph(Glyph::Check, MARK - 2.))
+                .child(glyph(Glyph::Check, side - 2.))
         })
 }
 
@@ -417,6 +435,19 @@ pub(super) fn combo_box(
     open: bool,
     disabled: bool,
 ) -> Stateful<Div> {
+    combo_box_sized(el, value, focused, open, disabled, ARROW_W)
+}
+
+/// [`combo_box`] with an arrow part `arrow_w` wide: the ribbon's is
+/// narrower than a dialog's.
+pub(super) fn combo_box_sized(
+    el: Stateful<Div>,
+    value: impl IntoElement,
+    focused: bool,
+    open: bool,
+    disabled: bool,
+    arrow_w: f32,
+) -> Stateful<Div> {
     let el = focus_ring(field_box(el, open, disabled), focused)
         .h(px(tokens::CONTROL_H))
         .pl_1p5()
@@ -432,7 +463,7 @@ pub(super) fn combo_box(
         )
         .child(
             div()
-                .w(px(ARROW_W))
+                .w(px(arrow_w))
                 .h_full()
                 .flex()
                 .flex_none()
