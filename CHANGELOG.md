@@ -68,6 +68,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- The grid draws five cell formats it showed plain: Center Across
+  Selection (text centred over the cell and the empty cells after it
+  that have the alignment), Fill alignment (the text repeated across
+  the cell), single and double accounting underlines (lower than a
+  plain underline, and across the whole cell under text), cells in
+  superscript or subscript, and gradient fills, linear at any angle or
+  from a rectangle. A right-to-left or left-to-right reading order is
+  kept in the file, not drawn.
 - The backstage view. File covers the window below the title bar with
   Excel's navigation at the left and a page beside it: Home (a blank
   workbook and the recent files), New, Open (the recent files, and
@@ -428,6 +436,19 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A cell keeps its named style (Good, Heading 1, one of your own)
+  through a load and save, with the formatting changed over it; it was
+  saved in the Normal style with the look as direct formatting, so
+  Excel's Cell Styles no longer showed or changed it.
+- Center Across Selection, Fill alignment, reading order, accounting
+  underlines, superscript and subscript on a whole cell and gradient
+  fills are saved as they were; a save made them Center, General, no
+  order, plain underlines, level text and no fill.
+- A cell that is a checkbox in Excel (Insert > Checkbox) is still one
+  after a save; it became a plain TRUE or FALSE.
+- Number formats that are General with a prefix, such as
+  `[DBNum1][$-411]General` (East Asian numerals) and `[$-412]General`,
+  are saved; the cells became General.
 - The cells' context menu's Format submenu started with a separator
   line.
 - A click outside a dialog, on the grid or the title bar, closed it;
