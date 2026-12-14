@@ -434,8 +434,8 @@ mod tests {
         vcx.simulate_keystrokes("up");
         assert_eq!(find("Formula Bar").value.as_deref(), Some("=1+2"));
 
-        // F5 opens the name box, which then has the keyboard.
-        vcx.simulate_keystrokes("f5");
+        // Alt+F3 opens the name box, which then has the keyboard.
+        vcx.simulate_keystrokes("alt-f3");
         assert!(focused(vcx, &wb, |wb| wb.name_box_focus.clone()));
         assert_eq!(find("Name Box").value.as_deref(), Some("A1"));
         vcx.simulate_input("C3");

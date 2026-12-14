@@ -512,6 +512,7 @@ actions!(
         ClearAll,
         ClearContents,
         GoTo,
+        FocusNameBox,
         Quit,
     ]
 );
@@ -2996,6 +2997,9 @@ impl Render for Workbook {
         let root = self.protection_actions(root, cx);
         let root = self.size_actions(root, cx);
         let root = self.go_to_actions(root, cx);
+        let root = root.on_action(
+            cx.listener(|this, _: &FocusNameBox, window, cx| this.open_name_box(window, cx)),
+        );
         let root = self.edit_ranges_actions(root, cx);
         let find_dialog = self.render_find_dialog(window, cx);
         let link_dialog = self.render_link_dialog(window, cx);
@@ -3253,6 +3257,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(pivots::key_bindings(ctx));
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
+    bindings.push(KeyBinding::new("alt-f3", FocusNameBox, ctx));
     bindings.push(KeyBinding::new("ctrl-pagedown", NextSheet, ctx));
     bindings.push(KeyBinding::new("ctrl-pageup", PreviousSheet, ctx));
     // Replace is Ctrl+H elsewhere, but Cmd+H on macOS hides the app.
