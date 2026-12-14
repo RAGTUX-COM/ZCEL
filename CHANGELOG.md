@@ -83,6 +83,9 @@ ordinary code changes meet the optimised build before a tag.
   Above, Lock Cell, Ignore Error and others), and the rules under
   Options > Formulas. Ignored errors are read from and written to xlsx
   files.
+- A number or date typed into a column too narrow for it widens the
+  column, as in Excel, unless its width was set by hand. Files keep
+  which widths were fitted (`bestFit`).
 - A PivotTable's columns are fitted to it each time it is worked out,
   as in Excel, unless Autofit column widths on update is off in its
   options. The option is read from and written to xlsx files.

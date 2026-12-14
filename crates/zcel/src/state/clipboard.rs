@@ -13,8 +13,8 @@ use zcel_core::formula::{
 use zcel_core::paint::{CopiedFormats, PaintConditional, PaintOptions, painted_range};
 use zcel_core::print::absolute_range;
 use zcel_core::{
-    CellError, CellInput, CellRange, CellRef, CellValue, Hyperlink, KeptFormula, MAX_COLS,
-    MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
+    CellError, CellInput, CellRange, CellRef, CellValue, ColWidth, Hyperlink, KeptFormula,
+    MAX_COLS, MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
 };
 
 use super::drawings::DrawingStep;
@@ -42,7 +42,7 @@ pub struct Clip {
     /// of the source; text from elsewhere has none.
     pub(super) formats: Option<CopiedFormats>,
     /// The source columns' widths, as set.
-    pub(super) col_widths: Vec<(u32, Option<f32>)>,
+    pub(super) col_widths: Vec<(u32, Option<ColWidth>)>,
     /// Merged ranges inside the source.
     pub(super) merges: Vec<CellRange>,
     /// Paste inputs as-is: true for cuts (which move) and external text.
@@ -449,7 +449,7 @@ impl GridState {
             })
             .collect();
         let col_widths = (source.start.col..=last_col)
-            .map(|col| (col, book.col_width(sheet, col)))
+            .map(|col| (col, book.col_width_setting(sheet, col)))
             .collect();
         let merges = self.merges_inside(source);
         let rich = cells
@@ -1159,8 +1159,8 @@ impl GridState {
                 break;
             }
             let (_, width) = clip.col_widths[(i % n) as usize];
-            before.push((col, self.book.col_width(self.sheet, col)));
-            self.book.set_col_width(self.sheet, col, width);
+            before.push((col, self.book.col_width_setting(self.sheet, col)));
+            self.book.put_col_width(self.sheet, col, width);
         }
         self.record_size(SizeStep::Cols(before));
     }

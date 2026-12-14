@@ -68,16 +68,19 @@ pub(crate) fn write_groups(
 pub(crate) struct Collapsed {
     rows: Vec<u32>,
     cols: Vec<u32>,
+    /// The columns whose width was fitted, which the writer cannot say.
+    fitted: Vec<u32>,
     row_depth: u8,
     col_depth: u8,
 }
 
 impl Collapsed {
-    /// The sheet's marks and depths, if it has groups or marks.
+    /// The sheet's marks and depths, if it has any.
     pub(crate) fn of(book: &Book, sheet: SheetId) -> Option<Self> {
         let marks = Self {
             rows: book.outline_collapsed(sheet, Axis::Rows).collect(),
             cols: book.outline_collapsed(sheet, Axis::Cols).collect(),
+            fitted: book.fitted_cols(sheet).collect(),
             row_depth: book.outline_depth(sheet, Axis::Rows),
             col_depth: book.outline_depth(sheet, Axis::Cols),
         };
@@ -88,7 +91,8 @@ impl Collapsed {
     /// and the depths on its `<sheetFormatPr>`.
     pub(crate) fn write(&self, xml: &str) -> String {
         let xml = with_depths(xml, self.row_depth, self.col_depth);
-        let xml = mark_cols(&xml, &self.cols);
+        let xml = mark_cols(&xml, &self.cols, "collapsed");
+        let xml = mark_cols(&xml, &self.fitted, "bestFit");
         mark_rows(&xml, &self.rows)
     }
 }
@@ -178,10 +182,10 @@ fn mark_rows(xml: &str, rows: &[u32]) -> String {
     out
 }
 
-/// The part with `collapsed="1"` on each of `cols`. A `<col>` covering
+/// The part with `key="1"` on each of `cols`. A `<col>` covering
 /// more than the column is split, and a column with no `<col>` gets one,
 /// without a width: it keeps the sheet's default.
-fn mark_cols(xml: &str, cols: &[u32]) -> String {
+fn mark_cols(xml: &str, cols: &[u32], key: &str) -> String {
     if cols.is_empty() {
         return xml.to_owned();
     }
@@ -223,7 +227,7 @@ fn mark_cols(xml: &str, cols: &[u32]) -> String {
                 let mut marked = elements[i].clone();
                 marked.set("min", col.to_string());
                 marked.set("max", col.to_string());
-                marked.set("collapsed", "1");
+                marked.set(key, "1");
                 parts.push(marked);
                 if col < max {
                     let mut after = elements[i].clone();
@@ -243,7 +247,7 @@ fn mark_cols(xml: &str, cols: &[u32]) -> String {
                 };
                 marked.set("min", col.to_string());
                 marked.set("max", col.to_string());
-                marked.set("collapsed", "1");
+                marked.set(key, "1");
                 elements.insert(at, marked);
             }
         }
@@ -362,7 +366,7 @@ mod tests {
     fn columns_are_marked_splitting_the_spans_they_are_in() {
         let xml = r#"<worksheet><cols><col min="2" max="4" width="9.14" outlineLevel="1"/><col min="8" max="8" width="20" customWidth="1"/></cols><sheetData/></worksheet>"#;
         assert_eq!(
-            mark_cols(xml, &[2, 5, 7, 9]),
+            mark_cols(xml, &[2, 5, 7, 9], "collapsed"),
             concat!(
                 r#"<worksheet><cols><col min="2" max="2" width="9.14" outlineLevel="1"/>"#,
                 r#"<col min="3" max="3" width="9.14" outlineLevel="1" collapsed="1"/>"#,
@@ -373,8 +377,30 @@ mod tests {
             )
         );
         assert_eq!(
-            mark_cols("<worksheet><sheetData/></worksheet>", &[0]),
+            mark_cols("<worksheet><sheetData/></worksheet>", &[0], "collapsed"),
             r#"<worksheet><cols><col min="1" max="1" collapsed="1"/></cols><sheetData/></worksheet>"#
         );
+    }
+
+    #[test]
+    fn fitted_widths_are_marked_and_read_back() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (col, width) in [
+            (1, zcel_core::ColWidth::fitted(12.)),
+            (2, zcel_core::ColWidth::custom(12.)),
+            (3, zcel_core::ColWidth::fitted(12.)),
+        ] {
+            book.put_col_width(sheet, col, Some(width));
+        }
+        book.set_input(sheet, zcel_core::CellRef::new(0, 1), "1")
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fitted.xlsx");
+        crate::save(&book, sheet, &path).unwrap();
+        let again = crate::load(&path).unwrap().book;
+        let sheet = again.first_sheet();
+        assert_eq!(again.fitted_cols(sheet).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(again.col_widths(sheet).count(), 3);
     }
 }

@@ -17,9 +17,10 @@ use std::collections::{HashMap, HashSet};
 
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
-    Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, Direction,
-    Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
-    RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
+    Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
+    Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS,
+    NumberFormat, RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch,
+    TextBuffer,
 };
 
 mod find;
@@ -89,6 +90,7 @@ mod print;
 mod shared;
 mod split;
 pub use split::{SPLIT_BAR, Split};
+mod entry_width;
 mod error_checks;
 mod shortcuts;
 mod stats;
@@ -311,9 +313,9 @@ const MAX_UNDO: usize = 100;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SizeStep {
     Row(u32, Option<RowHeight>),
-    Col(u32, Option<f32>),
+    Col(u32, Option<ColWidth>),
     /// Several columns' widths at once (pasted column widths).
-    Cols(Vec<(u32, Option<f32>)>),
+    Cols(Vec<(u32, Option<ColWidth>)>),
     /// Several rows' heights at once, and the sheet's own default row
     /// height when it was set too (all its rows were sized).
     Rows(Vec<(u32, Option<RowHeight>)>, Option<Option<f32>>),
@@ -538,6 +540,9 @@ pub struct GridState {
     /// Pivot tables worked out whose columns are still to be fitted, by
     /// index (see [`GridState::fit_pivots`]).
     pivots_to_fit: Vec<usize>,
+    /// Cells entered whose columns may have to widen (see
+    /// [`GridState::widen_for_entries`]).
+    entered: Vec<entry_width::Entered>,
     /// The lists the fill handle steps words through.
     custom_lists: Vec<Vec<String>>,
     /// How much larger than their natural size the cells are drawn.
@@ -652,6 +657,7 @@ impl GridState {
             viewport_width: 100.,
             fitted: HashMap::new(),
             pivots_to_fit: Vec::new(),
+            entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
             digit_width: 7.,
@@ -1118,6 +1124,9 @@ impl GridState {
         if self.undo.len() > MAX_UNDO {
             let excess = self.undo.len() - MAX_UNDO;
             self.undo.drain(..excess);
+            for entered in &mut self.entered {
+                entered.steps_dropped(excess);
+            }
         }
         self.redo.clear();
     }
@@ -1503,16 +1512,16 @@ impl GridState {
     }
 
     /// The column's width as the book stores it, to record before a drag.
-    pub fn col_width_setting(&self, col: u32) -> Option<f32> {
-        self.book.col_width(self.sheet, col)
+    pub fn col_width_setting(&self, col: u32) -> Option<ColWidth> {
+        self.book.col_width_setting(self.sheet, col)
     }
 
     /// Records a finished column resize from `before` (see
     /// [`GridState::col_width_setting`]) as one undoable step. A drag
     /// that shut the column hid it, with the width it had before.
-    pub fn record_col_resize(&mut self, col: u32, before: Option<f32>) {
+    pub fn record_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
         if self.is_col_hidden(col) {
-            self.book.set_col_width(self.sheet, col, before);
+            self.book.put_col_width(self.sheet, col, before);
             self.record_size(SizeStep::Hidden(Axis::Cols, vec![(col, false)]));
         } else if self.col_width_setting(col) != before {
             self.revision += 1;
@@ -1533,6 +1542,9 @@ impl GridState {
     pub fn fit_col_width(&mut self, col: u32, width: f32) {
         let before = self.col_width_setting(col);
         self.set_col_width(col, width);
+        let fitted = self.book.col_width(self.sheet, col);
+        self.book
+            .put_col_width(self.sheet, col, fitted.map(ColWidth::fitted));
         self.record_col_resize(col, before);
     }
 
@@ -1557,15 +1569,15 @@ impl GridState {
                 SizeStep::Row(row, now)
             }
             SizeStep::Col(col, before) => {
-                let now = self.book.col_width(sheet, col);
-                self.book.set_col_width(sheet, col, before);
+                let now = self.book.col_width_setting(sheet, col);
+                self.book.put_col_width(sheet, col, before);
                 SizeStep::Col(col, now)
             }
             SizeStep::Cols(cols) => SizeStep::Cols(
                 cols.into_iter()
                     .map(|(col, before)| {
-                        let now = self.book.col_width(sheet, col);
-                        self.book.set_col_width(sheet, col, before);
+                        let now = self.book.col_width_setting(sheet, col);
+                        self.book.put_col_width(sheet, col, before);
                         (col, now)
                     })
                     .collect(),
@@ -2638,6 +2650,7 @@ impl GridState {
             patch.wrap = Some(true);
         }
         if !changes && patch.is_empty() {
+            self.entered(at, false);
             return true;
         }
         // Like other spreadsheets, editing a cell ends the copy marquee.
@@ -2650,6 +2663,7 @@ impl GridState {
             }
             // A table beside the cell grows over it.
             self.after_table_edit(sheet, at);
+            self.entered(at, true);
         }
         if !patch.is_empty() {
             let previous = FormatLayers::capture(&self.book, sheet);
@@ -2858,6 +2872,7 @@ impl GridState {
             self.cancel();
             return;
         }
+        self.entered.clear();
         if let Some(change) = self.undo.pop() {
             let change = self.revert(change);
             self.settle_arrows(&change);
@@ -2869,6 +2884,7 @@ impl GridState {
         if self.editor.is_some() {
             return;
         }
+        self.entered.clear();
         if let Some(change) = self.redo.pop() {
             let change = self.revert(change);
             self.settle_arrows(&change);
@@ -4421,7 +4437,7 @@ mod tests {
         let (row, col) = (s.row_height(0), s.col_width(0));
         s.set_col_width(2, 150.);
         s.record_col_resize(2, None);
-        let chars = s.col_width_setting(2).unwrap();
+        let chars = s.col_width_setting(2).unwrap().chars;
         s.zoom_by(10); // 200%
         assert_eq!(s.zoom(), 2.);
         assert_eq!(s.row_height(0), row * 2.);
@@ -4429,13 +4445,13 @@ mod tests {
         assert_eq!(s.col_width(2), 300.);
         assert_eq!(
             s.col_width_setting(2),
-            Some(chars),
+            Some(ColWidth::custom(chars)),
             "the stored width is unchanged"
         );
         // Resizing while zoomed stores the natural size.
         s.set_col_width(3, 300.);
         s.record_col_resize(3, None);
-        assert!((s.col_width_setting(3).unwrap() - chars).abs() < 0.01);
+        assert!((s.col_width_setting(3).unwrap().chars - chars).abs() < 0.01);
         s.set_zoom(0.1);
         assert_eq!(s.zoom(), MIN_ZOOM);
         s.set_zoom(1.);

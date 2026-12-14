@@ -1063,7 +1063,7 @@ fn read_package(path: &Path) -> Result<Loaded, Error> {
                     continue;
                 };
                 for &(col, width) in &layout.widths {
-                    book.set_col_width(sheet, col, Some(width));
+                    book.put_col_width(sheet, col, Some(width));
                 }
                 for &(row, height) in &layout.row_heights {
                     book.set_row_height(sheet, row, Some(height));
