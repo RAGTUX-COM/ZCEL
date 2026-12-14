@@ -1528,3 +1528,21 @@ fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
         "Escape left a dialog open after {stayed:?}"
     );
 }
+
+/// Find and Replace is a window of its own in Excel: Alt there shows its
+/// access keys, never the ribbon's KeyTips. In zcel it floats over the
+/// grid, and keeps Alt and Alt with a letter while it has the keyboard.
+#[gpui::test]
+fn alt_in_find_and_replace_stays_with_the_dialog(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    wb.update_in(vcx, |wb, window, cx| wb.open_find(false, window, cx));
+    vcx.run_until_parked();
+    assert!(wb.update_in(vcx, |wb, window, _| wb.dialog_has_keyboard(window)));
+    vcx.dispatch_action(FocusRibbon);
+    vcx.run_until_parked();
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
+    vcx.simulate_keystrokes("alt-h");
+    assert!(badges(&wb, vcx).is_empty(), "Alt+H is the dialog's");
+    assert!(wb.update_in(vcx, |wb, window, _| wb.dialog_has_keyboard(window)));
+}

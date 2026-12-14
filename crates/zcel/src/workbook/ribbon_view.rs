@@ -1315,7 +1315,10 @@ impl Workbook {
             cx.notify();
             return;
         }
-        if self.is_modal() {
+        // A dialog that leaves the grid in reach (Find and Replace) keeps
+        // Alt: it is its own window in Excel, where Alt shows its access
+        // keys and no KeyTips.
+        if self.is_modal() || (tips && self.dialog_has_keyboard(window)) {
             cx.propagate();
             return;
         }
