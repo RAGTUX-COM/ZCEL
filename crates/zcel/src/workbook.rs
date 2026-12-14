@@ -2716,8 +2716,11 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
+        // Before the frame takes the ring from the keys: a pane or the
+        // backstage that has lost the keyboard gives its ring up first.
+        self.sync_backstage(window, cx);
+        self.sync_dock(window, cx);
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
-        self.sync_dock(window);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
@@ -3296,6 +3299,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-o")), Open, ctx),
         KeyBinding::new(leak(format!("{m}-s")), Save, ctx),
         KeyBinding::new(leak(format!("{m}-shift-s")), SaveAs, ctx),
+        // Excel's key for Save As on Windows.
+        KeyBinding::new("f12", SaveAs, ctx),
         KeyBinding::new(leak(format!("{m}-w")), CloseWindow, ctx),
         // Shift+= is reported as either key depending on the platform.
         KeyBinding::new(leak(format!("{m}-shift-=")), InsertLines, ctx),

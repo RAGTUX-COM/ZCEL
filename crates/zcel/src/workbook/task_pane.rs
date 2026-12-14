@@ -450,8 +450,12 @@ impl Workbook {
     /// Brings the dock in step with what opens and closes by itself,
     /// before the frame is laid out: PivotTable Fields is in the dock
     /// while its fields are being arranged, and the ring leaves a pane
-    /// that has lost the keyboard.
-    pub(super) fn sync_dock(&mut self, window: &Window) {
+    /// that has lost the keyboard. A ring put on one of its controls
+    /// while the keyboard is elsewhere (a screen reader's SetFocus, which
+    /// moves the ring alone) brings the keyboard into the pane: one or
+    /// the other, the grid's cell and the pane's control would both
+    /// claim the screen reader's focus.
+    pub(super) fn sync_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fields = self.pivot_fields_docked();
         let dock = &mut self.task_panes.dock;
         if fields && dock.shown() != Some(PaneId::PivotFields) {
@@ -459,10 +463,24 @@ impl Workbook {
         } else if !fields && dock.is_open(PaneId::PivotFields) {
             dock.close(PaneId::PivotFields);
         }
-        let has = self.task_pane_has_keyboard(window);
-        if self.task_panes.had_keyboard && !has && !self.is_modal() {
-            self.dialog_keys.enter_field();
-            self.task_panes.reply_at = None;
+        let mut has = self.task_pane_has_keyboard(window);
+        // PivotTable Fields arranging a table is a dialog: a click on the
+        // grid behind it changes nothing there, and must not leave the
+        // keys (Escape among them) with the grid.
+        if !has && self.pivot_fields_docked() && self.focus.is_focused(window) {
+            let focus = self.task_pane_focus().clone();
+            window.focus(&focus, cx);
+            has = true;
+        }
+        if !has && !self.is_modal() {
+            if self.task_panes.had_keyboard {
+                self.dialog_keys.enter_field();
+                self.task_panes.reply_at = None;
+            } else if self.has_task_pane() && self.dialog_keys.on_control() {
+                let focus = self.task_pane_focus().clone();
+                window.focus(&focus, cx);
+                has = true;
+            }
         }
         self.task_panes.had_keyboard = has;
     }
