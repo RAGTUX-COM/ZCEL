@@ -239,7 +239,7 @@ impl GridState {
             .book
             .sort(self.sheet, range, &keys)
             .map_err(|e| match e {
-                SortError::MergedCells => e.message(),
+                SortError::MergedCells | SortError::DataTable => e.message(),
                 _ => "Those rows cannot be sorted",
             })?;
         // The marked cells may have moved.

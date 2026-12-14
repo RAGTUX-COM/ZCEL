@@ -61,6 +61,8 @@ pub(super) enum TextTarget {
     Size,
     /// The Go To dialog's Reference.
     GoTo,
+    /// The current field of the editing dialog open (`forms.rs`).
+    Form,
     /// The Calculation Options dialog's current limit.
     Calc,
     /// The current field of a dialog of the Data tab's tools.
@@ -183,6 +185,7 @@ impl Workbook {
             TextTarget::Sparkline,
             TextTarget::Size,
             TextTarget::GoTo,
+            TextTarget::Form,
             TextTarget::Calc,
             TextTarget::DataTool,
             TextTarget::EditRanges(edit_ranges::Field::Title),
@@ -221,6 +224,7 @@ impl Workbook {
             TextTarget::Sparkline => &self.sparkline_ui.focus,
             TextTarget::Size => &self.size_ui.focus,
             TextTarget::GoTo => &self.go_to_ui.focus,
+            TextTarget::Form => &self.forms.focus,
             TextTarget::Calc => &self.calc_ui.focus,
             TextTarget::DataTool => &self.data_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
@@ -263,6 +267,7 @@ impl Workbook {
             TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
             TextTarget::Size => self.size_ui.buffer_ref(),
             TextTarget::GoTo => self.go_to_ui.buffer_ref(),
+            TextTarget::Form => self.forms.buffer_ref(),
             TextTarget::Calc => self.calc_ui.buffer_ref(),
             TextTarget::DataTool => self.data_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
@@ -358,6 +363,12 @@ impl Workbook {
                 if let Some(b) = self.go_to_ui.buffer() {
                     f(b);
                 }
+            }
+            TextTarget::Form => {
+                if let Some(b) = self.forms.buffer() {
+                    f(b);
+                }
+                self.argument_typed(cx);
             }
             TextTarget::Calc => {
                 if let Some(b) = self.calc_ui.buffer() {
@@ -843,6 +854,9 @@ impl Workbook {
             // Fields hold one line; a note keeps its line breaks.
             let text = match target {
                 TextTarget::Note => text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"),
+                TextTarget::Form if this.forms.lines_active() => {
+                    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+                }
                 _ => text.lines().next().unwrap_or_default().to_owned(),
             };
             this.edit_text_of(target, cx, |b| b.insert(&text));
@@ -850,7 +864,8 @@ impl Workbook {
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if target == TextTarget::Note {
+            if target == TextTarget::Note || target == TextTarget::Form && this.forms.lines_active()
+            {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))
@@ -980,6 +995,8 @@ impl EntityInputHandler for Workbook {
         if target != TextTarget::Cell && self.dialog_keys.on_control() {
             if text == " " {
                 self.dialog_space(window, cx);
+            } else if target == TextTarget::Form {
+                self.function_list_typed(text, window, cx);
             }
             return;
         }

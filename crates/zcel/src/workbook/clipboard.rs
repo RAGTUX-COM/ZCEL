@@ -3,7 +3,7 @@
 //! text written by other apps, and the Paste Special dialog.
 
 use gpui::{
-    ClipboardItem, Context, Div, FocusHandle, Global, KeyBinding, MenuItem, Stateful, Window,
+    App, ClipboardItem, Context, Div, FocusHandle, Global, KeyBinding, MenuItem, Stateful, Window,
     actions, div, prelude::*, px,
 };
 
@@ -38,13 +38,16 @@ impl Global for SharedClip {}
 /// The Paste Special dialog's choices while it is open.
 pub(super) struct PasteSpecialUi {
     pub(super) dialog: Option<PasteSpecial>,
+    /// The copy the clipboard held when the dialog opened.
+    clip: Option<Clip>,
     pub(super) focus: FocusHandle,
 }
 
 impl PasteSpecialUi {
-    pub(super) fn new(cx: &gpui::App) -> Self {
+    pub(super) fn new(cx: &App) -> Self {
         Self {
             dialog: None,
+            clip: None,
             focus: cx.focus_handle(),
         }
     }
@@ -143,19 +146,22 @@ impl Workbook {
             });
             return;
         }
-        let id: Option<u64> = item
-            .as_ref()
-            .and_then(|i| i.metadata().and_then(|m| m.parse().ok()));
-        let own = match (self.state.clip(), text.as_deref()) {
-            (Some(clip), Some(text)) if clip.text() == text => Some(clip.clone()),
-            (Some(clip), None) => Some(clip.clone()),
-            _ => None,
-        };
-        let clip = own.or_else(|| {
-            let shared = cx.try_global::<SharedClip>()?;
-            (Some(shared.0.id) == id).then(|| shared.0.clone().foreign())
-        });
+        let clip = self.copy_on(item.as_ref(), cx);
         self.refusable(cx, |s| s.try_paste_from(clip, text.as_deref(), &special));
+    }
+
+    /// The copy of cells the clipboard's `item` is: this window's own, or
+    /// another window's; `None` for text from elsewhere.
+    fn copy_on(&self, item: Option<&ClipboardItem>, cx: &App) -> Option<Clip> {
+        let text = item.and_then(ClipboardItem::text);
+        match (self.state.clip(), text.as_deref()) {
+            (Some(clip), Some(text)) if clip.text() == text => return Some(clip.clone()),
+            (Some(clip), None) => return Some(clip.clone()),
+            _ => {}
+        }
+        let id: u64 = item?.metadata()?.parse().ok()?;
+        let shared = cx.try_global::<SharedClip>()?;
+        (shared.0.id == id).then(|| shared.0.clone().foreign())
     }
 
     pub(super) fn open_paste_special(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -163,6 +169,8 @@ impl Workbook {
             cx.notify();
             return;
         }
+        let clip = self.copy_on(cx.read_from_clipboard().as_ref(), cx);
+        self.paste_special.clip = clip;
         self.paste_special.dialog = Some(PasteSpecial::default());
         window.focus(&self.paste_special.focus, cx);
         cx.notify();
@@ -170,6 +178,7 @@ impl Workbook {
 
     fn close_paste_special(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.paste_special.dialog = None;
+        self.paste_special.clip = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -180,6 +189,14 @@ impl Workbook {
         };
         self.close_paste_special(window, cx);
         self.paste_with(special, cx);
+    }
+
+    fn apply_paste_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let clip = self.paste_special.clip.take();
+        self.close_paste_special(window, cx);
+        if let Some(clip) = clip {
+            self.update(cx, |s| s.paste_link(&clip));
+        }
     }
 
     fn edit_paste_special(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut PasteSpecial)) {
@@ -195,17 +212,21 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let special = self.paste_special.dialog?;
-        // Excel's twelve, down its two columns; `None` is one zcel does
-        // not paste, shown as Excel shows what it cannot do now.
+        let clip = self.paste_special.clip.as_ref();
+        // Excel's twelve, down its two columns; `None` is one that has
+        // nothing to paste now.
+        let conditional = clip
+            .is_some_and(Clip::has_conditional)
+            .then_some(PasteWhat::MergeConditional);
         let whats: [(&str, Option<PasteWhat>); 12] = [
             ("&All", Some(PasteWhat::All)),
             ("&Formulas", Some(PasteWhat::Formulas)),
             ("&Values", Some(PasteWhat::Values)),
             ("Forma&ts", Some(PasteWhat::Formats)),
-            ("&Comments and Notes", None),
+            ("&Comments and Notes", Some(PasteWhat::Notes)),
             ("Validatio&n", Some(PasteWhat::Validation)),
-            ("All using Source t&heme", None),
-            ("All e&xcept borders", None),
+            ("All using Source t&heme", Some(PasteWhat::SourceTheme)),
+            ("All e&xcept borders", Some(PasteWhat::ExceptBorders)),
             ("Column &widths", Some(PasteWhat::ColumnWidths)),
             (
                 "Fo&rmulas and number formats",
@@ -215,7 +236,7 @@ impl Workbook {
                 "Val&ues and number formats",
                 Some(PasteWhat::ValuesAndFormats),
             ),
-            ("All mer&ging conditional formats", None),
+            ("All mer&ging conditional formats", conditional),
         ];
         let whats = whats.map(|(label, what)| match what {
             Some(w) => dialog::choice(label, w == special.what, cx, move |this, _, cx| {
@@ -231,6 +252,9 @@ impl Workbook {
             ("D&ivide", Operation::Divide),
         ]
         .map(|(label, op)| {
+            if !special.operates() {
+                return disabled_choice(label, op == special.operation);
+            }
             dialog::choice(label, op == special.operation, cx, move |this, _, cx| {
                 this.edit_paste_special(cx, |d| d.operation = op);
             })
@@ -275,12 +299,16 @@ impl Workbook {
             .child(heading("Operation").mt_1())
             .child(columns("Operation", ops.into(), 3.))
             .child(boxes);
-        // Paste Link stands at the left, apart; zcel does not link.
+        // Paste Link stands at the left, apart.
+        let link = match clip.is_some_and(Clip::links) && special.links() {
+            true => dialog::button("Paste &Link", cx, Self::apply_paste_link),
+            false => dialog::disabled_button("Paste &Link"),
+        };
         let buttons = div()
             .flex()
             .items_end()
             .justify_between()
-            .child(dialog::disabled_button("Paste &Link"))
+            .child(link)
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::apply_paste_special),
                 dialog::button("Cancel", cx, Self::close_paste_special),
@@ -344,7 +372,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_dialog_lists_excels_choices_with_what_zcel_lacks_disabled(cx: &mut TestAppContext) {
+    fn the_dialog_lists_excels_choices(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         let names: Vec<String> = seen::last_frame()
             .into_iter()
@@ -373,14 +401,9 @@ mod tests {
                 "Divide"
             ]
         );
-        for name in [
-            "Comments and Notes",
-            "All using Source theme",
-            "All except borders",
-            "All merging conditional formats",
-        ] {
-            assert!(radio(name).disabled, "{name}");
-        }
+        // Nothing copied has conditional formats to merge.
+        assert!(radio("All merging conditional formats").disabled);
+        assert!(!radio("Comments and Notes").disabled);
         assert_eq!(radio("All").toggled, Some(Toggled::True));
         assert_eq!(radio("None").toggled, Some(Toggled::True));
         let paste_link = seen::last_frame()
@@ -396,11 +419,43 @@ mod tests {
         assert_eq!(special.what, PasteWhat::Values);
         assert_eq!(special.operation, Operation::Multiply);
         assert!(special.transpose && !special.skip_blanks);
-        // The arrows go down the set past what is disabled: from Values
-        // to Formats, then to Validation.
-        vcx.simulate_keystrokes("alt-v down down");
+        // The arrows go down the set: from Values to Formats, then to
+        // Comments and Notes and to Validation.
+        vcx.simulate_keystrokes("alt-v down down down");
         vcx.run_until_parked();
         let special = wb.read_with(vcx, |wb, _| wb.paste_special.dialog.unwrap());
         assert_eq!(special.what, PasteWhat::Validation);
+    }
+
+    /// Paste Link is there for a copy of cells, with everything chosen.
+    #[gpui::test]
+    fn paste_link_writes_formulas_reading_the_copied_cells(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            let a1 = "A1".parse().unwrap();
+            wb.state.set_cell(a1, "5").unwrap();
+            wb.copy(false, cx);
+            wb.state.select("C3".parse().unwrap(), false);
+            wb.open_paste_special(window, cx);
+        });
+        vcx.run_until_parked();
+        let link = || {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == Role::Button && a.label == "Paste Link")
+                .unwrap()
+        };
+        assert!(!link().disabled);
+        vcx.simulate_keystrokes("alt-v");
+        vcx.run_until_parked();
+        assert!(link().disabled);
+        vcx.simulate_keystrokes("alt-a alt-l");
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert!(wb.paste_special.dialog.is_none());
+            let c3 = wb.state.input("C3".parse().unwrap());
+            assert_eq!(c3.as_deref(), Some("=$A$1"));
+        });
     }
 }

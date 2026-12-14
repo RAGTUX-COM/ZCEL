@@ -1,0 +1,204 @@
+//! The dialogs of everyday editing (Series and the ones that follow it)
+//! share one place in the window: one of them is open at a time, they
+//! have one focus handle and one text target, and each draws its own
+//! panel from its own file. One can open over another dialog, as Custom
+//! Lists does over Options and Sort, and gives that the keyboard back.
+
+use std::cell::Cell;
+
+use gpui::{Context, Div, FocusHandle, ScrollHandle, Stateful, Window, div, point, prelude::*, px};
+use zcel_core::TextBuffer;
+
+use super::text_input::TextTarget;
+use super::{
+    Confirm, LINE_H, MoveDown, MoveUp, Workbook, custom_lists, dialog, function_dialogs,
+    series_dialog, special_dialog,
+};
+
+/// The dialog that is open.
+pub(super) enum Form {
+    Series(series_dialog::SeriesDialog),
+    CustomLists(custom_lists::CustomListsDialog),
+    InsertFunction(function_dialogs::InsertFunctionDialog),
+    Arguments(Box<function_dialogs::ArgumentsDialog>),
+    Special(special_dialog::SpecialDialog),
+}
+
+pub(super) struct FormsUi {
+    pub(super) dialog: Option<Form>,
+    pub(super) focus: FocusHandle,
+    /// What had the keyboard before, when the dialog opened over another.
+    under: Option<FocusHandle>,
+    /// How far the dialog's text box of several lines is scrolled, and
+    /// the line its caret was on when it last moved.
+    pub(super) scroll: ScrollHandle,
+    caret_line: Cell<usize>,
+    /// The category Insert Function was left on.
+    pub(super) functions_listed: function_dialogs::Listed,
+}
+
+impl FormsUi {
+    pub(super) fn new(cx: &gpui::App) -> Self {
+        Self {
+            dialog: None,
+            focus: cx.focus_handle(),
+            under: None,
+            scroll: ScrollHandle::new(),
+            caret_line: Cell::new(0),
+            functions_listed: function_dialogs::Listed::default(),
+        }
+    }
+
+    /// The field typing goes to.
+    pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
+        match self.dialog.as_mut()? {
+            Form::Series(d) => d.buffer(),
+            Form::CustomLists(d) => d.buffer(),
+            Form::InsertFunction(d) => d.buffer(),
+            Form::Arguments(d) => d.buffer(),
+            Form::Special(_) => None,
+        }
+    }
+
+    pub(super) fn buffer_ref(&self) -> Option<&TextBuffer> {
+        match self.dialog.as_ref()? {
+            Form::Series(d) => d.buffer_ref(),
+            Form::CustomLists(d) => d.buffer_ref(),
+            Form::InsertFunction(d) => d.buffer_ref(),
+            Form::Arguments(d) => d.buffer_ref(),
+            Form::Special(_) => None,
+        }
+    }
+
+    /// Whether the field typing goes to holds several lines.
+    pub(super) fn lines_active(&self) -> bool {
+        match &self.dialog {
+            Some(Form::CustomLists(d)) => d.in_lines(),
+            _ => false,
+        }
+    }
+
+    /// Scrolls the text box of several lines, `shown` of which fit, to
+    /// `line`, when the caret has come to it since the last frame.
+    pub(super) fn show_line(&self, line: usize, shown: usize) {
+        if self.caret_line.replace(line) == line {
+            return;
+        }
+        let top = (-f32::from(self.scroll.offset().y) / LINE_H).ceil() as usize;
+        let first = top.clamp((line + 1).saturating_sub(shown), line);
+        if first != top {
+            self.scroll
+                .set_offset(point(px(0.), px(-(first as f32) * LINE_H)));
+        }
+    }
+}
+
+impl Workbook {
+    /// Opens `form`, unless another dialog has the window or the entry
+    /// in progress cannot be taken.
+    pub(super) fn open_form(&mut self, form: Form, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modal() || !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        self.show_form(form, None, window, cx);
+    }
+
+    /// Opens `form` over the dialog that has the keyboard, which has it
+    /// back when the form closes.
+    pub(super) fn open_form_over(
+        &mut self,
+        form: Form,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let under = window.focused(cx);
+        self.show_form(form, under, window, cx);
+    }
+
+    pub(super) fn show_form(
+        &mut self,
+        form: Form,
+        under: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forms.dialog = Some(form);
+        self.forms.under = under;
+        self.dialog_keys.enter_field();
+        window.focus(&self.forms.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.forms.dialog = None;
+        self.dialog_keys.enter_field();
+        let under = self.forms.under.take();
+        window.focus(under.as_ref().unwrap_or(&self.focus), cx);
+        cx.notify();
+    }
+
+    /// The frame of a form: the shared dialog panel with the forms' focus.
+    /// In a text box of several lines Enter breaks the line and Up and
+    /// Down go from line to line, before the form's own keys.
+    pub(super) fn form_panel(
+        &self,
+        title: &'static str,
+        width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        fn in_lines(
+            this: &mut Workbook,
+            cx: &mut Context<Workbook>,
+            f: impl FnOnce(&mut TextBuffer),
+        ) {
+            if this.forms.lines_active() && !this.dialog_keys.on_control() {
+                this.edit_text_of(TextTarget::Form, cx, f);
+            } else {
+                cx.propagate();
+            }
+        }
+        dialog::panel(title, width, self.bar_height() + 24., window, cx)
+            .key_context("FormDialog")
+            .track_focus(&self.forms.focus)
+            .on_action(
+                cx.listener(|this, _: &Confirm, _, cx| in_lines(this, cx, |b| b.insert("\n"))),
+            )
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                in_lines(this, cx, |b| {
+                    b.move_line(true, false);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                in_lines(this, cx, |b| {
+                    b.move_line(false, false);
+                });
+            }))
+    }
+
+    pub(super) fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let panel = match self.forms.dialog.as_ref()? {
+            Form::Series(d) => self.series_panel(d, window, cx),
+            Form::CustomLists(d) => self.custom_lists_panel(d, window, cx),
+            Form::InsertFunction(d) => self.insert_function_panel(d, window, cx),
+            Form::Arguments(d) => self.arguments_panel(d, window, cx),
+            Form::Special(d) => self.special_panel(d, window, cx),
+        };
+        let panel = self.text_keys(panel, TextTarget::Form, cx);
+        // Function Arguments leaves the grid in reach, for the cells
+        // pointed at; the rest of the window waits (`press_waits`).
+        if self.arguments_open() {
+            return Some(div().child(panel));
+        }
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(dialog::modal_backdrop(cx))
+                .child(panel),
+        )
+    }
+}

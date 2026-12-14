@@ -1,0 +1,157 @@
+# Cases for autosum.ps1: name | cells | selection | command
+# Cells are address=input, separated by spaces (inputs hold no spaces);
+# `table:RANGE` makes a table with headers, `hide:ROW` hides a row,
+# `filter:RANGE:FIELD:CRITERIA` filters a list.
+# The command is the ribbon's idMso: AutoSum, AutoSumAverage,
+# AutoSumCount, AutoSumMax, AutoSumMin. Whole columns are left out: Excel
+# then fills a million cells, which takes it minutes.
+above | B1=5 B2=6 B3=7 | B4 | AutoSum
+above-one | B3=7 | B4 | AutoSum
+left | A4=1 B4=2 C4=3 | D4 | AutoSum
+left-one | C4=3 | D4 | AutoSum
+both | B1=5 B2=6 B3=7 A4=1 | B4 | AutoSum
+both-one-above | D3=9 A4=1 B4=2 C4=3 | D4 | AutoSum
+both-one-above-two-left | D2=8 D3=9 B4=2 C4=3 | D4 | AutoSum
+none | | C5 | AutoSum
+gap-above | B1=5 B2=6 B4=7 B5=8 | B6 | AutoSum
+blank-above | B1=5 B2=6 B3=7 | B5 | AutoSum
+blank-above-two | B1=5 B2=6 B3=7 | B6 | AutoSum
+blank-above-left-number | B1=5 B2=6 A4=3 | B4 | AutoSum
+blank-above-left-far | B1=5 B2=6 A5=3 | C5 | AutoSum
+blank-left | A4=1 B4=2 | D4 | AutoSum
+blank-left-two | A4=1 B4=2 | E4 | AutoSum
+blank-both | B1=5 B2=6 A5=1 | C5 | AutoSum
+header-above | B1=Total B2=6 B3=7 | B4 | AutoSum
+text-above | B1=5 B2=x | B3 | AutoSum
+text-above-left | A3=1 A2=4 B1=5 B2=x | B3 | AutoSum
+text-between | B1=5 B2=x B3=7 | B4 | AutoSum
+text-left | A4=x B4=2 C4=3 | D4 | AutoSum
+text-directly-left | A4=1 B4=2 C4=x | D4 | AutoSum
+text-directly-left-above-far | D1=9 A4=1 B4=2 C4=x | D4 | AutoSum
+number-header | B1=2024 B2=6 B3=7 | B4 | AutoSum
+formula-above | B1=5 B2==B1*2 B3==B2+1 | B4 | AutoSum
+text-formula-above | B1=5 B2=="a"&"b" | B3 | AutoSum
+bool-above | B1=5 B2=TRUE | B3 | AutoSum
+error-above | B1=5 B2==1/0 | B3 | AutoSum
+date-above | B1=2024-01-05 B2=2024-01-06 | B3 | AutoSum
+text-number-above | B1=5 B2='7 | B3 | AutoSum
+subtotals | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5=4 B6==SUM(B4:B5) | B7 | AutoSum
+subtotal-then-numbers | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5=4 | B6 | AutoSum
+subtotal-directly | B1=1 B2=2 B3==SUM(B1:B2) | B4 | AutoSum
+subtotal-function | B1=1 B2=2 B3==SUBTOTAL(9,B1:B2) B4=3 B5==SUBTOTAL(9,B4:B4) | B6 | AutoSum
+subtotals-left | A3=1 B3=2 C3==SUM(A3:B3) D3=3 E3==SUM(D3:D3) | F3 | AutoSum
+subtotals-average | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5=4 B6==SUM(B4:B5) | B7 | AutoSumAverage
+average-formula-above | B1=1 B2=2 B3==AVERAGE(B1:B2) B4=3 B5==AVERAGE(B4:B4) | B6 | AutoSum
+average | B1=5 B2=6 B3=7 | B4 | AutoSumAverage
+count | B1=5 B2=6 B3=7 | B4 | AutoSumCount
+max | B1=5 B2=6 B3=7 | B4 | AutoSumMax
+min | A4=1 B4=2 C4=3 | D4 | AutoSumMin
+none-average | | C5 | AutoSumAverage
+first-row | B1=5 | B1 | AutoSum
+on-number | B1=5 B2=6 B3=7 | B3 | AutoSum
+on-formula | B1=5 B2=6 B3==SUM(B1:B2) | B3 | AutoSum
+on-formula-other | B1=5 B2=6 B3==B1+B2 | B3 | AutoSum
+hidden-row | B1=5 B2=6 B3=7 hide:2 | B4 | AutoSum
+in-table-below | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSum
+in-table-column | A1=H B1=N C1=T A2=a B2=1 C2=5 A3=b B3=2 C3=6 table:A1:C3 | C2:C3 | AutoSum
+range-with-blank-below | B1=5 B2=6 B3=7 | B1:B4 | AutoSum
+range-no-blank | B1=5 B2=6 B3=7 | B1:B3 | AutoSum
+range-no-blank-below-taken | B1=5 B2=6 B3=7 B4=9 | B1:B3 | AutoSum
+range-two-blank-below | B1=5 B2=6 B3=7 | B1:B5 | AutoSum
+block-no-blank | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:C2 | AutoSum
+block-blank-row | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:C3 | AutoSum
+block-blank-col | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D2 | AutoSum
+block-blank-both | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D3 | AutoSum
+block-blank-both-average | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D3 | AutoSumAverage
+row-no-blank | A1=1 B1=2 C1=3 | A1:C1 | AutoSum
+row-with-blank | A1=1 B1=2 C1=3 | A1:D1 | AutoSum
+blank-row-below | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A3:C3 | AutoSum
+blank-row-below-partial | A1=1 C1=3 A2=4 C2=6 | A3:C3 | AutoSum
+blank-col-right | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | D1:D2 | AutoSum
+blank-col-right-and-above | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 D1=7 | D2:D3 | AutoSum
+blank-block | A1=1 B1=2 A2=4 B2=5 | A3:B4 | AutoSum
+blank-block-nothing | | C3:D4 | AutoSum
+blank-row-nothing | | C3:E3 | AutoSum
+block-with-headers | A1=h B1=x C1=y A2=r B2=5 C2=6 A3=s B3=7 C3=8 | A1:D4 | AutoSum
+block-with-headers-inner | A1=h B1=x C1=y A2=r B2=5 C2=6 A3=s B3=7 C3=8 | B2:D4 | AutoSum
+block-inner-blank | A1=1 B1=2 A2=4 A3=7 B3=8 | A1:B4 | AutoSum
+block-last-row-partly-blank | A1=1 B1=2 A2=4 B2=5 A3=9 | A1:B3 | AutoSum
+block-last-col-partly-blank | A1=1 B1=2 C1=9 A2=4 B2=5 | A1:C2 | AutoSum
+col-top-blank | B2=5 B3=6 | B1:B3 | AutoSum
+col-all-blank-below-data | B1=5 B2=6 | B3:B4 | AutoSum
+range-subtotals | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B1:B6 | AutoSum
+blank-row-below-subtotals | A1=1 A2=2 A3==SUM(A1:A2) A4=3 A5==SUM(A4:A4) B1=1 B2=2 B3=3 B4=4 B5=5 | A6:B6 | AutoSum
+neither-adjacent | C1=5 A5=1 | C5 | AutoSum
+neither-adjacent-left-only | A5=1 | C5 | AutoSum
+bool-above-left-number | B1=5 B2=TRUE A3=1 | B3 | AutoSum
+bool-above-far | B1=5 B2=TRUE | B4 | AutoSum
+bool-between | B1=5 B2=TRUE B3=7 | B4 | AutoSum
+error-between | B1=5 B2==1/0 B3=7 | B4 | AutoSum
+date-above-number | B1=5 B2=2024-01-06 | B3 | AutoSum
+date-between | B1=5 B2=2024-01-06 B3=7 | B4 | AutoSum
+date-then-left | A3=1 B2=2024-01-06 | B3 | AutoSum
+percent-above | B1=50% B2=60% | B3 | AutoSum
+currency-above | B1=$5 B2=$6 | B3 | AutoSum
+time-above | B1=1:30 B2=2:30 | B3 | AutoSum
+subtotal-times | B1=1 B2=2 B3==SUM(B1:B2)*1 B4=3 B5==SUM(B4:B4)*1 | B6 | AutoSum
+subtotal-list | B1=1 B2=2 B3==SUM(B1,B2) B4=3 B5==SUM(B4) | B6 | AutoSum
+subtotal-plus | B1=1 B2=2 B3==B1+B2 B4=3 B5==B4+0 | B6 | AutoSum
+subtotal-average-kind | B1=1 B2=2 B3==SUBTOTAL(1,B1:B2) B4=3 B5==SUBTOTAL(1,B4:B4) | B6 | AutoSum
+subtotal-leading-plus | B1=1 B2=2 B3==+SUM(B1:B2) B4=3 B5==+SUM(B4:B4) | B6 | AutoSum
+subtotal-sumif | B1=1 B2=2 B3==SUMIF(B1:B2,">0") B4=3 B5==SUMIF(B4:B4,">0") | B6 | AutoSum
+subtotal-sumproduct | B1=1 B2=2 B3==SUMPRODUCT(B1:B2) B4=3 B5==SUMPRODUCT(B4:B4) | B6 | AutoSum
+subtotal-sum-plus-sum | B1=1 B2=2 B3==SUM(B1:B2)+SUM(B1:B2) B4=3 B5==SUM(B4:B4)+SUM(B4:B4) | B6 | AutoSum
+subtotal-nested | B1=1 B2=2 B3==ROUND(SUM(B1:B2),0) B4=3 B5==ROUND(SUM(B4:B4),0) | B6 | AutoSum
+subtotal-first-then-text | B1=1 B2==SUM(B1:B1) B3=x B4=3 B5==SUM(B4:B4) | B6 | AutoSum
+subtotal-first-then-blank | B1=1 B2==SUM(B1:B1) B4=3 B5==SUM(B4:B4) | B6 | AutoSum
+subtotal-first-skipping-blank | B1=1 B2==SUM(B1:B1) B3=3 B4==SUM(B3:B3) | B6 | AutoSum
+subtotal-mixed-first | B1=1 B2==SUM(B1:B1) B3=3 B4==B3*2 B5==SUM(B3:B4) | B6 | AutoSum
+subtotals-count | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B6 | AutoSumCount
+subtotals-max | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B6 | AutoSumMax
+range-subtotal-middle | B1=1 B2==SUM(B1:B1) B3=3 | B1:B4 | AutoSum
+range-subtotal-middle-no-blank | B1=1 B2==SUM(B1:B1) B3=3 | B1:B3 | AutoSum
+range-subtotals-average | B1=1 B2=2 B3==SUM(B1:B2) B4=3 B5==SUM(B4:B4) | B1:B6 | AutoSumAverage
+row-subtotals | A1=1 B1==SUM(A1:A1) C1=3 D1==SUM(C1:C1) | A1:E1 | AutoSum
+header-row-only | A1=x B1=y A2=1 B2=2 | A1:B2 | AutoSum
+header-col-only | A1=x B1=1 C1=2 A2=y B2=3 C2=4 | A1:C2 | AutoSum
+header-row-mixed | A1=x B1=2024 A2=1 B2=2 | A1:B2 | AutoSum
+header-two-rows | A1=x B1=y A2=z B2=w A3=1 B3=2 A4=3 B4=4 | A1:B4 | AutoSum
+leading-blank-row | A2=1 B2=2 A3=3 B3=4 | A1:B3 | AutoSum
+leading-blank-col | B1=1 C1=2 B2=3 C2=4 | A1:C2 | AutoSum
+leading-blank-and-text | A2=x B2=y A3=1 B3=2 | A1:B3 | AutoSum
+text-middle-row | A1=1 B1=2 A2=x B2=y A3=3 B3=4 | A1:B3 | AutoSum
+text-last-row | A1=1 A2=2 A3=x | A1:A3 | AutoSum
+text-only | A1=x A2=y | A1:A2 | AutoSum
+text-only-row | A1=x B1=y | A1:B1 | AutoSum
+header-column-one | B1=h B2=1 B3=2 | B1:B3 | AutoSum
+header-column-one-blank | B1=h B2=1 B3=2 | B1:B4 | AutoSum
+header-row-one | A1=h B1=1 C1=2 | A1:C1 | AutoSum
+row-right-taken | A1=1 B1=2 C1=3 D1=9 | A1:C1 | AutoSum
+row-two-blank | A1=1 B1=2 | A1:D1 | AutoSum
+blank-row-guess-left | A1=1 B1=2 | C1:D1 | AutoSum
+blank-col-guess-above | A1=1 A2=2 | A3:A5 | AutoSum
+blank-block-left | A1=1 A2=2 | B1:C2 | AutoSum
+blank-block-rows-above | A1=1 B1=2 | A2:B3 | AutoSum
+partly-blank-row | A1=1 A2=2 A3=5 B1=3 B2=4 | A3:C3 | AutoSum
+block-far-blank-row | A1=1 B1=2 A2=3 B2=4 | A1:B4 | AutoSum
+block-both-blank-two | A1=1 B1=2 A2=3 B2=4 | A1:D4 | AutoSum
+block-bottom-right-taken | A1=1 B1=2 A2=3 B2=4 A3=9 | A1:B2 | AutoSum
+block-count | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 | A1:D3 | AutoSumCount
+block-dates | A1=2024-01-05 B1=2 A2=2024-01-06 B2=4 | A1:B2 | AutoSum
+block-bool | A1=TRUE B1=2 A2=FALSE B2=4 | A1:B2 | AutoSum
+block-in-data | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 A3=7 B3=8 C3=9 | A1:B2 | AutoSum
+single-in-data | A1=1 B1=2 C1=3 A2=4 B2=5 C2=6 A3=7 B3=8 C3=9 | B2 | AutoSum
+table-below-text | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | A4 | AutoSum
+table-below-average | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumAverage
+table-below-count | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumCount
+table-below-max | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumMax
+table-below-min | A1=H B1=N A2=a B2=1 A3=b B3=2 table:A1:B3 | B4 | AutoSumMin
+table-below-row | A1=H B1=N C1=M A2=a B2=1 C2=5 A3=b B3=2 C3=6 table:A1:C3 | B4:C4 | AutoSum
+filtered | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>1 | A5 | AutoSum
+filtered-average | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>1 | A5 | AutoSumAverage
+filtered-range | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>1 | A2:A5 | AutoSum
+filter-all-shown | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>0 | A5 | AutoSum
+filter-on-nothing-hidden | A1=h A2=1 A3=2 A4=3 filter:A1:A4:1:>0 | A5 | AutoSumAverage
+filter-range-blank-below | A1=h B1=k A2=1 B2=5 A3=2 B3=6 A4=3 B4=7 filter:A1:B4:1:>1 | A5:B5 | AutoSum
+filter-beside | A1=h B1=k A2=1 B2=5 A3=2 B3=6 filter:A1:B3:1:>0 | C2 | AutoSum
+hidden-rows-range | B1=5 B2=6 B3=7 hide:2 | B1:B4 | AutoSum

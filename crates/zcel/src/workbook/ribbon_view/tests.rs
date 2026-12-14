@@ -132,14 +132,18 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     assert_eq!(find(Role::Button, "Increase Decimal").toggled, None);
     // A toggle zcel lacks still reads as one, off.
     assert_eq!(
-        find(Role::Button, "Format Painter").toggled,
+        find(Role::Button, "Top Align").toggled,
         Some(Toggled::False)
     );
 
     // A command zcel lacks is there, disabled, and says why.
+    let lacking = find(Role::Button, "Top Align");
+    assert!(lacking.disabled);
+    assert_eq!(lacking.description.as_deref(), Some(MISSING));
+    // The Format Painter is a toggle that runs.
     let painter = find(Role::Button, "Format Painter");
-    assert!(painter.disabled);
-    assert_eq!(painter.description.as_deref(), Some(MISSING));
+    assert!(!painter.disabled);
+    assert_eq!(painter.toggled, Some(Toggled::False));
 
     // A combo box reads its value; a cell in the workbook's own font
     // reads the font's name.
@@ -757,14 +761,14 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
     }
     assert!(!shown.contains(&"F"), "the tabs' badges are gone");
     // A command zcel lacks has its badge, dimmed.
-    let painter = wb.update_in(vcx, |wb, window, cx| {
+    let lacking = wb.update_in(vcx, |wb, window, cx| {
         wb.key_tip_badges(window, cx)
             .into_iter()
-            .find(|(keys, _, _)| *keys == "FP")
+            .find(|(keys, _, _)| *keys == "FO")
     });
     assert_eq!(
-        painter,
-        Some(("FP", Item::Control("home.clipboard.format_painter"), false))
+        lacking,
+        Some(("FO", Item::Launcher("home.clipboard"), false))
     );
 
     // F narrows to the KeyTips that begin with it; Escape brings the
@@ -774,7 +778,7 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
     assert!(shown.iter().all(|keys| keys.starts_with('F')), "{shown:?}");
     assert!(shown.len() > 3);
     // The keys of a disabled command do nothing.
-    vcx.simulate_keystrokes("p");
+    vcx.simulate_keystrokes("o");
     assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
     vcx.simulate_keystrokes("f escape");
     assert!(badges(&wb, vcx).contains(&"V"));

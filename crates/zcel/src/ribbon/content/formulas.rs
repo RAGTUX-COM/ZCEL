@@ -1,7 +1,34 @@
-//! The Formulas tab. Left out: Function Library (zcel has no Insert
-//! Function dialog or function menus yet) and Python (Microsoft's cloud).
+//! The Formulas tab. Left out: Python (Microsoft's cloud).
+
+use zcel_core::formula::Category;
 
 use super::*;
+
+/// The More Functions menu: the categories without a button of their own.
+fn more_functions(_: &Facts) -> Vec<MenuItem> {
+    let mut items: Vec<MenuItem> = [
+        Category::Statistical,
+        Category::Engineering,
+        Category::Information,
+        Category::Compatibility,
+        Category::Web,
+    ]
+    .into_iter()
+    .map(|c| {
+        MenuItem::submenu(gpui::Menu {
+            name: c.label().into(),
+            items: ra::function_menu(c),
+            disabled: false,
+        })
+    })
+    .collect();
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action(
+        "Insert Function\u{2026}",
+        ra::InsertFunction,
+    ));
+    items
+}
 
 pub const FORMULAS: Tab = Tab {
     id: "formulas",
@@ -10,6 +37,136 @@ pub const FORMULAS: Tab = Tab {
     context: None,
     steps: steps::FORMULAS,
     groups: &[
+        Group {
+            id: "formulas.function_library",
+            label: "Function Library",
+            keytip: "ZL",
+            icon: zcel("fx"),
+            controls: &[
+                button(
+                    "formulas.function_library.insert_function",
+                    "Insert Function...",
+                    "F",
+                    zcel("fx"),
+                    act!(ra::InsertFunction),
+                )
+                .with(st::always)
+                .says("Find a function and fill in its arguments."),
+                split(
+                    "formulas.function_library.autosum",
+                    "AutoSum",
+                    "U",
+                    fluent("autosum"),
+                    act!(ra::AutoSum),
+                    |_| ra::autosum_menu(),
+                )
+                .says("Add up the numbers above or beside the cell; the list has Average, Count, Max and Min."),
+                dropdown(
+                    "formulas.function_library.recently_used",
+                    "Recently Used",
+                    "R",
+                    fluent("book"),
+                    |_| ra::recent_functions_menu(),
+                )
+                .with(st::always)
+                .says("Choose from the functions used last."),
+                dropdown(
+                    "formulas.function_library.financial",
+                    "Financial",
+                    "I1",
+                    fluent("money"),
+                    |_| ra::function_menu(Category::Financial),
+                )
+                .with(st::always)
+                .says("Put in a function for loans, investments or depreciation."),
+                dropdown(
+                    "formulas.function_library.logical",
+                    "Logical",
+                    "L",
+                    fluent("book"),
+                    |_| ra::function_menu(Category::Logical),
+                )
+                .with(st::always)
+                .says("Put in a function that decides between values."),
+                dropdown(
+                    "formulas.function_library.text",
+                    "Text",
+                    "T",
+                    fluent("book"),
+                    |_| ra::function_menu(Category::Text),
+                )
+                .with(st::always)
+                .says("Put in a function that works on text."),
+                dropdown(
+                    "formulas.function_library.date_time",
+                    "Date & Time",
+                    "E",
+                    fluent("calendar_clock"),
+                    |_| ra::function_menu(Category::DateTime),
+                )
+                .with(st::always)
+                .says("Put in a function that works on dates or times."),
+                dropdown(
+                    "formulas.function_library.lookup_reference",
+                    "Lookup & Reference",
+                    "O",
+                    fluent("book_search"),
+                    |_| ra::function_menu(Category::LookupReference),
+                )
+                .with(st::always)
+                .says("Put in a function that looks values up or works on references."),
+                dropdown(
+                    "formulas.function_library.math_trig",
+                    "Math & Trig",
+                    "G",
+                    fluent("math_symbols"),
+                    |_| ra::function_menu(Category::MathTrig),
+                )
+                .with(st::always)
+                .says("Put in a function of arithmetic or trigonometry."),
+                dropdown(
+                    "formulas.function_library.more_functions",
+                    "More Functions",
+                    "Q",
+                    fluent("book_open"),
+                    more_functions,
+                )
+                .with(st::always)
+                .says("Statistical, engineering, information, compatibility and web functions."),
+            ],
+            launcher: None,
+            templates: &[
+                Template(&[
+                    Large("insert_function"),
+                    Large("autosum"),
+                    Large("recently_used"),
+                    Large("financial"),
+                    Large("logical"),
+                    Large("text"),
+                    Large("date_time"),
+                    Large("lookup_reference"),
+                    Large("math_trig"),
+                    Large("more_functions"),
+                ]),
+                Template(&[
+                    Large("insert_function"),
+                    Stack(
+                        3,
+                        &[
+                            Lab("autosum"),
+                            Lab("recently_used"),
+                            Lab("financial"),
+                            Lab("logical"),
+                            Lab("text"),
+                            Lab("date_time"),
+                            Lab("lookup_reference"),
+                            Lab("math_trig"),
+                            Lab("more_functions"),
+                        ],
+                    ),
+                ]),
+            ],
+        },
         Group {
             id: "formulas.defined_names",
             label: "Defined Names",

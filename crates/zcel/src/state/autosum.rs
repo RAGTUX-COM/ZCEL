@@ -1,0 +1,217 @@
+//! AutoSum on the grid: what [`zcel_core::autosum`] works out from the
+//! selection is either proposed in the active cell's entry, with its
+//! range pointed at so the arrows and the mouse change it and Enter
+//! takes it, or written at once as one undoable step.
+
+use zcel_core::CellRange;
+use zcel_core::autosum::{AutoSum, AutoSumFunction, auto_sum};
+
+use super::{EditKind, Editor, GridState, Point, protection};
+
+impl GridState {
+    /// AutoSum with `function` on the selection (Alt+=, and the AutoSum
+    /// button's list). While a cell is being edited it does nothing but
+    /// propose over the entry, as in Excel.
+    pub fn auto_sum(&mut self, function: AutoSumFunction) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let selection = if self.selection_is_cell() {
+            CellRange::single(self.active)
+        } else {
+            self.selection()
+        };
+        match auto_sum(&self.book, self.sheet, selection, self.active, function) {
+            AutoSum::Propose {
+                at,
+                formula,
+                arguments,
+                range,
+            } => {
+                if at != self.active {
+                    self.active = at;
+                }
+                if self.refuse_entry(protection::AfterUnlock::Type(formula.clone())) {
+                    return Ok(());
+                }
+                let text = self.formula_locale.localize_input(&formula).into_owned();
+                // The arguments keep their place from the end, whatever
+                // the function is called in the formula language.
+                let end = text.len() - (formula.len() - arguments.end);
+                let start = end - arguments.len();
+                let mut editor = Editor::new(&text, EditKind::Enter, (self.sheet, at));
+                editor.buffer.select(start..end);
+                editor.point = range.map(|r| Point {
+                    start,
+                    end,
+                    anchor: r.start,
+                    extent: r.end,
+                    sheet: self.sheet,
+                });
+                self.editor = Some(editor);
+                self.scroll_into_view(at);
+                Ok(())
+            }
+            AutoSum::Write { cells, selection } => {
+                let sheet = self.sheet;
+                self.apply(
+                    cells
+                        .into_iter()
+                        .map(|(at, formula)| (sheet, at, formula))
+                        .collect(),
+                );
+                // The active cell stays, as far as the selection still
+                // holds it.
+                let active = if selection.contains(self.active) {
+                    self.active
+                } else {
+                    selection.start
+                };
+                self.anchor = selection.start;
+                self.extent = selection.end;
+                self.active = active;
+                Ok(())
+            }
+            AutoSum::Total {
+                table,
+                column,
+                function,
+            } => self.total_table_column(&table, column, function),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::{Book, CellRef, Direction};
+
+    use super::*;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state(cells: &[(&str, &str)]) -> GridState {
+        let mut s = GridState::new(Book::new());
+        for (cell, input) in cells {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s
+    }
+
+    fn select(s: &mut GridState, range: &str) {
+        let (a, b) = range.split_once(':').unwrap_or((range, range));
+        s.select(at(a), false);
+        s.select(at(b), true);
+    }
+
+    fn input(s: &GridState, cell: &str) -> String {
+        s.input(at(cell)).unwrap_or_default().into_owned()
+    }
+
+    #[test]
+    fn one_cell_is_proposed_a_sum_with_its_range_pointed_at() {
+        let mut s = state(&[("B1", "5"), ("B2", "6"), ("B3", "7")]);
+        select(&mut s, "B4");
+        s.auto_sum(AutoSumFunction::Sum).unwrap();
+        let e = s.editor().unwrap();
+        assert_eq!(e.buffer.text(), "=SUM(B1:B3)");
+        assert_eq!(e.buffer.selected_text(), "B1:B3");
+        assert_eq!(s.mode_label(), "Point");
+        assert_eq!(s.point_range().unwrap().to_string(), "B1:B3");
+        // Nothing is written until the entry is confirmed.
+        assert_eq!(input(&s, "B4"), "");
+        s.confirm(true);
+        assert_eq!(input(&s, "B4"), "=SUM(B1:B3)");
+        assert_eq!(s.value(at("B4")), Some(&zcel_core::CellValue::Number(18.)));
+        s.undo();
+        assert_eq!(input(&s, "B4"), "");
+    }
+
+    #[test]
+    fn the_arrows_point_the_proposed_range_elsewhere_and_escape_drops_it() {
+        let mut s = state(&[("B1", "5"), ("B2", "6"), ("A3", "1")]);
+        select(&mut s, "B3");
+        s.auto_sum(AutoSumFunction::Average).unwrap();
+        assert_eq!(s.editor().unwrap().buffer.text(), "=AVERAGE(B1:B2)");
+        s.arrow(Direction::Left, false);
+        assert_eq!(s.editor().unwrap().buffer.text(), "=AVERAGE(A2)");
+        s.cancel();
+        assert!(s.editor().is_none());
+        assert_eq!(input(&s, "B3"), "");
+    }
+
+    #[test]
+    fn typing_replaces_the_proposed_range() {
+        let mut s = state(&[("B1", "5")]);
+        select(&mut s, "B2");
+        s.auto_sum(AutoSumFunction::Max).unwrap();
+        s.type_text("A1:A9");
+        assert_eq!(s.editor().unwrap().buffer.text(), "=MAX(A1:A9)");
+    }
+
+    #[test]
+    fn nothing_to_add_up_leaves_the_caret_between_the_parentheses() {
+        let mut s = state(&[]);
+        select(&mut s, "C5");
+        s.auto_sum(AutoSumFunction::Count).unwrap();
+        let e = s.editor().unwrap();
+        assert_eq!(e.buffer.text(), "=COUNT()");
+        assert_eq!(e.buffer.cursor(), "=COUNT(".len());
+        assert_eq!(s.mode_label(), "Enter");
+    }
+
+    #[test]
+    fn several_cells_get_their_totals_at_once_as_one_step() {
+        let mut s = state(&[("A1", "1"), ("B1", "2"), ("A2", "3"), ("B2", "4")]);
+        select(&mut s, "A1:C3");
+        s.auto_sum(AutoSumFunction::Sum).unwrap();
+        assert!(s.editor().is_none());
+        assert_eq!(input(&s, "C1"), "=SUM(A1:B1)");
+        assert_eq!(input(&s, "C2"), "=SUM(A2:B2)");
+        assert_eq!(input(&s, "A3"), "=SUM(A1:A2)");
+        assert_eq!(input(&s, "B3"), "=SUM(B1:B2)");
+        assert_eq!(input(&s, "C3"), "=SUM(A3:B3)");
+        assert_eq!(s.value(at("C3")), Some(&zcel_core::CellValue::Number(10.)));
+        s.undo();
+        for cell in ["C1", "C2", "A3", "B3", "C3"] {
+            assert_eq!(input(&s, cell), "", "{cell}");
+        }
+    }
+
+    #[test]
+    fn a_full_selection_grows_by_the_row_of_totals() {
+        let mut s = state(&[("B1", "5"), ("B2", "6"), ("B3", "7")]);
+        select(&mut s, "B1:B3");
+        s.auto_sum(AutoSumFunction::Sum).unwrap();
+        assert_eq!(input(&s, "B4"), "=SUM(B1:B3)");
+        assert_eq!(s.selection().to_string(), "B1:B4");
+        assert_eq!(s.active(), at("B1"));
+    }
+
+    #[test]
+    fn under_a_table_the_totals_row_is_turned_on() {
+        let mut s = state(&[
+            ("A1", "Item"),
+            ("B1", "Cost"),
+            ("A2", "a"),
+            ("B2", "1"),
+            ("A3", "b"),
+            ("B3", "2"),
+        ]);
+        select(&mut s, "A1:B3");
+        s.insert_table(s.selection(), true).unwrap();
+        let name = s.book.tables()[0].name.clone();
+        select(&mut s, "B4");
+        s.auto_sum(AutoSumFunction::Average).unwrap();
+        let t = s.book.table_named(&name).unwrap();
+        assert_eq!(t.totals_rows, 1);
+        assert_eq!(t.range.to_string(), "A1:B4");
+        assert_eq!(input(&s, "A4"), "Total");
+        assert_eq!(input(&s, "B4"), "=SUBTOTAL(101,[Cost])");
+        assert_eq!(s.active(), at("B4"));
+        s.undo();
+        assert_eq!(s.book.table_named(&name).unwrap().totals_rows, 0);
+        assert_eq!(input(&s, "B4"), "");
+    }
+}

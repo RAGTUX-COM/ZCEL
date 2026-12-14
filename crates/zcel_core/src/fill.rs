@@ -101,6 +101,9 @@ enum Trend {
         time: f64,
         step: i64,
     },
+    /// Numbers worked out elsewhere (Fill > Series), by position from
+    /// the source cell; nothing past them.
+    Values(Vec<f64>),
     /// `prefix` and `n + b·x`.
     Count {
         prefix: String,
@@ -274,6 +277,23 @@ impl Series {
         }
     }
 
+    /// One source cell continued with `values`, which start at the
+    /// source cell itself: the cell `n` steps on gets `values[n]`, and
+    /// the cells past the last of them nothing.
+    pub fn values(seed: Seed, values: Vec<f64>) -> Self {
+        Self {
+            seeds: vec![seed],
+            runs: vec![Run {
+                start: 0,
+                len: 1,
+                trend: Trend::Values(values),
+            }],
+            run_of: vec![0],
+            system: DateSystem::From1900,
+            lists: Vec::new(),
+        }
+    }
+
     /// The cell `pos` steps from the first source cell (negative for cells
     /// before it), and the index of the source cell it repeats.
     ///
@@ -291,6 +311,10 @@ impl Series {
                 _ => Filled::Copy,
             },
             Trend::Linear { a, b } => Filled::Number(round(a + b * x)),
+            Trend::Values(values) => match usize::try_from(pos).ok().and_then(|i| values.get(i)) {
+                Some(n) => Filled::Number(*n),
+                None => Filled::Empty,
+            },
             Trend::List {
                 list,
                 start,

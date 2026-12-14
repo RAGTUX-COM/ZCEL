@@ -7,11 +7,14 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use zcel_core::formula::{move_references, shift_references};
+use zcel_core::formula::{
+    move_references, quote_sheet_name, shift_references, transpose_references,
+};
+use zcel_core::paint::{CopiedFormats, PaintConditional, PaintOptions, painted_range};
+use zcel_core::print::absolute_range;
 use zcel_core::{
-    CellInput, CellRange, CellRef, CellStyle, CellValue, Hyperlink, KeptFormula, MAX_COLS,
-    MAX_ROWS, MergeError, Note, NumberFormat, SheetId, SparklineGroup, StylePatch, ValidationRule,
-    delimited,
+    CellError, CellInput, CellRange, CellRef, CellValue, Hyperlink, KeptFormula, MAX_COLS,
+    MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
 };
 
 use super::drawings::DrawingStep;
@@ -19,7 +22,7 @@ use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
 use super::validation::ValidationStep;
-use super::{Change, GridState, MAX_TILED_EDITS, SizeStep};
+use super::{Change, FormatStep, GridState, MAX_TILED_EDITS, SizeStep};
 
 /// Copied or cut cells, kept so pastes can carry formulas, styles and
 /// the rest, not just text.
@@ -35,10 +38,9 @@ pub struct Clip {
     pub(super) cells: Vec<(CellRef, String)>,
     /// The cells' computed values typed back as inputs, for Paste Values.
     pub(super) values: Vec<(CellRef, String)>,
-    /// Cells with a style of their own, and that style.
-    pub(super) styles: Vec<(CellRef, CellStyle)>,
-    /// Cells with a number format of their own, and that format.
-    pub(super) formats: Vec<(CellRef, NumberFormat)>,
+    /// The styles, number formats, merged cells and conditional formats
+    /// of the source; text from elsewhere has none.
+    pub(super) formats: Option<CopiedFormats>,
     /// The source columns' widths, as set.
     pub(super) col_widths: Vec<(u32, Option<f32>)>,
     /// Merged ranges inside the source.
@@ -46,6 +48,8 @@ pub struct Clip {
     /// Paste inputs as-is: true for cuts (which move) and external text.
     pub(super) verbatim: bool,
     pub(super) cut: bool,
+    /// Rows and columns are changed over ([`Clip::transposed`]).
+    turned: bool,
     /// A cut's references move with its cells: those elsewhere reading
     /// them, and those among them reading each other.
     pub(super) follow: bool,
@@ -96,11 +100,11 @@ impl Clip {
             source: CellRange::new(CellRef::new(0, 0), end),
             values: cells.clone(),
             cells,
-            styles: Vec::new(),
-            formats: Vec::new(),
+            formats: None,
             col_widths: Vec::new(),
             merges: Vec::new(),
             verbatim: true,
+            turned: false,
             cut: false,
             follow: true,
             text: text.to_owned(),
@@ -119,6 +123,17 @@ impl Clip {
         &self.text
     }
 
+    /// Whether cells can be linked to these: a copy made in this book.
+    pub fn links(&self) -> bool {
+        self.sheet.is_some() && !self.cut
+    }
+
+    /// Whether the copied cells have conditional formats.
+    pub fn has_conditional(&self) -> bool {
+        let formats = self.formats.as_ref();
+        formats.is_some_and(CopiedFormats::has_conditional)
+    }
+
     /// This copy as another window sees it: its sheet and cut mean
     /// nothing there, so it pastes as a copy of cells from elsewhere.
     pub fn foreign(mut self) -> Self {
@@ -134,12 +149,7 @@ impl Clip {
     /// The copy with rows and columns swapped.
     fn transposed(&self) -> Self {
         let origin = self.source.start;
-        let flip = |at: CellRef| {
-            CellRef::new(
-                origin.row + (at.col - origin.col),
-                origin.col + (at.row - origin.row),
-            )
-        };
+        let flip = |at: CellRef| at.transposed(origin);
         let flip_all = |v: &[(CellRef, String)]| -> Vec<(CellRef, String)> {
             v.iter().map(|(at, s)| (flip(*at), s.clone())).collect()
         };
@@ -149,12 +159,7 @@ impl Clip {
             source: CellRange::new(origin, flip(self.source.end)),
             cells: flip_all(&self.cells),
             values: flip_all(&self.values),
-            styles: self.styles.iter().map(|(at, s)| (flip(*at), *s)).collect(),
-            formats: self
-                .formats
-                .iter()
-                .map(|(at, f)| (flip(*at), f.clone()))
-                .collect(),
+            formats: self.formats.as_ref().map(CopiedFormats::transposed),
             col_widths: Vec::new(),
             merges: self
                 .merges
@@ -165,8 +170,12 @@ impl Clip {
             cut: false,
             follow: true,
             text: self.text.clone(),
-            // Rules do not turn with the cells.
-            validations: Vec::new(),
+            validations: self
+                .validations
+                .iter()
+                .map(|v| v.clone().transposed(origin))
+                .collect(),
+            turned: !self.turned,
             rich: self
                 .rich
                 .iter()
@@ -206,47 +215,66 @@ pub enum PasteWhat {
     ValuesAndFormats,
     Validation,
     ColumnWidths,
+    /// Comments and Notes.
+    Notes,
+    /// All using Source theme: a copy within a book has its theme, so
+    /// this pastes what All does.
+    SourceTheme,
+    ExceptBorders,
+    /// All merging conditional formats.
+    MergeConditional,
 }
 
 impl PasteWhat {
-    fn inputs(self) -> bool {
+    /// Everything the cells have, but for what the kind says.
+    fn everything(self) -> bool {
         matches!(
             self,
-            Self::All
-                | Self::Formulas
-                | Self::Values
-                | Self::FormulasAndFormats
-                | Self::ValuesAndFormats
+            Self::All | Self::SourceTheme | Self::ExceptBorders | Self::MergeConditional
         )
+    }
+
+    fn inputs(self) -> bool {
+        self.everything()
+            || matches!(
+                self,
+                Self::Formulas | Self::Values | Self::FormulasAndFormats | Self::ValuesAndFormats
+            )
     }
 
     fn values(self) -> bool {
         matches!(self, Self::Values | Self::ValuesAndFormats)
     }
 
-    fn styles(self) -> bool {
-        matches!(self, Self::All | Self::Formats)
-    }
-
-    fn number_formats(self) -> bool {
-        matches!(
-            self,
-            Self::All | Self::Formats | Self::FormulasAndFormats | Self::ValuesAndFormats
-        )
+    /// What is painted of the copied formats, if anything is. A cut
+    /// leaves the conditional formats where they are.
+    fn paints(self, cut: bool) -> Option<PaintOptions> {
+        let numbers = matches!(self, Self::FormulasAndFormats | Self::ValuesAndFormats);
+        (self.everything() || numbers).then_some(PaintOptions {
+            styles: !numbers,
+            borders: self != Self::ExceptBorders,
+            // Pasted with the inputs (`GridState::pasted_merges`).
+            merges: false,
+            conditional: match self {
+                _ if cut || numbers => PaintConditional::Leave,
+                Self::MergeConditional => PaintConditional::Merge,
+                _ => PaintConditional::Replace,
+            },
+        })
     }
 
     fn validation(self) -> bool {
-        matches!(self, Self::All | Self::Validation)
+        self.everything() || self == Self::Validation
     }
 
     fn merges(self) -> bool {
-        matches!(self, Self::All)
+        self.everything()
     }
 
     /// Notes, sparklines and hyperlinks come only with everything, as in
     /// Excel.
     fn objects(self) -> bool {
-        matches!(self, Self::All)
+        self.everything()
     }
 }
 
@@ -295,6 +323,22 @@ pub struct PasteSpecial {
 }
 
 impl PasteSpecial {
+    /// Whether the operation goes with what is pasted: there are values.
+    pub fn operates(&self) -> bool {
+        self.what.inputs()
+    }
+
+    /// Whether Paste Link goes with these choices: a link brings what the
+    /// cells show, so there is nothing else to choose.
+    pub fn links(&self) -> bool {
+        matches!(self.what, PasteWhat::All | PasteWhat::ExceptBorders)
+            && *self
+                == Self {
+                    what: self.what,
+                    ..Self::default()
+                }
+    }
+
     pub fn values() -> Self {
         Self {
             what: PasteWhat::Values,
@@ -331,26 +375,6 @@ fn value_as_input(value: &CellValue) -> String {
             }
         }
     }
-}
-
-/// Runs of cells along a row that share a value, as ranges: pasted
-/// styles are laid down a run at a time rather than a cell at a time.
-fn runs<T: PartialEq + Clone>(cells: &[(CellRef, T)]) -> Vec<(CellRange, T)> {
-    let mut out: Vec<(CellRange, T)> = Vec::new();
-    let mut sorted: Vec<&(CellRef, T)> = cells.iter().collect();
-    sorted.sort_by_key(|(at, _)| (at.row, at.col));
-    for (at, value) in sorted {
-        if let Some((range, last)) = out.last_mut()
-            && range.end.row == at.row
-            && range.end.col + 1 == at.col
-            && last == value
-        {
-            range.end = *at;
-            continue;
-        }
-        out.push((CellRange::single(*at), value.clone()));
-    }
-    out
 }
 
 impl GridState {
@@ -424,24 +448,6 @@ impl GridState {
                 (*at, value)
             })
             .collect();
-        // Styles and formats within the same bounds as the text, so a
-        // whole styled column copies in reasonable time.
-        let styled = CellRange::new(source.start, CellRef::new(last_row, last_col));
-        let (mut styles, mut formats) = (Vec::new(), Vec::new());
-        if u64::from(styled.rows()) * u64::from(styled.cols()) <= MAX_TILED_EDITS {
-            for row in styled.start.row..=styled.end.row {
-                for col in styled.start.col..=styled.end.col {
-                    let at = CellRef::new(row, col);
-                    let style = book.style_at(sheet, at);
-                    if !style.is_default() {
-                        styles.push((at, style));
-                    }
-                    if let Some(format) = book.format_at(sheet, at) {
-                        formats.push((at, format.clone()));
-                    }
-                }
-            }
-        }
         let col_widths = (source.start.col..=last_col)
             .map(|col| (col, book.col_width(sheet, col)))
             .collect();
@@ -460,11 +466,11 @@ impl GridState {
             source,
             cells,
             values,
-            styles,
-            formats,
+            formats: Some(book.copied_formats(sheet, source)),
             col_widths,
             merges,
             verbatim: cut,
+            turned: false,
             cut,
             follow: true,
             text: text.clone(),
@@ -629,33 +635,18 @@ impl GridState {
             self.paste_col_widths(&clip);
             return Ok(None);
         }
+        if special.what == PasteWhat::Formats {
+            self.paste_formats(&clip)?;
+            return Ok(None);
+        }
+        if special.what == PasteWhat::Notes {
+            self.paste_notes(&clip, special.skip_blanks);
+            return Ok(None);
+        }
 
         let (rows, cols) = (clip.source.rows(), clip.source.cols());
-        // A merged cell is one cell to paste into, not a block to tile.
-        let target = match self.selection() {
-            s if self.selection_is_cell() => CellRange::single(s.start),
-            s => s,
-        };
-        let tiles = (
-            u64::from(target.rows() / rows),
-            u64::from(target.cols() / cols),
-        );
-        let fits = target.rows().is_multiple_of(rows) && target.cols().is_multiple_of(cols);
-        let small = tiles.0 * tiles.1 * (clip.cells.len() as u64).max(1) <= MAX_TILED_EDITS;
-        let (tile_rows, tile_cols) = if fits && small && !clip.cut {
-            (tiles.0 as u32, tiles.1 as u32)
-        } else {
-            (1, 1)
-        };
-
-        let start = target.start;
-        let dest = CellRange::new(
-            start,
-            start.offset(
-                i64::from(rows * tile_rows) - 1,
-                i64::from(cols * tile_cols) - 1,
-            ),
-        );
+        let (dest, (tile_rows, tile_cols)) = self.paste_area(&clip);
+        let start = dest.start;
         let sheet = self.sheet;
         // A cut moves a data table whole, with the values and formulas
         // beside it, and not onto another's results.
@@ -719,18 +710,14 @@ impl GridState {
         };
 
         let (before, undo_len) = (ValidationStep::capture(self), self.undo.len());
-        let wants_layers = merges.is_some()
-            || (special.what.styles() || special.what.number_formats())
-                && (!clip.styles.is_empty()
-                    || !clip.formats.is_empty()
-                    || special.what == PasteWhat::Formats
-                    || special.what == PasteWhat::All);
-        let layers = wants_layers.then(|| FormatLayers::capture(&self.book, sheet));
+        let paints = clip.formats.as_ref().zip(special.what.paints(clip.cut));
+        let layers = (merges.is_some() || paints.is_some())
+            .then(|| FormatLayers::capture(&self.book, sheet));
         if let Some(merges) = merges {
             self.book.set_merges(sheet, merges);
         }
-        if special.what.styles() || special.what.number_formats() {
-            self.paste_formats(&clip, &origins, dest, special);
+        if let Some((formats, options)) = paints {
+            self.book.paint_copied(formats, sheet, dest, options)?;
         }
         let refusals = self.refusal_count();
         if cut_from == Some(sheet) {
@@ -758,15 +745,113 @@ impl GridState {
         if special.what.validation() {
             self.paste_validations(&clip, dest, &origins, before, undo_len);
         }
-        self.anchor = dest.start;
-        self.active = dest.start;
-        self.extent = dest.end;
-        self.tab_origin = None;
+        self.select_pasted(dest);
         if clip.cut {
             self.clip = None;
         }
-        self.scroll_into_view(dest.start);
         Ok(landed.then_some(dest))
+    }
+
+    /// The cells a paste of `clip` fills, and how many times the copy goes
+    /// down and across them.
+    fn paste_area(&self, clip: &Clip) -> (CellRange, (u32, u32)) {
+        let (rows, cols) = (clip.source.rows(), clip.source.cols());
+        // A merged cell is one cell to paste into, not a block to tile.
+        let target = match self.selection() {
+            s if self.selection_is_cell() => CellRange::single(s.start),
+            s => s,
+        };
+        let tiles = (
+            u64::from(target.rows() / rows),
+            u64::from(target.cols() / cols),
+        );
+        let fits = target.rows().is_multiple_of(rows) && target.cols().is_multiple_of(cols);
+        let small = tiles.0 * tiles.1 * (clip.cells.len() as u64).max(1) <= MAX_TILED_EDITS;
+        let tiles = if fits && small && !clip.cut {
+            (tiles.0 as u32, tiles.1 as u32)
+        } else {
+            (1, 1)
+        };
+        let end = target
+            .start
+            .offset(i64::from(rows * tiles.0) - 1, i64::from(cols * tiles.1) - 1);
+        (CellRange::new(target.start, end), tiles)
+    }
+
+    /// How far each tile of a paste lands from the copied cells.
+    fn tile_offsets(clip: &Clip, dest: CellRange, tiles: (u32, u32)) -> Vec<(i64, i64)> {
+        let (rows, cols) = (clip.source.rows(), clip.source.cols());
+        let by = |to: u32, from: u32, tile: u32, n: u32| {
+            i64::from(to) + i64::from(tile) * i64::from(n) - i64::from(from)
+        };
+        (0..tiles.0)
+            .flat_map(|r| (0..tiles.1).map(move |c| (r, c)))
+            .map(|(r, c)| {
+                (
+                    by(dest.start.row, clip.source.start.row, r, rows),
+                    by(dest.start.col, clip.source.start.col, c, cols),
+                )
+            })
+            .collect()
+    }
+
+    /// Paste Special > Comments and Notes, as one undoable step.
+    fn paste_notes(&mut self, clip: &Clip, skip_blanks: bool) {
+        let (dest, tiles) = self.paste_area(clip);
+        let offsets = Self::tile_offsets(clip, dest, tiles);
+        let (before, undo_len) = (NoteStep::capture(self), self.undo.len());
+        self.book
+            .paste_notes(self.sheet, dest, &clip.notes, &offsets, skip_blanks, true);
+        self.record_notes(before, undo_len);
+        self.select_pasted(dest);
+    }
+
+    /// Paste Special > Paste Link: formulas reading the copied cells, as
+    /// one undoable step.
+    pub fn paste_link(&mut self, clip: &Clip) {
+        let Some(from) = clip.sheet.filter(|s| self.book.contains_sheet(*s)) else {
+            return;
+        };
+        if clip.cut || !self.commit() {
+            return;
+        }
+        let (dest, _) = self.paste_area(clip);
+        if u64::from(dest.rows()) * u64::from(dest.cols()) > MAX_TILED_EDITS {
+            self.refuse("That is too many cells to link");
+            return;
+        }
+        let sheet = self.sheet;
+        let prefix = if from == sheet {
+            String::new()
+        } else {
+            format!("{}!", quote_sheet_name(self.book.sheet_name(from)))
+        };
+        let source = clip.source;
+        let mut edits = Vec::new();
+        for row in dest.start.row..=dest.end.row {
+            for col in dest.start.col..=dest.end.col {
+                // Every cell of a larger selection reads one cell copied;
+                // a block is read on past its end, as Excel has it.
+                let read = if source.is_single() {
+                    absolute_range(source)
+                } else {
+                    let row = source.start.row + (row - dest.start.row);
+                    let col = source.start.col + (col - dest.start.col);
+                    if row >= MAX_ROWS || col >= MAX_COLS {
+                        continue;
+                    }
+                    CellRef::new(row, col).to_string()
+                };
+                let to = CellRef::new(row, col);
+                edits.push((sheet, to, CellInput::Typed(format!("={prefix}{read}"))));
+            }
+        }
+        let refusals = self.refusal_count();
+        self.apply_inputs_with(edits, None);
+        if self.refusal_count() == refusals {
+            self.select_pasted(dest);
+            self.after_table_paste(dest);
+        }
     }
 
     /// The notes and sparklines a paste brings, as part of its step (the
@@ -895,6 +980,15 @@ impl GridState {
                     }
                     let to = CellRef::new(row, col);
                     let Some(input) = by_cell.get(&from) else {
+                        if special.operation != Operation::None {
+                            // A blank counts as nothing to the operation.
+                            if !special.skip_blanks
+                                && let Some(input) = self.combined(to, "", special.operation)
+                            {
+                                edits.push((sheet, to, CellInput::Typed(input)));
+                            }
+                            continue;
+                        }
                         if !special.skip_blanks && self.book.is_occupied(sheet, to) {
                             edits.push((sheet, to, CellInput::Typed(String::new())));
                         }
@@ -906,9 +1000,10 @@ impl GridState {
                     );
                     // A kept formula pastes as one, as Excel pastes the
                     // formula, unless the paste computes with it.
-                    if let Some(k) = kept.get(&from)
-                        && special.operation == Operation::None
-                    {
+                    if let Some(k) = kept.get(&from) {
+                        if special.operation != Operation::None {
+                            continue;
+                        }
                         let k = if !clip.verbatim {
                             k.copied(dr, dc)
                         } else if clip.cut && clip.sheet.is_some() {
@@ -927,7 +1022,13 @@ impl GridState {
                     }
                     let input = match input.strip_prefix('=') {
                         Some(src) if !clip.verbatim && !special.what.values() => {
-                            format!("={}", shift_references(src, dr, dc))
+                            let text = if clip.turned {
+                                let was = from.transposed(clip.source.start);
+                                transpose_references(src, was, to)
+                            } else {
+                                shift_references(src, dr, dc)
+                            };
+                            format!("={text}")
                         }
                         Some(_) if clip.cut && clip.sheet.is_some() && clip.follow => {
                             self.moved_formula(clip, input, dest)
@@ -936,7 +1037,10 @@ impl GridState {
                     };
                     let input = match special.operation {
                         Operation::None => input,
-                        op => self.combined(to, &input, op),
+                        op => match self.combined(to, &input, op) {
+                            Some(input) => input,
+                            None => continue,
+                        },
                     };
                     edits.push((sheet, to, CellInput::Typed(input)));
                 }
@@ -945,76 +1049,74 @@ impl GridState {
         edits
     }
 
-    /// A pasted value combined with what the cell holds by `op`: numbers
-    /// compute, a formula there grows by the operation, anything else is
-    /// left as it was.
-    fn combined(&self, at: CellRef, pasted: &str, op: Operation) -> String {
-        let Some(CellValue::Number(b)) = CellValue::parse_input(pasted) else {
-            return self
-                .book
-                .input(self.sheet, at)
-                .unwrap_or_default()
-                .into_owned();
+    /// What a pasted input combined by `op` with what the cell holds
+    /// makes of the cell, as Excel has it: numbers compute, a formula on
+    /// either side makes a formula, a blank counts as 0. `None` leaves the
+    /// cell as it is: text and logical values on either side do, and
+    /// nothing pasted on nothing.
+    fn combined(&self, at: CellRef, pasted: &str, op: Operation) -> Option<String> {
+        enum Operand {
+            Number(f64),
+            Formula(String),
+        }
+        let operand = |input: &str| match input.strip_prefix('=') {
+            Some(body) => Some(Operand::Formula(format!("({body})"))),
+            None if input.is_empty() => Some(Operand::Number(0.)),
+            None => match CellValue::parse_input(input) {
+                Some(CellValue::Number(n)) => Some(Operand::Number(n)),
+                _ => None,
+            },
         };
         let here = self.book.input(self.sheet, at).unwrap_or_default();
-        if let Some(body) = here.strip_prefix('=') {
-            return format!(
-                "=({body}){}{}",
-                op.symbol(),
-                zcel_core::fill::number_input(b)
-            );
+        if here.is_empty() && pasted.is_empty() {
+            return None;
         }
-        match CellValue::parse_input(&here) {
-            None => zcel_core::fill::number_input(op.apply(0., b)),
-            Some(CellValue::Number(a)) => zcel_core::fill::number_input(op.apply(a, b)),
-            Some(_) => here.into_owned(),
-        }
+        let text = |o: Operand| match o {
+            Operand::Number(n) => zcel_core::fill::number_input(n),
+            Operand::Formula(f) => f,
+        };
+        Some(match (operand(&here)?, operand(pasted)?) {
+            (Operand::Number(a), Operand::Number(b)) => {
+                let n = op.apply(a, b);
+                if n.is_finite() {
+                    zcel_core::fill::number_input(n)
+                } else if op == Operation::Divide && b == 0. {
+                    CellError::Div0.to_string()
+                } else {
+                    CellError::Num.to_string()
+                }
+            }
+            (a, b) => format!("={}{}{}", text(a), op.symbol(), text(b)),
+        })
     }
 
-    /// Styles and number formats of the copy laid over the pasted area:
-    /// the area's own formatting goes first (when styles are pasted), then
-    /// each tile's, a run of alike cells at a time.
-    fn paste_formats(
-        &mut self,
-        clip: &Clip,
-        origins: &[CellRef],
-        dest: CellRange,
-        special: &PasteSpecial,
-    ) {
-        let sheet = self.sheet;
-        if special.what.styles() {
-            self.book.set_style(sheet, dest, StylePatch::clear());
-        }
-        if special.what.number_formats() {
-            self.book.set_format(sheet, dest, NumberFormat::general());
-        }
-        for origin in origins {
-            let (dr, dc) = (
-                i64::from(origin.row) - i64::from(clip.source.start.row),
-                i64::from(origin.col) - i64::from(clip.source.start.col),
-            );
-            let moved = |range: CellRange| {
-                let start = range.start.offset(dr, dc);
-                let end = range.end.offset(dr, dc);
-                (start.offset(-dr, -dc) == range.start && end.offset(-dr, -dc) == range.end)
-                    .then(|| CellRange::new(start, end))
-            };
-            if special.what.styles() {
-                for (range, style) in runs(&clip.styles) {
-                    if let Some(range) = moved(range) {
-                        self.book
-                            .set_style(sheet, range, StylePatch::from_style(style));
-                    }
-                }
-            }
-            if special.what.number_formats() {
-                for (range, format) in runs(&clip.formats) {
-                    if let Some(range) = moved(range) {
-                        self.book.set_format(sheet, range, format);
-                    }
-                }
-            }
-        }
+    /// Paste Special > Formats: what the Format Painter paints, over the
+    /// selection, as one undoable step.
+    fn paste_formats(&mut self, clip: &Clip) -> Result<(), MergeError> {
+        let Some(formats) = &clip.formats else {
+            return Ok(());
+        };
+        let (sheet, view) = (self.sheet, self.view());
+        let dest = painted_range(clip.source, self.selection());
+        let previous = FormatLayers::capture(&self.book, sheet);
+        self.book
+            .paint_copied(formats, sheet, dest, PaintOptions::ALL)?;
+        self.revision += 1;
+        self.push_change(Change {
+            formats: Some(FormatStep::Layers(previous)),
+            ..Change::at(view)
+        });
+        self.select_pasted(dest);
+        Ok(())
+    }
+
+    /// Selects the cells a paste filled.
+    fn select_pasted(&mut self, dest: CellRange) {
+        self.anchor = dest.start;
+        self.active = dest.start;
+        self.extent = dest.end;
+        self.tab_origin = None;
+        self.scroll_into_view(dest.start);
     }
 
     /// Paste Special > Column widths: the copied columns' widths on the
@@ -1120,7 +1222,7 @@ impl GridState {
 mod tests {
     use super::*;
     use crate::state::FontToggle;
-    use zcel_core::{Axis, Book, CellError};
+    use zcel_core::{Axis, Book, NumberFormat, StylePatch};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -1869,5 +1971,331 @@ mod tests {
         s.select_rows(0, false);
         s.shift_cells(true, Axis::Rows).unwrap();
         assert_eq!(s.input(at("A2")).as_deref(), Some("a"));
+    }
+
+    /// A1:B2 to copy and D5:E6 to paste on, each with every kind of thing
+    /// a cell can have.
+    fn dressed() -> GridState {
+        use zcel_core::conditional::Rule;
+        use zcel_core::{Border, Color, ConditionalRule, DataValidation, Side};
+        let mut s = state();
+        for (cell, input) in [
+            ("A1", "1.5"),
+            ("B1", "=A1*2"),
+            ("A2", "txt"),
+            ("D5", "9"),
+            ("E6", "8"),
+        ] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        let range = |s: &str| {
+            let (a, b) = s.split_once(':').unwrap();
+            CellRange::new(at(a), at(b))
+        };
+        let sheet = s.sheet;
+        let line = Some(Border::thin());
+        let none = StylePatch::default;
+        let bold = StylePatch {
+            bold: Some(true),
+            ..none()
+        };
+        let italic = StylePatch {
+            italic: Some(true),
+            ..none()
+        };
+        let red = StylePatch {
+            fill: Some(Some(Color::rgb(0xFF0000))),
+            ..none()
+        };
+        for (cells, patch) in [
+            ("A1:A1", bold),
+            ("B2:B2", red),
+            ("A2:B2", none().with_border(&[Side::Bottom], line)),
+            ("D5:D5", italic),
+            ("D5:D6", none().with_border(&[Side::Left], line)),
+        ] {
+            s.book.set_style(sheet, range(cells), patch);
+        }
+        s.book
+            .set_format(sheet, range("A1:A1"), NumberFormat::new("0.00"));
+        for (cell, text) in [("A1", "src"), ("E6", "dst")] {
+            s.book
+                .set_note(sheet, at(cell), Some(Note::new(text, None)));
+        }
+        for (cell, item) in [("B1", "1"), ("D6", "3")] {
+            s.book
+                .set_validation(
+                    sheet,
+                    &[CellRange::single(at(cell))],
+                    at(cell),
+                    DataValidation::list(&[item]),
+                )
+                .unwrap();
+        }
+        for cells in ["A1:B1", "D5:E6"] {
+            let rule = Rule::Expression("1=1".into());
+            s.book
+                .add_conditional_rule(
+                    sheet,
+                    ConditionalRule::new(vec![range(cells)], rule, StylePatch::default()),
+                )
+                .unwrap();
+        }
+        s
+    }
+
+    /// What D5, E5, D6 and E6 have: input, number format, bold, italic,
+    /// filled, own borders, note, validation and how many conditional
+    /// formats.
+    fn described(s: &GridState) -> Vec<String> {
+        ["D5", "E5", "D6", "E6"]
+            .iter()
+            .map(|cell| {
+                let cell = at(cell);
+                let style = s.style_at(cell);
+                let mut out = s.input(cell).unwrap_or_default().into_owned();
+                if let Some(f) = s.format_at(cell) {
+                    out += &format!(" {}", f.code());
+                }
+                for (has, mark) in [
+                    (style.bold, " b"),
+                    (style.italic, " i"),
+                    (style.fill.is_some(), " fill"),
+                    (style.borders.left.is_some(), " L"),
+                    (style.borders.bottom.is_some(), " B"),
+                ] {
+                    if has {
+                        out += mark;
+                    }
+                }
+                if let Some(n) = s.note_at(cell) {
+                    out += &format!(" {}", n.text);
+                }
+                if let Some(v) = s.book.validation_at(s.sheet, cell) {
+                    out += &format!(" dv{}", v.validation().formula1.trim_matches('"'));
+                }
+                let rules = s.book.conditional_rules(s.sheet);
+                let cf = rules.iter().filter(|r| r.contains(cell)).count();
+                out + &format!(" cf{cf}")
+            })
+            .collect()
+    }
+
+    /// What Excel's `Range.PasteSpecial` gave for the same cells, each
+    /// kind undone as one step.
+    #[test]
+    fn paste_special_gives_the_cells_excels_does() {
+        let paste = |what, transpose| PasteSpecial {
+            what,
+            transpose,
+            ..PasteSpecial::default()
+        };
+        let all = [
+            "1.5 0.00 b src cf1",
+            "=D5*2 dv1 cf1",
+            "txt B cf0",
+            " fill B cf0",
+        ];
+        for (special, expected) in [
+            (paste(PasteWhat::All, false), all),
+            (paste(PasteWhat::SourceTheme, false), all),
+            (
+                paste(PasteWhat::Formats, false),
+                ["9 0.00 b cf1", " cf1", " B dv3 cf0", "8 fill B dst cf0"],
+            ),
+            (
+                paste(PasteWhat::Notes, false),
+                ["9 i L src cf1", " cf1", " L dv3 cf1", "8 cf1"],
+            ),
+            (
+                PasteSpecial {
+                    skip_blanks: true,
+                    ..paste(PasteWhat::Notes, true)
+                },
+                ["9 i L src cf1", " cf1", " L dv3 cf1", "8 dst cf1"],
+            ),
+            (
+                paste(PasteWhat::ExceptBorders, false),
+                [
+                    "1.5 0.00 b L src cf1",
+                    "=D5*2 dv1 cf1",
+                    "txt L cf0",
+                    " fill cf0",
+                ],
+            ),
+            (
+                paste(PasteWhat::ExceptBorders, true),
+                [
+                    "1.5 0.00 b L src cf1",
+                    "txt cf0",
+                    "=D5*2 L dv1 cf1",
+                    " fill cf0",
+                ],
+            ),
+            (
+                paste(PasteWhat::MergeConditional, false),
+                [
+                    "1.5 0.00 b src cf2",
+                    "=D5*2 dv1 cf2",
+                    "txt B cf1",
+                    " fill B cf1",
+                ],
+            ),
+            (
+                paste(PasteWhat::Values, false),
+                ["1.5 i L cf1", "3 cf1", "txt L dv3 cf1", " dst cf1"],
+            ),
+            (
+                paste(PasteWhat::Validation, false),
+                ["9 i L cf1", " dv1 cf1", " L cf1", "8 dst cf1"],
+            ),
+            (
+                PasteSpecial {
+                    operation: Operation::Add,
+                    ..paste(PasteWhat::ExceptBorders, false)
+                },
+                [
+                    "10.5 0.00 b L src cf1",
+                    "=0+(D5*2) dv1 cf1",
+                    " L cf0",
+                    "8 fill cf0",
+                ],
+            ),
+        ] {
+            let mut s = dressed();
+            let before = described(&s);
+            select(&mut s, "A1", "B2");
+            s.copy(false).unwrap();
+            let clip = s.clip().cloned();
+            s.select(at("D5"), false);
+            s.try_paste_from(clip, None, &special).unwrap();
+            assert_eq!(described(&s), expected, "{special:?}");
+            s.undo();
+            assert_eq!(described(&s), before, "{special:?} undone");
+        }
+    }
+
+    /// A number, a formula, text, a blank, TRUE and a text formula pasted
+    /// with each operation on a number, a formula, text and a blank, as
+    /// Excel's `Range.PasteSpecial` has them.
+    #[test]
+    fn operations_combine_as_excels_do() {
+        let cases = [
+            (Operation::Add, "9", "12|=9+(E9*2)|9|9|9|=9+(\"q\")"),
+            (
+                Operation::Add,
+                "=H1+1",
+                "=(H1+1)+3|=(H2+1)+(E9*2)|=H3+1|=(H4+1)+0|=H5+1|=(H6+1)+(\"q\")",
+            ),
+            (Operation::Add, "word", "word|word|word|word|word|word"),
+            (Operation::Subtract, "", "-3|=0-(E9*2)||||=0-(\"q\")"),
+            (Operation::Multiply, "9", "27|=9*(E9*2)|9|0|9|=9*(\"q\")"),
+            (Operation::Multiply, "", "0|=0*(E9*2)||||=0*(\"q\")"),
+            (Operation::Divide, "9", "3|=9/(E9*2)|9|#DIV/0!|9|=9/(\"q\")"),
+        ];
+        for (operation, here, expected) in cases {
+            let mut s = state();
+            for (cell, input) in [
+                ("A1", "3"),
+                ("A2", "=B9*2"),
+                ("A3", "txt"),
+                ("A5", "TRUE"),
+                ("A6", "=\"q\""),
+            ] {
+                s.set_cell(at(cell), input).unwrap();
+            }
+            for row in 1..=6 {
+                let input = here.replace("H1", &format!("H{row}"));
+                if !input.is_empty() {
+                    s.set_cell(at(&format!("D{row}")), &input).unwrap();
+                }
+            }
+            select(&mut s, "A1", "A6");
+            s.copy(false).unwrap();
+            let clip = s.clip().cloned();
+            s.select(at("D1"), false);
+            let special = PasteSpecial {
+                operation,
+                ..PasteSpecial::default()
+            };
+            s.try_paste_from(clip, None, &special).unwrap();
+            let got: Vec<String> = (1..=6)
+                .map(|row| {
+                    let input = s.input(at(&format!("D{row}")));
+                    input.unwrap_or_default().into_owned()
+                })
+                .collect();
+            assert_eq!(got.join("|"), expected, "{operation:?} on {here:?}");
+        }
+    }
+
+    #[test]
+    fn text_from_elsewhere_keeps_the_cells_formats() {
+        let mut s = dressed();
+        s.select(at("D5"), false);
+        s.try_paste_from(None, Some("1\t2"), &PasteSpecial::default())
+            .unwrap();
+        assert_eq!(described(&s)[0], "1 i L cf1");
+    }
+
+    /// The formulas Excel's Paste Link wrote, and the cells it selected.
+    #[test]
+    fn paste_link_reads_the_copied_cells_as_excels_does() {
+        for (source, other, to, formulas, selected) in [
+            (
+                ("A1", "B2"),
+                false,
+                ("D5", "D5"),
+                "=A1 =B1 =A2 =B2",
+                "D5:E6",
+            ),
+            (("A1", "A1"), false, ("D5", "D5"), "=$A$1 - - 8", "D5"),
+            (
+                ("A1", "B2"),
+                true,
+                ("D5", "D5"),
+                "=Sheet1!A1 =Sheet1!B1 =Sheet1!A2 =Sheet1!B2",
+                "D5:E6",
+            ),
+            (
+                ("A1", "A1"),
+                true,
+                ("D5", "E6"),
+                "=Sheet1!$A$1 =Sheet1!$A$1 =Sheet1!$A$1 =Sheet1!$A$1",
+                "D5:E6",
+            ),
+            (
+                ("A1", "B2"),
+                false,
+                ("D5", "G8"),
+                "=A1 =B1 =A2 =B2",
+                "D5:G8",
+            ),
+        ] {
+            let mut s = dressed();
+            s.set_cell(at("D5"), "").unwrap();
+            select(&mut s, source.0, source.1);
+            s.copy(false).unwrap();
+            let clip = s.clip().cloned().unwrap();
+            assert!(clip.links());
+            if other {
+                s.add_sheet();
+            }
+            select(&mut s, to.0, to.1);
+            let undo = s.undo_len();
+            s.paste_link(&clip);
+            let got: Vec<String> = ["D5", "E5", "D6", "E6"]
+                .iter()
+                .map(|c| s.input(at(c)).map_or("-".into(), |i| i.into_owned()))
+                .collect();
+            assert_eq!(got.join(" "), formulas);
+            assert_eq!(s.selection().to_string(), selected);
+            assert_eq!(s.undo_len(), undo + 1);
+            if selected == "D5:G8" {
+                // A block is read on past its end.
+                assert_eq!(s.input(at("F5")).as_deref(), Some("=C1"));
+                assert_eq!(s.input(at("G8")).as_deref(), Some("=D4"));
+            }
+        }
     }
 }

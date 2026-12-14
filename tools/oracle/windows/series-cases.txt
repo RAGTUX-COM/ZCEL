@@ -1,0 +1,72 @@
+# name | cells | selection | in type unit step stop trend
+# cells: A1=1 (typed), A1=45322@yyyy-mm-dd (a value with a number format)
+# in: rows|cols; type: linear|growth|date|autofill; unit: day|weekday|month|year
+# step and stop: a number, or - for none (Excel's default step is 1)
+lin-basic | A1=1 | A1:A5 | cols linear day 1 - no
+lin-step | A1=1 | A1:A5 | cols linear day 2.5 - no
+lin-no-step | A1=1 | A1:A4 | cols linear day - - no
+lin-stop-inside | A1=1 | A1:A10 | cols linear day 2 8 no
+lin-stop-exact | A1=1 | A1:A10 | cols linear day 2 7 no
+lin-stop-single | A1=1 | A1 | cols linear day 1 5 no
+lin-stop-single-rows | A1=1 | A1 | rows linear day 1 5 no
+lin-single-no-stop | A1=1 | A1 | cols linear day 1 - no
+lin-stop-past-selection | A1=1 | A1:A3 | cols linear day 1 10 no
+lin-overwrites | A1=1 A2=9 A3=x | A1:A4 | cols linear day 1 - no
+lin-two-columns | A1=1 B1=10 | A1:B4 | cols linear day 1 - no
+lin-rows | A1=1 A2=5 | A1:D2 | rows linear day 1 - no
+lin-negative | A1=1 | A1:A4 | cols linear day -2 - no
+lin-stop-down | A1=10 | A1:A10 | cols linear day -3 0 no
+lin-stop-wrong-way | A1=5 | A1:A5 | cols linear day 1 3 no
+lin-stop-wrong-way-down | A1=5 | A1:A5 | cols linear day -1 8 no
+lin-step-zero | A1=5 | A1:A3 | cols linear day 0 - no
+lin-tenths | A1=0.1 | A1:A10 | cols linear day 0.1 - no
+lin-text-start | A1=abc | A1:A4 | cols linear day 1 - no
+lin-blank-start | A2=7 | A1:A4 | cols linear day 1 - no
+lin-blank-column | A1=1 C1=5 | A1:C3 | cols linear day 1 - no
+lin-formula-start | A1==1+1 | A1:A4 | cols linear day 1 - no
+lin-date-start | A1=45322@yyyy-mm-dd | A1:A4 | cols linear day 1 - no
+lin-percent-start | A1=0.5@0% | A1:A3 | cols linear day 0.25 - no
+growth-basic | A1=2 | A1:A5 | cols growth day 3 - no
+growth-stop-single | A1=1 | A1 | cols growth day 2 100 no
+growth-negative | A1=1 | A1:A4 | cols growth day -2 - no
+growth-fraction | A1=64 | A1:A4 | cols growth day 0.5 - no
+growth-stop-down | A1=64 | A1:A10 | cols growth day 0.5 5 no
+trend-linear | A1=1 A2=3 A3=6 | A1:A6 | cols linear day 1 - yes
+trend-linear-step-ignored | A1=1 A2=3 | A1:A5 | cols linear day 7 - yes
+trend-linear-gap | A1=1 A3=7 | A1:A5 | cols linear day 1 - yes
+trend-one-value | A1=4 | A1:A4 | cols linear day 1 - yes
+trend-growth | A1=1 A2=2 A3=5 | A1:A6 | cols growth day 1 - yes
+trend-growth-one | A1=4 | A1:A4 | cols growth day 1 - yes
+trend-rows | A1=1 B1=2 C1=4 A2=10 B2=20 | A1:E2 | rows linear day 1 - yes
+trend-text | A1=1 A2=x A3=5 | A1:A5 | cols linear day 1 - yes
+date-day | A1=45322@yyyy-mm-dd | A1:A5 | cols date day 1 - no
+date-day-step | A1=45322@yyyy-mm-dd | A1:A4 | cols date day 7 - no
+date-weekday | A1=45323@yyyy-mm-dd | A1:A6 | cols date weekday 1 - no
+date-weekday-two | A1=45323@yyyy-mm-dd | A1:A6 | cols date weekday 2 - no
+date-weekday-from-saturday | A1=45325@yyyy-mm-dd | A1:A4 | cols date weekday 1 - no
+date-weekday-from-sunday | A1=45326@yyyy-mm-dd | A1:A4 | cols date weekday 1 - no
+date-weekday-back | A1=45327@yyyy-mm-dd | A1:A5 | cols date weekday -1 - no
+date-weekday-back-from-saturday | A1=45325@yyyy-mm-dd | A1:A4 | cols date weekday -1 - no
+date-weekday-five | A1=45323@yyyy-mm-dd | A1:A4 | cols date weekday 5 - no
+date-month | A1=45322@yyyy-mm-dd | A1:A6 | cols date month 1 - no
+date-month-three | A1=45260@yyyy-mm-dd | A1:A5 | cols date month 3 - no
+date-month-back | A1=45382@yyyy-mm-dd | A1:A5 | cols date month -1 - no
+date-year | A1=45351@yyyy-mm-dd | A1:A6 | cols date year 1 - no
+date-year-back | A1=45351@yyyy-mm-dd | A1:A4 | cols date year -4 - no
+date-stop | A1=45322@yyyy-mm-dd | A1:A10 | cols date day 1 45325 no
+date-month-stop-single | A1=45322@yyyy-mm-dd | A1 | cols date month 1 45450 no
+date-time | A1=45322.75@yyyy-mm-dd\ hh:mm | A1:A4 | cols date month 1 - no
+date-fraction-step | A1=45322@yyyy-mm-dd | A1:A4 | cols date month 1.5 - no
+date-on-number | A1=10 | A1:A4 | cols date month 1 - no
+date-rows | A1=45322@yyyy-mm-dd | A1:D1 | rows date year 1 - no
+autofill-numbers | A1=1 A2=3 | A1:A6 | cols autofill day 1 - no
+autofill-one-number | A1=1 | A1:A4 | cols autofill day 1 - no
+autofill-days | A1=Mon | A1:A5 | cols autofill day 1 - no
+autofill-quarter | A1=Q1 | A1:A6 | cols autofill day 1 - no
+autofill-rows | A1=Jan B1=Mar | A1:F1 | rows autofill day 1 - no
+autofill-text-number | A1=Item 1 | A1:A4 | cols autofill day 1 - no
+lin-stop-leaves-the-rest | A1=1 A6=z A7=50 | A1:A10 | cols linear day 2 8 no
+lin-stop-single-leaves-the-rest | A1=1 A3=z A7=50 | A1 | cols linear day 1 5 no
+date-month-end | A1=45351@yyyy-mm-dd | A1:A4 | cols date month 12 - no
+date-year-on-number | A1=10 | A1:A3 | cols date year 1 - no
+growth-date-unit-ignored | A1=2 | A1:A3 | cols growth month 2 - no

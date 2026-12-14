@@ -64,6 +64,17 @@ impl ValidationRule {
         rule
     }
 
+    /// The rule with its cells turned round `origin`, rows for columns, as
+    /// a transposed paste brings it; its formulas read the cells they did
+    /// from the rule's first, as in Excel.
+    pub fn transposed(mut self, origin: CellRef) -> Self {
+        self.anchor = self.anchor.transposed(origin);
+        for range in &mut self.ranges {
+            *range = range.transposed(origin);
+        }
+        self
+    }
+
     /// The rule's settings with formulas written for `at`, as a dialog
     /// opened on that cell shows them.
     pub fn validation_for(&self, at: CellRef) -> DataValidation {

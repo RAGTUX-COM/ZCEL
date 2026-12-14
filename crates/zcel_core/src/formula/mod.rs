@@ -1,5 +1,6 @@
 //! Formulas: parsing, evaluation and reference extraction.
 
+mod arguments;
 mod catalog;
 mod editing;
 mod eval;
@@ -17,6 +18,7 @@ pub use editing::{
     toggle_absolute,
 };
 
+pub use arguments::{ArgumentKind, CallText, call_text, call_to_edit};
 pub use catalog::{Category, FunctionInfo, function_info, functions};
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
@@ -35,7 +37,7 @@ pub use parse::{
     map_external_books, move_references, move_series_references, optional_params_from_file,
     params_to_file, parse, parse_spanned, parse_with, quote_sheet_name, relative_offsets,
     rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
-    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
 pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
 

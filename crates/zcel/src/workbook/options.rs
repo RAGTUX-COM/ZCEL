@@ -678,6 +678,7 @@ impl Workbook {
         let gridlines = dialog::checkbox("Show gri&dlines", d.gridlines, cx, |this, _, cx| {
             this.edit_options(cx, |d| d.gridlines ^= true)
         });
+        let lists = dialog::button("Edit Cust&om Lists...", cx, Self::open_custom_lists);
         div()
             .flex()
             .flex_col()
@@ -701,6 +702,15 @@ impl Workbook {
                 Self::options_line(breaks),
                 Self::options_line(gridlines),
             ]))
+            .child(dialog::section("General"))
+            .child(Self::options_section([Self::options_line(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(tokens::SPACE_8))
+                    .child("Create lists for use in sorts and fill sequences:")
+                    .child(lists),
+            )]))
     }
 
     pub(super) fn render_options(

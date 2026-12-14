@@ -54,6 +54,8 @@ pub struct Facts {
     pub gridlines: bool,
     /// Formulas are shown in place of their values.
     pub formulas: bool,
+    /// The Format Painter holds formats.
+    pub painter: bool,
     pub sheet_protected: bool,
     pub workbook_protected: bool,
     /// The PivotTable Fields pane is open. The workbook's view sets it:
@@ -265,6 +267,7 @@ impl Facts {
             split: state.split().is_some(),
             gridlines: state.show_gridlines(),
             formulas: state.show_formulas(),
+            painter: state.format_painter().is_some(),
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             field_list_open: false,
@@ -376,6 +379,10 @@ pub fn number_format(f: &Facts) -> ControlState {
 
 pub fn gridlines(f: &Facts) -> ControlState {
     idle(f).toggled(f.gridlines)
+}
+
+pub fn painter(f: &Facts) -> ControlState {
+    idle(f).toggled(f.painter)
 }
 
 pub fn formulas(f: &Facts) -> ControlState {
@@ -728,8 +735,18 @@ mod tests {
     #[test]
     fn a_command_zcel_lacks_is_never_enabled() {
         let facts = Facts::read(&state());
-        let painter = shown("home.clipboard.format_painter", &facts);
-        assert!(!painter.enabled);
+        let background = shown("page_layout.page_setup.background", &facts);
+        assert!(!background.enabled);
+    }
+
+    #[test]
+    fn the_format_painter_shows_pressed_while_it_holds_formats() {
+        let mut state = state();
+        let id = "home.clipboard.format_painter";
+        assert_eq!(shown(id, &Facts::read(&state)).toggled, Some(false));
+        state.toggle_format_painter(false);
+        let held = shown(id, &Facts::read(&state));
+        assert!(held.enabled && held.toggled == Some(true));
     }
 
     #[test]

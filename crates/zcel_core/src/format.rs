@@ -206,6 +206,29 @@ impl Section {
         self.tokens.iter().any(|t| matches!(t, Token::Date(_)))
     }
 
+    /// Whether the section shows a day, a month or a year, rather than
+    /// only a time of day or a span of time.
+    fn has_calendar_date(&self) -> bool {
+        self.tokens.iter().any(|t| {
+            matches!(
+                t,
+                Token::Date(
+                    DatePart::Year2
+                        | DatePart::Year4
+                        | DatePart::Month
+                        | DatePart::Month2
+                        | DatePart::MonthShort
+                        | DatePart::MonthLong
+                        | DatePart::MonthLetter
+                        | DatePart::Day
+                        | DatePart::Day2
+                        | DatePart::DayShort
+                        | DatePart::DayLong
+                )
+            )
+        })
+    }
+
     fn is_general(&self) -> bool {
         self.tokens.iter().any(|t| matches!(t, Token::General))
     }
@@ -879,6 +902,15 @@ impl NumberFormat {
             })
         };
         (shows(true), shows(false))
+    }
+
+    /// Whether the format shows a day, a month or a year: a date, which
+    /// AutoSum does not add up, and not only a time.
+    pub fn has_calendar_date(&self) -> bool {
+        self.0
+            .sections
+            .first()
+            .is_some_and(Section::has_calendar_date)
     }
 
     /// Whether this is the Text format (`@`), which shows a number as

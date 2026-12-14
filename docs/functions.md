@@ -67,7 +67,7 @@ zcel evaluates the 514 worksheet functions below, grouped by category as Excel's
 | `RRI` | nper, pv, fv | The equivalent interest rate for an investment's growth. |
 | `SLN` | cost, salvage, life | Straight-line depreciation for one period. |
 | `SYD` | cost, salvage, life, per | Sum-of-years'-digits depreciation for a period. |
-| `TBILLEQ` | settlement, maturity, pr | The bond-equivalent yield of a Treasury bill. |
+| `TBILLEQ` | settlement, maturity, discount | The bond-equivalent yield of a Treasury bill. |
 | `TBILLPRICE` | settlement, maturity, discount | The price per 100 face value of a Treasury bill. |
 | `TBILLYIELD` | settlement, maturity, pr | The yield of a Treasury bill. |
 | `VDB` | cost, salvage, life, start\_period, end\_period, [factor], [no\_switch] | Depreciation over any span of periods by declining balance. |

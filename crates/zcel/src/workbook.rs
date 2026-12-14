@@ -243,6 +243,7 @@ pub(super) fn text_width(window: &Window, text: &str) -> f32 {
 
 mod a11y;
 mod a11y_shell;
+mod autosum;
 mod backstage;
 mod breaks;
 mod calc;
@@ -253,6 +254,7 @@ mod command_search;
 mod comments_pane;
 mod conditional;
 mod controls;
+mod custom_lists;
 mod data_tools;
 mod dialog;
 mod dialog_field;
@@ -265,9 +267,12 @@ mod filter;
 mod find;
 mod flyout;
 mod format_cells;
+mod format_painter;
+mod forms;
 mod formula_aids;
 mod formula_bar;
 mod frames;
+mod function_dialogs;
 mod go_to;
 mod h_scroll;
 mod insert_chart;
@@ -295,6 +300,7 @@ mod recovery;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
+mod series_dialog;
 mod settings;
 mod sheet_look;
 mod shell_keys;
@@ -304,6 +310,7 @@ mod sizes;
 mod sort;
 mod sparkline_dialog;
 mod sparkline_edit;
+mod special_dialog;
 mod split;
 mod status;
 mod styling;
@@ -559,6 +566,9 @@ pub struct Workbook {
     drag: Drag,
     /// Pixel scroll not yet turned into whole rows/columns (trackpads).
     scroll_remainder: (f32, f32),
+    /// When the Format Painter's button was last pressed, to tell a
+    /// double-click (see `format_painter.rs`).
+    painter_pressed: Option<std::time::Instant>,
     /// The file this workbook was opened from or last saved to.
     path: Option<PathBuf>,
     /// `state.revision()` when last saved or loaded.
@@ -663,6 +673,10 @@ pub struct Workbook {
     size_ui: sizes::SizeUi,
     data_ui: data_tools::DataUi,
     go_to_ui: go_to::GoToUi,
+    /// The user's custom lists (`custom_lists.rs`).
+    user_lists: Vec<Vec<String>>,
+    /// The editing dialog open, if any (`forms.rs`).
+    forms: forms::FormsUi,
     insert_chart_ui: insert_chart::InsertChartUi,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
@@ -716,11 +730,14 @@ impl Workbook {
             state: {
                 let mut state = GridState::new(book);
                 state.set_formula_locale(settings::formula_locale());
+                state.set_custom_lists(Self::all_custom_lists(&settings::custom_lists()));
                 state
             },
+            user_lists: settings::custom_lists(),
             focus: cx.focus_handle(),
             drag: Drag::None,
             scroll_remainder: (0., 0.),
+            painter_pressed: None,
             path,
             saved_revision: 0,
             loading: None,
@@ -791,6 +808,7 @@ impl Workbook {
             size_ui: sizes::SizeUi::new(cx),
             data_ui: data_tools::DataUi::new(cx),
             go_to_ui: go_to::GoToUi::new(cx),
+            forms: forms::FormsUi::new(cx),
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
@@ -839,6 +857,7 @@ impl Workbook {
             || self.size_ui.dialog.is_some()
             || self.data_ui.dialog.is_some()
             || self.go_to_ui.dialog.is_some()
+            || self.forms.dialog.is_some()
             || self.insert_chart_ui.dialog.is_some()
             || self.edit_ranges.dialog.is_some()
             || self.options.dialog.is_some()
@@ -958,7 +977,7 @@ impl Workbook {
         if rows != 0. || cols != 0. {
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols as i64);
             // A range being picked for a chart may lie further on.
-            if self.charts.picking() {
+            if self.charts.picking() || self.arguments_open() {
                 self.apply(cx, scroll);
             } else {
                 self.update(cx, scroll);
@@ -976,6 +995,12 @@ impl Workbook {
         // Edit Chart is waiting for a range: the press picks it.
         if self.charts.picking() {
             self.chart_pick_mouse_down(cell, event.modifiers.shift, window, cx);
+            self.drag = Drag::Cells;
+            return;
+        }
+        // Function Arguments takes the cells pressed into its box.
+        if self.arguments_open() {
+            self.point_argument(cell, event.modifiers.shift, window, cx);
             self.drag = Drag::Cells;
             return;
         }
@@ -1030,7 +1055,7 @@ impl Workbook {
         &mut self,
         cell: CellRef,
         event: &MouseMoveEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if event.pressed_button.is_none() {
@@ -1075,6 +1100,10 @@ impl Workbook {
             return;
         }
         if self.drag != Drag::Cells {
+            return;
+        }
+        if self.arguments_open() {
+            self.point_argument(cell, true, window, cx);
             return;
         }
         if self.state.drag_to(cell) {
@@ -1146,6 +1175,9 @@ impl Workbook {
     fn end_drag(&mut self, (control, alt): (bool, bool), cx: &mut Context<Self>) {
         self.scroll_repeat = None;
         match std::mem::replace(&mut self.drag, Drag::None) {
+            // Cells selected while the Format Painter holds formats are
+            // painted.
+            Drag::Cells | Drag::Lines => self.paint_selection(cx),
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
                 self.refusable(cx, |s| s.try_fill_to_with(target, series));
@@ -2125,6 +2157,10 @@ impl Workbook {
                 (colors::grid_selection(), panes::Outline::Dashed),
             ),
             (
+                self.state.painter_range(),
+                (colors::grid_selection(), panes::Outline::Dashed),
+            ),
+            (
                 self.state.point_range(),
                 (colors::point(), panes::Outline::Dashed),
             ),
@@ -2931,6 +2967,10 @@ impl Workbook {
                     this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
                 }),
             )
+            // The Format Painter's cursor: the system has no brush.
+            .when(self.state.format_painter().is_some(), |d| {
+                d.cursor(CursorStyle::Crosshair)
+            })
             .when(matches!(self.drag, Drag::Fill { .. }), |d| {
                 d.cursor(CursorStyle::Crosshair)
             })
@@ -3212,6 +3252,12 @@ impl Workbook {
         let root = Self::on_window_actions(root, cx);
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_merge_actions(root, cx);
+        let root = Self::on_autosum_actions(root, cx);
+        let root = Self::on_format_painter_actions(root, cx);
+        let root = Self::on_series_actions(root, cx);
+        let root = Self::on_custom_list_actions(root, cx);
+        let root = Self::on_function_actions(root, cx);
+        let root = Self::on_special_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.status_actions(root, cx);
@@ -3370,6 +3416,10 @@ impl Workbook {
         entering(over, "motion: options_dialog", DIALOG, || {
             dialog::scope(|| self.render_options(window, cx))
         });
+        // Last: Options and Sort open one of these over themselves.
+        entering(over, "motion: form", DIALOG, || {
+            dialog::scope(|| self.render_form(window, cx))
+        });
     }
 
     /// The menu bar, the ribbon and what it opens, a menu, the title bar,
@@ -3525,6 +3575,8 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(styling::key_bindings());
     bindings.extend(formula_aids::key_bindings());
     bindings.extend(clipboard::key_bindings());
+    bindings.extend(autosum::key_bindings());
+    bindings.extend(function_dialogs::key_bindings());
     bindings.extend(format_cells::key_bindings());
     bindings.extend(names::key_bindings());
     bindings.extend(status::key_bindings());
@@ -3621,6 +3673,14 @@ pub fn menus() -> Vec<gpui::Menu> {
             .chain(vec![
                 MenuItem::action("Fill Down", FillDown),
                 MenuItem::action("Fill Right", FillRight),
+                MenuItem::action("Fill Up", series_dialog::FillUp),
+                MenuItem::action("Fill Left", series_dialog::FillLeft),
+                MenuItem::action("Fill Series…", series_dialog::FillSeries),
+                MenuItem::submenu(Menu {
+                    disabled: false,
+                    name: "AutoSum".into(),
+                    items: autosum::menu_items(),
+                }),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     disabled: false,

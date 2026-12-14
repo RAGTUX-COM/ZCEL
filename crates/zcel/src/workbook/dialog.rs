@@ -1507,10 +1507,26 @@ pub(super) fn field(
     cx: &mut Context<Workbook>,
     enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
 ) -> Stateful<Div> {
+    field_of(Kind::Field, el, label, text, secret, current, cx, enter)
+}
+
+/// [`field`] of a `kind` of text field: one line, or [`Kind::Lines`].
+#[track_caller]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn field_of(
+    kind: Kind,
+    el: Div,
+    label: &str,
+    text: &str,
+    secret: bool,
+    current: bool,
+    cx: &mut Context<Workbook>,
+    enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
     let label = field_name(label);
     let id = widget_id(std::panic::Location::caller(), label.clone());
     let access = pending_access();
-    let (focused, key) = stop(&id, Kind::Field, current, Rc::new(enter));
+    let (focused, key) = stop(&id, kind, current, Rc::new(enter));
     let access = if secret {
         Access::new(Role::PasswordInput, label)
     } else {

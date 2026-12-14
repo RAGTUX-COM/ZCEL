@@ -322,6 +322,51 @@ impl GridState {
         result
     }
 
+    /// AutoSum under a table's column: the table called `name` gets its
+    /// totals row, with `function` in column `index` and `Total` in the
+    /// first column when that is another, and the totals cell is
+    /// selected. One undoable step.
+    pub(super) fn total_table_column(
+        &mut self,
+        name: &str,
+        index: usize,
+        function: TotalsFunction,
+    ) -> Result<(), &'static str> {
+        if !self.commit() {
+            return Ok(());
+        }
+        let room = self.book.plan_totals_room(name).map_err(|e| e.message())?;
+        let undo_len = self.undo_len();
+        if let Some(band) = room {
+            self.insert_cells_down(band)?;
+        }
+        let mut cell = None;
+        let result = self.change_tables(false, |book, sheet| {
+            let mut t = book
+                .table_named(name)
+                .cloned()
+                .ok_or(TableError::NoSuchTable)?;
+            // What the row would remember is replaced by this one total.
+            for (i, c) in t.columns.iter_mut().enumerate() {
+                c.totals_formula = None;
+                c.totals_function = (i == index).then(|| function.file_name().to_owned());
+                c.totals_label = (i == 0 && index != 0).then(|| "Total".to_owned());
+            }
+            book.replace_table(name, t)?;
+            let (t, inputs) = book.plan_totals_row(name, true)?;
+            cell = t
+                .totals_range()
+                .map(|r| CellRef::new(r.start.row, r.start.col + index as u32));
+            book.replace_table(name, t)?;
+            Ok(inputs.into_iter().map(|(at, i)| (sheet, at, i)).collect())
+        });
+        self.merge_changes_since(undo_len);
+        if let (Ok(()), Some(at)) = (&result, cell) {
+            self.select(at, false);
+        }
+        result
+    }
+
     /// Adds an empty data row at the end of the table called `name`, as
     /// Tab from its last cell does: the cells under it (from its totals
     /// row down) move a row, calculated columns are filled in, and it is

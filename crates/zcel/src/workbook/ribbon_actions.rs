@@ -11,6 +11,7 @@ use super::{
 };
 use crate::state::PivotDesign;
 
+pub use super::autosum::AutoSum;
 pub use super::calc::{CalculateNow, CalculateSheet, CalculationOptions};
 pub use super::charts::{
     EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
@@ -24,6 +25,8 @@ pub use super::drawings::{
 pub use super::duplicates::RemoveDuplicatesDialog;
 pub use super::edit_ranges::AllowEditRanges;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};
+pub use super::format_painter::FormatPainter;
+pub use super::function_dialogs::InsertFunction;
 pub use super::insert_chart::InsertChartDialog;
 pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
@@ -41,6 +44,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::series_dialog::{FillLeft, FillSeries, FillUp};
 pub use super::sizes::{ColumnWidthDialog, RowHeightDialog};
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
@@ -48,6 +52,7 @@ pub use super::sparkline_edit::{
     ClearSparklineGroups, EditSingleSparklineData, EditSparklineData, GroupSparklines,
     SetSparklineKind, SparklineStyles, ToggleSparklinePoint, UngroupSparklines,
 };
+pub use super::special_dialog::{GoToSpecial, SelectSpecial};
 pub use super::split::{RemoveSplit, SplitPanes};
 pub use super::status::ZoomActual;
 pub use super::styling::{
@@ -125,6 +130,23 @@ pub fn merge_menu() -> Vec<MenuItem> {
 
 pub fn paste_menu() -> Vec<MenuItem> {
     plain(super::clipboard::menu_items())
+}
+
+/// The AutoSum button's list.
+pub fn autosum_menu() -> Vec<MenuItem> {
+    let mut items = super::autosum::menu_items();
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action("More Functions\u{2026}", InsertFunction));
+    items
+}
+
+/// A category's functions, for the Function Library.
+pub fn function_menu(category: zcel_core::formula::Category) -> Vec<MenuItem> {
+    super::function_dialogs::category_menu(category)
+}
+
+pub fn recent_functions_menu() -> Vec<MenuItem> {
+    super::function_dialogs::recent_menu()
 }
 
 pub fn conditional_menu() -> Vec<MenuItem> {

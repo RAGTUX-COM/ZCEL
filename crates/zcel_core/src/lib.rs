@@ -4,6 +4,7 @@
 //! and benchmarked in isolation.
 
 mod address;
+pub mod autosum;
 mod book;
 pub mod chart;
 pub mod conditional;
@@ -14,11 +15,13 @@ pub mod fill;
 pub mod format;
 pub mod formula;
 mod lines;
+pub mod paint;
 mod panes;
 pub mod print;
 mod range;
 pub mod rich;
 mod search;
+pub mod series;
 mod sheet_id;
 pub mod style;
 pub mod validation;
@@ -43,6 +46,7 @@ pub use book::{
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 
+pub use book::ArgumentValue;
 pub use book::{AdvancedFilter, AdvancedFilterUndo};
 pub use book::{
     Aggregate, BaseItem, CalculatedItem, DataField, DateUnit, FieldGroup, FieldKind, FieldLayout,
@@ -69,6 +73,7 @@ pub use book::{Duplicates, DuplicatesError};
 pub use book::{ErrorCheck, ErrorCheckOptions, FormulaSteps, IgnoredError, StepPlace};
 pub use book::{GoalSeekError, GoalSought, goal_seek};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};
+pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,

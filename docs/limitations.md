@@ -342,6 +342,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   stays; zcel's links never overlap, so the moved link takes those cells.
   Pasting cells whose link reaches into where they are pasted loses the
   link in Excel; zcel pastes it.
+- **Format Painter.** The pointer over the sheet is a crosshair, not
+  Excel's brush. Only cells selected with the mouse are painted; Excel
+  also paints a selection made with the keyboard. Data validation is
+  not painted.
+- **AutoSum.** Beside a table Excel proposes a structured reference
+  (`=SUM(Table1[@[Q1]:[Q2]])`); zcel proposes the same cells as
+  `=SUM(B2:C2)`. On a cell inside a table zcel proposes a formula as on
+  any other cell, which was not compared with Excel. While a cell is
+  being edited AutoSum first takes the entry, where Excel puts the
+  function into it. With the proposed range pointed at, the arrow keys
+  move from the range's far corner; where Excel's start from was not
+  tried. Whole rows or columns selected are read to the last cell in use.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
   text only, and a second zcel process receives text only.
@@ -441,8 +453,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   allowed. Protecting clears the undo history, as in Excel.
 - **Tables.** Where a table is to move down for its header row and a
   merged cell lies across its columns below, zcel refuses where Excel
-  unmerges it. A paste under a table keeps the conditional formats where
-  it lands (Excel replaces them). Custom table styles cannot be edited.
+  unmerges it. Custom table styles cannot be edited.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells are left unformatted (Excel takes the format of the cells above or
@@ -483,8 +494,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   status bar buttons are shown disabled. Zoom goes from 25% to 400%
   (Excel: 10% to 400%). The status bar has no Accessibility item and no
   resize grip.
-- **Formula bar.** Insert Function starts a formula with "=" and opens
-  no dialog. The bar grows with an entry of several lines even when it
+- **Insert Function.** Function Arguments describes an argument by its
+  kind only, with no text of its own for each; INDEX and the other
+  functions of several forms show one form, without asking which; its
+  boxes have no button that folds the dialog away (cells can be pressed
+  while it is open); a whole column's value is written from its first 64
+  rows. The search looks for the words in zcel's own names and
+  descriptions. The Function Library's menus name the functions in
+  English whatever the formula language.
+- **Go To Special.** Of several areas found one is selected: the one
+  with the active cell, or the first. Objects, Precedents and Dependents
+  are disabled. Last cell does not count cells that are only formatted.
+- **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
   right-click on them do nothing.
@@ -610,9 +631,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     are disabled. A header's sections are typed on one line each, with
     Excel's codes shown as codes. The margins' picture does not show
     the margins moving.
-  - *Paste Special.* Comments and Notes, All using Source theme, All
-    except borders, All merging conditional formats and Paste Link are
-    disabled.
+  - *Paste Special.* Paste Link is for cells copied in the same
+    workbook. A copy from another window brings no merged cells.
   - *Name Manager.* The list has no Value column and no Filter; a
     name's comment is shown and not edited; what a name refers to is
     changed in Edit Name, not in the box under the list.
@@ -748,8 +768,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (see the roadmap for the time it takes).
 - The mini toolbar appears with the cell's context menu only, not after
   a selection with the mouse, and closes with the menu once a tool is
-  used. Accounting Number Format, Comma Style and Format Painter are
-  shown on it disabled.
+  used. Accounting Number Format and Comma Style are shown on it
+  disabled.
 - Dialogs other than Format Cells have the new frame, buttons and marks
   but keep their old arrangement of rows; `ROADMAP.md` F2 lists them.
 

@@ -25,6 +25,9 @@ pub(super) enum Kind {
     Radio { chosen: bool, group: Option<usize> },
     /// A text field: typing, Space and the arrows are its own.
     Field,
+    /// A text box of several lines: as a field, and Enter breaks the
+    /// line.
+    Lines,
     /// A row of the list `list`. Tab goes to a list once, to its selected
     /// row; Up and Down move the selection.
     Row { selected: bool, list: usize },
@@ -50,7 +53,7 @@ pub(super) enum Kind {
 impl Kind {
     /// Whether the control takes typing: a text field or a spin box.
     pub(super) fn is_field(self) -> bool {
-        matches!(self, Self::Field | Self::Spin)
+        matches!(self, Self::Field | Self::Lines | Self::Spin)
     }
 }
 
@@ -224,7 +227,7 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             _ => Outcome::Nothing,
         },
         Key::Up | Key::Down | Key::Left | Key::Right => match (current, kind) {
-            (None, _) | (_, Some(Kind::Field)) => Outcome::Pass,
+            (None, _) | (_, Some(Kind::Field | Kind::Lines)) => Outcome::Pass,
             // A spin box steps with Up and Down; Left and Right move its
             // caret.
             (Some(c), Some(Kind::Spin)) => match key {
@@ -254,7 +257,7 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             },
         },
         Key::Space => match (current, kind) {
-            (None, _) | (_, Some(Kind::Field | Kind::Spin)) => Outcome::Pass,
+            (None, _) | (_, Some(Kind::Field | Kind::Lines | Kind::Spin)) => Outcome::Pass,
             (Some(_), Some(Kind::Row { .. } | Kind::Slider)) => Outcome::Nothing,
             (Some(c), _) => Outcome::Press(c),
         },
@@ -263,6 +266,7 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
         // it for its own.
         Key::Enter => match (current, kind) {
             (Some(c), Some(Kind::Button | Kind::Default)) => Outcome::Press(c),
+            (Some(_), Some(Kind::Lines)) => Outcome::Pass,
             _ => match kinds.iter().position(|k| *k == Kind::Default) {
                 Some(default) => Outcome::Press(default),
                 None => Outcome::Pass,
@@ -416,6 +420,10 @@ mod tests {
         // Where there is no default button, as in the backstage or a
         // task pane, Enter is the surface's own.
         let plain = [Kind::Field, Kind::Button];
+        // In a box of several lines it breaks the line.
+        let lines = [Kind::Lines, Kind::Default];
+        assert_eq!(press(&lines, Some(0), Key::Enter), Outcome::Pass);
+        assert_eq!(press(&lines, Some(0), Key::Down), Outcome::Pass);
         assert_eq!(press(&plain, Some(0), Key::Enter), Outcome::Pass);
         assert_eq!(press(&plain, Some(1), Key::Enter), Outcome::Press(1));
     }

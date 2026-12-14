@@ -60,6 +60,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Insert lines | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> |
 | Delete lines | <kbd>Ctrl</kbd>+<kbd>-</kbd> |
 | Toggle absolute | <kbd>F4</kbd> |
+| Insert function | <kbd>Shift</kbd>+<kbd>F3</kbd> |
 | Search | <kbd>Alt</kbd>+<kbd>Q</kbd> |
 | Next pane | <kbd>F6</kbd> |
 | Previous pane | <kbd>Shift</kbd>+<kbd>F6</kbd> |
@@ -103,6 +104,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Find Previous | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> |
 | Paste Values | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> |
 | Paste Special | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> |
+| AutoSum: Sum | <kbd>Alt</kbd>+<kbd>=</kbd> |
 | Name Manager | <kbd>Ctrl</kbd>+<kbd>F3</kbd> |
 | Hyperlink | <kbd>Ctrl</kbd>+<kbd>K</kbd> |
 | Note | <kbd>Shift</kbd>+<kbd>F2</kbd> |

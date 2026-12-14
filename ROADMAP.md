@@ -5794,16 +5794,63 @@ Exit: every command of Home's Clipboard, Font, Alignment, Number,
 Cells and Editing groups and of Formulas' Function Library and Defined
 Names groups runs; none is shown disabled.
 
-- **S** AutoSum (Alt+=): Sum, Average, Count Numbers, Max and Min over
+- **S** ~~AutoSum (Alt+=): Sum, Average, Count Numbers, Max and Min over
   the run Excel guesses (above, else left, stopping at a gap or a
   subtotal; each column of a selection, with totals placed below or
   right), and More Functions opening Insert Function. Done when
   Excel's formulas for a set of selections, made through
-  `CommandBars.ExecuteMso("AutoSum")`, are zcel's.
-- **M** Format Painter: one paste of the copied formats (styles,
+  `CommandBars.ExecuteMso("AutoSum")`, are zcel's.~~ Done 2026-12-14:
+  `zcel_core::autosum::auto_sum` gives, for a selection, the formula to
+  propose in the active cell (with the part Excel selects), the
+  formulas to write at once, or the table whose totals row to turn on;
+  `GridState::auto_sum` (`state/autosum.rs`) opens the entry with the
+  range pointed at, writes the totals as one undo step, or adds the
+  totals row; Alt+= and Home > AutoSum with its list run it
+  (`workbook/autosum.rs`). The rules are Excel's as it showed them for
+  151 small sheets (`tools/oracle/windows/autosum.ps1`, which reads the
+  proposal from the cell editor over UI Automation, since COM is
+  refused while a cell is edited; cases in `autosum-cases.txt`, results
+  in `crates/zcel_core/tests/oracle/autosum.txt`): the numbers right
+  above, else right on the left, else the nearest above, else the
+  nearest on the left, passing blanks and text on the way but not a
+  date, a boolean or an error; a run that ends at a subtotal, or for
+  Sum the subtotals themselves when the nearest number is one (a
+  formula that is one call of SUM or SUBTOTAL); a selection's totals
+  in its empty last row, last column or both, else in the first empty
+  row under it, heading rows and columns left out; empty cells in a
+  line each given the first one's formula copied along; SUBTOTAL(9,)
+  in a filtered list and the totals row under a table. Held by
+  `autosum_gives_excels_formulas` (every case), seven tests in
+  `state/autosum.rs` and `alt_equals_proposes_a_sum_and_enter_takes_it`.
+  More Functions opens Insert Function, and Formulas has the button
+  too. Left: beside a table Excel writes a structured reference
+  (`=SUM(Table1[@[N]:[M]])`) where zcel writes `=SUM(B2:C2)`; whole
+  rows and columns selected were not compared (Excel then reads a
+  million cells; zcel stops at the last one in use).
+- **M** ~~Format Painter: one paste of the copied formats (styles,
   conditional formats, merges, validation as Excel carries them), or
   many after a double-click until Esc, with Excel's cursor. Done when
-  painting over a set of ranges gives the cells Excel's painter gives.
+  painting over a set of ranges gives the cells Excel's painter gives.~~
+  Done 2026-12-14: Home > Format Painter and the mini toolbar's pick up
+  the selection's formats (a marquee marks them, the button shows
+  pressed), and the next cells selected with the mouse are painted on
+  release; a double-click of the button keeps painting until Escape.
+  What is painted was read from Excel over COM
+  (`PasteSpecial(xlPasteFormats)`): one cell takes a block of the
+  source's size, more cells take the formats repeated and cut off at
+  their edge, merged cells and conditional formats come along (rule
+  formulas rewritten), plain formats unmerge, values stay, whole
+  columns bring widths and whole rows heights. Engine in
+  `zcel_core/src/paint.rs` (`Book::paint_formats`,
+  `Book::copy_conditional_rules`), state in
+  `zcel/src/state/format_painter.rs`, window in
+  `zcel/src/workbook/format_painter.rs`; their tests hold it, and
+  `ribbon/facts.rs` the pressed button.
+  Left: the cursor is the system's crosshair, not Excel's brush (GPUI
+  offers no custom cursors); cells selected with the keyboard are not
+  painted (Excel paints on Shift+arrows then Enter); whether Excel's
+  painter carries data validation was not established (zcel carries
+  none).
 - **M** Commands over what zcel has: the 35 or so controls F1 shows
   disabled whose feature zcel already models, each given an action
   (Top, Middle and Bottom Align, Orientation, indents, Accounting and
@@ -5815,19 +5862,45 @@ Names groups runs; none is shown disabled.
   Forward and Send Backward, Change Data Source's place). For the
   ribbon's owner. Done when each runs and its row in
   `docs/design-ribbon.md` reads "yes".
-- **M** Fill Up, Left, Across Worksheets, Series and Justify, and custom
-  lists: the Series dialog (rows or columns, linear, growth, dates by
-  day, weekday, month or year, trend, step and stop value), Justify
-  joining and splitting text over a column's width, and the custom lists
-  edited and kept in the settings. Done when Excel's fills of the same
+- **M** Fill ~~Up, Left,~~ Across Worksheets, ~~Series~~ and Justify, ~~and
+  custom lists: the Series dialog (rows or columns, linear, growth, dates
+  by day, weekday, month or year, trend, step and stop value)~~, Justify
+  joining and splitting text over a column's width, ~~and the custom lists
+  edited and kept in the settings~~. Done when Excel's fills of the same
   sources, from `Range.DataSeries` and `FillUp` and the rest, match.
-- **M** Insert Function and Function Arguments: the dialog listing
+  Done 2026-12-14, but for Across Worksheets and Justify: Fill Up and
+  Fill Left; the Series dialog (`workbook/series_dialog.rs`) over
+  `zcel_core::series`, whose values are Excel's for the cases of
+  `tools/oracle/windows/series-cases.txt`
+  (`crates/zcel_core/tests/series_oracle.rs`); and the Custom Lists
+  dialog (Options > Advanced > Edit Custom Lists,
+  `workbook/custom_lists.rs`), its lists kept as `custom-lists` in
+  `settings.txt` and followed by the fill handle and AutoFill in every
+  window. Import takes typed text only, a list to each column or row, and
+  asks which when the cells are several of both, as Excel does.
+  Left: Across Worksheets needs several sheets selected, which zcel has
+  not; Justify needs text measured by the grid and split by words.
+- **M** ~~Insert Function and Function Arguments: the dialog listing
   functions by category with search, and the arguments dialog showing
   each argument's value and the result as it is typed; the Function
   Library's category menus and Recently Used; the formula bar's fx opens
   it. Built on `catalog.rs`. Done when every function can be entered
   through it and the arguments dialog shows Excel's values for a set of
-  formulas.
+  formulas.~~ Done 2026-12-14: the two dialogs
+  (`workbook/function_dialogs.rs`), opened by fx, Shift+F3, the Function
+  Library's menus and AutoSum's More Functions. Excel's were read over UI
+  Automation: which call a cell opens on (the last outside any other, or
+  the one the caret is in), what the function replaces (a constant) or is
+  added to (`=1+2` gives `=1+2+PI()`), the boxes and the kind of value
+  each takes, and the values beside them. The call is taken apart and put
+  together in `zcel_core/src/formula/arguments.rs`, the values come from
+  `Book::argument_value`, and `state/functions.rs` keeps the entry in
+  step; cells pressed or dragged over go into the current box. Left: each
+  argument's description is one sentence by its kind, not one of its own
+  (Excel's text is Microsoft's); a function of several forms (INDEX)
+  shows one form and does not ask which (Select Arguments); the boxes
+  have no button that folds the dialog away; the menus list English names
+  whatever the formula language.
 - **S** Define Name, Create from Selection (top row, left column, bottom
   row, right column) and Use in Formula. Done when the names made from
   labels are those Excel's `Range.CreateNames` makes.
@@ -5837,16 +5910,38 @@ Names groups runs; none is shown disabled.
   Touches every command; done in steps: formatting, clearing, filling
   and deleting first, then charts, sparklines and pivot grouping. Done
   when each command is checked against Excel on a two-area selection.
-- **M** Go To Special and the Find & Select items: comments and notes,
+- **M** ~~Go To Special and the Find & Select items: comments and notes,
   constants and formulas by kind, blanks, current region and array,
   objects, row and column differences, precedents and dependents,
   last cell, visible cells only, conditional formats and validation.
   Needs several areas. Done when `Range.SpecialCells` gives the same
-  cells for each kind over the corpus.
-- **M** Paste Special's rest: Paste Link, Comments and Notes, All Except
+  cells for each kind over the corpus.~~ Done 2026-12-14, but for what
+  is under Left: Go To's Special button, Find & Select > Go To Special
+  and its Formulas, Notes, Conditional Formatting, Constants and Data
+  Validation (`workbook/special_dialog.rs`). `Book::special_cells`
+  (`zcel_core/src/book/special_cells.rs`) gives every area found; its
+  test holds the cells `Range.SpecialCells`, `RowDifferences`,
+  `ColumnDifferences`, `CurrentArray` and `CurrentRegion` gave on one
+  sheet, for one cell and for a block selected. Left: of several areas
+  one is selected and the status bar says how many there are, until
+  several areas can be selected; Objects; Precedents and Dependents,
+  which wait for the calculation lane's search; Select Objects and the
+  Selection Pane.
+- **M** ~~Paste Special's rest: Paste Link, Comments and Notes, All Except
   Borders, All Using Source Theme, Picture and Linked Picture, and Copy
   as Picture. Done when Excel's pastes of the same copies, by
-  `PasteSpecial`, give the same cells.
+  `PasteSpecial`, give the same cells.~~ Done 2026-12-14 but for the
+  pictures: every choice of the dialog works, and Paste Link. A paste
+  puts its formats on as the Format Painter does
+  (`Book::copied_formats` and `Book::paint_copied` in
+  `zcel_core/src/paint.rs`), so Paste now brings conditional formats and
+  the formats of blank cells. `state/clipboard.rs` holds what
+  `Range.PasteSpecial` gave for each kind, each operation on each kind of
+  cell, and the formulas of Paste Link; `transpose_references` what
+  Transpose made of fifteen references. Left: Copy as Picture, Picture
+  and Linked Picture, which need a picture of cells; links to another
+  window's workbook; a cut leaves its formats and conditional formats
+  behind.
 - **M** Sorting left to right, by font colour, by cell icon, and in a
   custom list's order, from the Sort dialog's Options and Order. Done
   when Excel's sorts with those keys give the same rows or columns.

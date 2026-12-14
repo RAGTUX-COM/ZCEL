@@ -2718,7 +2718,7 @@ const FUNCTIONS: &[FunctionInfo] = &[
     f(
         "TBILLEQ",
         Financial,
-        "settlement, maturity, pr",
+        "settlement, maturity, discount",
         "The bond-equivalent yield of a Treasury bill.",
     ),
     f(
