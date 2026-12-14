@@ -3056,8 +3056,8 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   menu's left. Left: the mini toolbar's order was not read from Excel;
   a menu item that can be ticked reads as a plain item while unticked
   (GPUI's menu items carry `checked` only); the Format submenu starts
-  with a separator; Tab to OK in a dialog scrolled in a low window does
-  not scroll it into view; `conditional.rs` places its rules panel at
+  with a separator; whether Tab to OK in a dialog scrolled in a low
+  window scrolls it into view was not checked; `conditional.rs` places its rules panel at
   `bar_height() + 8`, which is not `dialog::panel` and so not kept
   below the title bar.
   Left: listening. Ten minutes with Narrator on Windows (Ctrl+Win+Enter
