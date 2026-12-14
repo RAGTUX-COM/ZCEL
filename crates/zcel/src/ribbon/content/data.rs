@@ -175,9 +175,10 @@ pub const DATA: Tab = Tab {
                     "Text to Columns...",
                     "E",
                     fluent("split_vertical"),
-                    Run::Missing,
+                    act!(ra::TextToColumnsWizard),
                 )
-                .missing(),
+                .with(st::data_tool)
+                .says("Split the text of a column into several columns."),
                 button(
                     "data.data_tools.flash_fill",
                     "Flash Fill",

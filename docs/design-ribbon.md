@@ -1554,7 +1554,7 @@ KeyTip A.
 | 17 |  | Clear | button | small | A, C | missing | disabled | `filter_dismiss` 16 |
 | 18 |  | Reapply | button | small | A, Y | missing | disabled | `filter_sync` 16 |
 | 19 |  | Advanced... | button | small | A, Q | missing | disabled | compose: filter + settings |
-| 20 | Data Tools | Text to Columns... | button | large | A, E | missing | disabled | draw our own |
+| 20 | Data Tools | Text to Columns... | button | large | A, E | `text_to_columns::TextToColumnsWizard` | yes | draw our own |
 | 21 |  | Flash Fill | button | large | A, F F | missing | disabled | `flash` 32/16 |
 | 22 |  | Remove Duplicates | button | large | A, M | `duplicates::RemoveDuplicatesDialog` | yes | compose: table + dismiss |
 | 23 |  | Data Validation... | split | large | A, V | `validation::ValidateData`; menu: Data Validation (`ValidateData`), Circle Invalid Data (`CircleInvalidData`), Clear Validation Circles (`ClearValidationCircles`) | yes | compose: table + checkmark |

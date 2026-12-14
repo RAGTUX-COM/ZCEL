@@ -316,6 +316,7 @@ mod tabs;
 mod task_pane;
 mod text_import;
 mod text_input;
+mod text_to_columns;
 mod theme;
 mod title_bar;
 mod tokens;

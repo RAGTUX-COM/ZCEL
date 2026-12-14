@@ -12,7 +12,7 @@ use zcel_core::TextBuffer;
 
 use super::a11y_shell::Access;
 use super::text_input::TextTarget;
-use super::{Workbook, controls, dialog, duplicates, outline, subtotal};
+use super::{Workbook, controls, dialog, duplicates, outline, subtotal, text_to_columns};
 
 /// The key context of every dialog here.
 pub(super) const DIALOG_CONTEXT: &str = "DataToolDialog";
@@ -23,6 +23,7 @@ pub(super) enum DataDialog {
     OutlineSettings(outline::SettingsDialog),
     Subtotal(subtotal::SubtotalForm),
     Duplicates(duplicates::DuplicatesForm),
+    TextToColumns(Box<text_to_columns::Wizard>),
 }
 
 pub(super) struct DataUi {
@@ -48,6 +49,7 @@ impl DataUi {
             | DataDialog::OutlineSettings(_)
             | DataDialog::Subtotal(_)
             | DataDialog::Duplicates(_) => None,
+            DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
         }
     }
 
@@ -57,6 +59,7 @@ impl DataUi {
             | DataDialog::OutlineSettings(_)
             | DataDialog::Subtotal(_)
             | DataDialog::Duplicates(_) => None,
+            DataDialog::TextToColumns(d) => Some(d.buffer()),
         }
     }
 }
@@ -65,7 +68,8 @@ impl Workbook {
     pub(super) fn data_tool_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         let root = Self::on_outline_actions(root, cx);
         let root = Self::on_subtotal_actions(root, cx);
-        Self::on_duplicates_actions(root, cx)
+        let root = Self::on_duplicates_actions(root, cx);
+        Self::on_text_to_columns_actions(root, cx)
     }
 
     /// Opens `dialog`, unless another dialog is open or the entry being
@@ -116,6 +120,7 @@ impl Workbook {
             DataDialog::OutlineSettings(d) => Some(self.render_outline_settings(*d, window, cx)),
             DataDialog::Subtotal(d) => Some(self.render_subtotal(d, window, cx)),
             DataDialog::Duplicates(d) => Some(self.render_duplicates(d, window, cx)),
+            DataDialog::TextToColumns(d) => Some(self.render_text_to_columns(d, window, cx)),
         }
     }
 }

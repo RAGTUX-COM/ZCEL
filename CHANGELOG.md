@@ -84,6 +84,10 @@ ordinary code changes meet the optimised build before a tag.
   are now read, moved with inserted, deleted and sorted rows and
   columns as Excel moves them, and written back, with summary rows
   above or below.
+- Data > Text to Columns: Excel's three-step wizard, which splits a
+  column by delimiters or at fixed widths, with each new column read as
+  General, as text or as a date in a chosen order, or skipped. It asks
+  before writing over cells, and is one step to undo.
 - Remove Duplicates, on the Data and Table Design tabs: the rows that
   repeat an earlier one in the columns chosen go, with Excel's
   comparison, and a message says how many went and how many remain. A

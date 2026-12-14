@@ -58,6 +58,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   outline's automatic styles (`applyStyles`) are kept from the file and
   not applied: Automatic Styles and Apply Styles are disabled in the
   Settings dialog.
+- **Text to Columns** takes the destination typed, not picked on the
+  grid, and on the current sheet only; its Advanced settings (other
+  decimal and thousands separators) are disabled; a column break is put
+  in and taken away with a click or Space, not dragged; and it starts
+  from Tab each time, not from the last delimiters used. A General piece
+  is read as zcel reads typing, which keeps as text some entries Excel
+  takes as numbers: `(5)`, `1 1/2`, `5-Jan-24`. A date without its year
+  (`1/2`) is not read in the order chosen.
 - **Remove Duplicates** compares text as Windows does for case and for
   the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
   final sigma); other letters Windows takes for one another, and accents

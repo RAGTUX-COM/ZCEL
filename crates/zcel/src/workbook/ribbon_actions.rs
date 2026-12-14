@@ -62,6 +62,7 @@ pub use super::tables::{
 };
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
 pub use super::task_pane::ShowComments;
+pub use super::text_to_columns::TextToColumnsWizard;
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };

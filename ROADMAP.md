@@ -5702,7 +5702,12 @@ Forecast and Outline groups and its What-If Analysis menu runs.
   and a text qualifier) or fixed widths, a type per column (General,
   Text, Date in an order, Skip), and a destination; the same per-column
   types are offered by CSV import, closing its limitation. Done when
-  `Range.TextToColumns` with each option gives the same cells.
+  `Range.TextToColumns` with each option gives the same cells. The
+  wizard is done (2026-12-14): `zcel_core/src/book/text_to_columns.rs`,
+  held by 47 cases run in Excel (`tests/fixtures/text-to-columns.txt`),
+  and `workbook/text_to_columns.rs`. Left: the types per column in CSV
+  import (`ColumnType` is there for it), the Advanced settings, and
+  picking the destination on the grid.
 - **L** ~~Group and Outline: rows and columns grouped to eight levels,
   the outline bar beside the headers with level buttons and +/-, Group
   and Ungroup (Alt+Shift+Right and Left), Show and Hide Detail, Auto

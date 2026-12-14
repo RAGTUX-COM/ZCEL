@@ -1,7 +1,9 @@
 //! The Data tab's tools over the grid: each works its edits out in
 //! `zcel_core` and makes them here as one undoable step.
 
-use zcel_core::{BatchUndo, CellRange, CellRef, CellValue, SheetEdit, Subtotal, SubtotalError};
+use zcel_core::{
+    BatchUndo, CellRange, CellRef, CellValue, SheetEdit, Subtotal, SubtotalError, TextToColumns,
+};
 
 use super::protection::DATA_TOOL;
 use super::{Change, GridState};
@@ -104,6 +106,51 @@ impl GridState {
             .map_err(|e| e.to_string())?;
         self.run_batch(found.edits)?;
         Ok((found.removed, found.remain))
+    }
+
+    /// The column of cells Text to Columns would split.
+    pub fn text_to_columns_source(&self) -> Result<CellRange, String> {
+        self.book
+            .text_to_columns_source(self.sheet, self.selection())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The texts of the first `count` cells of `source`, as they are split.
+    pub fn splitting_texts(&self, source: CellRange, count: u32) -> Vec<String> {
+        (source.start.row..=source.end.row)
+            .take(count as usize)
+            .map(|row| {
+                self.book
+                    .splitting_text(self.sheet, CellRef::new(row, source.start.col))
+            })
+            .collect()
+    }
+
+    /// Whether splitting `source` would write over cells with something
+    /// in them, other than those it splits.
+    pub fn text_to_columns_replaces(
+        &self,
+        source: CellRange,
+        options: &TextToColumns,
+    ) -> Result<bool, String> {
+        let (written, _) = self
+            .book
+            .text_to_columns_edits(self.sheet, source, options)
+            .map_err(|e| e.to_string())?;
+        Ok(self.values_in(written).any(|(at, _)| !source.contains(at)))
+    }
+
+    /// Data > Text to Columns over `source`.
+    pub fn text_to_columns(
+        &mut self,
+        source: CellRange,
+        options: &TextToColumns,
+    ) -> Result<(), String> {
+        let (_, edits) = self
+            .book
+            .text_to_columns_edits(self.sheet, source, options)
+            .map_err(|e| e.to_string())?;
+        self.run_batch(edits)
     }
 
     /// Makes `edits` on the current sheet as one step, or none of them.
