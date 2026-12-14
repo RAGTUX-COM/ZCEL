@@ -478,8 +478,26 @@ impl Workbook {
         cx.notify();
     }
 
-    /// The back arrow and Escape: back to the workbook.
+    /// Keeps the keyboard in the view while it is open, at the start of
+    /// each frame. A button of the title bar gives the grid the focus
+    /// before it runs its command, and the grid is behind the view and
+    /// waits: Escape and the arrows would reach nothing, and the grid's
+    /// current cell and the view's ring would both claim the screen
+    /// reader's focus.
+    pub(super) fn sync_backstage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.backstage.is_open() && self.focus.is_focused(window) {
+            window.focus(&self.backstage.focus, cx);
+        }
+    }
+
+    /// The back arrow and Escape: back to the workbook. A dialog opened
+    /// from the view (Page Setup, from Print) is answered first: the
+    /// grid would take the keyboard from under it.
     pub(super) fn close_backstage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.print_ui.dialog.is_some() {
+            cx.notify();
+            return;
+        }
         if self.backstage.page.take() == Some(Item::Print) {
             self.leave_print_page();
         }

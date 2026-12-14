@@ -2655,8 +2655,11 @@ impl Render for Workbook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         a11y_shell::seen::begin_frame();
-        dialog::begin_frame(&self.dialog_keys);
+        // Before the frame takes the ring from the keys: a pane or the
+        // backstage that has lost the keyboard gives its ring up first.
+        self.sync_backstage(window, cx);
         self.sync_dock(window);
+        dialog::begin_frame(&self.dialog_keys);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));

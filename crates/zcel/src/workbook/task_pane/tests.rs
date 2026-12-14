@@ -345,3 +345,24 @@ fn a_reply_typed_in_a_card_is_one_undo_step(cx: &mut TestAppContext) {
         Role::Label
     );
 }
+
+#[gpui::test]
+fn a_pane_that_loses_the_keyboard_gives_up_its_ring_in_that_frame(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    comment(&wb, vcx);
+    vcx.dispatch_action(ShowComments);
+    vcx.run_until_parked();
+    assert!(find(Role::Button, "New Comment").current);
+    // A click on a cell or a sheet tab gives the grid the keyboard. The
+    // frame drawn next has one current part, the grid's cell: a ring
+    // left on the pane as well would have two claim the screen reader's
+    // focus, which GPUI's debug builds stop on.
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(!in_pane(&wb, vcx));
+    assert!(seen::last_frame().iter().all(|a| !a.current));
+}

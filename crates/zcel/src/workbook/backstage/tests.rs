@@ -431,3 +431,45 @@ fn info_says_whether_the_sheet_is_protected(cx: &mut TestAppContext) {
     show(&wb, vcx, Item::Info);
     assert_eq!(find(Role::Button, "Unprotect Sheet…").role, Role::Button);
 }
+
+#[gpui::test]
+fn the_view_keeps_the_keyboard_from_the_grid_behind_it(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    show(&wb, vcx, Item::SaveAs);
+    // A button of the title bar gives the grid the focus before its
+    // command runs.
+    wb.update_in(vcx, |wb, window, cx| {
+        let focus = wb.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(wb.update_in(vcx, |wb, window, _| wb.backstage.focus.is_focused(window)));
+    // Escape is the view's again.
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), None);
+}
+
+#[gpui::test]
+fn the_view_stays_under_a_dialog_it_opened(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    wb.update_in(vcx, |wb, _, cx| {
+        wb.apply(cx, |s| {
+            s.type_text("x");
+            s.commit();
+        });
+    });
+    show(&wb, vcx, Item::Print);
+    wb.update_in(vcx, |wb, window, cx| wb.open_page_setup(window, cx));
+    vcx.run_until_parked();
+    // A screen reader can press Back under the dialog; the dialog is
+    // answered first and keeps the keyboard.
+    wb.update_in(vcx, |wb, window, cx| wb.close_backstage(window, cx));
+    vcx.run_until_parked();
+    assert_eq!(page(&wb, vcx), Some(Item::Print));
+    assert!(wb.update_in(vcx, |wb, window, _| wb.print_ui.focus.is_focused(window)));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), Some(Item::Print));
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), None);
+}
