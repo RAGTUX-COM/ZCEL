@@ -1275,3 +1275,18 @@ fn the_badges_go_when_the_window_loses_the_keyboard(cx: &mut TestAppContext) {
     assert!(badges(&wb, vcx).is_empty());
     assert!(!wb.read_with(vcx, |wb, _| wb.ribbon_has_keyboard()));
 }
+
+#[gpui::test]
+fn a_menu_a_keytip_opens_takes_excels_letters(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    press(&wb, vcx, Item::Control("home.font.bold"), Half::Main);
+    assert!(bold(&wb, vcx));
+    // Alt, H, E opens Clear; A is Clear All there, as in Excel (the
+    // menu's own choice gave A to Clear Comments and Notes).
+    vcx.simulate_keystrokes("alt-h e");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.editing.clear")));
+    vcx.simulate_keystrokes("a");
+    vcx.run_until_parked();
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert!(!bold(&wb, vcx), "Clear All took the bold away");
+}

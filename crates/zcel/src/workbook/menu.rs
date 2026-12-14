@@ -216,6 +216,15 @@ const CONVENTIONAL: &[(&str, char)] = &[
 /// the first letter of one of its words not already taken, else any
 /// letter not taken, else (in a long menu) its first letter again.
 pub(super) fn access_keys(names: &[Option<&str>]) -> Vec<Option<usize>> {
+    access_keys_given(names, |_| None)
+}
+
+/// [`access_keys`], with the letters `given` names first: those Excel
+/// gives the items of a ribbon control's menu.
+fn access_keys_given(
+    names: &[Option<&str>],
+    given: impl Fn(&str) -> Option<char>,
+) -> Vec<Option<usize>> {
     let mut used: Vec<char> = Vec::new();
     let mut out: Vec<Option<usize>> = vec![None; names.len()];
     let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
@@ -235,7 +244,19 @@ pub(super) fn access_keys(names: &[Option<&str>]) -> Vec<Option<usize>> {
         first
     };
     for (i, name) in names.iter().enumerate() {
+        if let Some(name) = name
+            && let Some(letter) = given(name)
+            && let Some(at) = find(name, letter)
+        {
+            used.push(letter);
+            out[i] = Some(at);
+        }
+    }
+    for (i, name) in names.iter().enumerate() {
         let Some(name) = name else { continue };
+        if out[i].is_some() {
+            continue;
+        }
         let bare = name.trim_end_matches(['\u{2026}', '.']);
         if let Some(&(_, letter)) = CONVENTIONAL.iter().find(|(n, _)| *n == bare)
             && !used.contains(&letter)
@@ -287,9 +308,16 @@ fn item_name(item: &OwnedMenuItem) -> Option<&str> {
     }
 }
 
-/// The access letters of a menu's items.
-fn item_keys(items: &[OwnedMenuItem]) -> Vec<Option<usize>> {
-    access_keys(&items.iter().map(item_name).collect::<Vec<_>>())
+/// The access letters of a menu's items; in the menu of the ribbon
+/// control `owner`, Excel's where they were read.
+fn item_keys(items: &[OwnedMenuItem], owner: Option<&str>) -> Vec<Option<usize>> {
+    let names = items.iter().map(item_name).collect::<Vec<_>>();
+    match owner {
+        Some(owner) => access_keys_given(&names, |name| {
+            crate::ribbon::letters::excel_letter(owner, name)
+        }),
+        None => access_keys(&names),
+    }
 }
 
 /// The access letter at byte `at` of `name`, lower case.
@@ -487,8 +515,9 @@ impl Menus {
                 }
             }
             NavKey::Char(c) => {
+                let owner = open.owner;
                 let items = open.level();
-                let matching: Vec<usize> = item_keys(items)
+                let matching: Vec<usize> = item_keys(items, owner)
                     .into_iter()
                     .enumerate()
                     .filter_map(|(i, at)| {
@@ -1200,7 +1229,8 @@ impl Workbook {
         } = list;
         let depth = path.len();
         let path: Vec<usize> = path.to_vec();
-        let keys = item_keys(items);
+        let owner = self.menu.open.as_ref().and_then(|m| m.owner);
+        let keys = item_keys(items, owner);
         let cues = self.menu.cues;
         let count = items
             .iter()
@@ -1754,7 +1784,7 @@ mod tests {
 
     /// The letters each name of `items` gets, as the menu underlines them.
     fn letters(items: &[OwnedMenuItem]) -> Vec<(String, char)> {
-        item_keys(items)
+        item_keys(items, None)
             .into_iter()
             .zip(items)
             .filter_map(|(at, item)| {
