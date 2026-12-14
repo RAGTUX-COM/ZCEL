@@ -1,7 +1,8 @@
 //! The number format codes Excel's Format Cells writes, which zcel's
 //! writes too: language-tagged currency symbols, Excel's system date and
 //! time, and an accounting code that ends in a space. Each comes back from
-//! the file as it went in, and shows a number as before.
+//! the file as it went in, and shows a number as before. Its deepest
+//! indent, 250, comes back too.
 
 use zcel_core::{Book, CellRange, CellRef, DateSystem, NumberFormat};
 
@@ -46,4 +47,22 @@ fn excels_format_cells_codes_round_trip() {
             "{code}"
         );
     }
+}
+
+/// Format Cells indents up to 250, as Excel does in an xlsx book.
+#[test]
+fn an_indent_of_250_round_trips() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let a1 = CellRef::new(0, 0);
+    let patch = zcel_core::StylePatch {
+        indent: Some(250),
+        ..zcel_core::StylePatch::default()
+    };
+    book.set_style(sheet, CellRange::new(a1, a1), patch);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("indent.xlsx");
+    zcel_io::save(&book, sheet, &path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
+    assert_eq!(again.style_at(again.first_sheet(), a1).indent, 250);
 }

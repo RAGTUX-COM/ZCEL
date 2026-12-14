@@ -339,8 +339,9 @@ const SYMBOLS: [Symbol; 10] = [
 
 /// The most decimal places a format has, as in Excel.
 const MAX_DECIMALS: u8 = 30;
-/// The deepest indent the dialog sets.
-const MAX_INDENT: u8 = 15;
+/// The deepest indent the dialog sets, as Excel's sets for an xlsx book
+/// (15 was the limit of the old file format).
+const MAX_INDENT: u8 = 250;
 
 /// The codes the Custom category lists, as Excel's does in a new book.
 const CUSTOM: [&str; 36] = [
@@ -3030,6 +3031,19 @@ mod tests {
         assert!(dialog(&wb, vcx, |d| d.style.wrap));
         vcx.simulate_keystrokes("alt-i up up");
         assert_eq!(dialog(&wb, vcx, |d| d.style.indent), 2);
+        // The indent goes up to 250, as Excel's does in an xlsx book.
+        wb.update(vcx, |wb, cx| {
+            wb.edit_format_cells(cx, |d| {
+                d.indent = TextBuffer::new("249");
+                d.step(Field::Indent, true);
+                d.step(Field::Indent, true);
+            })
+        });
+        assert_eq!(dialog(&wb, vcx, |d| d.style.indent), 250);
+        wb.update(vcx, |wb, cx| {
+            wb.edit_format_cells(cx, |d| d.indent = TextBuffer::new("2"))
+        });
+        wb.update(vcx, |wb, cx| wb.edit_format_cells(cx, FormatDialog::sync));
         vcx.simulate_keystrokes("alt-d down");
         assert_eq!(
             dialog(&wb, vcx, |d| d.style.rotation),
