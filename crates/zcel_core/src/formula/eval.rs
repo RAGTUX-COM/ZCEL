@@ -13,9 +13,12 @@ use array::{Array, zip};
 
 mod aggregate;
 mod array;
+mod atp;
+mod bessel;
 mod criteria;
 mod database;
 mod dates;
+mod dbcs;
 mod distributions;
 mod dynamic;
 mod engineering;
@@ -27,15 +30,20 @@ mod info;
 mod lambda;
 mod math;
 mod matrix;
+mod pivot;
 mod ranges;
 mod reference;
 mod regex;
 mod securities;
 mod stats;
 mod text;
+mod thai;
+mod xml;
+mod xpath;
 
 pub(crate) use criteria::wildcard_span;
 pub use index::LookupCache;
+pub use pivot::{PivotBody, pivot_data_formula, pivot_data_place, pivot_data_place_by_names};
 
 /// Read access to cell values during evaluation.
 pub trait CellSource {
@@ -97,6 +105,18 @@ pub trait CellSource {
     /// The code of the number format a cell shows with; `None` is General.
     fn number_format_code(&self, sheet: SheetId, at: CellRef) -> Option<String> {
         let _ = (sheet, at);
+        None
+    }
+
+    /// The book's PivotTables, for GETPIVOTDATA.
+    fn pivot_tables(&self) -> &[crate::PivotTable] {
+        &[]
+    }
+
+    /// What a PivotTable would show if refreshed now, for GETPIVOTDATA
+    /// over a table a file left without what its lines sum.
+    fn pivot_worked(&self, index: usize) -> Option<crate::PivotOutput> {
+        let _ = index;
         None
     }
 
@@ -1247,6 +1267,8 @@ impl Eval<'_> {
             "SUMPRODUCT" => return self.sum_product(args),
             "REGEXTEST" | "REGEXEXTRACT" | "REGEXREPLACE" => return self.regex(name, args),
             "INFO" => return self.info(args),
+            "FILTERXML" => return self.filter_xml(args),
+            "GETPIVOTDATA" => return self.get_pivot_data(args),
             "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
                 return self.higher_order(name, args);
             }
@@ -1285,6 +1307,10 @@ impl Eval<'_> {
             | "HYPGEOM.DIST" | "HYPGEOMDIST" | "CONFIDENCE.NORM" | "CONFIDENCE"
             | "CONFIDENCE.T" | "Z.TEST" | "ZTEST" | "T.TEST" | "TTEST" | "PROB" | "FISHER"
             | "FISHERINV" => return self.distribution(name, args),
+            "FACTDOUBLE" | "MULTINOMIAL" | "AMORDEGRC" | "AMORLINC" | "BESSELJ" | "BESSELY"
+            | "BESSELI" | "BESSELK" => {
+                return self.atp(name, args);
+            }
             "SUBTOTAL" => return self.subtotal(args),
             "AGGREGATE" => return self.aggregate(args),
             "MMULT" | "MDETERM" | "MINVERSE" | "MUNIT" => return self.matrix(name, args),
@@ -1307,18 +1333,28 @@ impl Eval<'_> {
             | "PERCENTRANK.EXC" | "FREQUENCY" | "MODE.MULT" => {
                 return self.statistics(name, args);
             }
-            "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "FLOOR" | "FLOOR.MATH"
-            | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG" | "LOG10" | "LN" | "EXP"
-            | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND" | "RANDBETWEEN" | "ISEVEN" | "ISODD"
-            | "TYPE" | "ERROR.TYPE" | "N" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
-            | "ATAN2" | "SINH" | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH" | "ACOT" | "COT"
-            | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH" | "SECH" | "DEGREES" | "RADIANS"
-            | "SQRTPI" | "COMBIN" | "COMBINA" | "PERMUT" | "PERMUTATIONA" | "ROMAN" | "ARABIC"
-            | "BASE" | "DECIMAL" => {
+            "CEILING" | "CEILING.MATH" | "CEILING.PRECISE" | "ISO.CEILING" | "ECMA.CEILING"
+            | "FLOOR" | "FLOOR.MATH" | "FLOOR.PRECISE" | "MROUND" | "EVEN" | "ODD" | "LOG"
+            | "LOG10" | "LN" | "EXP" | "FACT" | "GCD" | "LCM" | "QUOTIENT" | "RAND"
+            | "RANDBETWEEN" | "ISEVEN" | "ISODD" | "TYPE" | "ERROR.TYPE" | "N" | "SIN" | "COS"
+            | "TAN" | "ASIN" | "ACOS" | "ATAN" | "ATAN2" | "SINH" | "COSH" | "TANH" | "ASINH"
+            | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH"
+            | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "COMBIN" | "COMBINA" | "PERMUT"
+            | "PERMUTATIONA" | "ROMAN" | "ARABIC" | "BASE" | "DECIMAL" => {
                 return self.math(name, args);
             }
-            "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
-            | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT" | "ARRAYTOTEXT" => {
+            "ASC" | "DBCS" | "PHONETIC" | "LENB" | "LEFTB" | "RIGHTB" | "MIDB" | "REPLACEB"
+            | "FINDB" | "SEARCHB" => {
+                return self.double_byte(name, args);
+            }
+            "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
+            | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT"
+            | "ROUNDBAHTDOWN" | "ROUNDBAHTUP" => {
+                return self.thai(name, args);
+            }
+            "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR" | "USDOLLAR"
+            | "ENCODEURL" | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT"
+            | "ARRAYTOTEXT" => {
                 return self.text(name, args);
             }
             "NETWORKDAYS" | "WORKDAY" | "YEARFRAC" | "WEEKNUM" | "ISOWEEKNUM" | "DATEVALUE"
@@ -1862,6 +1898,13 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
         | "ODDLPRICE" | "ODDLYIELD" => true,
+        "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" | "USDOLLAR" | "FILTERXML" => true,
+        "GETPIVOTDATA" => i != 1,
+        "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
+        | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT" | "ROUNDBAHTDOWN"
+        | "ROUNDBAHTUP" => true,
+        "ASC" | "DBCS" | "LENB" | "LEFTB" | "RIGHTB" | "MIDB" | "REPLACEB" | "FINDB"
+        | "SEARCHB" => true,
         "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,
         "NORM.DIST" | "NORMDIST" | "NORM.S.DIST" | "NORMSDIST" | "PHI" | "GAUSS" | "NORM.INV"
         | "NORMINV" | "NORM.S.INV" | "NORMSINV" | "STANDARDIZE" | "T.DIST" | "T.DIST.2T"
@@ -2148,6 +2191,7 @@ mod tests {
     mod excel;
     mod groupby;
     mod lookups;
+    mod oracle;
 
     #[test]
     fn arithmetic() {
