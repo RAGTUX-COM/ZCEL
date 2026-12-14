@@ -19,8 +19,8 @@ use std::rc::Rc;
 
 use gpui::accesskit::{Action as A11yAction, Role};
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, KeyDownEvent, MouseButton, MouseDownEvent,
-    SharedString, Stateful, Window, div, prelude::*, px,
+    App, Bounds, BoxShadow, Context, Div, ElementId, KeyDownEvent, MouseButton, MouseDownEvent,
+    Pixels, ScrollHandle, SharedString, Stateful, Window, canvas, div, prelude::*, px,
 };
 
 use zcel_core::TextBuffer;
@@ -58,6 +58,9 @@ pub(super) struct Keys {
     /// The controls of each dialog the last frame drew, in the order they
     /// were made.
     dialogs: Vec<Vec<Stop>>,
+    /// Whether a key has just moved the focus, so that the next frame
+    /// scrolls the control into view where the dialog's body scrolls.
+    reveal: bool,
 }
 
 impl Keys {
@@ -133,6 +136,11 @@ struct Frame {
     open: Vec<usize>,
     /// How many sets of radio buttons and lists the frame has so far.
     sets: usize,
+    /// Whether the focused control is to be scrolled into view.
+    reveal: bool,
+    /// The scrolling body of the dialog being drawn, while its controls
+    /// are made (see [`scrolled`]).
+    scroll: Option<ScrollHandle>,
 }
 
 thread_local! {
@@ -144,9 +152,55 @@ pub(super) fn begin_frame(keys: &Keys) {
     FRAME.with(|f| {
         *f.borrow_mut() = Frame {
             focus: keys.focus.clone(),
+            reveal: keys.reveal,
             ..Frame::default()
         };
     });
+}
+
+/// Makes the controls of a dialog's body that scrolls with `handle`, with
+/// `build`: the one a key moves the focus to is scrolled into view.
+pub(super) fn scrolled<T>(handle: &ScrollHandle, build: impl FnOnce() -> T) -> T {
+    FRAME.with(|f| f.borrow_mut().scroll = Some(handle.clone()));
+    let built = build();
+    FRAME.with(|f| f.borrow_mut().scroll = None);
+    built
+}
+
+/// `el`, a control, scrolled into view when a key has just moved the
+/// focus to it (`focused`) inside a body that scrolls. Where it is is
+/// known once it is laid out, so the body moves on the next frame.
+fn revealed(el: Stateful<Div>, focused: bool) -> Stateful<Div> {
+    let scroll = FRAME.with(|f| {
+        let f = f.borrow();
+        f.scroll.clone().filter(|_| focused && f.reveal)
+    });
+    let Some(scroll) = scroll else {
+        return el;
+    };
+    let measure = canvas(
+        move |bounds, window, _| scroll_into_view(&scroll, bounds, window),
+        |_, _, _, _| {},
+    );
+    el.relative()
+        .child(measure.absolute().top_0().left_0().size_full())
+}
+
+/// Scrolls the body `scroll` the least that shows `control` whole, or its
+/// top when it is taller than the body.
+fn scroll_into_view(scroll: &ScrollHandle, control: Bounds<Pixels>, window: &mut Window) {
+    let view = scroll.bounds();
+    let by = if control.top() < view.top() {
+        view.top() - control.top()
+    } else if control.bottom() > view.bottom() {
+        -(control.bottom() - view.bottom()).min(control.top() - view.top())
+    } else {
+        return;
+    };
+    let mut offset = scroll.offset();
+    offset.y = (offset.y + by).clamp(-scroll.max_offset().y, px(0.));
+    scroll.set_offset(offset);
+    window.on_next_frame(|window, _| window.refresh());
 }
 
 /// Draws one dialog with `draw`: the controls made meanwhile are that
@@ -264,6 +318,7 @@ impl Workbook {
     pub(super) fn end_dialog_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let drawn = FRAME.with(|f| std::mem::take(&mut f.borrow_mut().dialogs));
         let before = std::mem::replace(&mut self.dialog_keys.dialogs, drawn);
+        self.dialog_keys.reveal = false;
         if self.dialog_keys.focus.is_some() && self.dialog_keys.focused().is_none() {
             self.dialog_keys.focus = self.dialog_keys.successor(&before);
             cx.defer_in(window, |_, _, cx| cx.notify());
@@ -297,6 +352,7 @@ impl Workbook {
         };
         let (field, enter) = (stop.kind == Kind::Field, stop.press.clone());
         self.dialog_keys.focus = Some((stop.id.clone(), field));
+        self.dialog_keys.reveal = true;
         if field {
             enter(self, window, cx);
             if let Some(target) = self.focused_text(window)
@@ -507,7 +563,7 @@ pub(super) fn button(
     let el = Access::new(Role::Button, label.clone())
         .current(focused)
         .apply(div().id(id));
-    focus_ring(pressed(el, &key, cx, press), focused)
+    revealed(focus_ring(pressed(el, &key, cx, press), focused), focused)
         .px_3()
         .py(px(2.))
         .rounded_sm()
@@ -570,7 +626,7 @@ pub(super) fn choice(
         .toggled(chosen)
         .current(focused)
         .apply(div().id(id));
-    focus_ring(pressed(el, &key, cx, pick), focused)
+    revealed(focus_ring(pressed(el, &key, cx, pick), focused), focused)
         .px_2()
         .py(px(2.))
         .rounded_sm()
@@ -655,7 +711,7 @@ pub(super) fn checkbox(
         .toggled(checked)
         .current(focused)
         .apply(div().id(id));
-    focus_ring(pressed(el, &key, cx, toggle), focused)
+    revealed(focus_ring(pressed(el, &key, cx, toggle), focused), focused)
         .rounded_sm()
         .flex()
         .items_center()
@@ -683,7 +739,7 @@ pub(super) fn field(
 ) -> Stateful<Div> {
     let label = field_name(label);
     let id = widget_id(std::panic::Location::caller(), label.clone());
-    let (_, key) = stop(&id, Kind::Field, current, Rc::new(enter));
+    let (focused, key) = stop(&id, Kind::Field, current, Rc::new(enter));
     let access = if secret {
         Access::new(Role::PasswordInput, label)
     } else {
@@ -692,7 +748,7 @@ pub(super) fn field(
     let el = access
         .current(current && !focus_on_control())
         .apply(el.id(id));
-    focusable(el, &key, cx)
+    revealed(focusable(el, &key, cx), focused)
 }
 
 /// A list in a dialog, named `label`, whose rows are [`option`]s.
@@ -720,7 +776,7 @@ pub(super) fn option(
         .selected(selected)
         .current(focused || (current && !focus_on_control()))
         .apply(el.id(id));
-    focus_ring(focusable(el, &key, cx), focused)
+    revealed(focus_ring(focusable(el, &key, cx), focused), focused)
 }
 
 /// A row's label as a field's name: "Refers to:" names the field "Refers
