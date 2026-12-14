@@ -385,6 +385,9 @@ impl Workbook {
             iterative: d.iterative,
             max_iterations: numbers.iterations,
             max_change: numbers.change,
+            // What the dialog does not show stays as the book has it
+            // ("automatic except for data tables").
+            ..self.state.calc_settings()
         };
         self.apply(cx, |s| {
             s.set_calc_settings(calc);
