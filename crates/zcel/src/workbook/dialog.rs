@@ -210,14 +210,18 @@ fn join_radios(ids: &[ElementId]) {
     });
 }
 
-/// The focus indicator of a control the keyboard is on: a ring around
-/// it, outside its box so nothing moves.
+/// The focus indicator of a control the keyboard is on: a ring just
+/// inside its edge, so nothing moves and what the control shows stays
+/// readable. (A shadow outside the box is painted under the whole of it,
+/// and a control with no fill of its own would be covered.)
 pub(super) fn focus_ring<E: Styled>(el: E, focused: bool) -> E {
     if !focused {
         return el;
     }
     el.shadow(vec![
-        BoxShadow::new(px(0.), px(0.), colors::text().into()).spread_radius(px(2.)),
+        BoxShadow::new(px(0.), px(0.), colors::text().into())
+            .spread_radius(px(2.))
+            .inset(),
     ])
 }
 
