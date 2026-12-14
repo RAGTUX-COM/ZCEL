@@ -6,6 +6,14 @@ milestones. It was assembled on 2026-11-08 from a code survey of all three
 crates (engine, file formats, app) plus the project infrastructure. It is a
 living plan: edit it as work lands or priorities change.
 
+On 2026-12-14 the aim was restated as the one the project started with:
+zcel is a functional clone of Excel. It opens Excel's files, computes
+what Excel computes, and looks and behaves like Excel 365 for Windows,
+whose interface follows Microsoft's Fluent design. The data-platform
+proposal of 2026-12-02 (datasets, DuckDB, a self-hosted lakehouse) is
+withdrawn and nothing of it was built. The interface work is under "The
+Fluent plan" below.
+
 Sizes: **S** under a day, **M** a few days to a week, **L** several weeks.
 File references point at the code the item touches.
 
@@ -21,6 +29,19 @@ File references point at the code the item touches.
 4. **One engine, many fronts.** `zcel_core` stays free of GPUI so it can be
    tested, benchmarked and reused. `GridState` stays free of GPUI for the same
    reason.
+5. **Excel is the scope.** zcel does what Excel does, where Excel does it.
+   A feature Excel does not have (a database behind the workbook, SQL
+   beside formulas, a file format of zcel's own) is out of scope, however
+   useful. This keeps the work finite and the promise simple: what you
+   know from Excel works here.
+6. **Look like Excel 365 for Windows.** The interface follows Fluent 2 as
+   Excel for Windows applies it: the ribbon, the title bar, dialogs,
+   menus, colours, type, spacing, corners and icons. Principle 2 applies
+   to the interface too: measure Excel rather than work from memory. One
+   look on every platform, with each platform's own window controls and,
+   on macOS, its menu bar. No Microsoft asset is copied into the
+   repository: icons come from the MIT-licensed Fluent UI System Icons,
+   and fonts are the ones the system has.
 
 ## Where we are (November 2026)
 
@@ -3926,6 +3947,124 @@ Not scheduled; check each again at the start of 0.3.
   GPUI's clipboard carrying more than text and images (M3).
 - Rotated text in the print preview: waits on GPUI turning glyphs (M6).
 
+## The Fluent plan
+
+Drafted 2026-12-14. Nothing below is started. Today the window has a
+menu bar, one toolbar row (`crates/zcel/src/workbook/toolbar.rs`), a
+formula bar, sheet tabs and a status bar, drawn from the colour set in
+`workbook/theme.rs` with a blue accent. Excel 365 for Windows has a
+ribbon, a title bar with search, a backstage view, task panes and a
+green accent, all in Fluent 2. This plan closes that gap. It changes the
+app crate only; `zcel_core` and `zcel_io` are not touched.
+
+The reference is Excel 365 for Windows 11 at 100%, 150% and 200%
+scaling, in its light, dark and contrast themes. Screenshots of Excel
+are Microsoft's and stay out of the repository; what is committed is the
+measurements taken from them (sizes, colours, spacing) and zcel's own
+screenshots.
+
+The plan runs beside 0.3. Anything marked "Data-loss risk" in
+`docs/limitations.md` still comes first.
+
+### F0. Measure and decide
+
+Exit: every decision below is written into `docs/design.md`, with the
+measurements behind it.
+
+- **S** The measurements: for each surface (title bar, ribbon tabs and
+  groups, formula bar, headers, grid, sheet tabs, status bar, a context
+  menu, a dialog, a task pane), its sizes, colours, type and spacing in
+  the three themes.
+- **S** Tokens. Replace the fields of `Theme` with Fluent 2's tokens:
+  neutral and brand colour ramps (the brand ramp built on Excel's green,
+  `#107C41`), the type ramp, the spacing scale, corner radii (4 px for
+  controls, 8 px for surfaces), stroke widths and shadows. Every view
+  reads tokens; no view holds a colour or size of its own.
+- **S** Fonts. Segoe UI Variable for the interface on Windows; decide
+  the nearest system font on macOS and Linux. Aptos Narrow, the default
+  cell font of new Excel files, is used when installed and never
+  bundled; record the fallback and how far its widths differ.
+- **S** Icons. Fluent UI System Icons (MIT) as SVG. List the commands
+  that have no icon there, and decide whether icons are embedded in the
+  binary. Excel's own icons are not used.
+- **S** Materials. Find out whether gpui-pre can give a window the Mica
+  backdrop on Windows 11, and draw into the title bar while keeping the
+  system's caption buttons and snap layouts. Record the solid colours to
+  fall back on.
+- **S** The ribbon: port or write. OpenSheet
+  (`github.com/0xtlt/opensheet`, MIT or Apache-2.0, also Rust and GPUI)
+  has a ribbon with contextual tabs and folding in `ribbon.rs` and
+  `ribbon_fold.rs`. It follows Excel for Mac and targets an older GPUI
+  without the accessibility tree. Read it and decide what to port, with
+  attribution, and what to write.
+
+### F1. The shell
+
+Exit: beside Excel at the same window size, the title bar, ribbon,
+formula bar, sheet tabs and status bar agree with the measurements to
+within a pixel at 100%, in light and dark.
+
+- **M** The title bar: drawn by zcel, with the file name and saved
+  state, the search box, and the system's caption buttons.
+- **L** The ribbon: File, Home, Insert, Page Layout, Formulas, Data,
+  Review and View, with groups, large and small buttons, split buttons,
+  galleries and dropdowns, each bound to the action the menu has now. It
+  replaces the toolbar, and on Windows and Linux the in-window menu bar.
+  macOS keeps its menu bar as well.
+- **M** Folding: groups collapse in Excel's order as the window narrows,
+  the ribbon collapses to its tabs (Ctrl+F1), and the single-line ribbon
+  is offered beside the classic one.
+- **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
+  and the rest appear with the selection.
+- **M** KeyTips: Alt shows the access keys of tabs and then of commands,
+  as `menu.rs` does for menus now.
+- **S** The formula bar, name box, sheet tabs and status bar restyled
+  from tokens; the zoom slider and the view buttons at the right of the
+  status bar.
+- **M** Accessibility of all of it through the tree 0.2-E built: roles,
+  names and states for tabs, groups and each kind of button.
+
+### F2. Menus, dialogs and panes
+
+Exit: every dialog and menu draws from the shared controls; none sets a
+colour, radius or font size of its own.
+
+- **M** A set of controls drawn once from tokens: button, split button,
+  checkbox, radio button, combo box, text field, spin box, slider, tab
+  strip, list, tooltip, with hover, pressed, focused and disabled
+  states.
+- **M** Context menus and dropdowns as Fluent flyouts: rounded, with a
+  shadow, icons and shortcut text; the mini toolbar above the cell menu.
+- **L** The dialogs rebuilt on the controls: Format Cells first, then
+  the rest in order of use.
+- **M** Task panes docked at the right for what Excel shows in one
+  (Format Chart Area, PivotTable Fields, Comments).
+- **M** The backstage view: File opens Home, New, Open, Save As, Print
+  and Options over the whole window.
+
+### F3. The grid
+
+Exit: a screenshot of a fixture workbook in zcel and one in Excel differ
+only where fonts differ.
+
+- **S** Headers, gridlines, the selection border and fill handle, the
+  copy outline and the freeze lines in Excel's colours and weights.
+- **S** Scroll bars, the sheet-tab scroll buttons and the split handles.
+- **S** Filter buttons, validation dropdowns, note and comment marks,
+  spill borders and the reference colours of an edited formula.
+
+### F4. Themes
+
+Exit: zcel follows the system's theme and contrast setting as Excel
+does, and each theme passes the same comparisons.
+
+- **M** Dark, as Excel's dark theme draws it (dark chrome; cells keep
+  their file's colours unless the dark-cells option is on).
+- **M** The contrast themes of Windows, read from the system's colours.
+- **S** Office Theme under Options: Use system setting, Light, Dark.
+- **S** Motion: Fluent's durations and curves for flyouts and panes, off
+  when the system asks for reduced motion.
+
 ## Compatibility testing
 
 This section records how we probe Excel and what is needed on a development
@@ -4015,3 +4154,9 @@ contain user-submitted files of unclear provenance):
 
 Infrastructure items in M7 that are S (release profile, cargo deny, MSRV,
 toolchain pin) should be done opportunistically rather than waiting.
+
+The Fluent plan (F0 to F4) is a second track beside the 0.3 plan rather
+than a row in this table, since it touches only the app crate. Within it
+the order is fixed: F0's tokens and decisions come first, because every
+later item draws from them; F1 is what a user sees first; F2 to F4 can
+interleave.

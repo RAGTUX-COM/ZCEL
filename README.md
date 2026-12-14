@@ -1,9 +1,19 @@
 # zcel
 
-A fast, native spreadsheet app written in Rust with [GPUI](https://gpui.rs).
+An open-source functional clone of Microsoft Excel: fast, native, written
+in Rust with [GPUI](https://gpui.rs).
 
-> **Status:** early prototype. Expect everything to change.
-> See [ROADMAP.md](ROADMAP.md) for what is planned and in what order.
+zcel aims to open your Excel files, compute what Excel computes, keep
+everything in the file on save, and look and behave like Excel 365 for
+Windows, down to its Fluent design. What Excel does not do, zcel does not
+try to do.
+
+> **Status:** early prototype. Expect everything to change. The engine and
+> file handling are well ahead of the interface, which today is a menu bar
+> and a toolbar rather than Excel's ribbon; the screenshots below show it
+> as it is.
+> See [ROADMAP.md](ROADMAP.md) for what is planned and in what order,
+> including "The Fluent plan" for the interface.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dark.png">
@@ -164,3 +174,6 @@ See [CONTRIBUTING.md](https://github.com/zcel-org/.github/blob/main/CONTRIBUTING
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT) at your option.
+
+zcel is an independent project, not affiliated with, endorsed or sponsored
+by Microsoft. Microsoft and Excel are trademarks of Microsoft Corporation.
