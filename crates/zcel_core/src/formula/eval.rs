@@ -36,6 +36,7 @@ mod regex;
 mod securities;
 mod stats;
 mod text;
+mod thai;
 
 pub(crate) use criteria::wildcard_span;
 pub use index::LookupCache;
@@ -1328,7 +1329,12 @@ impl Eval<'_> {
             | "FINDB" | "SEARCHB" => {
                 return self.double_byte(name, args);
             }
-            "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR"
+            "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
+            | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT"
+            | "ROUNDBAHTDOWN" | "ROUNDBAHTUP" => {
+                return self.thai(name, args);
+            }
+            "CHAR" | "CODE" | "UNICHAR" | "UNICODE" | "CLEAN" | "FIXED" | "DOLLAR" | "USDOLLAR"
             | "ENCODEURL" | "NUMBERVALUE" | "T" | "TEXTBEFORE" | "TEXTAFTER" | "VALUETOTEXT"
             | "ARRAYTOTEXT" => {
                 return self.text(name, args);
@@ -1874,7 +1880,10 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
         | "ODDLPRICE" | "ODDLYIELD" => true,
-        "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" => true,
+        "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" | "USDOLLAR" => true,
+        "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
+        | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT" | "ROUNDBAHTDOWN"
+        | "ROUNDBAHTUP" => true,
         "ASC" | "DBCS" | "LENB" | "LEFTB" | "RIGHTB" | "MIDB" | "REPLACEB" | "FINDB"
         | "SEARCHB" => true,
         "FORECAST" | "FORECAST.LINEAR" | "REGEXTEST" | "REGEXREPLACE" => i == 0,

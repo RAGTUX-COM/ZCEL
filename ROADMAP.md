@@ -5036,9 +5036,31 @@ need has its API in `zcel_core`, tested without a window.
   built and not checked: it needs an Excel whose default language is
   Japanese, Chinese or Korean, which this machine's is not, and zcel
   has no such setting yet.
-- **M** BAHTTEXT, the ten Thai functions (THAIDIGIT, THAIYEAR,
+- **M** ~~BAHTTEXT, the ten Thai functions (THAIDIGIT, THAIYEAR,
   ROUNDBAHTUP and the others) and USDOLLAR. Done when they match the
-  values Excel gives.
+  values Excel gives.~~ Done 2026-12-14 (`formula/eval/thai.rs`,
+  `text.rs`), agreeing with all 835 cases Excel computed
+  (`function-cases/thai.txt`,
+  `baht_text_and_us_dollar_agree_with_excel`). BAHTTEXT: 503 cases,
+  every number to 130, each power of ten and the numbers around it up
+  to 1E+300, random amounts, and the halves of a satang; Excel reads
+  the number from its 15 significant digits, rounds halves of a satang
+  up, says "million" once for every six digits, and writes the last
+  1 of any number that has something before it as "et", across the
+  millions too. USDOLLAR is DOLLAR. The ten Thai functions
+  (THAIDAYOFWEEK, THAIDIGIT, THAIMONTHOFYEAR, THAINUMSOUND,
+  THAINUMSTRING, THAISTRINGLENGTH, THAIYEAR, ISTHAIDIGIT, ROUNDBAHTDOWN,
+  ROUNDBAHTUP) take one argument and are `#VALUE!` in Excel 365 for
+  every argument tried (an error in the argument comes through, and
+  ranges and arrays give one `#VALUE!` each); zcel does the same, on
+  the ground that a workbook should show what Excel shows. Whether an
+  Excel set up for Thai computes them was not checked: this machine's
+  is not. Found on the way and fixed in DOLLAR and FIXED: digits past
+  the fifteenth are zeros, as Excel writes them, where zcel wrote the
+  binary value's (`DOLLAR(1E+22)`); a result past 255 characters is
+  `#VALUE!`; DOLLAR with its second argument left empty has no
+  decimals; and a negative amount that rounds to zero keeps its
+  parentheses.
 - **M** FILTERXML: an XPath 1.0 subset (paths, predicates, attributes,
   text) over XML text, spilling its results. Done when the queries of
   Microsoft's examples and a set of others match Excel's results.

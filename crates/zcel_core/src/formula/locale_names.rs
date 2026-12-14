@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 398 of 500 functions have a localised name.
+/// de: 398 of 512 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -419,7 +419,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 385 of 500 functions have a localised name.
+/// fr: 386 of 512 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -434,6 +434,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("AVERAGEA", "MOYENNEA"),
     ("AVERAGEIF", "MOYENNE.SI"),
     ("AVERAGEIFS", "MOYENNE.SI.ENS"),
+    ("BAHTTEXT", "BAHTTEXTE"),
     ("BETA.DIST", "LOI.BETA"),
     ("BETA.INV", "BETA.INVERSE"),
     ("BETADIST", "LOIBETA"),
@@ -808,7 +809,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 410 of 500 functions have a localised name.
+/// es: 411 of 512 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
@@ -826,6 +827,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("AVERAGEA", "PROMEDIOA"),
     ("AVERAGEIF", "PROMEDIO.SI"),
     ("AVERAGEIFS", "PROMEDIO.SI.CONJUNTO"),
+    ("BAHTTEXT", "TEXTOBAHT"),
     ("BETA.DIST", "DISTR.BETA.N"),
     ("BETA.INV", "INV.BETA.N"),
     ("BETADIST", "DISTR.BETA"),
@@ -1222,7 +1224,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 440 of 500 functions have a localised name.
+/// it: 441 of 512 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1248,6 +1250,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("AVERAGEA", "MEDIA.VALORI"),
     ("AVERAGEIF", "MEDIA.SE"),
     ("AVERAGEIFS", "MEDIA.PIÙ.SE"),
+    ("BAHTTEXT", "TESTO.BAHT"),
     ("BESSELI", "BESSEL.I"),
     ("BESSELJ", "BESSEL.J"),
     ("BESSELK", "BESSEL.K"),
@@ -1666,7 +1669,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 399 of 500 functions have a localised name.
+/// nl: 400 of 512 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -1689,6 +1692,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("AVERAGEA", "GEMIDDELDEA"),
     ("AVERAGEIF", "GEMIDDELDE.ALS"),
     ("AVERAGEIFS", "GEMIDDELDEN.ALS"),
+    ("BAHTTEXT", "BAHT.TEKST"),
     ("BASE", "BASIS"),
     ("BESSELI", "BESSEL.I"),
     ("BESSELJ", "BESSEL.J"),
@@ -2069,7 +2073,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 378 of 500 functions have a localised name.
+/// pt: 379 of 512 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2085,6 +2089,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("AVERAGEA", "MÉDIAA"),
     ("AVERAGEIF", "MÉDIA.SE"),
     ("AVERAGEIFS", "MÉDIA.SE.S"),
+    ("BAHTTEXT", "TEXTO.BAHT"),
     ("BETA.DIST", "DIST.BETA"),
     ("BETA.INV", "INV.BETA"),
     ("BETADIST", "DISTBETA"),
@@ -2451,7 +2456,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 409 of 500 functions have a localised name.
+/// pt-BR: 409 of 512 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2864,7 +2869,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 365 of 500 functions have a localised name.
+/// sv: 365 of 512 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -3233,7 +3238,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 398 of 500 functions have a localised name.
+/// da: 399 of 512 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3257,6 +3262,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("AVERAGEA", "MIDDELV"),
     ("AVERAGEIF", "MIDDEL.HVIS"),
     ("AVERAGEIFS", "MIDDEL.FLERE.HVIS"),
+    ("BAHTTEXT", "BAHTTEKST"),
     ("BASE", "BASIS"),
     ("BETA.DIST", "BETA.FORDELING"),
     ("BETADIST", "BETAFORDELING"),
@@ -3635,7 +3641,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 381 of 500 functions have a localised name.
+/// nb: 382 of 512 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -3652,6 +3658,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("AVERAGEA", "GJENNOMSNITTA"),
     ("AVERAGEIF", "GJENNOMSNITTHVIS"),
     ("AVERAGEIFS", "GJENNOMSNITT.HVIS.SETT"),
+    ("BAHTTEXT", "BAHTTEKST"),
     ("BETA.DIST", "BETA.FORDELING.N"),
     ("BETADIST", "BETA.FORDELING"),
     ("BETAINV", "INVERS.BETA.FORDELING"),
@@ -4020,7 +4027,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 417 of 500 functions have a localised name.
+/// fi: 418 of 512 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4036,6 +4043,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("AVERAGEA", "KESKIARVOA"),
     ("AVERAGEIF", "KESKIARVO.JOS"),
     ("AVERAGEIFS", "KESKIARVO.JOS.JOUKKO"),
+    ("BAHTTEXT", "BAHTTEKSTI"),
     ("BASE", "PERUS"),
     ("BETA.DIST", "BEETA.JAKAUMA"),
     ("BETA.INV", "BEETA.KÄÄNT"),
@@ -4441,7 +4449,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 430 of 500 functions have a localised name.
+/// pl: 431 of 512 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
@@ -4459,6 +4467,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("AVERAGEA", "ŚREDNIA.A"),
     ("AVERAGEIF", "ŚREDNIA.JEŻELI"),
     ("AVERAGEIFS", "ŚREDNIA.WARUNKÓW"),
+    ("BAHTTEXT", "BAT.TEKST"),
     ("BASE", "PODSTAWA"),
     ("BESSELI", "BESSEL.I"),
     ("BESSELJ", "BESSEL.J"),
@@ -4875,7 +4884,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 459 of 500 functions have a localised name.
+/// ru: 460 of 512 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
@@ -4892,6 +4901,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("AVERAGEA", "СРЗНАЧА"),
     ("AVERAGEIF", "СРЗНАЧЕСЛИ"),
     ("AVERAGEIFS", "СРЗНАЧЕСЛИМН"),
+    ("BAHTTEXT", "БАТТЕКСТ"),
     ("BASE", "ОСНОВАНИЕ"),
     ("BESSELI", "БЕССЕЛЬ.I"),
     ("BESSELJ", "БЕССЕЛЬ.J"),
@@ -5338,7 +5348,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ZTEST", "ZТЕСТ"),
 ];
 
-/// cs: 146 of 500 functions have a localised name.
+/// cs: 146 of 512 functions have a localised name.
 pub(super) const CS: &[(&str, &str)] = &[
     ("ACOS", "ARCCOS"),
     ("ACOSH", "ARCCOSH"),
@@ -5488,7 +5498,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 434 of 500 functions have a localised name.
+/// hu: 435 of 512 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5508,6 +5518,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("AVERAGEA", "ÁTLAGA"),
     ("AVERAGEIF", "ÁTLAGHA"),
     ("AVERAGEIFS", "ÁTLAGHATÖBB"),
+    ("BAHTTEXT", "BAHTSZÖVEG"),
     ("BASE", "ALAP"),
     ("BETA.DIST", "BÉTA.ELOSZL"),
     ("BETA.INV", "BÉTA.INVERZ"),
@@ -5926,7 +5937,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 420 of 500 functions have a localised name.
+/// tr: 421 of 512 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),
@@ -5944,6 +5955,7 @@ pub(super) const TR: &[(&str, &str)] = &[
     ("AVERAGEA", "ORTALAMAA"),
     ("AVERAGEIF", "EĞERORTALAMA"),
     ("AVERAGEIFS", "ÇOKEĞERORTALAMA"),
+    ("BAHTTEXT", "BAHTMETİN"),
     ("BASE", "TABAN"),
     ("BETA.DIST", "BETA.DAĞ"),
     ("BETA.INV", "BETA.TERS"),

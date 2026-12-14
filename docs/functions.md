@@ -2,15 +2,15 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 500 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 512 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (55)
-- [Date & Time](#date--time) (25)
-- [Math & Trig](#math--trig) (81)
+- [Date & Time](#date--time) (28)
+- [Math & Trig](#math--trig) (83)
 - [Statistical](#statistical) (107)
 - [Lookup & Reference](#lookup--reference) (39)
 - [Database](#database) (12)
-- [Text](#text) (46)
+- [Text](#text) (53)
 - [Logical](#logical) (19)
 - [Information](#information) (21)
 - [Engineering](#engineering) (54)
@@ -97,6 +97,9 @@ zcel evaluates the 500 worksheet functions below, grouped by category as Excel's
 | `NETWORKDAYS.INTL` | start\_date, end\_date, [weekend], [holidays] | The working days between two dates, with a choice of weekend. |
 | `NOW` |  | The current date and time. |
 | `SECOND` | serial\_number | The second of a time, 0 to 59. |
+| `THAIDAYOFWEEK` | date | Thai name of a date's day of the week. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAIMONTHOFYEAR` | date | Thai name of a date's month. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAIYEAR` | date | Year of a date in the Thai Buddhist calendar. Excel 365 gives #VALUE!, and so does zcel. |
 | `TIME` | hour, minute, second | The serial number for an hour, minute and second. |
 | `TIMEVALUE` | text | Converts a time written as text to a serial number. |
 | `TODAY` |  | Today's date. |
@@ -169,6 +172,8 @@ zcel evaluates the 500 worksheet functions below, grouped by category as Excel's
 | `RANDBETWEEN` | bottom, top | A random whole number between two numbers. |
 | `ROMAN` | number, [form] | A number written as a Roman numeral. |
 | `ROUND` | number, num\_digits | Rounds a number to a number of digits. |
+| `ROUNDBAHTDOWN` | number | Amount of baht rounded down to 25 satang. Excel 365 gives #VALUE!, and so does zcel. |
+| `ROUNDBAHTUP` | number | Amount of baht rounded up to 25 satang. Excel 365 gives #VALUE!, and so does zcel. |
 | `ROUNDDOWN` | number, num\_digits | Rounds a number toward zero. |
 | `ROUNDUP` | number, num\_digits | Rounds a number away from zero. |
 | `SEC` | number | The secant of an angle in radians. |
@@ -372,6 +377,7 @@ zcel evaluates the 500 worksheet functions below, grouped by category as Excel's
 | --- | --- | --- |
 | `ARRAYTOTEXT` | array, [format] | An array turned into one piece of text. |
 | `ASC` | text | Text as it is; Excel narrows full-width characters only in a double-byte language. |
+| `BAHTTEXT` | number | Amount in Thai words, in baht and satang. |
 | `CHAR` | number | The character with a given code number. |
 | `CLEAN` | text | Text with its non-printing characters removed. |
 | `CODE` | text | The code number of the first character of text. |
@@ -383,6 +389,7 @@ zcel evaluates the 500 worksheet functions below, grouped by category as Excel's
 | `FIND` | find\_text, within\_text, [start\_num] | Where one text starts inside another, case-sensitive. |
 | `FINDB` | find\_text, within\_text, [start\_num] | Position of one text within another, case-sensitive, counted in bytes. |
 | `FIXED` | number, [decimals], [no\_commas] | A number formatted as text with a fixed number of decimals. |
+| `ISTHAIDIGIT` | text | Whether text starts with a Thai digit. Excel 365 gives #VALUE!, and so does zcel. |
 | `LEFT` | text, [num\_chars] | The first characters of text. |
 | `LEFTB` | text, [num\_bytes] | First characters of text; a character is one byte outside double-byte languages. |
 | `LEN` | text | The number of characters in text. |
@@ -410,10 +417,15 @@ zcel evaluates the 500 worksheet functions below, grouped by category as Excel's
 | `TEXTBEFORE` | text, delimiter, [instance\_num], [match\_mode], [match\_end], [if\_not\_found] | The text before a delimiter. |
 | `TEXTJOIN` | delimiter, ignore\_empty, text1, [text2], … | Joins text with a delimiter, optionally skipping empty values. |
 | `TEXTSPLIT` | text, col\_delimiter, [row\_delimiter], [ignore\_empty], [match\_mode], [pad\_with] | Splits text into rows and columns at delimiters. |
+| `THAIDIGIT` | text | Text with its digits as Thai digits. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAINUMSOUND` | number | Number in Thai words as spoken. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAINUMSTRING` | number | Number in Thai words. Excel 365 gives #VALUE!, and so does zcel. |
+| `THAISTRINGLENGTH` | text | Length of Thai text in whole characters. Excel 365 gives #VALUE!, and so does zcel. |
 | `TRIM` | text | Text with extra spaces removed, leaving single spaces between words. |
 | `UNICHAR` | number | The Unicode character for a code point. |
 | `UNICODE` | text | The code point of the first character of text. |
 | `UPPER` | text | Text in upper case. |
+| `USDOLLAR` | number, [decimals] | Number as text in dollars, with separators and the decimals given. |
 | `VALUE` | text | Converts text that reads as a number to a number. |
 | `VALUETOTEXT` | value, [format] | Any value as text. |
 

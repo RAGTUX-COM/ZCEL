@@ -371,6 +371,9 @@ ordinary code changes meet the optimised build before a tag.
 - The double-byte text functions ASC, DBCS, PHONETIC, LENB, LEFTB,
   RIGHTB, MIDB, REPLACEB, FINDB and SEARCHB, as Excel computes them
   where no double-byte language is the default.
+- BAHTTEXT, which writes an amount in Thai words, and USDOLLAR. The ten
+  Thai functions (THAIDIGIT, THAIYEAR, ROUNDBAHTUP and the others) are
+  known and give `#VALUE!`, as they do in Excel 365.
 - The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
   ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
   for the code points Unicode sets aside as noncharacters, as Excel
@@ -378,6 +381,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- DOLLAR and FIXED write zeros past a number's fifteenth digit, as
+  Excel does, and give `#VALUE!` for a result longer than 255
+  characters. `DOLLAR(n,)` has no decimals, and a negative amount that
+  rounds to zero is still in parentheses.
 - YEARFRAC on basis 0 counts from the end of a February to a 31st as
   Excel does (31 days from 28 February to 31 March, not 30).
 - A click in a pane right of a split selects the cell under the pointer;

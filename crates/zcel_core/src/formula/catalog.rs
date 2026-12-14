@@ -286,6 +286,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The mean of the cells that meet every condition.",
     ),
     f(
+        "BAHTTEXT",
+        Text,
+        "number",
+        "Amount in Thai words, in baht and satang.",
+    ),
+    f(
         "BASE",
         MathTrig,
         "number, radix, [min_length]",
@@ -1614,6 +1620,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "TRUE when the value is text.",
     ),
     f(
+        "ISTHAIDIGIT",
+        Text,
+        "text",
+        "Whether text starts with a Thai digit. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
         "KURT",
         Statistical,
         "number1, [number2], …",
@@ -2331,6 +2343,18 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Rounds a number to a number of digits.",
     ),
     f(
+        "ROUNDBAHTDOWN",
+        MathTrig,
+        "number",
+        "Amount of baht rounded down to 25 satang. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "ROUNDBAHTUP",
+        MathTrig,
+        "number",
+        "Amount of baht rounded up to 25 satang. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
         "ROUNDDOWN",
         MathTrig,
         "number, num_digits",
@@ -2734,6 +2758,48 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "Splits text into rows and columns at delimiters.",
     ),
     f(
+        "THAIDAYOFWEEK",
+        DateTime,
+        "date",
+        "Thai name of a date's day of the week. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAIDIGIT",
+        Text,
+        "text",
+        "Text with its digits as Thai digits. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAIMONTHOFYEAR",
+        DateTime,
+        "date",
+        "Thai name of a date's month. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAINUMSOUND",
+        Text,
+        "number",
+        "Number in Thai words as spoken. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAINUMSTRING",
+        Text,
+        "number",
+        "Number in Thai words. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAISTRINGLENGTH",
+        Text,
+        "text",
+        "Length of Thai text in whole characters. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
+        "THAIYEAR",
+        DateTime,
+        "date",
+        "Year of a date in the Thai Buddhist calendar. Excel 365 gives #VALUE!, and so does zcel.",
+    ),
+    f(
         "TIME",
         DateTime,
         "hour, minute, second",
@@ -2832,6 +2898,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The distinct rows or columns of an array.",
     ),
     f("UPPER", Text, "text", "Text in upper case."),
+    f(
+        "USDOLLAR",
+        Text,
+        "number, [decimals]",
+        "Number as text in dollars, with separators and the decimals given.",
+    ),
     f(
         "VALUE",
         Text,

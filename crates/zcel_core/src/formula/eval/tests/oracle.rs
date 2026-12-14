@@ -187,3 +187,9 @@ fn double_byte_text_functions_agree_with_excel() {
     let n = run(include_str!("oracle/double-byte.txt"), Close::USUAL, &known);
     assert!(n >= 850, "{n} cases");
 }
+
+#[test]
+fn baht_text_and_us_dollar_agree_with_excel() {
+    let n = run(include_str!("oracle/thai.txt"), Close::USUAL, &[]);
+    assert!(n >= 760, "{n} cases");
+}

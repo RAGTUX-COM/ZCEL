@@ -135,6 +135,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   character, converts widths, and reads furigana; zcel does not, and
   has no JIS function. PHONETIC given a constant is entered and shows
   `#N/A`, where Excel refuses the formula.
+- **Thai functions.** THAIDAYOFWEEK, THAIDIGIT, THAIMONTHOFYEAR,
+  THAINUMSOUND, THAINUMSTRING, THAISTRINGLENGTH, THAIYEAR, ISTHAIDIGIT,
+  ROUNDBAHTDOWN and ROUNDBAHTUP give `#VALUE!` for every argument, which
+  is what Excel 365 in English gives; an Excel that computes them, if
+  there is one, was not available to compare with. BAHTTEXT is computed.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,
