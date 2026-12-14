@@ -1096,3 +1096,98 @@ fn keytips_work_while_a_cell_is_edited_and_leave_the_entry_going(cx: &mut TestAp
     assert_eq!(all(Role::TabPanel)[0].label, "Insert");
     assert!(editing(&wb, vcx));
 }
+
+/// The stack the window is drawn on in `the_window_draws_on_a_small_stack`:
+/// half of the 1 MB Windows gave zcel's main thread before `build.rs` set
+/// it to 8 MB. An unoptimised first frame used 860 KB of that 1 MB until
+/// `Workbook::render` and the ribbon's `control_el` were split into
+/// functions of their own (about 310 KB after); the test is there so
+/// that such growth fails here, not at a user's start-up. Test threads
+/// have 2 MB, which hid it before.
+const SMALL_STACK: usize = 512 * 1024;
+
+/// Draws every tab of the ribbon, the contextual ones too, a folded
+/// group's popup, the KeyTips, the backstage view, a dialog and a task
+/// pane, on a thread with `SMALL_STACK`. Overflowing it aborts the test
+/// binary, which fails the run as surely as an assertion.
+#[test]
+fn the_window_draws_on_a_small_stack() {
+    let drawn = std::thread::Builder::new()
+        .name("small stack".into())
+        .stack_size(SMALL_STACK)
+        .spawn(|| {
+            let mut cx = TestAppContext::single();
+            draw_everything(&mut cx);
+            cx.quit();
+        })
+        .unwrap()
+        .join();
+    assert!(drawn.is_ok(), "drawing on a small stack panicked");
+}
+
+fn draw_everything(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    let tabs: Vec<(&'static str, &'static str)> =
+        content::TABS.iter().map(|t| (t.id, t.label)).collect();
+    wb.update(vcx, |wb, cx| {
+        use crate::ribbon::model::Context as C;
+        wb.ribbon.forced = vec![C::Table, C::PivotTable, C::Chart, C::Picture, C::Sparkline];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    for (id, label) in tabs {
+        wb.update(vcx, |wb, cx| {
+            wb.ribbon.tabs.select(id);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(find(Role::TabPanel, label).label, label, "{id} was drawn");
+    }
+    // The KeyTips of Home's commands.
+    wb.update(vcx, |wb, cx| {
+        wb.ribbon.tabs.select("home");
+        wb.ribbon.keys = Some(Item::Tab("home"));
+        wb.ribbon.tips = Some(KeyTips::at(Level::Commands));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // A folded group's popup, in a narrow window.
+    vcx.simulate_resize(size(px(640.), px(800.)));
+    vcx.run_until_parked();
+    wb.update(vcx, |wb, cx| {
+        wb.ribbon.keys = None;
+        wb.ribbon.tips = None;
+        cx.notify();
+    });
+    let folded = wb.update_in(vcx, |wb, window, cx| {
+        let frame = wb.ribbon_frame(window, cx);
+        frame
+            .tab
+            .groups
+            .iter()
+            .zip(&frame.layout.groups)
+            .find(|(_, l)| l.stage == Stage::Folded)
+            .map(|(g, _)| g.id)
+            .expect("a group folds at 640 px")
+    });
+    press(&wb, vcx, Item::Folded(folded), Half::Main);
+    assert!(wb.read_with(vcx, |wb, _| wb.ribbon.folded == Some(folded)));
+    vcx.simulate_resize(size(px(1900.), px(800.)));
+    vcx.run_until_parked();
+    // A task pane, the backstage view, then a dialog over the ribbon.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.open_task_pane(super::super::task_pane::PaneId::Comments, window, cx);
+    });
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, window, cx| wb.toggle_backstage(window, cx));
+    vcx.run_until_parked();
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage_open()));
+    wb.update_in(vcx, |wb, window, cx| wb.toggle_backstage(window, cx));
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, window, cx| wb.open_format_cells(window, cx));
+    vcx.run_until_parked();
+    assert!(
+        wb.read_with(vcx, |wb, _| wb.is_modal()),
+        "Format Cells is open"
+    );
+}
