@@ -536,3 +536,76 @@ fn a_caption_drops_the_dots_of_a_label() {
     );
     assert_eq!(control("home.font.bold").unwrap().name(), "bold");
 }
+
+/// The names of a menu's items that can be chosen.
+fn choosable(items: &[MenuItem]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            MenuItem::Action { name, disabled, .. } if !disabled => Some(name.to_string()),
+            MenuItem::Submenu(menu) if !menu.disabled => Some(menu.name.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Read from Excel 365 with text typed in the formula bar: of the
+/// commands zcel has, the clipboard's, the font's, Find & Select (Find
+/// and Replace), Format (Format Cells, on its Font page), Clear (only
+/// Clear All, which zcel leaves out) and Switch Windows stay enabled.
+#[test]
+fn during_an_entry_the_commands_excel_keeps_are_enabled() {
+    let entry = Facts {
+        editing: true,
+        editing_text: true,
+        ..Facts::default()
+    };
+    let enabled = |id: &str| control(id).unwrap().state_in(&entry).enabled;
+    for id in [
+        "home.clipboard.paste",
+        "home.font.bold",
+        "home.font.font_color",
+        "home.editing.clear",
+        "home.editing.find_select",
+        "home.cells.format",
+        "view.window.switch_windows",
+    ] {
+        assert!(enabled(id), "{id} is enabled during an entry");
+    }
+    for id in [
+        "home.font.fill_color",
+        "home.alignment.wrap_text",
+        "home.number.number_format",
+        "home.editing.sort_filter",
+        "home.cells.insert",
+        "view.window.new_window",
+    ] {
+        assert!(!enabled(id), "{id} is disabled during an entry");
+    }
+    let menu = |id: &str| match control(id).unwrap().kind {
+        Kind::Dropdown { menu } => menu(&entry),
+        _ => unreachable!(),
+    };
+    assert!(choosable(&menu("home.editing.clear")).is_empty());
+    assert_eq!(
+        choosable(&menu("home.editing.find_select")),
+        ["Find\u{2026}", "Replace\u{2026}"]
+    );
+    let format = menu("home.cells.format");
+    assert_eq!(choosable(&format), ["Format Cells\u{2026}"]);
+    let opens = format.iter().find_map(|item| match item {
+        MenuItem::Action {
+            action, disabled, ..
+        } if !disabled => Some(action.boxed_clone()),
+        _ => None,
+    });
+    assert!(opens.unwrap().partial_eq(&ra::FormatCellsOn {
+        page: ra::FormatCellsPage::Font
+    }));
+    // Not during an entry: the whole menus.
+    let idle = Facts::default();
+    let Kind::Dropdown { menu } = control("home.cells.format").unwrap().kind else {
+        unreachable!()
+    };
+    assert!(choosable(&menu(&idle)).len() > 5);
+}
