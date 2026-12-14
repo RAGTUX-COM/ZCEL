@@ -52,8 +52,8 @@ impl CalcDialog {
     fn new(settings: CalcSettings) -> Self {
         Self {
             settings,
-            iterations: TextBuffer::new(&settings.max_iterations.to_string()),
-            change: TextBuffer::new(&zcel_core::format_general(settings.max_change)),
+            iterations: TextBuffer::new(settings.max_iterations.to_string()),
+            change: TextBuffer::new(zcel_core::format_general(settings.max_change)),
             field: None,
             error: None,
         }
