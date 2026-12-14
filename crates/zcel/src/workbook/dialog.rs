@@ -93,7 +93,9 @@ pub(super) struct OpenCombo {
 
 /// What choosing an item of a combo box runs, by its place in the list.
 #[derive(Clone)]
-pub(super) struct Pick(pub Rc<dyn Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>)>);
+pub(super) struct Pick(pub Rc<PickFn>);
+
+type PickFn = dyn Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>);
 
 impl PartialEq for Pick {
     fn eq(&self, other: &Self) -> bool {
@@ -695,18 +697,6 @@ impl Workbook {
             .moved
             .insert(drag.name.clone(), point(px(x), px(y)));
         cx.notify();
-    }
-
-    /// The letters Alt reaches a control with in the open dialog, in the
-    /// order the controls were made.
-    #[cfg(test)]
-    pub(super) fn dialog_access_keys(&self) -> Vec<char> {
-        self.dialog_keys
-            .dialogs
-            .iter()
-            .flatten()
-            .filter_map(|s| s.access)
-            .collect()
     }
 
     /// How far the dialog called `name` has been dragged.
@@ -1642,6 +1632,65 @@ mod tests {
         assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.on_control()));
         // And the keys go on from there.
         assert!(after(vcx, "tab").starts_with("Beta"));
+    }
+
+    #[gpui::test]
+    fn a_dialog_has_a_title_row_with_a_close_button_and_is_dragged_inside_the_window(
+        cx: &mut TestAppContext,
+    ) {
+        let (wb, vcx) = open(cx);
+        vcx.dispatch_action(RowHeightDialog);
+        vcx.run_until_parked();
+        let frame = seen::last_frame();
+        assert!(
+            frame
+                .iter()
+                .any(|a| a.role == Role::Dialog && a.label == "Row Height" && a.modal)
+        );
+        // The close button is a button by name, and no stop of Tab: the
+        // round is the field and the two buttons, OK first.
+        assert!(
+            frame
+                .iter()
+                .any(|a| a.role == Role::Button && a.label == "Close")
+        );
+        assert_eq!(after(vcx, "tab"), "OK");
+        assert_eq!(after(vcx, "tab"), "Cancel");
+        assert_eq!(after(vcx, "tab"), "Row height");
+        // Dragged by its title row it follows the pointer, and stops with
+        // the row still in the window.
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.dialog_moved("Row Height")),
+            None
+        );
+        let from = point(px(500.), px(100.));
+        wb.update(vcx, |wb, cx| {
+            wb.dialog_keys.drag = Some(Drag {
+                name: "Row Height".into(),
+                from,
+                moved: Point::default(),
+                room: [300., 80., 300., 400.],
+            });
+            wb.drag_dialog(point(px(540.), px(130.)), cx);
+        });
+        vcx.run_until_parked();
+        let moved = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.dialog_moved("Row Height"))
+        };
+        assert_eq!(moved(&wb, vcx), Some(point(px(40.), px(30.))));
+        wb.update(vcx, |wb, cx| {
+            wb.drag_dialog(point(px(-2000.), px(-2000.)), cx)
+        });
+        assert_eq!(moved(&wb, vcx), Some(point(px(-300.), px(-80.))));
+        wb.update(vcx, |wb, cx| {
+            wb.drag_dialog(point(px(9000.), px(9000.)), cx)
+        });
+        assert_eq!(moved(&wb, vcx), Some(point(px(300.), px(400.))));
+        // A dialog that closes opens in its place the next time.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert_eq!(moved(&wb, vcx), None);
+        assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.drag.is_none()));
     }
 
     #[gpui::test]
