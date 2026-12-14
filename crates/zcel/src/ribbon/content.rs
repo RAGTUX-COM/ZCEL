@@ -139,6 +139,38 @@ impl Control {
 }
 
 /// The menu of a dropdown zcel has nothing for yet.
+/// `items` as a menu shows them while a cell entry is in progress: the
+/// commands Excel leaves enabled then (`keep`, by name) stay, the others
+/// are disabled, so that none acts on cells whose entry is not done.
+fn during_entry(f: &Facts, items: Vec<MenuItem>, keep: &[&str]) -> Vec<MenuItem> {
+    if !f.editing {
+        return items;
+    }
+    items
+        .into_iter()
+        .map(|item| match item {
+            MenuItem::Action {
+                name,
+                action,
+                os_action,
+                checked,
+                disabled,
+            } => MenuItem::Action {
+                disabled: disabled || !keep.contains(&name.as_ref()),
+                name,
+                action,
+                os_action,
+                checked,
+            },
+            MenuItem::Submenu(menu) => MenuItem::Submenu(gpui::Menu {
+                disabled: true,
+                ..menu
+            }),
+            other => other,
+        })
+        .collect()
+}
+
 fn no_menu(_: &Facts) -> Vec<MenuItem> {
     Vec::new()
 }

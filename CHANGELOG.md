@@ -496,6 +496,15 @@ ordinary code changes meet the optimised build before a tag.
   choices.
 - The questions zcel asks in its window are drawn as Excel's message
   box on the dialogs' frame.
+- The ribbon's Recommended Charts and the Charts group's launcher open
+  the Insert Chart dialog, and Chart Design's Change Chart Type opens it
+  as Change Chart Type, changing the selected chart. Field Settings on a
+  PivotTable's value opens Value Field Settings.
+- The Home tab's menus opened by a KeyTip use Excel's letters (Alt, H,
+  E, A is Clear All).
+- During a cell entry, Clear, Find & Select, Format and Switch Windows
+  stay enabled, as in Excel, with their menus narrowed to what Excel
+  keeps (Find, Replace, Format Cells on its Font page).
 
 ### Fixed
 
@@ -522,6 +531,19 @@ ordinary code changes meet the optimised build before a tag.
   `foo..xlsx`, and refuses a path longer than Excel saves to (255
   characters) rather than writing it. Ctrl+S in the backstage view
   saves and closes the view, as Excel does.
+- zcel no longer comes close to running out of stack while drawing its
+  first frame on Windows (a debug build used 864 KB of 1 MB); the main
+  thread now has 8 MB, as on macOS and Linux.
+- The ribbon is laid out once per tab and width rather than four times a
+  frame.
+- Something pasted, or brought back by Undo or Redo, no longer selects
+  its contextual tab; Excel stays on the tab it was on.
+- The KeyTips go away when another window takes the keyboard or a dialog
+  opens over them; before, they stayed and swallowed the dialog's keys.
+  Alt in Find and Replace no longer shows them.
+- Borders' button did nothing until a border was chosen from its menu,
+  and then still nothing; it now applies the border last chosen and is
+  disabled before.
 - Calculation Options keeps Maximum Iterations and Maximum Change
   enabled while iteration is off, as Excel does.
 - Protect Sheet's list of allowances scrolls to the checkbox the
