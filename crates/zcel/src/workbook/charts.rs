@@ -9,8 +9,8 @@
 //! are drawn, moved and resized as drawings (`drawings.rs`).
 
 use gpui::{
-    Context, Div, FocusHandle, Menu, MenuItem, MouseButton, MouseDownEvent, ScrollHandle,
-    SharedString, Stateful, Window, actions, div, prelude::*, px, rgb,
+    Context, Div, FocusHandle, Menu, MenuItem, ScrollHandle, SharedString, Stateful, Window,
+    actions, div, prelude::*, px, rgb,
 };
 use zcel_core::chart::{
     AxisField, AxisPart, Chart, ChartType, LegendPos, SeriesPart, Source, palette,
@@ -18,9 +18,8 @@ use zcel_core::chart::{
 use zcel_core::{CellRange, DrawingId, TextBuffer};
 
 use super::document::Notice;
-use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors, dialog};
-use crate::workbook::tokens::TokenStyle;
+use super::text_input::TextTarget;
+use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
 
 actions!(
     zcel,
@@ -39,6 +38,9 @@ const DIALOG_W: f32 = 500.;
 const PICKER_W: f32 = 460.;
 const DIALOG_CONTEXT: &str = "ChartDialog";
 const LABEL_W: f32 = 76.;
+/// The combo boxes, and a cell of the gallery of chart types.
+const COMBO_W: f32 = 160.;
+const TYPE_W: f32 = 58.;
 const SWATCH: f32 = 14.;
 
 /// Excel's standard colours, offered after the theme's accents.
@@ -802,62 +804,28 @@ impl Workbook {
     }
 
     /// A text field of the dialog: the one being typed in shows its caret.
+    #[track_caller]
     fn chart_field(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Some(d) = self.charts.dialog.as_ref() else {
             return div().id("chart-field");
         };
-        let active = d.current == index && self.charts.focus.is_focused(window);
         let text = if d.current == index {
-            d.buffer.text().to_owned()
+            d.buffer.text()
         } else {
-            d.fields[index].1.clone()
+            d.fields[index].1.as_str()
         };
-        let el = dialog::field(
-            div(),
+        self.dialog_field(
+            TextTarget::Chart,
             &d.label(index),
-            &text,
+            text,
+            d.current == index,
             false,
-            active,
+            window,
             cx,
             move |this, _, cx| this.chart_dialog_mut(cx, |d| d.focus_field(index)),
-        );
-        let content = if active {
-            self.text_view(Surface::Field(TextTarget::Chart), LINE_H, window, cx)
-        } else {
-            div().whitespace_nowrap().child(SharedString::from(text))
-        };
-        el.flex_1()
-            .min_w(px(40.))
-            .h(px(LINE_H + 2.))
-            .px_1()
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .bg(colors::bg1())
-            .border_1()
-            .border_color(if active {
-                colors::stroke_focus()
-            } else {
-                colors::stroke_control()
-            })
-            .cursor_text()
-            .child(content)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.charts.focus, cx);
-                    let moved = this
-                        .charts
-                        .dialog
-                        .as_ref()
-                        .is_some_and(|d| d.current != index);
-                    this.chart_dialog_mut(cx, |d| d.focus_field(index));
-                    if !moved {
-                        this.text_mouse_down(Surface::Field(TextTarget::Chart), event, window, cx);
-                    }
-                }),
-            )
+        )
+        .flex_1()
+        .min_w(px(40.))
     }
 
     /// A range field with the button that picks its range on the grid.
@@ -898,7 +866,7 @@ impl Workbook {
         target: Paint,
         points: u32,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let (own, current) = match target {
             Paint::Series(index) => {
                 let n = position(&d.chart, index);
@@ -915,45 +883,46 @@ impl Workbook {
                 )
             }
         };
-        let swatch = |color: Option<u32>, cx: &mut Context<Self>| {
-            let chosen = match color {
-                None => !own,
-                Some(c) => own && current == Some(c),
-            };
-            let shown = color.or(current).unwrap_or(0x808080);
-            div()
-                .size(px(SWATCH))
-                .flex_none()
-                .radius_medium()
-                .border_1()
-                .border_color(if chosen {
-                    colors::stroke_focus()
-                } else {
-                    colors::stroke_control()
-                })
-                .bg(rgb(shown))
-                .when(color.is_none(), |d| {
-                    d.flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors::fg_on_brand())
-                        .child("A")
-                })
-                .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.chart_dialog_mut(cx, |d| d.paint(target, color));
-                    }),
-                )
+        let all: Vec<Option<u32>> = std::iter::once(None)
+            .chain(
+                d.chart
+                    .accents
+                    .iter()
+                    .chain(&STANDARD_COLORS)
+                    .map(|c| Some(*c)),
+            )
+            .collect();
+        let columns = all.len();
+        // An id of its own: every series and point has swatches made
+        // alike.
+        let id = match target {
+            Paint::Series(index) => format!("chart-swatches-{index}"),
+            Paint::Point(index, point) => format!("chart-swatches-{index}-{point}"),
         };
-        let mut row = div().flex().flex_wrap().gap(px(3.)).items_center();
-        row = row.child(swatch(None, cx));
-        for c in d.chart.accents.iter().chain(&STANDARD_COLORS) {
-            row = row.child(swatch(Some(*c), cx));
-        }
-        row
+        let grid = widgets::swatches("Color", columns, || {
+            all.into_iter()
+                .enumerate()
+                .map(|(i, color)| {
+                    let chosen = match color {
+                        None => !own,
+                        Some(c) => own && current == Some(c),
+                    };
+                    // Automatic shows the colour the chart would give.
+                    let shown = color.or(current).unwrap_or(0x808080);
+                    let name =
+                        color.map_or_else(|| "Automatic".to_owned(), |c| format!("#{c:06X}"));
+                    div().id(("chart-swatch", i)).child(widgets::swatch(
+                        name,
+                        Some(rgb(shown)),
+                        chosen,
+                        columns,
+                        cx,
+                        move |this, _, cx| this.chart_dialog_mut(cx, |d| d.paint(target, color)),
+                    ))
+                })
+                .collect()
+        });
+        div().id(SharedString::from(id)).child(grid)
     }
 
     /// Excel's Chart Styles gallery for the chart's kind, as Excel names
@@ -964,36 +933,32 @@ impl Workbook {
         styles: &[u32],
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let styles: Vec<_> = styles
-            .iter()
-            .enumerate()
-            .map(|(n, &id)| {
-                let name = SharedString::from(format!("Style {}", n + 1));
-                dialog::choice(name, d.chart.style == Some(id), cx, move |this, _, cx| {
-                    this.chart_dialog_in_book(cx, |d, book, sheet| d.set_style(id, book, sheet));
-                })
-            })
+        let names: Vec<SharedString> = (1..=styles.len())
+            .map(|n| format!("Style {n}").into())
             .collect();
-        dialog::group("Style", styles).mt_1().flex_wrap()
+        let at = styles.iter().position(|id| d.chart.style == Some(*id));
+        let ids = styles.to_vec();
+        widgets::combo(
+            "Style",
+            &names,
+            at,
+            &[],
+            COMBO_W,
+            cx,
+            move |this, at, _, cx| {
+                let id = ids[at];
+                this.chart_dialog_in_book(cx, |d, book, sheet| d.set_style(id, book, sheet));
+            },
+        )
     }
 
-    /// Change Colors' palettes, each a strip of its first colours; the
-    /// chart's own is marked.
+    /// Change Colors' palettes, each a strip of its first colours, in
+    /// Excel's two galleries; the chart's own is marked.
     fn chart_palettes(&self, d: &ChartDialog, cx: &mut Context<Self>) -> Div {
-        let strip = |id: u32, cx: &mut Context<Self>| {
-            let chosen = d.chart.palette == id;
+        let strip = |id: u32| {
             div()
-                .id(("palette", id as usize))
                 .flex()
                 .flex_none()
-                .p_0p5()
-                .border_1()
-                .radius_medium()
-                .border_color(if chosen {
-                    colors::stroke_focus()
-                } else {
-                    colors::stroke_control()
-                })
                 .children((0..PALETTE_SWATCHES).map(|i| {
                     let tone = palette::tone(id, i, i, PALETTE_SWATCHES);
                     div()
@@ -1001,27 +966,36 @@ impl Workbook {
                         .h(px(SWATCH))
                         .bg(rgb(tone.rgb(&d.chart.accents)))
                 }))
-                .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.chart_dialog_mut(cx, |d| d.set_palette(id));
-                    }),
-                )
         };
-        let row = |ids: &[u32], cx: &mut Context<Self>| {
-            let mut row = div().flex().flex_wrap().gap_1().items_center();
-            for &id in ids {
-                row = row.child(strip(id, cx));
-            }
-            row
+        let mut gallery = |label: &'static str, ids: &'static [u32]| {
+            let strips: Vec<(u32, Div)> = ids.iter().map(|id| (*id, strip(*id))).collect();
+            div().id(label).child(widgets::gallery(label, || {
+                strips
+                    .into_iter()
+                    .map(|(id, strip)| {
+                        widgets::gallery_cell(
+                            palette::name(id),
+                            d.chart.palette == id,
+                            ids.len(),
+                            strip,
+                            cx,
+                            move |this, _, cx| this.chart_dialog_mut(cx, |d| d.set_palette(id)),
+                        )
+                        .into_any_element()
+                    })
+                    .collect()
+            }))
         };
+        let colorful = gallery("Colorful", &palette::PALETTES[..4]);
+        let mono = gallery("Monochromatic", &palette::PALETTES[4..]);
         div()
             .flex()
             .flex_col()
-            .child(Self::labelled("Colorful", row(&palette::PALETTES[..4], cx)))
-            .child(Self::labelled("Mono", row(&palette::PALETTES[4..], cx)))
+            .gap_0p5()
+            .child(div().mt_1().child("Colorful"))
+            .child(colorful)
+            .child("Monochromatic")
+            .child(mono)
             .child(
                 div()
                     .mt_1()
@@ -1242,19 +1216,34 @@ impl Workbook {
             let kind = d.chart.chart_type();
             // The controls are made in the order they are drawn, which is the
             // order Tab takes them in.
-            let kinds = dialog::group(
-                "Type",
-                ChartType::ALL.map(|k| {
-                    dialog::choice(k.name(), kind == Some(k), cx, move |this, _, cx| {
-                        this.chart_dialog_in_book(cx, |d, book, sheet| {
-                            d.set_type(k);
-                            d.adapt_kind(book, sheet);
-                        });
+            // Excel's kinds of chart, each a cell of a gallery.
+            let kinds = div().mt_1().child(widgets::gallery("Chart type", || {
+                ChartType::ALL
+                    .into_iter()
+                    .map(|k| {
+                        let cell = div()
+                            .w(px(TYPE_W))
+                            .py_1()
+                            .flex()
+                            .justify_center()
+                            .child(k.name());
+                        widgets::gallery_cell(
+                            k.name(),
+                            kind == Some(k),
+                            ChartType::ALL.len(),
+                            cell,
+                            cx,
+                            move |this, _, cx| {
+                                this.chart_dialog_in_book(cx, |d, book, sheet| {
+                                    d.set_type(k);
+                                    d.adapt_kind(book, sheet);
+                                });
+                            },
+                        )
+                        .into_any_element()
                     })
-                }),
-            )
-            .mt_1()
-            .flex_wrap();
+                    .collect()
+            }));
             let mut body = div()
                 .id("chart-body")
                 .max_h(px(room))
@@ -1278,22 +1267,32 @@ impl Workbook {
                         .text_color(colors::fg3())
                         .child("Leave empty for none, or type = and a cell to read it from."),
                 );
-            let legends: [(&str, Option<LegendPos>); 5] = [
+            // Excel's order, as its Legend menu has them.
+            const LEGENDS: [(&str, Option<LegendPos>); 5] = [
                 ("None", None),
                 ("Right", Some(LegendPos::Right)),
-                ("Bottom", Some(LegendPos::Bottom)),
                 ("Top", Some(LegendPos::Top)),
                 ("Left", Some(LegendPos::Left)),
+                ("Bottom", Some(LegendPos::Bottom)),
             ];
-            let legend = dialog::group(
-                "Legend",
-                legends.map(|(label, pos)| {
-                    dialog::choice(label, d.chart.legend == pos, cx, move |this, _, cx| {
-                        this.chart_dialog_mut(cx, |d| d.set_legend(pos));
-                    })
-                }),
-            )
-            .mt_1();
+            let names: Vec<SharedString> = LEGENDS.iter().map(|(n, _)| (*n).into()).collect();
+            let at = LEGENDS.iter().position(|(_, pos)| *pos == d.chart.legend);
+            let legend_label = dialog::label("&Legend:").w(px(LABEL_W));
+            let legend = div()
+                .mt_1()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(legend_label)
+                .child(widgets::combo(
+                    "Legend",
+                    &names,
+                    at,
+                    &[],
+                    COMBO_W,
+                    cx,
+                    |this, at, _, cx| this.chart_dialog_mut(cx, |d| d.set_legend(LEGENDS[at].1)),
+                ));
             body = body
                 .child(dialog::section("Legend"))
                 .child(legend)
@@ -1303,7 +1302,7 @@ impl Workbook {
             if !styles.is_empty() {
                 body = body
                     .child(dialog::section("Style"))
-                    .child(self.chart_styles(d, styles, cx));
+                    .child(div().mt_1().flex().child(self.chart_styles(d, styles, cx)));
             }
             let scatter = kind == Some(ChartType::Scatter);
             let mut series = div().flex().flex_col();
@@ -1477,6 +1476,51 @@ mod tests {
         vcx.run_until_parked();
         let (y, _) = scrolled(vcx);
         assert!(y <= px(0.) && y > px(-40.), "{y:?}");
+    }
+
+    #[gpui::test]
+    fn the_type_is_a_gallery_and_the_legend_and_style_combo_boxes(cx: &mut gpui::TestAppContext) {
+        use gpui::accesskit::Role;
+
+        use crate::workbook::a11y_shell::seen;
+
+        cx.update(|cx| cx.bind_keys(crate::workbook::key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book(), None, None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| s.insert_chart(ChartType::Column).unwrap());
+        });
+        vcx.dispatch_action(EditChart);
+        vcx.run_until_parked();
+        let of = |role: Role, name: &str| {
+            seen::last_frame()
+                .into_iter()
+                .find(|a| a.role == role && a.label == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        of(Role::ListBox, "Chart type");
+        assert_eq!(of(Role::ListBoxOption, "Column").selected, Some(true));
+        of(Role::ListBox, "Colorful");
+        of(Role::ListBox, "Monochromatic");
+        of(Role::ListBox, "Color");
+        let legend = of(Role::ComboBox, "Legend");
+        assert_eq!(legend.shortcut.as_deref(), Some("Alt+L"));
+        // From the title, Shift+Tab reaches the gallery; Right and Space
+        // make the chart the next kind, a bar chart.
+        vcx.simulate_keystrokes("shift-tab right space");
+        vcx.run_until_parked();
+        let kind = wb.read_with(vcx, |wb, _| {
+            wb.charts.dialog.as_ref().unwrap().chart.chart_type()
+        });
+        assert_eq!(kind, Some(ChartType::Bar));
+        // The legend steps through Excel's places for it.
+        let before = of(Role::ComboBox, "Legend").value;
+        vcx.simulate_keystrokes("alt-l up");
+        vcx.run_until_parked();
+        assert_ne!(of(Role::ComboBox, "Legend").value, before);
     }
 
     #[test]
