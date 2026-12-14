@@ -462,6 +462,26 @@ fn size_label(points: f32) -> String {
     format!("{points}")
 }
 
+/// The colour `action` gives the text or the fill, if it is one of the
+/// colour commands that gives one (not Automatic, not No Fill): the
+/// ribbon's colour buttons show the colour last chosen.
+pub(super) fn applied_color(action: &dyn gpui::Action) -> Option<Color> {
+    let named = |a: &dyn gpui::Action| action.name() == a.name();
+    [
+        (&FontColorRed as &dyn gpui::Action, RED),
+        (&FontColorGreen, GREEN),
+        (&FontColorBlue, BLUE),
+        (&FontColorPurple, PURPLE),
+        (&FillYellow, FILL_YELLOW),
+        (&FillGreen, FILL_GREEN),
+        (&FillBlue, FILL_BLUE),
+        (&FillOrange, FILL_ORANGE),
+        (&FillGray, FILL_GRAY),
+    ]
+    .into_iter()
+    .find_map(|(a, colour)| named(a).then_some(colour))
+}
+
 pub(super) fn color(c: Color) -> Rgba {
     rgb(c.to_rgb())
 }

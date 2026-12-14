@@ -192,17 +192,9 @@ pub enum Kind {
     /// A band of previews. `columns` are the counts it shows, widest
     /// first, each `item` px wide; `run` opens the whole gallery.
     Gallery {
-        items: fn(&Facts) -> Vec<GalleryItem>,
         columns: &'static [u8],
         item: f32,
     },
-}
-
-/// A preview in a gallery.
-pub struct GalleryItem {
-    pub label: SharedString,
-    pub action: Box<dyn Action>,
-    pub selected: bool,
 }
 
 #[derive(Clone, Copy)]

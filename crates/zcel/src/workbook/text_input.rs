@@ -31,6 +31,8 @@ pub(super) enum TextTarget {
     NameBox,
     /// The search box of the title bar.
     Search,
+    /// The box of the ribbon being typed in (Font, Font Size).
+    Ribbon,
     /// A sheet tab being renamed.
     Rename,
     Find(find::Field),
@@ -149,6 +151,7 @@ impl Workbook {
             TextTarget::Cell,
             TextTarget::NameBox,
             TextTarget::Search,
+            TextTarget::Ribbon,
             TextTarget::Rename,
             TextTarget::Find(find::Field::Query),
             TextTarget::Find(find::Field::Replacement),
@@ -195,6 +198,7 @@ impl Workbook {
             TextTarget::Cell => &self.focus,
             TextTarget::NameBox => &self.name_box_focus,
             TextTarget::Search => &self.search.focus,
+            TextTarget::Ribbon => self.ribbon_text_focus(),
             TextTarget::Rename => &self.rename_focus,
             TextTarget::Find(field) => self.find.focus_handle(field),
             TextTarget::Link(field) => self.links.focus_handle(field),
@@ -226,6 +230,7 @@ impl Workbook {
             TextTarget::Cell => self.state.editor().map(|e| &e.buffer),
             TextTarget::NameBox => self.name_box.as_ref(),
             TextTarget::Search => Some(&self.search.text),
+            TextTarget::Ribbon => self.ribbon_text(),
             TextTarget::Rename => self.renaming.as_ref(),
             TextTarget::Find(field) => Some(self.find.buffer_ref(field)),
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
@@ -279,6 +284,7 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::Ribbon => self.edit_ribbon_text(f),
             TextTarget::Search => {
                 // What is typed changes the results: back to the first.
                 f(&mut self.search.text);

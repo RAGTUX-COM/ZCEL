@@ -783,6 +783,19 @@ impl Workbook {
         }
     }
 
+    /// The keyboard opened the menu that is open (a KeyTip of the
+    /// ribbon did): its first item is highlighted and its access letters
+    /// are underlined, as after Alt.
+    pub(super) fn show_menu_cues(&mut self) {
+        if let Some(open) = &mut self.menu.open {
+            self.menu.cues = true;
+            self.menu.by_keys = true;
+            if open.selected.is_none() {
+                open.selected = step(open.level(), None, 1, &mut |_| true);
+            }
+        }
+    }
+
     /// Whether the menu open is the one the ribbon control `owner`
     /// opened.
     pub(super) fn menu_from(&self, owner: &str) -> bool {
@@ -900,8 +913,13 @@ impl Workbook {
         };
         let root = self.focus.clone();
         let mut enabled = |item: &OwnedMenuItem| item_enabled(item, &root, window, cx);
+        let owner = self.menu.open.as_ref().and_then(|m| m.owner);
         let outcome = if self.menu.active() {
-            self.menu.key(key, &self.menu_bar, &mut enabled)
+            let outcome = self.menu.key(key, &self.menu_bar, &mut enabled);
+            if let Outcome::Run(action) = &outcome {
+                self.ribbon_chose(owner, action.as_ref());
+            }
+            outcome
         } else if let NavKey::Char(c) = key
             && keystroke.modifiers.alt
             && !keystroke.modifiers.shift
@@ -947,6 +965,7 @@ impl Workbook {
             }
             Outcome::Closed => {
                 window.focus(&self.focus, cx);
+                self.ribbon_menu_escaped();
                 cx.notify();
                 true
             }
@@ -1292,6 +1311,8 @@ impl Workbook {
                         let action = action.boxed_clone();
                         Rc::new(move |this, window, cx| {
                             if enabled {
+                                let owner = this.menu.open.as_ref().and_then(|m| m.owner);
+                                this.ribbon_chose(owner, action.as_ref());
                                 this.close_menu(cx);
                                 window.focus(&this.focus, cx);
                                 window.dispatch_action(action.boxed_clone(), cx);

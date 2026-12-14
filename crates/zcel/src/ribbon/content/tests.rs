@@ -229,11 +229,6 @@ fn every_control_runs_one_of_zcels_actions_or_opens_a_menu_of_them() {
                     control.id
                 );
             }
-            if let Kind::Gallery { items, .. } = control.kind {
-                for item in items(&facts) {
-                    assert!(item.action.name().starts_with("zcel::"), "{}", control.id);
-                }
-            }
         }
     }
 }

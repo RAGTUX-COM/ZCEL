@@ -394,6 +394,29 @@ impl Workbook {
         }))
     }
 
+    /// Where each item of the navigation is drawn in a window `height`
+    /// tall: the item, and its left edge, top and height. For the
+    /// KeyTips' badges (`ribbon_view.rs`).
+    pub(super) fn backstage_nav_places(&self, height: f32) -> Vec<(Item, (f32, f32, f32))> {
+        let mut y = self.title_bar_height() + BACK_H;
+        let foot = Item::NAV.iter().filter(|i| i.at_foot()).count() as f32;
+        let mut foot_y = height - NAV_FOOT - foot * NAV_ITEM_H;
+        let mut out = Vec::new();
+        for item in Item::NAV {
+            if item.at_foot() {
+                out.push((item, (0., foot_y, NAV_ITEM_H)));
+                foot_y += NAV_ITEM_H;
+                continue;
+            }
+            if item.starts_group() {
+                y += NAV_SEPARATOR;
+            }
+            out.push((item, (0., y, NAV_ITEM_H)));
+            y += NAV_ITEM_H;
+        }
+        out
+    }
+
     /// Whether the backstage view covers the window.
     pub(super) fn backstage_open(&self) -> bool {
         self.backstage.is_open()

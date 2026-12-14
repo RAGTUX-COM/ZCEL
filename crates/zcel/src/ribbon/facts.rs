@@ -6,6 +6,7 @@ use gpui::SharedString;
 use zcel_core::{DrawingKind, HAlign, NumberFormat, SparklineKind, Underline};
 
 use super::model::{Context, ControlState};
+use super::tabs::Objects;
 use crate::state::{GridState, PivotDesign, SparklinePoint, TableOption};
 
 /// The facts of a frame.
@@ -31,6 +32,9 @@ pub struct Facts {
     pub number_format: &'static str,
     /// The contextual tabs' contexts the selection brings.
     pub contexts: Vec<Context>,
+    /// How many tables, charts and the like there are, by which the
+    /// ribbon tells one just made (`tabs.rs`).
+    pub objects: Objects,
     /// A picture, a chart or another drawing is selected.
     pub drawing: bool,
     /// The table the active cell is in.
@@ -205,6 +209,24 @@ impl Facts {
             }
         }
 
+        let (mut charts, mut pictures) = (0, 0);
+        for d in state.drawings() {
+            match d.kind {
+                DrawingKind::Chart(_) => charts += 1,
+                DrawingKind::Picture(_) => pictures += 1,
+                DrawingKind::Other(_) => {}
+            }
+        }
+        let objects = Objects {
+            tables: state.book.tables().len(),
+            pivots: state.book.pivot_tables().len(),
+            charts,
+            pictures,
+            sparklines: state
+                .book
+                .sparklines(state.sheet())
+                .map_or(0, |s| s.groups().len()),
+        };
         let frozen = state.frozen();
         Self {
             editing: state.editor().is_some(),
@@ -219,6 +241,7 @@ impl Facts {
             merged: state.merge_at(active).is_some(),
             number_format: format_label(state.format_at(active)),
             contexts,
+            objects,
             drawing: drawing.is_some(),
             table,
             pivot_design: PIVOT_DESIGNS
