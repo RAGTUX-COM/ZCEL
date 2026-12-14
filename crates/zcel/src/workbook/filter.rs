@@ -15,13 +15,15 @@ use zcel_core::{
     FilterColors, FilterOp, FilterScope, IconStyle, SheetId, TextBuffer,
 };
 
+use super::a11y_shell::Access;
 use super::document::Notice;
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, LINE_H, Workbook, colors};
+use super::{Cancel, Confirm, LINE_H, Workbook, colors, sheet_look};
 use crate::state::FilterKind;
 use crate::workbook::tokens::{self, TokenStyle};
+use gpui::Role;
+use gpui::accesskit::HasPopup;
 
-const BUTTON_W: f32 = 16.;
 const MENU_W: f32 = 260.;
 /// The Custom AutoFilter dialog's width.
 const CUSTOM_W: f32 = 420.;
@@ -507,38 +509,37 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Div {
         let right = self.state.col_offset(col) + self.state.col_width(col);
-        div()
-            .absolute()
-            .top(px((row_h - BUTTON_W) / 2.))
-            .left(px(self.state.header_width() + right - BUTTON_W - 3.))
-            .size(px(BUTTON_W))
-            .flex()
-            .items_center()
-            .justify_center()
-            .radius_medium()
-            .border_1()
-            .border_color(colors::stroke_control())
-            .bg(if filtered {
-                colors::bg1_selected()
-            } else {
-                colors::bg4()
-            })
-            .type_body()
-            .text_color(if filtered {
-                colors::brand_fg()
-            } else {
-                colors::fg3()
-            })
+        let (left, top, side) = sheet_look::dropdown_place(
+            self.state.header_width() + right,
+            row_h,
+            self.state.zoom(),
+            false,
+        );
+        let look = if filtered {
+            sheet_look::Dropdown::Filtered
+        } else {
+            sheet_look::Dropdown::Arrow
+        };
+        let name = format!("Filter {}", zcel_core::column_name(col));
+        let button = Access::new(Role::Button, name)
+            .description(if filtered { "Filtered" } else { "" })
+            .popup(HasPopup::Menu)
+            .apply(div().id(("filter-button", col as usize)))
             .cursor_pointer()
-            .occlude()
-            .child(if filtered { "\u{25bc}" } else { "\u{25be}" })
+            .child(sheet_look::dropdown_button(side, look))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     this.open_filter_menu(scope.clone(), col, window, cx);
                 }),
-            )
+            );
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .occlude()
+            .child(button)
     }
 
     /// Alt+Down on a heading of the filter: opens its menu.

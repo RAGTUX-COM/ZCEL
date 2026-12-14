@@ -218,6 +218,24 @@ mod tests {
             "everything on screen fills the track"
         );
         assert_eq!(fits.line_at(200., 20., 100.), 0);
+
+        // At the end of the sheet: row 1,048,576 at the bottom of the
+        // view, the thumb at the end of the track, and the end of the
+        // track maps back to it, f32 rounding and all.
+        let last = ScrollBar {
+            first: 0,
+            end: MAX_ROWS,
+            origin: MAX_ROWS - 40,
+            visible: 40,
+        };
+        let (offset, len) = last.thumb(600., 24.);
+        assert_eq!(offset + len, 600.);
+        assert_eq!(last.line_at(600., 24., offset), MAX_ROWS - 40);
+        assert_eq!(last.line_at(600., 24., 600.), MAX_ROWS - 40);
+        // A pixel before the end is a whole screen's worth of rows back
+        // at most, as fine as a 576-pixel lane can be.
+        let near = last.line_at(600., 24., offset - 1.);
+        assert!((MAX_ROWS - 40 - near) <= MAX_ROWS / 576 + 1, "{near}");
     }
 
     #[test]

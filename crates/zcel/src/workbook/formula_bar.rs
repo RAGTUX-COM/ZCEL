@@ -1,4 +1,4 @@
-//! The formula bar (`docs/design.md`, 3.5): a band under the toolbar
+//! The formula bar (`docs/design.md`, 3.5): a band under the ribbon
 //! with three rounded boxes, the name box (`name_box.rs`), the Cancel,
 //! Enter and Insert Function buttons, and the formula field, which shows
 //! the active cell's input or the entry being typed. A grip between the
@@ -122,7 +122,7 @@ impl Workbook {
 
     /// Where the formula bar starts, from the top of the window.
     pub(super) fn formula_bar_top(&self) -> f32 {
-        self.title_bar_height() + self.menu_bar_height() + self.toolbar_height()
+        self.title_bar_height() + self.menu_bar_height() + self.ribbon_height()
     }
 
     /// One of the three buttons between the name box and the formula
@@ -363,7 +363,7 @@ impl Workbook {
 #[cfg(test)]
 mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
-    use zcel_core::Book;
+    use zcel_core::{Book, CellRef};
 
     use super::*;
     use crate::workbook::a11y_shell::seen;
@@ -444,5 +444,67 @@ mod tests {
         );
         vcx.dispatch_action(ExpandFormulaBar);
         assert_eq!(wb.read_with(vcx, |wb, _| wb.bar_height()), BAR_H);
+    }
+
+    /// The middle of the first line of the formula bar's boxes, `x` from
+    /// the window's left edge.
+    fn on_boxes(
+        wb: &Entity<Workbook>,
+        vcx: &mut VisualTestContext,
+        x: f32,
+    ) -> gpui::Point<gpui::Pixels> {
+        let top = wb.read_with(vcx, |wb, _| wb.formula_bar_top());
+        gpui::point(px(x), px(top + BOX_TOP + BOX_H / 2.))
+    }
+
+    #[gpui::test]
+    fn the_chevron_keeps_the_entrys_caret_and_selection(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // In Edit mode, where the arrows move the caret.
+        vcx.simulate_input("abcd");
+        vcx.simulate_keystrokes("f2 left shift-left");
+        let before = wb.read_with(vcx, |wb, _| {
+            let e = wb.state.editor().expect("an entry");
+            (e.buffer.cursor(), e.buffer.selection())
+        });
+        assert_eq!(before, (2, Some(2..3)));
+        let width = vcx.update(|window, _| f32::from(window.viewport_size().width));
+        let chevron = on_boxes(&wb, vcx, width - BAND_PAD - EXPAND_W / 2. - 1.);
+        vcx.simulate_click(chevron, gpui::Modifiers::none());
+        assert_eq!(find("Expand Formula Bar").expanded, Some(true));
+        wb.read_with(vcx, |wb, _| {
+            let e = wb.state.editor().expect("the entry still open");
+            assert_eq!(e.buffer.text(), "abcd");
+            assert_eq!((e.buffer.cursor(), e.buffer.selection()), before);
+        });
+        // And typing goes on where it was.
+        vcx.simulate_input("X");
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.editor().unwrap().buffer.text(), "abXd");
+        });
+    }
+
+    #[gpui::test]
+    fn the_name_box_takes_a_reference_and_enter_goes_there(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        fn a1(wb: &Workbook) -> Option<String> {
+            let input = wb.state.book.input(wb.state.sheet(), CellRef::new(0, 0));
+            input.map(|s| s.to_string())
+        }
+        vcx.simulate_input("5");
+        vcx.simulate_keystrokes("enter");
+        let name_box = on_boxes(&wb, vcx, BAND_PAD + NAME_W / 3.);
+        vcx.simulate_click(name_box, gpui::Modifiers::none());
+        assert!(vcx.update(|window, cx| wb.read(cx).name_box_focus.is_focused(window)));
+        vcx.simulate_input("C5");
+        // The grid's Undo does not reach past the box.
+        vcx.simulate_keystrokes(primary("z"));
+        wb.read_with(vcx, |wb, _| assert_eq!(a1(wb).as_deref(), Some("5")));
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.active(), CellRef::new(4, 2));
+            assert!(wb.name_box.is_none());
+        });
+        assert!(vcx.update(|window, cx| wb.read(cx).focus.is_focused(window)));
     }
 }

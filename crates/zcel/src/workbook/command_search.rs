@@ -1,8 +1,10 @@
 //! The search box of the title bar: Excel's "Search" (Alt+Q), which here
 //! finds zcel's commands by name and runs the one chosen.
 //!
-//! The commands are the actions of the menus, as the menus list them
-//! (`menus()`), each with the path of menus that leads to it. Finding
+//! The commands are the ribbon's, each with its tab and group and the
+//! menu that leads to it (`ribbon_command_menus`), or, where the menu
+//! bar is drawn in the window (`ZCEL_MENU_BAR`), the actions of the
+//! menus as the menus list them (`menus()`), each with its path. Finding
 //! them is plain functions of that list ([`commands`], [`search`]),
 //! tested without a window. The box is a text field: typing lists the
 //! matches under it, Up and Down move among them, Enter runs the one
@@ -26,7 +28,9 @@ use super::chrome::icon;
 use super::shell_keys::Control;
 use super::text_input::{Surface, TextTarget};
 use super::tokens::{self, TokenStyle};
-use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, TabNext, TabPrev, Workbook};
+use super::{
+    CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Redo, TabNext, TabPrev, Undo, Workbook,
+};
 use super::{colors, dialog};
 
 actions!(zcel, [Search]);
@@ -245,7 +249,11 @@ impl Workbook {
 
     /// The commands the box lists for what is typed in it.
     fn search_results(&self) -> Vec<Command> {
-        let mut all = commands(&self.menu_bar);
+        let mut all = if super::menu::wants_menu_bar() {
+            commands(&self.menu_bar)
+        } else {
+            commands(&super::menu::owned_menus(self.ribbon_command_menus()))
+        };
         let found = search(&all, self.search.text.text());
         // Taken out from the last, so the indices before stay good.
         let mut picked: Vec<(usize, Command)> = Vec::with_capacity(found.len());
@@ -372,6 +380,10 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_search(window, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.step_search(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.step_search(1, cx)))
+            // The grid's Undo and Redo are not the box's: what is typed
+            // here has none.
+            .on_action(cx.listener(|_, _: &Undo, _, _| {}))
+            .on_action(cx.listener(|_, _: &Redo, _, _| {}))
             // Tab leaves the box for the buttons beside it.
             .on_action(cx.listener(|this, _: &TabNext, window, cx| {
                 this.leave_search_for_buttons(true, window, cx);
@@ -670,7 +682,7 @@ mod tests {
         let listed = options();
         assert_eq!(listed[0].label, "Bold");
         assert_eq!(listed[0].selected, Some(true));
-        assert_eq!(listed[0].description.as_deref(), Some("Format"));
+        assert_eq!(listed[0].description.as_deref(), Some("Home \u{203a} Font"));
         assert!(listed[0].current && !listed[0].disabled);
 
         // Enter runs it on the selection and hands the keyboard back.
@@ -725,7 +737,59 @@ mod tests {
 
     #[cfg(not(target_os = "macos"))]
     #[gpui::test]
+    fn the_box_keeps_its_keys_from_the_grid(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        // Something for the grid to undo.
+        vcx.simulate_input("5");
+        vcx.simulate_keystrokes("enter");
+        let at = wb.read_with(vcx, |wb, _| wb.state.active());
+        fn a1(wb: &Workbook) -> Option<String> {
+            wb.state
+                .book
+                .input(wb.state.sheet(), CellRef::new(0, 0))
+                .map(|s| s.to_string())
+        }
+        vcx.simulate_keystrokes("alt-q");
+        vcx.simulate_input("bold");
+        // Editing keys work on what is typed, and the grid sees none of
+        // them: Ctrl+Z, the arrows across the text, Home, End, Delete.
+        for key in [
+            "left",
+            "shift-left",
+            "home",
+            "end",
+            "backspace",
+            "ctrl-z",
+            "ctrl-y",
+            "delete",
+            "ctrl-a",
+            "backspace",
+        ] {
+            vcx.simulate_keystrokes(key);
+            let now = wb.read_with(vcx, |wb, _| (wb.state.active(), a1(wb)));
+            assert_eq!(now, (at, Some("5".into())), "the grid saw {key}");
+        }
+        assert!(vcx.update(|window, cx| wb.read(cx).search.focus.is_focused(window)));
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.search.text.text(), "");
+            assert_eq!(a1(wb).as_deref(), Some("5"), "the grid's undo did not run");
+            assert_eq!(wb.state.active(), at);
+            assert!(wb.state.editor().is_none());
+        });
+        // Up and Down with nothing listed stay in the box.
+        vcx.simulate_keystrokes("down up");
+        wb.read_with(vcx, |wb, _| assert_eq!(wb.state.active(), at));
+        assert!(vcx.update(|window, cx| wb.read(cx).search.focus.is_focused(window)));
+        // Escape gives the keyboard back, and Ctrl+Z is the grid's again.
+        vcx.simulate_keystrokes("escape ctrl-z");
+        wb.read_with(vcx, |wb, _| assert_eq!(a1(wb), None));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
     fn a_command_that_cannot_run_reads_as_disabled_and_stays(cx: &mut TestAppContext) {
+        // The menus are searched where the menu bar is drawn.
+        crate::workbook::menu::shown_in_tests::set(true);
         let (wb, vcx) = open(cx);
         wb.update(vcx, |wb, cx| {
             wb.menu_bar = owned_menus(vec![Menu {

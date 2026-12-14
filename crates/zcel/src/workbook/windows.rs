@@ -108,7 +108,6 @@ impl Workbook {
         let saved_revision = self.saved_revision;
         let file_modified = self.file_modified;
         let recovery_id = self.recovery_id;
-        let show_toolbar = self.show_toolbar;
         let stamp = self.state.doc_stamp();
         // Opening draws the new window at once, and its first frame hands
         // the document round, which cannot reach this one mid-update.
@@ -123,7 +122,6 @@ impl Workbook {
                 // The windows keep one recovery copy between them.
                 wb.recovery_id = recovery_id;
                 wb.autosaved_revision = saved_revision;
-                wb.show_toolbar = show_toolbar;
                 wb.synced = stamp;
                 siblings.borrow_mut().push(cx.entity().downgrade());
                 wb.siblings = Some(siblings);

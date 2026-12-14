@@ -3981,9 +3981,7 @@ something zcel does (as opposed to a format that cannot hold it).
   Ctrl+click the dialog is the only way to group items that are not next
   to each other, and it makes the group Excel's Group Selection would;
   to be dropped for Excel's message once zcel selects several ranges); a name another item has is refused
-  where Excel moves that item to the cell; labels of two levels of one
-  field's groups are grouped at the topmost, as Excel grouped a group and
-  an item under another. Excel opens cleanly the eleven files
+  where Excel moves that item to the cell. Excel opens cleanly the eleven files
   `write_files_for_excel` writes of these (`pivot-hand-*.xlsx`: one
   group, two, renamed and a third, a group taken apart by another, groups
   grouped again, ungrouped under and above, across the top, and a table
@@ -3995,20 +3993,79 @@ something zcel does (as opposed to a format that cannot hold it).
   `a_group_ungrouped_gives_its_items_back_and_the_last_takes_the_field`,
   `a_label_says_which_item_it_is_and_takes_a_name_typed_over_it`,
   `groups_made_by_hand_are_saved_as_excel_saves_them`,
-  `pivot_layouts_match_excel` (88 tables now),
+  `pivot_layouts_match_excel` (102 files now, every table of each),
   `labels_selected_are_grouped_ungrouped_and_typed_over_a_step_each`.
   Left: Group and Ungroup were checked through the state and its tests,
   and their keys in a headless window, not pressed in the app. Review
-  2026-12-14, Excel probed over COM: under three fields grouped by hand
-  Excel puts a group in the field above the labels' and goes up a field
-  more while neither that one nor the next splits a group; where that
-  stops short of the topmost (Lyon and Oslo under City2's Group1 of Lyon
-  and Nice) Excel takes groups apart in the field between, which zcel
-  refuses as "Cannot group that selection."; a new group is not named
-  as an item it takes in ("Group2" over City2's Group1);
-  a field with calculated items Excel groups, zcel refuses
-  (`under_three_fields_items_are_grouped_as_excel_did_or_refused`,
-  `a_field_with_calculated_items_is_not_grouped`).
+  2026-12-14: a new group is not named as an item it takes in ("Group2"
+  over City2's Group1); a field with calculated items Excel groups, zcel
+  refuses (`a_field_with_calculated_items_is_not_grouped`).
+  Done 2026-12-14, the review's defects:
+  - Shared caches. Two tables on one cache, a field grouped in one, then
+    saved by Excel (`tools/oracle/windows/make-pivot-shared-cache.ps1`,
+    `pivot-shared-*.xlsx`): Excel keeps one cache and puts a field added
+    to it in every table that reads it, off the axes (a group made by
+    hand, grouped dates, a calculated field, its items listed; a
+    calculated item among the field's items); dates grouped go before
+    the dates where the other table shows them, the dates staying
+    (Years, Months, Date); numbers grouped in place are grouped in every
+    table; a field taken away goes from every table, the field it
+    grouped taking its place on an axis (Region, City2 becomes Region,
+    City). zcel does the same in every change of a table's fields
+    (`zcel_core/src/book/pivot_shared.rs`, from `arrange_pivot`), the
+    other tables refreshed with it in the same undo step; one that
+    cannot take the change leaves both as they were, with a message
+    naming it. Before, the save wrote the cache from one table and the
+    other listed fields the cache did not have, which Excel refuses to
+    open (checked with `open-check.ps1`; zcel's saves of the nine cases
+    open cleanly). Tests: `a_group_made_by_hand_is_every_table_of_the_cache_s`
+    and five more in `pivot_shared.rs`,
+    `a_group_reaches_every_table_of_the_cache_in_one_step`,
+    `a_shared_cache_is_changed_for_every_table_that_reads_it`.
+    Decision: Change Data Source on one table of a shared cache still
+    changes the cache's source (Excel gives that table a cache of its
+    own), and refreshing one table does not refresh the other; both
+    left as they were.
+  - Group on one label of a field grouping dates ("Jan") opened the
+    dialog ticking that field's items; as in Excel it opens the Grouping
+    dialog on the dates, showing their grouping, and grouping them again
+    replaces it (`a_label_of_grouped_dates_is_grouped_as_the_dates_are`,
+    `one_label_of_grouped_dates_opens_the_grouping_of_the_dates`,
+    `group_on_a_month_opens_the_grouping_of_the_dates`).
+  - Formats after a field taken away. A format names its field by
+    index; ungrouping dates or taking a group field away dropped a
+    format on a later field (in the model it was renumbered by none),
+    and the writer kept the file's old `field` attribute, so a table
+    with a format there saved naming a field past its end, which Excel
+    refuses to open (a hand-made file of it checked). Formats now follow
+    their fields and are written with the index they have
+    (`a_format_names_its_field_where_fields_taken_away_moved_it`, core
+    and against Excel's `pivot-format-shifted.xlsx`).
+  - Three fields deep. The review's probes selected labels through a
+    field's `DataRange`, which in the compact form is the whole column
+    of labels: an item on its own shows its name at every level, so
+    same-named labels of other fields went into the selection. Probed
+    again over COM with a field's own labels only, some 70 selections
+    under two and three fields (cities, labels of City2, of City3, and
+    of two fields at once, on five arrangements of groups), Excel's rule
+    is: the group goes into the field above the labels' (with labels of
+    several fields, the highest of them), a group there holding a label
+    picked coming apart, its other items back under their own names,
+    and the fields higher up keep grouping each value as they did (so
+    City3 may then group Kiel and not Oslo though City2 groups them
+    together); labels of the topmost field make a field above it;
+    labels each an item on its own (City2's Oslo over the city Oslo)
+    stand for those items, a field lower; items that are a group already
+    are left be. Excel says "Cannot group that selection." for labels of
+    several fields where the highest is an item on its own, or a lower
+    one's item at that level holds values not picked, or the items are a
+    group already; it never refused a selection of one field. zcel does
+    the same (`under_three_fields_items_are_grouped_in_the_field_above_theirs`,
+    and `pivot-hand-levels*.xlsx` in
+    `groups_made_by_hand_are_saved_as_excel_saves_them`; zcel's saves of
+    two of them open in Excel cleanly). The fixture
+    scripts now select a field's own labels; the twelve hand fixtures
+    made again so are the same.
 
 ### 0.3-C. Engine, platform, accessibility
 
@@ -4416,11 +4473,33 @@ within a pixel at 100%, in light and dark.
   bar beside the traffic lights) and Linux (client-side decorations
   with the desktop's button layout, resize strips at the edges, the
   system's title bar when the compositor keeps it) are written from the
-  GPUI source and were never run; a screen reader's press on Restore
-  does not restore on Windows, since GPUI's `zoom_window` only
-  maximizes; the Undo and Redo history dropdowns, AutoSave and the
-  account control are not built; the search box does not search the
-  sheet or the help; the F6 order was not checked against Excel.
+  GPUI source and were never run; the Undo and Redo history dropdowns,
+  AutoSave and the account control are not built; the search box does
+  not search the sheet or the help; the F6 order was not checked against
+  Excel. Reviewed 2026-12-14 (branch `f1/shell-review`), after the
+  ribbon and the controls were merged: a screen reader's press on
+  Restore now restores on Windows, by `SC_RESTORE` posted to the
+  window's own handle (`system_menu.rs`, which also posts the system
+  menu to that handle rather than to the window in front; test
+  `a_press_on_restore_restores_the_window`); Save is greyed while a cell
+  is edited, as Excel's is (seen over UI Automation; test
+  `save_waits_while_a_cell_is_edited_as_in_excel`); Ctrl+Z and Ctrl+Y in
+  the search box and the name box no longer undo the sheet (tests
+  `the_box_keeps_its_keys_from_the_grid`,
+  `the_name_box_takes_a_reference_and_enter_goes_there`); under the
+  system's title bar the search box no longer reaches through a dialog
+  (test `under_the_systems_title_bar_the_search_box_stays_under_a_dialog`);
+  the sheet tabs measure only the tabs on the bar (`tabs_shown`, tests
+  in `tabs`). Checked again in the debug build at 175% by window
+  messages and UI Automation: the hit test across the bar and its top
+  edge, double-click to maximize and back, Maximize and Restore by
+  click and by Invoke, Minimize, a maximized window's client area
+  exactly the monitor's work area from (0, 0), Close with and without
+  unsaved changes, a second window on the book and its Close, and the
+  title bar inert under the question box and under Format Cells. zcel
+  never kept a window's size and place between runs, so there was
+  nothing to restore there; it has no full-screen or tablet posture of
+  its own beyond the ribbon's Full-screen mode.
 - **L** The ribbon: File, Home, Insert, Page Layout, Formulas, Data,
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It
@@ -4432,10 +4511,30 @@ within a pixel at 100%, in light and dark.
   points); the ribbon as data (`crates/zcel/src/ribbon/`): 14 tabs with
   every group and control of the mapping table bound to an action or a
   menu, Excel's KeyTips, tooltips, and what each control shows for the
-  selection, read from `GridState`. Left: R5 (drawing it, the folded
-  group's popup, removing the toolbar and the in-window menu bar), R6
-  (the contextual tabs appearing), R7 (KeyTips), R8 (display modes), R9
-  (accessibility), and the File tab, which is F2's backstage.
+  selection, read from `GridState`. In part 2026-12-14: R5, the ribbon
+  drawn (`crates/zcel/src/workbook/ribbon_view.rs`) from the model and
+  the fold with the shared controls, every control bound to its action
+  or menu, the folded group's popup, tooltips, roles, names, states and
+  access keys for screen readers; the toolbar is gone, and the
+  in-window menu bar on Windows and Linux (`ZCEL_MENU_BAR` still draws
+  it). A test walks the old menu bar and fails if a command is on no
+  tab, menu or shortcut. Looked at in a debug build on Windows at 175%:
+  each of the seven tabs at three widths in light, and at one in dark,
+  a folded group opened and the options menu, captured by window
+  handle. With the shell merged the same day: the ribbon is the
+  pane F6 reaches after the title bar, the search box lists the
+  ribbon's commands by tab and group, and with the system's title bar
+  it sits at the right end of the tabs; looked at in the contrast
+  theme (Night sky), where the card has an outline. Left: R6 (the contextual tabs' rules; they appear and go, no
+  more), R7 (KeyTips; Alt with a tab's letter goes to the tab until
+  then), R9 (Narrator and Orca), icons for the commands zcel lacks,
+  typing in the Font, Size and Number Format boxes, gallery previews in
+  the ribbon, the last-chosen colour on Font Color and Fill Color, the
+  ribbon's own sizes for the split button's arrow, the combo box's
+  arrow and the check box (the shared controls' are used), hover and
+  pressed states compared with Excel by eye, the contextual tabs, 100%
+  scale, macOS and Linux looked at, and the File tab, which is F2's
+  backstage.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
@@ -4449,7 +4548,15 @@ within a pixel at 100%, in light and dark.
   within 4 px of Excel's widths (Sparkline's Style within 16), each of
   152 steps within 30 px of the window width where Excel took it. Left:
   the view that draws from it (R5), the scroll arrows when even the
-  folded groups do not fit, and collapsing to the tabs (R8).
+  folded groups do not fit, and collapsing to the tabs (R8). In part
+  2026-12-14: the view folds from it, and R8: Ribbon Display Options
+  with Always show Ribbon, Show tabs only (Ctrl+F1, a double-click on a
+  tab; a tab then shows its commands over the grid) and Full-screen
+  mode, kept in the settings (`crates/zcel/src/ribbon/display.rs`). In
+  a real window at 175% Home's Clipboard folds between 641 and 645 px
+  of window, within about 6 px of where the fold's tests put it. Left: the scroll arrows when even the folded groups do not
+  fit; Full-screen mode looked at on a real window; Excel's three dots
+  at the top in that mode (a thin line stands for them).
 - **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,
@@ -4601,24 +4708,78 @@ only where fonts differ.
   default column is 68.6 logical px at 175%; zcel keeps 64, decision 12
   of the design); the pixel or two Excel's hinted fonts differ by (Arial
   above 32 pt, Aptos Narrow above 22 pt, Times New Roman, Segoe UI); the
-  extra pixel Excel gives a row whose font is not the book's default; a
-  sheet's own default column width (`defaultColWidth`, `baseColWidth`),
-  which zcel does not read; the copy outline does not move, and Excel's
-  was not measured; nothing was measured on a 96 dpi screen.
-- **S** Scroll bars, the sheet-tab scroll buttons and the split handles.
+  extra pixel Excel gives a row whose font is not the book's default;
+  the copy outline does not move, and Excel's was not measured.
+  Reviewed 2026-12-14 (branch `f3/grid-finish`): the 96 dpi tables of
+  `state/metrics.rs` were read from Excel by giving fonts 4/7 of their
+  size on the 168 dpi screen (the same pixels to the em), and all hold
+  but Calibri 8, whose row Excel makes a pixel shorter (10.5 pt) than the
+  rule (11.25), now recorded in the test; default columns at 96 dpi are
+  a new test (`default_columns_at_100_percent_are_as_wide_as_excel_makes_them`).
+  A sheet's own default column width is read and kept: `defaultColWidth`
+  as a stored width, else `baseColWidth` digits padded and rounded up to
+  eight pixels, as measured in Excel (`zcel_core::DefaultColWidth`,
+  `GridState::default_col_width`; tests
+  `a_sheets_default_column_width_is_the_one_its_file_gives`,
+  `a_sheets_default_column_width_is_read_and_kept` in
+  `crates/zcel_io/tests/fidelity.rs`). Fixed in review: the row headers
+  were a digit short with hidden rows on screen and widened a row early
+  under frozen rows (`fit_row_header`; test
+  `row_headers_fit_the_last_row_drawn_past_hidden_and_frozen_rows`); a
+  press just right of a header's edge both resized it and selected the
+  next line, and header labels were no longer clipped (the handle is now
+  half in each header; tests
+  `the_line_drawn_before_skips_hidden_and_scrolled_off_lines`,
+  `a_press_just_past_a_column_edge_resizes_and_selects_nothing`); a click
+  in a pane right of a split landed columns to the right (`plain_run`,
+  older than this item; test
+  `a_click_in_a_pane_right_of_a_split_lands_on_the_cell_under_it`).
+  Frame time, release builds on a 20000 by 40 sheet: the grid is built
+  in the same 2.8 µs a visible cell as before (1.2 µs on a sparse
+  sheet); it shows about 36 % more cells, so a frame takes about a third
+  longer (1.9 ms against 1.45 ms).
+- **S** ~~Scroll bars, the sheet-tab scroll buttons and the split handles.~~
   Scroll bars done 2026-12-14 as `docs/design.md` 3.9 has them: 17 px
   bars beside the cells (they lay over them, 11 px), a rounded track and
   an 8 px thumb, and an arrow button at each end that scrolls one line;
   named for screen readers (`Workbook::scroll_bar` in
   `crates/zcel/src/workbook.rs`; test
-  `a_scroll_bars_lane_is_what_its_arrow_buttons_leave`). Left: the
-  horizontal bar lies under the cells and not in the sheet-tab bar,
-  which is being rebuilt: that bar can place
-  `scroll_bar(Axis::Cols, (x, width), cx)` and remove
-  `H_SCROLL_UNDER_CELLS`; an arrow button does not repeat while held;
-  the sheet-tab scroll buttons and the split handles.
-- **S** Filter buttons, validation dropdowns, note and comment marks,
-  spill borders and the reference colours of an edited formula.
+  `a_scroll_bars_lane_is_what_its_arrow_buttons_leave`). Done
+  2026-12-14 (branch `f3/grid-finish`): the horizontal bar is in the
+  sheet-tab bar, right of the tabs, which take 60 % of it (Excel's
+  `TabRatio`) with a grip between them dragged to share it; panes side
+  by side each have a bar there as wide as their share
+  (`workbook/h_scroll.rs`; test
+  `the_grip_follows_the_pointer_and_the_bar_keeps_room`). Arrow buttons
+  repeat while held, after 500 ms and every 62 ms as Excel does, and a
+  held lane pages until the thumb reaches the pointer (tests
+  `a_held_arrow_scrolls_again_after_half_a_second_then_steadily`,
+  `a_held_lane_pages_until_the_thumb_reaches_the_pointer`); the thumb's
+  mapping holds at row 1,048,576 (`thumb_geometry`). Excel 2013 and
+  later has no split boxes on its scroll bars, so there are no grid-side
+  split handles to add; the sheet-tab scroll buttons are the shell's
+  (`workbook/tabs.rs`, F1). Left: the tab ratio is not read from or
+  written to the file (`workbookView tabRatio`); the repeat goes on
+  while the pointer is held off the button, where Excel pauses it.
+- **S** ~~Filter buttons, validation dropdowns, note and comment marks,
+  spill borders and the reference colours of an edited formula.~~ Done
+  2026-12-14 (branch `f3/grid-finish`), measured in Excel 365 at 175 %
+  and kept in `docs/design.md` 3.7 and `workbook/sheet_look.rs`: the
+  dropdown button of a filter heading or a validation list is a 29
+  device pixel light square with a grey border and arrow (a funnel when
+  filtered), against the cell's right gridline (a list's just past it),
+  a device pixel above the bottom one, named as a button; a note's mark
+  is a red corner triangle and a thread's a purple flag; a note's box
+  stays yellow with black text in the dark theme; a spill range has a
+  thin blue line with a soft shadow; an edited formula's references take
+  Excel's seven colours, with a white inner line, a tenth's tint and
+  corner squares. All on the white sheet in both themes, the window's
+  colours in a contrast theme. Tests: `sheet_look::tests`,
+  `the_selections_border_lies_on_and_outside_the_bounding_gridlines`.
+  Left: the filtered funnel's shape and a resolved thread's grey were
+  not measured; the spill shadow is drawn along the sides only (not
+  round the corners); Excel's dropdown buttons change on hover and
+  press, zcel's do not.
 
 ### F4. Themes
 

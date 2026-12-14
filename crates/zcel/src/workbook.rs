@@ -78,6 +78,18 @@ enum Drag {
     Split {
         down: bool,
     },
+    /// Dragging the grip between the sheet tabs and the horizontal
+    /// scroll bar.
+    TabSplit,
+    /// Holding a scroll bar's arrow button down, or its lane: scrolling
+    /// `by` lines along `axis` again and again. For the lane, `lane` is
+    /// where it starts and how long it is, and where the pointer is in
+    /// the window, so paging stops once the thumb reaches the pointer.
+    Repeat {
+        axis: Axis,
+        by: i64,
+        lane: Option<(f32, f32, f32)>,
+    },
     /// Dragging a column's right edge or a row's bottom edge.
     Resize {
         line: Line,
@@ -228,6 +240,7 @@ mod format_cells;
 mod formula_aids;
 mod formula_bar;
 mod frames;
+mod h_scroll;
 mod links;
 mod menu;
 mod merges;
@@ -246,8 +259,10 @@ mod protection;
 mod recent;
 mod recovery;
 pub(crate) mod ribbon_actions;
+mod ribbon_view;
 mod rich;
 mod settings;
+mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
@@ -268,7 +283,6 @@ mod text_input;
 mod theme;
 mod title_bar;
 mod tokens;
-mod toolbar;
 mod validation;
 mod widgets;
 mod windows;
@@ -354,15 +368,32 @@ const SCROLL_THUMB: f32 = 8.;
 const SCROLL_ARROW: f32 = 6.;
 /// The shortest a thumb gets.
 const THUMB_MIN: f32 = 24.;
-/// The height the horizontal scroll bar takes under the cells, while it
-/// lies there and not in the sheet-tab bar (see `Workbook::scroll_bar`).
-pub(crate) const H_SCROLL_UNDER_CELLS: f32 = SCROLL_BAR;
-
 /// Where the lane the thumb moves in starts and how long it is, for a
 /// scroll bar that starts at `track.0` and is `track.1` long: what is
 /// left between the arrow buttons at its ends.
 fn scroll_lane(track: (f32, f32)) -> (f32, f32) {
     (track.0 + SCROLL_BAR, (track.1 - 2. * SCROLL_BAR).max(0.))
+}
+
+/// How long a scroll bar's button or lane is held before it scrolls
+/// again, and how often it scrolls after that: as Excel 365 does,
+/// measured on Windows 11.
+const REPEAT_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+const REPEAT_EVERY: std::time::Duration = std::time::Duration::from_millis(62);
+
+/// The lines a press `at` pixels into a lane `len` long pages by, back
+/// (negative) when before the thumb and on when after it; none on the
+/// thumb, which is where paging stops while the lane is held.
+fn lane_page(bar: ScrollBar, len: f32, at: f32) -> Option<i64> {
+    let (offset, thumb) = bar.thumb(len, THUMB_MIN);
+    let lines = i64::from(bar.visible.max(1));
+    if at < offset {
+        Some(-lines)
+    } else if at >= offset + thumb {
+        Some(lines)
+    } else {
+        None
+    }
 }
 /// The most lines the formula bar grows to for a multi-line entry.
 const MAX_BAR_LINES: usize = 5;
@@ -555,8 +586,8 @@ pub struct Workbook {
     /// A popup menu that is open (a context menu or one of the bar's),
     /// and the menu bar's hold on the keyboard.
     menu: menu::Menus,
-    /// The toolbar is shown.
-    show_toolbar: bool,
+    /// The ribbon: its selected tab, display mode and keyboard.
+    ribbon: ribbon_view::RibbonUi,
     /// The menus, for the in-window menu bar.
     menu_bar: Vec<gpui::OwnedMenu>,
     find: find::FindBar,
@@ -596,6 +627,11 @@ pub struct Workbook {
     on_move_edge: bool,
     /// The first sheet tab shown when the tabs outgrow the bar.
     tab_scroll: usize,
+    /// Scrolls again while a scroll bar's button or lane is held.
+    scroll_repeat: Option<gpui::Task<()>>,
+    /// The share of the sheet-tab bar the tabs have, the rest being the
+    /// horizontal scroll bar's (Excel's `TabRatio`).
+    tab_ratio: f32,
     /// The statistics the status bar shows for the selection.
     stats_shown: Vec<status::Stat>,
     /// Statistics of a large selection waiting for it to settle.
@@ -655,6 +691,8 @@ impl Workbook {
             title: String::new(),
             on_move_edge: false,
             tab_scroll: 0,
+            scroll_repeat: None,
+            tab_ratio: h_scroll::TAB_RATIO,
             stats_shown: status::default_stats(),
             stats_due: None,
             frame_stats: Default::default(),
@@ -684,7 +722,7 @@ impl Workbook {
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
-            show_toolbar: true,
+            ribbon: ribbon_view::RibbonUi::new(),
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
@@ -1024,6 +1062,7 @@ impl Workbook {
     /// resize becomes one undo step; other drags just end. `control` and
     /// `alt` are the modifiers held at release, which decide copying.
     fn end_drag(&mut self, (control, alt): (bool, bool), cx: &mut Context<Self>) {
+        self.scroll_repeat = None;
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
@@ -1147,6 +1186,9 @@ impl Workbook {
             return;
         }
         if self.drag_split(event, window, cx) {
+            return;
+        }
+        if self.drag_tab_split(event, window, cx) {
             return;
         }
         if self.drag_drawing(event.position, event.modifiers.shift, cx) {
@@ -1344,6 +1386,8 @@ impl Workbook {
             .h(px(height))
             .flex_none()
             .relative()
+            // A label longer than a narrow column is cut at its edges.
+            .overflow_hidden()
             .flex()
             .items_center()
             .justify_center()
@@ -1448,31 +1492,54 @@ impl Workbook {
             .on_mouse_move(
                 cx.listener(move |this, event, _, cx| this.header_mouse_move(line, event, cx)),
             );
-        let handle = div().absolute().on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event, window, cx| {
-                this.resize_mouse_down(line, event, window, cx)
-            }),
-        );
-        let handle = match line {
-            Line::Column(_) => handle
-                .top_0()
-                .right(px(-RESIZE_HANDLE_W / 2.))
-                .w(px(RESIZE_HANDLE_W))
-                .h_full()
-                .cursor(CursorStyle::ResizeColumn),
-            Line::Row(_) => handle
-                .left_0()
-                .bottom(px(-RESIZE_HANDLE_W / 2.))
-                .h(px(RESIZE_HANDLE_W))
-                .w_full()
-                .cursor(CursorStyle::ResizeRow),
+        // The handle on an edge is half in each header: the half over
+        // this header's far edge, and over its near edge the half that
+        // resizes the line drawn before it. Each is this header's child,
+        // so it takes the press before the header under it does.
+        let handle = |line: Line, leading: bool| {
+            let handle = div().absolute().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    this.resize_mouse_down(line, event, window, cx)
+                }),
+            );
+            let half = px(RESIZE_HANDLE_W / 2.);
+            match line {
+                Line::Column(_) => {
+                    let handle = if leading {
+                        handle.left_0()
+                    } else {
+                        handle.right_0()
+                    };
+                    handle
+                        .top_0()
+                        .w(half)
+                        .h_full()
+                        .cursor(CursorStyle::ResizeColumn)
+                }
+                Line::Row(_) => {
+                    let handle = if leading {
+                        handle.top_0()
+                    } else {
+                        handle.bottom_0()
+                    };
+                    handle
+                        .left_0()
+                        .h(half)
+                        .w_full()
+                        .cursor(CursorStyle::ResizeRow)
+                }
+            }
         };
-        // The handle hangs over the next header, so clipping is off.
+        let before = self.state.drawn_before(axis, index).map(|l| match line {
+            Line::Column(_) => Line::Column(l),
+            Line::Row(_) => Line::Row(l),
+        });
         header
             .children(hidden_before.then(|| mark(true)))
             .children(hidden_after.then(|| mark(false)))
-            .child(handle)
+            .child(handle(line, false))
+            .children(before.map(|before| handle(before, true)))
     }
 
     fn render_cell(
@@ -1699,7 +1766,6 @@ impl Workbook {
             - self.bar_height()
             - STATUS_H
             - self.state.header_height()
-            - H_SCROLL_UNDER_CELLS
             - tabs::TAB_BAR_H
             - self.find.height()
             - self.links.height()
@@ -1909,7 +1975,10 @@ impl Workbook {
             .into_iter()
             .filter(|r| r.sheet == Some(sheet))
             .map(|r| {
-                let look = (formula_aids::ref_color(r.index), panes::Outline::Thin);
+                let look = (
+                    sheet_look::ref_color(r.index),
+                    panes::Outline::Reference(r.index),
+                );
                 (Some(r.range), look)
             });
         // The selection's border lies under the outlines that move over
@@ -1920,7 +1989,7 @@ impl Workbook {
             (frame, (colors::grid_selection(), panes::Outline::Frame)),
             (
                 self.state.spill_range(),
-                (colors::spill(), panes::Outline::Thin),
+                (sheet_look::spill_line(), panes::Outline::Spill),
             ),
             (
                 self.state.clip_range(),
@@ -2030,35 +2099,6 @@ impl Workbook {
                         .left(px(header_w + grid_w)),
                 )
             })
-            // Excel's horizontal bar is in the sheet-tab bar; until that
-            // bar takes it (see `scroll_bar`), it lies under the cells.
-            .when(pane.is_none_or(|p| p.is_bottom()), |d| {
-                d.child(
-                    self.scroll_bar(Axis::Cols, (header_w + bounds.left, grid_w), cx)
-                        .absolute()
-                        .left(px(header_w))
-                        .top(px(header_h + grid_h)),
-                )
-                // The row headers end above the bar, and the bars meet
-                // in a corner of their colour.
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(header_h + grid_h))
-                        .w(px(header_w))
-                        .h(px(SCROLL_BAR))
-                        .bg(colors::bg4()),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(header_w + grid_w))
-                        .top(px(header_h + grid_h))
-                        .size(px(SCROLL_BAR))
-                        .bg(colors::bg4()),
-                )
-            })
     }
 
     /// The scroll bar along `axis`, [`SCROLL_BAR`] thick and `track.1`
@@ -2069,11 +2109,8 @@ impl Workbook {
     /// `track.0` is where the bar starts in the window along the axis,
     /// which the drag is measured from.
     ///
-    /// The grid places the vertical bar to the right of the cells and,
-    /// for now, the horizontal one under them. Excel's horizontal bar is
-    /// inside the sheet-tab bar: that bar can place
-    /// `scroll_bar(Axis::Cols, (x, width), cx)` itself, in which case
-    /// `H_SCROLL_UNDER_CELLS` goes and the cells get its height back.
+    /// The grid places the vertical bar to the right of the cells; the
+    /// horizontal one is in the sheet-tab bar, as in Excel (`h_scroll.rs`).
     pub(crate) fn scroll_bar(
         &self,
         axis: Axis,
@@ -2136,23 +2173,18 @@ impl Workbook {
             .flex_none()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    // Clicking the lane pages towards the click.
+                    // Pressing the lane pages towards the press, and goes
+                    // on paging while held until the thumb gets there.
                     let pointer = match axis {
                         Axis::Rows => f32::from(event.position.y),
                         Axis::Cols => f32::from(event.position.x),
                     };
-                    let lines = i64::from(bar.visible.max(1));
-                    let by = if pointer - lane_track.0 < offset {
-                        -lines
-                    } else {
-                        lines
-                    };
-                    this.update(cx, |s| match axis {
-                        Axis::Rows => s.scroll_by(by, 0),
-                        Axis::Cols => s.scroll_by(0, by),
-                    });
+                    if let Some(by) = lane_page(bar, lane_track.1, pointer - lane_track.0) {
+                        let lane = Some((lane_track.0, lane_track.1, pointer));
+                        this.start_scroll_repeat(axis, by, lane, window, cx);
+                    }
                 }),
             )
             .child(groove)
@@ -2175,6 +2207,16 @@ impl Workbook {
             .flex_none()
             .bg(colors::bg4())
             .occlude()
+            // Occluding, the bar keeps the root's move and release from
+            // what is under it: take them here, so a held button stops and
+            // a thumb follows the pointer along the bar.
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
+                    this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
+                }),
+            )
             .child(self.scroll_arrow(axis, false, back, at_start, cx))
             .child(lane)
             .child(self.scroll_arrow(axis, true, forth, false, cx));
@@ -2233,15 +2275,59 @@ impl Workbook {
             .child(mark)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     let by = if forth { 1 } else { -1 };
-                    this.update(cx, |s| match axis {
-                        Axis::Rows => s.scroll_by(by, 0),
-                        Axis::Cols => s.scroll_by(0, by),
-                    });
+                    this.start_scroll_repeat(axis, by, None, window, cx);
                 }),
             )
+    }
+
+    /// Scrolls `by` lines along `axis` now and, while the press lasts
+    /// (see [`Drag::Repeat`]), again after [`REPEAT_DELAY`] and every
+    /// [`REPEAT_EVERY`] after that.
+    fn start_scroll_repeat(
+        &mut self,
+        axis: Axis,
+        by: i64,
+        lane: Option<(f32, f32, f32)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drag = Drag::Repeat { axis, by, lane };
+        self.repeat_scroll(cx);
+        let timer = cx.background_executor().clone();
+        // Replacing the task drops, and so stops, one before it.
+        self.scroll_repeat = Some(cx.spawn_in(window, async move |this, cx| {
+            timer.timer(REPEAT_DELAY).await;
+            while this
+                .update(cx, |wb, cx| wb.repeat_scroll(cx))
+                .unwrap_or(false)
+            {
+                timer.timer(REPEAT_EVERY).await;
+            }
+        }));
+    }
+
+    /// One step of a held scroll bar: false once the press is over, the
+    /// thumb has reached the pointer in the lane, or the view cannot go
+    /// further.
+    fn repeat_scroll(&mut self, cx: &mut Context<Self>) -> bool {
+        let Drag::Repeat { axis, by, lane } = self.drag else {
+            return false;
+        };
+        if let Some((start, len, pointer)) = lane {
+            let bar = self.state.scroll_bar(axis);
+            if lane_page(bar, len, pointer - start).map(i64::signum) != Some(by.signum()) {
+                return false;
+            }
+        }
+        let before = self.state.origin();
+        self.update(cx, |s| match axis {
+            Axis::Rows => s.scroll_by(by, 0),
+            Axis::Cols => s.scroll_by(0, by),
+        });
+        self.state.origin() != before
     }
 
     /// The small square at the selection's bottom-right corner, dragged to
@@ -2694,6 +2780,7 @@ impl Render for Workbook {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
+        let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
@@ -2713,9 +2800,6 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {
                 this.toggle_menu_bar(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &toolbar::ToggleToolbar, _, cx| {
-                this.toggle_toolbar(cx);
             }))
             .on_action(cx.listener(|this, _: &ContextMenu, window, cx| {
                 // Shift+F10: the cell menu at the active cell.
@@ -2937,10 +3021,12 @@ impl Render for Workbook {
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let menu_bar = self.render_menu_bar(cx);
-        let toolbar = self.render_toolbar(cx);
+        let ribbon = self.render_ribbon(window, cx);
+        let ribbon_popups = self.render_ribbon_popups(window, cx);
         let popup_menu = self.render_menu(window, cx);
         let title_bar = self.render_title_bar(window, cx);
-        let title_overlays = self.title_bar_overlays(window, cx);
+        let system_bar_search = self.system_bar_search(window, cx);
+        let window_edges = self.window_edges(window);
         let grip_layer = self.name_box_grip_layer(cx);
         self.end_dialog_frame(window, cx);
         root
@@ -2951,7 +3037,7 @@ impl Render for Workbook {
             .role(gpui::Role::Group)
             .children(title_bar)
             .children(menu_bar)
-            .children(toolbar)
+            .child(ribbon)
             .child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
@@ -2960,6 +3046,8 @@ impl Render for Workbook {
             .child(grid)
             .child(tabs)
             .child(self.render_status_bar(cx))
+            // Over the bars, and under what pops up and the dialogs.
+            .children(system_bar_search)
             .children(filter_menu.map(|o| motion::enter(o, "motion: filter_menu", motion::FLYOUT)))
             .children(
                 filter_presets.map(|o| motion::enter(o, "motion: filter_presets", motion::FLYOUT)),
@@ -3012,9 +3100,10 @@ impl Render for Workbook {
                 edit_ranges_dialog
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
             )
+            .children(ribbon_popups)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
-            .children(title_overlays)
+            .children(window_edges)
             .children(grip_layer)
     }
 }
@@ -3176,6 +3265,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         bindings.push(KeyBinding::new("alt", menu::FocusMenuBar, ctx));
         bindings.push(KeyBinding::new("f10", menu::FocusMenuBar, ctx));
     }
+    bindings.extend(ribbon_view::key_bindings(ctx));
     bindings
 }
 
@@ -3509,6 +3599,211 @@ mod tests {
         assert_eq!(
             spill_span(0, &WIDTHS, 999., HAlign::Center, |_| true),
             (0, 4)
+        );
+    }
+}
+
+#[cfg(test)]
+mod scroll_repeat_tests {
+    use super::*;
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+
+    fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        (wb, vcx)
+    }
+
+    fn top(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> u32 {
+        wb.read_with(vcx, |wb, _| wb.state.origin().row)
+    }
+
+    fn wait(vcx: &mut VisualTestContext, ms: u64) {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(ms));
+        vcx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_held_arrow_scrolls_again_after_half_a_second_then_steadily(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.start_scroll_repeat(Axis::Rows, 1, None, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(top(&wb, vcx), 1, "a line at once");
+        wait(vcx, 490);
+        assert_eq!(top(&wb, vcx), 1, "then nothing for half a second");
+        wait(vcx, 10);
+        assert_eq!(top(&wb, vcx), 2);
+        wait(vcx, 62 * 4);
+        assert_eq!(top(&wb, vcx), 6, "then a line every 62 ms");
+        // Let go, it stops.
+        wb.update(vcx, |wb, cx| wb.end_drag((false, false), cx));
+        wait(vcx, 1000);
+        assert_eq!(top(&wb, vcx), 6);
+        // Up at the top, it has nowhere to go and stops by itself.
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.scroll_by(-10, 0)));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.start_scroll_repeat(Axis::Rows, -1, None, window, cx);
+        });
+        wait(vcx, 2000);
+        assert_eq!(top(&wb, vcx), 0);
+        assert!(wb.read_with(vcx, |wb, _| wb.scroll_repeat.is_some()));
+    }
+
+    #[gpui::test]
+    fn a_held_lane_pages_until_the_thumb_reaches_the_pointer(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let (bar, page) = wb.read_with(vcx, |wb, _| {
+            let bar = wb.state.scroll_bar(Axis::Rows);
+            (bar, i64::from(bar.visible))
+        });
+        // A lane 400 pixels long from y = 100, pressed 300 pixels down.
+        let (start, len, at) = (100., 400., 300.);
+        let by = lane_page(bar, len, at).unwrap();
+        assert_eq!(by, page, "below the thumb, a page down");
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.start_scroll_repeat(Axis::Rows, by, Some((start, len, start + at)), window, cx);
+        });
+        wait(vcx, 5000);
+        let (bar, origin) = wb.read_with(vcx, |wb, _| {
+            (wb.state.scroll_bar(Axis::Rows), wb.state.origin().row)
+        });
+        assert!(origin >= page as u32, "it paged more than once: {origin}");
+        assert_eq!(
+            lane_page(bar, len, at),
+            None,
+            "and stopped with the thumb under it"
+        );
+    }
+
+    #[test]
+    fn the_lane_pages_towards_the_press() {
+        let bar = ScrollBar {
+            first: 0,
+            end: 100,
+            origin: 40,
+            visible: 20,
+        };
+        let (offset, thumb) = bar.thumb(200., THUMB_MIN);
+        assert_eq!(lane_page(bar, 200., offset - 1.), Some(-20));
+        assert_eq!(lane_page(bar, 200., offset), None);
+        assert_eq!(lane_page(bar, 200., offset + thumb - 1.), None);
+        assert_eq!(lane_page(bar, 200., offset + thumb), Some(20));
+    }
+}
+
+#[cfg(test)]
+mod split_click_tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, point};
+    use zcel_core::PaneId;
+
+    #[gpui::test]
+    fn a_click_in_a_pane_right_of_a_split_lands_on_the_cell_under_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        // Split at D6, so the right panes start at column D.
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                s.select(CellRef::new(5, 3), false);
+                s.split_view();
+            })
+        });
+        vcx.run_until_parked();
+        for (pane, target) in [
+            (PaneId::BottomRight, CellRef::new(8, 5)),
+            (PaneId::BottomLeft, CellRef::new(8, 1)),
+            (PaneId::TopRight, CellRef::new(2, 4)),
+        ] {
+            let at = wb.update(vcx, |wb, _| {
+                let active = wb.state.active_pane();
+                wb.state.enter_pane(pane);
+                let b = wb.state.pane_bounds(pane);
+                let (header_w, header_h) = wb.header_size();
+                let x =
+                    b.left + header_w + wb.col_x(target.col) + wb.state.col_width(target.col) / 2.;
+                let y = b.top
+                    + wb.grid_top()
+                    + header_h
+                    + wb.row_y(target.row)
+                    + wb.state.row_height(target.row) / 2.;
+                wb.state.enter_pane(active);
+                point(px(x), px(y))
+            });
+            vcx.simulate_click(at, Modifiers::none());
+            vcx.run_until_parked();
+            assert_eq!(
+                wb.read_with(vcx, |wb, _| wb.state.active()),
+                target,
+                "{pane:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod header_edge_tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, point};
+
+    #[gpui::test]
+    fn a_press_just_past_a_column_edge_resizes_and_selects_nothing(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.run_until_parked();
+        let (left_of_c, y) = wb.read_with(vcx, |wb, _| {
+            let (header_w, header_h) = wb.header_size();
+            (header_w + wb.col_x(2), wb.grid_top() + header_h / 2.)
+        });
+        // A pixel into C's header, on B's right edge: B is resized.
+        vcx.simulate_mouse_down(
+            point(px(left_of_c + 1.), px(y)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        let (drag, selection) = wb.read_with(vcx, |wb, _| (wb.drag, wb.state.selection()));
+        assert!(
+            matches!(
+                drag,
+                Drag::Resize {
+                    line: Line::Column(1),
+                    ..
+                }
+            ),
+            "{drag:?}"
+        );
+        assert_eq!(selection.to_string(), "A1", "C is not selected");
+        vcx.simulate_mouse_up(
+            point(px(left_of_c + 1.), px(y)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        // Further in, the press selects C.
+        vcx.simulate_click(point(px(left_of_c + 10.), px(y)), Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            wb.read_with(vcx, |wb, _| wb.state.selection().to_string()),
+            "C:C"
+        );
+        // A pixel before the edge, B is resized too.
+        vcx.simulate_mouse_down(
+            point(px(left_of_c - 1.), px(y)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        let drag = wb.read_with(vcx, |wb, _| wb.drag);
+        assert!(
+            matches!(
+                drag,
+                Drag::Resize {
+                    line: Line::Column(1),
+                    ..
+                }
+            ),
+            "{drag:?}"
         );
     }
 }

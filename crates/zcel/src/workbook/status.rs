@@ -571,8 +571,11 @@ mod tests {
         assert_eq!(normal.role, Role::Button);
         assert!(normal.toggled.is_some() && !normal.disabled);
         for name in ["Page Layout", "Page Break Preview"] {
-            let view = find(name);
-            assert_eq!(view.role, Role::Button, "{name}");
+            // (The ribbon has a Page Layout tab.)
+            let view = seen::last_frame()
+                .into_iter()
+                .find(|a| a.label == name && a.role == Role::Button)
+                .unwrap_or_else(|| panic!("no button named {name:?}"));
             assert!(view.disabled, "{name}");
         }
         for name in ["Zoom Out", "Zoom In", "Zoom Level"] {

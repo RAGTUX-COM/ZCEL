@@ -291,6 +291,7 @@ pub static TABS: &[Tab] = &[
 ];
 
 /// The tab with this id.
+#[cfg(test)]
 pub fn tab(id: &str) -> Option<&'static Tab> {
     TABS.iter().find(|t| t.id == id)
 }
@@ -304,6 +305,7 @@ pub fn tabs_for(facts: &Facts) -> impl Iterator<Item = &'static Tab> {
 }
 
 /// The control with this id, a group's launcher included.
+#[cfg(test)]
 pub fn control(id: &str) -> Option<&'static Control> {
     TABS.iter()
         .flat_map(|t| t.groups)
