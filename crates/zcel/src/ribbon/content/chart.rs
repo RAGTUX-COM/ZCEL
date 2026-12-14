@@ -36,7 +36,7 @@ pub const CHART_DESIGN: Tab = Tab {
                     "chart_design.chart_layouts.quick_layout",
                     "Quick Layout",
                     "L",
-                    Icon::None,
+                    fluent("layout_row_two"),
                     no_menu,
                 )
                 .missing(),

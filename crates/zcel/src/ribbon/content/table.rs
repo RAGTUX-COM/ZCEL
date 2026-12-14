@@ -82,7 +82,7 @@ pub const TABLE_DESIGN: Tab = Tab {
                     "table_design.tools.insert_slicer",
                     "Insert Slicer...",
                     "E",
-                    Icon::None,
+                    fluent("table_settings"),
                     Run::Missing,
                 )
                 .missing(),
