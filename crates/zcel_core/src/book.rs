@@ -34,6 +34,7 @@ use rich::rich_content;
 mod derived;
 mod drawings;
 mod filter;
+mod goal_seek;
 mod hidden;
 mod insert_cells;
 mod kept;
@@ -71,6 +72,7 @@ pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
     FilterOp, FilterScope, FilterSnapshot, SortState,
 };
+pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
 pub use insert_cells::{Inserted, ShiftCells, ShiftError};
 pub use links::{Hyperlink, LinkSnapshot, LinkTarget};
 pub use merges::{MAX_MERGE_CELLS, MergeError};

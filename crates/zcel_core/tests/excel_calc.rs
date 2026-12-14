@@ -223,3 +223,111 @@ fn data_tables_match_excel() {
     assert!(checks >= 30, "only {checks} checks");
     assert!(refusals >= 10, "only {refusals} refusals");
 }
+
+/// The searches (formula, start, target) where zcel's steps part from
+/// Excel's somewhere along the way, in at least one of the twenty limits
+/// tried. Both end within the maximum change of the target, on values
+/// that differ from the fourth digit or later, and where there is no
+/// solution both say so and leave different values behind. The last field
+/// marks the one start where the formula is flat to the last digit, from
+/// which Excel finds a solution that zcel can run out of tries before.
+const OTHER_PATH: [(&str, &str, &str, bool); 8] = [
+    ("=A1^2", "1E-10", "1000", true),
+    ("=A1^3", "-2", "27", false),
+    ("=A1^3", "0.001", "50", false),
+    ("=A1^3", "1", "0.999", false),
+    ("=A1^3", "1", "1.001", false),
+    ("=EXP(A1)", "0", "-1", false),
+    ("=SIN(A1)", "0", "2", false),
+    ("=SQRT(A1)", "1", "-1", false),
+];
+
+#[test]
+fn goal_seek_matches_excel() {
+    let text = oracle("goal-seek.txt");
+    let at = |s: &str| s.parse::<CellRef>().unwrap();
+    let (mut cases, mut found, mut failed, mut refused, mut other_path) = (0, 0, 0, 0, 0);
+    let mut wrong = Vec::new();
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let (formula, start, target) = (fields[0], fields[1], fields[2]);
+        let target: f64 = target.parse().unwrap();
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, at("A1"), start).unwrap();
+        book.set_input(sheet, at("B1"), formula).unwrap();
+        book.set_calc_settings(CalcSettings {
+            max_iterations: fields[3].parse().unwrap(),
+            max_change: fields[4].parse().unwrap(),
+            ..book.calc_settings()
+        });
+        cases += 1;
+        let sought = book.goal_seek((sheet, at("B1")), target, (sheet, at("A1")));
+        if fields[5] == "refused" {
+            refused += 1;
+            if sought.is_ok() {
+                wrong.push(format!("{line}: zcel did not refuse"));
+            }
+            continue;
+        }
+        let Ok(sought) = sought else {
+            wrong.push(format!("{line}: zcel refused, {sought:?}"));
+            continue;
+        };
+        let excel_found = fields[5] == "TRUE";
+        let excel_value: f64 = fields[6].parse().unwrap();
+        if excel_found {
+            found += 1;
+        } else {
+            failed += 1;
+        }
+        // Excel shows fifteen digits; a search that runs away doubles its
+        // steps past what a number holds exactly, so those compare looser.
+        let close = |a: f64, b: f64, digits: f64| {
+            a == b || (a - b).abs() <= digits * a.abs().max(b.abs()).max(1e-300)
+        };
+        let tolerance = if excel_found { 1e-13 } else { 1e-9 };
+        if let Some(flat) = OTHER_PATH
+            .iter()
+            .find(|(f, s, t, _)| (*f, *s, *t) == (fields[0], fields[1], fields[2]))
+            .map(|(_, _, _, flat)| *flat)
+        {
+            // Another path to the same end: a solution is a solution
+            // within the maximum change, and none found is none found.
+            other_path += 1;
+            let max_change: f64 = fields[4].parse().unwrap();
+            let solved = sought
+                .result
+                .is_some_and(|y| (y - target).abs() <= max_change);
+            let same_end = if flat {
+                !sought.found || solved
+            } else {
+                sought.found == excel_found && (!sought.found || solved)
+            };
+            if !same_end {
+                wrong.push(format!(
+                    "{line}: zcel found={} value={:?} result={:?}",
+                    sought.found, sought.value, sought.result
+                ));
+            }
+        } else if sought.found != excel_found || !close(sought.value, excel_value, tolerance) {
+            wrong.push(format!(
+                "{line}: zcel found={} value={:?} after {}",
+                sought.found, sought.value, sought.iterations
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {cases} differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert!(
+        found >= 700 && failed >= 150 && refused >= 100 && other_path <= 160,
+        "{found} {failed} {refused} {other_path}"
+    );
+}

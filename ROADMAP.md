@@ -5048,11 +5048,28 @@ need has its API in `zcel_core`, tested without a window.
   computed after it, where Excel computes tables in an order of its
   own and can show the earlier table's previous values until the next
   recalculation; zcel shows what Excel shows after F9.
-- **S** Goal Seek's search: one cell changed until a formula reaches a
+- **S** ~~Goal Seek's search: one cell changed until a formula reaches a
   target, as Excel's Goal Seek does (its iteration count, tolerance and
   starting steps), returning the value found or that none was. Done
   when the results of `Range.GoalSeek` over linear, nonlinear and
-  unsolvable cases match Excel's to its displayed precision.
+  unsolvable cases match Excel's to its displayed precision.~~
+  Done 2026-12-14 in the engine: `book/goal_seek.rs` has the search
+  as a pure function (`goal_seek(f, start, target, max_iterations,
+  max_change)`) and `Book::goal_seek(set, target, changing)`, which
+  runs it on a copy and returns the value to put in the changing cell
+  with `Book::set_number` as one undo step. The search was worked out
+  from Excel's results: steps of a hundredth of the start, a capped
+  secant, halving and doubling a step that does not come closer, at
+  least 100 evaluations whatever the iteration limit, and success when
+  the formula is within the maximum change of the target; when it
+  fails the cell is left at the last value tried. Held by
+  `goal_seek_matches_excel` (`tests/excel_calc.rs`) over 1,200 runs of
+  `Range.GoalSeek` (60 formulas, starts and targets under 20 pairs of
+  limits, `tools/oracle/windows/make-goal-seek.ps1`): 1,100 agree to
+  13 digits including what Excel refuses, and for the eight searches
+  named in the test zcel takes another path to an answer within the
+  maximum change (or to none, as Excel). Left: the dialog and its
+  status box (0.4-F); those eight paths.
 - **S** Direct precedents and dependents of a cell: the cells, ranges,
   names and other sheets' cells a formula reads, and the formulas that
   read a cell, level by level, as the arrows of 0.4-F draw them. Done

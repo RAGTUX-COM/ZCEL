@@ -67,6 +67,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Goal Seek's search (engine): the value of one cell for which a
+  formula reaches a target, found as Excel finds it, with the
+  workbook's maximum iterations and maximum change. Checked against
+  1,200 searches by Excel. No command runs it yet.
 - Data tables are computed (engine): a `TABLE(row_input, column_input)`
   block of one or two variables is filled by trying each value in the
   input cells without changing the sheet, recalculates when its

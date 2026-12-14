@@ -99,6 +99,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Formulas and calculation
 
+- **Goal Seek** is in the engine without a command. Of 60 searches
+  checked against Excel under 20 pairs of limits each, 52 end on
+  Excel's value to 13 digits. In the others zcel's steps part from
+  Excel's on the way: both end within the maximum change of the
+  target on values that differ from the fourth digit or later (cubes
+  sought from the far side of zero or from very near the answer), or
+  both find nothing and leave different values in the cell (a target
+  the formula cannot reach). From a start where the formula does not
+  change in its last digit (`=A1^2` from 1E-10 for 1000), Excel finds
+  a solution that zcel can run out of tries before. The texts of
+  Excel's Goal Seek messages are written from memory, not read from
+  Excel.
 - **Data tables** are computed by the engine but no command makes one
   yet, and a file's tables are not handed to the engine until the
   reader does it, so they still show their saved values. A table that
