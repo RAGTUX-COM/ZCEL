@@ -1088,6 +1088,12 @@ const FUNCTIONS: &[FunctionInfo] = &[
         "The rows or columns of an array that meet a condition.",
     ),
     f(
+        "FILTERXML",
+        Web,
+        "xml, xpath",
+        "Values of the nodes an XPath expression selects from XML text.",
+    ),
+    f(
         "FIND",
         Text,
         "find_text, within_text, [start_num]",

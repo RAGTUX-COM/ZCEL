@@ -374,6 +374,8 @@ ordinary code changes meet the optimised build before a tag.
 - BAHTTEXT, which writes an amount in Thai words, and USDOLLAR. The ten
   Thai functions (THAIDIGIT, THAIYEAR, ROUNDBAHTUP and the others) are
   known and give `#VALUE!`, as they do in Excel 365.
+- FILTERXML, with all of XPath 1.0: the nodes an expression selects from
+  XML text, spilled down a column, each read as Excel reads it.
 - The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
   ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
   for the code points Unicode sets aside as noncharacters, as Excel

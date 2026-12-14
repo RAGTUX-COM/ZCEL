@@ -2,7 +2,7 @@
 
 <!-- Generated from crates/zcel_core/src/formula/catalog.rs by crates/zcel_core/tests/function_docs.rs; run `just docs` to update. -->
 
-zcel evaluates the 512 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
+zcel evaluates the 513 worksheet functions below, grouped by category as Excel's Insert Function dialog groups them. Any other name called like a function evaluates to `#NAME?`, unless a defined name or a `LET` or `LAMBDA` parameter holds a `LAMBDA` of that name. Arguments in brackets are optional, and `…` means more may follow. Older names Excel keeps for compatibility (`STDEV` beside `STDEV.S`) are listed under Compatibility. The same descriptions show in the hint while a formula is typed. What still differs from Excel is on the [known limitations](limitations.md) page.
 
 - [Financial](#financial) (55)
 - [Date & Time](#date--time) (28)
@@ -15,7 +15,7 @@ zcel evaluates the 512 worksheet functions below, grouped by category as Excel's
 - [Information](#information) (21)
 - [Engineering](#engineering) (54)
 - [Compatibility](#compatibility) (40)
-- [Web](#web) (1)
+- [Web](#web) (2)
 
 ## Financial
 
@@ -588,3 +588,4 @@ zcel evaluates the 512 worksheet functions below, grouped by category as Excel's
 | Function | Arguments | Description |
 | --- | --- | --- |
 | `ENCODEURL` | text | Text with the characters a URL cannot hold written as percent codes. |
+| `FILTERXML` | xml, xpath | Values of the nodes an XPath expression selects from XML text. |

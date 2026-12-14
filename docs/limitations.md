@@ -140,6 +140,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ROUNDBAHTDOWN and ROUNDBAHTUP give `#VALUE!` for every argument, which
   is what Excel 365 in English gives; an Excel that computes them, if
   there is one, was not available to compare with. BAHTTEXT is computed.
+- **FILTERXML.** A node's text is read as text typed into a cell is, and
+  zcel does not yet read every form Excel does: a fraction (`3 1/2`), a
+  time past 24 hours, a negative in parentheses, a date with a month's
+  name. Such a node comes back as text where Excel gives a number. A
+  query is stopped with `#VALUE!` after fifty million node visits, which
+  only one built to be slow reaches.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,

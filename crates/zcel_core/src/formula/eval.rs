@@ -37,6 +37,8 @@ mod securities;
 mod stats;
 mod text;
 mod thai;
+mod xml;
+mod xpath;
 
 pub(crate) use criteria::wildcard_span;
 pub use index::LookupCache;
@@ -1251,6 +1253,7 @@ impl Eval<'_> {
             "SUMPRODUCT" => return self.sum_product(args),
             "REGEXTEST" | "REGEXEXTRACT" | "REGEXREPLACE" => return self.regex(name, args),
             "INFO" => return self.info(args),
+            "FILTERXML" => return self.filter_xml(args),
             "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
                 return self.higher_order(name, args);
             }
@@ -1880,7 +1883,7 @@ pub(super) fn lifts(name: &str, i: usize) -> bool {
         | "COUPPCD" | "TBILLEQ" | "TBILLPRICE" | "TBILLYIELD" | "PRICEDISC" | "YIELDDISC"
         | "PRICEMAT" | "YIELDMAT" | "DISC" | "INTRATE" | "RECEIVED" | "ODDFPRICE" | "ODDFYIELD"
         | "ODDLPRICE" | "ODDLYIELD" => true,
-        "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" | "USDOLLAR" => true,
+        "ISO.CEILING" | "ECMA.CEILING" | "ENCODEURL" | "USDOLLAR" | "FILTERXML" => true,
         "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
         | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT" | "ROUNDBAHTDOWN"
         | "ROUNDBAHTUP" => true,

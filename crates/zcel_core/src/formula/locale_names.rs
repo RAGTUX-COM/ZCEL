@@ -17,7 +17,7 @@
 //! sorted by the English name; functions missing from a table keep
 //! their English name in that language.
 
-/// de: 398 of 512 functions have a localised name.
+/// de: 399 of 513 functions have a localised name.
 pub(super) const DE: &[(&str, &str)] = &[
     ("ACCRINT", "AUFGELZINS"),
     ("ACCRINTM", "AUFGELZINSF"),
@@ -159,6 +159,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("FACTDOUBLE", "ZWEIFAKULTÄT"),
     ("FALSE", "FALSCH"),
     ("FDIST", "FVERT"),
+    ("FILTERXML", "XMLFILTERN"),
     ("FIND", "FINDEN"),
     ("FINDB", "FINDENB"),
     ("FIXED", "FEST"),
@@ -419,7 +420,7 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("ZTEST", "GTEST"),
 ];
 
-/// fr: 386 of 512 functions have a localised name.
+/// fr: 387 of 513 functions have a localised name.
 pub(super) const FR: &[(&str, &str)] = &[
     ("ACCRINT", "INTERET.ACC"),
     ("ACCRINTM", "INTERET.ACC.MAT"),
@@ -534,6 +535,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("FALSE", "FAUX"),
     ("FDIST", "LOIF"),
     ("FILTER", "FILTRE"),
+    ("FILTERXML", "FILTREXML"),
     ("FIND", "TROUVE"),
     ("FINDB", "TROUVEB"),
     ("FINV", "INVERSELOIF"),
@@ -809,7 +811,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// es: 411 of 512 functions have a localised name.
+/// es: 412 of 513 functions have a localised name.
 pub(super) const ES: &[(&str, &str)] = &[
     ("ACCRINT", "INT.ACUM"),
     ("ACCRINTM", "INT.ACUM.V"),
@@ -939,6 +941,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("FALSE", "FALSO"),
     ("FDIST", "DISTR.F"),
     ("FILTER", "FILTRAR"),
+    ("FILTERXML", "XMLFILTRO"),
     ("FIND", "ENCONTRAR"),
     ("FINDB", "ENCONTRARB"),
     ("FINV", "DISTR.F.INV"),
@@ -1224,7 +1227,7 @@ pub(super) const ES: &[(&str, &str)] = &[
     ("ZTEST", "PRUEBA.Z"),
 ];
 
-/// it: 441 of 512 functions have a localised name.
+/// it: 442 of 513 functions have a localised name.
 pub(super) const IT: &[(&str, &str)] = &[
     ("ABS", "ASS"),
     ("ACCRINT", "INT.MATURATO.PER"),
@@ -1374,6 +1377,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("FALSE", "FALSO"),
     ("FDIST", "DISTRIBF"),
     ("FILTER", "FILTRO"),
+    ("FILTERXML", "FILTRO.XML"),
     ("FIND", "TROVA"),
     ("FINDB", "TROVA.B"),
     ("FINV", "INVF"),
@@ -1669,7 +1673,7 @@ pub(super) const IT: &[(&str, &str)] = &[
     ("ZTEST", "TESTZ"),
 ];
 
-/// nl: 400 of 512 functions have a localised name.
+/// nl: 401 of 513 functions have a localised name.
 pub(super) const NL: &[(&str, &str)] = &[
     ("ACCRINT", "SAMENG.RENTE"),
     ("ACCRINTM", "SAMENG.RENTE.V"),
@@ -1808,6 +1812,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("FACTDOUBLE", "DUBBELE.FACULTEIT"),
     ("FALSE", "ONWAAR"),
     ("FDIST", "F.VERDELING"),
+    ("FILTERXML", "XML.FILTEREN"),
     ("FIND", "VIND.ALLES"),
     ("FINDB", "VIND.ALLES.B"),
     ("FINV", "F.INVERSE"),
@@ -2073,7 +2078,7 @@ pub(super) const NL: &[(&str, &str)] = &[
     ("ZTEST", "Z.TOETS"),
 ];
 
-/// pt: 379 of 512 functions have a localised name.
+/// pt: 380 of 513 functions have a localised name.
 pub(super) const PT: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2199,6 +2204,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("FACTDOUBLE", "FATDUPLO"),
     ("FALSE", "FALSO"),
     ("FDIST", "DISTF"),
+    ("FILTERXML", "FILTRARXML"),
     ("FIND", "LOCALIZAR"),
     ("FINDB", "LOCALIZARB"),
     ("FINV", "INVF"),
@@ -2456,7 +2462,7 @@ pub(super) const PT: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// pt-BR: 409 of 512 functions have a localised name.
+/// pt-BR: 410 of 513 functions have a localised name.
 pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ACCRINT", "JUROSACUM"),
     ("ACCRINTM", "JUROSACUMV"),
@@ -2589,6 +2595,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("FALSE", "FALSO"),
     ("FDIST", "DISTF"),
     ("FILTER", "FILTRO"),
+    ("FILTERXML", "FILTROXML"),
     ("FIND", "PROCURAR"),
     ("FINDB", "PROCURARB"),
     ("FINV", "INVF"),
@@ -2869,7 +2876,7 @@ pub(super) const PT_BR: &[(&str, &str)] = &[
     ("ZTEST", "TESTEZ"),
 ];
 
-/// sv: 365 of 512 functions have a localised name.
+/// sv: 366 of 513 functions have a localised name.
 pub(super) const SV: &[(&str, &str)] = &[
     ("ACCRINT", "UPPLRÄNTA"),
     ("ACCRINTM", "UPPLOBLRÄNTA"),
@@ -2993,6 +3000,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("FACTDOUBLE", "DUBBELFAKULTET"),
     ("FALSE", "FALSKT"),
     ("FDIST", "FFÖRD"),
+    ("FILTERXML", "FILTRERAXML"),
     ("FIND", "HITTA"),
     ("FIXED", "FASTTAL"),
     ("FLOOR", "RUNDA.NER"),
@@ -3238,7 +3246,7 @@ pub(super) const SV: &[(&str, &str)] = &[
     ("YIELDMAT", "NOMAVKFÖRF"),
 ];
 
-/// da: 399 of 512 functions have a localised name.
+/// da: 399 of 513 functions have a localised name.
 pub(super) const DA: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØBRENTE"),
     ("ACCRINTM", "PÅLØBRENTE.UDLØB"),
@@ -3641,7 +3649,7 @@ pub(super) const DA: &[(&str, &str)] = &[
     ("YIELDMAT", "AFKAST.UDLØBSDATO"),
 ];
 
-/// nb: 382 of 512 functions have a localised name.
+/// nb: 382 of 513 functions have a localised name.
 pub(super) const NB: &[(&str, &str)] = &[
     ("ACCRINT", "PÅLØPT.PERIODISK.RENTE"),
     ("ACCRINTM", "PÅLØPT.FORFALLSRENTE"),
@@ -4027,7 +4035,7 @@ pub(super) const NB: &[(&str, &str)] = &[
     ("YIELDMAT", "AVKAST.FORFALL"),
 ];
 
-/// fi: 418 of 512 functions have a localised name.
+/// fi: 419 of 513 functions have a localised name.
 pub(super) const FI: &[(&str, &str)] = &[
     ("ABS", "ITSEISARVO"),
     ("ACCRINT", "KERTYNYT.KORKO"),
@@ -4168,6 +4176,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("FALSE", "EPÄTOSI"),
     ("FDIST", "FJAKAUMA"),
     ("FILTER", "SUODATA"),
+    ("FILTERXML", "SUODATA.XML"),
     ("FIND", "ETSI"),
     ("FINDB", "ETSIB"),
     ("FINV", "FJAKAUMA.KÄÄNT"),
@@ -4449,7 +4458,7 @@ pub(super) const FI: &[(&str, &str)] = &[
     ("ZTEST", "ZTESTI"),
 ];
 
-/// pl: 431 of 512 functions have a localised name.
+/// pl: 432 of 513 functions have a localised name.
 pub(super) const PL: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),
     ("ACCRINT", "NAL.ODS"),
@@ -4590,6 +4599,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("FALSE", "FAŁSZ"),
     ("FDIST", "ROZKŁAD.F"),
     ("FILTER", "FILTRUJ"),
+    ("FILTERXML", "FILTRUJ.XML"),
     ("FIND", "ZNAJDŹ"),
     ("FINDB", "ZNAJDŹB"),
     ("FINV", "ROZKŁAD.F.ODW"),
@@ -4884,7 +4894,7 @@ pub(super) const PL: &[(&str, &str)] = &[
     ("ZTEST", "TEST.Z"),
 ];
 
-/// ru: 460 of 512 functions have a localised name.
+/// ru: 461 of 513 functions have a localised name.
 pub(super) const RU: &[(&str, &str)] = &[
     ("ACCRINT", "НАКОПДОХОД"),
     ("ACCRINTM", "НАКОПДОХОДПОГАШ"),
@@ -5027,6 +5037,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("FALSE", "ЛОЖЬ"),
     ("FDIST", "FРАСП"),
     ("FILTER", "ФИЛЬТР"),
+    ("FILTERXML", "ФИЛЬТР.XML"),
     ("FIND", "НАЙТИ"),
     ("FINDB", "НАЙТИБ"),
     ("FINV", "FРАСПОБР"),
@@ -5348,7 +5359,7 @@ pub(super) const RU: &[(&str, &str)] = &[
     ("ZTEST", "ZТЕСТ"),
 ];
 
-/// cs: 146 of 512 functions have a localised name.
+/// cs: 146 of 513 functions have a localised name.
 pub(super) const CS: &[(&str, &str)] = &[
     ("ACOS", "ARCCOS"),
     ("ACOSH", "ARCCOSH"),
@@ -5498,7 +5509,7 @@ pub(super) const CS: &[(&str, &str)] = &[
     ("YEAR", "ROK"),
 ];
 
-/// hu: 435 of 512 functions have a localised name.
+/// hu: 436 of 513 functions have a localised name.
 pub(super) const HU: &[(&str, &str)] = &[
     ("ACCRINT", "IDŐSZAKI.KAMAT"),
     ("ACCRINTM", "LEJÁRATI.KAMAT"),
@@ -5639,6 +5650,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("FALSE", "HAMIS"),
     ("FDIST", "F.ELOSZLÁS"),
     ("FILTER", "SZŰRŐ"),
+    ("FILTERXML", "XMLSZŰRÉS"),
     ("FIND", "SZÖVEG.TALÁL"),
     ("FINDB", "SZÖVEG.TALÁL2"),
     ("FINV", "INVERZ.F"),
@@ -5937,7 +5949,7 @@ pub(super) const HU: &[(&str, &str)] = &[
     ("ZTEST", "Z.PRÓBA"),
 ];
 
-/// tr: 421 of 512 functions have a localised name.
+/// tr: 421 of 513 functions have a localised name.
 pub(super) const TR: &[(&str, &str)] = &[
     ("ABS", "MUTLAK"),
     ("ACCRINT", "GERÇEKFAİZ"),

@@ -34,6 +34,7 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT" | "ROUNDBAHTDOWN"
         | "ROUNDBAHTUP" => (1, Some(1)),
         "USDOLLAR" => (1, Some(2)),
+        "FILTERXML" => (2, Some(2)),
         "LEFTB" | "RIGHTB" => (1, Some(2)),
         "MIDB" => (3, Some(3)),
         "FINDB" | "SEARCHB" => (2, Some(3)),

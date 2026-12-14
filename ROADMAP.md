@@ -5061,9 +5061,34 @@ need has its API in `zcel_core`, tested without a window.
   `#VALUE!`; DOLLAR with its second argument left empty has no
   decimals; and a negative amount that rounds to zero keeps its
   parentheses.
-- **M** FILTERXML: an XPath 1.0 subset (paths, predicates, attributes,
+- **M** ~~FILTERXML: an XPath 1.0 subset (paths, predicates, attributes,
   text) over XML text, spilling its results. Done when the queries of
-  Microsoft's examples and a set of others match Excel's results.
+  Microsoft's examples and a set of others match Excel's results.~~ Done
+  2026-12-14, and not as a subset: all of XPath 1.0 (every axis, node
+  test, operator and the 27 functions of the core library) over an XML
+  reader of zcel's own (`formula/eval/xml.rs`, `xpath.rs`; no crate
+  was added). Excel computed 1,256 cases
+  (`function-cases/filterxml.txt`, `filterxml-more.txt`,
+  `filterxml_agrees_with_excel`): queries of every kind over five
+  documents, 87 documents well formed and not, and the reading of some
+  130 node texts; zcel agrees on all but 30, which are all one thing (below). What was
+  learned of Excel, which uses MSXML: a node gives its own text, not
+  its descendants', each piece with its ends trimmed, and `#VALUE!`
+  where that is empty or the node is text, a comment or an
+  instruction; the text is then read as if typed into a cell (numbers,
+  dates, percentages, TRUE), except formulas and errors, which stay
+  text; a result that is not a node-set, an empty one, text that is
+  not XML and a document type declaration are `#VALUE!`; a name test
+  compares the name as written, so `/b` finds `<b xmlns="u">`; white
+  space between markup is no node but counts in string values;
+  `number('- 5')` is -5; `6div3` is an error. Left: the 30 cases are
+  texts Excel reads as a number, date or time and zcel's reading of
+  typed text (`CellValue::parse_input_in`, outside this lane) does
+  not: fractions (`3 1/2`), times past 24 hours or with one part
+  (`25:00:00`, `3:`, `12 PM`), negatives in parentheses, `%5`, `- 5`,
+  `1,0000`, the euro sign, dates with month names or year first with
+  slashes, `2/29/1900`, the `T` form, and Arabic-Indic digits. They
+  are listed in the test, which fails when one starts to agree.
 
 ### 0.4-B. Stop the data loss the survey found
 
