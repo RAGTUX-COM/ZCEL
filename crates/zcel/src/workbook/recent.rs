@@ -24,6 +24,11 @@ pub fn config_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("ZCEL_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
+    // Tests open and save files as a person does, and must not touch the
+    // lists, settings and recovery copies of the person running them.
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("zcel-tests-{}", std::process::id())));
+    }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let home = PathBuf::from(home);
     let dir = if cfg!(target_os = "macos") {
@@ -117,4 +122,16 @@ pub fn menu(paths: &[PathBuf]) -> MenuItem {
         name: "Open Recent".into(),
         items,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tests_keep_out_of_the_persons_own_files() {
+        let dir = config_dir().unwrap();
+        assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
+        assert!(recent_file().unwrap().starts_with(&dir));
+    }
 }
