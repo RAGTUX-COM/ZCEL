@@ -72,6 +72,13 @@ const SMALL_ICON: f32 = tokens::ICON;
 /// The arrow of a menu: its box, and the part of a split button or of a
 /// combo box that holds it.
 const CHEVRON: f32 = 8.;
+/// The arrow's half of a small split button, beside an icon alone and
+/// beside a label; the arrow's part of a combo box; a check box's side
+/// (`docs/design.md`, section 3.3).
+const SPLIT_ARROW: f32 = 15.;
+const SPLIT_ARROW_WIDE: f32 = 24.;
+const COMBO_ARROW: f32 = 13.;
+const CHECK_BOX: f32 = 13.;
 /// The top half of a large split button, which runs its command.
 const LARGE_TOP: f32 = 41.;
 /// What a folded group's popup adds around the group.
@@ -126,6 +133,8 @@ pub(super) struct RibbonUi {
     tips: Option<KeyTips>,
     /// A key sequence of Excel 2003's menus in progress (Alt+E, S).
     legacy: Option<Legacy>,
+    /// Contexts shown whatever is selected (`ZCEL_RIBBON_CONTEXTS`).
+    forced: Vec<crate::ribbon::model::Context>,
     /// The ribbon's top-left corner in the window, from the last frame:
     /// its menus and popups open from there, whatever is drawn above it.
     origin: Rc<Cell<Point<Pixels>>>,
@@ -141,12 +150,39 @@ impl RibbonUi {
             .ok()
             .and_then(|id| content::TABS.iter().find(|t| t.id == id))
             .map_or("home", |t| t.id);
+        // `ZCEL_RIBBON_KEYTIPS=tabs` (or `commands`) starts with the
+        // KeyTips showing, for the same.
+        let tips = match std::env::var("ZCEL_RIBBON_KEYTIPS").as_deref() {
+            Ok("tabs") => Some(KeyTips::new()),
+            Ok("commands") => Some(KeyTips::at(Level::Commands)),
+            _ => None,
+        };
+        // `ZCEL_RIBBON_CONTEXTS=chart,picture` shows contextual tabs
+        // without their selection, for pictures and for reading the tabs
+        // by script.
+        let forced = std::env::var("ZCEL_RIBBON_CONTEXTS")
+            .map(|names| {
+                use crate::ribbon::model::Context as C;
+                names
+                    .split(',')
+                    .filter_map(|name| match name {
+                        "table" => Some(C::Table),
+                        "pivot" => Some(C::PivotTable),
+                        "chart" => Some(C::Chart),
+                        "picture" => Some(C::Picture),
+                        "sparkline" => Some(C::Sparkline),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Self {
             tab,
+            forced,
             display: Display::new(settings::ribbon_mode()),
             folded: None,
-            keys: None,
-            tips: None,
+            keys: tips.is_some().then_some(Item::Tab(tab)),
+            tips,
             legacy: None,
             origin: Rc::default(),
             started: false,
@@ -583,6 +619,11 @@ impl Workbook {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.pivots.dialog.is_some();
+        for context in &self.ribbon.forced {
+            if !facts.contexts.contains(context) {
+                facts.contexts.push(*context);
+            }
+        }
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();
         // A contextual tab that went with the selection leaves Home.
         let tab = tabs
@@ -1624,12 +1665,13 @@ impl Workbook {
                     )
                 };
                 let field = match control.kind {
-                    Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box(
+                    Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
                         field(self, cx),
                         text(shown),
                         current,
                         menu_open,
                         disabled,
+                        COMBO_ARROW,
                     ),
                     Kind::TextField { .. } => controls::focus_ring(
                         controls::text_field(field(self, cx), false, disabled).child(text(shown)),
@@ -1679,7 +1721,7 @@ impl Workbook {
                     presser(item, Half::Main),
                     cx,
                 );
-                let mark = controls::check_mark(on, !state.enabled);
+                let mark = controls::check_mark_sized(on, !state.enabled, CHECK_BOX);
                 at(controls::marked(
                     row,
                     mark,
@@ -1745,7 +1787,15 @@ impl Workbook {
                             cx,
                         )
                         .when(menu_open, |d| d.bg(colors::bg1_selected()));
-                    let halves = controls::split_button(main, arrow, frame.facts.modal);
+                    // The arrow's half is wider where the button has, in
+                    // some layout of its group, a label beside it.
+                    let arrow_w = if labeled {
+                        SPLIT_ARROW_WIDE
+                    } else {
+                        (r.w - frame.metrics.icon_w).clamp(SPLIT_ARROW, SPLIT_ARROW_WIDE)
+                    };
+                    let halves =
+                        controls::split_button_sized(main, arrow, frame.facts.modal, arrow_w);
                     let group =
                         Access::new(Role::Group, name).apply(div().id((control.id, 2usize)));
                     return controls::focus_ring(at(group), current)
