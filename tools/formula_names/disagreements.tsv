@@ -1,0 +1,525 @@
+# Where LibreOffice's translation and Microsoft's function reference
+# disagree on a function's name, or a name was left out, and which name
+# locale_names.rs has; written by tools/formula_names/generate.py.
+# An empty column: that source gives no name. Microsoft's is taken over
+# LibreOffice's, since Excel is the oracle, except where it is a slip.
+#
+# How far each language's names were checked against Microsoft's reference:
+#   de: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   fr: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   es: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   it: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   nl: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   pt: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   pt-BR: function names not checked against Microsoft's reference (LibreOffice's, with OVERRIDES); its error values were read
+#   sv: 271 of 469 of Microsoft's articles read; the names of the rest are LibreOffice's alone, not checked against Microsoft's reference
+#   da: 229 of 469 of Microsoft's articles read; the names of the rest are LibreOffice's alone, not checked against Microsoft's reference
+#   nb: 280 of 469 of Microsoft's articles read; the names of the rest are LibreOffice's alone, not checked against Microsoft's reference
+#   fi: 115 of 469 of Microsoft's articles read; the names of the rest are LibreOffice's alone, not checked against Microsoft's reference
+#   pl: all of Microsoft's articles read
+#   ru: all of Microsoft's articles read
+#   cs: all of Microsoft's articles read; Czech names are Microsoft's alone
+#   hu: all of Microsoft's articles read
+#   tr: all of Microsoft's articles read
+language	function	LibreOffice	Microsoft	taken	why
+cs	ACOS	ACOS	ARCCOS	ARCCOS	LibreOffice keeps the English name
+cs	ACOSH	ACOSH	ARCCOSH	ARCCOSH	LibreOffice keeps the English name
+cs	ADDRESS	ADDRESS	ODKAZ	ODKAZ	LibreOffice keeps the English name
+cs	AND	AND	A	A	LibreOffice keeps the English name
+cs	AREAS	AREAS	POČET.BLOKŮ	POČET.BLOKŮ	LibreOffice keeps the English name
+cs	ASIN	ASIN	ARCSIN	ARCSIN	LibreOffice keeps the English name
+cs	ASINH	ASINH	ARCSINH	ARCSINH	LibreOffice keeps the English name
+cs	ATAN	ATAN	ARCTG	ARCTG	LibreOffice keeps the English name
+cs	ATAN2	ATAN2	ARCTG2	ARCTG2	LibreOffice keeps the English name
+cs	ATANH	ATANH	ARCTGH	ARCTGH	LibreOffice keeps the English name
+cs	AVEDEV	AVEDEV	PRŮMODCHYLKA	PRŮMODCHYLKA	LibreOffice keeps the English name
+cs	AVERAGE	AVERAGE	PRŮMĚR	PRŮMĚR	LibreOffice keeps the English name
+cs	CEILING	CEILING	ZAOKR.NAHORU	ZAOKR.NAHORU	LibreOffice keeps the English name
+cs	CELL	CELL	POLÍČKO	POLÍČKO	LibreOffice keeps the English name
+cs	CHAR	CHAR	ZNAK	ZNAK	LibreOffice keeps the English name
+cs	CHOOSE	CHOOSE	ZVOLIT	ZVOLIT	LibreOffice keeps the English name
+cs	CHOOSEROWS	CHOOSEROWS	VYBERŘÁDKY	VYBERŘÁDKY	LibreOffice keeps the English name
+cs	CLEAN	CLEAN	VYČISTIT	VYČISTIT	LibreOffice keeps the English name
+cs	CODE	CODE	KÓD	KÓD	LibreOffice keeps the English name
+cs	COLUMN	COLUMN	SLOUPEC	SLOUPEC	LibreOffice keeps the English name
+cs	COLUMNS	COLUMNS	SLOUPCE	SLOUPCE	LibreOffice keeps the English name
+cs	COMBIN	COMBIN	KOMBINACE	KOMBINACE	LibreOffice keeps the English name
+cs	COUNT	COUNT	POČET	POČET	LibreOffice keeps the English name
+cs	COUNTA	COUNTA	POČET2	POČET2	LibreOffice keeps the English name
+cs	DATE	DATE	DATUM	DATUM	LibreOffice keeps the English name
+cs	DATEVALUE	DATEVALUE	DATUMHODN	DATUMHODN	LibreOffice keeps the English name
+cs	DAVERAGE	DAVERAGE	DPRŮMĚR	DPRŮMĚR	LibreOffice keeps the English name
+cs	DAY	DAY	DEN	DEN	LibreOffice keeps the English name
+cs	DAYS360	DAYS360	ROK360	ROK360	LibreOffice keeps the English name
+cs	DB	DB	ODPIS.ZRYCH	ODPIS.ZRYCH	LibreOffice keeps the English name
+cs	DCOUNT	DCOUNT	DPOČET	DPOČET	LibreOffice keeps the English name
+cs	DCOUNTA	DCOUNTA	DPOČET2	DPOČET2	LibreOffice keeps the English name
+cs	DDB	DDB	ODPIS.ZRYCH2	ODPIS.ZRYCH2	LibreOffice keeps the English name
+cs	DGET	DGET	DZÍSKAT	DZÍSKAT	LibreOffice keeps the English name
+cs	DOLLAR	DOLLAR	KČ	KČ	LibreOffice keeps the English name
+cs	DPRODUCT	DPRODUCT	DSOUČIN	DSOUČIN	LibreOffice keeps the English name
+cs	DSTDEV	DSTDEV	DSMDOCH.VÝBĚR	DSMDOCH.VÝBĚR	LibreOffice keeps the English name
+cs	DSTDEVP	DSTDEVP	DSMODCH	DSMODCH	LibreOffice keeps the English name
+cs	DSUM	DSUM	DSUMA	DSUMA	LibreOffice keeps the English name
+cs	DVAR	DVAR	DVAR.VÝBĚR	DVAR.VÝBĚR	LibreOffice keeps the English name
+cs	DVARP	DVARP	DVAR	DVAR	LibreOffice keeps the English name
+cs	ERROR.TYPE	ERROR.TYPE	CHYBA.TYP	CHYBA.TYP	LibreOffice keeps the English name
+cs	EVEN	EVEN	ZAOKROUHLIT.NA.SUDÉ	ZAOKROUHLIT.NA.SUDÉ	LibreOffice keeps the English name
+cs	EXACT	EXACT	STEJNÉ	STEJNÉ	LibreOffice keeps the English name
+cs	EXPAND	EXPAND	ROZBALIT	ROZBALIT	LibreOffice keeps the English name
+cs	FACT	FACT	FAKTORIÁL	FAKTORIÁL	LibreOffice keeps the English name
+cs	FALSE	FALSE	NEPRAVDA	NEPRAVDA	LibreOffice keeps the English name
+cs	FIXED	FIXED	ZAOKROUHLIT.NA.TEXT	ZAOKROUHLIT.NA.TEXT	LibreOffice keeps the English name
+cs	FLOOR	FLOOR	ZAOKR.DOLŮ	ZAOKR.DOLŮ	LibreOffice keeps the English name
+cs	FREQUENCY	FREQUENCY	ČETNOSTI	ČETNOSTI	LibreOffice keeps the English name
+cs	FV	FV	BUDHODNOTA	BUDHODNOTA	LibreOffice keeps the English name
+cs	GROWTH	GROWTH	LOGLINTREND	LOGLINTREND	LibreOffice keeps the English name
+cs	HLOOKUP	HLOOKUP	VVYHLEDAT	VVYHLEDAT	LibreOffice keeps the English name
+cs	HOUR	HOUR	HODINA	HODINA	LibreOffice keeps the English name
+cs	HSTACK	HSTACK	SROVNAT.VODOROVNĚ	SROVNAT.VODOROVNĚ	LibreOffice keeps the English name
+cs	HYPERLINK	HYPERLINK	HYPERTEXTOVÝ.ODKAZ	HYPERTEXTOVÝ.ODKAZ	LibreOffice keeps the English name
+cs	IF	IF	KDYŽ	KDYŽ	LibreOffice keeps the English name
+cs	INDIRECT	INDIRECT	NEPŘÍMÝ.ODKAZ	NEPŘÍMÝ.ODKAZ	LibreOffice keeps the English name
+cs	INFO	INFO	O.PROSTŘEDÍ	O.PROSTŘEDÍ	LibreOffice keeps the English name
+cs	INT	INT	CELÁ.ČÁST	CELÁ.ČÁST	LibreOffice keeps the English name
+cs	IPMT	IPMT	PLATBA.ÚROK	PLATBA.ÚROK	LibreOffice keeps the English name
+cs	IRR	IRR	MÍRA.VÝNOSNOSTI	MÍRA.VÝNOSNOSTI	LibreOffice keeps the English name
+cs	LEFT	LEFT	ZLEVA	ZLEVA	LibreOffice keeps the English name
+cs	LEN	LEN	DÉLKA	DÉLKA	LibreOffice keeps the English name
+cs	LINEST	LINEST	LINREGRESE	LINREGRESE	LibreOffice keeps the English name
+cs	LOG	LOG	LOGZ	LOGZ	LibreOffice keeps the English name
+cs	LOG10	LOG10	LOG	LOG	LibreOffice keeps the English name
+cs	LOGEST	LOGEST	LOGLINREGRESE	LOGLINREGRESE	LibreOffice keeps the English name
+cs	LOOKUP	LOOKUP	VYHLEDAT	VYHLEDAT	LibreOffice keeps the English name
+cs	LOWER	LOWER	MALÁ	MALÁ	LibreOffice keeps the English name
+cs	MATCH	MATCH	POZVYHLEDAT	POZVYHLEDAT	LibreOffice keeps the English name
+cs	MDETERM	MDETERM	DETERMINANT	DETERMINANT	LibreOffice keeps the English name
+cs	MID	MID	ČÁST	ČÁST	LibreOffice keeps the English name
+cs	MINUTE	MINUTE	MINUTA	MINUTA	LibreOffice keeps the English name
+cs	MINVERSE	MINVERSE	INVERZE	INVERZE	LibreOffice keeps the English name
+cs	MIRR	MIRR	MOD.MÍRA.VÝNOSNOSTI	MOD.MÍRA.VÝNOSNOSTI	LibreOffice keeps the English name
+cs	MMULT	MMULT	SOUČIN.MATIC	SOUČIN.MATIC	LibreOffice keeps the English name
+cs	MONTH	MONTH	MĚSÍC	MĚSÍC	LibreOffice keeps the English name
+cs	NOT	NOT	NE	NE	LibreOffice keeps the English name
+cs	NOW	NOW	NYNÍ	NYNÍ	LibreOffice keeps the English name
+cs	NPER	NPER	POČET.OBDOBÍ	POČET.OBDOBÍ	LibreOffice keeps the English name
+cs	NPV	NPV	ČISTÁ.SOUČHODNOTA	ČISTÁ.SOUČHODNOTA	LibreOffice keeps the English name
+cs	ODD	ODD	ZAOKROUHLIT.NA.LICHÉ	ZAOKROUHLIT.NA.LICHÉ	LibreOffice keeps the English name
+cs	OFFSET	OFFSET	POSUN	POSUN	LibreOffice keeps the English name
+cs	OR	OR	NEBO	NEBO	LibreOffice keeps the English name
+cs	PERCENTILE	PERCENTILE	PERCENTIL	PERCENTIL	LibreOffice keeps the English name
+cs	PERCENTILE.EXC	PERCENTILE.EXC	PERCENTIL.EXC	PERCENTIL.EXC	LibreOffice keeps the English name
+cs	PERCENTILE.INC	PERCENTILE.INC	PERCENTIL.INC	PERCENTIL.INC	LibreOffice keeps the English name
+cs	PERCENTOF		PROCENTO	PROCENTO	LibreOffice keeps the English name
+cs	PERMUT	PERMUT	PERMUTACE	PERMUTACE	LibreOffice keeps the English name
+cs	PERMUTATIONA	PERMUTATIONA	PERMUTACE.A	PERMUTACE.A	LibreOffice keeps the English name
+cs	PIVOTBY		KONTPODLEBY	KONTPODLEBY	LibreOffice keeps the English name
+cs	PMT	PMT	PLATBA	PLATBA	LibreOffice keeps the English name
+cs	PPMT	PPMT	PLATBA.ZÁKLAD	PLATBA.ZÁKLAD	LibreOffice keeps the English name
+cs	PRODUCT	PRODUCT	SOUČIN	SOUČIN	LibreOffice keeps the English name
+cs	PROPER	PROPER	VELKÁ2	VELKÁ2	LibreOffice keeps the English name
+cs	PV	PV	SOUČHODNOTA	SOUČHODNOTA	LibreOffice keeps the English name
+cs	QUARTILE	QUARTILE	QUARTIL	QUARTIL	LibreOffice keeps the English name
+cs	QUARTILE.EXC	QUARTILE.EXC	QUARTIL.EXC	QUARTIL.EXC	LibreOffice keeps the English name
+cs	QUARTILE.INC	QUARTILE.INC	QUARTIL.INC	QUARTIL.INC	LibreOffice keeps the English name
+cs	RAND	RAND	NÁHČÍSLO	NÁHČÍSLO	LibreOffice keeps the English name
+cs	RATE	RATE	ÚROKOVÁ.MÍRA	ÚROKOVÁ.MÍRA	LibreOffice keeps the English name
+cs	REPLACE	REPLACE	NAHRADIT	NAHRADIT	LibreOffice keeps the English name
+cs	REPT	REPT	OPAKOVAT	OPAKOVAT	LibreOffice keeps the English name
+cs	RIGHT	RIGHT	VPRAVO	VPRAVO	LibreOffice keeps the English name
+cs	ROUND	ROUND	ZAOKROUHLIT	ZAOKROUHLIT	LibreOffice keeps the English name
+cs	ROW	ROW	ŘÁDEK	ŘÁDEK	LibreOffice keeps the English name
+cs	ROWS	ROWS	ŘÁDKY	ŘÁDKY	LibreOffice keeps the English name
+cs	RSQ	RSQ	RKQ	RKQ	LibreOffice keeps the English name
+cs	SEARCH	SEARCH	HLEDAT	HLEDAT	LibreOffice keeps the English name
+cs	SECOND	SECOND	SEKUNDA	SEKUNDA	LibreOffice keeps the English name
+cs	SLN	SLN	ODPIS.LIN	ODPIS.LIN	LibreOffice keeps the English name
+cs	SQRT	SQRT	ODMOCNINA	ODMOCNINA	LibreOffice keeps the English name
+cs	STDEV	STDEV	SMODCH.VÝBĚR	SMODCH.VÝBĚR	LibreOffice keeps the English name
+cs	STDEV.P	STDEV.P	SMODCH.P	SMODCH.P	LibreOffice keeps the English name
+cs	STDEV.S	STDEV.S	SMODCH.VÝBĚR.S	SMODCH.VÝBĚR.S	LibreOffice keeps the English name
+cs	STDEVP	STDEVP	SMODCH	SMODCH	LibreOffice keeps the English name
+cs	SUBSTITUTE	SUBSTITUTE	DOSADIT	DOSADIT	LibreOffice keeps the English name
+cs	SUM	SUM	SUMA	SUMA	LibreOffice keeps the English name
+cs	SUMPRODUCT	SUMPRODUCT	SOUČIN.SKALÁRNÍ	SOUČIN.SKALÁRNÍ	LibreOffice keeps the English name
+cs	SUMSQ	SUMSQ	SUMA.ČTVERCŮ	SUMA.ČTVERCŮ	LibreOffice keeps the English name
+cs	SYD	SYD	ODPIS.NELIN	ODPIS.NELIN	LibreOffice keeps the English name
+cs	TAN	TAN	TG	TG	LibreOffice keeps the English name
+cs	TANH	TANH	TGH	TGH	LibreOffice keeps the English name
+cs	TEXT	TEXT	HODNOTA.NA.TEXT	HODNOTA.NA.TEXT	LibreOffice keeps the English name
+cs	TEXTAFTER	TEXTAFTER	TEXTZA	TEXTZA	LibreOffice keeps the English name
+cs	TEXTBEFORE	TEXTBEFORE	TEXTPŘED	TEXTPŘED	LibreOffice keeps the English name
+cs	TEXTSPLIT	TEXTSPLIT	ROZDĚLIT.TEXT	ROZDĚLIT.TEXT	LibreOffice keeps the English name
+cs	TIME	TIME	ČAS	ČAS	LibreOffice keeps the English name
+cs	TIMEVALUE	TIMEVALUE	ČASHODN	ČASHODN	LibreOffice keeps the English name
+cs	TODAY	TODAY	DNES	DNES	LibreOffice keeps the English name
+cs	TRANSPOSE	TRANSPOSE	TRANSPOZICE	TRANSPOZICE	LibreOffice keeps the English name
+cs	TREND	TREND	LINTREND	LINTREND	LibreOffice keeps the English name
+cs	TRIM	TRIM	PROČISTIT	PROČISTIT	LibreOffice keeps the English name
+cs	TRUE	TRUE	PRAVDA	PRAVDA	LibreOffice keeps the English name
+cs	TRUNC	TRUNC	USEKNOUT	USEKNOUT	LibreOffice keeps the English name
+cs	TYPE	TYPE	TYP	TYP	LibreOffice keeps the English name
+cs	UPPER	UPPER	VELKÁ	VELKÁ	LibreOffice keeps the English name
+cs	VALUE	VALUE	HODNOTA	HODNOTA	LibreOffice keeps the English name
+cs	VAR	VAR	VAR.VÝBĚR	VAR.VÝBĚR	LibreOffice keeps the English name
+cs	VARP	VARP	VAR	VAR	LibreOffice keeps the English name
+cs	VDB	VDB	ODPIS.ZA.INT	ODPIS.ZA.INT	LibreOffice keeps the English name
+cs	VLOOKUP	VLOOKUP	SVYHLEDAT	SVYHLEDAT	LibreOffice keeps the English name
+cs	VSTACK	VSTACK	SROVNAT.SVISLE	SROVNAT.SVISLE	LibreOffice keeps the English name
+cs	WEEKDAY	WEEKDAY	DENTÝDNE	DENTÝDNE	LibreOffice keeps the English name
+cs	YEAR	YEAR	ROK	ROK	LibreOffice keeps the English name
+da	COUNTIFS	TÆL.FLERE.HVIS	TÆL.HVISER	TÆL.HVISER	Microsoft's taken
+da	COVARIANCE.P	KOVARIANSP	KOVARIANS.P	KOVARIANS.P	Microsoft's taken
+da	COVARIANCE.S	KOVARIANSS	KOVARIANS.S	KOVARIANS.S	Microsoft's taken
+da	DATEDIF	DATODIF	DATO.FORSKEL	DATO.FORSKEL	Microsoft's taken
+da	ERF	FEJLFUNK	FEJLFUNK	ERF	FEJLFUNK would be ambiguous, so the English name is kept
+da	ERF	FEJLFUNK	FEJLFUNK	ERF	Microsoft's heading gives the name of ERF.PRECISE
+da	ERF.PRECISE	FEJLFUNK		ERF.PRECISE	FEJLFUNK would be ambiguous, so the English name is kept
+da	ERROR.TYPE	FEJL.TYPE	FEJLTYPE	FEJLTYPE	Microsoft's taken
+da	GAMMA.DIST	GAMMA.FORDELING	GAMMAFORDELING	GAMMA.FORDELING	Microsoft's heading gives the name of GAMMADIST
+da	GAMMA.INV	GAMMA.INV	GAMMAINV	GAMMA.INV	Microsoft's heading gives the name of GAMMAINV
+da	GAMMADIST	GAMMAFORDELING	GAMMAFORDELING	GAMMAFORDELING	Microsoft's heading gives the name of GAMMA.DIST
+da	GROUPBY		GRUPPER.EFTER	GRUPPER.EFTER	LibreOffice keeps the English name
+da	IFNA	HVIS.IKKE.TILGÆNGELIG	HVISIT	HVISIT	Microsoft's taken
+da	MAXIFS	MAKSHVISER	MAKS.HVISER	MAKS.HVISER	Microsoft's taken
+da	NORM.DIST	NORMAL.FORDELING	NORMFORDELING	NORMAL.FORDELING	Microsoft's heading gives the name of NORMDIST
+da	NORM.INV	NORM.INV	NORMINV	NORM.INV	Microsoft's heading gives the name of NORMINV
+da	NORM.S.DIST	STANDARD.NORM.FORDELING	STANDARDNORMFORDELING	STANDARD.NORM.FORDELING	Microsoft's heading gives the name of NORMSDIST
+da	NORM.S.INV	STANDARD.NORM.INV	STANDARDNORMINV	STANDARD.NORM.INV	Microsoft's heading gives the name of NORMSINV
+da	NORMDIST	NORMFORDELING	NORMFORDELING	NORMFORDELING	Microsoft's heading gives the name of NORM.DIST
+da	NORMSDIST	STANDARDNORMFORDELING	STANDARDNORMFORDELING	STANDARDNORMFORDELING	Microsoft's heading gives the name of NORM.S.DIST
+da	NORMSINV	STANDARDNORMINV	STANDARDNORMINV	STANDARDNORMINV	Microsoft's heading gives the name of NORM.S.INV
+da	PERCENTOF		PROCENTAF	PROCENTAF	LibreOffice keeps the English name
+da	PIVOTBY		PIVOT.EFTER	PIVOT.EFTER	LibreOffice keeps the English name
+da	SKEW.P		SKÆVHED.P	SKÆVHED.P	LibreOffice keeps the English name
+de	DATEVALUE	DATUMWERT		DATWERT	Excel's name, by hand
+de	FILTER	FILTERN		FILTER	Excel's name, by hand
+de	NUMBERVALUE	ZAHLWERT		ZAHLENWERT	Excel's name, by hand
+de	OFFSET	VERSCHIEBUNG		BEREICH.VERSCHIEBEN	Excel's name, by hand
+de	SEQUENCE	FOLGE		SEQUENZ	Excel's name, by hand
+de	SHEET	TABELLE		BLATT	Excel's name, by hand
+de	SHEETS	TABELLEN		BLÄTTER	Excel's name, by hand
+de	SWITCH	SCHALTER		ERSTERWERT	Excel's name, by hand
+de	TEXTJOIN	VERBINDEN		TEXTVERKETTEN	Excel's name, by hand
+de	UNIQUE	EINZIGARTIG		EINDEUTIG	Excel's name, by hand
+es	#SPILL!	#¡DESBORDAMIENTO!	#DESBORDAMIENTO!	#DESBORDAMIENTO!	Microsoft's taken
+fi	ARABIC	ARABIC	ARABIA	ARABIA	LibreOffice keeps the English name
+fi	BASE	KANTA	PERUS	PERUS	Microsoft's taken
+fi	BINOM.DIST.RANGE		BINOMI.JAKAUMA.ALUE	BINOMI.JAKAUMA.ALUE	LibreOffice keeps the English name
+fi	BITLSHIFT	BITTI.SIIRTO.VASEN	BITTI.SIIRTO.V	BITTI.SIIRTO.V	Microsoft's taken
+fi	BITRSHIFT	BITTI.SIIRTO.OIKEA	BITTI.SIIRTO.O	BITTI.SIIRTO.O	Microsoft's taken
+fi	BITXOR	BITTI.XTAI	BITTI.EHDOTON.TAI	BITTI.EHDOTON.TAI	Microsoft's taken
+fi	CHISQ.DIST	CHINELIÖ_JAKAUMA		CHINELIÖ.JAKAUMA	LibreOffice's is not a name Excel could have
+fi	CHISQ.DIST	CHINELIÖ_JAKAUMA	CHINELIÖ.JAKAUMA	CHINELIÖ.JAKAUMA	Microsoft's taken
+fi	CHISQ.INV	CHINELIÖ_KÄÄNT		CHINELIÖ.KÄÄNT	LibreOffice's is not a name Excel could have
+fi	CHISQ.INV	CHINELIÖ_KÄÄNT	CHINELIÖ.KÄÄNT	CHINELIÖ.KÄÄNT	Microsoft's taken
+fi	CONVERT	CONVERT	MUUNNA	MUUNNA	LibreOffice keeps the English name
+fi	COUPNCD	KORKOMAKSU.SEURAAVA	KORKOPÄIVÄ.SEURAAVA	KORKOPÄIVÄ.SEURAAVA	Microsoft's taken
+fi	CSC	CSC	KOSEK	KOSEK	LibreOffice keeps the English name
+fi	CSCH	CSCH	KOSEKH	KOSEKH	LibreOffice keeps the English name
+fi	HYPGEOM.DIST	HYPERGEOM_JAKAUMA		HYPGEOM.DIST	LibreOffice's is not a name Excel could have
+fi	ISNONTEXT	ONEI_TEKSTI		ISNONTEXT	LibreOffice's is not a name Excel could have
+fi	LOGNORM.DIST	LOGNORM_JAKAUMA		LOGNORM.DIST	LibreOffice's is not a name Excel could have
+fi	NORM.S.DIST	NORM_JAKAUMA.NORMIT		NORM.S.DIST	LibreOffice's is not a name Excel could have
+fi	NORM.S.INV	NORM_JAKAUMA.KÄÄNT		NORM.S.INV	LibreOffice's is not a name Excel could have
+fi	TIMEVALUE	AIKA_ARVO		TIMEVALUE	LibreOffice's is not a name Excel could have
+fr	#NAME?	#NOM ?	#NOM?	#NOM?	Microsoft's taken
+fr	#NULL!	#NULL !	#NUL!	#NUL!	Microsoft's taken
+fr	#NUM!	#NUM !	#NOMBRE!	#NOMBRE!	Microsoft's taken
+fr	#VALUE!	#VALEUR !	#VALEUR!	#VALEUR!	Microsoft's taken
+fr	HSTACK	ASSEMBH		ASSEMB.H	Excel's name, by hand
+fr	IFNA	SINA		SI.NON.DISP	Excel's name, by hand
+fr	MAXIFS	MAX.SI		MAX.SI.ENS	Excel's name, by hand
+fr	MINIFS	MIN.SI		MIN.SI.ENS	Excel's name, by hand
+fr	SORT	TRI		TRIER	Excel's name, by hand
+fr	VSTACK	ASSEMBV		ASSEMB.V	Excel's name, by hand
+hu	ACCRINT	ACCRINT	IDŐSZAKI.KAMAT	IDŐSZAKI.KAMAT	LibreOffice keeps the English name
+hu	ACCRINTM	ACCRINTM	LEJÁRATI.KAMAT	LEJÁRATI.KAMAT	LibreOffice keeps the English name
+hu	BIN2DEC	BIN2DEC	BIN.DEC	BIN.DEC	LibreOffice keeps the English name
+hu	BIN2HEX	BIN2HEX	BIN.HEX	BIN.HEX	LibreOffice keeps the English name
+hu	BIN2OCT	BIN2OCT	BIN.OKT	BIN.OKT	LibreOffice keeps the English name
+hu	BINOM.DIST.RANGE		BINOM.ELOSZL.TART	BINOM.ELOSZL.TART	LibreOffice keeps the English name
+hu	COMPLEX	COMPLEX	KOMPLEX	KOMPLEX	LibreOffice keeps the English name
+hu	CONVERT	CONVERT	KONVERTÁLÁS	KONVERTÁLÁS	LibreOffice keeps the English name
+hu	COUPDAYBS	COUPDAYBS	SZELVÉNYIDŐ.KEZDETTŐL	SZELVÉNYIDŐ.KEZDETTŐL	LibreOffice keeps the English name
+hu	COUPDAYS	COUPDAYS	SZELVÉNYIDŐ	SZELVÉNYIDŐ	LibreOffice keeps the English name
+hu	COUPDAYSNC	COUPDAYSNC	SZELVÉNYIDŐ.KIFIZETÉSTŐL	SZELVÉNYIDŐ.KIFIZETÉSTŐL	LibreOffice keeps the English name
+hu	COUPNCD	COUPNCD	ELSŐ.SZELVÉNYDÁTUM	ELSŐ.SZELVÉNYDÁTUM	LibreOffice keeps the English name
+hu	COUPNUM	COUPNUM	SZELVÉNYSZÁM	SZELVÉNYSZÁM	LibreOffice keeps the English name
+hu	COUPPCD	COUPPCD	UTOLSÓ.SZELVÉNYDÁTUM	UTOLSÓ.SZELVÉNYDÁTUM	LibreOffice keeps the English name
+hu	CUMIPMT	CUMIPMT	ÖSSZES.KAMAT	ÖSSZES.KAMAT	LibreOffice keeps the English name
+hu	CUMPRINC	CUMPRINC	ÖSSZES.TŐKERÉSZ	ÖSSZES.TŐKERÉSZ	LibreOffice keeps the English name
+hu	DEC2BIN	DEC2BIN	DEC.BIN	DEC.BIN	LibreOffice keeps the English name
+hu	DEC2HEX	DEC2HEX	DEC.HEX	DEC.HEX	LibreOffice keeps the English name
+hu	DEC2OCT	DEC2OCT	DEC.OKT	DEC.OKT	LibreOffice keeps the English name
+hu	DISC	DISC	LESZÁM	LESZÁM	LibreOffice keeps the English name
+hu	DOLLARDE	DOLLARDE	FORINT.DEC	FORINT.DEC	LibreOffice keeps the English name
+hu	DOLLARFR	DOLLARFR	FORINT.TÖRT	FORINT.TÖRT	LibreOffice keeps the English name
+hu	DURATION	DURATION	KAMATÉRZ	KAMATÉRZ	LibreOffice keeps the English name
+hu	EDATE	EDATE	KALK.DÁTUM	KALK.DÁTUM	LibreOffice keeps the English name
+hu	EFFECT	EFFECT	TÉNYLEGES	TÉNYLEGES	LibreOffice keeps the English name
+hu	EOMONTH	EOMONTH	HÓNAP.UTOLSÓ.NAP	HÓNAP.UTOLSÓ.NAP	LibreOffice keeps the English name
+hu	ERF	ERF	HIBAF	HIBAF	LibreOffice keeps the English name
+hu	ERFC	ERFC	HIBAF.KOMPLEMENTER	HIBAF.KOMPLEMENTER	LibreOffice keeps the English name
+hu	FORMULATEXT		KÉPLETSZÖVEG	KÉPLETSZÖVEG	LibreOffice keeps the English name
+hu	FVSCHEDULE	FVSCHEDULE	KJÉ	KJÉ	LibreOffice keeps the English name
+hu	GCD	GCD	LKO	LKO	LibreOffice keeps the English name
+hu	GESTEP	GESTEP	KÜSZÖBNÉL.NAGYOBB	KÜSZÖBNÉL.NAGYOBB	LibreOffice keeps the English name
+hu	HEX2BIN	HEX2BIN	HEX.BIN	HEX.BIN	LibreOffice keeps the English name
+hu	HEX2DEC	HEX2DEC	HEX.DEC	HEX.DEC	LibreOffice keeps the English name
+hu	HEX2OCT	HEX2OCT	HEX.OKT	HEX.OKT	LibreOffice keeps the English name
+hu	IMABS	IMABS	KÉPZ.ABSZ	KÉPZ.ABSZ	LibreOffice keeps the English name
+hu	IMAGINARY	IMAGINARY	KÉPZETES	KÉPZETES	LibreOffice keeps the English name
+hu	IMARGUMENT	IMARGUMENT	KÉPZ.ARGUMENT	KÉPZ.ARGUMENT	LibreOffice keeps the English name
+hu	IMCONJUGATE	IMCONJUGATE	KÉPZ.KONJUGÁLT	KÉPZ.KONJUGÁLT	LibreOffice keeps the English name
+hu	IMCOS	IMCOS	KÉPZ.COS	KÉPZ.COS	LibreOffice keeps the English name
+hu	IMCOSH	IMCOSH	KÉPZ.COSH	KÉPZ.COSH	LibreOffice keeps the English name
+hu	IMCOT	IMCOT	KÉPZ.COT	KÉPZ.COT	LibreOffice keeps the English name
+hu	IMCSC	IMCSC	KÉPZ.CSC	KÉPZ.CSC	LibreOffice keeps the English name
+hu	IMCSCH	IMCSCH	KÉPZ.CSCH	KÉPZ.CSCH	LibreOffice keeps the English name
+hu	IMDIV	IMDIV	KÉPZ.HÁNYAD	KÉPZ.HÁNYAD	LibreOffice keeps the English name
+hu	IMEXP	IMEXP	KÉPZ.EXP	KÉPZ.EXP	LibreOffice keeps the English name
+hu	IMLN	IMLN	KÉPZ.LN	KÉPZ.LN	LibreOffice keeps the English name
+hu	IMLOG10	IMLOG10	KÉPZ.LOG10	KÉPZ.LOG10	LibreOffice keeps the English name
+hu	IMLOG2	IMLOG2	KÉPZ.LOG2	KÉPZ.LOG2	LibreOffice keeps the English name
+hu	IMPOWER	IMPOWER	KÉPZ.HATV	KÉPZ.HATV	LibreOffice keeps the English name
+hu	IMPRODUCT	IMPRODUCT	KÉPZ.SZORZAT	KÉPZ.SZORZAT	LibreOffice keeps the English name
+hu	IMREAL	IMREAL	KÉPZ.VALÓS	KÉPZ.VALÓS	LibreOffice keeps the English name
+hu	IMSEC	IMSEC	KÉPZ.SEC	KÉPZ.SEC	LibreOffice keeps the English name
+hu	IMSECH	IMSECH	KÉPZ.SECH	KÉPZ.SECH	LibreOffice keeps the English name
+hu	IMSIN	IMSIN	KÉPZ.SIN	KÉPZ.SIN	LibreOffice keeps the English name
+hu	IMSINH	IMSINH	KÉPZ.SINH	KÉPZ.SINH	LibreOffice keeps the English name
+hu	IMSQRT	IMSQRT	KÉPZ.GYÖK	KÉPZ.GYÖK	LibreOffice keeps the English name
+hu	IMSUB	IMSUB	KÉPZ.KÜL	KÉPZ.KÜL	LibreOffice keeps the English name
+hu	IMSUM	IMSUM	KÉPZ.ÖSSZEG	KÉPZ.ÖSSZEG	LibreOffice keeps the English name
+hu	IMTAN	IMTAN	KÉPZ.TAN	KÉPZ.TAN	LibreOffice keeps the English name
+hu	INTRATE	INTRATE	KAMATRÁTA	KAMATRÁTA	LibreOffice keeps the English name
+hu	ISEVEN	ISEVEN	PÁROSE	PÁROSE	LibreOffice keeps the English name
+hu	LCM	LCM	LKT	LKT	LibreOffice keeps the English name
+hu	MDURATION	MDURATION	MKAMATÉRZ	MKAMATÉRZ	LibreOffice keeps the English name
+hu	MROUND	MROUND	TÖBBSZ.KEREKÍT	TÖBBSZ.KEREKÍT	LibreOffice keeps the English name
+hu	NETWORKDAYS	NETWORKDAYS	ÖSSZ.MUNKANAP	ÖSSZ.MUNKANAP	LibreOffice keeps the English name
+hu	NOMINAL	NOMINAL	NÉVLEGES	NÉVLEGES	LibreOffice keeps the English name
+hu	OCT2BIN	OCT2BIN	OKT.BIN	OKT.BIN	LibreOffice keeps the English name
+hu	OCT2DEC	OCT2DEC	OKT.DEC	OKT.DEC	LibreOffice keeps the English name
+hu	OCT2HEX	OCT2HEX	OKT.HEX	OKT.HEX	LibreOffice keeps the English name
+hu	ODDFPRICE	ODDFPRICE	ELTÉRŐ.EÁR	ELTÉRŐ.EÁR	LibreOffice keeps the English name
+hu	ODDFYIELD	ODDFYIELD	ELTÉRŐ.EHOZAM	ELTÉRŐ.EHOZAM	LibreOffice keeps the English name
+hu	ODDLPRICE	ODDLPRICE	ELTÉRŐ.UÁR	ELTÉRŐ.UÁR	LibreOffice keeps the English name
+hu	ODDLYIELD	ODDLYIELD	ELTÉRŐ.UHOZAM	ELTÉRŐ.UHOZAM	LibreOffice keeps the English name
+hu	PERCENTOF		SZÁZALÉK	SZÁZALÉK	LibreOffice keeps the English name
+hu	PIVOTBY		KIMUTATÁS.SZERINT	KIMUTATÁS.SZERINT	LibreOffice keeps the English name
+hu	PRICE	PRICE	ÁR	ÁR	LibreOffice keeps the English name
+hu	PRICEDISC	PRICEDISC	ÁR.LESZÁM	ÁR.LESZÁM	LibreOffice keeps the English name
+hu	PRICEMAT	PRICEMAT	ÁR.LEJÁRAT	ÁR.LEJÁRAT	LibreOffice keeps the English name
+hu	QUOTIENT	QUOTIENT	KVÓCIENS	KVÓCIENS	LibreOffice keeps the English name
+hu	RANDBETWEEN	RANDBETWEEN	VÉLETLEN.KÖZÖTT	VÉLETLEN.KÖZÖTT	LibreOffice keeps the English name
+hu	RECEIVED	RECEIVED	KAPOTT	KAPOTT	LibreOffice keeps the English name
+hu	REGEXEXTRACT		REGKIFRÉSZ	REGKIFRÉSZ	LibreOffice keeps the English name
+hu	REGEXREPLACE		REGKIFCSERE	REGKIFCSERE	LibreOffice keeps the English name
+hu	REGEXTEST		REGKIFPRÓBA	REGKIFPRÓBA	LibreOffice keeps the English name
+hu	SERIESSUM	SERIESSUM	SORÖSSZEG	SORÖSSZEG	LibreOffice keeps the English name
+hu	SKEW.P		FERDESÉG.P	FERDESÉG.P	LibreOffice keeps the English name
+hu	SQRTPI	SQRTPI	GYÖKPI	GYÖKPI	LibreOffice keeps the English name
+hu	TBILLEQ	TBILLEQ	KJEGY.EGYENÉRT	KJEGY.EGYENÉRT	LibreOffice keeps the English name
+hu	TBILLPRICE	TBILLPRICE	KJEGY.ÁR	KJEGY.ÁR	LibreOffice keeps the English name
+hu	TBILLYIELD	TBILLYIELD	KJEGY.HOZAM	KJEGY.HOZAM	LibreOffice keeps the English name
+hu	TRIMRANGE		KIMETSZ.TARTOMÁNY	KIMETSZ.TARTOMÁNY	LibreOffice keeps the English name
+hu	VALUETOTEXT		ÉRTÉK.SZÖVEGGÉ	ÉRTÉK.SZÖVEGGÉ	LibreOffice keeps the English name
+hu	WORKDAY	WORKDAY	KALK.MUNKANAP	KALK.MUNKANAP	LibreOffice keeps the English name
+hu	XIRR	XIRR	XBMR	XBMR	LibreOffice keeps the English name
+hu	XNPV	XNPV	XNJÉ	XNJÉ	LibreOffice keeps the English name
+hu	XOR	XOR	XVAGY	XVAGY	LibreOffice keeps the English name
+hu	YEARFRAC	YEARFRAC	TÖRTÉV	TÖRTÉV	LibreOffice keeps the English name
+hu	YIELD	YIELD	HOZAM	HOZAM	LibreOffice keeps the English name
+hu	YIELDDISC	YIELDDISC	HOZAM.LESZÁM	HOZAM.LESZÁM	LibreOffice keeps the English name
+hu	YIELDMAT	YIELDMAT	HOZAM.LEJÁRAT	HOZAM.LEJÁRAT	LibreOffice keeps the English name
+nb	#N/A	#IT	#I/T	#I/T	Microsoft's taken
+nb	#SPILL!	#SØLE!	#OVERFLYT!	#OVERFLYT!	Microsoft's taken
+nb	BETA.DIST	BETA.FORDELING	BETA.FORDELING.N	BETA.FORDELING.N	Microsoft's taken
+nb	BETADIST	BETAFORDELING	BETA.FORDELING	BETA.FORDELING	Microsoft's taken
+nb	BETAINV	BETAINV	INVERS.BETA.FORDELING	INVERS.BETA.FORDELING	LibreOffice keeps the English name
+nb	BINOM.DIST		BINOM.FORDELING.N	BINOM.FORDELING.N	LibreOffice keeps the English name
+nb	BINOM.DIST.RANGE		BINOM.FORDELING.OMRÅDE	BINOM.FORDELING.OMRÅDE	LibreOffice keeps the English name
+nb	CHISQ.DIST		KJIKVADRAT.FORDELING	KJIKVADRAT.FORDELING	LibreOffice keeps the English name
+nb	CHISQ.DIST.RT	KJIKVADRATFORDELING.H	KJIKVADRAT.FORDELING.H	KJIKVADRAT.FORDELING.H	Microsoft's taken
+nb	CHISQ.INV		KJIKVADRAT.INV	KJIKVADRAT.INV	LibreOffice keeps the English name
+nb	CLEAN	RENSK	RYDD	RYDD	Microsoft's taken
+nb	CONCAT		KJED.SAMMEN	KJED.SAMMEN	LibreOffice keeps the English name
+nb	CONFIDENCE.NORM	KONFIDENS.NORMAL	KONFIDENS.NORM	KONFIDENS.NORM	Microsoft's taken
+nb	COUPDAYBS	KUPONG.DAGEROPPGJØRTILPERIODESLUTT	OBLIG.DAGER.FF	OBLIG.DAGER.FF	Microsoft's taken
+nb	COUPDAYS	KUPONG.DAGER	OBLIG.DAGER	OBLIG.DAGER	Microsoft's taken
+nb	COUPDAYSNC	KUPONG.DAGEROPPGJØRTILNESTERENTEUTB	OBLIG.DAGER.NF	OBLIG.DAGER.NF	Microsoft's taken
+nb	COUPNCD	KUPONG.NESTERENTEUTB	OBLIG.DAGER.EF	OBLIG.DAGER.EF	Microsoft's taken
+nb	COUPNUM	KUPONG.ANTKUPONGPERIODER	OBLIG.ANTALL	OBLIG.ANTALL	Microsoft's taken
+nb	COUPPCD	KUPONG.FORRIGERENTEUTB	OBLIG.DAG.FORRIGE	OBLIG.DAG.FORRIGE	Microsoft's taken
+nb	DMAX	DSTØRST	DMAKS	DMAKS	Microsoft's taken
+nb	DOLLARFR	VALUTA.BRØK	DOLLARBR	DOLLARBR	Microsoft's taken
+nb	DURATION	PERIODER	VARIGHET	VARIGHET	Microsoft's taken
+nb	EFFECT	EFFEKT	EFFEKTIV.RENTE	EFFEKTIV.RENTE	Microsoft's taken
+nb	EXPON.DIST		EKSP.FORDELING.N	EKSP.FORDELING.N	LibreOffice keeps the English name
+nb	F.INV.RT	F.INVERS.H	F.INV.H	F.INV.H	Microsoft's taken
+nb	FIXED	FAST	FASTSATT	FASTSATT	Microsoft's taken
+nb	FORMULATEXT		FORMELTEKST	FORMELTEKST	LibreOffice keeps the English name
+nb	HSTACK	HSTACK	HSTAKK	HSTAKK	LibreOffice keeps the English name
+nb	HYPERLINK	HYPERLENKE	HYPERKOBLING	HYPERKOBLING	Microsoft's taken
+nb	HYPGEOM.DIST	HYPGEOM.DIST	HYPGEOM.FORDELING.N	HYPGEOM.FORDELING.N	LibreOffice keeps the English name
+nb	IFS	IFS	HVIS.SETT	HVIS.SETT	LibreOffice keeps the English name
+nb	IPMT	RAVDRAG	RANNUITET	RANNUITET	Microsoft's taken
+nb	ISOMITTED	ISOMITTED	ISOMITTERT	ISOMITTERT	LibreOffice keeps the English name
+nb	ISOWEEKNUM	ISOVEKENR	ISOUKENR	ISOUKENR	Microsoft's taken
+nb	ISPMT	ER.AVDRAG	ER.ANNUITET	ER.ANNUITET	Microsoft's taken
+nb	RANDARRAY	RANDARRAY	TILFELDIGMATRISE	TILFELDIGMATRISE	LibreOffice keeps the English name
+nb	REDUCE	REDUCE	REDUSER	REDUSER	LibreOffice keeps the English name
+nb	SCAN	SCAN	SKANN	SKANN	LibreOffice keeps the English name
+nb	SKEW.P		SKJEVFORDELING.P	SKJEVFORDELING.P	LibreOffice keeps the English name
+nb	SLOPE	STIGINGSTALL	STIGNINGSTALL	STIGNINGSTALL	Microsoft's taken
+nb	SORT	SORT	SORTER	SORTER	LibreOffice keeps the English name
+nb	STDEV.P	STDAV.p		STDAV.P	LibreOffice's is not a name Excel could have
+nb	STDEV.P	STDAV.p	STDAV.P	STDAV.P	Microsoft's taken
+nb	SUMIF	SUMMER.HVIS	SUMMERHVIS	SUMMERHVIS	Microsoft's taken
+nb	SWITCH	SWITCH	BRYTER	BRYTER	LibreOffice keeps the English name
+nb	TBILLEQ	TBILLQ	TBILLEKV	TBILLEKV	Microsoft's taken
+nl	#DIV/0!	#DELING.DOOR.0!	#DEEL/0!	#DEEL/0!	Microsoft's taken
+pl	#N/A	#N/D	#N/D!	#N/D!	Microsoft's taken
+pl	AND	I	ORAZ	ORAZ	Microsoft's taken
+pl	BINOM.DIST.RANGE		ROZKŁ.DWUM.ZAKRES	ROZKŁ.DWUM.ZAKRES	LibreOffice keeps the English name
+pl	BITLSHIFT	BITREJL	BIT.PRZESUNIĘCIE.W.LEWO	BIT.PRZESUNIĘCIE.W.LEWO	Microsoft's taken
+pl	BITRSHIFT	BITREJP	BIT.PRZESUNIĘCIE.W.PRAWO	BIT.PRZESUNIĘCIE.W.PRAWO	Microsoft's taken
+pl	COLUMN	KOLUMNA	NR.KOLUMNY	NR.KOLUMNY	Microsoft's taken
+pl	COUNT	LICZBA	ILE.LICZB	ILE.LICZB	Microsoft's taken
+pl	COUNTA	NIEPUSTE	ILE.NIEPUSTYCH	ILE.NIEPUSTYCH	Microsoft's taken
+pl	DECIMAL	M.DZIESIĘTNE	DZIESIĘTNA	DZIESIĘTNA	Microsoft's taken
+pl	DMAX	BD.MAKS	BD.MAX	BD.MAX	Microsoft's taken
+pl	FORMULATEXT		FORMUŁA.TEKST	FORMUŁA.TEKST	LibreOffice keeps the English name
+pl	IFNA	JEŻELI.BRAK	JEŻELI.ND	JEŻELI.ND	Microsoft's taken
+pl	IMCOT	COTAN.LICZBY.ZESP	COT.LICZBY.ZESP	COT.LICZBY.ZESP	Microsoft's taken
+pl	IMCSC	CSC.LICZBY.ZESP	CSC.LICZBA.ZESP	CSC.LICZBA.ZESP	Microsoft's taken
+pl	IMSECH	SECH.LICZBY.ZESP	SECH.LICZBA.ZESP	SECH.LICZBA.ZESP	Microsoft's taken
+pl	LARGE	MAKS.K	MAX.K	MAX.K	Microsoft's taken
+pl	MAP	MAP	MAPUJ	MAPUJ	LibreOffice keeps the English name
+pl	MAXA	MAKS.A	MAX.A	MAX.A	Microsoft's taken
+pl	MUNIT	JEDN.MACIERZY	MACIERZ.JEDNOSTKOWA	MACIERZ.JEDNOSTKOWA	Microsoft's taken
+pl	N	N	L	L	LibreOffice keeps the English name
+pl	PERCENTOF		PROCENT	PROCENT	LibreOffice keeps the English name
+pl	PIVOTBY		PRZESTAWIAJ.WEDŁUG	PRZESTAWIAJ.WEDŁUG	LibreOffice keeps the English name
+pl	REGEXREPLACE		REGEXZASTĄP	REGEXZASTĄP	LibreOffice keeps the English name
+pl	ROWS	LICZBA.WIERSZY	ILE.WIERSZY	ILE.WIERSZY	Microsoft's taken
+pl	RRI	RRI	RÓWNOW.STOPA.PROC	RÓWNOW.STOPA.PROC	LibreOffice keeps the English name
+pl	SHEETS	LICZBA.ARKUSZY	ARKUSZE	ARKUSZE	Microsoft's taken
+pl	SKEW.P		SKOŚNOŚĆ.P	SKOŚNOŚĆ.P	LibreOffice keeps the English name
+pl	TRIMRANGE		PRZYTNIJZAKRES	PRZYTNIJZAKRES	LibreOffice keeps the English name
+pl	VALUETOTEXT		WARTOŚĆ.NA.TEKST	WARTOŚĆ.NA.TEKST	LibreOffice keeps the English name
+pt-BR	#N/A	#N/DISP	#N/D	#N/D	Microsoft's taken
+pt-BR	#SPILL!	#DERRAME!	#DESPEJAR!	#DESPEJAR!	Microsoft's taken
+ru	ARRAYTOTEXT		МАССИВВТЕКСТ	МАССИВВТЕКСТ	LibreOffice keeps the English name
+ru	BINOM.DIST.RANGE		БИНОМ.РАСП.ДИАП	БИНОМ.РАСП.ДИАП	LibreOffice keeps the English name
+ru	COLUMNS	ЧСТОЛБ	ЧИСЛСТОЛБ	ЧИСЛСТОЛБ	Microsoft's taken
+ru	COMBIN	ЧКОМБ	ЧИСЛКОМБ	ЧИСЛКОМБ	Microsoft's taken
+ru	COMBINA	ЧКОМБА	ЧИСЛКОМБА	ЧИСЛКОМБА	Microsoft's taken
+ru	COUNTA	СЧЁТА	СЧЁТЗ	СЧЁТЗ	Microsoft's taken
+ru	COUNTBLANK	СЧЁТПУСТОТ	СЧИТАТЬПУСТОТЫ	СЧИТАТЬПУСТОТЫ	Microsoft's taken
+ru	DCOUNT	ДСЧЁТ	БСЧЁТ	БСЧЁТ	Microsoft's taken
+ru	DCOUNTA	ДСЧЁТА	БСЧЁТА	БСЧЁТА	Microsoft's taken
+ru	DGET	ДИЗВЛЕЧЬ	БИЗВЛЕЧЬ	БИЗВЛЕЧЬ	Microsoft's taken
+ru	DPRODUCT	ДПРОИЗВ	БДПРОИЗВЕД	БДПРОИЗВЕД	Microsoft's taken
+ru	DROP	ИСКЛ	СБРОСИТЬ	СБРОСИТЬ	Microsoft's taken
+ru	DSTDEV	ДСТОТКЛ	ДСТАНДОТКЛ	ДСТАНДОТКЛ	Microsoft's taken
+ru	DSTDEVP	ДСТОТКЛГ	ДСТАНДОТКЛП	ДСТАНДОТКЛП	Microsoft's taken
+ru	DSUM	ДСУММ	БДСУММ	БДСУММ	Microsoft's taken
+ru	DVAR	ДДИСП	БДДИСП	БДДИСП	Microsoft's taken
+ru	DVARP	ДДИСПГ	БДДИСПП	БДДИСПП	Microsoft's taken
+ru	FORMULATEXT		Ф.ТЕКСТ	Ф.ТЕКСТ	LibreOffice keeps the English name
+ru	GROUPBY		ГРУПППО	ГРУПППО	LibreOffice keeps the English name
+ru	IFS	ЕСЛИМН	УСЛОВИЯ	УСЛОВИЯ	Microsoft's taken
+ru	LAMBDA		ЛЯМБДА	ЛЯМБДА	LibreOffice keeps the English name
+ru	LEFT	ЛЕВ	ЛЕВСИМВ	ЛЕВСИМВ	Microsoft's taken
+ru	PERCENTOF		ПРОЦЕНТ	ПРОЦЕНТ	LibreOffice keeps the English name
+ru	PIVOTBY		СВОДПО	СВОДПО	LibreOffice keeps the English name
+ru	PRODUCT	ПРОИЗВ	ПРОИЗВЕД	ПРОИЗВЕД	Microsoft's taken
+ru	RANDARRAY	СЛУЧМАССИВ	СЛМАССИВ	СЛМАССИВ	Microsoft's taken
+ru	REGEXEXTRACT		РЕГИЗВЛЕЧЬ	РЕГИЗВЛЕЧЬ	LibreOffice keeps the English name
+ru	REGEXREPLACE		РЕГЗАМЕНИТЬ	РЕГЗАМЕНИТЬ	LibreOffice keeps the English name
+ru	REGEXTEST		РЕГТЕСТ	РЕГТЕСТ	LibreOffice keeps the English name
+ru	RIGHT	ПРАВ	ПРАВСИМВ	ПРАВСИМВ	Microsoft's taken
+ru	SKEW.P		СКОС.Г	СКОС.Г	LibreOffice keeps the English name
+ru	STDEV	СТОТКЛ	СТАНДОТКЛОН	СТАНДОТКЛОН	Microsoft's taken
+ru	STDEV.P	СТОТКЛ.Г	СТАНДОТКЛОН.Г	СТАНДОТКЛОН.Г	Microsoft's taken
+ru	STDEV.S	СТОТКЛ.В	СТАНДОТКЛОН.В	СТАНДОТКЛОН.В	Microsoft's taken
+ru	STDEVA	СТОТКЛА	СТАНДОТКЛОНА	СТАНДОТКЛОНА	Microsoft's taken
+ru	STDEVP	СТОТКЛГ	СТАНДОТКЛОНП	СТАНДОТКЛОНП	Microsoft's taken
+ru	STDEVPA	СТОТКЛГА	СТАНДОТКЛОНПА	СТАНДОТКЛОНПА	Microsoft's taken
+ru	SUBTOTAL	ИТОГ	ПРОМЕЖУТОЧНЫЕ.ИТОГИ	ПРОМЕЖУТОЧНЫЕ.ИТОГИ	Microsoft's taken
+ru	T.DIST	СТЬЮДЕНТ.РАСП	СТЬЮДРАСП	СТЬЮДЕНТ.РАСП	Microsoft's heading gives the name of TDIST
+ru	TAKE	ВКЛ	ВЗЯТЬ	ВЗЯТЬ	Microsoft's taken
+ru	TDIST	СТЬЮДРАСП	СТЬЮДРАСП	СТЬЮДРАСП	Microsoft's heading gives the name of T.DIST
+ru	TOCOL	ВСТОЛБЦ	ПОСТОЛБЦ	ПОСТОЛБЦ	Microsoft's taken
+ru	TOROW	ВСТРОКУ	ПОСТРОК	ПОСТРОК	Microsoft's taken
+ru	TRIMRANGE		УРЕЗДИАПАЗОН	УРЕЗДИАПАЗОН	LibreOffice keeps the English name
+ru	VALUE	ЗНАЧ	ЗНАЧЕН	ЗНАЧЕН	Microsoft's taken
+ru	VALUETOTEXT		ЗНАЧЕНИЕВТЕКСТ	ЗНАЧЕНИЕВТЕКСТ	LibreOffice keeps the English name
+ru	VARPA	ДИСПГА	ДИСПРА	ДИСПРА	Microsoft's taken
+sv	#N/A	#SAKNAS	#SAKNAS!	#SAKNAS!	Microsoft's taken
+sv	#VALUE!	#VÄRDE!	#VÄRDEFEL!	#VÄRDEFEL!	Microsoft's taken
+sv	BIN2HEX	BIN.TIll.HEX		BIN2HEX	LibreOffice's is not a name Excel could have
+sv	CONCAT	SAMMANFOGA_EXCEL		CONCAT	LibreOffice's is not a name Excel could have
+sv	FALSE	FALSE	FALSKT	FALSKT	LibreOffice keeps the English name
+sv	FORMULATEXT		FORMELTEXT	FORMELTEXT	LibreOffice keeps the English name
+sv	HYPERLINK	LÄNK	HYPERLÄNK	HYPERLÄNK	Microsoft's taken
+sv	IMSEC	IMSEC	IMSEK	IMSEK	LibreOffice keeps the English name
+sv	IMSECH	IMSECH	IMSEKH	IMSEKH	LibreOffice keeps the English name
+sv	MUNIT	ENHETSMATRIS	MENHET	MENHET	Microsoft's taken
+sv	NUMBERVALUE	NUMMERVÄRDE	TALVÄRDE	TALVÄRDE	Microsoft's taken
+sv	OFFSET	FÖRSKJUTA	FÖRSKJUTNING	FÖRSKJUTNING	Microsoft's taken
+sv	TEXTSPLIT	DELA.TEXT	DELATEXT	DELATEXT	Microsoft's taken
+sv	TOROW	TILL.RAD	TILLRAD	TILLRAD	Microsoft's taken
+sv	TRANSPOSE	MTRANS	TRANSPONERA	TRANSPONERA	Microsoft's taken
+sv	TRUE	TRUE	SANT	SANT	LibreOffice keeps the English name
+sv	UNICHAR	UNICHAR	UNITECKENKOD	UNITECKENKOD	LibreOffice keeps the English name
+sv	VALUETOTEXT		VÄRDETILLTEXT	VÄRDETILLTEXT	LibreOffice keeps the English name
+sv	XLOOKUP	LETAMATRIS	XLETAUPP	XLETAUPP	Microsoft's taken
+tr	#DIV/0!	#BÖLÜ/0!	#SAYI/0!	#SAYI/0!	Microsoft's taken
+tr	AGGREGATE	BİRİKİM	TOPLAMA	TOPLAMA	Microsoft's taken
+tr	ARABIC	ARAPÇA	ARAP	ARAP	Microsoft's taken
+tr	ARRAYTOTEXT		DİZİMETİN	DİZİMETİN	LibreOffice keeps the English name
+tr	ASIN	ASIN	ASİN	ASİN	LibreOffice keeps the English name
+tr	ASINH	ASINH	ASİNH	ASİNH	LibreOffice keeps the English name
+tr	BINOM.DIST.RANGE		BİNOM.DAĞ.ARALIK	BİNOM.DAĞ.ARALIK	LibreOffice keeps the English name
+tr	CEILING.MATH	TAVANAYUVARLA.MAT	TAVANAYUVARLA.MATEMATİK	TAVANAYUVARLA.MATEMATİK	Microsoft's taken
+tr	DATEDIF	TARIHFARKI	ETARİHLİ	ETARİHLİ	Microsoft's taken
+tr	DAYS	GÜNLER	GÜNSAY	GÜNSAY	Microsoft's taken
+tr	ERROR.TYPE	HATA.TÜRÜ	HATA.TİPİ	HATA.TİPİ	Microsoft's taken
+tr	EXPAND	GENİŞLET	EXPAND	EXPAND	Microsoft's heading keeps the English name
+tr	FILTER	SÜZ	FİLTRE	FİLTRE	Microsoft's taken
+tr	FLOOR.MATH	TABANAYUVARLA.MATH	TABANAYUVARLA.MATEMATİK	TABANAYUVARLA.MATEMATİK	Microsoft's taken
+tr	FORMULATEXT		FORMÜLMETNİ	FORMÜLMETNİ	LibreOffice keeps the English name
+tr	GROUPBY		GRUPLAÖLÇÜT	GRUPLAÖLÇÜT	LibreOffice keeps the English name
+tr	IMSUB	SANÇIKAR	SANTOPLA	SANÇIKAR	Microsoft's heading gives the name of IMSUM
+tr	IMSUM	SANTOPLA	SANÇIKAR	SANTOPLA	Microsoft's heading gives the name of IMSUB
+tr	ISPMT	EDEVRESELDÖNEMSE	ISPMT	ISPMT	Microsoft's heading keeps the English name
+tr	LET	İZİNVER	LET	LET	Microsoft's heading keeps the English name
+tr	MATCH	EŞLEŞTİR	KAÇINCI	KAÇINCI	Microsoft's taken
+tr	MAXIFS	ENBÜYÜKDEĞER	ÇOKEĞERMAK	ÇOKEĞERMAK	Microsoft's taken
+tr	MINIFS	ENKÜÇÜKDEĞER	ÇOKEĞERMİN	ÇOKEĞERMİN	Microsoft's taken
+tr	MUNIT	MBİRİM	BİRİMMATRİS	BİRİMMATRİS	Microsoft's taken
+tr	N	N	S	S	LibreOffice keeps the English name
+tr	OR	VEYA	YADA	YADA	Microsoft's taken
+tr	PERCENTOF		YÜZDEOFBAKİYE	YÜZDEOFBAKİYE	LibreOffice keeps the English name
+tr	PERCENTRANK	YÜZDESIRA	YÜZDERANK	YÜZDERANK	Microsoft's taken
+tr	PIVOTBY		ÖZETÖLÇÜT	ÖZETÖLÇÜT	LibreOffice keeps the English name
+tr	POISSON.DIST	POİSSON.DAĞ	POISSON.DAĞ	POISSON.DAĞ	Microsoft's taken
+tr	RAND	RASTGELE	S_SAYI_ÜRET	S_SAYI_ÜRET	Microsoft's taken
+tr	REGEXTEST		NORMİFADETEST	NORMİFADETEST	LibreOffice keeps the English name
+tr	SHEETS	ÇALIŞMA_SAYFALARI	SAYFALAR	SAYFALAR	Microsoft's taken
+tr	SINH	SINH	SİNH	SİNH	LibreOffice keeps the English name
+tr	SKEW.P		ÇARPIKLIK.P	ÇARPIKLIK.P	LibreOffice keeps the English name
+tr	T	T	M	M	LibreOffice keeps the English name
+tr	T.DIST.2T	T.DAĞ.2T	T.DAĞ.2K	T.DAĞ.2K	Microsoft's taken
+tr	T.INV.2T	T.TERS.SAĞK	T.TERS.2K	T.TERS.2K	Microsoft's taken
+tr	TAKE	AL	TAKE	TAKE	Microsoft's heading keeps the English name
+tr	TRIMRANGE		KIRPARALIĞI	KIRPARALIĞI	LibreOffice keeps the English name
+tr	UNICHAR	UNICHAR	UNICODEKARAKTERİ	UNICODEKARAKTERİ	LibreOffice keeps the English name
+tr	VALUETOTEXT		DEĞERMETİN	DEĞERMETİN	LibreOffice keeps the English name
+tr	WRAPCOLS	WRAPCOLS	SÜTUNKAYDIR	SÜTUNKAYDIR	LibreOffice keeps the English name
+tr	WRAPROWS	SATIRLARISAR	WRAPROWS	WRAPROWS	Microsoft's heading keeps the English name
+tr	XOR	YADA	ÖZELVEYA	ÖZELVEYA	Microsoft's taken

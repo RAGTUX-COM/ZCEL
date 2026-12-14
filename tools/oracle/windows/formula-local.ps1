@@ -3,7 +3,7 @@
 # Range.FormulaLocal, which Excel writes with its UI language's function
 # names, TRUE/FALSE and error values and with Windows' list and decimal
 # separators. The cases are every function zcel knows (from
-# crates/zcel_core/src/formula/editing.rs, each called with as few
+# crates/zcel_core/src/formula/catalog.rs, each called with as few
 # arguments as Excel takes) and the separator cases in
 # formula-local-cases.txt.
 #
@@ -31,10 +31,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..\..')
-$editing = Get-Content -Raw -Encoding utf8 (Join-Path $root 'crates\zcel_core\src\formula\editing.rs')
-$body = ($editing -split 'const FUNCTION_NAMES: &\[&str\] = &\[', 2)[1]
-$body = ($body -split '\];', 2)[0]
-$functions = [regex]::Matches($body, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
+$catalog = Get-Content -Raw -Encoding utf8 (Join-Path $root 'crates\zcel_core\src\formula\catalog.rs')
+$body = ($catalog -split 'const FUNCTIONS: &\[FunctionInfo\] = &\[', 2)[1]
+$body = ($body -split '\n\];', 2)[0]
+$functions = [regex]::Matches($body, '\bf\(\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
 $extra = Get-Content -Encoding utf8 (Join-Path $PSScriptRoot 'formula-local-cases.txt') |
     Where-Object { $_ -and -not $_.StartsWith('#') }
 
@@ -44,7 +44,9 @@ try {
     $ui = $excel.LanguageSettings.LanguageID(2)   # msoLanguageIDUI
     $list = $excel.International(5)               # xlListSeparator
     $decimal = $excel.International(3)            # xlDecimalSeparator
-    Write-Host "Excel $($excel.Version) build $($excel.Build), UI language $ui, list separator '$list', decimal '$decimal'"
+    $cols = $excel.International(14)              # xlColumnSeparator
+    $rows = $excel.International(15)              # xlRowSeparator
+    Write-Host "Excel $($excel.Version) build $($excel.Build), UI language $ui, list separator '$list', decimal '$decimal', array columns '$cols', rows '$rows'"
     if ($ui -eq 1033 -and -not $AllowEnglish) {
         Write-Host 'Excel shows English here, so its formulas are the invariant ones: nothing to compare.'
         exit 2
@@ -52,7 +54,7 @@ try {
     $book = $excel.Workbooks.Add()
     $cell = $book.Worksheets.Item(1).Range('A1')
     $lines = [System.Collections.Generic.List[string]]::new()
-    $lines.Add("# ui=$ui list=$list decimal=$decimal excel=$($excel.Build)")
+    $lines.Add("# ui=$ui list=$list decimal=$decimal cols=$cols rows=$rows excel=$($excel.Build)")
     $skipped = @()
     foreach ($name in $functions) {
         $done = $false

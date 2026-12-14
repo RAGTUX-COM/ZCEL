@@ -2480,11 +2480,77 @@ would do.
     language pack (Office UI, help and editing languages are en-US only),
     so the German and French check is still to be run where one is
     installed.
-  Left: that check; error values in the eight new languages (neither
-  source was read for them, so they stay English); the Microsoft
-  articles not yet read, Polish, Russian and Hungarian above all; list
-  items typed in a validation rule keep `,` between them; Find still
-  shows and takes the invariant form.
+  - Update 2026-12-14. Of the twelve languages that had English names
+    when this item was written, Swedish, Danish, Norwegian, Finnish,
+    Polish, Russian, Czech and Hungarian got names on 2026-11-15 and
+    error values in 0.3-C, and Japanese, Chinese and Korean keep the
+    English names as Excel does; all are in Formulas > Formula Language
+    and the system-language detection. What was done now:
+    - Turkish, the one language whose Excel localises function names
+      that zcel lacked, is added (`FormulaLocale::TrTr`, `tr-TR`, menu
+      and detection): 409 names from LibreOffice's translations and all
+      472 of Microsoft's Turkish articles, Microsoft's taken where they
+      differ (`KAÇINCI`, `FİLTRE`, `YADA` for OR, `S_SAYI_ÜRET`; Turkish
+      names may have `_`, `BAĞ_DEĞ_SAY`); `DOĞRU`/`YANLIŞ`; error values
+      from Microsoft's ERROR.TYPE and spill/calc articles (`#SAYI/0!`
+      where LibreOffice has `#BÖLÜ/0!`); decimal comma, `;` between
+      arguments, and array columns split by `;` and rows by `\`, as the
+      examples in Microsoft's Turkish articles on array constants and
+      FVSCHEDULE write them. Names are looked up as Turkish writes
+      capitals (`fold` in `locale.rs`): `indis`, `ındıs` and `İNDİS` are
+      all INDEX, in typing and in completion.
+    - Czech: the 85 Microsoft articles not read before were read; 146
+      functions have Czech names instead of 115.
+    - German, French, Spanish, Italian, Dutch and both Portuguese:
+      Microsoft's ERROR.TYPE and spill articles were read; the error
+      values zcel had match them, and `#SPILL!` and `#GETTING_DATA` (and
+      Dutch `#CALC!`) are now localised; Brazil has its own table
+      (`#DESPEJAR!`, `#GETTING_DATA` in English).
+    - `tools/formula_names/generate.py` writes
+      `tools/formula_names/disagreements.tsv`: every function name and
+      error value LibreOffice and Microsoft disagree on, with the one
+      taken (Microsoft's, except a heading taken for a slip, such as
+      Turkish IMSUB/IMSUM, whose headings are swapped), and how far each
+      language was checked. A heading is now a slip only when another
+      heading has its name, or LibreOffice gives that name to a function
+      Microsoft names no other way, or the two are swapped.
+      `microsoft.py` waits and asks again when refused, and records a
+      translated heading that keeps the English name (Czech `Funkce
+      XLOOKUP`, Turkish `LET`), which is taken over LibreOffice's.
+    - `tools/oracle/windows/formula-local.ps1` read the function list
+      from `editing.rs`, where it no longer is; it reads `catalog.rs`
+      and logs Excel's array separators. Run on this machine's English
+      Excel 365 (build 20625; 496 formulas) `matches_a_localised_excel`
+      passes.
+    Sources, language by language: Turkish, Czech, Polish, Russian and
+    Hungarian names were checked against all of Microsoft's reference;
+    Swedish (271 of 469 articles), Danish (229), Norwegian (280) and
+    Finnish (115) only in part, as on 2026-11-15, the rest being
+    LibreOffice's alone: the site refused requests again after about 40
+    each time, and the lead stopped the fetch, so they are marked "not
+    checked against Microsoft's reference" in `disagreements.tsv`; the
+    names of the first seven languages are LibreOffice's (with
+    `OVERRIDES`), not checked against Microsoft's reference, only their
+    error values. No language other than English was compared with
+    Excel itself: Excel's `FormulaLocal` gives only the installed
+    language, and this Excel has English alone. Microsoft's articles on
+    array constants were read in every language: their two-dimensional
+    examples agree with zcel's separators for French, Spanish, Dutch,
+    both Portuguese, Swedish, Danish, Finnish, Polish, Czech and
+    Hungarian, show English ones in German, Japanese and Chinese, and
+    differ for Italian and Norwegian (`.` between rows) and Russian (`;`
+    between columns, `:` between rows), against those articles' own
+    text; those three were left as they were. Tests:
+    `turkish`, `no_two_functions_share_a_name_in_any_language`,
+    `every_function_name_is_taken_in_lower_case`,
+    `spill_and_getting_data_are_written_in_the_first_languages_as_microsoft_writes_them`,
+    `the_other_european_languages` (Czech), and
+    `turkish_names_complete_whichever_i_is_typed` in the app.
+  Left: the check against a localised Excel (German and French first);
+  the rest of Microsoft's Swedish, Danish, Norwegian and Finnish
+  reference, and all of it for the function names of the first seven
+  languages; the array separators of Italian, Norwegian and Russian,
+  where Microsoft's examples and zcel disagree.
 
 ### 0.2-D. Platform and distribution
 
@@ -2914,15 +2980,34 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   `up_and_down_move_a_lists_selection` and
   `a_button_that_opens_a_form_gives_the_focus_to_its_first_field` in
   `dialog.rs`; the three in `prompt.rs`; Format Cells' three.
-  Not done, and smaller than what is left: a focused control is not
-  scrolled into view (Edit Chart's body scrolls); the colour and style
+  Not done, and smaller than what is left: the colour and style
   swatches and the style galleries are still not controls; the tab
   strips still read as radio buttons; the Find, Link, Note and rule
   bars, the AutoFilter menu and the print preview are not dialogs and
   keep their own keys; a dialog opens with the focus on its first text
   field, or on the dialog when it has none, not on its first control;
-  Cancel comes before OK where it is drawn first; a field's text is not
-  selected when Tab enters it.
+  Cancel comes before OK where it is drawn first.
+  Review 2026-12-14 (branch `03c/dialog-keys-review`): Tab and Shift+Tab
+  into a text field select its text (`Workbook::focus_stop`), and a
+  control the keys reach in a body that scrolls is scrolled into view
+  (`dialog::scrolled`, used by Edit Chart's body). Fixed: a menu open
+  when an in-window question came took the keyboard back from it, and
+  Alt with a letter opened a menu under it (`menu.rs` now leaves the
+  keys to a question); the file watcher's reload question replaced a
+  question on screen, the save question on closing among them, which
+  then answered nothing and called the close off (it now waits); a
+  button a press took away (Delete in the Name Manager) left the focus
+  on nothing (it goes on to the next control, `Keys::successor`); a
+  screen reader's SetFocus on one of controls made alike (each Sort
+  level's Ascending) focused the first of them. Tests:
+  `the_menus_wait_while_a_question_is_asked`,
+  `a_file_changed_on_disk_waits_for_the_question_on_screen`,
+  `a_button_its_press_takes_away_passes_the_focus_on`,
+  `a_screen_reader_focuses_the_one_of_controls_made_alike_it_asks_for`,
+  `tab_into_a_field_selects_its_text_so_typing_replaces_it` and
+  `the_keys_scroll_the_body_to_the_control_they_reach`. The removed
+  test of Page Setup's Tab order is covered: the Margins page makes its
+  fields in the order it drew them, and a page not shown makes none.
   Left: listening. Ten minutes with Narrator on Windows (Ctrl+Win+Enter
   starts it), then the same with VoiceOver on a Mac (Cmd+F5), noting any
   step that is silent or wrong:
@@ -4237,7 +4322,13 @@ measurements behind it.
   served by a `gpui::AssetSource`, themed through the text colour since
   GPUI paints SVGs as masks; the licence goes in `LICENSE`, `SOURCE` and
   a README section. All files were parsed and drawn with the resvg 0.46
-  GPUI uses. No file is added yet. Left: piece R1 of that file.
+  GPUI uses. No file is added yet. Left: piece R1 of that file. Done
+  2026-12-14: piece R1. 241 unmodified Fluent files (the 228 and those
+  of the group icons) with `LICENSE` and `SOURCE`, 46 files zcel
+  composes or draws for the commands it runs, the asset source
+  (`crates/zcel/src/icons.rs`) and the README section are in. Left: the
+  icons of commands zcel lacks, each with the piece that adds its
+  command.
 - **S** ~~Materials. Find out whether gpui-pre can give a window the Mica
   backdrop on Windows 11, and draw into the title bar while keeping the
   system's caption buttons and snap layouts. Record the solid colours to
@@ -4279,13 +4370,31 @@ within a pixel at 100%, in light and dark.
   Review and View, with groups, large and small buttons, split buttons,
   galleries and dropdowns, each bound to the action the menu has now. It
   replaces the toolbar, and on Windows and Linux the in-window menu bar.
-  macOS keeps its menu bar as well.
+  macOS keeps its menu bar as well. In part 2026-12-14: pieces R1 to R4
+  of `docs/design-ribbon.md`, none of which draws anything yet. The
+  icons and their asset source; the small actions over dialogs zcel had
+  (Format Cells and Page Setup opened at a page, a sparkline's kind and
+  points); the ribbon as data (`crates/zcel/src/ribbon/`): 14 tabs with
+  every group and control of the mapping table bound to an action or a
+  menu, Excel's KeyTips, tooltips, and what each control shows for the
+  selection, read from `GridState`. Left: R5 (drawing it, the folded
+  group's popup, removing the toolbar and the in-window menu bar), R6
+  (the contextual tabs appearing), R7 (KeyTips), R8 (display modes), R9
+  (accessibility), and the File tab, which is F2's backstage.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
   has none to measure (its Ribbon Display Options offer Full-screen
   mode, Show tabs only and Always show Ribbon; `docs/design.md`, 3.4),
-  and principle 5 leaves out what Excel does not have.
+  and principle 5 leaves out what Excel does not have. In part
+  2026-12-14: piece R4, the fold engine (`crates/zcel/src/ribbon/fold.rs`),
+  a pure function from a tab and a width to each group's layout and
+  every control's rectangle, following the order measured from Excel
+  (`ribbon/steps.rs`). Tested against Excel's measurements: groups
+  within 4 px of Excel's widths (Sparkline's Style within 16), each of
+  152 steps within 30 px of the window width where Excel took it. Left:
+  the view that draws from it (R5), the scroll arrows when even the
+  folded groups do not fit, and collapsing to the tabs (R8).
 - **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,
@@ -4319,9 +4428,64 @@ colour, radius or font size of its own.
 Exit: a screenshot of a fixture workbook in zcel and one in Excel differ
 only where fonts differ.
 
-- **S** Headers, gridlines, the selection border and fill handle, the
-  copy outline and the freeze lines in Excel's colours and weights.
+- **S** ~~Headers, gridlines, the selection border and fill handle, the
+  copy outline and the freeze lines in Excel's colours and weights.~~
+  Done 2026-12-14, with the sizes under them. The grid is sized from the
+  book's default font as Excel sizes it, by rules read from Excel through
+  COM and kept in `crates/zcel/src/state/metrics.rs` with the measured
+  tables as tests: a column is counted in the font's widest digit at the
+  font's own size (64 px for Calibri or Aptos Narrow 11, where it was
+  68 to 73), a row is as tall as a line of the font (20 px, where it was
+  24; `max(em, ascent) + descent + 1`, exact against Excel for Calibri,
+  Cambria, Tahoma and Consolas from 6 to 72 points), points become
+  pixels at 96 to the inch (11 pt is 14.67 px, where it was 14), and a
+  height from a file is cut to whole pixels as Excel cuts it. Cells draw
+  in the book's default font, or the first installed of the fallbacks of
+  `docs/design.md` 5.2 (`workbook/styling.rs`, `Fonts`). The column
+  headers are a default row high and the row headers as wide as the
+  digits of the last row on screen (26 px, 33 from row 1000), both
+  following the font and the zoom, where they were 24 and 52. Gridlines,
+  header lines and the freeze line are one device pixel; the selection
+  has a border of two device pixels on and outside the gridlines around
+  the whole range (`workbook/panes.rs`, `outline_box`), the range's fill
+  over every cell but the active one with a device pixel left inside the
+  border (`workbook/plain.rs`, `shade_insets`), and a fill handle of
+  seven device pixels on its corner that takes a press within nine
+  logical pixels. Selected headers carry the selection's colour on their
+  edge. All in the grid's tokens. Tests: `state::metrics`,
+  `the_grid_is_sized_by_the_books_default_font`,
+  `row_headers_widen_as_longer_row_numbers_scroll_into_view`,
+  `the_corpus_keeps_the_widths_and_heights_of_its_files` (22 columns and
+  2 rows of the corpus against the pixels Excel showed),
+  `the_selections_border_lies_on_and_outside_the_bounding_gridlines`,
+  `a_selected_range_is_shaded_but_for_its_active_cell`. Decisions made
+  on the way, each reversible: new books stay Calibri 11 in the model
+  (same digit and line as Aptos Narrow, and drawn in Aptos Narrow only
+  when the file names it); zoom multiplies the 100% sizes and does not
+  redo Excel's rounding at the zoomed size; the fill handle is seven
+  device pixels with its white edge counted in; a dashed outline (copy,
+  pointing, fill target) lies where the selection's border does, over a
+  line of the sheet's colour so its gaps show. Left: Excel's widths at
+  scales other than 100% (its digit is rounded in device pixels, so its
+  default column is 68.6 logical px at 175%; zcel keeps 64, decision 12
+  of the design); the pixel or two Excel's hinted fonts differ by (Arial
+  above 32 pt, Aptos Narrow above 22 pt, Times New Roman, Segoe UI); the
+  extra pixel Excel gives a row whose font is not the book's default; a
+  sheet's own default column width (`defaultColWidth`, `baseColWidth`),
+  which zcel does not read; the copy outline does not move, and Excel's
+  was not measured; nothing was measured on a 96 dpi screen.
 - **S** Scroll bars, the sheet-tab scroll buttons and the split handles.
+  Scroll bars done 2026-12-14 as `docs/design.md` 3.9 has them: 17 px
+  bars beside the cells (they lay over them, 11 px), a rounded track and
+  an 8 px thumb, and an arrow button at each end that scrolls one line;
+  named for screen readers (`Workbook::scroll_bar` in
+  `crates/zcel/src/workbook.rs`; test
+  `a_scroll_bars_lane_is_what_its_arrow_buttons_leave`). Left: the
+  horizontal bar lies under the cells and not in the sheet-tab bar,
+  which is being rebuilt: that bar can place
+  `scroll_bar(Axis::Cols, (x, width), cx)` and remove
+  `H_SCROLL_UNDER_CELLS`; an arrow button does not repeat while held;
+  the sheet-tab scroll buttons and the split handles.
 - **S** Filter buttons, validation dropdowns, note and comment marks,
   spill borders and the reference colours of an edited formula.
 

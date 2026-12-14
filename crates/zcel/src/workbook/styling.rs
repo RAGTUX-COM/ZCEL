@@ -3,27 +3,143 @@
 
 use gpui::{
     AnyElement, Context, Div, FontStyle, FontWeight, KeyBinding, Menu, MenuItem, PathBuilder, Rgba,
-    Styled, UnderlineStyle, Window, actions, canvas, div, point, prelude::*, px, rgb,
+    SharedString, Styled, UnderlineStyle, Window, actions, canvas, div, point, prelude::*, px, rgb,
 };
 use zcel_core::{
     Border, CellRef, CellStyle, CellValue, Color, DefaultFont, FontFamily, FontSize, HAlign, Side,
     Underline, VAlign,
 };
 
-use super::{CELL_PAD, CONTEXT, HEADER_W, LINE_H, Workbook, colors, primary, tokens};
-use crate::state::{DEFAULT_FONT_POINTS, FontToggle, ROW_CHROME};
+use super::{CELL_PAD, CONTEXT, Workbook, colors, primary, tokens};
+use crate::state::metrics::{self, FontMetrics};
+use crate::state::{DEFAULT_FONT_POINTS, FontToggle};
 
-/// The grid's font size in pixels (`text_sm`), which draws text of
-/// [`DEFAULT_FONT_POINTS`] at 100% zoom.
-pub(super) const FONT_SIZE: f32 = 14.;
+/// The families a cell's text is drawn in when the one it names is not
+/// installed, first installed first (`docs/design.md`, 5.2): Calibri and
+/// Carlito have Aptos Narrow's digit width and line height, so sheets
+/// keep their sizes in them; the Arial-class fonts are the last resort.
+const FALLBACK_FAMILIES: [&str; 8] = [
+    "Aptos Narrow",
+    "Calibri",
+    "Carlito",
+    "Arial Narrow",
+    "Liberation Sans Narrow",
+    "Helvetica Neue",
+    "Arial",
+    "Liberation Sans",
+];
+
+/// What the frame being drawn knows of fonts: the families installed,
+/// the family each named one is drawn in, and their metrics. Found once
+/// per family; a book names a handful, so a cell's lookup is a short
+/// scan.
+#[derive(Default)]
+struct Fonts {
+    system: Option<std::sync::Arc<gpui::TextSystem>>,
+    /// Installed families, in lower case, once a window has listed them
+    /// (`listed`); until then every family draws as named.
+    installed: std::collections::HashSet<String>,
+    listed: bool,
+    known: Vec<(FontFamily, SharedString, FontMetrics)>,
+}
+
+impl Fonts {
+    fn has(&self, family: &str) -> bool {
+        self.installed.contains(&family.to_lowercase())
+    }
+
+    /// The family text that names `family` is drawn in, and its metrics.
+    fn font(&mut self, family: FontFamily) -> &(FontFamily, SharedString, FontMetrics) {
+        if let Some(at) = self.known.iter().position(|known| known.0 == family) {
+            return &self.known[at];
+        }
+        let shown = self.pick(family);
+        let metrics = self.measure(&shown);
+        self.known.push((family, shown, metrics));
+        &self.known[self.known.len() - 1]
+    }
+
+    /// The family text that names `family` is drawn in.
+    fn shown(&mut self, family: FontFamily) -> SharedString {
+        self.font(family).1.clone()
+    }
+
+    /// The metrics of the font `family` is drawn in.
+    fn metrics(&mut self, family: FontFamily) -> FontMetrics {
+        self.font(family).2
+    }
+
+    fn pick(&self, family: FontFamily) -> SharedString {
+        let name = family.name();
+        if !self.listed || self.has(name) {
+            name.to_owned().into()
+        } else {
+            FALLBACK_FAMILIES
+                .into_iter()
+                .find(|f| self.has(f))
+                .unwrap_or(name)
+                .to_owned()
+                .into()
+        }
+    }
+
+    /// The metrics of the family `shown`: Calibri's until a window has
+    /// given the text system.
+    fn measure(&self, shown: &SharedString) -> FontMetrics {
+        let Some(system) = &self.system else {
+            return FontMetrics::CALIBRI;
+        };
+        // Measured at a large size, as shares of the em.
+        let em = px(1000.);
+        let id = system.resolve_font(&gpui::font(shown.clone()));
+        let share = |v: gpui::Pixels| f32::from(v).abs() / 1000.;
+        let digit = ('0'..='9')
+            .filter_map(|c| system.advance(id, em, c).ok())
+            .map(|advance| share(advance.width))
+            .fold(0., f32::max);
+        FontMetrics {
+            ascent: share(system.ascent(id, em)),
+            descent: share(system.descent(id, em)),
+            digit: if digit > 0. {
+                digit
+            } else {
+                FontMetrics::CALIBRI.digit
+            },
+        }
+    }
+}
 
 thread_local! {
-    /// The zoom the cells are drawn at this frame; see [`set_zoom`].
+    /// The zoom the cells are drawn at this frame; see [`set_frame`].
     static ZOOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
-    /// The family and size text without its own is drawn in this frame;
-    /// see [`set_book_font`].
-    static BOOK_FONT: std::cell::Cell<(Option<FontFamily>, f32)> =
-        const { std::cell::Cell::new((None, DEFAULT_FONT_POINTS)) };
+    /// One device pixel in logical pixels this frame.
+    static HAIRLINE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.) };
+    /// The family and size text without its own is drawn in this frame.
+    static BOOK_FONT: std::cell::Cell<Option<(FontFamily, f32)>> =
+        const { std::cell::Cell::new(None) };
+    static FONTS: std::cell::RefCell<Fonts> = std::cell::RefCell::default();
+}
+
+/// Tells the cells' drawing what the frame being drawn is drawn with: the
+/// zoom, the window's scale, the book's default font and the system's
+/// fonts.
+pub(super) fn set_frame(zoom: f32, font: DefaultFont, window: &Window, cx: &gpui::App) {
+    set_zoom(zoom);
+    HAIRLINE.with(|h| h.set(f32::from(tokens::stroke_hairline(window))));
+    set_book_font(font);
+    FONTS.with_borrow_mut(|fonts| {
+        if fonts.system.is_none() {
+            let system = cx.text_system().clone();
+            fonts.installed = system
+                .all_font_names()
+                .into_iter()
+                .map(|name| name.to_lowercase())
+                .collect();
+            fonts.system = Some(system);
+            fonts.listed = true;
+            fonts.known.clear();
+        }
+    });
 }
 
 /// Makes `zoom` the factor cell fonts draw at, for the frame being drawn.
@@ -35,30 +151,57 @@ fn zoom() -> f32 {
     ZOOM.with(std::cell::Cell::get)
 }
 
+/// One device pixel, in logical pixels: the thickness of gridlines and
+/// of the lines of the headers, which Excel does not scale.
+pub(super) fn hairline() -> f32 {
+    HAIRLINE.with(std::cell::Cell::get)
+}
+
+/// `value` logical pixels moved to the nearest device pixel, so that a
+/// hairline drawn there is sharp.
+pub(super) fn snap(value: f32) -> f32 {
+    let hairline = hairline();
+    (value / hairline).round() * hairline
+}
+
 /// Makes the book's default font what cells without a family or size of
-/// their own draw in, for the frame being drawn. Calibri, new books'
-/// family, is drawn in the grid's own font, as cells always were.
+/// their own draw in, for the frame being drawn.
 pub(super) fn set_book_font(font: DefaultFont) {
-    let family = (font.family != DefaultFont::calibri().family).then_some(font.family);
-    BOOK_FONT.with(|f| f.set((family, font.size.points())));
+    BOOK_FONT.with(|f| f.set(Some((font.family, font.size.points()))));
+}
+
+fn book_font() -> (FontFamily, f32) {
+    BOOK_FONT
+        .with(std::cell::Cell::get)
+        .unwrap_or_else(|| (DefaultFont::calibri().family, DEFAULT_FONT_POINTS))
 }
 
 /// The size in points of text whose style has none.
 pub(super) fn default_points() -> f32 {
-    BOOK_FONT.with(std::cell::Cell::get).1
+    book_font().1
 }
 
-/// The family a cell's text draws in, when not the grid's own font.
-fn shown_family(style: &CellStyle) -> Option<FontFamily> {
-    style
-        .font_family
-        .or_else(|| BOOK_FONT.with(std::cell::Cell::get).0)
+/// The family a cell's style names, or the book's default.
+fn named_family(style: &CellStyle) -> FontFamily {
+    style.font_family.unwrap_or_else(|| book_font().0)
 }
 
-/// Whether a cell's text draws at a size other than the grid's own.
-pub(super) fn own_size(style: &CellStyle) -> bool {
-    style.font_size.is_some() || default_points() != DEFAULT_FONT_POINTS
+/// The family a cell's text draws in: the one its style names, or the
+/// book's default, or the first installed of [`FALLBACK_FAMILIES`] when
+/// that one is not installed.
+pub(super) fn shown_family(style: &CellStyle) -> SharedString {
+    FONTS.with_borrow_mut(|fonts| fonts.shown(named_family(style)))
 }
+
+/// The metrics of the font the book's default font is drawn in, which
+/// the grid's columns and rows are sized by.
+pub(super) fn book_font_metrics() -> FontMetrics {
+    FONTS.with_borrow_mut(|fonts| fonts.metrics(book_font().0))
+}
+
+/// The pixel of a cell's right edge that its gridline takes, which text
+/// keeps clear of besides the padding.
+const GRIDLINE: f32 = 1.;
 /// Shrink-to-fit never goes below this font size.
 const MIN_FONT_SIZE: f32 = 6.;
 /// Pixels per step of indent.
@@ -323,37 +466,34 @@ pub(super) fn color(c: Color) -> Rgba {
     rgb(c.to_rgb())
 }
 
-/// The size a cell's text draws at, in pixels: the grid's font size
-/// scaled by the cell's own point size, if it has one.
+/// The size a cell's text draws at, in pixels: its points at 96 to the
+/// inch, as Excel converts them (11 points are 14.67 pixels), times the
+/// zoom.
 pub(super) fn font_px(style: &CellStyle) -> f32 {
     let points = style
         .font_size
         .map_or_else(default_points, FontSize::points);
-    FONT_SIZE * points / DEFAULT_FONT_POINTS * zoom()
+    metrics::points_to_px(points) * zoom()
 }
 
-/// The height of a line of a cell's text, in pixels.
+/// The height of a line of a cell's text, in pixels: the height Excel
+/// gives a row of its font (see [`metrics::row_px`]), so that a line of
+/// the default font fills a default row and wrapped text takes a row's
+/// height for each line.
 pub(super) fn line_px(style: &CellStyle) -> f32 {
-    LINE_H * font_px(style) / FONT_SIZE
-}
-
-/// The size a cell's text draws at, at 100% zoom: for the toolbar and
-/// dialogs, which do not zoom.
-#[allow(dead_code)]
-pub(super) fn natural_font_px(style: &CellStyle) -> f32 {
-    font_px(style) / zoom()
+    let points = style
+        .font_size
+        .map_or_else(default_points, FontSize::points);
+    let font = FONTS.with_borrow_mut(|fonts| fonts.metrics(named_family(style)));
+    metrics::row_px(font, points, metrics::PX_PER_POINT) * zoom()
 }
 
 /// `el` with its text drawn in a cell's font and colour.
 pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
-    if let Some(family) = shown_family(style) {
-        el = el.font_family(family.name());
-    }
-    if own_size(style) {
-        el = el
-            .text_size(px(font_px(style)))
-            .line_height(px(line_px(style)));
-    }
+    el = el
+        .font_family(shown_family(style))
+        .text_size(px(font_px(style)))
+        .line_height(px(line_px(style)));
     if style.bold {
         el = el.font_weight(FontWeight::BOLD);
     }
@@ -405,9 +545,7 @@ pub(super) fn contrast_text(fill: Color) -> Rgba {
 /// as `style` says.
 fn text_style(window: &Window, style: &CellStyle) -> gpui::TextStyle {
     let mut text_style = window.text_style();
-    if let Some(family) = shown_family(style) {
-        text_style.font_family = family.name().into();
-    }
+    text_style.font_family = shown_family(style);
     text_style.font_size = px(font_px(style)).into();
     text_style.line_height = px(line_px(style)).into();
     if style.bold {
@@ -510,26 +648,30 @@ pub(super) fn aligned(el: Div, style: &CellStyle, value: &CellValue) -> Div {
     // middle: lines are not spread to both edges yet.
     let el = match (style.h_align, value) {
         (HAlign::Left | HAlign::Justify, _) | (HAlign::General, CellValue::Text(_)) => {
-            el.pl(px(CELL_PAD + indent)).pr(px(CELL_PAD))
+            el.pl(px(CELL_PAD + indent)).pr(px(CELL_PAD + GRIDLINE))
         }
         (HAlign::Center | HAlign::Distributed, _)
-        | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => {
-            el.justify_center().px(px(CELL_PAD))
-        }
-        (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => {
-            el.justify_end().pl(px(CELL_PAD)).pr(px(CELL_PAD + indent))
-        }
+        | (HAlign::General, CellValue::Bool(_) | CellValue::Error(_)) => el
+            .justify_center()
+            .pl(px(CELL_PAD))
+            .pr(px(CELL_PAD + GRIDLINE)),
+        (HAlign::Right, _) | (HAlign::General, CellValue::Number(_)) => el
+            .justify_end()
+            .pl(px(CELL_PAD))
+            .pr(px(CELL_PAD + GRIDLINE + indent)),
     };
     v_aligned(el, style)
 }
 
-/// A flex row's items placed from top to bottom as `style` says, with the
-/// cell's padding.
+/// A flex row's items placed from top to bottom as `style` says. A line
+/// of text is as tall as Excel's row of its font, the pixel of the
+/// gridline included, so text at the bottom sits on the cell's bottom
+/// edge and a line of the default font fills a default row.
 pub(super) fn v_aligned(el: Div, style: &CellStyle) -> Div {
     match style.v_align {
-        VAlign::Top => el.items_start().pt(px(ROW_CHROME / 2.)),
+        VAlign::Top => el.items_start(),
         VAlign::Center => el.items_center(),
-        VAlign::Bottom => el.items_end().pb(px(ROW_CHROME / 2.)),
+        VAlign::Bottom => el.items_end(),
     }
 }
 
@@ -545,8 +687,8 @@ pub(super) fn indent_px(style: &CellStyle) -> f32 {
 pub(super) fn text_x(style: &CellStyle, cell_width: f32, text_width: f32) -> f32 {
     match style.h_align {
         HAlign::General | HAlign::Left | HAlign::Justify => CELL_PAD + indent_px(style),
-        HAlign::Center | HAlign::Distributed => (cell_width - text_width) / 2.,
-        HAlign::Right => cell_width - CELL_PAD - indent_px(style) - text_width,
+        HAlign::Center | HAlign::Distributed => (cell_width - GRIDLINE - text_width) / 2.,
+        HAlign::Right => cell_width - GRIDLINE - CELL_PAD - indent_px(style) - text_width,
     }
 }
 
@@ -586,7 +728,7 @@ impl Workbook {
             if borders.is_empty() {
                 continue;
             }
-            let x = HEADER_W + self.state.col_offset(col);
+            let x = self.state.header_width() + self.state.col_offset(col);
             let w = self.state.col_width(col);
             if let Some(d) = borders.diagonal {
                 let (t, line) = (
@@ -666,19 +808,122 @@ mod tests {
         };
         set_zoom(1.);
         set_book_font(DefaultFont::calibri());
-        assert_eq!(shown_family(&plain), None, "Calibri books draw as ever");
-        assert!(!own_size(&plain));
-        assert_eq!(font_px(&plain), FONT_SIZE);
+        assert_eq!(shown_family(&plain), "Calibri");
+        // 11 points are 14.67 pixels at 96 to the inch, and a line of
+        // them is Excel's 20-pixel row.
+        assert_eq!(font_px(&plain), metrics::points_to_px(11.));
+        assert!((font_px(&plain) - 14.667).abs() < 1e-3);
+        assert_eq!(line_px(&plain), 20.);
         set_book_font(DefaultFont {
             family: FontFamily::named("Arial"),
             size: FontSize::from_points(10.),
             row_points: 12.75,
         });
-        assert_eq!(shown_family(&plain), Some(FontFamily::named("Arial")));
-        assert!(own_size(&plain));
-        assert_eq!(font_px(&plain), FONT_SIZE * 10. / 11.);
-        assert_eq!(shown_family(&own), own.font_family, "a cell's own wins");
-        assert_eq!(font_px(&own), FONT_SIZE * 2.);
+        assert_eq!(shown_family(&plain), "Arial");
+        assert_eq!(font_px(&plain), metrics::points_to_px(10.));
+        assert_eq!(shown_family(&own), "Courier New", "a cell's own wins");
+        assert_eq!(font_px(&own), metrics::points_to_px(22.));
+        set_zoom(2.);
+        assert_eq!(font_px(&own), 2. * metrics::points_to_px(22.));
+        set_zoom(1.);
         set_book_font(DefaultFont::calibri());
+    }
+
+    /// The columns and rows of the corpus that have a size of their own
+    /// in their file, as Excel showed them on a screen at 175 %, in that
+    /// screen's pixels: file, sheet, column or row from 1, pixels. Read
+    /// from Excel through `Range.Width` and `Range.Height`. The pivot
+    /// table's sheet is left out: Excel fits its columns anew on opening.
+    const CORPUS_COLUMNS: [(&str, &str, u32, f32); 22] = [
+        ("corpus/conditional.xlsx", "CF", 4, 165.),
+        ("corpus/dates-1904.xlsx", "Dates1904", 1, 217.),
+        ("corpus/dates-1904.xlsx", "Dates1904", 2, 269.),
+        ("corpus/formulas.xlsx", "Calc", 1, 243.),
+        ("corpus/formulas.xlsx", "Calc", 2, 295.),
+        ("corpus/functions1.xlsx", "Fn", 4, 529.),
+        ("corpus/functions2.xlsx", "Shape", 6, 529.),
+        ("corpus/functions3.xlsx", "Agg", 7, 581.),
+        ("corpus/functions4.xlsx", "Db", 11, 789.),
+        ("corpus/functions5.xlsx", "Dist", 4, 789.),
+        ("corpus/functions6.xlsx", "Info", 3, 269.),
+        ("corpus/functions6.xlsx", "Info", 5, 919.),
+        ("corpus/references.xlsx", "Refs", 4, 399.),
+        ("corpus/semantics.xlsx", "Semantics", 4, 477.),
+        ("corpus/styles.xlsx", "Styles", 1, 269.),
+        ("corpus/styles.xlsx", "Styles", 2, 399.),
+        ("corpus/styles.xlsx", "Styles", 4, 61.),
+        ("corpus/validation.xlsx", "Validation", 1, 295.),
+        ("corpus/values.xlsx", "Values", 1, 243.),
+        ("corpus/values.xlsx", "Values", 2, 295.),
+        ("excel-made.xlsx", "Budget", 1, 362.),
+        ("excel-validation.xlsx", "Budget", 1, 362.),
+    ];
+    const CORPUS_ROWS: [(&str, &str, u32, f32); 2] = [
+        ("corpus/styles.xlsx", "Styles", 18, 92.),
+        ("corpus/styles.xlsx", "Styles", 32, 70.),
+    ];
+
+    /// The corpus keeps the widths and heights its files give: each
+    /// becomes the pixels Excel showed for it, by the rules of
+    /// `state/metrics.rs` on the screen Excel was measured on, where the
+    /// digit of Calibri 11 is 13 pixels and that of Aptos Narrow 12 is 14.
+    #[test]
+    fn the_corpus_keeps_the_widths_and_heights_of_its_files() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../zcel_io/tests/fixtures");
+        let open = |file: &str, sheet: &str| {
+            let book = zcel_io::load(&fixtures.join(file)).unwrap().book;
+            let sheet = book.sheet_by_name(sheet).unwrap();
+            (book, sheet)
+        };
+        for (file, sheet, col, px) in CORPUS_COLUMNS {
+            let (book, sheet) = open(file, sheet);
+            let font = book.default_font();
+            let digit = (FontMetrics::CALIBRI.digit * font.size.points() * 168. / 72.).round();
+            let stored = book
+                .col_width(sheet, col - 1)
+                .unwrap_or_else(|| panic!("{file}: column {col} has a width"));
+            assert_eq!(
+                metrics::stored_to_px(stored, digit),
+                px,
+                "{file}: column {col}, {stored} characters"
+            );
+        }
+        for (file, sheet, row, px) in CORPUS_ROWS {
+            let (book, sheet) = open(file, sheet);
+            let points = book.row_height(sheet, row - 1).unwrap().points;
+            assert_eq!(
+                metrics::cut(points * 168. / 72.),
+                px,
+                "{file}: row {row}, {points} points"
+            );
+        }
+    }
+
+    #[test]
+    fn a_family_that_is_not_installed_draws_in_the_first_fallback_that_is() {
+        // Before a window has listed the fonts, a family draws as named.
+        let mut fonts = Fonts::default();
+        assert_eq!(
+            fonts.shown(FontFamily::named("Aptos Narrow")),
+            "Aptos Narrow"
+        );
+        let pick = |names: &[&str], family: &str| {
+            let mut fonts = Fonts {
+                installed: names.iter().map(|n| n.to_lowercase()).collect(),
+                listed: true,
+                ..Fonts::default()
+            };
+            fonts.shown(FontFamily::named(family)).to_string()
+        };
+        assert_eq!(pick(&["Calibri", "Arial"], "Aptos Narrow"), "Calibri");
+        assert_eq!(
+            pick(&["Aptos Narrow", "Calibri"], "Aptos Narrow"),
+            "Aptos Narrow"
+        );
+        assert_eq!(pick(&["Carlito", "Liberation Sans"], "Calibri"), "Carlito");
+        assert_eq!(pick(&["Arial"], "Aptos Narrow"), "Arial");
+        assert_eq!(pick(&["Arial", "Georgia"], "Georgia"), "Georgia");
+        assert_eq!(pick(&[], "Aptos Narrow"), "Aptos Narrow");
     }
 }

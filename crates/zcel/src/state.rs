@@ -10,10 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
-    Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue,
-    DEFAULT_ROW_POINTS, Direction, Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS,
-    MAX_ROWS, NumberFormat, RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit,
-    StylePatch, TextBuffer,
+    Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, Direction,
+    Frozen, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
+    RemovedSheet, RichText, RowHeight, SheetError, SheetId, StyleEdit, StylePatch, TextBuffer,
 };
 
 mod find;
@@ -52,6 +51,7 @@ mod validation;
 pub use links::Followed;
 use links::LinkStep;
 mod drawings;
+pub mod metrics;
 mod notes;
 mod pivots;
 mod protection;
@@ -61,10 +61,12 @@ mod sparklines;
 mod tables;
 use drawings::DrawingStep;
 pub use drawings::{Handle, Rect};
+pub use metrics::FontMetrics;
 use notes::NoteStep;
 pub use notes::{complete_mention, mention_query};
 pub use pivots::PivotDesign;
 use pivots::PivotStep;
+pub use sparklines::SparklinePoint;
 use sparklines::SparklineStep;
 pub use tables::TableOption;
 mod clipboard;
@@ -86,26 +88,24 @@ use styling::FormatLayers;
 pub use styling::{DEFAULT_FONT_POINTS, FontToggle};
 
 /// Width of a column nobody has resized, in characters as files store
-/// them: the common spreadsheet default of 8.43 digits plus cell padding.
+/// them when a digit of the default font is 7 pixels wide: Excel's 8.43
+/// digits plus cell padding, which is 64 pixels.
 pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
-/// The padding included in a stored width, in digits: 5 pixels of a
-/// 7-pixel digit.
-const STORED_PADDING_CHARS: f32 = 5. / 7.;
-/// What a cell spends besides its text, in pixels: padding on both sides
-/// plus the gridline.
-pub const CELL_CHROME: f32 = 9.;
+/// What a cell spends besides its text, in pixels: two of padding on each
+/// side plus the gridline, as in Excel.
+pub const CELL_CHROME: f32 = 5.;
 /// Columns cannot be narrower than this.
 pub const MIN_COL_WIDTH: f32 = 8.;
-/// Height of a row nobody has resized, in pixels: what a [`DEFAULT_ROW_POINTS`]
-/// row takes at the grid's scale, a line of text plus padding.
-pub const DEFAULT_ROW_H: f32 = 24.;
+/// Height of a row nobody has resized, in pixels, in a book whose default
+/// font is Calibri 11 or a font with its metrics: Excel's 20, which is
+/// `DEFAULT_ROW_POINTS`. A row follows the default font's line height
+/// (see [`metrics::row_px`]).
+pub const DEFAULT_ROW_H: f32 = 20.;
 /// Rows cannot be shorter than this.
 pub const MIN_ROW_H: f32 = 2.;
 /// The zoom range, as a factor.
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 4.;
-/// What a cell spends on padding above and below wrapped text, in pixels.
-pub const ROW_CHROME: f32 = 4.;
 /// A width no line of text reaches, for measuring text that does not wrap.
 pub const UNWRAPPED_WIDTH: f32 = 1e6;
 
@@ -246,7 +246,7 @@ impl SizeStep {
 struct Fitted {
     /// The revision, resize count and digit width the heights were
     /// computed for.
-    key: (u64, u64, u32),
+    key: (u64, u64, u32, u32),
     rows: Vec<u32>,
     /// What each cell's text measured, to measure only what changed.
     measured: HashMap<CellRef, Measured>,
@@ -439,9 +439,16 @@ pub struct GridState {
     custom_lists: Vec<Vec<String>>,
     /// How much larger than their natural size the cells are drawn.
     zoom: f32,
-    /// Width of a digit in the grid's font, in pixels: converts column
-    /// widths, which files store in characters, to pixels.
+    /// Width of the widest digit of the book's default font, in whole
+    /// pixels at 100 %: converts column widths, which files store in
+    /// characters, to pixels.
     digit_width: f32,
+    /// Height of a row of the book's default font, in pixels at 100 %:
+    /// the height of the column headers.
+    font_row: f32,
+    /// How many digits the row headers have room for (see
+    /// [`GridState::fit_row_header`]).
+    header_digits: u32,
     /// A validation alert waiting for an answer, and circled cells.
     validating: validation::Validating,
     /// What conditional formats do to the cells drawn, until the sheet
@@ -535,6 +542,8 @@ impl GridState {
             custom_lists: zcel_core::fill::default_lists(),
             zoom: 1.,
             digit_width: 7.,
+            font_row: DEFAULT_ROW_H,
+            header_digits: 3,
             formula_locale: FormulaLocale::default(),
             validating: validation::Validating::default(),
             conditional: Default::default(),
@@ -1196,7 +1205,8 @@ impl GridState {
 
     // ---- Columns ---------------------------------------------------------
 
-    /// Tells the state how wide a digit is in the grid's font.
+    /// Tells the state how wide the widest digit of the book's default
+    /// font is, in whole pixels at 100 %.
     pub fn set_digit_width(&mut self, width: f32) {
         if width > 0. && width != self.digit_width {
             self.digit_width = width;
@@ -1204,16 +1214,63 @@ impl GridState {
         }
     }
 
-    /// Pixels for a stored width: as many of our digits as the file's width
-    /// holds, plus our own cell padding in place of the file's.
+    /// Tells the state the metrics of the font the book's default font
+    /// is drawn in. Columns are then counted in its digit and rows
+    /// nobody resized are as tall as a line of it, as Excel sizes them,
+    /// whatever height the screen the file was last saved on gave them.
+    /// Like fitting rows, this is how the sheet is shown and not a change
+    /// to the document.
+    pub fn set_font_metrics(&mut self, font: FontMetrics) {
+        let default = self.book.default_font();
+        let points = default.size.points();
+        self.set_digit_width(metrics::digit_px(font, points));
+        let row = metrics::row_px(font, points, metrics::PX_PER_POINT);
+        let natural = metrics::px_to_points(row);
+        if row != self.font_row || default.row_points != natural {
+            self.font_row = row;
+            self.book.set_default_font(zcel_core::DefaultFont {
+                row_points: natural,
+                ..default
+            });
+            self.resizes += 1;
+            self.origin = self.clamp_origin(self.origin);
+        }
+    }
+
+    /// Pixels for a stored width, by Excel's rule (see
+    /// [`metrics::stored_to_px`]).
     fn chars_to_pixels(&self, chars: f32) -> f32 {
-        (((chars - STORED_PADDING_CHARS) * self.digit_width + CELL_CHROME) * self.zoom)
+        (metrics::stored_to_px(chars, self.digit_width) * self.zoom)
             .round()
             .max(MIN_COL_WIDTH)
     }
 
     fn pixels_to_chars(&self, pixels: f32) -> f32 {
-        (pixels / self.zoom - CELL_CHROME) / self.digit_width + STORED_PADDING_CHARS
+        metrics::px_to_stored((pixels / self.zoom).round(), self.digit_width)
+    }
+
+    /// Height of the column headers, in pixels: a row of the book's
+    /// default font, as in Excel.
+    pub fn header_height(&self) -> f32 {
+        (self.font_row * self.zoom).round().max(MIN_ROW_H)
+    }
+
+    /// Width of the row headers, in pixels: room for three digits of the
+    /// default font, or for as many as the last row on screen has.
+    pub fn header_width(&self) -> f32 {
+        (metrics::header_px(self.header_digits, self.digit_width) * self.zoom).round()
+    }
+
+    /// Gives the row headers room for the number of the last row on
+    /// screen, in any pane, as Excel widens them while the sheet scrolls
+    /// down. Called once the cell area's height is known.
+    pub fn fit_row_header(&mut self) {
+        let shown = self.rows_on_screen(self.viewport_height).len() as u32;
+        let first = self
+            .split()
+            .map_or(self.origin.row, |s| s.rows[0].max(s.rows[1]));
+        let last = first.max(self.origin.row).saturating_add(shown);
+        self.header_digits = metrics::header_digits(last.min(MAX_ROWS));
     }
 
     /// How much larger than natural the cells are drawn: 1 is 100%.
@@ -1237,9 +1294,13 @@ impl GridState {
         self.set_zoom(self.zoom + 0.1 * steps as f32);
     }
 
-    /// Width of a column nobody has resized, in pixels.
+    /// Width of a column nobody has resized, in pixels: eight digits of
+    /// the default font and their padding, rounded up to a multiple of
+    /// eight pixels, as Excel makes a new sheet's columns.
     pub fn default_col_width(&self) -> f32 {
-        self.chars_to_pixels(DEFAULT_COL_CHARS)
+        (metrics::default_col_px(self.digit_width) * self.zoom)
+            .round()
+            .max(MIN_COL_WIDTH)
     }
 
     /// A column's width in pixels.
@@ -1375,16 +1436,16 @@ impl GridState {
 
     // ---- Rows ------------------------------------------------------------
 
-    /// Pixels for a height in points: the row's share of the default
-    /// height, which is [`DEFAULT_ROW_H`] for [`DEFAULT_ROW_POINTS`].
+    /// Pixels for a height in points: 96 to the inch, cut to whole
+    /// pixels as Excel cuts them (see [`metrics::height_px`]).
     fn points_to_pixels(&self, points: f32) -> f32 {
-        (points * DEFAULT_ROW_H / DEFAULT_ROW_POINTS * self.zoom)
+        (metrics::height_px(points) * self.zoom)
             .round()
             .max(MIN_ROW_H)
     }
 
     fn pixels_to_points(&self, pixels: f32) -> f32 {
-        pixels / self.zoom * DEFAULT_ROW_POINTS / DEFAULT_ROW_H
+        metrics::px_to_points(pixels / self.zoom)
     }
 
     /// Height of a row nobody has resized on the current sheet, in pixels.
@@ -1511,7 +1572,12 @@ impl GridState {
         mut measure: impl FnMut(&str, &CellStyle, f32) -> f32,
         mut rich: impl FnMut(&RichText, &CellStyle, Option<f32>) -> Option<f32>,
     ) {
-        let key = (self.revision, self.resizes, self.digit_width.to_bits());
+        let key = (
+            self.revision,
+            self.resizes,
+            self.digit_width.to_bits(),
+            self.font_row.to_bits(),
+        );
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
             return;
         }
@@ -2955,10 +3021,11 @@ mod tests {
         s.parse().unwrap()
     }
 
-    /// A digit width that makes default columns 96px, which keeps the
-    /// numbers in these tests round.
-    fn digit_for_96px_columns() -> f32 {
-        (96. - CELL_CHROME) / (DEFAULT_COL_CHARS - STORED_PADDING_CHARS)
+    /// A digit width that makes default columns 96px (eight digits of
+    /// 11 pixels and 7 of padding, rounded up to a multiple of eight),
+    /// which keeps the numbers in these tests round.
+    pub(super) fn digit_for_96px_columns() -> f32 {
+        11.
     }
 
     pub(super) fn state() -> GridState {
@@ -3468,7 +3535,7 @@ mod tests {
 
     #[test]
     fn row_heights_drive_vertical_scrolling_and_undo() {
-        let mut s = state(); // 10 default rows of 24px
+        let mut s = state(); // 10 default rows of 20px
         assert_eq!(s.visible_rows(), 10);
         assert_eq!(s.row_height(3), DEFAULT_ROW_H);
         let before = s.row_height_setting(1);
@@ -3477,21 +3544,22 @@ mod tests {
         assert_eq!(s.row_height(1), 120.);
         assert_eq!(
             s.row_height_setting(1),
-            Some(RowHeight::custom(75.)),
+            Some(RowHeight::custom(90.)),
             "stored in points"
         );
-        assert_eq!(s.visible_rows(), 6); // 24 + 120 + 4 * 24 = 240
-        assert_eq!(s.row_offset(2), 144.);
-        assert_eq!(s.row_span(0, 3), 168.);
-        assert_eq!(s.rows_on_screen(240.), (0..6).collect::<Vec<_>>());
-        assert_eq!(s.rows_on_screen(250.), (0..7).collect::<Vec<_>>());
+        assert_eq!(s.visible_rows(), 5); // 20 + 120 + 3 * 20 = 200
+        assert_eq!(s.row_offset(2), 140.);
+        assert_eq!(s.row_span(0, 3), 160.);
+        assert_eq!(s.rows_on_screen(220.), (0..6).collect::<Vec<_>>());
+        assert_eq!(s.rows_on_screen(230.), (0..7).collect::<Vec<_>>());
         s.select(at("A7"), false);
-        // Rows 2 to 7 are 240px: row 1 must scroll off to show row 7.
-        assert_eq!(s.origin(), at("A2"));
+        // Rows 2 to 7 are 220px of the 200: rows 1 and 2 must scroll off
+        // to show row 7.
+        assert_eq!(s.origin(), at("A3"));
         s.select(at("A1"), false);
         assert_eq!(s.origin(), at("A1"));
         s.scroll_by(1, 0);
-        assert_eq!(s.row_offset(0), -24.);
+        assert_eq!(s.row_offset(0), -20.);
         assert_eq!(s.row_offset(2), 120., "the tall row is above");
 
         // The resize is one undo step, and hidden rows take no space.
@@ -3501,7 +3569,7 @@ mod tests {
         assert_eq!(s.row_height(1), 120.);
         s.book.set_row_hidden(s.sheet(), 1, true);
         assert_eq!(s.shown_row_height(1), 0.);
-        assert_eq!(s.row_span(0, 3), 48.);
+        assert_eq!(s.row_span(0, 3), 40.);
         assert_eq!(s.visible_rows(), 10);
         s.book.set_row_hidden(s.sheet(), 1, false);
 
@@ -3516,7 +3584,7 @@ mod tests {
         s.fit_row_height(1, None);
         assert_eq!(s.row_height_setting(1), None);
         s.fit_row_height(1, Some(44.));
-        assert_eq!(s.row_height_setting(1), Some(RowHeight::fitted(27.5)));
+        assert_eq!(s.row_height_setting(1), Some(RowHeight::fitted(33.)));
         assert_eq!(s.row_height(1), 44.);
         s.undo();
         assert_eq!(s.row_height_setting(1), None);
@@ -3525,8 +3593,8 @@ mod tests {
         assert_eq!(s.origin().row, MAX_ROWS - 10);
         // A sheet default applies to rows without a height of their own.
         s.book.set_default_row_height(s.sheet(), Some(30.));
-        assert_eq!(s.default_row_height(), 48.);
-        assert_eq!(s.row_height(5), 48.);
+        assert_eq!(s.default_row_height(), 40.);
+        assert_eq!(s.row_height(5), 40.);
         assert_eq!(s.visible_rows(), 5);
     }
 
@@ -3633,12 +3701,13 @@ mod tests {
                 1.
             }
         };
-        let measure = |text: &str, _: &CellStyle, _: f32| lines(text) * 20. + ROW_CHROME;
+        // A row is as tall as its lines, with nothing over, as in Excel.
+        let measure = |text: &str, _: &CellStyle, _: f32| lines(text) * 20.;
         let (revision, depth) = (s.revision(), s.undo.len());
         s.fit_wrapped_rows(measure);
-        assert_eq!(s.row_height(0), 44.);
-        assert_eq!(s.row_height(1), 64.);
-        assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(27.5)));
+        assert_eq!(s.row_height(0), 40.);
+        assert_eq!(s.row_height(1), 60.);
+        assert_eq!(s.row_height_setting(0), Some(RowHeight::fitted(30.)));
         assert_eq!(s.revision(), revision, "fitting is not a change");
         assert_eq!(s.undo.len(), depth, "nor an undo step");
 
@@ -3651,7 +3720,7 @@ mod tests {
         });
         s.fit_wrapped_rows(measure);
         assert_eq!(s.row_height(1), DEFAULT_ROW_H);
-        assert_eq!(s.row_height(0), 44.);
+        assert_eq!(s.row_height(0), 40.);
         let before = s.row_height_setting(0);
         s.set_row_height(0, 30.);
         s.record_row_resize(0, before);
@@ -3659,7 +3728,69 @@ mod tests {
         assert_eq!(s.row_height(0), 30., "custom heights are kept");
         s.undo();
         s.fit_wrapped_rows(measure);
-        assert_eq!(s.row_height(0), 44.);
+        assert_eq!(s.row_height(0), 40.);
+    }
+
+    #[test]
+    fn the_grid_is_sized_by_the_books_default_font() {
+        use zcel_core::{DefaultFont, FontFamily, FontSize};
+        let mut s = GridState::new(Book::new());
+        // Calibri 11, Excel's default before Aptos Narrow and as wide and
+        // as tall: 64 by 20 pixel cells under 20 pixel headers, beside
+        // row headers of three digits.
+        let (revision, depth) = (s.revision(), s.undo.len());
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        assert_eq!(s.default_col_width(), 64.);
+        assert_eq!(s.default_row_height(), 20.);
+        assert_eq!((s.header_width(), s.header_height()), (26., 20.));
+        assert_eq!(s.revision(), revision, "sizing is not a change");
+        assert_eq!(s.undo.len(), depth, "nor an undo step");
+        // Zoomed, cells and headers grow together.
+        s.set_zoom(2.);
+        assert_eq!((s.default_col_width(), s.default_row_height()), (128., 40.));
+        assert_eq!((s.header_width(), s.header_height()), (52., 40.));
+        s.set_zoom(1.);
+
+        // A book in Calibri 16 has rows of 21 points and columns of
+        // eight 11-pixel digits, as Excel gives it, whatever row height
+        // the file was saved with on another screen.
+        s.book.set_default_font(DefaultFont {
+            family: FontFamily::named("Calibri"),
+            size: FontSize::from_points(16.),
+            row_points: 20.4,
+        });
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        assert_eq!(s.book.default_font().row_points, 21.);
+        assert_eq!(s.default_row_height(), 28.);
+        assert_eq!(s.default_col_width(), 96.);
+        assert_eq!((s.header_width(), s.header_height()), (40., 28.));
+        // A row someone gave a height keeps it.
+        s.set_row_height(2, 30.);
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        assert_eq!(s.row_height(2), 30.);
+    }
+
+    #[test]
+    fn row_headers_widen_as_longer_row_numbers_scroll_into_view() {
+        let mut s = GridState::new(Book::new());
+        s.set_font_metrics(FontMetrics::CALIBRI);
+        s.set_viewport(10. * DEFAULT_ROW_H, 5. * 64.);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 26.);
+        // Rows 990 to 999 on screen: still three digits.
+        s.scroll_by(989, 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 26.);
+        // Row 1000 comes into view: four.
+        s.scroll_by(1, 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 33.);
+        s.scroll_by(i64::from(MAX_ROWS), 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 54., "seven digits for row 1048576");
+        s.scroll_by(-i64::from(MAX_ROWS), 0);
+        s.fit_row_header();
+        assert_eq!(s.header_width(), 26.);
     }
 
     #[test]
@@ -3668,13 +3799,16 @@ mod tests {
         let digit = digit_for_96px_columns();
         s.set_col_width(0, 210.);
         let chars = s.book.col_width(s.sheet(), 0).unwrap();
-        // 201px of text room is 201 / digit digits, plus the stored padding.
-        assert!((chars - (201. / digit + STORED_PADDING_CHARS)).abs() < 1e-4);
+        // A width is stored as Excel stores it: its pixels in digits of
+        // the default font, cut to a 256th of one.
+        assert_eq!(chars, (210. / digit * 256.).trunc() / 256.);
+        assert_eq!(s.col_width(0), 210., "and comes back as it was set");
         // With a font twice as wide, the same columns hold the same number
-        // of digits, so their text room doubles while padding stays.
+        // of digits and are twice as wide; the default column is eight
+        // digits and their padding, rounded up to eight pixels.
         s.set_digit_width(2. * digit);
-        assert_eq!(s.col_width(0), 2. * 201. + CELL_CHROME);
-        assert_eq!(s.default_col_width(), 2. * 87. + CELL_CHROME);
+        assert_eq!(s.col_width(0), 420.);
+        assert_eq!(s.default_col_width(), 192.);
     }
 
     #[test]

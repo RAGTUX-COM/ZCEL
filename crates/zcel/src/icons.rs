@@ -1324,8 +1324,9 @@ fn parse(set: Set, name: &str, path: &str) -> Option<(u32, bool)> {
 /// `size` pixels wide: the file of that size, else of the nearest size
 /// there is (the larger of two as near), since not every icon comes in
 /// every size. `filled` asks for the filled variant, which a toggle shows
-/// while it is on; the regular one is given where there is no filled file
-/// of the size chosen. `None` when no file has the name.
+/// while it is on; the other variant is given where the size chosen has
+/// only one (a colour bar comes filled alone). `None` when no file has
+/// the name.
 #[allow(dead_code)]
 pub fn file(set: Set, name: &str, size: u32, filled: bool) -> Option<&'static str> {
     let start = FILES.partition_point(|(p, _)| *p < set.prefix());
@@ -1336,7 +1337,6 @@ pub fn file(set: Set, name: &str, size: u32, filled: bool) -> Option<&'static st
             .filter_map(|(p, _)| parse(set, name, p).map(|(s, f)| (*p, s, f)))
     };
     let nearest = of_icon()
-        .filter(|(_, _, f)| !f)
         .map(|(_, s, _)| s)
         .min_by_key(|s| (s.abs_diff(size), std::cmp::Reverse(*s)))?;
     of_icon()
@@ -1500,7 +1500,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{path} does not draw: {e}"));
             let pixels = image.as_bytes(0).unwrap();
             assert!(
-                pixels.chunks_exact(4).any(|p| p[3] > 0),
+                pixels.iter().skip(3).step_by(4).any(|alpha| *alpha > 0),
                 "{path} draws nothing"
             );
         }

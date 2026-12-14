@@ -288,13 +288,12 @@ impl Workbook {
             div()
                 .flex()
                 .gap_2()
-                .child(dialog::button("Cancel", cx, Self::close_sort_dialog))
-                .child(dialog::button("OK", cx, Self::apply_sort_dialog)),
+                .child(dialog::default_button("OK", cx, Self::apply_sort_dialog))
+                .child(dialog::button("Cancel", cx, Self::close_sort_dialog)),
         );
         let panel = dialog::panel("Sort", DIALOG_W, self.bar_height() + 24., window, cx)
             .key_context(DIALOG_CONTEXT)
             .track_focus(&self.sort_ui.focus)
-            .child(dialog::title("Sort"))
             .child(
                 div()
                     .mt_1()

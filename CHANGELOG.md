@@ -99,9 +99,11 @@ ordinary code changes meet the optimised build before a tag.
   once; the arrow keys move the choice within a set and the selection
   in a list; Space presses the focused button, ticks a checkbox or
   chooses a radio button; Enter presses a focused button and otherwise
-  the dialog's default; Escape cancels. The focused control shows a
-  ring, and a screen reader is told it has the focus. Before, Tab moved
-  only between text fields.
+  the dialog's default; Escape cancels. Tab into a text field selects
+  its text, as in Excel, so typing replaces it, and a control Tab
+  reaches in a body that scrolls (Edit Chart's) is scrolled into view.
+  The focused control shows a ring, and a screen reader is told it has
+  the focus. Before, Tab moved only between text fields.
 - Pivot tables: a filter can let several items through (Select multiple
   items in the PivotTable Fields dialog), shown as "(Multiple Items)".
   Value Field Settings shows a value field as any of Excel's fifteen "Show
@@ -170,6 +172,20 @@ ordinary code changes meet the optimised build before a tag.
   language, `#SPILL!`, `#CALC!` and `#GETTING_DATA` among them where
   those give them. Cells now show error values in the formula language
   in every language that has them (`#NV` in German), as Excel does.
+- Formulas in Turkish: Formulas > Formula Language lists Turkish, and a
+  Turkish system picks it. Function names (`EĞER`, `DÜŞEYARA`,
+  `BAĞ_DEĞ_SAY`), `DOĞRU`/`YANLIŞ`, error values (`#DEĞER!`, `#YOK`,
+  `#TAŞMA!`), decimal commas, `;` between arguments, and array constants
+  with `;` between columns and `\` between rows, as Microsoft's Turkish
+  reference writes them. Names typed with either Turkish i are taken:
+  `indis` is `İNDİS`, in typing and in completion.
+- `#SPILL!` and `#GETTING_DATA` are written in German, French, Spanish,
+  Italian, Dutch and Portuguese as Microsoft's reference in each language
+  gives them (`#ÜBERLAUF!`, `#PROPAGATION!`, `#DESBORDAMIENTO!`, …), and
+  `#CALC!` in Dutch; Brazilian Portuguese has its own `#DESPEJAR!`.
+- Czech function names come from all of Microsoft's Czech function
+  reference, not only the part read before: 146 functions have a Czech
+  name instead of 115 (`ZLEVA`, `NEBO`, `SOUČIN`, …).
 - Charts draw their data labels, trendlines (with their equation and R²),
   error bars and secondary value axes, on screen and in print, as Excel
   places and computes them.
@@ -434,6 +450,27 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The grid has Excel's sizes. A column is counted in the widest digit of
+  the workbook's default font at its own size and a row is as tall as a
+  line of that font, so a new sheet has cells of 64 by 20 pixels (they
+  were about 70 by 24), a workbook in another default font has the rows
+  and columns Excel gives it, and a width or height from a file shows
+  at the pixels Excel shows it at. Text is drawn at its size in points
+  (11 points are 14.67 pixels, not 14) two pixels from the cell's edge,
+  in the workbook's default font, or in Calibri, Carlito or an Arial
+  when that font is not installed. The column headers are a row high and
+  the row headers as wide as the row numbers on screen need. The Row
+  Height and Column Width dialogs count in the workbook's font.
+- The selection is drawn as Excel draws it: a border around the whole
+  selected range, on and just outside its gridlines, a grey fill over
+  the selected cells but the active one, and the fill handle on the
+  border's corner, easier to take hold of than it looks. The headers of
+  selected rows and columns carry the selection's green on their edge.
+  Gridlines, header lines and the line of frozen panes are one device
+  pixel on any screen, and what was copied is outlined in dashes.
+- Scroll bars are 17 pixels wide beside the cells, no longer over them,
+  with a track, a rounded thumb and an arrow button at each end that
+  scrolls one row or column.
 - The window has a new look, drawn from the Fluent design tokens of
   `docs/design.md`. The accent is Excel's green in place of the blue:
   the selection's border and the fill handle are `#217346`, selected
