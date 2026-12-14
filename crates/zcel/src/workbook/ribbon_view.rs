@@ -2390,6 +2390,8 @@ impl Workbook {
         let tabs = frame.strip.iter().enumerate().map(|(i, (item, x, w))| {
             let item = *item;
             let current = self.ribbon.keys == Some(item);
+            // A contextual tab's name is in the brand colour, as Excel's.
+            let contextual = matches!(item, Item::Tab(_)) && frame.tabs[i - 1].context.is_some();
             let (label, selected, access) = match item {
                 Item::Tab(id) => {
                     let tab = frame.tabs[i - 1];
@@ -2426,6 +2428,7 @@ impl Workbook {
                 .cursor_pointer()
                 .type_tab()
                 .when(selected, |d| d.semibold())
+                .when(contextual, |d| d.text_color(colors::brand_fg()))
                 .radius_medium()
                 .map(|d| controls::focus_ring(d, current))
                 .child(label)
