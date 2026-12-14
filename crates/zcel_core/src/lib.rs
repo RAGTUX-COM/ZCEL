@@ -59,6 +59,7 @@ pub use book::{
     SparklineKind, SparklineRangeError, SparklineSnapshot, SparklineStyle, Sparklines, StyleColor,
     sparkline_layout, theme_palette_tints,
 };
+pub use book::{BatchError, BatchUndo, SheetEdit};
 pub use book::{CalcSettings, ConditionalEval, RuleError};
 pub use book::{DataTable, DataTableError, DataTableInput};
 pub use book::{MAX_OUTLINE_LEVEL, OutlineError, OutlineGroup, OutlineMark, OutlineUndo};

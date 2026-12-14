@@ -967,6 +967,36 @@ impl Book {
         undo.ok_or(OutlineError::NoOutline)
     }
 
+    /// Sets groups outright, for a tool that builds an outline: the
+    /// lines of `clear` leave every group, each line of `levels` is put
+    /// in that many groups (seven at most), and summary lines go before
+    /// or after their groups when `summary_before` says.
+    pub(super) fn set_outline(
+        &mut self,
+        sheet: SheetId,
+        axis: Axis,
+        clear: Option<RangeInclusive<u32>>,
+        levels: &[(u32, u8)],
+        summary_before: Option<bool>,
+    ) -> Result<OutlineUndo, OutlineError> {
+        self.edit_outline(sheet, axis, |l| {
+            if let Some(range) = clear {
+                l.clear(range);
+            }
+            for &(line, level) in levels {
+                if level == 0 {
+                    l.outline.levels.remove(&line);
+                } else {
+                    l.outline.levels.insert(line, level.min(MAX_OUTLINE_LEVEL));
+                }
+            }
+            if let Some(before) = summary_before {
+                l.outline.summary_before = before;
+            }
+            Ok(())
+        })
+    }
+
     /// Hides or shows rows or columns by hand, keeping the groups'
     /// collapsed marks in step as Excel does: hiding the whole of a group
     /// collapses it, and showing any line of a group opens every group it

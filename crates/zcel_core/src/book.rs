@@ -25,6 +25,7 @@ pub use styles::StyleEdit;
 
 mod advanced_filter;
 mod auto_outline;
+mod batch;
 mod calc;
 mod cells;
 mod conditional;
@@ -64,6 +65,7 @@ mod validation;
 mod views;
 
 pub use advanced_filter::{AdvancedFilter, AdvancedFilterUndo};
+pub use batch::{BatchError, BatchUndo, SheetEdit};
 pub use calc::CalcSettings;
 pub use conditional::{ConditionalEval, RuleError};
 pub use data_tables::{DataTable, DataTableError, DataTableInput};
