@@ -11,6 +11,12 @@
 pub(super) enum Kind {
     /// A push button: Space and Enter press it.
     Button,
+    /// The dialog's default button, of which it has one at most: Space
+    /// presses it, and so does Enter wherever the focus is but on another
+    /// button. It is the one the dialog draws in the brand colour, made
+    /// so by [`super::dialog::default_button`], so what is drawn and what
+    /// Enter does cannot differ.
+    Default,
     /// A checkbox: Space ticks or clears it.
     Check,
     /// A radio button of the set `group`, or with `None` one by itself.
@@ -74,8 +80,8 @@ pub(super) enum Outcome {
     /// This control's value steps, forward (the next item of a combo box,
     /// more of a spin box or a slider) or back.
     Adjust(usize, bool),
-    /// The key is the dialog's own: Enter presses its default button, and
-    /// a key in a text field edits the text.
+    /// The key is the dialog's own: a key in a text field edits the
+    /// text.
     Pass,
     /// The key does nothing here.
     Nothing,
@@ -252,9 +258,14 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
             (Some(_), Some(Kind::Row { .. } | Kind::Slider)) => Outcome::Nothing,
             (Some(c), _) => Outcome::Press(c),
         },
+        // Enter presses the button with the focus, else the default
+        // button; a dialog without one does nothing with it.
         Key::Enter => match (current, kind) {
-            (Some(c), Some(Kind::Button)) => Outcome::Press(c),
-            _ => Outcome::Pass,
+            (Some(c), Some(Kind::Button | Kind::Default)) => Outcome::Press(c),
+            _ => match kinds.iter().position(|k| *k == Kind::Default) {
+                Some(default) => Outcome::Press(default),
+                None => Outcome::Nothing,
+            },
         },
     }
 }
@@ -289,7 +300,7 @@ mod tests {
             row(false),      // 7
             row(true),       // 8
             row(false),      // 9
-            Kind::Button,    // 10 OK
+            Kind::Default,   // 10 OK
             Kind::Button,    // 11 Cancel
         ]
     }
@@ -389,18 +400,23 @@ mod tests {
     }
 
     #[test]
-    fn space_presses_the_focused_control_and_enter_only_a_button() {
+    fn space_presses_the_focused_control_and_enter_a_button_or_the_default() {
         let kinds = dialog();
         assert_eq!(press(&kinds, Some(2), Key::Space), Outcome::Press(2));
         assert_eq!(press(&kinds, Some(1), Key::Space), Outcome::Press(1));
+        assert_eq!(press(&kinds, Some(10), Key::Space), Outcome::Press(10));
         assert_eq!(press(&kinds, Some(11), Key::Space), Outcome::Press(11));
         assert_eq!(press(&kinds, Some(11), Key::Enter), Outcome::Press(11));
-        // Enter anywhere else is the default button's, which the dialog
-        // knows.
-        for at in [0, 2, 6, 8] {
-            assert_eq!(press(&kinds, Some(at), Key::Enter), Outcome::Pass);
+        // Enter anywhere else, a text field included, is the default
+        // button's.
+        for at in [Some(0), Some(2), Some(6), Some(8), Some(10), None] {
+            assert_eq!(press(&kinds, at, Key::Enter), Outcome::Press(10));
         }
-        assert_eq!(press(&kinds, None, Key::Enter), Outcome::Pass);
+        // A dialog with no default button does nothing with Enter: it
+        // does not reach the grid behind.
+        let plain = [Kind::Field, Kind::Button];
+        assert_eq!(press(&plain, Some(0), Key::Enter), Outcome::Nothing);
+        assert_eq!(press(&plain, Some(1), Key::Enter), Outcome::Press(1));
     }
 
     #[test]
@@ -416,7 +432,7 @@ mod tests {
 
     #[test]
     fn a_combo_box_a_slider_and_a_spin_box_step_with_the_arrows() {
-        let kinds = [Kind::Combo, Kind::Slider, Kind::Spin, Kind::Button];
+        let kinds = [Kind::Combo, Kind::Slider, Kind::Spin, Kind::Default];
         assert_eq!(walk(&kinds, None, true), [0, 1, 2, 3]);
         // A combo box goes down its list with Down or Right.
         assert_eq!(press(&kinds, Some(0), Key::Down), Outcome::Adjust(0, true));
@@ -425,7 +441,7 @@ mod tests {
         assert_eq!(press(&kinds, Some(0), Key::Left), Outcome::Adjust(0, false));
         // Space opens its list; Enter is the default button's.
         assert_eq!(press(&kinds, Some(0), Key::Space), Outcome::Press(0));
-        assert_eq!(press(&kinds, Some(0), Key::Enter), Outcome::Pass);
+        assert_eq!(press(&kinds, Some(0), Key::Enter), Outcome::Press(3));
         // A slider grows with Up or Right and takes no Space.
         assert_eq!(press(&kinds, Some(1), Key::Up), Outcome::Adjust(1, true));
         assert_eq!(press(&kinds, Some(1), Key::Right), Outcome::Adjust(1, true));
@@ -434,9 +450,10 @@ mod tests {
         // A spin box steps with Up and Down and is a text field otherwise.
         assert_eq!(press(&kinds, Some(2), Key::Up), Outcome::Adjust(2, true));
         assert_eq!(press(&kinds, Some(2), Key::Down), Outcome::Adjust(2, false));
-        for key in [Key::Left, Key::Right, Key::Space, Key::Enter] {
+        for key in [Key::Left, Key::Right, Key::Space] {
             assert_eq!(press(&kinds, Some(2), key), Outcome::Pass);
         }
+        assert_eq!(press(&kinds, Some(2), Key::Enter), Outcome::Press(3));
         assert!(Kind::Spin.is_field() && Kind::Field.is_field());
         assert!(!Kind::Combo.is_field());
     }
@@ -467,9 +484,10 @@ mod tests {
         assert_eq!(press(&kinds, Some(4), Key::Left), Outcome::Nothing);
         assert_eq!(press(&kinds, Some(1), Key::Up), Outcome::Nothing);
         assert_eq!(press(&kinds, Some(7), Key::Right), Outcome::Nothing);
-        // Space chooses the cell with the focus; Enter is the dialog's.
+        // Space chooses the cell with the focus; Enter is the default
+        // button's, and this dialog has none.
         assert_eq!(press(&kinds, Some(2), Key::Space), Outcome::Press(2));
-        assert_eq!(press(&kinds, Some(2), Key::Enter), Outcome::Pass);
+        assert_eq!(press(&kinds, Some(2), Key::Enter), Outcome::Nothing);
         // Tab leaves the grid from any of its cells.
         assert_eq!(press(&kinds, Some(2), Key::Tab), Outcome::Focus(8));
         assert_eq!(press(&kinds, Some(7), Key::BackTab), Outcome::Focus(0));

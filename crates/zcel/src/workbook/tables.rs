@@ -801,7 +801,11 @@ impl Workbook {
                                 .text_color(colors::fg3())
                                 .child(SharedString::from(shown)),
                         )
-                        .child(dialog::button("Close", cx, Self::close_table_popups)),
+                        .child(dialog::default_button(
+                            "Close",
+                            cx,
+                            Self::close_table_popups,
+                        )),
                 )
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                     this.close_table_popups(window, cx);

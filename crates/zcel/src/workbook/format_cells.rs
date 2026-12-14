@@ -18,9 +18,7 @@ use zcel_core::{
 };
 
 use super::text_input::{Surface, TextTarget};
-use super::{
-    CONTEXT, Cancel, Confirm, LINE_H, Workbook, colors, controls, dialog, primary, widgets,
-};
+use super::{CONTEXT, Cancel, LINE_H, Workbook, colors, controls, dialog, primary, widgets};
 use crate::state::MergeKind;
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -659,6 +657,17 @@ impl FormatDialog {
         if let Ok(n) = self.indent.text().trim().parse::<u8>() {
             self.style.indent = n.min(MAX_INDENT);
         }
+        // Six hex digits typed are the colour at once, as the sample
+        // shows it; anything else waits for OK to say what is wrong.
+        if self.typing() == Some(Field::Hex) {
+            let text = self.hex.text().trim().trim_start_matches('#');
+            if text.len() == 6
+                && let Some(c) = Color::from_hex(text)
+                && self.tab_color() != Some(c)
+            {
+                self.put_tab_color(Some(c));
+            }
+        }
         if let Ok(n) = self.degrees.text().trim().parse::<i16>() {
             let n = n.clamp(-90, 90);
             if n != self.turned() {
@@ -704,6 +713,14 @@ impl FormatDialog {
     }
 
     fn set_tab_color(&mut self, color: Option<Color>) {
+        self.put_tab_color(color);
+        self.hex =
+            TextBuffer::new(color.map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())));
+        self.error = None;
+    }
+
+    /// Gives the current tab's colour `color`, leaving the hex as typed.
+    fn put_tab_color(&mut self, color: Option<Color>) {
         match self.tab {
             Tab::Font => self.style.font_color = color,
             Tab::Fill => {
@@ -715,9 +732,6 @@ impl FormatDialog {
             Tab::Border => self.border_color = color,
             _ => {}
         }
-        self.hex =
-            TextBuffer::new(color.map_or_else(String::new, |c| format!("{:06X}", c.to_rgb())));
-        self.error = None;
     }
 
     /// Makes the style's fill of the Fill page's colours and pattern: a
@@ -2127,20 +2141,6 @@ impl Workbook {
                         .child(SharedString::from(e))
                 }))
                 .child(buttons)
-                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                    // Enter in the hex field applies the colour typed.
-                    let on_hex = !this.dialog_keys.on_control()
-                        && this
-                            .format_cells
-                            .dialog
-                            .as_ref()
-                            .is_some_and(|d| d.typing() == Some(Field::Hex));
-                    if on_hex {
-                        this.edit_format_cells(cx, FormatDialog::apply_hex);
-                    } else {
-                        this.apply_format_cells(window, cx);
-                    }
-                }))
                 .on_action(
                     cx.listener(|this, _: &Cancel, window, cx| this.close_format_cells(window, cx)),
                 ),
@@ -2789,16 +2789,22 @@ mod tests {
                 Some(shade(BASES[1], 1))
             );
         });
-        // Alt+X enters the hex; Enter there applies the colour and
-        // leaves the dialog open.
+        // Alt+X enters the hex; six digits typed are the colour, and
+        // Enter there is OK's, as everywhere in the dialog.
         vcx.simulate_keystrokes("alt-x");
         assert!(find("Hex").unwrap().current);
         vcx.simulate_input("FF0000");
-        vcx.simulate_keystrokes("enter");
         assert_eq!(
             dialog(&wb, vcx, |d| d.background.map(|c| c.to_rgb())),
             Some(0xFF0000)
         );
+        vcx.simulate_keystrokes("enter");
+        vcx.update(|_, cx| {
+            let wb = wb.read(cx);
+            assert!(wb.format_cells.dialog.is_none());
+            let style = wb.state.style_at(wb.state.active());
+            assert_eq!(style.fill_background.map(|c| c.to_rgb()), Some(0xFF0000));
+        });
     }
 
     #[gpui::test]

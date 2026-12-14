@@ -9,7 +9,8 @@
 //! runs ([`Stop`]); the workbook keeps the list of the frame last drawn
 //! and which control has the focus ([`Keys`]). The panel takes Tab,
 //! Shift+Tab, the arrows and Enter before the dialog's own handlers, and
-//! `dialog_keys.rs` says what each does; Space arrives as typing (see
+//! `dialog_keys.rs` says what each does; Enter never reaches the dialog's
+//! own handler of `Confirm`, nor the grid behind. Space arrives as typing (see
 //! `text_input.rs`). The focused control draws [`focus_ring`] and claims
 //! the focus for a screen reader. How a control looks is apart from all
 //! of this: a control takes part by calling [`stop`] with its id, and is
@@ -18,7 +19,9 @@
 //! The frame: [`panel`] gives every dialog its title row with the
 //! dialog's name and a close button, by which it is dragged about the
 //! window, and [`buttons`] its row of buttons, of which
-//! [`default_button`] is the one Enter presses. A control whose label
+//! [`default_button`] is the one Enter presses: it is drawn in the brand
+//! colour and listed as the default ([`Kind::Default`]) by that one call,
+//! so the button drawn and the button Enter presses are one. A control whose label
 //! has an access key (`&` before the letter, see [`label`]) is reached
 //! with Alt and that letter.
 
@@ -572,6 +575,14 @@ impl Workbook {
         {
             self.dialog_keys.combo = None;
         }
+        debug_assert!(
+            self.dialog_keys.dialogs.iter().all(|stops| stops
+                .iter()
+                .filter(|s| s.kind == Kind::Default)
+                .count()
+                <= 1),
+            "a dialog has one default button at most"
+        );
         if self.dialog_keys.focus.is_some() && self.dialog_keys.focused().is_none() {
             self.dialog_keys.focus = self.dialog_keys.successor(&before);
             cx.defer_in(window, |_, _, cx| cx.notify());
@@ -768,7 +779,7 @@ impl Workbook {
         // A button, a box or a radio button of its own is pressed; the
         // chosen one of a set, a field or a list only takes the focus.
         let lone = matches!(kind, Kind::Radio { group: None, .. });
-        if matches!(kind, Kind::Button | Kind::Check) || lone {
+        if matches!(kind, Kind::Button | Kind::Default | Kind::Check) || lone {
             self.press_stop(dialog, at, window, cx);
         }
         true
@@ -1128,7 +1139,8 @@ pub(super) fn button(
 }
 
 /// The default button of a dialog, the one Enter presses, drawn in the
-/// brand colour. The dialog's own handler of Enter runs the same thing.
+/// brand colour: the one declaration of both (see [`Kind::Default`]). A
+/// dialog has one at most.
 #[track_caller]
 pub(super) fn default_button(
     label: impl Into<SharedString>,
@@ -1153,7 +1165,11 @@ fn push_button(
         access,
         adjust: None,
     };
-    let (focused, stop_id) = stop_with(&id, Kind::Button, false, press.clone(), extra);
+    let kind = match look {
+        Button::Brand => Kind::Default,
+        _ => Kind::Button,
+    };
+    let (focused, stop_id) = stop_with(&id, kind, false, press.clone(), extra);
     let el = Access::new(Role::Button, text.clone())
         .shortcut(access_shortcut(access))
         .current(focused)
@@ -1786,6 +1802,83 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(moved(&wb, vcx), None);
         assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.drag.is_none()));
+    }
+
+    #[gpui::test]
+    fn every_dialog_draws_one_default_button_and_enter_presses_it(cx: &mut TestAppContext) {
+        use crate::workbook::{
+            calc, clipboard, edit_ranges, format_cells, pivots, print, protection, sizes, tables,
+            validation,
+        };
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (at, text) in [("A1", "Item"), ("B1", "Size"), ("A2", "x"), ("B2", "2")] {
+            book.set_input(sheet, at.parse().unwrap(), text).unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        let dialogs: Vec<(&str, Box<dyn gpui::Action>)> = vec![
+            ("Calculation Options", Box::new(calc::CalculationOptions)),
+            ("Format Cells", Box::new(format_cells::FormatCells)),
+            ("Name Manager", Box::new(NameManager)),
+            ("Row Height", Box::new(RowHeightDialog)),
+            ("Column Width", Box::new(sizes::ColumnWidthDialog)),
+            ("Sort", Box::new(SortDialog)),
+            ("Paste Special", Box::new(clipboard::PasteSpecialDialog)),
+            ("Page Setup", Box::new(print::OpenPageSetup)),
+            ("Protect Sheet", Box::new(protection::ProtectSheet)),
+            ("Allow Edit Ranges", Box::new(edit_ranges::AllowEditRanges)),
+            ("Data Validation", Box::new(validation::ValidateData)),
+            ("Create Table", Box::new(tables::InsertTable)),
+            ("PivotTable", Box::new(pivots::InsertPivotTable)),
+        ];
+        let count = dialogs.len();
+        let mut opened = Vec::new();
+        for (name, action) in dialogs {
+            vcx.update(|window, cx| {
+                let focus = wb.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            });
+            wb.update(vcx, |wb, _| wb.dialog_keys = Keys::default());
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+            let (kinds, current) = wb.read_with(vcx, |wb, _| wb.dialog_stops());
+            if kinds.is_empty() {
+                continue;
+            }
+            opened.push(name);
+            // The one button drawn as the default is the one Enter
+            // presses, from wherever the dialog starts and from every
+            // control but another button.
+            let defaults: Vec<usize> = (0..kinds.len())
+                .filter(|i| kinds[*i] == Kind::Default)
+                .collect();
+            assert_eq!(defaults.len(), 1, "{name} has one default button");
+            let default = defaults[0];
+            assert_eq!(
+                dialog_keys::press(&kinds, current, Key::Enter),
+                Outcome::Press(default),
+                "{name}"
+            );
+            for at in (0..kinds.len()).filter(|i| kinds[*i] != Kind::Button) {
+                assert_eq!(
+                    dialog_keys::press(&kinds, Some(at), Key::Enter),
+                    Outcome::Press(default),
+                    "{name}, from control {at}"
+                );
+            }
+            // And it is drawn in the brand colour: the frame lists a
+            // default only for a button made by `default_button`.
+            vcx.simulate_keystrokes("escape");
+            vcx.run_until_parked();
+            for _ in 0..2 {
+                if !wb.read_with(vcx, |wb, _| wb.dialog_stops().0.is_empty()) {
+                    vcx.simulate_keystrokes("escape");
+                    vcx.run_until_parked();
+                }
+            }
+        }
+        assert_eq!(opened.len(), count, "dialogs walked: {opened:?}");
     }
 
     #[test]

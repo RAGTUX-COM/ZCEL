@@ -555,11 +555,14 @@ impl Workbook {
                     this.delete_selected_name(cx)
                 }));
         }
-        buttons = buttons.child(div().flex_1()).child(dialog::button(
-            "Close",
-            cx,
-            Self::close_name_manager,
-        ));
+        // Close is the default button, as in Excel, until a name's form
+        // opens with its own.
+        let close = if d.form.is_none() {
+            dialog::default_button("Close", cx, Self::close_name_manager)
+        } else {
+            dialog::button("Close", cx, Self::close_name_manager)
+        };
+        buttons = buttons.child(div().flex_1()).child(close);
 
         let form = d.form.as_ref().map(|form| {
             // Made in the order they are drawn, which is the order Tab

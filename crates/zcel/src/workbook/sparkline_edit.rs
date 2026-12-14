@@ -471,7 +471,11 @@ impl Workbook {
                         .text_color(colors::fg3())
                         .child(SharedString::from(shown)),
                 )
-                .child(dialog::button("Close", cx, Self::close_sparkline_edit)),
+                .child(dialog::default_button(
+                    "Close",
+                    cx,
+                    Self::close_sparkline_edit,
+                )),
         )
         .on_action(cx.listener(|this, _: &Cancel, window, cx| {
             this.close_sparkline_edit(window, cx);
