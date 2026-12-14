@@ -601,8 +601,6 @@ pub struct Workbook {
     /// The value menu of a filter column, while open.
     filter_menu: Option<filter::FilterMenu>,
     filter_focus: FocusHandle,
-    /// The popup of condition presets off the filter menu, while open.
-    filter_presets: Option<filter::Presets>,
     /// The Data Validation dialog and list dropdown.
     validation: validation::ValidationUi,
     /// The conditional formatting rule bar and rules panel.
@@ -731,7 +729,6 @@ impl Workbook {
             hover: None,
             filter_menu: None,
             filter_focus: cx.focus_handle(),
-            filter_presets: None,
             validation: validation::ValidationUi::new(cx),
             conditional: conditional::ConditionalUi::new(cx),
             tables: tables::TablesUi::new(cx),
@@ -2999,7 +2996,6 @@ impl Render for Workbook {
         let rules_panel = dialog::scope(|| self.render_rules_panel(window, cx));
         let tabs = self.render_tabs(window, cx);
         let filter_menu = self.render_filter_menu(window, cx);
-        let filter_presets = self.render_filter_presets(cx);
         let validation_popups = dialog::scope(|| self.render_validation_popups(window, cx));
         let formula_popups = self.render_formula_popups(cx);
         let paste_special = dialog::scope(|| self.render_paste_special(window, cx));
@@ -3051,9 +3047,6 @@ impl Render for Workbook {
             // Over the bars, and under what pops up and the dialogs.
             .children(system_bar_search)
             .children(filter_menu.map(|o| motion::enter(o, "motion: filter_menu", motion::FLYOUT)))
-            .children(
-                filter_presets.map(|o| motion::enter(o, "motion: filter_presets", motion::FLYOUT)),
-            )
             .children(formula_popups)
             .children(
                 validation_popups.into_iter().enumerate().map(|(i, o)| {
