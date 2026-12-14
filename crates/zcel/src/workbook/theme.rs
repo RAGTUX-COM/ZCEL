@@ -806,11 +806,7 @@ mod tests {
             &["brand_bg", "brand_bg_hover", "brand_bg_pressed"],
             4.5,
         );
-        assert_contrast(
-            &["brand_fg"],
-            &["bg1", "bg2", "bg3", "bg4", "bg_pane"],
-            4.5,
-        );
+        assert_contrast(&["brand_fg"], &["bg1", "bg2", "bg3", "bg4", "bg_pane"], 4.5);
         // A link under the pointer: in a contrast theme the hover is the
         // highlight, which the hot-light colour need not read on.
         for theme in [Theme::LIGHT, Theme::DARK] {

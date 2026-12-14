@@ -4166,6 +4166,20 @@ Not scheduled; check each again at the start of 0.3.
   (`gpui-pre-windows-0.3.12/src/window.rs:723`). zcel draws its own
   questions instead (`workbook/prompt.rs`); if GPUI's becomes readable
   the system's box could come back. Found 2026-12-14.
+- Motion that GPUI cannot run (F4). gpui-pre 0.3.12 animates an
+  element only while it is drawn (`elements/animation.rs`,
+  `AnimationExt::with_animation`): an element a view stops drawing goes
+  at once, so a menu or dialog cannot leave on Fluent's
+  `curve_accelerate_mid`, unless each view keeps a closing surface
+  alive itself. Its `hover()` and `active()` styles are refinements
+  applied or not on each frame (`styled.rs`, `elements/div.rs`) with no
+  transition, so hover and pressed colours cannot change over
+  `duration_faster`. Nor does gpui-pre read the system's reduced-motion,
+  contrast or colour settings on any platform, and on Windows it
+  passes on `WM_SETTINGCHANGE` only for `ImmersiveColorSet` when the
+  light or dark mode flips (`gpui-pre-windows-0.3.12/src/events.rs`), so
+  zcel reads the registry itself and asks again on activation. Found
+  2026-12-14.
 
 ## The Fluent plan
 
@@ -4349,12 +4363,56 @@ only where fonts differ.
 Exit: zcel follows the system's theme and contrast setting as Excel
 does, and each theme passes the same comparisons.
 
-- **M** Dark, as Excel's dark theme draws it (dark chrome; cells keep
-  their file's colours unless the dark-cells option is on).
-- **M** The contrast themes of Windows, read from the system's colours.
-- **S** Office Theme under Options: Use system setting, Light, Dark.
-- **S** Motion: Fluent's durations and curves for flyouts and panes, off
-  when the system asks for reduced motion.
+- **M** ~~Dark, as Excel's dark theme draws it (dark chrome; cells keep
+  their file's colours unless the dark-cells option is on).~~ Done
+  2026-12-14: every dialog, menu, dropdown, bar, popup and the print
+  preview was opened in the debug build with `ZCEL_APPEARANCE=dark`,
+  captured by its window handle and looked at (`docs/design.md` 8.2).
+  All read; the one token changed is the dark danger red, lightened from
+  Fluent's `#DC626D` (4.16 to 1) to `#DE6D77` (4.54), decision 13. The
+  sheet stays white, as in Excel's Black theme. `workbook/theme.rs`
+  tests hold every text token to 4.5 to 1 on its backgrounds, the danger
+  red included. Left: the dark-cells option is not built; a note's box
+  is dark where Excel's stays yellow, a note's mark takes the chrome's
+  red, and the sheet's filter buttons are dark in both themes, which
+  need view changes (8.2).
+- **M** ~~The contrast themes of Windows, read from the system's
+  colours.~~ Done 2026-12-14: `workbook/system.rs` reads the contrast
+  flag and the eight system colours from the registry through
+  `windows-registry` (now a direct dependency on Windows), and
+  `Theme::contrast` maps them onto every token as `docs/design.md`
+  section 7 says (7.1 for what was decided on the way); no shadows are
+  drawn. The system is asked again when a window is activated or the
+  system's mode changes. `ZCEL_APPEARANCE=contrast` draws Windows' Night
+  sky palette. Tests feed the reader fake registry values (Night sky's,
+  a broken colour, the flag off), check the mapping, and hold the four
+  contrast themes of Windows 11 to the same contrast checks as light and
+  dark. Left: no contrast theme was turned on (seen only through the
+  override); a hovered item is Highlight mixed into Window rather than
+  Highlight with HighlightText, and buttons get no border of their own,
+  which need the views to change; macOS's Increase Contrast and Linux's
+  contrast setting are not read (`docs/limitations.md`).
+- **S** ~~Office Theme under Options: Use system setting, Light, Dark.~~
+  Done 2026-12-14 as File > Office Theme (the backstage's Options page
+  does not exist yet), with Excel's names: Use system setting, White,
+  Black. Kept as `office-theme` in `settings.txt` beside
+  `formula-language`, applied at once to every window;
+  `ZCEL_APPEARANCE` overrides it at startup and a pick overrides that.
+  A contrast theme of the system wins over it, as in Excel. Tests in
+  `workbook/settings.rs` (the file, the precedence, the menu) and
+  `workbook/theme.rs` (`the_choice_and_the_system_decide_the_set`).
+  Left: moving it to the backstage's Options when F2 builds it.
+- **S** ~~Motion: Fluent's durations and curves for flyouts and panes,
+  off when the system asks for reduced motion.~~ Done 2026-12-14:
+  `workbook/motion.rs` fades and slides menus and dropdowns in over 150
+  ms and dialogs, panes and the question box over 250 ms on
+  `curve_decelerate_mid`, through gpui-pre's `with_animation`, which
+  stops when `App::reduce_motion` is set. zcel sets that from Windows'
+  Animation effects, read from bit 33 of `UserPreferencesMask` in the
+  registry (`docs/design.md` 2.7), or from `ZCEL_REDUCE_MOTION`. Tests
+  in `motion.rs` and `system.rs`. Left: leaving animations, hover and
+  pressed transitions (waiting on GPUI, below), submenus inside an open
+  menu, and reduced motion on macOS and Linux.
 
 ## Compatibility testing
 
