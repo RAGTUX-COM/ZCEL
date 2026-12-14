@@ -170,6 +170,46 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   land on a value that is not a root (Excel's own ODDFPRICE then rejects
   that yield). Positive yields, and the other three functions, matched
   Excel in every case tried.
+- **Functions checked against Excel.** The functions added for 0.4 are
+  compared with results Excel 365 computed, case by case
+  (`crates/zcel_core/src/formula/eval/tests/oracle/`). Where they still
+  differ: MULTINOMIAL gives the whole number where Excel is off in the
+  last digits (1259.999999999999 for 2, 3 and 4). A number turned into
+  text by a function or `&` is written as a cell shows it (`1.5E-10`),
+  where Excel writes `0.00000000015`. AMORDEGRC with a period between 0
+  and 1 gives the first period's amount; Excel returns whatever its
+  previous calculation left in memory. The Bessel functions are
+  computed the way Excel computes them and share its accuracy: about
+  eight digits, five for BESSELJ of order 1 between 8 and 30.
+- **Double-byte text functions.** LENB, LEFTB, RIGHTB, MIDB, REPLACEB,
+  FINDB and SEARCHB count a character as one byte, ASC and DBCS return
+  their text unchanged and PHONETIC is `#N/A`, as in an Excel whose
+  default language is not Japanese, Chinese or Korean. A workbook made
+  where one of those is the default counts two bytes for a full-width
+  character, converts widths, and reads furigana; zcel does not, and
+  has no JIS function. PHONETIC given a constant is entered and shows
+  `#N/A`, where Excel refuses the formula.
+- **Thai functions.** THAIDAYOFWEEK, THAIDIGIT, THAIMONTHOFYEAR,
+  THAINUMSOUND, THAINUMSTRING, THAISTRINGLENGTH, THAIYEAR, ISTHAIDIGIT,
+  ROUNDBAHTDOWN and ROUNDBAHTUP give `#VALUE!` for every argument, which
+  is what Excel 365 in English gives; an Excel that computes them, if
+  there is one, was not available to compare with. BAHTTEXT is computed.
+- **FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY and
+  FORECAST.ETS.STAT** are not there (`#NAME?`). Excel does not document
+  how it chooses the smoothing parameters, and zcel does not ship a
+  forecast that differs from Excel's; the roadmap records what is known.
+- **GETPIVOTDATA.** It reads what the PivotTable shows, as Excel does,
+  so it has the limits of zcel's PivotTables: a table with fields only
+  across the top, or with no field at all, is not refreshed and gives
+  `#REF!`. Grouped fields, calculated items and values shown as a share
+  were not compared with Excel. It is recalculated with every change, as
+  NOW is, rather than only when its table changes.
+- **FILTERXML.** A node's text is read as text typed into a cell is, and
+  zcel does not yet read every form Excel does: a fraction (`3 1/2`), a
+  time past 24 hours, a negative in parentheses, a date with a month's
+  name. Such a node comes back as text where Excel gives a number. A
+  query is stopped with `#VALUE!` after fifty million node visits, which
+  only one built to be slow reaches.
 - **Regular expressions.** REGEXTEST, REGEXEXTRACT and REGEXREPLACE return
   `#VALUE!` for look-around and back-references.
 - **Formula language.** The cell editor, formula bar, Name Manager,

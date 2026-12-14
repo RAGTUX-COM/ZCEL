@@ -451,6 +451,27 @@ ordinary code changes meet the optimised build before a tag.
   in one font leave plain text in that font, as Excel stores it; the
   edit is one undo step. A number keeps no runs. A formula's entry still
   formats the whole cell.
+- AMORDEGRC and AMORLINC, the French depreciation functions, computed
+  as Excel computes them on every basis.
+- BESSELJ, BESSELY, BESSELI and BESSELK, by the approximations Excel
+  uses, so that they give Excel's digits (about eight of them are
+  right in both).
+- The double-byte text functions ASC, DBCS, PHONETIC, LENB, LEFTB,
+  RIGHTB, MIDB, REPLACEB, FINDB and SEARCHB, as Excel computes them
+  where no double-byte language is the default.
+- BAHTTEXT, which writes an amount in Thai words, and USDOLLAR. The ten
+  Thai functions (THAIDIGIT, THAIYEAR, ROUNDBAHTUP and the others) are
+  known and give `#VALUE!`, as they do in Excel 365.
+- GETPIVOTDATA, in both forms of its arguments: the value a PivotTable
+  shows for a value field and items of its fields, `#REF!` where the
+  table does not show it, following a refresh. The engine can also write
+  the formula for a value of a PivotTable, for picking one while typing.
+- FILTERXML, with all of XPath 1.0: the nodes an expression selects from
+  XML text, spilled down a column, each read as Excel reads it.
+- The functions FACTDOUBLE, MULTINOMIAL, ISO.CEILING, ECMA.CEILING and
+  ENCODEURL, each checked against Excel's results. UNICHAR gives `#N/A`
+  for the code points Unicode sets aside as noncharacters, as Excel
+  does.
 
 - Find and Replace is Excel's dialog. Ctrl+F and Ctrl+H open a dialog
   with the Find and Replace tabs in place of the bar under the formula
@@ -486,6 +507,15 @@ ordinary code changes meet the optimised build before a tag.
   move by.
 - Sparkline Options scrolls where the window is too short for it, so OK
   and Cancel stay in reach.
+- `CELL("prefix")` gives `\` for Fill-aligned text only, `^` for text
+  centred across a selection too, `'` for justified and distributed
+  text, and nothing for text a formula made, as Excel does.
+- DOLLAR and FIXED write zeros past a number's fifteenth digit, as
+  Excel does, and give `#VALUE!` for a result longer than 255
+  characters. `DOLLAR(n,)` has no decimals, and a negative amount that
+  rounds to zero is still in parentheses.
+- YEARFRAC on basis 0 counts from the end of a February to a 31st as
+  Excel does (31 days from 28 February to 31 March, not 30).
 - A `settings.txt` edited by hand keeps its settings: a byte that is no
   UTF-8 (a comment saved in the system's code page) made zcel read the
   file as empty, and the next setting chosen wrote it again with that

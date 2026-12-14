@@ -1,5 +1,5 @@
-//! Character codes (CHAR, CODE, UNICHAR, UNICODE), CLEAN, number-to-text
-//! (FIXED, DOLLAR), NUMBERVALUE and T.
+//! Character codes (CHAR, CODE, UNICHAR, UNICODE), CLEAN, ENCODEURL,
+//! number-to-text (FIXED, DOLLAR), NUMBERVALUE and T.
 
 use super::{Arg, Eval, Result, Value, round_half_away};
 use crate::CellError;
@@ -30,13 +30,37 @@ fn code_of(c: char) -> u32 {
     }
 }
 
+/// The digits of `n` (not negative) before and after the decimal point,
+/// with `places` after it. Excel writes a number from its 15 significant
+/// digits and fills the rest with zeros, where the binary value has other
+/// digits there.
+fn decimal_digits(n: f64, places: usize) -> (String, String) {
+    let written = format!("{n:.14e}");
+    let (mantissa, exponent) = written.split_once('e').unwrap_or((&written, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let digits: Vec<char> = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digit = |i: i64| -> char {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| digits.get(i).copied())
+            .unwrap_or('0')
+    };
+    let whole = i64::from(exponent) + 1;
+    let int: String = if whole > 0 {
+        (0..whole).map(digit).collect()
+    } else {
+        "0".to_owned()
+    };
+    let frac = (0..places as i64).map(|i| digit(whole + i)).collect();
+    (int, frac)
+}
+
 /// `n` rounded to `decimals` places (tens, hundreds... when negative) and
 /// written with that many decimals, with thousands separators if `commas`.
 pub(super) fn fixed(n: f64, decimals: f64, commas: bool) -> String {
     let rounded = round_half_away(n, decimals);
     let places = decimals.max(0.) as usize;
-    let text = format!("{:.*}", places, rounded.abs());
-    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
+    let (int, frac) = decimal_digits(rounded.abs(), places);
     let mut out = String::new();
     if rounded < 0. {
         out.push('-');
@@ -49,10 +73,13 @@ pub(super) fn fixed(n: f64, decimals: f64, commas: bool) -> String {
     }
     if !frac.is_empty() {
         out.push('.');
-        out.push_str(frac);
+        out.push_str(&frac);
     }
     out
 }
+
+/// The longest text FIXED and DOLLAR give; a longer one is `#VALUE!`.
+const MAX_WRITTEN: usize = 255;
 
 impl Eval<'_> {
     pub(super) fn text(&self, name: &str, args: &[Arg]) -> Result<Value> {
@@ -78,8 +105,13 @@ impl Eval<'_> {
                 if !(1. ..=f64::from(u32::from(char::MAX))).contains(&n) {
                     return Err(CellError::Value);
                 }
-                // Halves of surrogate pairs are not characters.
-                let c = char::from_u32(n as u32).ok_or(CellError::NA)?;
+                // Halves of surrogate pairs are not characters, nor are
+                // the code points Unicode sets aside as noncharacters.
+                let code = n as u32;
+                if (0xFDD0..=0xFDEF).contains(&code) || code & 0xFFFE == 0xFFFE {
+                    return Err(CellError::NA);
+                }
+                let c = char::from_u32(code).ok_or(CellError::NA)?;
                 Value::Text(c.to_string())
             }
             "CODE" | "UNICODE" => {
@@ -91,6 +123,23 @@ impl Eval<'_> {
                 };
                 Value::Number(f64::from(code))
             }
+            "ENCODEURL" => {
+                let mut out = String::new();
+                for b in text(0)?.bytes() {
+                    // Excel leaves letters, digits, `-`, `_` and `.` alone,
+                    // and encodes `~`, which RFC 3986 would leave.
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+                        out.push(char::from(b));
+                    } else {
+                        out.push_str(&format!("%{b:02X}"));
+                    }
+                }
+                // One short of the longest text a cell holds, as in Excel.
+                if out.len() >= super::MAX_TEXT {
+                    return Err(CellError::Value);
+                }
+                Value::Text(out)
+            }
             "CLEAN" => Value::Text(text(0)?.chars().filter(|c| u32::from(*c) >= 32).collect()),
             "FIXED" => {
                 let n = num(0)?;
@@ -99,12 +148,27 @@ impl Eval<'_> {
                     Some(Arg::Value(Value::Blank)) | None => false,
                     Some(a) => self.arg_scalar(a).to_bool()?,
                 };
-                Value::Text(fixed(n, d, !no_commas))
+                let text = fixed(n, d, !no_commas);
+                if text.len() > MAX_WRITTEN {
+                    return Err(CellError::Value);
+                }
+                Value::Text(text)
             }
-            "DOLLAR" => {
+            "DOLLAR" | "USDOLLAR" => {
                 let n = num(0)?;
-                let text = fixed(n.abs(), decimals(2.)?, true);
-                Value::Text(if round_half_away(n, decimals(2.)?) < 0. {
+                // No decimals where the argument is there and empty, two
+                // where it is not there.
+                let places = match args.get(1) {
+                    None => 2.,
+                    Some(_) => decimals(0.)?,
+                };
+                let text = fixed(n.abs(), places, true);
+                if text.len() + 3 > MAX_WRITTEN {
+                    return Err(CellError::Value);
+                }
+                // A negative amount keeps its parentheses when it rounds
+                // to nothing.
+                Value::Text(if n < 0. {
                     format!("(${text})")
                 } else {
                     format!("${text}")

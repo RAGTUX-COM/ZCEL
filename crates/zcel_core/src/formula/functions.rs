@@ -24,7 +24,23 @@ pub fn arity(name: &str) -> Option<(usize, Option<usize>)> {
         | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "ASINH"
         | "ACOSH" | "ATANH" | "ACOT" | "COT" | "CSC" | "SEC" | "ACOTH" | "COTH" | "CSCH"
         | "SECH" | "DEGREES" | "RADIANS" | "SQRTPI" | "ISNONTEXT" | "FORMULATEXT" => (1, Some(1)),
-        "ATAN2" | "FREQUENCY" => (2, Some(2)),
+        "ATAN2" | "FREQUENCY" | "ECMA.CEILING" => (2, Some(2)),
+        "FACTDOUBLE" | "ENCODEURL" => (1, Some(1)),
+        "ISO.CEILING" => (1, Some(2)),
+        "MULTINOMIAL" => (1, None),
+        "AMORDEGRC" | "AMORLINC" => (6, Some(7)),
+        "ASC" | "DBCS" | "LENB" | "PHONETIC" => (1, Some(1)),
+        "BAHTTEXT" | "THAIDAYOFWEEK" | "THAIDIGIT" | "THAIMONTHOFYEAR" | "THAINUMSOUND"
+        | "THAINUMSTRING" | "THAISTRINGLENGTH" | "THAIYEAR" | "ISTHAIDIGIT" | "ROUNDBAHTDOWN"
+        | "ROUNDBAHTUP" => (1, Some(1)),
+        "USDOLLAR" => (1, Some(2)),
+        "FILTERXML" => (2, Some(2)),
+        "GETPIVOTDATA" => (2, None),
+        "LEFTB" | "RIGHTB" => (1, Some(2)),
+        "MIDB" => (3, Some(3)),
+        "FINDB" | "SEARCHB" => (2, Some(3)),
+        "REPLACEB" => (4, Some(4)),
+        "BESSELI" | "BESSELJ" | "BESSELK" | "BESSELY" => (2, Some(2)),
         "TEXTSPLIT" => (2, Some(6)),
         "VSTACK" | "HSTACK" => (1, None),
         "TAKE" | "DROP" => (2, Some(3)),
