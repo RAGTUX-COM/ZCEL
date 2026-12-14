@@ -24,6 +24,7 @@ use super::a11y_shell::Access;
 use super::colors;
 use super::dialog::focus_ring;
 use super::dialog_keys::{self, Kind};
+use super::keyboard::Part;
 use crate::workbook::tokens::{self, TokenStyle};
 
 /// How wide the box is, in pixels.
@@ -194,9 +195,13 @@ impl Render for Question {
         }
         // The box before its buttons, as a screen reader meets them.
         let panel = access.apply(div().id("question"));
-        let buttons: Vec<Stateful<Div>> = (0..self.buttons.len())
-            .map(|i| self.button(i, cx))
-            .collect();
+        // Drawn after the window's own parts, it holds the keyboard over
+        // them while it asks (`keyboard.rs`).
+        let buttons: Vec<Stateful<Div>> = super::keyboard::drawing(Part::Question, || {
+            (0..self.buttons.len())
+                .map(|i| self.button(i, cx))
+                .collect()
+        });
         let panel = panel
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))

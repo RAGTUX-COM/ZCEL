@@ -25,6 +25,7 @@ use zcel_core::TextBuffer;
 
 use super::a11y_shell::{Access, Press, on_press};
 use super::chrome::icon;
+use super::keyboard::Part;
 use super::shell_keys::Control;
 use super::text_input::{Surface, TextTarget};
 use super::tokens::{self, TokenStyle};
@@ -417,61 +418,66 @@ impl Workbook {
         let results = self.search_results();
         let count = results.len();
         let selected = self.search.selected.min(count.saturating_sub(1));
-        let rows: Vec<AnyElement> = results
-            .into_iter()
-            .enumerate()
-            .map(|(i, command)| {
-                let enabled = self.command_enabled(&command, window, cx);
-                let lit = i == selected;
-                let press: Press = Rc::new(move |this, window, cx| this.run_search(i, window, cx));
-                let el = Access::new(Role::ListBoxOption, command.name.clone())
-                    .description(command.path.clone())
-                    .selected(lit)
-                    .disabled(!enabled)
-                    .place(i, count)
-                    .current(lit)
-                    .apply(div().id(("search-result", i)));
-                let el = on_press(el, cx, press.clone())
-                    .h(px(RESULT_H))
-                    .px(px(RESULT_PAD))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .radius_medium()
-                    .when(!enabled, |d| d.text_color(colors::fg_disabled()))
-                    .when(lit, |d| d.bg(colors::bg1_hover()))
-                    .when(enabled, |d| {
-                        d.cursor_pointer().hover(|d| d.bg(colors::bg1_hover()))
-                    })
-                    .child(
-                        div()
-                            .flex_none()
-                            .whitespace_nowrap()
-                            .child(SharedString::from(command.name)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(if enabled {
-                                colors::fg3()
-                            } else {
-                                colors::fg_disabled()
-                            })
-                            .child(SharedString::from(command.path)),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.search.click_away = false;
-                            press(this, window, cx);
-                        }),
-                    );
-                dialog::focus_ring(el, lit).into_any_element()
-            })
-            .collect();
+        // The matches are the search box's, which holds the keyboard
+        // while they are listed; the box itself is the title bar's.
+        let rows: Vec<AnyElement> = super::keyboard::drawing(Part::Search, || {
+            results
+                .into_iter()
+                .enumerate()
+                .map(|(i, command)| {
+                    let enabled = self.command_enabled(&command, window, cx);
+                    let lit = i == selected;
+                    let press: Press =
+                        Rc::new(move |this, window, cx| this.run_search(i, window, cx));
+                    let el = Access::new(Role::ListBoxOption, command.name.clone())
+                        .description(command.path.clone())
+                        .selected(lit)
+                        .disabled(!enabled)
+                        .place(i, count)
+                        .current(lit)
+                        .apply(div().id(("search-result", i)));
+                    let el = on_press(el, cx, press.clone())
+                        .h(px(RESULT_H))
+                        .px(px(RESULT_PAD))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .radius_medium()
+                        .when(!enabled, |d| d.text_color(colors::fg_disabled()))
+                        .when(lit, |d| d.bg(colors::bg1_hover()))
+                        .when(enabled, |d| {
+                            d.cursor_pointer().hover(|d| d.bg(colors::bg1_hover()))
+                        })
+                        .child(
+                            div()
+                                .flex_none()
+                                .whitespace_nowrap()
+                                .child(SharedString::from(command.name)),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(if enabled {
+                                    colors::fg3()
+                                } else {
+                                    colors::fg_disabled()
+                                })
+                                .child(SharedString::from(command.path)),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.search.click_away = false;
+                                press(this, window, cx);
+                            }),
+                        );
+                    dialog::focus_ring(el, lit).into_any_element()
+                })
+                .collect()
+        });
         Access::new(Role::ListBox, "Search results")
             .apply(div().id("search-results"))
             .absolute()
