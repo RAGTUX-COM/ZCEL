@@ -1,6 +1,8 @@
 //! The keyboard among the bars around the grid. F6 moves it from pane to
-//! pane as in Excel, Shift+F6 back: the grid, the status bar (the view
-//! buttons and the zoom controls), the title bar (Save, Undo, Redo and
+//! pane as in Excel, Shift+F6 back: the grid, the task pane docked at the
+//! right while one is shown (`task_pane.rs`, which has its keys), the
+//! status bar (the view buttons and the zoom controls), the title bar
+//! (Save, Undo, Redo and
 //! the search box), the menu bar where it is drawn, and the ribbon
 //! (whose own keys are in `ribbon_view.rs`).
 //! Within a pane Tab and the arrows move from control to control, Enter
@@ -34,6 +36,8 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Grid,
+    /// The task pane docked at the right, while one is shown.
+    Task,
     Status,
     Title,
     Menu,
@@ -41,8 +45,9 @@ pub(super) enum Pane {
 }
 
 /// The panes in the order F6 visits them.
-const PANES: [Pane; 5] = [
+const PANES: [Pane; 6] = [
     Pane::Grid,
+    Pane::Task,
     Pane::Status,
     Pane::Title,
     Pane::Menu,
@@ -230,6 +235,8 @@ impl Workbook {
     fn current_pane(&self, window: &Window) -> Pane {
         if self.search_open(window) {
             Pane::Title
+        } else if self.task_pane_has_keyboard(window) {
+            Pane::Task
         } else if self.ribbon_has_keyboard() {
             Pane::Ribbon
         } else {
@@ -254,6 +261,7 @@ impl Workbook {
         let to = next_pane(from, forward, |pane| match pane {
             Pane::Title => title,
             Pane::Menu => menu::wants_menu_bar(),
+            Pane::Task => self.has_task_pane(),
             _ => true,
         });
         self.close_menu(cx);
@@ -261,7 +269,7 @@ impl Workbook {
         self.close_search(window, cx);
         window.focus(&self.focus, cx);
         self.shell.at = match to {
-            Pane::Grid | Pane::Menu | Pane::Ribbon => None,
+            Pane::Grid | Pane::Menu | Pane::Ribbon | Pane::Task => None,
             Pane::Status => first(&STATUS, |c| self.control_enabled(c)),
             Pane::Title => first(&TITLE, |c| self.control_enabled(c)),
         };
@@ -270,6 +278,12 @@ impl Workbook {
         }
         if to == Pane::Ribbon {
             self.focus_ribbon(window, cx);
+        }
+        if to == Pane::Task {
+            self.focus_task_pane(window, cx);
+        } else if from == Pane::Task {
+            // The ring leaves the pane with the keyboard.
+            self.dialog_keys.enter_field();
         }
         cx.notify();
     }
@@ -416,13 +430,15 @@ mod tests {
     #[test]
     fn f6_goes_round_the_panes_the_window_has() {
         let all = |_: Pane| true;
-        assert_eq!(next_pane(Pane::Grid, true, all), Pane::Status);
+        assert_eq!(next_pane(Pane::Grid, true, all), Pane::Task);
+        assert_eq!(next_pane(Pane::Task, true, all), Pane::Status);
+        assert_eq!(next_pane(Pane::Status, false, all), Pane::Task);
         assert_eq!(next_pane(Pane::Status, true, all), Pane::Title);
         assert_eq!(next_pane(Pane::Title, true, all), Pane::Menu);
         assert_eq!(next_pane(Pane::Menu, true, all), Pane::Ribbon);
         assert_eq!(next_pane(Pane::Ribbon, true, all), Pane::Grid);
         assert_eq!(next_pane(Pane::Grid, false, all), Pane::Ribbon);
-        assert_eq!(next_pane(Pane::Status, false, all), Pane::Grid);
+        assert_eq!(next_pane(Pane::Task, false, all), Pane::Grid);
         // macOS has no menu bar in the window; a system title bar is not
         // zcel's to walk.
         let no_menu = |p: Pane| p != Pane::Menu;

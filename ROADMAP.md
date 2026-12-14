@@ -4536,8 +4536,7 @@ within a pixel at 100%, in light and dark.
   dialogs draw them; the split button's arrow, the combo box's arrow
   and the check box have Excel's ribbon sizes through a size parameter
   on the shared controls; 25 controls that showed two letters show a
-  Fluent icon; File's opening is one function (`open_file`) for the
-  backstage to replace. Tests in `ribbon_view/tests.rs` and
+  Fluent icon. Tests in `ribbon_view/tests.rs` and
   `ribbon/typing.rs`. Left: previews for Cell Styles and the chart
   styles (zcel has no gallery of those to draw from), composed or
   drawn icons in place of the 25 stand-ins and for the commands zcel
@@ -4598,7 +4597,8 @@ within a pixel at 100%, in light and dark.
   letters underlined, and Escape there shows the badges again; Alt+H
   held is Alt then H; Alt+E, D, I, O and T begin the Excel 2003 menus'
   sequences under Excel's "Office access key" box (Alt+E, S is Paste
-  Special). It works while a cell is edited and leaves the entry
+  Special). Alt, F opens the backstage view with Excel's letters on
+  its navigation. It works while a cell is edited and leaves the entry
   going. All of it was tried in Excel first, and the badge is Excel's,
   measured from its badge windows: a square grey box, its keys white,
   on three lines across the band (`docs/design-ribbon.md`, "KeyTips,
@@ -4699,36 +4699,117 @@ colour, radius or font size of its own.
   it closes with the menu after a tool is used; it does not appear on a
   selection made with the mouse, only with the cell menu.
 - **L** The dialogs rebuilt on the controls: Format Cells first, then
-  the rest in order of use. Part done 2026-12-14: the frame and Format
-  Cells. Every dialog made with `dialog::panel` has the frame through
-  that one function: a 30 px title row with the name and a close
-  button, dragging by the title row inside the window, radius and
-  shadow, a row of 78 px buttons 10 apart with the default button first
-  and in the brand colour, and Alt with an underlined letter as access
-  key. Format Cells is rebuilt page by page against Excel's dialog as
-  read over UI Automation (`workbook/format_cells.rs`): 522 wide, a real
-  tab strip, Excel's controls in Excel's order with its labels and
-  access keys; what zcel has not is shown disabled. Left, each dialog
-  that still lays out its own rows: Page Setup (`print.rs`: its pages
-  are radio buttons and should be a `widgets::tabs` strip, its fields
-  `controls::text_field`), Data Validation (`validation.rs`: three pages
-  to a tab strip, Allow and Data to `widgets::combo`), Sort (`sort.rs`:
-  the level rows to combo boxes), Name Manager (`names.rs`: its list to
-  `widgets::list_box`, the form's Cancel/Save row to `dialog::buttons`),
-  Insert Chart (`charts.rs`: the type picker to `widgets::gallery`),
-  the PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: choices to
-  combo boxes), Protect Sheet and Allow Edit Ranges (`protection.rs`,
-  `edit_ranges.rs`: lists), Text Import (`text_import.rs`: choices to
-  combo boxes, the preview to a list), Sparklines, Tables, Paste Special,
-  Row Height and Column Width, Calculation Options (fields to
-  `controls::text_field`); and the surfaces that are no `dialog::panel`
-  and have no frame yet: the conditional-format manager
-  (`conditional.rs`), the filter menu (`filter.rs`), the message box
-  (`prompt.rs`) and print preview (`preview.rs`).
-- **M** Task panes docked at the right for what Excel shows in one
-  (Format Chart Area, PivotTable Fields, Comments).
-- **M** The backstage view: File opens Home, New, Open, Save As, Print
-  and Options over the whole window.
+  the rest in order of use. Part done 2026-12-14: the frame, Format
+  Cells, and the dialogs listed below. Every dialog made with
+  `dialog::panel` has the frame through that one function: a 30 px title
+  row with the name and a close button, dragging by the title row inside
+  the window, radius and shadow, a row of 78 px buttons 10 apart with
+  the default button first and in the brand colour, and Alt with an
+  underlined letter as access key. Format Cells is rebuilt page by page
+  against Excel's dialog as read over UI Automation
+  (`workbook/format_cells.rs`): 522 wide, a real tab strip, Excel's
+  controls in Excel's order with its labels and access keys; what zcel
+  has not is shown disabled. The others were rebuilt the same way, each
+  against Excel 16.0.20625 read over UI Automation at 175 %, each with a
+  test of its own in its file that reads the roles, names, access keys
+  and disabled state of its controls and drives it by the keyboard:
+  Sort (`sort.rs`: the toolbar of Add, Delete and Copy Level, Move Up
+  and Down, Options and My data has headers over a list of levels whose
+  Column, Sort On and Order are combo boxes; Sort Options over it),
+  Data Validation (`validation.rs`: a tab strip of Settings, Input
+  Message and Error Alert; Allow, Data and Style combo boxes; Clear All
+  at the left), Page Setup (`print.rs`: a tab strip of four pages, spin
+  boxes for the scale, the pages to fit and the margins round a picture
+  of the page, combo boxes for the paper, the ready-made headers and
+  footers and the cell errors; Custom Header and Custom Footer open
+  Excel's Header and Footer dialogs), Paste Special (`clipboard.rs`:
+  Excel's twelve choices and five operations in two columns), Name
+  Manager, New Name and Edit Name (`names.rs`), Row Height and Column
+  Width (`sizes.rs`), Calculation Options (`calc.rs`: Excel's
+  Calculation options with the two limits as text fields), Protect
+  Sheet, Protect Structure and Windows and Allow Users to Edit Ranges
+  with New Range (`protection.rs`, `edit_ranges.rs`), Create Table and
+  Resize Table with the table styles as galleries (`tables.rs`), Text
+  Import (`text_import.rs`: combo boxes and the preview as a list), Edit
+  Sparklines, Edit Sparkline Data, Sparkline Options and the sparkline
+  styles (`sparkline_edit.rs`, `sparkline_dialog.rs`), Edit Chart
+  (`charts.rs`: the type and the palettes as galleries, the legend and
+  the style as combo boxes, the colours as the shared swatches), and
+  the conditional formatting rules, which now have the frame as Excel's
+  Conditional Formatting Rules Manager (`conditional.rs`). Decisions
+  taken on the way, each reversible: the helpers the dialogs share that
+  are not controls of their own (a text field, a tall box and a spin box
+  on the dialog's text target, a disabled field and radio button, a
+  heading with its rule, a framed group, a glyph button, the line for an
+  error) are in `workbook/dialog_field.rs`, so that `controls.rs`,
+  `widgets.rs` and `dialog.rs` were left as they were but for one
+  addition: Alt with the letter in a radio button's own label chooses
+  it, where it only gave it the focus (`dialog.rs`, `own_access`). A
+  dialog over a dialog (Sort Options, Header) is drawn in a nested
+  `dialog::scope` over a backdrop of its own while the one under it
+  drops its key context. Where Excel opens a second dialog that zcel
+  folds into the first (Confirm Password), the field stays in the first
+  dialog under Excel's words. A control Excel has and zcel has not is
+  drawn disabled and is no stop of the keyboard. Dialogs Excel has no
+  one dialog for (Sparkline Options, Edit Chart, Rename Table, Table
+  Style, Text Import as one page) keep zcel's arrangement on the shared
+  controls with Excel's words for their parts. What differs from Excel
+  in each is in `docs/limitations.md` under "Rebuilt dialogs". Left:
+  the AutoFilter menu (`filter.rs`), which is Excel's flyout in content
+  but draws its own surface, rows, search box and checked list, and
+  should be drawn with `workbook/flyout.rs` and `widgets::list_box`;
+  print preview (`preview.rs`), whose controls are its own; Excel's
+  Insert Chart dialog (Recommended Charts and All Charts with the
+  subtypes), which zcel has not: charts are inserted from the menu and
+  changed in Edit Chart; the Custom AutoFilter, Go To, Find and Replace,
+  Hyperlink, grouping and unhide dialogs, which were not in this pass;
+  the PivotTable dialogs (`pivots.rs`, `pivot_dialogs.rs`: their sets of
+  choices to combo boxes, their fields to
+  `Workbook::dialog_field`, their lists to `widgets::list_box`, Excel's
+  labels and access keys), left to the pivot work; and the message box
+  (`prompt.rs`).
+- **M** ~~Task panes docked at the right for what Excel shows in one
+  (Format Chart Area, PivotTable Fields, Comments).~~ Done 2026-12-14:
+  `workbook/task_pane.rs` is the dock (the grid and the sheet-tab bar
+  give it its width, a title row with Close, the edge resized by the
+  pointer or the arrow keys, several panes behind a rail of tabs as
+  Excel stacks them, the width kept for the run, F6 and Escape);
+  PivotTable Fields is docked in it from `pivots.rs`, and Review > Show
+  Comments opens `workbook/comments_pane.rs`, the sheet's threads in
+  cards with a reply box, Resolve and Delete. Excel's measures are in
+  `docs/design.md` 3.17, the decisions in its section 10 (38, 39).
+  Tests: `workbook/task_pane/tests.rs` (the dock's state and widths
+  without a window; docking, F6, the rail and a reply in a headless
+  one), `workbook/comments_pane.rs`, `workbook/shell_keys.rs`. Left:
+  Format Chart Area is the pane's frame only, opened by nothing but the
+  debug switch `ZCEL_TASK_PANE=formatchartarea`: the options of Edit
+  Chart move in when `charts.rs` is rebuilt (call
+  `Workbook::open_task_pane(PaneId::FormatChart, ..)` and fill the
+  body in `render_task_pane`). PivotTable Fields keeps its radio
+  choices and OK and Cancel, and the grid waits while it is open;
+  Excel's live field list with four areas is not built. Comments has
+  no Edit, no mentions in a reply, no filter and lists the sheet shown
+  only. A pane cannot be undocked or moved to the left, and there is
+  no Task Pane Options menu. Resizing by the pointer was not tried by
+  hand.
+- **M** ~~The backstage view: File opens Home, New, Open, Save As, Print
+  and Options over the whole window.~~ Done 2026-12-14:
+  `workbook/backstage.rs` (the view, its navigation and the commands
+  the search box lists), `backstage/pages.rs` (Home, New, Open, Info,
+  Export), `backstage/save_as.rs`, `workbook/preview.rs` (the Print
+  page: the print preview view moved into it) and `workbook/options.rs`
+  (the Options dialog: General, Formulas, Save, Advanced, holding every
+  setting, AutoRecover among them as a new one). The File tab's interim
+  menu and its Options submenu are gone. Excel's measures are in
+  `docs/design.md` 3.15 and 3.16, the decisions in its section 10 (33
+  to 37). Tests: `workbook/backstage/tests.rs`, `workbook/options.rs`,
+  `workbook/preview.rs`, `workbook/settings.rs`. Left: templates, a
+  search of the recent files, pinning, Favorites, the folder's files on
+  Save As, Share and Account; on Print, copies, the printer, a range of
+  pages, Show Margins and Zoom to Page; in Options, the settings zcel
+  does not have. KeyTips on the navigation are the ribbon's work: each
+  item has its letter (`backstage::Item::keytip`) and
+  `Workbook::backstage_press` runs it.
 
 ### F3. The grid
 
@@ -4893,7 +4974,8 @@ does, and each theme passes the same comparisons.
   A contrast theme of the system wins over it, as in Excel. Tests in
   `workbook/settings.rs` (the file, the precedence, the menu) and
   `workbook/theme.rs` (`the_choice_and_the_system_decide_the_set`).
-  Left: moving it to the backstage's Options when F2 builds it.
+  Moved 2026-12-14 to File > Options > General (`workbook/options.rs`);
+  the commands stay for the search box.
 - **S** ~~Motion: Fluent's durations and curves for flyouts and panes,
   off when the system asks for reduced motion.~~ Done 2026-12-14:
   `workbook/motion.rs` fades and slides menus and dropdowns in over 150

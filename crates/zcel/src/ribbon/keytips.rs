@@ -170,7 +170,7 @@ pub type Command = fn() -> Box<dyn Action>;
 /// run. (Excel shows a box, "Office access key: ALT, E,", and waits for
 /// the rest.) Only sequences whose command zcel has are listed. Tried
 /// in Excel 365: Alt+E, S; Alt+E, A, A; Alt+D, S; Alt+D, F, F; Alt+I,
-/// R; Alt+O, E (and Alt+T, O and Alt+V, Z, whose dialogs zcel lacks).
+/// R; Alt+O, E; Alt+T, O (and Alt+V, Z, whose dialog zcel lacks).
 /// The others are the same menus' keys, not tried.
 pub const LEGACY: &[(char, &str, Command)] = &[
     ('E', "S", || Box::new(ra::PasteSpecialDialog)),
@@ -192,6 +192,7 @@ pub const LEGACY: &[(char, &str, Command)] = &[
     ('O', "CW", || Box::new(ra::ColumnWidthDialog)),
     ('O', "RE", || Box::new(ra::RowHeightDialog)),
     ('T', "PP", || Box::new(ra::ProtectSheet)),
+    ('T', "O", || Box::new(ra::OpenOptions)),
 ];
 
 /// A legacy sequence in progress: the menu's letter and the keys typed

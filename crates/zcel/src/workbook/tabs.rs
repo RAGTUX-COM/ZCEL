@@ -272,7 +272,7 @@ impl Workbook {
         let sheets = self.state.book.visible_sheet_ids();
         let tabs_left = SCROLL_LEFT + 2. * SCROLL_W + TABS_GAP;
         // The tabs have the bar's share left of the horizontal scroll bar.
-        let available = self.tab_area_width(f32::from(window.viewport_size().width))
+        let available = self.tab_area_width(self.sheet_width(window))
             - tabs_left
             - tokens::STROKE_THICK
             - ADD_W;

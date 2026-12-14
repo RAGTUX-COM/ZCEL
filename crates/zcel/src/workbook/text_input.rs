@@ -58,11 +58,19 @@ pub(super) enum TextTarget {
     Sparkline,
     /// The Row Height or Column Width dialog's number.
     Size,
+    /// The Calculation Options dialog's current limit.
+    Calc,
     /// A field of the Allow Edit Ranges dialog's range form.
     EditRanges(edit_ranges::Field),
     /// The current field of the Grouping or Insert Calculated Field
     /// dialog.
     Pivot,
+    /// The file name of the backstage's Save As page.
+    Backstage,
+    /// The Options dialog's current field.
+    Options,
+    /// The reply box of a card of the Comments pane.
+    CommentReply,
 }
 
 /// One drawing of a target's text. The cell's entry is drawn twice, in
@@ -169,11 +177,15 @@ impl Workbook {
             TextTarget::Chart,
             TextTarget::Sparkline,
             TextTarget::Size,
+            TextTarget::Calc,
             TextTarget::EditRanges(edit_ranges::Field::Title),
             TextTarget::EditRanges(edit_ranges::Field::Cells),
             TextTarget::EditRanges(edit_ranges::Field::Password),
             TextTarget::EditRanges(edit_ranges::Field::Confirm),
             TextTarget::Pivot,
+            TextTarget::Backstage,
+            TextTarget::Options,
+            TextTarget::CommentReply,
         ]
         .into_iter()
         .find(|t| self.focus_of(*t).is_focused(window))
@@ -201,8 +213,12 @@ impl Workbook {
             TextTarget::Chart => &self.charts.focus,
             TextTarget::Sparkline => &self.sparkline_ui.focus,
             TextTarget::Size => &self.size_ui.focus,
+            TextTarget::Calc => &self.calc_ui.focus,
             TextTarget::EditRanges(_) => &self.edit_ranges.focus,
             TextTarget::Pivot => &self.pivots.focus,
+            TextTarget::Backstage => &self.backstage.focus,
+            TextTarget::Options => &self.options.focus,
+            TextTarget::CommentReply => &self.task_panes.focus,
         }
     }
 
@@ -218,7 +234,7 @@ impl Workbook {
             TextTarget::Find(field) => Some(self.find.buffer_ref(field)),
             TextTarget::Link(field) => Some(self.links.buffer_ref(field)),
             TextTarget::Note => Some(&self.notes.text),
-            TextTarget::Validation => self.validation.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::Validation => self.validation.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::FormatCells => self
                 .format_cells
                 .dialog
@@ -231,14 +247,18 @@ impl Workbook {
                 .filter(|m| m.field_is(field))
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
-            TextTarget::PageSetup => self.print_ui.dialog.as_ref().map(|d| d.buffer_ref()),
+            TextTarget::PageSetup => self.print_ui.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
             TextTarget::Chart => self.charts.buffer_ref(),
             TextTarget::Sparkline => self.sparkline_ui.buffer_ref(),
             TextTarget::Size => self.size_ui.buffer_ref(),
+            TextTarget::Calc => self.calc_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
+            TextTarget::Backstage => self.backstage.buffer_ref(),
+            TextTarget::Options => self.options.dialog.as_ref().and_then(|d| d.buffer_ref()),
+            TextTarget::CommentReply => self.reply_buffer_ref(),
         }
     }
 
@@ -273,8 +293,8 @@ impl Workbook {
             TextTarget::Link(field) => f(self.links.buffer(field)),
             TextTarget::Note => f(&mut self.notes.text),
             TextTarget::Validation => {
-                if let Some(d) = &mut self.validation.dialog {
-                    f(d.buffer());
+                if let Some(b) = self.validation.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
                 }
             }
             TextTarget::FormatCells => {
@@ -294,8 +314,8 @@ impl Workbook {
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
             TextTarget::PageSetup => {
-                if let Some(d) = &mut self.print_ui.dialog {
-                    f(d.buffer());
+                if let Some(b) = self.print_ui.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
                 }
             }
             TextTarget::Table => {
@@ -323,6 +343,11 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::Calc => {
+                if let Some(b) = self.calc_ui.buffer() {
+                    f(b);
+                }
+            }
             TextTarget::EditRanges(field) => {
                 if let Some(b) = self.edit_ranges.buffer(field) {
                     f(b);
@@ -330,6 +355,22 @@ impl Workbook {
             }
             TextTarget::Pivot => {
                 if let Some(b) = self.pivots.fields.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Backstage => {
+                if let Some(b) = self.backstage.buffer() {
+                    f(b);
+                }
+                self.backstage.save.error = None;
+            }
+            TextTarget::Options => {
+                if let Some(b) = self.options.dialog.as_mut().and_then(|d| d.buffer()) {
+                    f(b);
+                }
+            }
+            TextTarget::CommentReply => {
+                if let Some(b) = self.reply_buffer() {
                     f(b);
                 }
             }

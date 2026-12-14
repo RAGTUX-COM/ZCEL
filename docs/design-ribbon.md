@@ -161,6 +161,12 @@ The File menu's Options submenu is a stopgap: it holds Page Breaks,
 Formula Language and anything else that Excel keeps in File > Options,
 and it goes when F2's backstage brings the Options dialog.
 
+Done 2026-12-14: the File tab opens the backstage view and File >
+Options is a dialog (`docs/design.md`, 3.15 and 3.16). Exit is no
+longer on File, as it is not on Excel's; the window's Close button and
+Alt+F4 quit. The settings' commands (Office Theme, Formula Language,
+Page Breaks) and Exit are still listed by the search box.
+
 ## Excel's ribbon
 
 ### The frame around the tabs
@@ -1967,7 +1973,8 @@ zcel does:
 | A menu's KeyTip (Alt, H, B) | The menu opens with its first item current and badges on its items; Escape closes it and shows the commands' badges again | The menu opens and its items' access letters are underlined and choose (`menu.rs`); Escape as in Excel (`tip_menu`). zcel's letters are the menus' own, not Excel's badges |
 | A folded group's KeyTip | The group opens with its commands' badges | The same (`Level::Popup`) |
 | Alt with a tab's letter held (Alt+W) | As Alt then the letter | The same |
-| Alt+E, Alt+D, Alt+I, Alt+O, Alt+T, Alt+V | A box at the top, "Office access key: ALT, E," and a line asking for the rest of the old menu's keys; no badges; the keys then run the Excel 2003 command | The same box for E, D, I, O and T, and the sequences of `keytips::LEGACY`. Tried in Excel: E S, E A A, D S, D F F, I R, O E; T O (Options) and V Z (Zoom) open dialogs zcel lacks and are left out |
+| Alt+E, Alt+D, Alt+I, Alt+O, Alt+T, Alt+V | A box at the top, "Office access key: ALT, E," and a line asking for the rest of the old menu's keys; no badges; the keys then run the Excel 2003 command | The same box for E, D, I, O and T, and the sequences of `keytips::LEGACY`. Tried in Excel: E S, E A A, D S, D F F, I R, O E, T O (Options); V Z opens a Zoom dialog zcel lacks and is left out |
+| Alt, F | The backstage view opens with a badge on each item of its navigation; the letter shows the page or runs the command | The same, with Excel's letters for the items zcel has (H, N, O, I, S, A, P, E, C, T; `RibbonUi::file_tips`, `backstage_nav_places`). Alt in the view shows them again; Escape puts them away. Where Excel draws them on an item was not measured: zcel's begin 24 px in, at the item's middle |
 | While a cell is edited | Alt shows the badges; Alt, H, 1 turns Bold on and the entry goes on; a tab can be changed | The same |
 | What an entry leaves enabled | Text: Cut, Copy, the font controls, Font Color, the Font launcher, Format, AutoSum, Clear, Find & Select; Insert's Symbol; Sheet Options' check boxes; Formulas' AutoSum and Use in Formula; a few of Review and View. A formula: no font controls but Font Color, and Formulas' function library | Cut, Copy, Paste and, for text, the font controls and the Font launcher. The rest is disabled until its command is known to be safe in an entry |
 
@@ -2008,7 +2015,7 @@ the mapping table leaves out. The differences, by control type:
 | --- | --- | --- | --- |
 | Tab list | Tab "Ribbon Tabs", tab items with SelectionItem | The same | Same |
 | Contextual tab | A tab item under a group "Table Tools", "Chart Tools", ... | A tab item of the tab list | Kept: the group is the coloured band Excel no longer draws |
-| File | Button "File Tab", Invoke | Button "File Tab", ExpandCollapse | Kept until the backstage: it opens a menu |
+| File | Button "File Tab", Invoke | Button "File Tab", ExpandCollapse: collapsed, or expanded while the backstage view shows; no menu popup | Kept: the state says the view is open |
 | Band | Pane "Lower Ribbon", then a group named after the tab | Pane named after the tab | Kept |
 | Group | Group with the group's name | The same | Same |
 | Button | Button, Invoke | The same | Same |
@@ -2076,8 +2083,14 @@ until Escape. After a command the grid has the keyboard again (tests:
   its column), 13 px combo arrow and 13 px check box.
 - **Icons.** Twenty-five controls that showed two letters show a
   Fluent stand-in ("Stand-ins until those are made" above).
-- **File.** `Workbook::open_file` and `file_is_open` are all the File
-  tab, its KeyTip and Alt+F call; the backstage replaces those two.
+- **File.** The File tab, its KeyTip and Alt+F call
+  `toggle_backstage` and `backstage_open` (`workbook/backstage.rs`,
+  F2's, merged the same day).
+- **The stack.** `control_el`'s arms are closures called at once.
+  Unoptimised, one function held room for the elements of every arm,
+  255 KB a call, and with the rest of a frame's drawing above it the
+  debug build overflowed the main thread's megabyte on Windows as it
+  started (the tests, on threads of two, did not show it).
 
 R1 and R2 are independent of each other and of everything else. R3 and
 R2 do not share files. R6 and R7 share only `ribbon_view.rs`, in

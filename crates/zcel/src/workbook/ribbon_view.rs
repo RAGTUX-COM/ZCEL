@@ -21,7 +21,7 @@ use gpui::{
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::controls::{self, Button, Glyph};
 use super::text_input::{Surface, TextTarget};
-use super::{Cancel, Confirm, MoveDown, Quit, TabNext, Workbook, breaks, colors, menu, settings};
+use super::{Cancel, Confirm, MoveDown, TabNext, Workbook, colors, menu, settings};
 use crate::icons;
 use crate::ribbon::content;
 use crate::ribbon::display::{Display, Mode};
@@ -93,6 +93,9 @@ const BADGE_PAD: f32 = 4.5;
 const BADGE_MIN_W: f32 = 15.;
 /// The width of the box a badge is centred in.
 const BADGE_ROOM: f32 = 60.;
+/// A badge of the backstage view's navigation begins this far into
+/// its item.
+const FILE_BADGE_X: f32 = 24.;
 /// A tab's badge begins this far above the strip's lower edge.
 const TAB_BADGE_UP: f32 = 4.;
 /// A small control's badge begins this far right of the control.
@@ -101,7 +104,6 @@ const SMALL_BADGE_X: f32 = 12.;
 /// controls' lower edge.
 const LOW_BADGE_DOWN: f32 = 1.7;
 /// The menus this file opens say who opened them by these names.
-const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
 const MISSING: &str = "Not available in zcel yet";
 /// An arrow that scrolls the groups, at an end of the band.
@@ -156,6 +158,9 @@ pub(super) struct RibbonUi {
     /// The KeyTips' level a menu was opened from by its KeyTip: Escape
     /// in the menu shows that level's badges again.
     tip_menu: Option<Level>,
+    /// Whether the backstage view's navigation shows its KeyTips (Alt,
+    /// F, then an item's letter).
+    file_tips: bool,
     /// Where the keyboard is, when the ribbon has it.
     keys: Option<Item>,
     /// The KeyTip badges shown, while the ribbon has the keyboard.
@@ -228,6 +233,7 @@ impl RibbonUi {
             display: Display::new(settings::ribbon_mode()),
             folded: None,
             tip_menu: None,
+            file_tips: false,
             keys: tips.is_some().then_some(Item::Tab(tab)),
             tips,
             legacy: None,
@@ -437,23 +443,10 @@ fn shortcut_of(action: &dyn Action, window: &Window, cx: &App) -> Option<SharedS
     (!keys.is_empty() && keys != action.name()).then(|| menu::shortcut_label(&keys).into())
 }
 
-/// The File tab's menu until the backstage view exists: the File menu
-/// the menu bar had, what Excel keeps in its Options, and Exit.
+/// The File tab's commands, for the title bar's search box: the
+/// backstage view's (`backstage.rs`), which File opens.
 pub(super) fn file_menu() -> Vec<MenuItem> {
-    let mut items: Vec<MenuItem> = super::menus()
-        .into_iter()
-        .find(|m| m.name == "File")
-        .map(|m| m.items)
-        .unwrap_or_default();
-    items.push(MenuItem::separator());
-    items.push(MenuItem::submenu(Menu {
-        disabled: false,
-        name: "Options".into(),
-        items: vec![breaks::menu_item(), settings::formula_language_menu()],
-    }));
-    items.push(MenuItem::separator());
-    items.push(MenuItem::action("Exit", Quit));
-    items
+    super::backstage::command_menu()
 }
 
 /// Ribbon Display Options, as Excel for Windows lists them, the mode in
@@ -579,7 +572,6 @@ impl Workbook {
         self.ribbon.keys.is_some()
     }
 
-    #[cfg(test)]
     pub(super) fn ribbon_mode(&self) -> Mode {
         self.ribbon.display.mode()
     }
@@ -607,7 +599,12 @@ impl Workbook {
 
     /// Chooses a display mode: here, in the settings, and in the other
     /// windows.
-    fn set_ribbon_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_ribbon_mode(
+        &mut self,
+        mode: Mode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.adopt_ribbon_mode(mode, window, cx);
         settings::save_ribbon_mode(mode);
         let me = window.window_handle();
@@ -841,6 +838,7 @@ impl Workbook {
         let mut facts = Facts::read(&self.state);
         facts.modal = self.is_modal();
         facts.field_list_open = self.pivots.dialog.is_some();
+        facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         let mut menus = Vec::new();
         for tab in content::tabs_for(&facts) {
             for group in tab.groups {
@@ -910,6 +908,7 @@ impl Workbook {
                 facts.contexts.push(*context);
             }
         }
+        facts.comments_open = self.task_pane_open(super::task_pane::PaneId::Comments);
         let tabs: Vec<&'static Tab> = content::tabs_for(&facts).collect();
         // A contextual tab that went with the selection leaves Home.
         let tab = tabs
@@ -1085,6 +1084,12 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // In the backstage view Alt shows or hides its KeyTips.
+        if self.backstage_open() {
+            self.ribbon.file_tips = tips && keytips_offered() && !self.ribbon.file_tips;
+            cx.notify();
+            return;
+        }
         if self.is_modal() {
             cx.propagate();
             return;
@@ -1337,7 +1342,12 @@ impl Workbook {
                     self.ribbon_ran(cx);
                     self.ribbon_press(item, Half::Main, window, cx);
                 }
-                Item::File | Item::Options => {
+                Item::File => {
+                    // The backstage view opens with its own KeyTips.
+                    self.ribbon_press(item, Half::Main, window, cx);
+                    self.ribbon.file_tips = self.backstage_open();
+                }
+                Item::Options => {
                     self.ribbon.keys = Some(item);
                     self.ribbon_press(item, Half::Main, window, cx);
                     self.show_menu_cues();
@@ -1372,6 +1382,25 @@ impl Workbook {
         let name = keystroke.key.as_str();
         let modifier = matches!(name, "alt" | "shift" | "control" | "platform" | "function");
         let shortcut = m.control || m.platform;
+        // The backstage view's KeyTips: an item's letter chooses it, and
+        // any other key puts the badges away and is the view's own.
+        if self.ribbon.file_tips {
+            if !self.backstage_open() {
+                self.ribbon.file_tips = false;
+            } else if !modifier {
+                self.ribbon.file_tips = false;
+                cx.notify();
+                let item = super::backstage::Item::NAV
+                    .into_iter()
+                    .find(|i| !shortcut && !m.alt && i.keytip().eq_ignore_ascii_case(name));
+                if let Some(item) = item {
+                    self.backstage_press(item, window, cx);
+                    return Some(true);
+                }
+                // Escape puts the badges away and leaves the view open.
+                return (name == "escape").then_some(true);
+            }
+        }
         let tip_key = || {
             let mut chars = name.chars();
             match (chars.next(), chars.next()) {
@@ -1522,24 +1551,6 @@ impl Workbook {
         cx.notify();
     }
 
-    /// Opens what File opens, under the File tab at `at`: for now a menu
-    /// of the file commands. The backstage (F2) replaces this function
-    /// and `file_is_open`; the File tab, its KeyTip and Alt+F only call
-    /// them.
-    pub(super) fn open_file(
-        &mut self,
-        at: (f32, f32),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.ribbon_menu(FILE_MENU, file_menu(), at, window, cx);
-    }
-
-    /// Whether what File opens is open.
-    pub(super) fn file_is_open(&self) -> bool {
-        self.menu_from(FILE_MENU)
-    }
-
     /// Opens `items` under the rectangle of what was pressed, as its menu.
     fn ribbon_menu(
         &mut self,
@@ -1570,10 +1581,7 @@ impl Workbook {
         let frame = self.ribbon_frame(window, cx);
         let (ox, oy) = frame.origin;
         match item {
-            Item::File => {
-                let x = frame.strip.first().map_or(TABS_X, |s| s.1);
-                self.open_file((ox + x, oy + TAB_STRIP_H), window, cx);
-            }
+            Item::File => self.toggle_backstage(window, cx),
             Item::Tab(id) => {
                 let keys = self.ribbon.keys;
                 self.close_menu(cx);
@@ -1904,8 +1912,11 @@ impl Workbook {
             )
         };
 
+        // Each arm is a closure called at once: unoptimised, the arms'
+        // elements would otherwise all have room in this one frame, a
+        // quarter of a megabyte of the main thread's stack.
         match (placed.form, control.kind) {
-            (Form::Large | Form::Collapsed, kind) => {
+            (Form::Large | Form::Collapsed, kind) => (|| {
                 let lines = fold::label_lines(
                     control.caption(),
                     control.has_arrow(),
@@ -1994,222 +2005,226 @@ impl Workbook {
                 .child(icon)
                 .child(div().mt(px(tokens::SPACE_2)).child(label))
                 .into_any_element()
-            }
+            })(),
             // A field: a combo box, a spin box, a text field, or a
             // gallery's band.
             (Form::Narrow(_), _)
             | (Form::Labeled, Kind::Combo { .. } | Kind::Spin { .. } | Kind::TextField { .. }) => {
-                let (role, popup) = match control.kind {
-                    Kind::Combo { .. } => (Role::ComboBox, Some(HasPopup::Listbox)),
-                    Kind::Spin { .. } => (Role::SpinButton, None),
-                    Kind::Gallery { .. } => (Role::ListBox, None),
-                    _ => (Role::TextInput, None),
-                };
-                let mut role = access(role, name.clone());
-                if let Some(popup) = popup {
-                    role = role.popup(popup).expanded(menu_open);
-                }
-                // A gallery with previews shows as many as the template
-                // has columns, and a button that opens the rest.
-                if let (
-                    Kind::Gallery {
-                        columns,
-                        item: item_w,
-                        ..
-                    },
-                    Form::Narrow(nth),
-                ) = (control.kind, placed.form)
-                {
-                    let shown = columns
-                        .get(usize::from(nth))
-                        .or(columns.last())
-                        .map_or(1, |n| usize::from(*n));
-                    let previews = self.gallery_previews(control.id, shown);
-                    if !previews.is_empty() {
-                        let count = previews.len();
-                        let cells: Vec<Stateful<Div>> = previews
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, preview)| {
-                                let cell = self.wired(
-                                    (control.id, 10 + i),
-                                    Access::new(Role::ListBoxOption, preview.name.clone())
-                                        .selected(preview.selected)
-                                        .place(i, count),
+                (|| {
+                    let (role, popup) = match control.kind {
+                        Kind::Combo { .. } => (Role::ComboBox, Some(HasPopup::Listbox)),
+                        Kind::Spin { .. } => (Role::SpinButton, None),
+                        Kind::Gallery { .. } => (Role::ListBox, None),
+                        _ => (Role::TextInput, None),
+                    };
+                    let mut role = access(role, name.clone());
+                    if let Some(popup) = popup {
+                        role = role.popup(popup).expanded(menu_open);
+                    }
+                    // A gallery with previews shows as many as the template
+                    // has columns, and a button that opens the rest.
+                    if let (
+                        Kind::Gallery {
+                            columns,
+                            item: item_w,
+                            ..
+                        },
+                        Form::Narrow(nth),
+                    ) = (control.kind, placed.form)
+                    {
+                        let shown = columns
+                            .get(usize::from(nth))
+                            .or(columns.last())
+                            .map_or(1, |n| usize::from(*n));
+                        let previews = self.gallery_previews(control.id, shown);
+                        if !previews.is_empty() {
+                            let count = previews.len();
+                            let cells: Vec<Stateful<Div>> = previews
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, preview)| {
+                                    let cell = self.wired(
+                                        (control.id, 10 + i),
+                                        Access::new(Role::ListBoxOption, preview.name.clone())
+                                            .selected(preview.selected)
+                                            .place(i, count),
+                                        look,
+                                        None,
+                                        None,
+                                        preview.pick,
+                                        cx,
+                                    );
+                                    controls::tooltip(
+                                        controls::gallery_cell(cell, preview.selected, false),
+                                        preview.name,
+                                    )
+                                    .w(px(item_w - 2.))
+                                    .mx(px(1.))
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .overflow_hidden()
+                                    .when(!state.enabled, |d| d.opacity(0.5))
+                                    .child(preview.picture)
+                                })
+                                .collect();
+                            let rest = self
+                                .part(
+                                    (control.id, 1usize),
+                                    // Excel names the button that opens a
+                                    // gallery after the gallery.
+                                    Access::new(Role::Button, name.clone()).popup(HasPopup::Dialog),
                                     look,
-                                    None,
-                                    None,
-                                    preview.pick,
+                                    Some(false),
+                                    Some(tip),
+                                    presser(item, Half::Main),
                                     cx,
-                                );
-                                controls::tooltip(
-                                    controls::gallery_cell(cell, preview.selected, false),
-                                    preview.name,
                                 )
-                                .w(px(item_w - 2.))
-                                .mx(px(1.))
+                                .flex_1()
                                 .h_full()
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .overflow_hidden()
-                                .when(!state.enabled, |d| d.opacity(0.5))
-                                .child(preview.picture)
-                            })
-                            .collect();
-                        let rest = self
-                            .part(
-                                (control.id, 1usize),
-                                // Excel names the button that opens a
-                                // gallery after the gallery.
-                                Access::new(Role::Button, name.clone()).popup(HasPopup::Dialog),
-                                look,
-                                Some(false),
-                                Some(tip),
-                                presser(item, Half::Main),
-                                cx,
-                            )
-                            .flex_1()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(chevron(icon_color));
-                        let band = access(Role::ListBox, name.clone()).apply(div().id(control.id));
-                        return controls::focus_ring(at(band), current)
-                            .flex()
-                            .radius_medium()
-                            .border_1()
-                            .border_color(colors::stroke1())
-                            .children(cells)
-                            .child(rest)
-                            .into_any_element();
+                                .child(chevron(icon_color));
+                            let band =
+                                access(Role::ListBox, name.clone()).apply(div().id(control.id));
+                            return controls::focus_ring(at(band), current)
+                                .flex()
+                                .radius_medium()
+                                .border_1()
+                                .border_color(colors::stroke1())
+                                .children(cells)
+                                .child(rest)
+                                .into_any_element();
+                        }
                     }
-                }
-                let gallery = matches!(control.kind, Kind::Gallery { .. });
-                let shown: SharedString = match (&state.value, gallery) {
-                    (Some(value), _) => value.clone(),
-                    (None, true) => caption.clone(),
-                    (None, false) => "".into(),
-                };
-                let disabled = !state.enabled;
-                let typed = TYPED.contains(&control.id);
-                let typing = self.typing_in(control.id);
-                // While it is typed in, the box reads what is typed.
-                let role = match self.ribbon_text().filter(|_| typing) {
-                    Some(text) => role.value(text.text().to_owned()),
-                    None => role,
-                };
-                let field = |this: &Self, cx: &mut Context<Self>| {
-                    // A box that is typed in is pressed to type; its list
-                    // opens from its arrow, for a screen reader too.
-                    let el = this.wired(
-                        control.id,
-                        role.clone(),
-                        look,
-                        popup.filter(|_| !typed).map(|_| menu_open),
-                        Some(tip.clone()),
-                        presser(item, Half::Main),
-                        cx,
-                    );
-                    if typed {
-                        on_expand(el, menu_open, cx, presser(item, Half::Arrow))
-                    } else {
-                        el
-                    }
-                };
-                let field = match control.kind {
-                    Kind::Combo { .. } if typing => {
-                        let value = self
-                            .text_view(
-                                Surface::Field(TextTarget::Ribbon),
-                                tokens::TYPE_BODY.line,
-                                window,
-                                cx,
-                            )
-                            .text_color(fg);
-                        let el = field(self, cx)
-                            .key_context(FIELD_CONTEXT)
-                            .track_focus(&self.ribbon.type_focus)
-                            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                                this.ribbon_type_commit(window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &TabNext, window, cx| {
-                                this.ribbon_type_commit(window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                                this.ribbon_type_cancel(window, cx);
-                            }))
-                            .on_action(cx.listener(move |this, _: &MoveDown, window, cx| {
-                                this.ribbon_press(item, Half::Arrow, window, cx);
-                            }));
-                        let el = self.text_field(el, TextTarget::Ribbon, cx);
-                        controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW)
-                            .cursor_text()
-                    }
-                    Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
-                        field(self, cx),
-                        text(shown),
-                        current,
-                        menu_open,
-                        disabled,
-                        COMBO_ARROW,
-                    )
-                    .when(typed && !disabled, |d| d.cursor_text()),
-                    Kind::TextField { .. } => controls::focus_ring(
-                        controls::text_field(field(self, cx), false, disabled).child(text(shown)),
-                        current,
-                    ),
-                    // A gallery without previews: its name, and the arrow
-                    // that opens it.
-                    _ => controls::focus_ring(
-                        controls::field_box(field(self, cx), false, disabled),
-                        current,
-                    )
-                    .flex()
-                    .items_center()
-                    .when(!disabled, |d| d.cursor_pointer())
-                    .child(div().flex_1().flex().justify_center().child(text(shown)))
-                    .child(div().mr(px(tokens::SPACE_4)).child(chevron(icon_color))),
-                };
-                if placed.form == Form::Labeled {
-                    // The label, a colon, and the field at the right.
-                    let width = match control.kind {
-                        Kind::Combo { widths, .. } => widths.first().copied().unwrap_or(r.w),
-                        Kind::Spin { width } | Kind::TextField { width } => width,
-                        _ => r.w,
+                    let gallery = matches!(control.kind, Kind::Gallery { .. });
+                    let shown: SharedString = match (&state.value, gallery) {
+                        (Some(value), _) => value.clone(),
+                        (None, true) => caption.clone(),
+                        (None, false) => "".into(),
                     };
-                    return div()
-                        .absolute()
-                        .left(px(r.x))
-                        .top(px(r.y))
-                        .w(px(r.w))
-                        .h(px(r.h))
+                    let disabled = !state.enabled;
+                    let typed = TYPED.contains(&control.id);
+                    let typing = self.typing_in(control.id);
+                    // While it is typed in, the box reads what is typed.
+                    let role = match self.ribbon_text().filter(|_| typing) {
+                        Some(text) => role.value(text.text().to_owned()),
+                        None => role,
+                    };
+                    let field = |this: &Self, cx: &mut Context<Self>| {
+                        // A box that is typed in is pressed to type; its list
+                        // opens from its arrow, for a screen reader too.
+                        let el = this.wired(
+                            control.id,
+                            role.clone(),
+                            look,
+                            popup.filter(|_| !typed).map(|_| menu_open),
+                            Some(tip.clone()),
+                            presser(item, Half::Main),
+                            cx,
+                        );
+                        if typed {
+                            on_expand(el, menu_open, cx, presser(item, Half::Arrow))
+                        } else {
+                            el
+                        }
+                    };
+                    let field = match control.kind {
+                        Kind::Combo { .. } if typing => {
+                            let value = self
+                                .text_view(
+                                    Surface::Field(TextTarget::Ribbon),
+                                    tokens::TYPE_BODY.line,
+                                    window,
+                                    cx,
+                                )
+                                .text_color(fg);
+                            let el = field(self, cx)
+                                .key_context(FIELD_CONTEXT)
+                                .track_focus(&self.ribbon.type_focus)
+                                .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                                    this.ribbon_type_commit(window, cx);
+                                }))
+                                .on_action(cx.listener(|this, _: &TabNext, window, cx| {
+                                    this.ribbon_type_commit(window, cx);
+                                }))
+                                .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                                    this.ribbon_type_cancel(window, cx);
+                                }))
+                                .on_action(cx.listener(move |this, _: &MoveDown, window, cx| {
+                                    this.ribbon_press(item, Half::Arrow, window, cx);
+                                }));
+                            let el = self.text_field(el, TextTarget::Ribbon, cx);
+                            controls::combo_box_sized(el, value, true, true, false, COMBO_ARROW)
+                                .cursor_text()
+                        }
+                        Kind::Combo { .. } | Kind::Spin { .. } => controls::combo_box_sized(
+                            field(self, cx),
+                            text(shown),
+                            current,
+                            menu_open,
+                            disabled,
+                            COMBO_ARROW,
+                        )
+                        .when(typed && !disabled, |d| d.cursor_text()),
+                        Kind::TextField { .. } => controls::focus_ring(
+                            controls::text_field(field(self, cx), false, disabled)
+                                .child(text(shown)),
+                            current,
+                        ),
+                        // A gallery without previews: its name, and the arrow
+                        // that opens it.
+                        _ => controls::focus_ring(
+                            controls::field_box(field(self, cx), false, disabled),
+                            current,
+                        )
                         .flex()
                         .items_center()
-                        .justify_between()
-                        .child(text(format!("{caption}:").into()))
-                        .child(field.w(px(width)).h_full())
-                        .into_any_element();
-                }
-                // The arrow of a box that is typed in opens its list.
-                let arrow = (typed && !disabled).then(|| {
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .h_full()
-                        .w(px(COMBO_ARROW + 1.))
-                        .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.ribbon_press(item, Half::Arrow, window, cx);
-                            }),
-                        )
-                });
-                at(field).children(arrow).into_any_element()
+                        .when(!disabled, |d| d.cursor_pointer())
+                        .child(div().flex_1().flex().justify_center().child(text(shown)))
+                        .child(div().mr(px(tokens::SPACE_4)).child(chevron(icon_color))),
+                    };
+                    if placed.form == Form::Labeled {
+                        // The label, a colon, and the field at the right.
+                        let width = match control.kind {
+                            Kind::Combo { widths, .. } => widths.first().copied().unwrap_or(r.w),
+                            Kind::Spin { width } | Kind::TextField { width } => width,
+                            _ => r.w,
+                        };
+                        return div()
+                            .absolute()
+                            .left(px(r.x))
+                            .top(px(r.y))
+                            .w(px(r.w))
+                            .h(px(r.h))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(text(format!("{caption}:").into()))
+                            .child(field.w(px(width)).h_full())
+                            .into_any_element();
+                    }
+                    // The arrow of a box that is typed in opens its list.
+                    let arrow = (typed && !disabled).then(|| {
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .h_full()
+                            .w(px(COMBO_ARROW + 1.))
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.ribbon_press(item, Half::Arrow, window, cx);
+                                }),
+                            )
+                    });
+                    at(field).children(arrow).into_any_element()
+                })()
             }
             (Form::Labeled, Kind::CheckBox) => {
                 let row = self.wired(
@@ -2231,7 +2246,7 @@ impl Workbook {
                 ))
                 .into_any_element()
             }
-            (form, _) => {
+            (form, _) => (|| {
                 let labeled = form == Form::Labeled;
                 let icon = icon_el(control.icon, SMALL_ICON, on, icon_color, accent);
                 // A control without an icon shows the start of its name.
@@ -2328,7 +2343,7 @@ impl Workbook {
                     d.child(div().ml(px(tokens::SPACE_2)).child(chevron(icon_color)))
                 })
                 .into_any_element()
-            }
+            })(),
         }
     }
 
@@ -2518,9 +2533,10 @@ impl Workbook {
                     (tab.label, selected, access)
                 }
                 _ => {
-                    let open = self.file_is_open();
+                    let open = self.backstage_open();
+                    // It opens a view, not a menu: a button that says
+                    // whether the view is open.
                     let access = Access::new(Role::Button, "File Tab")
-                        .popup(HasPopup::Menu)
                         .expanded(open)
                         .access_key(Some("Alt, F"));
                     ("File", false, access)
@@ -2529,7 +2545,7 @@ impl Workbook {
             let press = presser(item, Half::Main);
             let el = access.current(current).apply(div().id(("ribbon-tab", i)));
             let el = match item {
-                Item::File => on_expand(el, self.file_is_open(), cx, press.clone()),
+                Item::File => on_expand(el, self.backstage_open(), cx, press.clone()),
                 _ => on_press(el, cx, press.clone()),
             };
             el.absolute()
@@ -2959,6 +2975,25 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        // The backstage view's: a badge on each item of its navigation,
+        // begun at the item's middle as the title bar's are.
+        if self.backstage_open() {
+            if !self.ribbon.file_tips {
+                return None;
+            }
+            let height = f32::from(window.viewport_size().height);
+            let badges = self.backstage_nav_places(height);
+            return Some(div().absolute().top_0().left_0().size_full().children(
+                badges.into_iter().map(|(item, (x, y, h))| {
+                    div()
+                        .absolute()
+                        .left(px(x + FILE_BADGE_X))
+                        .top(px(y + h / 2.))
+                        .child(key_tip_badge(item.keytip(), true))
+                }),
+            ));
+        }
+        self.ribbon.file_tips = false;
         let legacy = self.ribbon.legacy.as_ref().map(Legacy::text);
         let tips = self.key_tip_mode().cloned();
         if legacy.is_none() && tips.is_none() {

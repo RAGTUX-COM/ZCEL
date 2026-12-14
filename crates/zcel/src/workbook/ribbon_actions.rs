@@ -27,6 +27,7 @@ pub use super::links::{InsertHyperlink, OpenHyperlink, RemoveHyperlink};
 pub use super::merges::MergeAndCenter;
 pub use super::names::NameManager;
 pub use super::notes::{DeleteComment, DeleteNote, EditNote, NewComment};
+pub use super::options::OpenOptions;
 pub use super::pivot_dialogs::{
     PivotCalculatedField, PivotCalculatedItem, PivotGroup, PivotUngroup,
 };
@@ -54,6 +55,7 @@ pub use super::tables::{
     ToggleTotalRow,
 };
 pub use super::tabs::{DuplicateSheet, HideSheet, UnhideSheets};
+pub use super::task_pane::ShowComments;
 pub use super::validation::{
     CircleInvalidData, ClearValidation, ClearValidationCircles, ValidateData,
 };

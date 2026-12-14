@@ -34,7 +34,7 @@ impl Workbook {
     /// rest of the sheet-tab bar, with the corner under the vertical bar
     /// left blank.
     pub(super) fn tab_bar_scroll(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let width = f32::from(window.viewport_size().width);
+        let width = self.sheet_width(window);
         let start = self.tab_area_width(width) + GRIP_W;
         let bars_w = (width - SCROLL_BAR - start).max(0.);
         let mut row = div()
@@ -148,7 +148,7 @@ impl Workbook {
         if self.drag != Drag::TabSplit {
             return false;
         }
-        let width = f32::from(window.viewport_size().width);
+        let width = self.sheet_width(window);
         self.tab_ratio = tab_ratio_at(f32::from(event.position.x) - GRIP_W / 2., width);
         cx.notify();
         true

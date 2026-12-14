@@ -79,10 +79,8 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     assert_eq!(all(Role::Pane)[0].label, "Ribbon");
     assert_eq!(find(Role::TabList, "Ribbon Tabs").role, Role::TabList);
     let file = find(Role::Button, "File Tab");
-    assert_eq!(
-        (file.popup, file.expanded),
-        (Some(HasPopup::Menu), Some(false))
-    );
+    // File opens a view, not a menu.
+    assert_eq!((file.popup, file.expanded), (None, Some(false)));
 
     let tabs: Vec<_> = all(Role::Tab)
         .into_iter()
@@ -205,10 +203,10 @@ fn a_press_runs_the_command_or_opens_the_menu(cx: &mut TestAppContext) {
     // Under a dialog the ribbon's commands wait.
     assert!(find(Role::Button, "Bold").disabled);
 
-    // File opens the menu the menu bar had, and Exit.
+    // File opens the backstage view.
     vcx.simulate_keystrokes("escape");
     press(&wb, vcx, Item::File, Half::Main);
-    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage_open()));
     assert_eq!(find(Role::Button, "File Tab").expanded, Some(true));
 }
 
@@ -444,9 +442,9 @@ fn alt_and_a_tabs_keytip_goes_to_that_tab(cx: &mut TestAppContext) {
     assert!(insert.current && insert.selected == Some(true));
     vcx.simulate_keystrokes("alt-w");
     assert!(find(Role::Tab, "View").current);
-    // Alt and F opens File's menu.
+    // Alt and F opens File's backstage view.
     vcx.simulate_keystrokes("alt-f");
-    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    assert!(wb.read_with(vcx, |wb, _| wb.backstage_open()));
     vcx.simulate_keystrokes("escape escape");
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
     // A letter no tab has is left to its own binding.
@@ -838,12 +836,32 @@ fn a_keytip_opens_a_menu_with_its_access_keys_or_a_folded_group(cx: &mut TestApp
     assert!(badges(&wb, vcx).contains(&"N"));
     vcx.simulate_keystrokes("escape");
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
-    // Alt, F opens File; Escape goes back to the tabs' badges.
+    // Alt, F opens the backstage view with a badge on each item of
+    // its navigation; an item's letter shows its page.
+    use crate::workbook::backstage::Item as Nav;
+    let file_tips = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.ribbon.file_tips)
+    };
+    let page = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.backstage.page)
+    };
     vcx.simulate_keystrokes("f10 f");
-    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    assert_eq!(page(&wb, vcx), Some(Nav::Home));
+    assert!(file_tips(&wb, vcx));
+    let places = wb.read_with(vcx, |wb, _| wb.backstage_nav_places(800.));
+    assert_eq!(places.len(), Nav::NAV.len());
+    assert!(places.windows(2).all(|w| w[0].1.1 < w[1].1.1));
+    vcx.simulate_keystrokes("i");
+    assert_eq!(page(&wb, vcx), Some(Nav::Info));
+    assert!(!file_tips(&wb, vcx));
+    // Alt shows them again; Escape puts them away, then closes the view.
+    vcx.simulate_keystrokes("f10");
+    assert!(file_tips(&wb, vcx));
     vcx.simulate_keystrokes("escape");
-    assert!(badges(&wb, vcx).contains(&"H"));
+    assert!(!file_tips(&wb, vcx));
+    assert_eq!(page(&wb, vcx), Some(Nav::Info));
     vcx.simulate_keystrokes("escape");
+    assert_eq!(page(&wb, vcx), None);
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
 
     // A folded group's KeyTip opens it and shows its commands' KeyTips.

@@ -56,6 +56,8 @@ pub struct Facts {
     /// The PivotTable Fields pane is open. The workbook's view sets it:
     /// `GridState` does not know.
     pub field_list_open: bool,
+    /// The Comments pane is open in the dock.
+    pub comments_open: bool,
     /// A dialog has the window, so no command of the ribbon runs. Set by
     /// the view too.
     pub modal: bool,
@@ -255,6 +257,7 @@ impl Facts {
             sheet_protected: state.sheet_protection().is_some(),
             workbook_protected: state.workbook_protected(),
             field_list_open: false,
+            comments_open: false,
             modal: false,
         }
     }
@@ -433,6 +436,11 @@ pub fn pivot(f: &Facts) -> ControlState {
 
 pub fn field_list(f: &Facts) -> ControlState {
     pivot(f).toggled(f.field_list_open)
+}
+
+/// Review > Show Comments: on while the Comments pane is open.
+pub fn show_comments(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle()).toggled(f.comments_open)
 }
 
 /// A command on the selected chart.
