@@ -1024,3 +1024,41 @@ fn the_search_box_is_given_the_ribbons_commands_by_tab_and_group(cx: &mut TestAp
     // A contextual tab's commands come with the selection only.
     assert!(menus.iter().all(|m| !m.name.starts_with("Table Design")));
 }
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn keytips_work_while_a_cell_is_edited_and_leave_the_entry_going(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 2400.);
+    vcx.simulate_input("x");
+    vcx.run_until_parked();
+    let editing = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| wb.state.editor().is_some())
+    };
+    assert!(editing(&wb, vcx));
+    // As in Excel, the badges show; those of what an entry rules out
+    // are dimmed.
+    vcx.simulate_keystrokes("f10 h");
+    let shown = wb.update_in(vcx, |wb, window, cx| wb.key_tip_badges(window, cx));
+    let enabled = |keys: &str| shown.iter().find(|b| b.0 == keys).map(|b| b.2);
+    assert_eq!(enabled("1"), Some(true));
+    assert_eq!(enabled("FF"), Some(true));
+    assert_eq!(enabled("W"), Some(false), "Wrap Text");
+    // Alt, H, 1 makes what is typed next bold, and the entry goes on.
+    vcx.simulate_keystrokes("1");
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(editing(&wb, vcx));
+    assert_eq!(find(Role::Button, "Bold").toggled, Some(Toggled::True));
+    vcx.simulate_input("y");
+    vcx.run_until_parked();
+    assert_eq!(
+        wb.read_with(vcx, |wb, _| wb
+            .state
+            .editor()
+            .map(|e| e.buffer.text().to_string())),
+        Some("xy".to_string())
+    );
+    // A tab can be changed meanwhile.
+    vcx.simulate_keystrokes("f10 n escape escape");
+    assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    assert!(editing(&wb, vcx));
+}

@@ -88,14 +88,23 @@ const LARGE_TOP: f32 = 41.;
 /// What a folded group's popup adds around the group.
 const POPUP_PAD: f32 = tokens::SPACE_4;
 /// A KeyTip's badge: its height, and where it sits on what it names.
-const BADGE_H: f32 = 16.;
-const BADGE_PAD: f32 = 3.;
-/// The room a badge is centred in.
+const BADGE_H: f32 = 19.;
+const BADGE_PAD: f32 = 4.5;
+const BADGE_MIN_W: f32 = 15.;
+/// The width of the box a badge is centred in.
 const BADGE_ROOM: f32 = 60.;
-const TAB_BADGE_UP: f32 = 9.;
-const LARGE_BADGE_UP: f32 = 4.;
+/// Excel's badge in the light theme: a square grey box with white keys,
+/// lighter grey ones on a command that cannot be chosen.
+const BADGE_FILL: u32 = 0x525252;
+const BADGE_TEXT: u32 = 0xffffff;
+const BADGE_TEXT_DISABLED: u32 = 0xd4d4d4;
+/// A tab's badge begins this far above the strip's lower edge.
+const TAB_BADGE_UP: f32 = 4.;
+/// A small control's badge begins this far right of the control.
 const SMALL_BADGE_X: f32 = 12.;
-const SMALL_BADGE_DOWN: f32 = 4.;
+/// The badges of the lowest row are centred this far under the
+/// controls' lower edge.
+const LOW_BADGE_DOWN: f32 = 1.7;
 /// The menus this file opens say who opened them by these names.
 const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
@@ -485,18 +494,37 @@ fn keytips_offered() -> bool {
     cfg!(not(target_os = "macos"))
 }
 
-/// Where a control's badge goes, from the control's rectangle: the
-/// middle of the badge's top edge.
-fn badge_place(form: Form, r: Rect) -> (f32, f32) {
-    match form {
-        // Under a large control's icon, over its label's last line.
-        Form::Large | Form::Collapsed => (r.x + r.w / 2., r.y + r.h - BADGE_H - LARGE_BADGE_UP),
-        // Over the lower half of a small control's icon.
-        _ => (
-            r.x + SMALL_BADGE_X.min(r.w / 2.),
-            r.y + r.h - BADGE_H + SMALL_BADGE_DOWN,
-        ),
+/// How wide a badge with `keys` is drawn, near enough to place it by
+/// its left edge.
+fn badge_width(keys: &str) -> f32 {
+    (keys.len() as f32 * 7. + 2. * BADGE_PAD).max(BADGE_MIN_W)
+}
+
+/// Where a control's badge goes: the middle of its top edge, from the
+/// control's rectangle and the top and bottom of the band's controls.
+/// As Excel places them, the badges stand on three lines whatever the
+/// rows of their controls: one centred on the controls' upper edge, one
+/// on the band's middle and one just under the lower edge. A large
+/// control's is centred under it on the lowest line; a small one's
+/// begins 12 px into the control, a combo box's at the box's middle.
+fn badge_place(control: &Control, form: Form, r: Rect, (top, bottom): (f32, f32)) -> (f32, f32) {
+    let low = bottom + LOW_BADGE_DOWN - BADGE_H / 2.;
+    if matches!(form, Form::Large | Form::Collapsed) {
+        return (r.x + r.w / 2., low);
     }
+    let at = (r.y + r.h / 2. - top) / (bottom - top).max(1.);
+    let y = if at < 0.4 {
+        top - BADGE_H / 2.
+    } else if at > 0.6 {
+        low
+    } else {
+        (top + bottom) / 2. - BADGE_H / 2.
+    };
+    let left = match control.kind {
+        Kind::Combo { .. } => r.x + r.w / 2.,
+        _ => r.x + SMALL_BADGE_X.min(r.w / 2.),
+    };
+    (left + badge_width(control.keytip) / 2., y)
 }
 
 /// How far one press of a scroll arrow moves the groups in a band with
@@ -1145,17 +1173,19 @@ impl Workbook {
         let of_group =
             |group: &'static Group,
              layout: &GroupLayout,
+             span: Option<(f32, f32)>,
              (x, y): (f32, f32),
              tip: &mut dyn FnMut(&'static str, Item, bool, (f32, f32))| {
                 for placed in &layout.controls {
                     let control = &group.controls[placed.control];
                     let state = control.state_in(&frame.facts);
+                    let span = span.unwrap_or_else(|| rows_span(std::slice::from_ref(layout)));
                     // A split button's keys open its menu, which is there
                     // though its own command is missing.
                     let enabled =
                         free && (state.enabled || matches!(control.kind, Kind::Split { .. }));
                     let r = placed.rect;
-                    let at = badge_place(placed.form, r);
+                    let at = badge_place(control, placed.form, r, span);
                     tip(
                         control.keytip,
                         Item::Control(control.id),
@@ -1169,7 +1199,7 @@ impl Workbook {
                         c.keytip,
                         Item::Launcher(group.id),
                         enabled,
-                        (x + r.x + r.w / 2., y + r.y + r.h - BADGE_H / 2.),
+                        (x + r.x + r.w / 2., y + r.y + r.h),
                     );
                 }
             };
@@ -1178,7 +1208,7 @@ impl Workbook {
                 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
                 let quick = self.quick_access(window, cx);
                 for (i, (_, (x, y, side), enabled)) in quick.into_iter().enumerate().take(9) {
-                    let at = (x + side / 2., y + side - BADGE_H / 2.);
+                    let at = (x + side / 2., y + side / 2.);
                     tip(DIGITS[i], Item::Quick(i), enabled && free, at);
                 }
                 for (i, (item, x, w)) in frame.strip.iter().enumerate() {
@@ -1192,15 +1222,16 @@ impl Workbook {
             }
             Level::Commands if self.ribbon.display.band_shown() => {
                 let (gx, gy) = frame.groups_origin();
+                let span = rows_span(&frame.layout.groups);
                 for (group, layout) in frame.tab.groups.iter().zip(&frame.layout.groups) {
                     if layout.stage == Stage::Folded {
                         let at = (
                             gx + layout.x + layout.width / 2.,
-                            gy + frame.metrics.group_h - BADGE_H - tokens::SPACE_4,
+                            gy + span.1 + LOW_BADGE_DOWN - BADGE_H / 2.,
                         );
                         tip(group.keytip, Item::Folded(group.id), free, at);
                     } else {
-                        of_group(group, layout, (gx + layout.x, gy), &mut tip);
+                        of_group(group, layout, Some(span), (gx + layout.x, gy), &mut tip);
                     }
                 }
                 let x = ox + CARD_X + frame.card_w() - tokens::SPACE_2 - OPTIONS_W / 2.;
@@ -1214,7 +1245,7 @@ impl Workbook {
                 {
                     let (x, y, layout) = self.popup_place(frame, index, window, cx);
                     let corner = (x + 1., y + 1. + POPUP_PAD);
-                    of_group(&frame.tab.groups[index], &layout, corner, &mut tip);
+                    of_group(&frame.tab.groups[index], &layout, None, corner, &mut tip);
                 }
             }
         }
@@ -2930,20 +2961,42 @@ impl Workbook {
 /// A KeyTip's badge: its keys in a small dark box, dimmed on what
 /// cannot be chosen now.
 fn key_tip_badge(keys: &'static str, enabled: bool) -> Div {
+    let text = if enabled {
+        BADGE_TEXT
+    } else {
+        BADGE_TEXT_DISABLED
+    };
     div()
         .flex_none()
         .h(px(BADGE_H))
-        .min_w(px(BADGE_H))
+        .min_w(px(BADGE_MIN_W))
         .px(px(BADGE_PAD))
         .flex()
         .items_center()
         .justify_center()
-        .bg(colors::fg1())
-        .text_color(colors::bg1())
-        .radius_small()
-        .type_caption()
-        .when(!enabled, |d| d.opacity(0.5))
+        .bg(gpui::rgb(BADGE_FILL))
+        .text_color(gpui::rgb(text))
+        .text_size(px(12.))
         .child(keys)
+}
+
+/// The top and bottom of the controls of `groups`, from the groups'
+/// top: the span the badges' three lines are set by.
+fn rows_span(groups: &[GroupLayout]) -> (f32, f32) {
+    let rects = groups
+        .iter()
+        .filter(|g| g.stage != Stage::Folded)
+        .flat_map(|g| g.controls.iter().map(|c| c.rect));
+    let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+    for r in rects {
+        top = top.min(r.y);
+        bottom = bottom.max(r.y + r.h);
+    }
+    if top > bottom {
+        (0., 0.)
+    } else {
+        (top, bottom)
+    }
 }
 
 #[cfg(test)]
