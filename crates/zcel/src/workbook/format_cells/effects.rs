@@ -5,7 +5,7 @@ use super::fill::gradient_picture;
 use super::*;
 use zcel_core::{Gradient, GradientFill, GradientKind};
 
-const EFFECTS_W: f32 = 400.;
+const EFFECTS_W: f32 = 446.;
 const COLOR_W: f32 = 132.;
 const VARIANT_W: f32 = 66.;
 const VARIANT_H: f32 = 52.;

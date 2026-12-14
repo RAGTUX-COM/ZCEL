@@ -389,6 +389,24 @@ impl GridState {
         });
     }
 
+    /// Takes number formats out of the book by their codes, as one
+    /// undoable step: the cells that had them, on every sheet, are General.
+    pub fn delete_number_formats(&mut self, codes: &[String]) {
+        if codes.is_empty() || !self.commit() {
+            return;
+        }
+        let view = self.view();
+        let were = self.book.delete_formats(codes);
+        if were.is_empty() {
+            return;
+        }
+        self.revision += 1;
+        self.push_change(Change {
+            formats: Some(super::FormatStep::Numbers(were)),
+            ..Change::at(view)
+        });
+    }
+
     /// Switches a font attribute for the whole selection: off when the
     /// active cell has it, otherwise on. While text is edited it switches
     /// it for the selected characters, off when the first has it.
@@ -769,6 +787,36 @@ mod tests {
         assert_eq!(runs.runs[1].text, " you");
         assert!(runs.runs[1].font.as_ref().unwrap().bold);
         assert_eq!(s.style_at(at("B1")).h_align, HAlign::Center);
+    }
+
+    #[test]
+    fn a_command_of_several_format_changes_undoes_and_redoes_whole() {
+        let mut s = state();
+        let looks = |s: &GridState| {
+            let code = s.format_at(at("A1")).map(|f| f.code().to_owned());
+            let style = s.style_at(at("A1"));
+            (style.bold, code, style.borders.left.is_some())
+        };
+        s.select(at("B2"), true);
+        s.set_number_format(NumberFormat::new("0 \"kg\""));
+        let before = looks(&s);
+        let undo_len = s.undo_len();
+        s.set_style(StylePatch {
+            bold: Some(true),
+            ..StylePatch::default()
+        });
+        s.set_edges(&EdgeEdits::outline(Some(Border::thin())));
+        s.set_number_format(NumberFormat::new("0.00"));
+        s.delete_number_formats(&["0.00".to_owned()]);
+        s.merge_changes_since(undo_len);
+        let after = looks(&s);
+        assert_eq!(after, (true, None, true));
+        for _ in 0..2 {
+            s.undo();
+            assert_eq!(looks(&s), before);
+            s.redo();
+            assert_eq!(looks(&s), after);
+        }
     }
 
     /// What Excel writes for `Borders(xlInsideVertical)`, for an edge

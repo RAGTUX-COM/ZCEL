@@ -26,7 +26,7 @@ mod number;
 
 use effects::Effects;
 use font::{FAMILIES, FontBoxes};
-use number::{Category, MAX_DECIMALS, MAX_INDENT, NumberChoice};
+use number::{CUSTOM, Category, MAX_DECIMALS, MAX_INDENT, NumberChoice};
 
 use super::text_input::{Surface, TextTarget};
 use super::{CONTEXT, Cancel, LINE_H, Workbook, colors, controls, dialog, primary, widgets};
@@ -146,6 +146,10 @@ pub(super) struct FormatDialog {
     /// The style being built.
     style: CellStyle,
     original_code: String,
+    /// The codes the book's cells have that Custom does not list in every
+    /// book: those that can be deleted, and those OK deletes.
+    own_codes: Vec<String>,
+    deleted: Vec<String>,
     /// The number format's code: typed in Custom, made of `number`
     /// otherwise.
     code: TextBuffer,
@@ -203,6 +207,8 @@ impl FormatDialog {
             original: style,
             style,
             original_code: code.to_owned(),
+            own_codes: Vec::new(),
+            deleted: Vec::new(),
             code: TextBuffer::new(code),
             number,
             decimals: TextBuffer::new(number.decimals.to_string()),
@@ -484,6 +490,8 @@ impl Workbook {
             .map_or("", NumberFormat::code)
             .to_owned();
         let mut d = self.format_dialog(style, &code, cx);
+        d.own_codes = self.state.book.used_format_codes();
+        d.own_codes.retain(|c| !CUSTOM.contains(&c.as_str()));
         let selection = self.state.selection();
         let merge = self.state.merge_at(active);
         d.original_merged = merge.is_some();
@@ -605,6 +613,7 @@ impl Workbook {
             if let Some(format) = format {
                 s.set_number_format(format);
             }
+            s.delete_number_formats(&d.deleted);
             s.merge_changes_since(undo_len);
         });
         // What the merge discarded, or why it could not merge, is said as

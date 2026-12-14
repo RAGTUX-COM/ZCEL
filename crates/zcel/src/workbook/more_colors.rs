@@ -55,7 +55,7 @@ const COMB_H: f32 = 15. * CELL_H + GREYS_GAP + 4.;
 
 const DIALOG_W: f32 = 298.;
 const PAGE_W: f32 = 184.;
-const PAGE_H: f32 = 250.;
+const PAGE_H: f32 = 264.;
 const SPECTRUM_W: f32 = 140.;
 const SPECTRUM_H: f32 = 80.;
 const STRIP_W: f32 = 14.;

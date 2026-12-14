@@ -423,6 +423,32 @@ fn custom_takes_a_typed_code_and_lists_excels(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_custom_format_is_listed_and_deleted_from_every_cell(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    vcx.simulate_keystrokes("escape");
+    let kg = "0 \"kg\"";
+    wb.update(vcx, |wb, cx| {
+        wb.update(cx, |s| s.set_number_format(NumberFormat::new(kg)));
+    });
+    vcx.dispatch_action(FormatCells);
+    vcx.run_until_parked();
+    // The book's own code is under Excel's, and lit.
+    assert_eq!(of(Role::ListBoxOption, kg).selected, Some(true));
+    vcx.simulate_keystrokes("alt-d");
+    assert!(of(Role::Button, "Delete").disabled, "General is Excel's");
+    assert!(!seen::last_frame().iter().any(|a| a.label == kg));
+    vcx.simulate_keystrokes("alt-t enter");
+    vcx.run_until_parked();
+    let code = |wb: &Workbook| {
+        let format = wb.state.format_at(wb.state.active());
+        format.map(|f| f.code().to_owned())
+    };
+    assert_eq!(wb.read_with(vcx, |wb, _| code(wb)), None);
+    wb.update(vcx, |wb, cx| wb.update(cx, |s| s.undo()));
+    assert_eq!(wb.read_with(vcx, |wb, _| code(wb)).as_deref(), Some(kg));
+}
+
+#[gpui::test]
 fn the_alignment_page_has_excels_controls_in_excels_order(cx: &mut TestAppContext) {
     let (wb, vcx) = open(cx);
     turn(&wb, vcx, Tab::Alignment);

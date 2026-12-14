@@ -481,6 +481,21 @@ impl NumberChoice {
     }
 }
 
+impl FormatDialog {
+    /// Takes the code in the box out of the list; OK takes it out of the
+    /// book, where the cells that have it are General then.
+    fn delete_code(&mut self) {
+        let code = self.code.text().to_owned();
+        self.own_codes.retain(|c| *c != code);
+        if self.original_code == code {
+            self.original_code.clear();
+        }
+        self.deleted.push(code);
+        self.code = TextBuffer::new("");
+        self.field = None;
+    }
+}
+
 /// The format a code of the Number page makes; none typed is General.
 fn code_format(code: &str) -> NumberFormat {
     match code.trim() {
@@ -519,161 +534,19 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let n = d.number;
-        let category = n.category;
-        let names: Vec<SharedString> = Category::ALL.iter().map(|c| c.label().into()).collect();
-        let at = Category::ALL.iter().position(|c| *c == category);
-        let categories = stack()
-            .w(px(CATEGORY_W))
-            .flex_none()
-            .child(dialog::label("&Category:"))
-            .child(Self::fc_list(
-                "Category",
-                CATEGORY_H,
-                &names,
-                at,
-                &[],
-                cx,
-                |d, i| {
-                    d.number.category = Category::ALL[i];
-                    d.number.kind = 0;
-                    d.recode();
-                },
-            ));
-        let code = d.code.text().to_owned();
-        let format = code_format;
-        let system = self.state.book.date_system();
-        let sample = self.number_sample(&code);
+        let category = d.number.category;
+        let categories = Self::fc_categories(d, cx);
         let mut page = stack()
             .flex_1()
             .min_w_0()
             .gap_1p5()
             .mt(px(tokens::TYPE_BODY.line))
-            .child(framed(
-                "Sample",
-                div()
-                    .min_h(px(tokens::TYPE_BODY.line))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(SharedString::from(sample)),
-            ));
-        if category.has_decimals() {
-            page = page.child(
-                row()
-                    .child(dialog::label("&Decimal places:"))
-                    .child(self.fc_spin(Field::Decimals, "Decimal places", d, window, cx)),
-            );
-        }
-        if category == Category::Number {
-            page = page.child(Self::fc_check(
-                "&Use 1000 Separator (,)",
-                n.thousands,
-                cx,
-                |d| {
-                    d.number.thousands ^= true;
-                    d.recode();
-                },
-            ));
-        }
-        if matches!(category, Category::Currency | Category::Accounting) {
-            let symbols = SYMBOLS.map(|s| s.name);
-            page = page.child(row().child(dialog::label("&Symbol:")).child(Self::fc_combo(
-                "Symbol",
-                &symbols,
-                Some(n.symbol),
-                &[],
-                SYMBOL_W,
-                cx,
-                |d, i| {
-                    d.number.symbol = i;
-                    d.recode();
-                },
-            )));
-        }
-        if matches!(category, Category::Number | Category::Currency) {
-            let rows: Vec<SharedString> = (0..4)
-                .map(|negative| {
-                    let code = NumberChoice { negative, ..n }.code().unwrap_or_default();
-                    format(&code).format_in(-1234.1, system).into()
-                })
-                .collect();
-            page = page.child(stack().child(dialog::label("&Negative numbers:")).child(
-                Self::fc_list(
-                    "Negative numbers",
-                    NEGATIVE_H,
-                    &rows,
-                    Some(n.negative),
-                    &[1, 3],
-                    cx,
-                    |d, i| {
-                        d.number.negative = i;
-                        d.recode();
-                    },
-                ),
-            ));
-        }
-        let types = category.types();
-        if !types.is_empty() {
-            let rows: Vec<SharedString> = types
-                .iter()
-                .map(|(name, code)| match *name {
-                    "" => format(code).format_in(SAMPLE_DATE, system).into(),
-                    name => name.into(),
-                })
-                .collect();
-            page = page.child(stack().child(dialog::label("&Type:")).child(Self::fc_list(
-                "Type",
-                TYPE_H,
-                &rows,
-                Some(n.kind),
-                &[],
-                cx,
-                |d, i| {
-                    d.number.kind = i;
-                    d.recode();
-                },
-            )));
-        }
-        if matches!(
-            category,
-            Category::Date | Category::Time | Category::Special
-        ) {
-            page = page.child(
-                stack()
-                    .child(widgets::disabled_label("&Locale (location):"))
-                    .child(widgets::disabled_combo(
-                        "Locale (location)",
-                        "English (United States)",
-                        LOCALE_W,
-                    )),
-            );
-        }
+            .child(self.fc_number_sample(d))
+            .children(self.fc_number_boxes(d, window, cx))
+            .children(self.fc_negatives(d, cx))
+            .children(self.fc_types(d, cx));
         if category == Category::Custom {
-            let rows: Vec<SharedString> = CUSTOM.iter().map(|c| (*c).into()).collect();
-            let at = CUSTOM
-                .iter()
-                .position(|c| *c == code || (code.is_empty() && c.eq_ignore_ascii_case("general")));
-            page = page
-                .child(
-                    stack()
-                        .child(dialog::label("&Type:"))
-                        .child(self.fc_field(Field::Code, "Type", d, window, cx))
-                        .child(Self::fc_list(
-                            "Format codes",
-                            CUSTOM_H,
-                            &rows,
-                            at,
-                            &[],
-                            cx,
-                            |d, i| d.code = TextBuffer::new(CUSTOM[i]),
-                        )),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .child(dialog::disabled_button("&Delete").min_w(px(controls::BUTTON_W))),
-                );
+            page = page.child(self.fc_custom(d, window, cx));
         }
         // General and Text say what they are beside the list; the others
         // under it, the page's whole width.
@@ -685,5 +558,165 @@ impl Workbook {
             .gap_2()
             .child(div().flex().gap_2p5().child(categories).child(page))
             .when(!beside, |el| el.child(div().child(category.about())))
+    }
+
+    fn fc_categories(d: &FormatDialog, cx: &mut Context<Self>) -> Div {
+        let names: Vec<SharedString> = Category::ALL.iter().map(|c| c.label().into()).collect();
+        let at = Category::ALL.iter().position(|c| *c == d.number.category);
+        let label = dialog::label("&Category:");
+        let list = Self::fc_list("Category", CATEGORY_H, &names, at, &[], cx, |d, i| {
+            d.number.category = Category::ALL[i];
+            d.number.kind = 0;
+            d.recode();
+        });
+        stack()
+            .w(px(CATEGORY_W))
+            .flex_none()
+            .child(label)
+            .child(list)
+    }
+
+    fn fc_number_sample(&self, d: &FormatDialog) -> Div {
+        let sample = self.number_sample(d.code.text());
+        framed(
+            "Sample",
+            div()
+                .min_h(px(tokens::TYPE_BODY.line))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(SharedString::from(sample)),
+        )
+    }
+
+    /// The category's decimal places, separator and symbol.
+    fn fc_number_boxes(
+        &self,
+        d: &FormatDialog,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let category = d.number.category;
+        let mut boxes = Vec::new();
+        if category.has_decimals() {
+            let label = dialog::label("&Decimal places:");
+            let places = self.fc_spin(Field::Decimals, "Decimal places", d, window, cx);
+            boxes.push(row().child(label).child(places));
+        }
+        if category == Category::Number {
+            let label = "&Use 1000 Separator (,)";
+            let thousands = Self::fc_check(label, d.number.thousands, cx, |d| {
+                d.number.thousands ^= true;
+                d.recode();
+            });
+            boxes.push(div().child(thousands));
+        }
+        if matches!(category, Category::Currency | Category::Accounting) {
+            let names = SYMBOLS.map(|s| s.name);
+            let at = Some(d.number.symbol);
+            let label = dialog::label("&Symbol:");
+            let symbol = Self::fc_combo("Symbol", &names, at, &[], SYMBOL_W, cx, |d, i| {
+                d.number.symbol = i;
+                d.recode();
+            });
+            boxes.push(row().child(label).child(symbol));
+        }
+        boxes
+    }
+
+    /// How negative numbers look, of Number and Currency.
+    fn fc_negatives(&self, d: &FormatDialog, cx: &mut Context<Self>) -> Option<Div> {
+        let n = d.number;
+        if !matches!(n.category, Category::Number | Category::Currency) {
+            return None;
+        }
+        let system = self.state.book.date_system();
+        let rows: Vec<SharedString> = (0..4)
+            .map(|negative| {
+                let code = NumberChoice { negative, ..n }.code().unwrap_or_default();
+                code_format(&code).format_in(-1234.1, system).into()
+            })
+            .collect();
+        let (name, at) = ("Negative numbers", Some(n.negative));
+        let label = dialog::label("&Negative numbers:");
+        let list = Self::fc_list(name, NEGATIVE_H, &rows, at, &[1, 3], cx, |d, i| {
+            d.number.negative = i;
+            d.recode();
+        });
+        Some(stack().child(label).child(list))
+    }
+
+    /// The Type list of a category that has one, and the language of its
+    /// formats, which zcel does not choose.
+    fn fc_types(&self, d: &FormatDialog, cx: &mut Context<Self>) -> Vec<Div> {
+        let category = d.number.category;
+        let types = category.types();
+        if types.is_empty() {
+            return Vec::new();
+        }
+        let system = self.state.book.date_system();
+        let rows: Vec<SharedString> = types
+            .iter()
+            .map(|(name, code)| match *name {
+                "" => code_format(code).format_in(SAMPLE_DATE, system).into(),
+                name => name.into(),
+            })
+            .collect();
+        let label = dialog::label("&Type:");
+        let at = Some(d.number.kind);
+        let list = Self::fc_list("Type", TYPE_H, &rows, at, &[], cx, |d, i| {
+            d.number.kind = i;
+            d.recode();
+        });
+        let mut parts = vec![stack().child(label).child(list)];
+        if category != Category::Fraction {
+            let label = widgets::disabled_label("&Locale (location):");
+            let locale = "English (United States)";
+            let locale = widgets::disabled_combo("Locale (location)", locale, LOCALE_W);
+            parts.push(stack().child(label).child(locale));
+        }
+        parts
+    }
+
+    /// The code of Custom over the codes there are: Excel's, then the
+    /// book's own, which alone can be deleted.
+    fn fc_custom(&self, d: &FormatDialog, window: &Window, cx: &mut Context<Self>) -> Div {
+        let code = d.code.text();
+        let codes: Vec<SharedString> = CUSTOM
+            .iter()
+            .map(|c| SharedString::from(*c))
+            .chain(d.own_codes.iter().cloned().map(SharedString::from))
+            .collect();
+        let at = codes.iter().position(|c| {
+            c.as_ref() == code || (code.is_empty() && c.eq_ignore_ascii_case("general"))
+        });
+        let label = dialog::label("&Type:");
+        let typed = self.fc_field(Field::Code, "Type", d, window, cx);
+        let picked = codes.clone();
+        let list = Self::fc_list(
+            "Format codes",
+            CUSTOM_H,
+            &codes,
+            at,
+            &[],
+            cx,
+            move |d, i| {
+                d.code = TextBuffer::new(picked[i].to_string());
+            },
+        );
+        let delete = if at.is_some_and(|i| i >= CUSTOM.len()) {
+            dialog::button("&Delete", cx, |this, _, cx| {
+                this.edit_format_cells(cx, FormatDialog::delete_code);
+            })
+        } else {
+            dialog::disabled_button("&Delete")
+        };
+        let delete = div()
+            .flex()
+            .justify_end()
+            .child(delete.min_w(px(controls::BUTTON_W)));
+        stack()
+            .gap_1p5()
+            .child(stack().child(label).child(typed).child(list))
+            .child(delete)
     }
 }
