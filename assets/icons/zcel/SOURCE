@@ -1,0 +1,42 @@
+The icons in this folder are zcel's own, under zcel's licence (MIT OR
+Apache-2.0), named as Fluent UI System Icons are. None is taken from
+Excel or drawn from a picture of Excel's.
+
+Those not listed below are drawn by zcel on Fluent's grid: a stroke of
+2 px in a 32 px icon and of 1 px in a 16 px one, round joins, one colour.
+
+Those listed below are composed by tools/icons/compose.py: the first
+file with its lower-right quarter cut away, and the second drawn
+smaller in that corner. The files named ic_fluent_ are from Fluent UI
+System Icons, https://github.com/microsoft/fluentui-system-icons, at
+commit e4d15eae757a9b04c9b22186c0b1806f7a7134cc, Copyright (c) 2020
+Microsoft Corporation, under the MIT licence, whose text is in
+../fluent/LICENSE; that notice applies to the composed files beside
+zcel's own.
+
+zcel_allow_edit_ranges_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_lock_open_16_filled.svg
+zcel_allow_edit_ranges_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_lock_open_12_filled.svg
+zcel_calculate_sheet_16_regular.svg: ic_fluent_calculator_16_regular.svg + ic_fluent_document_16_filled.svg
+zcel_change_chart_type_32_regular.svg: ic_fluent_data_bar_vertical_32_regular.svg + ic_fluent_arrow_swap_16_filled.svg
+zcel_change_chart_type_16_regular.svg: ic_fluent_data_bar_vertical_16_regular.svg + ic_fluent_arrow_swap_16_filled.svg
+zcel_chart_element_add_32_regular.svg: ic_fluent_data_bar_vertical_32_regular.svg + ic_fluent_add_16_filled.svg
+zcel_chart_element_add_16_regular.svg: ic_fluent_data_bar_vertical_16_regular.svg + ic_fluent_add_12_filled.svg
+zcel_conditional_formatting_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_data_bar_horizontal_20_filled.svg
+zcel_conditional_formatting_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_data_bar_horizontal_20_filled.svg
+zcel_data_validation_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_checkmark_16_filled.svg
+zcel_data_validation_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_checkmark_12_filled.svg
+zcel_pivot_field_settings_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_settings_16_filled.svg
+zcel_pivot_table_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_arrow_rotate_clockwise_16_filled.svg
+zcel_pivot_table_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_arrow_rotate_clockwise_16_filled.svg
+zcel_print_area_32_regular.svg: ic_fluent_print_32_regular.svg + ic_fluent_select_object_16_filled.svg
+zcel_print_area_16_regular.svg: ic_fluent_print_16_regular.svg + ic_fluent_select_object_16_filled.svg
+zcel_print_titles_32_regular.svg: ic_fluent_print_32_regular.svg + ic_fluent_table_freeze_row_16_filled.svg
+zcel_print_titles_16_regular.svg: ic_fluent_print_16_regular.svg + ic_fluent_table_freeze_row_16_filled.svg
+zcel_protect_sheet_32_regular.svg: ic_fluent_document_32_regular.svg + ic_fluent_lock_closed_16_filled.svg
+zcel_protect_sheet_16_regular.svg: ic_fluent_document_16_regular.svg + ic_fluent_lock_closed_12_filled.svg
+zcel_protect_workbook_32_regular.svg: ic_fluent_book_32_regular.svg + ic_fluent_lock_closed_16_filled.svg
+zcel_protect_workbook_16_regular.svg: ic_fluent_book_16_regular.svg + ic_fluent_lock_closed_12_filled.svg
+zcel_select_data_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_select_object_16_filled.svg
+zcel_select_data_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_select_object_16_filled.svg
+zcel_sparkline_edit_data_32_regular.svg: zcel_sparkline_line_32_regular.svg + ic_fluent_edit_16_filled.svg
+zcel_sparkline_edit_data_16_regular.svg: zcel_sparkline_line_16_regular.svg + ic_fluent_edit_12_filled.svg

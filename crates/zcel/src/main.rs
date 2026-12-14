@@ -1,6 +1,7 @@
 // A release build on Windows is a GUI app: no console window opens with it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod icons;
 #[cfg(windows)]
 mod single_instance;
 mod state;
@@ -27,7 +28,7 @@ fn main() {
     // icon) arrive on a platform callback without the app; they queue
     // here and a task opens them.
     let (urls_tx, urls_rx) = std::sync::mpsc::channel::<Vec<String>>();
-    let app = gpui_platform::application();
+    let app = gpui_platform::application().with_assets(icons::Assets);
     app.on_open_urls(move |urls| {
         let _ = urls_tx.send(urls);
     });
