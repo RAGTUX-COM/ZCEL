@@ -44,6 +44,7 @@ mod notes;
 mod pivot_calc;
 mod pivot_formats;
 mod pivot_groups;
+mod pivot_hand;
 mod pivot_items;
 mod pivot_styles;
 mod pivots;
