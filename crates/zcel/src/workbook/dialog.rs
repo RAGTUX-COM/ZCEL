@@ -891,7 +891,16 @@ fn keyed(panel: Stateful<Div>, dialog: usize, cx: &mut Context<Workbook>) -> Sta
     panel.capture_any_mouse_down(move |event, window, cx: &mut App| unfocus(event, window, cx))
 }
 
-/// A full-window layer that swallows clicks, running `on_click`.
+/// The full-window layer under a dialog, which keeps clicks off the
+/// window behind it. A click outside the dialog does nothing, as Excel's
+/// dialogs are modal: only its buttons and keys close it.
+pub(super) fn modal_backdrop(cx: &mut Context<Workbook>) -> Div {
+    backdrop(cx, |_, _, _| {})
+}
+
+/// A full-window layer that swallows clicks, running `on_click`: under a
+/// popup that a click outside closes, such as a list. A dialog has a
+/// [`modal_backdrop`].
 pub(super) fn backdrop(
     cx: &mut Context<Workbook>,
     on_click: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
@@ -1869,6 +1878,15 @@ mod tests {
             }
             // And it is drawn in the brand colour: the frame lists a
             // default only for a button made by `default_button`.
+            //
+            // A click outside the dialog leaves it open, as Excel's
+            // dialogs are modal.
+            vcx.simulate_click(gpui::point(px(20.), px(500.)), gpui::Modifiers::none());
+            vcx.run_until_parked();
+            assert!(
+                !wb.read_with(vcx, |wb, _| wb.dialog_stops().0.is_empty()),
+                "{name} stays open after a click outside it"
+            );
             vcx.simulate_keystrokes("escape");
             vcx.run_until_parked();
             for _ in 0..2 {

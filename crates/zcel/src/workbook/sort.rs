@@ -321,7 +321,7 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_sort_dialog))
+                .child(dialog::modal_backdrop(cx))
                 .child(panel),
         )
     }

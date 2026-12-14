@@ -598,7 +598,12 @@ impl Workbook {
                 .top_0()
                 .left_0()
                 .size_full()
-                .child(dialog::backdrop(cx, Self::close_table_popups))
+                // A click outside the dialog does nothing; outside the
+                // gallery it closes the gallery.
+                .child(match self.tables.dialog {
+                    Some(_) => dialog::modal_backdrop(cx),
+                    None => dialog::backdrop(cx, Self::close_table_popups),
+                })
                 .child(panel),
         )
     }
