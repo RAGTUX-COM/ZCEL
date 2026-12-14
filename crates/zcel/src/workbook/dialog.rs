@@ -108,6 +108,9 @@ pub(super) struct ComboList {
     pub count: usize,
     pub skip: Rc<[usize]>,
     pub stride: usize,
+    /// The last item opens a dialog (More Colors) and is no value: the
+    /// arrows do not step onto it while the list is closed.
+    pub more: bool,
 }
 
 impl ComboList {
@@ -198,6 +201,17 @@ impl Keys {
     /// that typing and a field's editing keys are not the field's.
     pub(super) fn on_control(&self) -> bool {
         matches!(self.focus, Some((_, false)))
+    }
+
+    /// The control with the focus, for a dialog opened over this one to
+    /// give back with [`Keys::hold`] when it closes.
+    pub(super) fn held(&self) -> Option<(ElementId, bool)> {
+        self.focus.clone()
+    }
+
+    /// Puts the focus back on a control [`Keys::held`] named.
+    pub(super) fn hold(&mut self, held: Option<(ElementId, bool)>) {
+        self.focus = held;
     }
 
     /// Gives the focus back to the dialog's current text field: for a
@@ -431,7 +445,9 @@ pub(super) fn stop_with(
         // the set: its key goes to the one chosen, not to the first made.
         let (in_set, chosen) = match kind {
             Kind::Row { selected, .. } => (true, selected),
-            Kind::Cell { chosen, .. } | Kind::Radio { chosen, .. } => (true, chosen),
+            Kind::Cell { chosen, .. } | Kind::Radio { chosen, .. } | Kind::Comb { chosen, .. } => {
+                (true, chosen)
+            }
             _ => (false, false),
         };
         let pending = if in_set && !chosen && extra.access.is_none() {
@@ -2220,6 +2236,7 @@ mod tests {
             count: 5,
             skip: Rc::from([1usize, 4]),
             stride: 0,
+            more: false,
         };
         // Items that cannot be chosen are passed over; the ends stop.
         assert_eq!(plain.step(0, Key::Down), 2);
@@ -2232,6 +2249,7 @@ mod tests {
             count: 7,
             skip: Rc::from([]),
             stride: 3,
+            more: false,
         };
         assert_eq!(palette.step(0, Key::Down), 1);
         assert_eq!(palette.step(1, Key::Down), 4);

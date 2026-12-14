@@ -273,6 +273,7 @@ mod keyboard;
 mod links;
 mod menu;
 mod merges;
+mod more_colors;
 mod motion;
 mod name_box;
 mod names;
@@ -599,6 +600,7 @@ pub struct Workbook {
     paste_special: clipboard::PasteSpecialUi,
     /// The Format Cells dialog.
     format_cells: format_cells::FormatCellsUi,
+    more_colors: more_colors::MoreColorsUi,
     /// The Name Manager and the name box's dropdown.
     names: names::NamesUi,
     /// The Sort dialog.
@@ -751,6 +753,7 @@ impl Workbook {
             completion: formula_aids::CompletionUi::default(),
             paste_special: clipboard::PasteSpecialUi::new(cx),
             format_cells: format_cells::FormatCellsUi::new(cx),
+            more_colors: more_colors::MoreColorsUi::new(cx),
             names: names::NamesUi::new(cx),
             sort_ui: sort::SortUi::new(cx),
             pivots: pivots::PivotUi::new(cx),
@@ -815,6 +818,7 @@ impl Workbook {
         self.validation.is_modal()
             || self.paste_special.dialog.is_some()
             || self.format_cells.dialog.is_some()
+            || self.more_colors.is_open()
             || self.names.dialog.is_some()
             || self.sort_ui.dialog.is_some()
             || self.pivots.field_dialog.is_some()
@@ -3346,6 +3350,10 @@ impl Workbook {
         });
         entering(over, "motion: options_dialog", DIALOG, || {
             dialog::scope(|| self.render_options(window, cx))
+        });
+        // Over the dialog that opened it, whichever that is.
+        entering(over, "motion: more_colors", DIALOG, || {
+            dialog::scope(|| self.render_more_colors(window, cx))
         });
     }
 

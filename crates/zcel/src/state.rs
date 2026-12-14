@@ -86,7 +86,7 @@ pub use validation::AlertChoice;
 use validation::{Resume, ValidationStep};
 
 use styling::FormatLayers;
-pub use styling::{DEFAULT_FONT_POINTS, FontToggle};
+pub use styling::{DEFAULT_FONT_POINTS, Edges, FontToggle, Line, Zone};
 
 /// Width of a column nobody has resized, in characters as files store
 /// them when a digit of the default font is 7 pixels wide: Excel's 8.43

@@ -45,6 +45,14 @@ pub(super) enum Kind {
         grid: usize,
         columns: usize,
     },
+    /// A colour of the honeycomb of the Colors dialog, of which a dialog
+    /// has one at most: `rows` says how many colours each row has, all
+    /// centred. Tab goes to it once; the arrows choose as they move, up
+    /// and down to the nearest colour of the next row.
+    Comb {
+        chosen: bool,
+        rows: &'static [usize],
+    },
 }
 
 impl Kind {
@@ -93,6 +101,7 @@ enum Set {
     Radios,
     List,
     Grid,
+    Comb,
 }
 
 /// The set a control belongs to, when it shares one tab stop with others.
@@ -103,6 +112,7 @@ fn set_of(kind: Kind) -> Option<(Set, usize)> {
         } => Some((Set::Radios, group)),
         Kind::Row { list, .. } => Some((Set::List, list)),
         Kind::Cell { grid, .. } => Some((Set::Grid, grid)),
+        Kind::Comb { .. } => Some((Set::Comb, 0)),
         _ => None,
     }
 }
@@ -114,6 +124,7 @@ fn is_chosen(kind: Kind) -> bool {
         Kind::Radio { chosen: true, .. }
             | Kind::Row { selected: true, .. }
             | Kind::Cell { chosen: true, .. }
+            | Kind::Comb { chosen: true, .. }
     )
 }
 
@@ -197,6 +208,34 @@ fn grid_arrow(kinds: &[Kind], current: usize, key: Key) -> Option<usize> {
     Some(members[to])
 }
 
+/// Where an arrow goes from the colour `current` of the honeycomb: along
+/// its row, or to the nearest colour of the row above or below.
+fn comb_arrow(kinds: &[Kind], current: usize, key: Key) -> Option<usize> {
+    let Kind::Comb { rows, .. } = kinds[current] else {
+        return None;
+    };
+    let members = members(kinds, current);
+    let at = members.iter().position(|i| *i == current)?;
+    let (mut row, mut first) = (0, 0);
+    while at >= first + rows[row] {
+        first += rows[row];
+        row += 1;
+    }
+    let col = at - first;
+    let (to_row, to_first) = match key {
+        Key::Left if col > 0 => return members.get(at - 1).copied(),
+        Key::Right if col + 1 < rows[row] => return members.get(at + 1).copied(),
+        Key::Up if row > 0 => (row - 1, first - rows[row - 1]),
+        Key::Down if row + 1 < rows.len() => (row + 1, first + rows[row]),
+        _ => return None,
+    };
+    // Places in half cells from the middle of the honeycomb.
+    let x = 2 * col as isize - rows[row] as isize;
+    let near = (x + rows[to_row] as isize + 1).div_euclid(2);
+    let near = near.clamp(0, rows[to_row] as isize - 1) as usize;
+    members.get(to_first + near).copied()
+}
+
 /// What `key` does in a dialog whose controls are `kinds`, the focus on
 /// `current` (`None` before any control has it).
 pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome {
@@ -244,6 +283,10 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
                 Some(to) => Outcome::Focus(to),
                 None => Outcome::Nothing,
             },
+            (Some(c), Some(Kind::Comb { .. })) => match comb_arrow(kinds, c, key) {
+                Some(to) => Outcome::Choose(to),
+                None => Outcome::Nothing,
+            },
             // A list takes Up and Down; Left and Right do nothing in it.
             (Some(_), Some(Kind::Row { .. })) if matches!(key, Key::Left | Key::Right) => {
                 Outcome::Nothing
@@ -274,6 +317,31 @@ pub(super) fn press(kinds: &[Kind], current: Option<usize>, key: Key) -> Outcome
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arrows_go_to_the_nearest_colour_of_a_honeycomb() {
+        const ROWS: [usize; 3] = [2, 3, 2];
+        let mut kinds = vec![
+            Kind::Comb {
+                chosen: false,
+                rows: &ROWS,
+            };
+            7
+        ];
+        kinds.push(Kind::Default);
+        let go = |from, key| comb_arrow(&kinds, from, key);
+        assert_eq!(go(0, Key::Right), Some(1));
+        assert_eq!(go(1, Key::Right), None);
+        assert_eq!(go(0, Key::Up), None);
+        // Between two colours of the next row the right one is taken.
+        assert_eq!(go(0, Key::Down), Some(3));
+        assert_eq!(go(1, Key::Down), Some(4));
+        assert_eq!(go(2, Key::Down), Some(5));
+        assert_eq!(go(4, Key::Down), Some(6));
+        assert_eq!(go(5, Key::Down), None);
+        assert_eq!(press(&kinds, Some(0), Key::Right), Outcome::Choose(1));
+        assert_eq!(press(&kinds, Some(3), Key::Tab), Outcome::Focus(7));
+    }
 
     fn radio(chosen: bool, group: usize) -> Kind {
         Kind::Radio {

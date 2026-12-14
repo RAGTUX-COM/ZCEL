@@ -302,6 +302,7 @@ impl Workbook {
                 selected,
                 other,
                 8,
+                false,
                 ORDER_W - POSITION_W - 6.,
                 cx,
                 move |this, at, _, cx| {
