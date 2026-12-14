@@ -1974,7 +1974,10 @@ zcel does:
 The badge is Excel's, measured from its own badge windows: a square box
 of `#525252` without border, 19 px high, as wide as its keys and 4.5 px
 each side but at least 15, keys in white 12 px Segoe UI, `#D4D4D4` on a
-command that cannot be chosen. Excel's badges do not stand on their
+command that cannot be chosen. The colours are the theme's
+(`key_tip_bg`, `key_tip_fg`, `key_tip_fg_disabled`: grey 32, white and
+grey 84, `#D6D6D6`, the ramp's nearest; a contrast theme draws the
+window's text colour under its background colour). Excel's badges do not stand on their
 controls' rows but on three lines across the band: one centred on the
 controls' upper edge, one on the band's middle, one centred 1.7 px
 under their lower edge. Controls in three rows take the three lines and

@@ -93,11 +93,6 @@ const BADGE_PAD: f32 = 4.5;
 const BADGE_MIN_W: f32 = 15.;
 /// The width of the box a badge is centred in.
 const BADGE_ROOM: f32 = 60.;
-/// Excel's badge in the light theme: a square grey box with white keys,
-/// lighter grey ones on a command that cannot be chosen.
-const BADGE_FILL: u32 = 0x525252;
-const BADGE_TEXT: u32 = 0xffffff;
-const BADGE_TEXT_DISABLED: u32 = 0xd4d4d4;
 /// A tab's badge begins this far above the strip's lower edge.
 const TAB_BADGE_UP: f32 = 4.;
 /// A small control's badge begins this far right of the control.
@@ -2979,10 +2974,12 @@ impl Workbook {
 /// A KeyTip's badge: its keys in a small dark box, dimmed on what
 /// cannot be chosen now.
 fn key_tip_badge(keys: &'static str, enabled: bool) -> Div {
+    // Excel's badge: a square grey box with white keys, lighter grey
+    // ones on a command that cannot be chosen (the theme's colours).
     let text = if enabled {
-        BADGE_TEXT
+        colors::key_tip_fg()
     } else {
-        BADGE_TEXT_DISABLED
+        colors::key_tip_fg_disabled()
     };
     div()
         .flex_none()
@@ -2992,9 +2989,9 @@ fn key_tip_badge(keys: &'static str, enabled: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(gpui::rgb(BADGE_FILL))
-        .text_color(gpui::rgb(text))
-        .text_size(px(12.))
+        .bg(colors::key_tip_bg())
+        .text_color(text)
+        .type_body()
         .child(keys)
 }
 
