@@ -127,6 +127,7 @@ impl Default for Metrics {
 /// the right, and a slack of 5 px (it takes a step as soon as the groups
 /// come within that of the band's edge). Measured over every step of the
 /// sweeps, which all agree on it.
+#[cfg(test)]
 pub const EXCEL_FRAME: f32 = 916. / 7.;
 
 /// A step that does not make the tab narrower by this much is not taken.

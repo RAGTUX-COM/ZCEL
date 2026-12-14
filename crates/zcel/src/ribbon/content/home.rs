@@ -583,6 +583,8 @@ pub const HOME: Tab = Tab {
                     |_| {
                         vec![
                             MenuItem::action("Insert Cells\u{2026}", wb::InsertLines),
+                            MenuItem::action("Insert Cells, Shift Right", wb::InsertCellsRight),
+                            MenuItem::action("Insert Cells, Shift Down", wb::InsertCellsDown),
                             MenuItem::action("Insert Sheet Rows", wb::InsertRows),
                             MenuItem::action("Insert Sheet Columns", wb::InsertColumns),
                             MenuItem::action("Insert Sheet", wb::InsertSheet),
@@ -599,6 +601,8 @@ pub const HOME: Tab = Tab {
                     |_| {
                         vec![
                             MenuItem::action("Delete Cells\u{2026}", wb::DeleteLines),
+                            MenuItem::action("Delete Cells, Shift Left", wb::DeleteCellsLeft),
+                            MenuItem::action("Delete Cells, Shift Up", wb::DeleteCellsUp),
                             MenuItem::action("Delete Sheet Rows", wb::DeleteRows),
                             MenuItem::action("Delete Sheet Columns", wb::DeleteColumns),
                             MenuItem::action("Delete Sheet", wb::DeleteSheet),
@@ -751,6 +755,7 @@ fn format_menu(f: &Facts) -> Vec<MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Rename Sheet", wb::RenameSheet),
         ra::missing_item("Move or Copy Sheet\u{2026}"),
+        MenuItem::action("Duplicate Sheet", ra::DuplicateSheet),
         ra::tab_color_item(),
         MenuItem::separator(),
         if f.sheet_protected {

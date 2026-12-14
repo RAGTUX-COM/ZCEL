@@ -23,7 +23,7 @@ impl GridState {
     }
 
     /// The font typing in the entry of text in progress takes, or with
-    /// characters selected the first one's: what the toolbar shows and
+    /// characters selected the first one's: what the ribbon shows and
     /// a font command starts from while text is edited.
     pub fn entry_font(&self) -> Option<RunFont> {
         let e = self.text_entry()?;

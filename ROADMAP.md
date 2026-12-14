@@ -4432,10 +4432,30 @@ within a pixel at 100%, in light and dark.
   points); the ribbon as data (`crates/zcel/src/ribbon/`): 14 tabs with
   every group and control of the mapping table bound to an action or a
   menu, Excel's KeyTips, tooltips, and what each control shows for the
-  selection, read from `GridState`. Left: R5 (drawing it, the folded
-  group's popup, removing the toolbar and the in-window menu bar), R6
-  (the contextual tabs appearing), R7 (KeyTips), R8 (display modes), R9
-  (accessibility), and the File tab, which is F2's backstage.
+  selection, read from `GridState`. In part 2026-12-14: R5, the ribbon
+  drawn (`crates/zcel/src/workbook/ribbon_view.rs`) from the model and
+  the fold with the shared controls, every control bound to its action
+  or menu, the folded group's popup, tooltips, roles, names, states and
+  access keys for screen readers; the toolbar is gone, and the
+  in-window menu bar on Windows and Linux (`ZCEL_MENU_BAR` still draws
+  it). A test walks the old menu bar and fails if a command is on no
+  tab, menu or shortcut. Looked at in a debug build on Windows at 175%:
+  each of the seven tabs at three widths in light, and at one in dark,
+  a folded group opened and the options menu, captured by window
+  handle. With the shell merged the same day: the ribbon is the
+  pane F6 reaches after the title bar, the search box lists the
+  ribbon's commands by tab and group, and with the system's title bar
+  it sits at the right end of the tabs; looked at in the contrast
+  theme (Night sky), where the card has an outline. Left: R6 (the contextual tabs' rules; they appear and go, no
+  more), R7 (KeyTips; Alt with a tab's letter goes to the tab until
+  then), R9 (Narrator and Orca), icons for the commands zcel lacks,
+  typing in the Font, Size and Number Format boxes, gallery previews in
+  the ribbon, the last-chosen colour on Font Color and Fill Color, the
+  ribbon's own sizes for the split button's arrow, the combo box's
+  arrow and the check box (the shared controls' are used), hover and
+  pressed states compared with Excel by eye, the contextual tabs, 100%
+  scale, macOS and Linux looked at, and the File tab, which is F2's
+  backstage.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
   and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
   the single-line ribbon is dropped from this item. Excel for Windows
@@ -4449,7 +4469,15 @@ within a pixel at 100%, in light and dark.
   within 4 px of Excel's widths (Sparkline's Style within 16), each of
   152 steps within 30 px of the window width where Excel took it. Left:
   the view that draws from it (R5), the scroll arrows when even the
-  folded groups do not fit, and collapsing to the tabs (R8).
+  folded groups do not fit, and collapsing to the tabs (R8). In part
+  2026-12-14: the view folds from it, and R8: Ribbon Display Options
+  with Always show Ribbon, Show tabs only (Ctrl+F1, a double-click on a
+  tab; a tab then shows its commands over the grid) and Full-screen
+  mode, kept in the settings (`crates/zcel/src/ribbon/display.rs`). In
+  a real window at 175% Home's Clipboard folds between 641 and 645 px
+  of window, within about 6 px of where the fold's tests put it. Left: the scroll arrows when even the folded groups do not
+  fit; Full-screen mode looked at on a real window; Excel's three dots
+  at the top in that mode (a thin line stands for them).
 - **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,

@@ -246,6 +246,7 @@ mod protection;
 mod recent;
 mod recovery;
 pub(crate) mod ribbon_actions;
+mod ribbon_view;
 mod rich;
 mod settings;
 mod shell_keys;
@@ -268,7 +269,6 @@ mod text_input;
 mod theme;
 mod title_bar;
 mod tokens;
-mod toolbar;
 mod validation;
 mod widgets;
 mod windows;
@@ -555,8 +555,8 @@ pub struct Workbook {
     /// A popup menu that is open (a context menu or one of the bar's),
     /// and the menu bar's hold on the keyboard.
     menu: menu::Menus,
-    /// The toolbar is shown.
-    show_toolbar: bool,
+    /// The ribbon: its selected tab, display mode and keyboard.
+    ribbon: ribbon_view::RibbonUi,
     /// The menus, for the in-window menu bar.
     menu_bar: Vec<gpui::OwnedMenu>,
     find: find::FindBar,
@@ -684,7 +684,7 @@ impl Workbook {
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
-            show_toolbar: true,
+            ribbon: ribbon_view::RibbonUi::new(),
             menu_bar: menu::owned_menus(menus()),
             find: find::FindBar::new(cx),
             links: links::LinkBar::new(cx),
@@ -2694,6 +2694,7 @@ impl Render for Workbook {
         let root = Self::on_drawing_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
+        let root = Self::ribbon_actions(root, cx);
         let root = Self::sparkline_edit_actions(root, cx);
         let root = Self::on_pivot_actions(root, cx);
         let root = Self::on_pivot_field_actions(root, cx);
@@ -2713,9 +2714,6 @@ impl Render for Workbook {
             }))
             .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {
                 this.toggle_menu_bar(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &toolbar::ToggleToolbar, _, cx| {
-                this.toggle_toolbar(cx);
             }))
             .on_action(cx.listener(|this, _: &ContextMenu, window, cx| {
                 // Shift+F10: the cell menu at the active cell.
@@ -2937,7 +2935,8 @@ impl Render for Workbook {
         let size_dialog = dialog::scope(|| self.render_size_dialog(window, cx));
         let edit_ranges_dialog = dialog::scope(|| self.render_edit_ranges_dialog(window, cx));
         let menu_bar = self.render_menu_bar(cx);
-        let toolbar = self.render_toolbar(cx);
+        let ribbon = self.render_ribbon(window, cx);
+        let ribbon_popups = self.render_ribbon_popups(window, cx);
         let popup_menu = self.render_menu(window, cx);
         let title_bar = self.render_title_bar(window, cx);
         let title_overlays = self.title_bar_overlays(window, cx);
@@ -2951,7 +2950,7 @@ impl Render for Workbook {
             .role(gpui::Role::Group)
             .children(title_bar)
             .children(menu_bar)
-            .children(toolbar)
+            .child(ribbon)
             .child(self.render_formula_bar(window, cx))
             .children(find_bar)
             .children(link_bar)
@@ -3012,6 +3011,7 @@ impl Render for Workbook {
                 edit_ranges_dialog
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
             )
+            .children(ribbon_popups)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
             .children(title_overlays)
@@ -3176,6 +3176,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         bindings.push(KeyBinding::new("alt", menu::FocusMenuBar, ctx));
         bindings.push(KeyBinding::new("f10", menu::FocusMenuBar, ctx));
     }
+    bindings.extend(ribbon_view::key_bindings(ctx));
     bindings
 }
 

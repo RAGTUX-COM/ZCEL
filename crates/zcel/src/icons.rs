@@ -1280,9 +1280,6 @@ impl AssetSource for Assets {
 
 /// Whose an icon is, which says where its files are and how they are
 /// named.
-// Nothing draws an icon until the ribbon does (piece R5 of
-// `docs/design-ribbon.md`); the tests are the only callers until then.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Set {
     /// Fluent UI System Icons: `icons/fluent/ic_fluent_<name>_<size>_<variant>.svg`.
@@ -1291,7 +1288,6 @@ pub enum Set {
     Zcel,
 }
 
-#[allow(dead_code)]
 impl Set {
     fn prefix(self) -> &'static str {
         match self {
@@ -1304,7 +1300,6 @@ impl Set {
 /// The size and whether it is the filled variant, for a file of the icon
 /// `name` of `set`: `path` less the set's prefix must be `name`, a size
 /// and a variant.
-#[allow(dead_code)]
 fn parse(set: Set, name: &str, path: &str) -> Option<(u32, bool)> {
     let rest = path
         .strip_prefix(set.prefix())?
@@ -1327,7 +1322,6 @@ fn parse(set: Set, name: &str, path: &str) -> Option<(u32, bool)> {
 /// while it is on; the other variant is given where the size chosen has
 /// only one (a colour bar comes filled alone). `None` when no file has
 /// the name.
-#[allow(dead_code)]
 pub fn file(set: Set, name: &str, size: u32, filled: bool) -> Option<&'static str> {
     let start = FILES.partition_point(|(p, _)| *p < set.prefix());
     let of_icon = || {

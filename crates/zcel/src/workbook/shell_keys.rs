@@ -1,7 +1,8 @@
 //! The keyboard among the bars around the grid. F6 moves it from pane to
 //! pane as in Excel, Shift+F6 back: the grid, the status bar (the view
 //! buttons and the zoom controls), the title bar (Save, Undo, Redo and
-//! the search box) and the menu bar, which stands in for the ribbon.
+//! the search box), the menu bar where it is drawn, and the ribbon
+//! (whose own keys are in `ribbon_view.rs`).
 //! Within a pane Tab and the arrows move from control to control, Enter
 //! or Space presses the one the ring is on, Up and Down move the zoom
 //! slider, and Escape gives the grid the keyboard back.
@@ -36,10 +37,17 @@ pub(super) enum Pane {
     Status,
     Title,
     Menu,
+    Ribbon,
 }
 
 /// The panes in the order F6 visits them.
-const PANES: [Pane; 4] = [Pane::Grid, Pane::Status, Pane::Title, Pane::Menu];
+const PANES: [Pane; 5] = [
+    Pane::Grid,
+    Pane::Status,
+    Pane::Title,
+    Pane::Menu,
+    Pane::Ribbon,
+];
 
 /// The pane F6 (or, going back, Shift+F6) reaches from `from`, among
 /// those the window `has`. The grid is always there.
@@ -219,6 +227,8 @@ impl Workbook {
     fn current_pane(&self, window: &Window) -> Pane {
         if self.search_open(window) {
             Pane::Title
+        } else if self.ribbon_has_keyboard() {
+            Pane::Ribbon
         } else {
             self.shell.at.map_or(Pane::Grid, Control::pane)
         }
@@ -244,15 +254,19 @@ impl Workbook {
             _ => true,
         });
         self.close_menu(cx);
+        self.ribbon_ran(cx);
         self.close_search(window, cx);
         window.focus(&self.focus, cx);
         self.shell.at = match to {
-            Pane::Grid | Pane::Menu => None,
+            Pane::Grid | Pane::Menu | Pane::Ribbon => None,
             Pane::Status => first(&STATUS, |c| self.control_enabled(c)),
             Pane::Title => first(&TITLE, |c| self.control_enabled(c)),
         };
         if to == Pane::Menu {
             self.toggle_menu_bar(window, cx);
+        }
+        if to == Pane::Ribbon {
+            self.focus_ribbon(window, cx);
         }
         cx.notify();
     }
@@ -316,7 +330,13 @@ impl Workbook {
     ) -> bool {
         let key = Key::of(keystroke);
         if key == Key::Pass && keystroke.key == "f6" && self.menu_open() {
-            self.cycle_pane(Pane::Menu, !keystroke.modifiers.shift, window, cx);
+            // A menu of the ribbon's, where the menu bar is not drawn.
+            let from = if menu::wants_menu_bar() {
+                Pane::Menu
+            } else {
+                Pane::Ribbon
+            };
+            self.cycle_pane(from, !keystroke.modifiers.shift, window, cx);
             return true;
         }
         let Some(at) = self.shell.at else {
@@ -396,14 +416,16 @@ mod tests {
         assert_eq!(next_pane(Pane::Grid, true, all), Pane::Status);
         assert_eq!(next_pane(Pane::Status, true, all), Pane::Title);
         assert_eq!(next_pane(Pane::Title, true, all), Pane::Menu);
-        assert_eq!(next_pane(Pane::Menu, true, all), Pane::Grid);
-        assert_eq!(next_pane(Pane::Grid, false, all), Pane::Menu);
+        assert_eq!(next_pane(Pane::Menu, true, all), Pane::Ribbon);
+        assert_eq!(next_pane(Pane::Ribbon, true, all), Pane::Grid);
+        assert_eq!(next_pane(Pane::Grid, false, all), Pane::Ribbon);
         assert_eq!(next_pane(Pane::Status, false, all), Pane::Grid);
         // macOS has no menu bar in the window; a system title bar is not
         // zcel's to walk.
         let no_menu = |p: Pane| p != Pane::Menu;
-        assert_eq!(next_pane(Pane::Title, true, no_menu), Pane::Grid);
-        assert_eq!(next_pane(Pane::Grid, false, no_menu), Pane::Title);
+        assert_eq!(next_pane(Pane::Title, true, no_menu), Pane::Ribbon);
+        assert_eq!(next_pane(Pane::Grid, false, no_menu), Pane::Ribbon);
+        assert_eq!(next_pane(Pane::Ribbon, false, no_menu), Pane::Title);
         let status_only = |p: Pane| p == Pane::Status;
         assert_eq!(next_pane(Pane::Status, true, status_only), Pane::Grid);
         assert_eq!(next_pane(Pane::Grid, false, status_only), Pane::Status);
@@ -544,14 +566,14 @@ mod tests {
 
     #[cfg(not(target_os = "macos"))]
     #[gpui::test]
-    fn f6_passes_through_the_menu_bar_and_back_to_the_grid(cx: &mut TestAppContext) {
+    fn f6_passes_through_the_ribbon_and_back_to_the_grid(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         vcx.simulate_keystrokes("f6 f6 f6");
         assert_eq!(
             wb.read_with(vcx, |wb, _| wb.root_focus()),
-            RootFocus::MenuBar
+            RootFocus::Ribbon
         );
-        assert_eq!(current(), ["zcel"]);
+        assert_eq!(current(), ["Home"]);
         vcx.simulate_keystrokes("f6");
         assert_eq!(wb.read_with(vcx, |wb, _| wb.root_focus()), RootFocus::Grid);
         assert!(current().is_empty());
@@ -559,7 +581,7 @@ mod tests {
         vcx.simulate_keystrokes("shift-f6");
         assert_eq!(
             wb.read_with(vcx, |wb, _| wb.root_focus()),
-            RootFocus::MenuBar
+            RootFocus::Ribbon
         );
         vcx.simulate_keystrokes("shift-f6");
         assert_eq!(current(), ["Save"]);

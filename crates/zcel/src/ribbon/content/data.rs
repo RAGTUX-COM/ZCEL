@@ -203,6 +203,7 @@ pub const DATA: Tab = Tab {
                     |_| {
                         vec![
                             MenuItem::action("Data Validation\u{2026}", ra::ValidateData),
+                            MenuItem::action("Clear Validation", ra::ClearValidation),
                             MenuItem::action("Circle Invalid Data", ra::CircleInvalidData),
                             MenuItem::action(
                                 "Clear Validation Circles",
