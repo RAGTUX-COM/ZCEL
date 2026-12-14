@@ -3014,6 +3014,50 @@ and dialogs; Linux through AT-SPI is checked where the adapter allows.
   `the_keys_scroll_the_body_to_the_control_they_reach`. The removed
   test of Page Setup's Tab order is covered: the Margins page makes its
   fields in the order it drew them, and a page not shown makes none.
+  Review 2026-12-14 (F2, branch `f2/controls-review`, of `f2/controls`):
+  Format Cells now writes the codes Excel 365's dialog writes, read back
+  over COM from a cell Excel formatted: language-tagged symbols in
+  Excel's stored form (`[$€-407]`, `[$£-809]`, `[$¥-804]`, `[$€-2] `,
+  `[$€-1]`), with each symbol's negatives and accounting code, and
+  Excel's 18 Date and 9 Time types with `[$-409]…;@`, `[$-F800]` and
+  `[$-F400]`. `zcel_core::canonical_format` spells a code one way (tags
+  by id, needless backslashes dropped) so a file's code or a dialog's
+  `[$€-de-DE]` opens on its category; built-in date and time codes open
+  on the type that shows alike. The formatter was compared with Excel's
+  `Range.Text` for 140 codes at six values and 18 conditional and
+  system codes at eight: what differed is fixed (the Phone Number
+  format's zero and sign, the sign under a condition, a lone condition
+  that does not hold, the system long date and time). Still different:
+  a format's text section is not applied to text, and the system date
+  and time are always English (United States). Not checked against
+  Excel: which category Excel opens for quoted-literal codes
+  (`"€"#,##0.00`, which zcel wrote before and now opens as Custom) and
+  for the Scientific code with no decimals (zcel writes `0E+00`; one
+  dump of Excel's showed `0.E+00`). Decisions someone might reverse: the
+  Symbol list has ten of Excel's some 300 symbols; access keys stay
+  underlined in dialogs (as with Windows' "Underline access keys" on)
+  rather than only after Alt; the Font page is not virtualised: with
+  `ZCEL_FRAME_STATS=1` and Format Cells open, building the dialog took
+  0.09 ms on the Number page and 0.78 ms on the Font page (about 600
+  fonts) in the optimised build, 0.25 ms and 2.0 ms in the debug build,
+  and the frames were some 4 ms (optimised) and 5 to 8 ms (debug)
+  further apart on the Font page; the AutoFilter list is already a
+  `uniform_list`, the function list shows eight at a time, and the Name
+  Manager draws every name. Dialogs are modal (`dialog::modal_backdrop`;
+  lists and galleries still close on a click outside), the default
+  button is `Kind::Default` made only by `default_button` (a test opens
+  13 dialogs), Alt+Down and F4 open a combo box, the indent goes to 250,
+  a dialog stays below the title bar and scrolls in a low window, a
+  screen reader's press outside an open dialog or during a question
+  waits (`a11y_shell::guarded`), Undo and Redo typed in a field no
+  longer undo the sheet, and a submenu near the right edge opens on its
+  menu's left. Left: the mini toolbar's order was not read from Excel;
+  a menu item that can be ticked reads as a plain item while unticked
+  (GPUI's menu items carry `checked` only); the Format submenu starts
+  with a separator; Tab to OK in a dialog scrolled in a low window does
+  not scroll it into view; `conditional.rs` places its rules panel at
+  `bar_height() + 8`, which is not `dialog::panel` and so not kept
+  below the title bar.
   Left: listening. Ten minutes with Narrator on Windows (Ctrl+Win+Enter
   starts it), then the same with VoiceOver on a Mac (Cmd+F5), noting any
   step that is silent or wrong:
