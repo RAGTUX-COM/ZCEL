@@ -2937,6 +2937,7 @@ impl Render for Workbook {
         let menu_bar = self.render_menu_bar(cx);
         let ribbon = self.render_ribbon(window, cx);
         let ribbon_popups = self.render_ribbon_popups(window, cx);
+        let key_tips = self.render_key_tips(window, cx);
         let popup_menu = self.render_menu(window, cx);
         let title_bar = self.render_title_bar(window, cx);
         let title_overlays = self.title_bar_overlays(window, cx);
@@ -3012,6 +3013,7 @@ impl Render for Workbook {
                     .map(|o| motion::enter(o, "motion: edit_ranges_dialog", motion::DIALOG)),
             )
             .children(ribbon_popups)
+            .children(key_tips)
             .children(popup_menu.map(|o| motion::enter(o, "motion: popup_menu", motion::FLYOUT)))
             .children(rules_panel.map(|o| motion::enter(o, "motion: rules_panel", motion::DIALOG)))
             .children(title_overlays)

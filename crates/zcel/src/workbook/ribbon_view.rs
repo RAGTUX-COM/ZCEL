@@ -26,6 +26,7 @@ use crate::ribbon::content;
 use crate::ribbon::display::{Display, Mode};
 use crate::ribbon::facts::Facts;
 use crate::ribbon::fold::{self, GroupLayout, Layout, Measure, Metrics, Placed, Rect, Stage};
+use crate::ribbon::keytips::{self, KeyTips, Legacy, LegacyOutcome, Level};
 use crate::ribbon::model::{Control, ControlState, Form, Group, Icon, Kind, Run, Tab};
 use crate::workbook::tokens::{self, TokenStyle, TypeStyle};
 
@@ -75,6 +76,15 @@ const CHEVRON: f32 = 8.;
 const LARGE_TOP: f32 = 41.;
 /// What a folded group's popup adds around the group.
 const POPUP_PAD: f32 = tokens::SPACE_4;
+/// A KeyTip's badge: its height, and where it sits on what it names.
+const BADGE_H: f32 = 16.;
+const BADGE_PAD: f32 = 3.;
+/// The room a badge is centred in.
+const BADGE_ROOM: f32 = 60.;
+const TAB_BADGE_UP: f32 = 9.;
+const LARGE_BADGE_UP: f32 = 4.;
+const SMALL_BADGE_X: f32 = 12.;
+const SMALL_BADGE_DOWN: f32 = 4.;
 /// The menus this file opens say who opened them by these names.
 const FILE_MENU: &str = "ribbon.file";
 const OPTIONS_MENU: &str = "ribbon.options";
@@ -91,6 +101,9 @@ pub(super) enum Item {
     /// A folded group's button, by the group's id.
     Folded(&'static str),
     Options,
+    /// A Quick Access button of the title bar, counted from the left:
+    /// the ribbon's KeyTips reach it, its other keys are the title bar's.
+    Quick(usize),
 }
 
 /// Which half of a control is pressed: a split button's has two.
@@ -109,6 +122,10 @@ pub(super) struct RibbonUi {
     folded: Option<&'static str>,
     /// Where the keyboard is, when the ribbon has it.
     keys: Option<Item>,
+    /// The KeyTip badges shown, while the ribbon has the keyboard.
+    tips: Option<KeyTips>,
+    /// A key sequence of Excel 2003's menus in progress (Alt+E, S).
+    legacy: Option<Legacy>,
     /// The ribbon's top-left corner in the window, from the last frame:
     /// its menus and popups open from there, whatever is drawn above it.
     origin: Rc<Cell<Point<Pixels>>>,
@@ -129,6 +146,8 @@ impl RibbonUi {
             display: Display::new(settings::ribbon_mode()),
             folded: None,
             keys: None,
+            tips: None,
+            legacy: None,
             origin: Rc::default(),
             started: false,
         }
@@ -364,6 +383,26 @@ pub(super) fn key_bindings(ctx: Option<&'static str>) -> Vec<gpui::KeyBinding> {
     bindings
 }
 
+/// Whether KeyTips are offered: where Alt is free for them. On macOS it
+/// is Option and the menu bar has the keyboard, as in Excel for Mac.
+fn keytips_offered() -> bool {
+    cfg!(not(target_os = "macos"))
+}
+
+/// Where a control's badge goes, from the control's rectangle: the
+/// middle of the badge's top edge.
+fn badge_place(form: Form, r: Rect) -> (f32, f32) {
+    match form {
+        // Under a large control's icon, over its label's last line.
+        Form::Large | Form::Collapsed => (r.x + r.w / 2., r.y + r.h - BADGE_H - LARGE_BADGE_UP),
+        // Over the lower half of a small control's icon.
+        _ => (
+            r.x + SMALL_BADGE_X.min(r.w / 2.),
+            r.y + r.h - BADGE_H + SMALL_BADGE_DOWN,
+        ),
+    }
+}
+
 fn presser(item: Item, half: Half) -> Press {
     Rc::new(move |this, window, cx| this.ribbon_press(item, half, window, cx))
 }
@@ -429,6 +468,7 @@ impl Workbook {
         self.ribbon.display.set(mode);
         self.ribbon.folded = None;
         self.ribbon.keys = None;
+        self.ribbon.tips = None;
         if (mode == Mode::FullScreen) != window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -438,6 +478,7 @@ impl Workbook {
     /// A command ran from the ribbon or from one of its menus: the
     /// keyboard goes back to the grid, and what was shown over it goes.
     pub(super) fn ribbon_ran(&mut self, cx: &mut Context<Self>) {
+        self.ribbon.tips = None;
         let had = self.ribbon.keys.take().is_some();
         let folded = self.ribbon.folded.take().is_some();
         if self.ribbon.display.dismiss() || had || folded {
@@ -447,7 +488,8 @@ impl Workbook {
 
     /// A press anywhere takes the keyboard off the ribbon.
     pub(super) fn release_ribbon(&mut self, cx: &mut Context<Self>) {
-        if self.ribbon.keys.take().is_some() {
+        self.ribbon.tips = None;
+        if self.ribbon.keys.take().is_some() | self.ribbon.legacy.take().is_some() {
             cx.notify();
         }
     }
@@ -697,20 +739,35 @@ impl Workbook {
         stops
     }
 
-    /// F6, F10 or Alt: the keyboard goes to the selected tab, or back to
-    /// the grid.
+    /// F10 or Alt: the keyboard goes to the selected tab and the KeyTips
+    /// of the tabs show, or the keyboard goes back to the grid.
     pub(super) fn focus_ribbon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ribbon_keyboard(true, window, cx);
+    }
+
+    /// The keyboard goes to the selected tab, or back to the grid if the
+    /// ribbon has it. `tips` shows the KeyTips of the tabs with it, as
+    /// Alt and F10 do; F6 comes without them.
+    pub(super) fn ribbon_keyboard(
+        &mut self,
+        tips: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_modal() {
             cx.propagate();
             return;
         }
         self.close_menu(cx);
+        self.ribbon.legacy = None;
+        self.ribbon.tips = None;
         if self.ribbon.keys.take().is_some() {
             self.ribbon.folded = None;
             self.ribbon.display.dismiss();
         } else {
             let frame = self.ribbon_frame(window, cx);
             self.ribbon.keys = Some(Item::Tab(frame.tab.id));
+            self.ribbon.tips = (tips && keytips_offered()).then(KeyTips::new);
             if !self.ribbon.display.tabs_in_window() {
                 self.ribbon.display.show();
             }
@@ -718,33 +775,252 @@ impl Workbook {
         cx.notify();
     }
 
-    /// Alt with a letter: the tab with that KeyTip is selected and has
-    /// the keyboard, and F opens File's menu. Whether a tab took it.
+    /// The KeyTips shown, if the ribbon is in KeyTip mode.
+    fn key_tip_mode(&self) -> Option<&KeyTips> {
+        self.ribbon.keys.and(self.ribbon.tips.as_ref())
+    }
+
+    /// The badges drawn now: their keys and whether each can be chosen.
+    #[cfg(test)]
+    pub(super) fn key_tip_badges(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Vec<(&'static str, Item, bool)> {
+        let Some(tips) = self.key_tip_mode() else {
+            return Vec::new();
+        };
+        let frame = self.ribbon_frame(window, cx);
+        self.key_tips(&frame, tips.level(), window, cx)
+            .into_iter()
+            .filter(|(tip, _)| tips.shows(tip.keys))
+            .map(|(tip, _)| (tip.keys, tip.target, tip.enabled))
+            .collect()
+    }
+
+    /// Selects the tab `id`.
+    fn select_tab(&mut self, id: &'static str) {
+        self.ribbon.tab = id;
+    }
+
+    /// Alt with a letter or a digit, the ribbon not having the keyboard:
+    /// as Alt alone and then the key, so Alt+H shows Home's KeyTips,
+    /// Alt+F opens File and Alt+1 saves. A letter no badge begins with
+    /// may begin a key sequence of Excel 2003's menus (Alt+E, S).
+    /// Whether the ribbon took it.
     pub(super) fn ribbon_alt_letter(
         &mut self,
         letter: char,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if cfg!(target_os = "macos") || self.is_modal() {
+        if !keytips_offered() || self.is_modal() {
             return false;
         }
-        let key = letter.to_ascii_uppercase().to_string();
         let frame = self.ribbon_frame(window, cx);
-        if key == "F" {
-            self.ribbon.keys = Some(Item::File);
-            self.ribbon.display.show();
-            self.ribbon_press(Item::File, Half::Main, window, cx);
+        let upper = letter.to_ascii_uppercase();
+        let begins = self
+            .key_tips(&frame, Level::Tabs, window, cx)
+            .iter()
+            .any(|(tip, _)| tip.keys.starts_with(upper));
+        if begins {
+            self.ribbon.keys = Some(Item::Tab(frame.tab.id));
+            self.ribbon.tips = Some(KeyTips::new());
+            self.ribbon.folded = None;
+            if !self.ribbon.display.tabs_in_window() {
+                self.ribbon.display.show();
+            }
+            self.key_tip_key(keytips::Key::Char(letter), window, cx);
+            cx.notify();
             return true;
         }
-        let Some(tab) = frame.tabs.iter().find(|t| t.keytip == key) else {
+        if let Some(legacy) = Legacy::begin(letter) {
+            self.ribbon.legacy = Some(legacy);
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    /// The badges of `level` in this frame: the keys of each, what it is
+    /// on, whether that can be chosen, and where the badge goes in the
+    /// window (the middle of its top edge).
+    fn key_tips(
+        &self,
+        frame: &Frame,
+        level: Level,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Vec<(keytips::Tip<Item>, (f32, f32))> {
+        let (ox, oy) = frame.origin;
+        let mut out = Vec::new();
+        let mut tip = |keys: &'static str, target: Item, enabled: bool, at: (f32, f32)| {
+            if !keys.is_empty() {
+                out.push((
+                    keytips::Tip {
+                        keys,
+                        target,
+                        enabled,
+                    },
+                    at,
+                ));
+            }
+        };
+        let free = !frame.facts.modal;
+        // A group's controls and launcher, the group's corner at (x, y).
+        let of_group =
+            |group: &'static Group,
+             layout: &GroupLayout,
+             (x, y): (f32, f32),
+             tip: &mut dyn FnMut(&'static str, Item, bool, (f32, f32))| {
+                for placed in &layout.controls {
+                    let control = &group.controls[placed.control];
+                    let state = control.state_in(&frame.facts);
+                    // A split button's keys open its menu, which is there
+                    // though its own command is missing.
+                    let enabled =
+                        free && (state.enabled || matches!(control.kind, Kind::Split { .. }));
+                    let r = placed.rect;
+                    let at = badge_place(placed.form, r);
+                    tip(
+                        control.keytip,
+                        Item::Control(control.id),
+                        enabled,
+                        (x + at.0, y + at.1),
+                    );
+                }
+                if let (Some(c), Some(r)) = (&group.launcher, layout.launcher) {
+                    let enabled = free && c.state_in(&frame.facts).enabled;
+                    tip(
+                        c.keytip,
+                        Item::Launcher(group.id),
+                        enabled,
+                        (x + r.x + r.w / 2., y + r.y + r.h - BADGE_H / 2.),
+                    );
+                }
+            };
+        match level {
+            Level::Tabs => {
+                const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+                let quick = self.quick_access(window, cx);
+                for (i, (_, (x, y, side), enabled)) in quick.into_iter().enumerate().take(9) {
+                    let at = (x + side / 2., y + side - BADGE_H / 2.);
+                    tip(DIGITS[i], Item::Quick(i), enabled && free, at);
+                }
+                for (i, (item, x, w)) in frame.strip.iter().enumerate() {
+                    let keys = match item {
+                        Item::Tab(_) => frame.tabs[i - 1].keytip,
+                        _ => "F",
+                    };
+                    let at = (ox + x + w / 2., oy + TAB_STRIP_H - TAB_BADGE_UP);
+                    tip(keys, *item, free, at);
+                }
+            }
+            Level::Commands if self.ribbon.display.band_shown() => {
+                let (gx, gy) = frame.groups_origin();
+                for (group, layout) in frame.tab.groups.iter().zip(&frame.layout.groups) {
+                    if layout.stage == Stage::Folded {
+                        let at = (
+                            gx + layout.x + layout.width / 2.,
+                            gy + frame.metrics.group_h - BADGE_H - tokens::SPACE_4,
+                        );
+                        tip(group.keytip, Item::Folded(group.id), free, at);
+                    } else {
+                        of_group(group, layout, (gx + layout.x, gy), &mut tip);
+                    }
+                }
+                let x = ox + CARD_X + frame.card_w() - tokens::SPACE_2 - OPTIONS_W / 2.;
+                let y = oy + TAB_STRIP_H + BODY_H - tokens::SPACE_2 - OPTIONS_W;
+                tip("ZR", Item::Options, free, (x, y));
+            }
+            Level::Commands => {}
+            Level::Popup(id) => {
+                if let Some(index) = self.open_popup(frame)
+                    && frame.tab.groups[index].id == id
+                {
+                    let (x, y, layout) = self.popup_place(frame, index, window, cx);
+                    let corner = (x + 1., y + 1. + POPUP_PAD);
+                    of_group(&frame.tab.groups[index], &layout, corner, &mut tip);
+                }
+            }
+        }
+        out
+    }
+
+    /// A key in KeyTip mode. Whether the badges took it: an arrow or Tab
+    /// puts them away and is the ribbon's own key.
+    fn key_tip_key(
+        &mut self,
+        key: keytips::Key,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(mut tips) = self.ribbon.tips.take() else {
             return false;
         };
-        self.ribbon.tab = tab.id;
-        self.ribbon.keys = Some(Item::Tab(tab.id));
-        self.ribbon.folded = None;
-        self.ribbon.display.show();
+        let frame = self.ribbon_frame(window, cx);
+        let list: Vec<keytips::Tip<Item>> = self
+            .key_tips(&frame, tips.level(), window, cx)
+            .into_iter()
+            .map(|(tip, _)| tip)
+            .collect();
         cx.notify();
+        match tips.key(key, &list) {
+            keytips::Outcome::Handled => self.ribbon.tips = Some(tips),
+            keytips::Outcome::Navigate => return false,
+            keytips::Outcome::Closed => self.ribbon_ran(cx),
+            keytips::Outcome::Back(level) => {
+                match level {
+                    Level::Tabs => self.ribbon.keys = Some(Item::Tab(frame.tab.id)),
+                    Level::Commands => {
+                        if let Some(group) = self.ribbon.folded.take() {
+                            self.ribbon.keys = Some(Item::Folded(group));
+                        }
+                    }
+                    Level::Popup(_) => {}
+                }
+                self.ribbon.tips = Some(tips);
+            }
+            keytips::Outcome::Press(item) => match item {
+                Item::Tab(id) => {
+                    self.select_tab(id);
+                    self.ribbon.display.show();
+                    self.ribbon.folded = None;
+                    self.ribbon.keys = Some(item);
+                    tips.enter(Level::Commands);
+                    self.ribbon.tips = Some(tips);
+                }
+                Item::Folded(id) => {
+                    self.ribbon.folded = Some(id);
+                    self.ribbon.keys = Some(item);
+                    let frame = self.ribbon_frame(window, cx);
+                    let stops = self.ribbon_stops(&frame, window, cx);
+                    self.ribbon.keys = stops.first().copied().or(Some(item));
+                    tips.enter(Level::Popup(id));
+                    self.ribbon.tips = Some(tips);
+                }
+                Item::Quick(_) => {
+                    self.ribbon_ran(cx);
+                    self.ribbon_press(item, Half::Main, window, cx);
+                }
+                Item::File | Item::Options => {
+                    self.ribbon.keys = Some(item);
+                    self.ribbon_press(item, Half::Main, window, cx);
+                    self.show_menu_cues();
+                }
+                Item::Control(_) | Item::Launcher(_) => {
+                    // The keys of a split button open its menu, as Excel's
+                    // do; the menu then takes its own access keys.
+                    let split = self
+                        .find_control(&frame, item, window, cx)
+                        .is_some_and(|f| matches!(f.control.kind, Kind::Split { .. }));
+                    let half = if split { Half::Arrow } else { Half::Main };
+                    self.ribbon.keys = Some(item);
+                    self.ribbon_press(item, half, window, cx);
+                    self.show_menu_cues();
+                }
+            },
+        }
         true
     }
 
@@ -756,19 +1032,66 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<bool> {
-        let at = self.ribbon.keys?;
         let m = &keystroke.modifiers;
-        // Alt with a letter goes to the tab with that KeyTip.
-        if m.alt && keystroke.key.chars().count() == 1 {
-            return None;
+        let name = keystroke.key.as_str();
+        let modifier = matches!(name, "alt" | "shift" | "control" | "platform" | "function");
+        let shortcut = m.control || m.platform;
+        let tip_key = || {
+            let mut chars = name.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_alphanumeric() => keytips::Key::Char(c),
+                _ if name == "escape" => keytips::Key::Escape,
+                _ if matches!(
+                    name,
+                    "left" | "right" | "up" | "down" | "tab" | "enter" | "space" | "home" | "end"
+                ) =>
+                {
+                    keytips::Key::Move
+                }
+                _ => keytips::Key::Other,
+            }
+        };
+        // A sequence of the old menus has every key until it ends.
+        if let Some(mut legacy) = self.ribbon.legacy.take() {
+            cx.notify();
+            if shortcut {
+                return Some(false);
+            }
+            if modifier {
+                self.ribbon.legacy = Some(legacy);
+                return Some(false);
+            }
+            match legacy.key(tip_key()) {
+                LegacyOutcome::Handled => self.ribbon.legacy = Some(legacy),
+                LegacyOutcome::Closed => {}
+                LegacyOutcome::Run(action) => {
+                    window.focus(&self.focus, cx);
+                    window.dispatch_action(action(), cx);
+                }
+            }
+            return Some(true);
         }
+        let at = self.ribbon.keys?;
         // A shortcut takes the keyboard back and runs; the keys that
         // give the ribbon the keyboard take it back through their action.
-        if m.control || m.platform || matches!(keystroke.key.as_str(), "alt" | "f6" | "f10") {
-            if m.control || m.platform {
+        if shortcut || matches!(name, "alt" | "f6" | "f10") {
+            if shortcut {
                 self.ribbon_ran(cx);
             }
             return Some(false);
+        }
+        if modifier {
+            return Some(false);
+        }
+        if m.alt && name.chars().count() == 1 {
+            // Alt with a letter starts the KeyTips over, from the tabs.
+            self.ribbon.keys = None;
+            self.ribbon.tips = None;
+            self.ribbon.folded = None;
+            return None;
+        }
+        if self.ribbon.tips.is_some() && self.key_tip_key(tip_key(), window, cx) {
+            return Some(true);
         }
         let frame = self.ribbon_frame(window, cx);
         let stops = self.ribbon_stops(&frame, window, cx);
@@ -781,7 +1104,7 @@ impl Workbook {
                 .get((from + by).rem_euclid(n.max(1)) as usize)
                 .copied()
         };
-        let to = match keystroke.key.as_str() {
+        let to = match name {
             "escape" => {
                 if let Some(group) = self.ribbon.folded.take() {
                     Some(Item::Folded(group))
@@ -819,7 +1142,7 @@ impl Workbook {
         };
         if let Some(to) = to {
             if let Item::Tab(id) = to {
-                self.ribbon.tab = id;
+                self.select_tab(id);
             }
             self.ribbon.keys = Some(to);
             cx.notify();
@@ -877,7 +1200,7 @@ impl Workbook {
                 } else {
                     self.ribbon.display.show();
                 }
-                self.ribbon.tab = id;
+                self.select_tab(id);
                 self.ribbon.folded = None;
                 cx.notify();
             }
@@ -886,6 +1209,11 @@ impl Workbook {
                 let y = oy + TAB_STRIP_H + BODY_H;
                 let items = options_menu(self.ribbon.display.mode());
                 self.ribbon_menu(OPTIONS_MENU, items, (x.max(0.), y), window, cx);
+            }
+            Item::Quick(index) => {
+                if let Some((control, _, _)) = self.quick_access(window, cx).get(index) {
+                    self.press_quick(*control, window, cx);
+                }
             }
             Item::Folded(id) => {
                 let (keys, folded) = (self.ribbon.keys, self.ribbon.folded);
@@ -1962,6 +2290,85 @@ impl Workbook {
         }
         Some(layer)
     }
+
+    /// The KeyTip badges, over everything else in the window, and the
+    /// box that says which keys of an old menu's sequence were typed.
+    pub(super) fn render_key_tips(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let legacy = self.ribbon.legacy.as_ref().map(Legacy::text);
+        let tips = self.key_tip_mode().cloned();
+        if legacy.is_none() && tips.is_none() {
+            return None;
+        }
+        let frame = self.ribbon_frame(window, cx);
+        let mut layer = div().absolute().top_0().left_0().size_full();
+        if let Some(tips) = tips {
+            let badges = self.key_tips(&frame, tips.level(), window, cx);
+            layer = layer.children(
+                badges
+                    .into_iter()
+                    .filter(|(tip, _)| tips.shows(tip.keys))
+                    .map(|(tip, (x, y))| {
+                        // A box as wide as its keys, centred on `x`.
+                        div()
+                            .absolute()
+                            .left(px(x - BADGE_ROOM / 2.))
+                            .top(px(y.max(0.)))
+                            .w(px(BADGE_ROOM))
+                            .flex()
+                            .justify_center()
+                            .child(key_tip_badge(tip.keys, tip.enabled))
+                    }),
+            );
+        }
+        if let Some(text) = legacy {
+            layer = layer.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(frame.origin.1 + tokens::SPACE_4))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px(px(tokens::SPACE_8))
+                            .py(px(tokens::SPACE_4))
+                            .bg(colors::bg1())
+                            .border_1()
+                            .border_color(colors::stroke1())
+                            .radius_medium()
+                            .elevation(tokens::SHADOW8)
+                            .type_body()
+                            .text_color(colors::fg1())
+                            .child(format!("{text}\nContinue typing the menu key sequence from an earlier version of Excel, or press Esc to cancel.")),
+                    ),
+            );
+        }
+        Some(layer)
+    }
+}
+
+/// A KeyTip's badge: its keys in a small dark box, dimmed on what
+/// cannot be chosen now.
+fn key_tip_badge(keys: &'static str, enabled: bool) -> Div {
+    div()
+        .flex_none()
+        .h(px(BADGE_H))
+        .min_w(px(BADGE_H))
+        .px(px(BADGE_PAD))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors::fg1())
+        .text_color(colors::bg1())
+        .radius_small()
+        .type_caption()
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(keys)
 }
 
 #[cfg(test)]

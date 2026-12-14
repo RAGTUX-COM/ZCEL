@@ -16,6 +16,7 @@ pub use super::charts::{
     EditChart, InsertAreaChart, InsertBarChart, InsertColumnChart, InsertLineChart, InsertPieChart,
     InsertScatterChart,
 };
+pub use super::clipboard::PasteSpecialDialog;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, InsertPicture, LineSparklines, SendToBack,
     WinLossSparklines,

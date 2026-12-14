@@ -737,6 +737,19 @@ impl Workbook {
         }
     }
 
+    /// The keyboard opened the menu that is open (a KeyTip of the
+    /// ribbon did): its first item is highlighted and its access letters
+    /// are underlined, as after Alt.
+    pub(super) fn show_menu_cues(&mut self) {
+        if let Some(open) = &mut self.menu.open {
+            self.menu.cues = true;
+            self.menu.by_keys = true;
+            if open.selected.is_none() {
+                open.selected = step(open.level(), None, 1, &mut |_| true);
+            }
+        }
+    }
+
     /// Whether the menu open is the one the ribbon control `owner`
     /// opened.
     pub(super) fn menu_from(&self, owner: &str) -> bool {

@@ -448,6 +448,167 @@ fn alt_and_a_tabs_keytip_goes_to_that_tab(cx: &mut TestAppContext) {
     assert_eq!(root(&wb, vcx), RootFocus::Grid);
 }
 
+/// The keys of the KeyTip badges drawn.
+fn badges(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Vec<&'static str> {
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.key_tip_badges(window, cx)
+            .into_iter()
+            .map(|(keys, _, _)| keys)
+            .collect()
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    assert!(badges(&wb, vcx).is_empty());
+    vcx.simulate_keystrokes("f10");
+    // File, the tabs, and the Quick Access buttons where zcel draws the
+    // title bar.
+    let shown = badges(&wb, vcx);
+    for keys in ["F", "H", "N", "P", "M", "A", "R", "W"] {
+        assert!(shown.contains(&keys), "{keys} of {shown:?}");
+    }
+    assert!(!shown.contains(&"V"), "no command's badge yet");
+
+    // H selects Home (it is selected already) and shows its commands'.
+    vcx.simulate_keystrokes("n");
+    assert_eq!(all(Role::TabPanel)[0].label, "Insert");
+    vcx.simulate_keystrokes("escape h");
+    assert_eq!(all(Role::TabPanel)[0].label, "Home");
+    let shown = badges(&wb, vcx);
+    for keys in ["V", "X", "1", "FP", "FF", "FS", "FN", "ZR"] {
+        assert!(shown.contains(&keys), "{keys} of {shown:?}");
+    }
+    assert!(!shown.contains(&"F"), "the tabs' badges are gone");
+    // A command zcel lacks has its badge, dimmed.
+    let painter = wb.update_in(vcx, |wb, window, cx| {
+        wb.key_tip_badges(window, cx)
+            .into_iter()
+            .find(|(keys, _, _)| *keys == "FP")
+    });
+    assert_eq!(
+        painter,
+        Some(("FP", Item::Control("home.clipboard.format_painter"), false))
+    );
+
+    // F narrows to the KeyTips that begin with it; Escape brings the
+    // rest back, then the tabs', then gives the grid the keyboard.
+    vcx.simulate_keystrokes("f");
+    let shown = badges(&wb, vcx);
+    assert!(shown.iter().all(|keys| keys.starts_with('F')), "{shown:?}");
+    assert!(shown.len() > 3);
+    // The keys of a disabled command do nothing.
+    vcx.simulate_keystrokes("p");
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    vcx.simulate_keystrokes("f escape");
+    assert!(badges(&wb, vcx).contains(&"V"));
+    vcx.simulate_keystrokes("escape");
+    assert!(badges(&wb, vcx).contains(&"F"));
+    vcx.simulate_keystrokes("escape");
+    assert!(badges(&wb, vcx).is_empty());
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+
+    // Alt, H, 1 makes the cell bold and gives the grid the keyboard; a
+    // key typed meanwhile never reaches the cell.
+    vcx.simulate_keystrokes("f10 h q 1");
+    assert!(bold(&wb, vcx));
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+    // Alt and H together is Alt and then H.
+    vcx.simulate_keystrokes("alt-h 1");
+    assert!(!bold(&wb, vcx));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn an_arrow_puts_the_keytips_away_and_moves_along_the_ribbon(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.simulate_keystrokes("f10 right");
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(find(Role::Tab, "Insert").current);
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    // From the commands' badges too.
+    vcx.simulate_keystrokes("escape alt-h down");
+    assert!(badges(&wb, vcx).is_empty());
+    assert!(find(Role::Button, "Paste").current);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn a_keytip_opens_a_menu_with_its_access_keys_or_a_folded_group(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    // A split button's KeyTip opens its menu, and a letter chooses there.
+    vcx.simulate_keystrokes("alt-h h");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from("home.font.fill_color")));
+    assert!(badges(&wb, vcx).is_empty());
+    vcx.simulate_keystrokes("escape");
+    assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
+    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
+    vcx.simulate_keystrokes("escape");
+    // Alt, F opens File.
+    vcx.simulate_keystrokes("f10 f");
+    assert!(wb.read_with(vcx, |wb, _| wb.menu_from(FILE_MENU)));
+    vcx.simulate_keystrokes("escape escape");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+
+    // A folded group's KeyTip opens it and shows its commands' KeyTips.
+    vcx.simulate_resize(size(px(520.), px(800.)));
+    vcx.run_until_parked();
+    assert_eq!(stage(&wb, vcx, "home.clipboard"), Stage::Folded);
+    vcx.simulate_keystrokes("alt-h");
+    let shown = badges(&wb, vcx);
+    assert!(shown.contains(&"ZL") && !shown.contains(&"X"), "{shown:?}");
+    vcx.simulate_keystrokes("z l");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(true));
+    let shown = badges(&wb, vcx);
+    assert!(shown.contains(&"X") && shown.contains(&"V"), "{shown:?}");
+    assert!(!shown.contains(&"ZL"));
+    // Escape closes the group and shows the tab's KeyTips again.
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(false));
+    assert!(badges(&wb, vcx).contains(&"ZL"));
+    vcx.simulate_keystrokes("z l x");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid, "Cut ran");
+    assert_eq!(find(Role::Button, "Clipboard").expanded, Some(false));
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_and_a_digit_presses_a_quick_access_button(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.simulate_keystrokes("f10");
+    if !badges(&wb, vcx).contains(&"2") {
+        // The system draws this window's title bar: no buttons to number.
+        return;
+    }
+    vcx.simulate_keystrokes("escape ctrl-b");
+    assert!(bold(&wb, vcx));
+    vcx.simulate_keystrokes("alt-2");
+    assert!(!bold(&wb, vcx), "Undo");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    vcx.simulate_keystrokes("f10 3");
+    assert!(bold(&wb, vcx), "Redo");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn alt_e_s_still_opens_paste_special_as_excel_2003s_menus_did(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx, 1900.);
+    vcx.simulate_keystrokes("alt-o");
+    assert_eq!(root(&wb, vcx), RootFocus::Grid);
+    vcx.simulate_keystrokes("e");
+    assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_some()));
+    vcx.simulate_keystrokes("escape");
+    // A key no sequence has drops it, and is not typed into the cell.
+    vcx.simulate_keystrokes("alt-o q");
+    assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+    vcx.simulate_keystrokes("e");
+    assert!(wb.read_with(vcx, |wb, _| wb.format_cells.dialog.is_none()));
+}
+
 /// The names of the actions `items` run, submenus included.
 fn names(items: &[MenuItem], path: &str, out: &mut Vec<(String, String)>) {
     for item in items {
