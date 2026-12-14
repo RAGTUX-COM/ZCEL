@@ -4042,8 +4042,11 @@ within a pixel at 100%, in light and dark.
   replaces the toolbar, and on Windows and Linux the in-window menu bar.
   macOS keeps its menu bar as well.
 - **M** Folding: groups collapse in Excel's order as the window narrows,
-  the ribbon collapses to its tabs (Ctrl+F1), and the single-line ribbon
-  is offered beside the classic one.
+  and the ribbon collapses to its tabs (Ctrl+F1). Changed 2026-12-14:
+  the single-line ribbon is dropped from this item. Excel for Windows
+  has none to measure (its Ribbon Display Options offer Full-screen
+  mode, Show tabs only and Always show Ribbon; `docs/design.md`, 3.4),
+  and principle 5 leaves out what Excel does not have.
 - **M** Contextual tabs: Table Design, PivotTable Analyze, Chart Design
   and the rest appear with the selection.
 - **M** KeyTips: Alt shows the access keys of tabs and then of commands,
